@@ -21,6 +21,13 @@ export interface OwnerRuleWrittenSource {
   cut: boolean;
 }
 
+/** The place's file, with the commit it was read from when the answer names one (ADR-1123). */
+export interface OwnerRuleWrittenPlaceFile extends OwnerRuleWrittenSource {
+  inCommit?: string;
+  /** That commit holds no text at this path. */
+  absent?: true;
+}
+
 /** What the agent said of a break. `changed`: it said nothing, and the told line reads otherwise now. */
 export type OwnerRuleWrittenAnswerKind = "not_a_break" | "corrected" | "changed";
 
@@ -40,13 +47,14 @@ export interface OwnerRuleWrittenAnswerSubject {
     /** The whole lines the agent was told of; absent when they were not kept. */
     linesThen?: readonly string[];
   };
-  /** The place's file as it stands now. */
-  file: OwnerRuleWrittenSource;
+  /** The place's file as it stands now, or in the commit the answer names. */
+  file: OwnerRuleWrittenPlaceFile;
   /** Files the agent named as showing its answer. */
   shown: readonly OwnerRuleWrittenSource[];
   /** Documents, shown files, and other rules that could not be read. */
   notRead: readonly string[];
-  answer: { kind: OwnerRuleWrittenAnswerKind; words?: string };
+  /** `correctedIn`: the commit the agent named as holding the correction (ADR-1123). */
+  answer: { kind: OwnerRuleWrittenAnswerKind; words?: string; correctedIn?: string };
 }
 
 /** A decision. `words` are the exact words it rests on, empty when it cannot tell. */

@@ -60,6 +60,7 @@ async function subjectOf(
   item: ClaimedWrittenAnswer,
   rules: ReadonlyMap<string, AnsweredRule> | null,
   revisionText: string | null,
+  writtenText: string | null,
 ): Promise<OwnerRuleWrittenAnswerSubject | null> {
   const rule = rules?.get(item.ruleId);
   const text = rule === undefined ? null : (revisionText ?? (await checkoutText(root, item.path)));
@@ -76,10 +77,15 @@ async function subjectOf(
     }),
     notRead: [...sources.notRead, ...named.filter((ruleId) => !rules.has(ruleId))],
     place: { path, quote, ruleWords, reason, ...(lines === undefined ? {} : { linesThen: lines }) },
-    file: placeSource(path, text, quote),
+    file: {
+      ...placeSource(path, text, quote, writtenText),
+      ...(answer.correctedIn === undefined ? {} : { inCommit: answer.correctedIn }),
+      ...(answer.correctedIn !== undefined && text === "" ? { absent: true } : {}),
+    },
     answer: {
       kind: answer.kind,
       ...(answer.words === undefined ? {} : { words: answer.words }),
+      ...(answer.correctedIn === undefined ? {} : { correctedIn: answer.correctedIn }),
     },
   };
 }
@@ -154,7 +160,13 @@ async function reviewWaiting(
       ended: stands?.(item.ruleId) === "ended",
       subject:
         look.presence(item) === "present"
-          ? await subjectOf(executionRoot, item, rules, look.revisionText(item))
+          ? await subjectOf(
+              executionRoot,
+              item,
+              rules,
+              look.revisionText(item),
+              look.writtenText(item),
+            )
           : null,
     })),
   );

@@ -57,6 +57,21 @@ describe("the files a review of an answer is given (ADR-1020)", () => {
     });
   });
 
+  it("show where the quote stood in a long file that no longer holds it", () => {
+    const filler = Array.from({ length: 4_000 }, (_, line) => `const a${line} = ${line};`);
+    const file = (line: string) =>
+      ["import a;", ...filler.slice(0, 3_000), "{", line, "}", ...filler.slice(3_000)].join("\n");
+    const written = file("wait(500);");
+    const moved = file("wait(SETTLE_MS);");
+    const source = placeSource("a.ts", moved, "wait(500);", written);
+    expect(source.cut).toBe(true);
+    expect(source.text).toContain("wait(SETTLE_MS);");
+    expect(source.text.length).toBeLessThan(24_100);
+    // Nothing tells the place: the file as it was written is not known, or shares no line with it.
+    for (const before of [null, "wait(500);"])
+      expect(placeSource("a.ts", moved, "wait(500);", before).text).not.toContain("SETTLE_MS");
+  });
+
   it("keep the quote whole where it stands in very many places", () => {
     const quote = `wait(${"5".repeat(200)})`;
     const { text } = placeSource("a.ts", `${"-".repeat(500)}${quote}\n`.repeat(400), quote);

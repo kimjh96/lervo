@@ -378,7 +378,9 @@ export {
 } from "./owner-rule-written-record.js";
 export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-written-review.js";
 export {
+  WRITTEN_BREAKS_PER_ASK,
   askWrittenBreaks,
+  askableWrittenBreaks,
   followedWrittenBreaks,
   leaveOutWrittenBreaks,
   openWrittenBreaks,
@@ -391,6 +393,11 @@ export {
   type ToldWrittenBreak,
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
+export {
+  forgetWrittenCheckout,
+  noteWrittenCheckout,
+  writtenCheckoutsOf,
+} from "./owner-rule-written-sessions.js";
 export {
   readWrittenRecord,
   readWrittenRecords,

@@ -86,6 +86,7 @@ function ports(over: Partial<WrittenAnswerPorts> = {}, presence: WrittenLinePres
       lines: () => null,
       said: null,
       revisionText: () => null,
+      writtenText: () => null,
     }),
     rules: async () =>
       new Map([
@@ -142,11 +143,39 @@ describe("the review of what agents answered (ADR-1020)", () => {
       lines: () => null,
       said: null,
       revisionText: () => "wait(500); // on its branch\n",
+      writtenText: () => null,
     });
     const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
     await review(value);
     expect(ask.mock.calls[0]![0].request).toMatchObject({
       untrustedFile: { text: "wait(500); // on its branch\n" },
+    });
+  });
+
+  it("shows the review of a corrected line where it stood in a long file, and in which commit", async () => {
+    const correctedIn = "c".repeat(40);
+    await answered({
+      b1: { kind: "corrected", words: "It is named.", see: [], rules: [], correctedIn },
+    });
+    const filler = Array.from({ length: 4_000 }, (_, line) => `const a${line} = ${line};\n`).join(
+      "",
+    );
+    const lines = async () => ({
+      presence: () => "present",
+      lines: () => null,
+      said: null,
+      revisionText: () => `${filler}wait(SETTLE_MS);\nend();\n${filler.replaceAll("a", "b")}`,
+      writtenText: () => `${filler}wait(500);\nend();\n${filler.replaceAll("a", "b")}`,
+    });
+    const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
+    await review(value);
+    expect(ask.mock.calls[0]![0].request).toMatchObject({
+      untrustedFile: {
+        text: expect.stringContaining("wait(SETTLE_MS);"),
+        cut: true,
+        inCommit: correctedIn,
+      },
+      untrustedAnswer: { kind: "corrected", correctedIn },
     });
   });
 

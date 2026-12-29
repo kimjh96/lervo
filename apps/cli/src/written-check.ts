@@ -9,6 +9,7 @@ import {
   finishWrittenCommit,
   firstWrittenRecord,
   judgeWrittenFiles,
+  noteWrittenCheckout,
   readWrittenRecord,
   SEND_BACK_LOCK_WAIT_MS,
   updateWrittenRecord,
@@ -109,6 +110,11 @@ async function judgeClaims(
           ask === null || !covers(files)
             ? NOTHING_TO_JUDGE
             : await judgeWrittenFiles({ files, rules, ask }).catch(() => null);
+      // Noted first: a break whose session is not known here would be followed in this checkout alone.
+      if (judgment !== null && judgment.breaks.length > 0)
+        await noteWrittenCheckout(input.evidenceRoot, input, input.executionRoot, {
+          waitMs: SEND_BACK_LOCK_WAIT_MS,
+        });
       await updateWrittenRecord(
         input.evidenceRoot,
         input.executionRoot,

@@ -67,7 +67,7 @@ const isAnswer = (value: unknown) =>
   isObject(value) &&
   ANSWER_KINDS.has(value.kind) &&
   isText(value.at) &&
-  [value.words, value.lookedAt].every(isTextOrAbsent) &&
+  [value.words, value.lookedAt, value.correctedIn].every(isTextOrAbsent) &&
   (value.kind === "later" ? isText(value.item) : value.item === undefined) &&
   [value.see, value.rules].every((named) => named === undefined || isTexts(named));
 

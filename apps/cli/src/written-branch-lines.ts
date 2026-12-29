@@ -13,6 +13,12 @@ const OBJECT_HEADER = /^([a-f0-9]+) [a-z]+ (\d+)$/u;
 
 type Look = typeof writtenLinesNow;
 
+/** The same for answers under review. */
+export interface ReviewedLinesLook extends ToldLinesLook {
+  /** The file as the break's own commit wrote it; null when Git does not give it. */
+  writtenText(item: WrittenBreak): string | null;
+}
+
 /** How told breaks stand, each in the checkout or on the revision that speaks for it. */
 export interface ToldLinesLook extends WrittenLinesLook {
   /** The file's text on that revision; null for one the checkout itself answers, or nothing does. */
@@ -146,6 +152,56 @@ async function linesAt(
 export const toldLinesNow = (...look: Parameters<Look>): Promise<ToldLinesLook> =>
   linesAt(branchOf, ...look);
 
-/** The same for answers under review, which a commit left on no branch can still show. */
-export const reviewedLinesNow = (...look: Parameters<Look>): Promise<ToldLinesLook> =>
-  linesAt(reviewedAt, ...look);
+/** Each item's file in the commit `commitOf` names for it; one Git did not read is left out. */
+async function textsIn(
+  root: string,
+  items: readonly WrittenBreak[],
+  commitOf: (item: WrittenBreak) => string | undefined,
+): Promise<Map<string, string>> {
+  const asked = items.flatMap((item) => {
+    const { id, path } = item;
+    const commit = commitOf(item);
+    return commit === undefined || path.includes("\n")
+      ? []
+      : [{ id, commit, file: `${commit}:${path}` }];
+  });
+  if (asked.length === 0) return new Map();
+  const names = [...new Set(asked.flatMap(({ commit, file }) => [commit, file]))];
+  const objects = await objectsOf(root, names, performance.now() + BRANCH_READ_MS);
+  return new Map(
+    asked.flatMap(({ id, commit, file }) =>
+      objects?.has(commit) === true ? [[id, objects.get(file)?.text ?? ""] as const] : [],
+    ),
+  );
+}
+
+/**
+ * The same for answers under review, which a commit left on no branch can still show. An answer that
+ * names the commit of its correction is read there and nowhere else (ADR-1123). Its place counts as
+ * present whatever that file holds, empty for one the commit does not have: a commit that never had
+ * the line lacks it too, so only the review tells whether it was corrected.
+ */
+export async function reviewedLinesNow(
+  ...[root, items, known]: Parameters<Look>
+): Promise<ReviewedLinesLook> {
+  const names = ({ answer }: WrittenBreak) => answer?.correctedIn !== undefined;
+  const [look, texts, written] = await Promise.all([
+    linesAt(
+      reviewedAt,
+      root,
+      items.filter((item) => !names(item)),
+      known,
+    ),
+    textsIn(root, items, ({ answer }) => answer?.correctedIn),
+    textsIn(root, items, ({ commit }) => commit),
+  ]);
+  return {
+    ...look,
+    presence: (item) => {
+      if (!names(item)) return look.presence(item);
+      return texts.has(item.id) ? "present" : "not_looked";
+    },
+    revisionText: (item) => texts.get(item.id) ?? look.revisionText(item),
+    writtenText: ({ id }) => written.get(id) ?? null,
+  };
+}

@@ -16,6 +16,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { checkoutText } from "./written-answer-sources.js";
 import { answeredRules } from "./written-check-rules.js";
+import { correctionCommit } from "./written-correction-commit.js";
 import { holdingRecords } from "./written-work-records.js";
 
 const MAXIMUM_WORDS = 600;
@@ -27,11 +28,12 @@ const LOCK_WAIT_MS = 2_000;
 const INVALID = "written_answer_invalid";
 
 export const writtenAnswerUsage =
-  "  lervo knowledge rules answer <break-id> (--not-a-break <reason> | --corrected <how> | --later <item-id>) [--see <path>]... [--rule <rule-id>]... [--root <path>]";
+  "  lervo knowledge rules answer <break-id> (--not-a-break <reason> | --corrected <how> [--in <commit>] | --later <item-id>) [--see <path>]... [--rule <rule-id>]... [--root <path>]";
 
 const INVALID_WORDS = {
   oneBreak: "Name the ID of one break.",
   oneKind: "Give one of --not-a-break <reason>, --corrected <how>, or --later <item-id>.",
+  inCorrected: "--in goes with --corrected: it names the commit that holds the correction.",
   laterAlone: "--see and --rule go with --not-a-break or --corrected.",
   length: `Say why or how in 1 to ${MAXIMUM_WORDS} characters.`,
   see: `Name at most ${MAXIMUM_SEE} files with --see.`,
@@ -53,6 +55,20 @@ const NAMED = {
   fileUnread: {
     code: "written_answer_file_unread",
     words: "--see names a file this checkout does not hold or cannot read.",
+  },
+  commitUnknown: {
+    code: "written_answer_commit_unknown",
+    words: "--in names no commit that Git finds in this repository.",
+  },
+  commitBefore: {
+    code: "written_answer_commit_before_break",
+    words:
+      "--in names the commit that wrote the break, or one before it. Name the commit that holds the correction.",
+  },
+  commitUnchanged: {
+    code: "written_answer_commit_file_unchanged",
+    words:
+      "Nothing in the history of the commit --in names changed the break's file after the break. Name the commit that holds the correction.",
   },
   recordsUnknown: {
     code: "written_answer_records_unknown",
@@ -102,15 +118,17 @@ const named = (what: keyof typeof NAMED, details?: Record<string, string>) =>
 interface AnswerFlags {
   "not-a-break"?: string | undefined;
   corrected?: string | undefined;
+  in?: string | undefined;
   later?: string | undefined;
   see?: string[] | undefined;
   rule?: string[] | undefined;
 }
 
 function spokenAnswer(flags: AnswerFlags): SpokenWrittenAnswer {
-  const { "not-a-break": notABreak, corrected, later, see = [], rule = [] } = flags;
+  const { "not-a-break": notABreak, corrected, in: commit, later, see = [], rule = [] } = flags;
   if ([notABreak, corrected, later].filter((value) => value !== undefined).length !== 1)
     throw invalid("oneKind");
+  if (commit !== undefined && corrected === undefined) throw invalid("inCorrected");
   if (later !== undefined) {
     if (see.length + rule.length > 0) throw invalid("laterAlone");
     return { kind: "later", item: later };
@@ -119,12 +137,9 @@ function spokenAnswer(flags: AnswerFlags): SpokenWrittenAnswer {
   if (words === "" || words.length > MAXIMUM_WORDS) throw invalid("length");
   if (see.length > MAXIMUM_SEE) throw invalid("see");
   if (rule.length > MAXIMUM_RULES) throw invalid("rules");
-  return {
-    kind: notABreak === undefined ? "corrected" : "not_a_break",
-    words,
-    see: [...new Set(see)],
-    rules: [...new Set(rule)],
-  };
+  const said = { words, see: [...new Set(see)], rules: [...new Set(rule)] };
+  if (corrected === undefined) return { kind: "not_a_break", ...said };
+  return { kind: "corrected", ...said, ...(commit === undefined ? {} : { correctedIn: commit }) };
 }
 
 /** Rejects a rule that is not in force here, or whose state cannot be read. */
@@ -157,6 +172,24 @@ async function checkNamed(
   if (states.get(answer.item) !== "open") throw named("recordNotOpen");
 }
 
+const CORRECTION_REFUSALS = {
+  unknown: "commitUnknown",
+  before_break: "commitBefore",
+  file_unchanged: "commitUnchanged",
+} as const;
+
+/** The answer with the full hash of the commit it names. */
+async function withCorrectionCommit(
+  answer: SpokenWrittenAnswer,
+  breakId: string,
+  roots: { evidenceRoot: string; executionRoot: string },
+): Promise<SpokenWrittenAnswer> {
+  if (answer.kind !== "corrected" || answer.correctedIn === undefined) return answer;
+  const found = await correctionCommit(roots, breakId, answer.correctedIn);
+  if (found.status === "found") return { ...answer, correctedIn: found.commit };
+  throw named(CORRECTION_REFUSALS[found.status], { commit: answer.correctedIn });
+}
+
 export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise<number> {
   try {
     const { values, positionals } = parseArgs({
@@ -166,6 +199,7 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
       options: {
         "not-a-break": { type: "string" },
         corrected: { type: "string" },
+        in: { type: "string" },
         later: { type: "string" },
         see: { type: "string", multiple: true },
         rule: { type: "string", multiple: true },
@@ -174,8 +208,9 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
     });
     const [breakId, ...rest] = positionals;
     if (breakId === undefined || rest.length > 0) throw invalid("oneBreak");
-    const answer = spokenAnswer(values);
+    const spoken = spokenAnswer(values);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    const answer = await withCorrectionCommit(spoken, breakId, roots);
     await checkNamed(answer, roots);
     const result = await updateWrittenRecord<WrittenAnswerResult>(
       roots.evidenceRoot,

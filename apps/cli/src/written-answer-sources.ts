@@ -36,8 +36,53 @@ const startOf = (path: string, text: string): OwnerRuleWrittenSource => ({
   cut: text.length > DOCUMENT_CHARACTERS,
 });
 
-/** A file whole, or its start and the text around each place `quote` stands. */
-export function placeSource(path: string, text: string, quote: string): OwnerRuleWrittenSource {
+interface FileLine {
+  readonly at: number;
+  readonly line: string;
+}
+
+/** The lines of `text` that stand in it once, by what they say, each with where it starts. */
+function linesStandingOnce(text: string): Map<string, FileLine> {
+  const lines = new Map<string, FileLine>();
+  const often = new Set<string>();
+  let at = 0;
+  for (const whole of text.split("\n")) {
+    const line = whole.trim();
+    if (lines.has(line)) often.add(line);
+    lines.set(line, { at, line });
+    at += whole.length + 1;
+  }
+  for (const line of ["", ...often]) lines.delete(line);
+  return lines;
+}
+
+/**
+ * Where `quote` stood in `text`, which no longer holds it: the nearest lines before and after it in
+ * the file as it was `written` that both files hold once. None when nothing there says it.
+ */
+function placesLeft(text: string, written: string, quote: string): number[] {
+  const start = written.indexOf(quote);
+  if (start < 0) return [];
+  const now = linesStandingOnce(text);
+  const kept = [...linesStandingOnce(written).values()].filter(({ line }) => now.has(line));
+  const before = kept.filter(({ at, line }) => at + line.length <= start).at(-1);
+  const after = kept.find(({ at }) => at >= start + quote.length);
+  return [before, after]
+    .flatMap((found) => (found === undefined ? undefined : now.get(found.line)) ?? [])
+    .map(({ at }) => at)
+    .sort((one, other) => one - other);
+}
+
+/**
+ * A file whole, or its start and the text around each place `quote` stands. Where it stands nowhere
+ * any more, the file as it was `written` tells the place it was taken from.
+ */
+export function placeSource(
+  path: string,
+  text: string,
+  quote: string,
+  written: string | null = null,
+): OwnerRuleWrittenSource {
   if (text.length <= FILE_CHARACTERS) return { path, text, cut: false };
   const places: number[] = [];
   for (
@@ -46,6 +91,7 @@ export function placeSource(path: string, text: string, quote: string): OwnerRul
     at = text.indexOf(quote, at + quote.length)
   )
     places.push(at);
+  if (places.length === 0 && written !== null) places.push(...placesLeft(text, written, quote));
   // The start names what the file is and what it imports.
   const share = Math.floor(FILE_CHARACTERS / (places.length + 1));
   const windows = [
