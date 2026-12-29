@@ -28,7 +28,7 @@ import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
-import { ruleEnding, rulePartsOver } from "../src/rule-sentences-over.js";
+import { ruleEndings, rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
   captureStoreScene,
@@ -615,7 +615,7 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
   it("leaves a rule ended for words said at the very time it ended", async () => {
     const f = await scene({ over: "ended" });
     await f.endWhole("retired");
-    const ending = await f.inStore((store) => ruleEnding(store, f.ruleId));
+    const [ending] = await f.inStore((store) => ruleEndings(store, f.ruleId));
 
     expect(await f.capture({ turn: AGAIN, at: new Date(ending!.recordedAt!) })).toMatchObject({
       instructionCandidateCount: 0,
@@ -623,9 +623,9 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
     expect(await f.inForce()).toBe(false);
   });
 
-  it("brings a dormant rule back by words said before it went to rest", async () => {
-    const f = await scene({ over: "ended" });
-    await f.inStore((store) =>
+  /** The rule rests: nothing used it. */
+  const rest = (f: Awaited<ReturnType<typeof scene>>) =>
+    f.inStore((store) =>
       changeKnowledgeRule(store, {
         ruleId: f.ruleId,
         request: {
@@ -637,11 +637,100 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
         },
       }),
     );
-    expect(await f.inForce()).toBe(false);
+  /** The owner ends the rule, or takes the end back. */
+  const ownerChanges = (
+    f: Awaited<ReturnType<typeof scene>>,
+    change:
+      { toState: "retired"; reason: "owner_said" } | { toState: "active"; reason: "restored" },
+  ) =>
+    f.inStore((store) =>
+      changeKnowledgeRule(store, {
+        ruleId: f.ruleId,
+        request: { kind: "state", ...change, by: "owner", evidenceRefs: [] },
+      }),
+    );
+  const laterInForce = async (f: Awaited<ReturnType<typeof scene>>) =>
+    !(await f.planning()).inactiveRuleIds.has(laterId);
+
+  it.each([unrelated, contradicts])(
+    "wakes a dormant rule for older words, without the sentences a later rule took ($relation)",
+    async (verdict) => {
+      const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+      await rest(f);
+      await f.conflictAnswer(verdict);
+      expect(await f.inForce()).toBe(false);
+
+      expect(await f.capture({ turn: AGAIN, at: BETWEEN })).toMatchObject({
+        instructionCandidateCount: 0,
+      });
+
+      expect(await f.inForce()).toBe(true);
+      expect(await f.note()).toContain(OVER);
+      expect(await laterInForce(f)).toBe(true);
+      expect(await f.judged()).toBe(0);
+      const { assessed } = await readInstructionCaptureState(f.root);
+      expect(assessed.at(-1)?.coveredUnknown).toBe("covered_rule_parts_over");
+    },
+  );
+
+  it("brings a dormant rule back whole by words said after the later rule", async () => {
+    const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+    await rest(f);
 
     expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
       instructionCandidateCount: 1,
     });
+
+    expect(await f.apply()).toMatchObject({ status: "applied" });
+    expect(await f.inForce()).toBe(true);
+    expect(await f.note()).toBe("");
+  });
+
+  it("leaves a dormant rule at rest when the check disagrees with the older words", async () => {
+    const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID, crossCheck: "disagree" });
+    await rest(f);
+
+    await f.capture({ turn: AGAIN, at: BETWEEN });
+
+    expect(await f.inForce()).toBe(false);
+  });
+
+  it("keeps a replaced rule the owner then ended over, once the later rule is said again", async () => {
+    const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+    await f.endWhole("superseded");
+    await ownerChanges(f, { toState: "retired", reason: "owner_said" });
+    const [retired, replaced] = await f.inStore((store) => ruleEndings(store, f.ruleId));
+    expect(retired?.by).toBeNull();
+    expect(replaced?.by).toBe(laterId);
+    const after = (iso: string, ms: number) => new Date(Date.parse(iso) + ms);
+    const between = after(retired!.recordedAt!, 1);
+    // Said after the owner ended the rule, and before the owner said the later one again.
+    await recordRuleSource(
+      f.root,
+      sourceOf(laterId, `${LATER_SENTENCE} Again.`, after(retired!.recordedAt!, 2).toISOString()),
+    );
+
+    expect(await f.capture({ turn: AGAIN, at: between })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+    expect(await f.inForce()).toBe(false);
+  });
+
+  it("asks for words later than the last of two endings with a time in force between", async () => {
+    const f = await scene({ over: "ended" });
+    await f.endWhole("retired");
+    await ownerChanges(f, { toState: "active", reason: "restored" });
+    await ownerChanges(f, { toState: "retired", reason: "owner_said" });
+    const endings = await f.inStore((store) => ruleEndings(store, f.ruleId));
+    expect(endings).toHaveLength(1);
+
+    expect(
+      await f.capture({
+        turn: AGAIN,
+        at: new Date(Date.parse(endings[0]!.recordedAt!) - 1),
+      }),
+    ).toMatchObject({ instructionCandidateCount: 0 });
+    expect(await f.inForce()).toBe(false);
   });
 
   it("does not count an ending that was taken back before the last one", async () => {
@@ -671,7 +760,7 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
   it("dates an ending by the version that recorded it, whatever is written since", async () => {
     const f = await scene({ over: "ended" });
     await f.endWhole("retired");
-    const ended = await f.inStore((store) => ruleEnding(store, f.ruleId));
+    const ended = await f.inStore((store) => ruleEndings(store, f.ruleId));
     await f.inStore((store) =>
       changeKnowledgeRule(store, {
         ruleId: f.ruleId,
@@ -685,8 +774,8 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       }),
     );
 
-    expect(ended).toEqual({ by: null, recordedAt: expect.any(String) as string });
-    expect(await f.inStore((store) => ruleEnding(store, f.ruleId))).toEqual(ended);
+    expect(ended).toEqual([{ by: null, recordedAt: expect.any(String) as string }]);
+    expect(await f.inStore((store) => ruleEndings(store, f.ruleId))).toEqual(ended);
   });
 
   it.each([

@@ -17,7 +17,7 @@ import {
   type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
-import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { changeKnowledgeRule, readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
@@ -81,31 +81,34 @@ export async function rulePartsOver(
 }
 
 /**
- * What ended a rule that is out of force, or null when nothing did. A dormant rule has not ended: it
- * rests because nothing used it, and the owner's words bring it back whenever they were said. A
- * profile version that does not read tells neither when nor by what, so the rule counts as over
- * since its newest version, which words the owner says from now on are always later than.
+ * Everything that ended a rule since it was last in force, newest first; none for a rule that has
+ * not ended. A rule can be replaced and then retired, and words bring it back only when they are
+ * later than both. A dormant rule has not ended: it rests because nothing used it, and the owner's
+ * words bring it back whenever they were said. A profile version that does not read tells neither
+ * when nor by what, so the rule counts as over since its newest version, which words the owner says
+ * from now on are always later than.
  */
-export async function ruleEnding(
+export async function ruleEndings(
   storage: KnowledgeStoreStorage,
   ruleId: string,
-): Promise<RulePartOver | null> {
+): Promise<RulePartOver[]> {
   const ledger = readKnowledgeStore(storage);
   const history = (ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []).toReversed();
   const recordedAt = (version: number | undefined) =>
     ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
-  let ending: { state: string; by: string | null; recordedAt: string | null } | null = null;
+  const endings: (RulePartOver & { state: string })[] = [];
   for (const { version, contentHash } of history) {
     if (contentHash === null) break;
     const profile = await readProfileVersion(storage, ruleId, version, contentHash);
-    if (profile === null) return { by: null, recordedAt: recordedAt(history[0]?.version) };
+    if (profile === null) return [{ by: null, recordedAt: recordedAt(history[0]?.version) }];
     const { state, supersededBy: by } = profile;
     if (state === "active" || state === "dormant") break;
-    // Later versions that change something else keep the ending they found.
-    if (ending !== null && ending.state !== state) break;
-    ending = { state, by, recordedAt: recordedAt(version) };
+    const later = endings.at(-1);
+    // Later versions that change something else keep the ending they found, with its first time.
+    if (later?.state === state && later.by === by) later.recordedAt = recordedAt(version);
+    else endings.push({ state, by, recordedAt: recordedAt(version) });
   }
-  return ending === null ? null : { by: ending.by, recordedAt: ending.recordedAt };
+  return endings.map(({ by, recordedAt: at }) => ({ by, recordedAt: at }));
 }
 
 /** The rule's profile as one version of the store holds it; null, with a warning, when unread. */
@@ -159,25 +162,47 @@ export async function ruleOverSince(
 ): Promise<boolean> {
   const ruleId = generatedRuleIdOf(path);
   if (ruleId === undefined || ((await store?.readTargetState(path)) ?? null) === null) return false;
-  const ending = await withKnowledgeStoreAt(root, (storage) => ruleEnding(storage, ruleId));
-  return ending !== null && overSince(root, [ending], saidAt);
+  const endings = await withKnowledgeStoreAt(root, (storage) => ruleEndings(storage, ruleId));
+  return overSince(root, endings, saidAt);
 }
 
 /**
  * Whether a sentence of the rule at `path` ended or was replaced after `saidAt`, so words of that
- * time leave the rule as it is.
+ * time bring none of its sentences back. A dormant rule keeps the sentences it had given up.
  */
 export async function sentencesOverSince(
   root: string,
-  store: Pick<StoreInstructionPlanning, "partsOver"> | null,
+  store: Pick<StoreInstructionPlanning, "partsNote"> | null,
   path: string | null,
   saidAt: string | null,
 ): Promise<boolean> {
   const ruleId = path === null ? undefined : generatedRuleIdOf(path);
-  if (path === null || ruleId === undefined || (store?.partsOver(path) ?? null) === null)
-    return false;
+  if (path === null || ruleId === undefined || (store?.partsNote(path) ?? "") === "") return false;
   const parts = await withKnowledgeStoreAt(root, (storage) => rulePartsOver(storage, ruleId));
   return overSince(root, parts, saidAt);
+}
+
+/**
+ * Puts a dormant rule in force for words older than what took some of its sentences: the words
+ * state the rule, so it no longer rests, and those sentences stay over. Any other rule stays as it
+ * is. The rule's text is not written, so no later rule is judged or ended by it.
+ */
+export async function wakeRuleAsItStands(root: string, ruleId: string, now: Date): Promise<void> {
+  await withKnowledgeStoreAt(root, async (storage) => {
+    const profile = await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId);
+    if (profile?.state !== "dormant") return;
+    await changeKnowledgeRule(storage, {
+      ruleId,
+      request: {
+        kind: "state",
+        toState: "active",
+        reason: "stated",
+        by: "owner",
+        evidenceRefs: [],
+      },
+      now,
+    });
+  });
 }
 
 /**
@@ -197,7 +222,6 @@ export async function planWordsSaidNow(input: {
   if (path === null) return whole;
   if (await ruleOverSince(repositoryRoot, store, path, await saidAt()))
     return { ...whole, reasonIds: [...whole.reasonIds, RESTATES_INACTIVE_RULE] };
-  if ((store?.partsOver(path) ?? null) === null) return whole;
   if (!(await sentencesOverSince(repositoryRoot, store, path, await saidAt()))) return whole;
   const asItStands = await plan("said_before");
   return { ...asItStands, reasonIds: [...asItStands.reasonIds, SENTENCES_OVER_SINCE] };
