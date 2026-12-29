@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0537](0537-degrade-over-budget-scans-by-priority.md) (budget admission, coverage, priority classes)
+Amended by: [ADR-0831](../../maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (a file whose stamp matches is not read during the scan)
 
 ## Context
 

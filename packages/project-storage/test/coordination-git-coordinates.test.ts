@@ -140,6 +140,15 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
     await reuses(worktree, moved);
   });
 
+  it("asks Git once for both discoveries when no variable tells them apart", async () => {
+    const { worktree } = await linkedWorktree();
+    const observed = await gitCoordinates(worktree, { discovery: "path" });
+    await reuses(worktree, observed, "environment");
+    const other = await linkedWorktree();
+    const fromEnvironment = await gitCoordinates(other.worktree);
+    await reuses(other.worktree, fromEnvironment, "path");
+  });
+
   it("reuses path discovery while GIT_DIR is set, and environment discovery never", async () => {
     const { main, worktree, gitDirectory } = await linkedWorktree();
     process.env.GIT_DIR = resolve(main, ".git");

@@ -15,7 +15,7 @@ const failure = {
   error: { code: "EACCES", message: "permission denied" },
 };
 
-vi.mock("../src/knowledge-command.js", () => ({
+vi.mock("../src/knowledge-migration-command.js", () => ({
   runKnowledgeMigration: ({ io }: { io: CliIo }) => {
     io.stdout(JSON.stringify(failure));
     return Promise.resolve(1);

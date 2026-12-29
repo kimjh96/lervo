@@ -7,6 +7,7 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { readCachedBaseTurn, type CachedBaseTurn } from "./terminal-cached-base-turn.js";
+import { codedFailureMessage } from "./terminal-coded-message.js";
 import { TERMINAL_OBSERVATION_POLICY_VERSION } from "./terminal-event-coordinates.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import {
@@ -58,6 +59,16 @@ function endedAtCachedPrompt(
     marker !== null &&
     Date.parse(marker.openedAt) < turn.deliveredAtMs &&
     openTurnSettlesHere(marker, provider, executionRoot)
+  );
+}
+
+/** What a Stop says when it could not record the turn below: only its error output can. */
+export function cachedBaseTurnNotRecorded(error: unknown): string {
+  return codedFailureMessage(
+    "cached_base_turn_not_recorded",
+    [],
+    "Lervo could not record the turn this Stop ended, whose prompt had no prepared context",
+    error,
   );
 }
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_00354bab51ff8c60ab2189d1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Looking for where a stale document's removed file or name went, Lervo skips files the knowledge policy excludes and finds files whose path is not ASCII."

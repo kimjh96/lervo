@@ -1,7 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { documentFreshnessCommitSuspicions } from "./document-freshness-commit-gate.js";
+import {
+  documentFreshnessCommitSuspicions,
+  type DocumentFreshnessMergeSides,
+} from "./document-freshness-commit-gate.js";
 import {
   documentFreshnessCheckoutDigest,
   documentFreshnessKind,
@@ -154,6 +157,8 @@ export async function checkDocumentFreshnessAtCommit(input: {
   stateRoot?: string;
   /** Every path the commit may change; null when Git could not list them. */
   stagedPaths: readonly string[] | null;
+  /** Set when the commit ends a merge. */
+  merge?: DocumentFreshnessMergeSides | undefined;
   /**
    * The commit HEAD is on before this one, which a miss names so that the turn end clears it only
    * after it checked the commit made from there. Absent when the caller could not know it.
@@ -223,6 +228,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
     documentFreshnessCommitSuspicions({
       web,
       stagedPaths: staged,
+      merge: input.merge,
       exists: (path) => present.has(path),
       kindOf: (path) =>
         documentFreshnessKind({

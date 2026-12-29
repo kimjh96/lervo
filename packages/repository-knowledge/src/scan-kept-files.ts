@@ -22,8 +22,8 @@ export async function scanKeepingFileCaches(
   input: RepositoryKnowledgeScanInput,
   store: PreparationCacheStore,
   observations: RepositoryScanObservations,
-  /** The paths whose text the caller reads from the scan; every other unchanged text is deferred. */
-  holdsText?: (path: string) => boolean,
+  /** Whether the caller reads the text of these bytes; every other unchanged text is deferred. */
+  needsText?: (path: string, contentHash: string) => boolean,
 ): Promise<{
   /** Units the cache served hold only their identities (ADR-0842). */
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
@@ -34,7 +34,7 @@ export async function scanKeepingFileCaches(
   const fileReadCache = new RepositoryFileReadCache(
     await store.read("file-reads"),
     Date.now,
-    holdsText,
+    needsText,
   );
   const scanned = await scanRepositoryKnowledgeFingerprinted(
     { ...input, fileReadCache },

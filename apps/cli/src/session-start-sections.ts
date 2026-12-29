@@ -8,6 +8,8 @@ const KEPT_LONGEST_FIRST = [
   // Its delivery is already recorded, so it must be in the answer: it is chosen within
   // `startKnowledgeRoom`, which leaves the notice its place.
   "knowledge",
+  // What the start could not bring, which nothing else says.
+  "failures",
   // Names the epoch that later calls look for in the transcript.
   "epoch",
   "identity",
