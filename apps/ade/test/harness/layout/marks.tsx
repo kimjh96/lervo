@@ -11,7 +11,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import "../../../src/app/launch.css";
-import { useLaunchViewLeaves } from "../../../src/app/App/launch";
+import { LAUNCH_VIEW_ID, useLaunchViewLeaves } from "../../../src/app/App/launch";
 import { useAgentStore, WorkingMarks } from "../../../src/features/agents";
 import { useWorkspaceStore, type Workspace, WorkspaceList } from "../../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../../src/ports";
@@ -48,12 +48,15 @@ const CONVERSATIONS = [
   conversation("wsp_third", 1),
 ];
 
+/** Finds the launch view in the page. */
+export const LAUNCH_VIEW = `#${LAUNCH_VIEW_ID}`;
+
 /** The launch view, drawn outside React as `index.html` draws it before any script runs. */
 function Launch(props: { launched: boolean }) {
   useLayoutEffect(() => {
-    if (document.getElementById("launch") !== null) return;
+    if (document.getElementById(LAUNCH_VIEW_ID) !== null) return;
     const view = document.createElement("div");
-    view.id = "launch";
+    view.id = LAUNCH_VIEW_ID;
     view.className = "launch";
     const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     mark.setAttribute("class", "launch-mark");
@@ -97,7 +100,7 @@ export function marks(root: Root, intl: IntlShape): void {
     arrived: new Set(),
     folded: new Set(["wsp_parent"]),
   });
-  document.getElementById("launch")?.remove();
+  document.getElementById(LAUNCH_VIEW_ID)?.remove();
   shown += 1;
   render(root, intl, <Launch launched={false} />);
 }
@@ -133,7 +136,7 @@ export function marksWorking(root: Root, intl: IntlShape): void {
       ),
     ),
   });
-  document.getElementById("launch")?.remove();
+  document.getElementById(LAUNCH_VIEW_ID)?.remove();
   shown += 1;
   render(root, intl, null);
 }

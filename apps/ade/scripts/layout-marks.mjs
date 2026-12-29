@@ -20,6 +20,9 @@ import assert from "node:assert/strict";
 
 import { arrivalFades, keepArrivalFades } from "./arrival-fades.mjs";
 
+/** The launch view the page draws, as the page names it. */
+const launchViewOf = (page) => page.evaluate(() => globalThis.__layout.launchView);
+
 /** How late the first frame comes, as a part of `enter`. */
 const LATE = [0, 0.6];
 
@@ -147,13 +150,18 @@ export const marksChecks = {
       { width, height: height / 2 },
     ]) {
       await page.setViewportSize(size);
-      const { view, mark } = await page.evaluate(() => {
-        const box = (selector) => {
-          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
-          return { x, y, width, height };
-        };
-        return { view: box("#launch"), mark: box("#launch .launch-mark") };
-      });
+      const { view, mark } = await page.evaluate(
+        (launch) => {
+          const box = (selector) => {
+            const { x, y, width, height } = document
+              .querySelector(selector)
+              .getBoundingClientRect();
+            return { x, y, width, height };
+          };
+          return { view: box(launch), mark: box(`${launch} .launch-mark`) };
+        },
+        await launchViewOf(page),
+      );
       assert.deepEqual(view, mark, "the launch view is not as large as its mark");
       const off = [2 * mark.x + mark.width - size.width, 2 * mark.y + mark.height - size.height];
       assert.ok(
@@ -164,8 +172,12 @@ export const marksChecks = {
     await page.setViewportSize({ width, height });
   },
 
-  "the launch view leaves on its own fade, then goes": (page) =>
-    everyLateness(page, { change: ["marksLaunch"], names: ["lervo-leave"], gone: "#launch" }),
+  "the launch view leaves on its own fade, then goes": async (page) =>
+    everyLateness(page, {
+      change: ["marksLaunch"],
+      names: ["lervo-leave"],
+      gone: await launchViewOf(page),
+    }),
 
   "a pinned row arrives on its own fade": (page) =>
     everyLateness(page, { change: ["marksPin", "wsp_third"] }),
