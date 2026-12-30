@@ -81,6 +81,38 @@ it("keeps the whole question when nothing smaller can be asked", async () => {
   expect(await asked(open, () => ["docs/gone.md"])).toEqual({ question: "d,c,b,a", questions: 1 });
 });
 
+it.each([
+  ["a path it names", "src/data.bin", "src/data.bin"],
+  ["a path below a folder it names", "src/icons", "src/icons/a.png"],
+  ["a path below a folder it names with a slash", "src/icons/", "src/icons/a.png"],
+])("leaves out one reason of a suspicion for %s, and asks its others", async (_, named, path) => {
+  const reasons = [named, "src/a.ts", "src/icons-list.ts"].map((target) => ({
+    ...{ reason: "path_changed", target: `path:${target}`, line: 1, via: null },
+  }));
+  const one = {
+    suspicionSetId: "one",
+    document: { documentPath: "docs/one.md", reasons },
+  } as unknown as QueuedDocumentFreshnessSuspicion;
+  const findingOf = async (part: readonly QueuedDocumentFreshnessSuspicion[]) =>
+    ({
+      findingDigest: part
+        .flatMap(({ suspicionSetId, document }) =>
+          document.reasons.map(
+            ({ target }) => `${suspicionSetId} ${document.documentPath} ${target}`,
+          ),
+        )
+        .join(),
+    }) as DocumentFreshnessFindingV1;
+  const finding = await askableFinding({
+    open: [one],
+    findingOf,
+    givenUp: ({ findingDigest }) => (findingDigest.includes(`path:${named},`) ? [path] : null),
+  });
+  expect(finding.findingDigest).toBe(
+    "one docs/one.md path:src/a.ts,one docs/one.md path:src/icons-list.ts",
+  );
+});
+
 it("looks past a bounded number of given-up questions", async () => {
   const many = Array.from({ length: 64 }, (_, at) => suspicion(`s${at}`));
   const { question, questions } = await asked(many, () => []);
