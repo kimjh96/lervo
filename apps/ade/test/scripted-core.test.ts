@@ -27,6 +27,7 @@ describe("the environment of a shell the harness opens", () => {
     expect(() => inserting(there, missing)).toThrow(missing);
     expect(() => inserting(directory)).toThrow(directory);
     expect(inserting(there).DYLD_INSERT_LIBRARIES).toBe(there);
+    expect(inserting(there, there).DYLD_INSERT_LIBRARIES).toBe(`${there}:${there}`);
   });
 
   it("asks for no library when none is inserted", () => {
