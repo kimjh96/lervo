@@ -66,7 +66,8 @@ export interface RepositoryFileReading {
   notText: "binary_content" | "invalid_utf8" | null;
 }
 
-function fileReading(bytes: Uint8Array): RepositoryFileReading {
+/** What these bytes of a file say. */
+export function fileReading(bytes: Uint8Array): RepositoryFileReading {
   const read = { byteCount: bytes.byteLength, contentHash: sha256(bytes) };
   if (bytes.includes(0)) return { ...read, content: null, notText: "binary_content" };
   try {

@@ -498,6 +498,8 @@ export {
 export {
   inspectKnowledgeResidentHealth,
   recordKnowledgeResidentHealth,
+  RESIDENT_HEALTH_PATH,
+  RESIDENT_HEALTH_READ_FAILED,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
 export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";

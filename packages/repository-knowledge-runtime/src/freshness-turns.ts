@@ -96,6 +96,8 @@ export function freshnessSlots<Finding>(input: {
     remaining: () => queue.length,
     othersWait: () => standby.length > 0,
     standbyTaken: () => standbyTaken,
+    /** The same slot goes on with a smaller question about the same document (ADR-1134). */
+    goOnWith: (finding: Finding): void => void queue.unshift(finding),
     passOn(): void {
       const elapsed = input.now().getTime() - startedAt;
       if (input.signal.aborted || elapsed >= FRESHNESS_STANDBY_MILLISECONDS) return;

@@ -6,7 +6,12 @@ import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, type Stats } from
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { isSqliteLockContention, openSqliteDatabase } from "@lervo/sqlite-connection";
+import {
+  isSqliteLockContention,
+  openSqliteDatabase,
+  SQLITE_UNUSABLE_FILE_RESULTS,
+  sqliteResultName,
+} from "@lervo/sqlite-connection";
 
 import { codeOf, refused, type KeptFoldWrite } from "./kept-fold-file.js";
 
@@ -42,17 +47,7 @@ const BUSY_TIMEOUT_MS = 2_000;
 
 /** The SQLite code of a refused statement by name, or the file system's code. */
 export function failureCode(error: unknown): string {
-  const errcode = (error as { errcode?: unknown } | null)?.errcode;
-  if (typeof errcode !== "number") return codeOf(error);
-  const names: Readonly<Record<number, string>> = {
-    8: "SQLITE_READONLY",
-    10: "SQLITE_IOERR",
-    11: "SQLITE_CORRUPT",
-    13: "SQLITE_FULL",
-    14: "SQLITE_CANTOPEN",
-    26: "SQLITE_NOTADB",
-  };
-  return names[errcode & 0xff] ?? `SQLITE_${errcode & 0xff}`;
+  return sqliteResultName(error) ?? codeOf(error);
 }
 
 /** An open fold database, and whether the file at the fold's path is still the one it opened. */
@@ -87,7 +82,7 @@ export function openFoldDatabase(
   if (!(opened instanceof Error)) return placed(opened, join(directory, file));
   if (isSqliteLockContention(opened)) return { refused: refused("busy") };
   const code = failureCode(opened);
-  if (readOnly || (code !== "SQLITE_NOTADB" && code !== "SQLITE_CORRUPT"))
+  if (readOnly || !SQLITE_UNUSABLE_FILE_RESULTS.has(code))
     return { refused: refused("unwritable", { code }) };
   // A projection that does not read is folded again from the store's events (invariant 4).
   for (const suffix of FOLD_FILE_PARTS) rmSync(join(directory, file + suffix), { force: true });

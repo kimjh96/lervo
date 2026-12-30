@@ -47,6 +47,11 @@ export interface DocumentFreshnessDependencyWitness {
    * about one is never settled by this judgment. Left out when there is none.
    */
   unread?: string[];
+  /**
+   * ADR-1134: changed folders whose changes the judgment read as a list, because one question cannot
+   * carry them whole. Left out when there is none.
+   */
+  listed?: string[];
   /** ADR-1066: the removed code names the judgment was asked about, left out when there is none. */
   removedNames?: string[];
   /**

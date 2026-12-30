@@ -5,6 +5,7 @@ import {
   type DocumentFreshnessQuestion,
 } from "./document-freshness-assessment.js";
 import { suspicionChangedPaths } from "./document-freshness-queued-findings.js";
+import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
 import { existingCommits, residentGit } from "./document-freshness-resident-git.js";
 import {
   MAXIMUM_SUSPICION_REASONS,
@@ -21,9 +22,10 @@ import { canonicalJson } from "./integrity.js";
 /**
  * The most bytes of change one question joins. A request has room for 80 KiB of evidence, 12 KiB
  * of it for related documents, and a finding whose evidence was cut is never sent, so a suspicion
- * that needs more waits for a question of its own instead of holding the others back.
+ * that needs more waits for a question of its own instead of holding the others back. A folder whose
+ * changes are larger is told by a list (ADR-1134).
  */
-const MAXIMUM_JOINED_CHANGE_BYTES = 64 * 1024;
+export const MAXIMUM_JOINED_CHANGE_BYTES = 64 * 1024;
 
 /** The names Git gives a blob of these bytes, in either object format. */
 export function gitBlobNames(bytes: Uint8Array): string[] {
@@ -66,7 +68,8 @@ export async function raisedRevisions(
  * ADR-0716: a queued suspicion is settled when the document was updated after the change that
  * raised it (its bytes differ from those at the change's revision, or from the settled hash), or
  * when a verified no-change assessment of the current bytes answered it (ADR-1117). When neither
- * the revision nor a settled hash gives the earlier bytes, the suspicion stays open.
+ * the revision nor a settled hash gives the earlier bytes, the suspicion stays open. Of one whose
+ * reasons were asked apart, only the reasons without an answer stay open (ADR-1134).
  */
 export function openSuspicions(input: {
   suspicions: readonly QueuedDocumentFreshnessSuspicion[];
@@ -76,7 +79,7 @@ export function openSuspicions(input: {
   answered: readonly DocumentFreshnessQuestion[];
 }): QueuedDocumentFreshnessSuspicion[] {
   const { documentHash, blobNames } = input.document;
-  return input.suspicions.filter((suspicion) => {
+  return input.suspicions.flatMap((suspicion) => {
     const { occurredAt, document } = suspicion;
     const object = input.revisions.documents.get(raisedLookup(suspicion) ?? "") ?? null;
     const settledHash = document.settlement?.documentHash ?? null;
@@ -84,11 +87,20 @@ export function openSuspicions(input: {
       object === null
         ? settledHash !== null && settledHash !== documentHash
         : !blobNames.includes(object);
-    const raised = { raisedAt: occurredAt, reasons: document.reasons };
-    return (
-      !updated &&
-      !input.answered.some((question) => documentFreshnessQuestionAnswers(question, raised))
+    const answers = (reasons: typeof document.reasons) =>
+      input.answered.some((question) =>
+        documentFreshnessQuestionAnswers(question, { raisedAt: occurredAt, reasons }),
+      );
+    if (updated || answers(document.reasons)) return [];
+    // A reason that asks nothing is answered by any answer, so it goes only with the last that asks.
+    const asks = document.reasons.filter(({ reason }) => documentFreshnessReasonAsks(reason));
+    const open = asks.filter((reason) => !answers([reason]));
+    if (open.length === asks.length) return [suspicion];
+    if (open.length === 0) return [];
+    const reasons = document.reasons.filter(
+      (reason) => open.includes(reason) || !asks.includes(reason),
     );
+    return [{ ...suspicion, document: { ...document, reasons } }];
   });
 }
 

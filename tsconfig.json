@@ -58,6 +58,7 @@
       "@lervo/knowledge-graph": ["packages/knowledge-graph/src/index.ts"],
       "@lervo/message-catalog": ["packages/message-catalog/src/index.ts"],
       "@lervo/bounded-process": ["packages/bounded-process/src/index.ts"],
+      "@lervo/prepared-folder": ["packages/prepared-folder/src/index.ts"],
       "@lervo/sqlite-connection": ["packages/sqlite-connection/src/index.ts"],
       "@lervo/node-work-admission": ["packages/node-work-admission/src/index.ts"],
       "@lervo/node-runtime": ["apps/node-runtime/src/index.ts"],

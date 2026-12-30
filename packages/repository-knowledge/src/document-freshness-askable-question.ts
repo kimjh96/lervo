@@ -21,16 +21,33 @@ const MAXIMUM_GIVEN_UP_QUESTIONS = 16;
 
 type Open = readonly QueuedDocumentFreshnessSuspicion[];
 
-/** The suspicions left once those that name one of `paths` are out. */
+/**
+ * ADR-1134: `open` as one suspicion for each reason, in the same order. One change can raise many
+ * reasons at once, and one of them that cannot be asked holds back no other.
+ */
+const byReason = (open: Open): Open =>
+  open.flatMap((item) =>
+    item.document.reasons.map((reason) => ({
+      ...item,
+      document: { ...item.document, reasons: [reason] },
+    })),
+  );
+
+/** The reasons left once those that name one of `paths`, or a folder above it, are out. */
 function withoutPaths(open: Open, paths: readonly string[]): Open {
-  const barred = new Set(paths);
-  return open.filter((item) => !suspicionPaths(item).some((path) => barred.has(path)));
+  return open.filter(
+    (item) =>
+      !suspicionPaths(item).some((named) =>
+        // A named folder stands for every path below it (ADR-1134).
+        paths.some((path) => path === named || path.startsWith(`${named.replace(/\/$/u, "")}/`)),
+      ),
+  );
 }
 
 /**
  * The finding over all of `open` (newest first), or over the part of it that can be asked. Of a
- * question that was given up, the suspicions that name the paths it was given up for are left out;
- * when that leaves none, or no path is known, the newer half is tried. A suspicion that cannot be
+ * question that was given up, the reasons that name the paths it was given up for are left out;
+ * when that leaves none, or no path is known, the newer half is tried. A reason that cannot be
  * asked alone is left out, with those that name the same paths, and the rest starts over. What is
  * left out stays open. When nothing can be asked, it is the finding over all of `open`.
  */
@@ -40,14 +57,14 @@ export async function askableFinding(input: {
   givenUp: GivenUpFreshnessQuestion;
 }): Promise<DocumentFreshnessFindingV1> {
   const whole = await input.findingOf(input.open);
-  let left = input.open;
-  let tried = input.open;
+  let left = byReason(input.open);
+  let tried = left;
   let finding = whole;
   for (let count = 0; count < MAXIMUM_GIVEN_UP_QUESTIONS; count += 1) {
     const paths = input.givenUp(finding);
     if (paths === null) return finding;
     const others = withoutPaths(tried, paths);
-    // What no suspicion names, such as a broken link, stands in every smaller question too.
+    // What no reason names, such as a broken link, stands in every smaller question too.
     if (paths.length > 0 && others.length === tried.length) return whole;
     if (others.length > 0 && others.length < tried.length) tried = others;
     else if (tried.length > 1) tried = tried.slice(0, Math.ceil(tried.length / 2));
