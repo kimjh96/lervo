@@ -49,6 +49,7 @@ export interface InstructionCaptureContext {
 /** Why a governed call was put off instead of answered or failed. */
 export type GovernedCallDeferral =
   | "knowledge_authority_unavailable"
+  | "knowledge_cancelled"
   | "knowledge_capacity_unavailable"
   | "knowledge_foreground_yield"
   | "knowledge_provider_paused"
@@ -310,6 +311,10 @@ async function admitAndCall<Unneeded extends null>(
         await pauseKnowledgeProviderFailure(context, error);
         return { status: "deferred", reason: "knowledge_provider_paused", attempted: true };
       }
+      // The resident stopped or lost its lease while the provider answered: the call was cut, and
+      // says nothing about what it asked.
+      if (context.signal.aborted)
+        return { status: "deferred", reason: "knowledge_cancelled", attempted: true };
       return { status: "failed" };
     }
     await recordCaptureUsage({ ...measured, usage: result.usage });

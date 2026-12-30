@@ -28,6 +28,7 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 - `knowledge_capacity_unavailable`: the host had no free call slot.
 - `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
 - `knowledge_provider_paused`: the provider is paused on this host.
+- `knowledge_cancelled`: the call was cut because the resident stopped or lost its lease. It was sent, so its tokens may be spent.
 - `provider_not_admitted`: the repository's background work has no admitted provider.
 - `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
 

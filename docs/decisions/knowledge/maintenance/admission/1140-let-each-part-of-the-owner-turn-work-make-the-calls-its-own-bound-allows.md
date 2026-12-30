@@ -23,14 +23,14 @@ The bound of the review, four calls in a cycle (ADR-1068), and the bound of the 
 
 **The owner-turn work has no call that its parts share. Each part makes the calls its own bound allows.** Every part already had such a bound, and the one-shot worker, which never had the shared call, already ran by them:
 
-| Part of the owner-turn work  | Its bound in one turn                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------- |
-| capture of the owner's words | 4 assessments, each with at most one cross-check; 2 cited rules; 1 review of held rules |
-| scope of owner rules         | 4 rules, each a proposal and its check                                                  |
-| enforcement of owner rules   | 1 rule, a proposal and its check                                                        |
-| review of the rules in force | no further question once 4 calls have run                                               |
-| judgment of unchecked turns  | 3 judgment calls for one turn (ADR-0745)                                                |
-| rise of agents' memory       | once in 6 hours, a proposal and its check for each group                                |
+| Part of the owner-turn work  | Its bound in one turn                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| capture of the owner's words | 4 assessments, each with the checks its settlement asks for; 2 cited rules; 1 review of held rules |
+| scope of owner rules         | 4 rules, each a proposal and its check                                                             |
+| enforcement of owner rules   | 1 rule, a proposal and its check                                                                   |
+| review of the rules in force | no further question once 4 calls have run                                                          |
+| judgment of unchecked turns  | no further turn after 5 minutes; 3 judgment calls for each turn judged (ADR-0745)                  |
+| rise of agents' memory       | once in 6 hours, a proposal and its check for each group                                           |
 
 What stays:
 
@@ -51,6 +51,8 @@ What stays:
 
 - A backlog ends in fewer turns. The number of calls it takes is the same, because a part asks only about what is due.
 - A turn with a backlog holds the slot longer. The scope step took a median of 10.8 seconds in 51 turns of `axli`, with at most one shared call in each. Four rules therefore take a minute or two there. How long a turn with a full review takes is not measured.
+- The bound of 10 minutes is asked between parts, never inside one. A scope step that starts just before it and whose 8 calls each run to their limit of 2 minutes ends about 26 minutes into the turn, past the 20 minutes of ADR-0982, and an upgrade that waits for the turn waits as long. This is computed from the bounds and has not been seen.
+- A call that is cut because the resident stops or loses its lease is put off (`knowledge_cancelled`), not failed. The review then asks nothing more in that turn and asks the same question in the next. Before, each question left was asked into the cut turn and marked failed, which held it back for 6 hours.
 - A call is still put off while a turn runs and another class waits for the share. How often that happens to the review on an installed CLI is unknown.
 
 ## Verification
