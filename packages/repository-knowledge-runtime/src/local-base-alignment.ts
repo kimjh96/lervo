@@ -12,46 +12,21 @@ import { baseBranchCommits, type LervoBaseCommit } from "./base-branch-commits.j
 import { repositoryBaseBranch } from "./checkout-base-branch.js";
 import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "./knowledge-output-commit.js";
 import { LocalBaseGitError, localBaseGit as git } from "./local-base-git.js";
+import { clearCutMove } from "./local-base-cut-move.js";
 import { moveOverSameContent } from "./local-base-same-content.js";
-import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+import {
+  readLocalBaseRecord,
+  writeLocalBaseRecord,
+  type LocalBaseBegunMove,
+  type LocalBaseHoldReason,
+  type LocalBaseRecord,
+} from "./local-base-record.js";
 
 /** The reflog entry of every move, so `git reflog <base>` names the old tip as the undo. */
 const REFLOG_ACTION = "lervo: keep the base branch at its remote copy";
 const REMOTE = "origin";
 /** How long the base branch's fetch may take before the cycle records `fetch_failed`. */
 const FETCH_TIMEOUT_MS = 60_000;
-
-export const LOCAL_BASE_RECORD_PATH = ".lervo/state/knowledge/local-base.json";
-
-/** Why the base branch stays where it is. */
-export type LocalBaseHoldReason =
-  | "other_commits"
-  | "replay_conflict"
-  | "local_changes"
-  /** Fetching the remote base failed, so the remote copy may be stale and the branch stays. */
-  | "fetch_failed";
-
-export interface LocalBaseHold {
-  reason: LocalBaseHoldReason;
-  head: string;
-  since: string;
-}
-
-/** The last move that rewrote the branch, which `git reset --keep <from>` undoes. */
-export interface LocalBaseMove {
-  from: string;
-  to: string;
-  replayed: number;
-  at: string;
-}
-
-/** The private record attention reads: the current hold, the last rewrite, and its acknowledgement. */
-export interface LocalBaseRecord {
-  localBase?: LocalBaseHold;
-  localBaseMove?: LocalBaseMove;
-  /** The `to` of the last move the owner acknowledged, which ends its notice. */
-  acknowledgedMove?: string;
-}
 
 export type LocalBaseAlignment =
   /** `pending`: a commit landed during the alignment, so the move waits for the next cycle. */
@@ -67,6 +42,15 @@ export type LocalBaseAlignment =
       rewritten: boolean;
     }
   | { status: "held"; reason: LocalBaseHoldReason; head: string };
+
+/** The base branch when the checkout is on it, or null. */
+async function checkedOutBase(root: string): Promise<string | null> {
+  const base = await repositoryBaseBranch(root).catch(() => null);
+  const branch = (
+    await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
+  ).trim();
+  return branch === base ? base : null;
+}
 
 const isAncestor = (root: string, commit: string, of: string) =>
   git(root, ["merge-base", "--is-ancestor", commit, of]).then(
@@ -132,6 +116,53 @@ async function replayOnto(
   }
 }
 
+/** What an alignment knows of an earlier move, and where it writes down the one it begins. */
+export interface LocalBaseMoves {
+  /** The move that began and is not known to have ended. */
+  begun?: LocalBaseBegunMove;
+  /** Called before Git may write a file. */
+  begin(move: Omit<LocalBaseBegunMove, "at">): Promise<void>;
+  at: string;
+}
+
+const UNRECORDED_MOVES = (): LocalBaseMoves => ({
+  begin: async () => undefined,
+  at: new Date().toISOString(),
+});
+
+/**
+ * Ends the move `moves.begun` when Git was cut in it, so its files stop looking like edits. Null
+ * when there is none, or when an edit stands in its way and the branch is judged as always.
+ */
+async function endBegunMove(
+  root: string,
+  head: string,
+  moves: LocalBaseMoves,
+): Promise<LocalBaseAlignment | null> {
+  const { begun } = moves;
+  if (begun === undefined) return null;
+  const { from, to, replayed, rewritten } = begun;
+  if (head === to) return { status: "moved", from, to, replayed, rewritten };
+  if (head !== from) return null;
+  if ((await clearCutMove(root, begun, moves.at)) === "waits") return { status: "pending" };
+  const ended = await move(root, { from, to, replayed, rewritten }, moves);
+  return ended.status === "held" ? null : ended;
+}
+
+/** Brings the base branch to its remote copy, after ending a move that was cut. */
+export async function alignLocalBase(
+  root: string,
+  moves: LocalBaseMoves = UNRECORDED_MOVES(),
+): Promise<LocalBaseAlignment> {
+  const onBase = await checkedOutBase(root);
+  if (onBase === null) return { status: "not_on_base" };
+  const ended = await endBegunMove(root, (await git(root, ["rev-parse", "HEAD"])).trim(), moves);
+  // A rewrite is reported by itself, because its notice names one undo.
+  if (ended !== null && (ended.status !== "moved" || ended.rewritten)) return ended;
+  const aligned = await alignToRemote(root, onBase, moves);
+  return ended !== null && aligned.status === "current" ? ended : aligned;
+}
+
 /**
  * Brings the checked-out base branch to its remote copy as the last fetch saw it, keeping Lervo's
  * own commits on top. It fast-forwards when the branch holds nothing else. Otherwise the Lervo
@@ -140,12 +171,11 @@ async function replayOnto(
  * does a replay conflict or a refused reset. Throws when Git fails. It reads the last fetch only;
  * `alignAndRecordLocalBase` fetches first.
  */
-export async function alignLocalBase(root: string): Promise<LocalBaseAlignment> {
-  const base = await repositoryBaseBranch(root).catch(() => null);
-  const branch = (
-    await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
-  ).trim();
-  if (base === null || branch !== base) return { status: "not_on_base" };
+async function alignToRemote(
+  root: string,
+  base: string,
+  moves: LocalBaseMoves,
+): Promise<LocalBaseAlignment> {
   const remote = (
     await git(root, [
       "rev-parse",
@@ -158,7 +188,9 @@ export async function alignLocalBase(root: string): Promise<LocalBaseAlignment> 
   const head = (await git(root, ["rev-parse", "HEAD"])).trim();
   if (head === remote) return { status: "current" };
   // A fast-forward: the branch holds nothing the remote lacks.
-  if (await isAncestor(root, head, remote)) return move(root, head, remote, 0, false);
+  if (await isAncestor(root, head, remote)) {
+    return move(root, { from: head, to: remote, replayed: 0, rewritten: false }, moves);
+  }
   const commits = await baseBranchCommits(root, remote, head);
   if (commits.other.length > 0) return { status: "held", reason: "other_commits", head };
   const upstream =
@@ -172,32 +204,44 @@ export async function alignLocalBase(root: string): Promise<LocalBaseAlignment> 
     return { status: "current" };
   const target = replay.length === 0 ? remote : await replayOnto(root, remote, replay);
   if (target === null) return { status: "held", reason: "replay_conflict", head };
-  return move(root, head, target, replay.length, true);
+  return move(root, { from: head, to: target, replayed: replay.length, rewritten: true }, moves);
 }
 
 const headIs = async (root: string, head: string) =>
   (await git(root, ["rev-parse", "HEAD"])).trim() === head;
 
+/** Whether Git did what it was asked; throws when Git was stopped and gave no answer. */
+const answered = (running: Promise<string>): Promise<boolean> =>
+  running.then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof LocalBaseGitError && error.exitCode !== null) return false;
+      throw error;
+    },
+  );
+
 /**
  * Moves the checked-out branch from `head` to `target` by `reset --keep`, which refuses instead of
  * touching an uncommitted edit or an untracked file at a path the move changes. A file that already
  * holds what the move would write there does not stop it (ADR-0610). A commit that
- * landed since `head` was read is not part of `target`, so the move waits for the next cycle.
+ * landed since `head` was read is not part of `target`, so the move waits for the next cycle. Throws
+ * when Git was stopped: what it wrote stays, and the begun move says where it was going.
  */
 async function move(
   root: string,
-  head: string,
-  target: string,
-  replayed: number,
-  rewritten: boolean,
+  begins: Omit<LocalBaseBegunMove, "at">,
+  moves: LocalBaseMoves,
 ): Promise<LocalBaseAlignment> {
+  const { from: head, to: target, replayed, rewritten } = begins;
   if (!(await headIs(root, head))) return { status: "pending" };
+  await moves.begin(begins);
+  // `reset --keep` takes a file whose time alone changed for an edit, so the index looks again first.
+  await answered(git(root, ["update-index", "-q", "--refresh"]));
   const reset = () =>
-    git(root, ["reset", "--keep", "--quiet", target], {
-      env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
-    }).then(
-      () => true,
-      () => false,
+    answered(
+      git(root, ["reset", "--keep", "--quiet", target], {
+        env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
+      }),
     );
   if ((await reset()) || (await moveOverSameContent(root, head, target, reset)))
     return { status: "moved", from: head, to: target, replayed, rewritten };
@@ -210,13 +254,18 @@ async function move(
  * The record after an alignment. The same hold keeps its first head and time, a move or a current
  * branch ends it, and an alignment that failed or ran off the base branch says nothing new, so the
  * previous hold stays. A move that rewrote the branch replaces the last move, so its undo can be
- * shown; a fast-forward needs none. The acknowledgement carries over.
+ * shown; a fast-forward needs none. The acknowledgement carries over. `begun` is the move this
+ * alignment began: it stays while the branch does, because a refusal and a cut look the same. An
+ * earlier one from the same tip stays instead, since a refused move wrote nothing over its files.
  */
 export function nextLocalBaseRecord(
   previous: LocalBaseRecord,
   aligned: LocalBaseAlignment | null,
   at: string,
+  begun?: LocalBaseBegunMove,
 ): LocalBaseRecord {
+  const open =
+    begun === undefined || previous.begunMove?.from === begun.from ? previous.begunMove : begun;
   if (aligned === null || aligned.status === "not_on_base") return previous;
   const localBaseMove =
     aligned.status === "moved" && aligned.rewritten
@@ -235,52 +284,10 @@ export function nextLocalBaseRecord(
     ...(previous.acknowledgedMove === undefined
       ? {}
       : { acknowledgedMove: previous.acknowledgedMove }),
+    ...(open === undefined || (aligned.status !== "held" && aligned.status !== "pending")
+      ? {}
+      : { begunMove: open }),
   };
-}
-
-const HOLD_REASONS: readonly LocalBaseHoldReason[] = [
-  "other_commits",
-  "replay_conflict",
-  "local_changes",
-  "fetch_failed",
-];
-const COMMIT = /^[0-9a-f]{40,64}$/u;
-
-/** The private record, or an empty one when it is absent or unreadable. */
-export async function readLocalBaseRecord(root: string): Promise<LocalBaseRecord> {
-  const file = await readPrivateJsonFile(resolve(root, LOCAL_BASE_RECORD_PATH), 4_096).catch(
-    () => null,
-  );
-  if (file?.status !== "read") return {};
-  const value = file.value as Partial<LocalBaseRecord & { schemaVersion: number }> | null;
-  if (value?.schemaVersion !== 1) return {};
-  const hold = value.localBase;
-  const move = value.localBaseMove;
-  return {
-    ...(hold !== undefined &&
-    HOLD_REASONS.includes(hold.reason) &&
-    COMMIT.test(hold.head) &&
-    typeof hold.since === "string"
-      ? { localBase: hold }
-      : {}),
-    ...(move !== undefined &&
-    COMMIT.test(move.from) &&
-    COMMIT.test(move.to) &&
-    Number.isInteger(move.replayed) &&
-    typeof move.at === "string"
-      ? { localBaseMove: move }
-      : {}),
-    ...(typeof value.acknowledgedMove === "string" && COMMIT.test(value.acknowledgedMove)
-      ? { acknowledgedMove: value.acknowledgedMove }
-      : {}),
-  };
-}
-
-async function writeLocalBaseRecord(root: string, record: LocalBaseRecord): Promise<void> {
-  await writePrivateJsonFile(resolve(root, LOCAL_BASE_RECORD_PATH), {
-    schemaVersion: 1,
-    ...record,
-  });
 }
 
 /**
@@ -291,11 +298,8 @@ async function writeLocalBaseRecord(root: string, record: LocalBaseRecord): Prom
 export async function fetchLocalBaseRemote(
   root: string,
 ): Promise<"fetched" | "failed" | "skipped"> {
-  const base = await repositoryBaseBranch(root).catch(() => null);
-  const branch = (
-    await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
-  ).trim();
-  if (base === null || branch !== base) return "skipped";
+  const base = await checkedOutBase(root);
+  if (base === null) return "skipped";
   if ((await git(root, ["remote", "get-url", REMOTE]).catch(() => null)) === null) return "skipped";
   return git(
     root,
@@ -323,6 +327,15 @@ export async function fetchLocalBaseRemote(
  */
 export async function alignAndRecordLocalBase(root: string, at: string): Promise<LocalBaseRecord> {
   const previous = await readLocalBaseRecord(root);
+  let begun: LocalBaseBegunMove | undefined;
+  const moves: LocalBaseMoves = {
+    ...(previous.begunMove === undefined ? {} : { begun: previous.begunMove }),
+    begin: async (move) => {
+      begun = { ...move, at };
+      await writeLocalBaseRecord(root, { ...previous, begunMove: begun });
+    },
+    at,
+  };
   const aligned: LocalBaseAlignment =
     (await fetchLocalBaseRemote(root)) === "failed"
       ? {
@@ -330,22 +343,14 @@ export async function alignAndRecordLocalBase(root: string, at: string): Promise
           reason: "fetch_failed",
           head: (await git(root, ["rev-parse", "HEAD"])).trim(),
         }
-      : await alignLocalBase(root);
-  const record = nextLocalBaseRecord(previous, aligned, at);
-  if (JSON.stringify(record) !== JSON.stringify(previous)) await writeLocalBaseRecord(root, record);
+      : await alignLocalBase(root, moves);
+  const record = nextLocalBaseRecord(previous, aligned, at, begun);
+  if (begun !== undefined || JSON.stringify(record) !== JSON.stringify(previous))
+    await writeLocalBaseRecord(root, record);
   return record;
 }
 
 /** A resident's `keepLocalBase` for the checkout at `root`. */
 export function localBaseKeeper(root: string): () => Promise<LocalBaseRecord> {
   return () => alignAndRecordLocalBase(root, new Date().toISOString());
-}
-
-/** `lervo knowledge convergence owner acknowledge`: ends the notice of the last rewriting move. */
-export async function acknowledgeLocalBaseMove(root: string): Promise<LocalBaseRecord> {
-  const previous = await readLocalBaseRecord(root);
-  if (previous.localBaseMove === undefined) return previous;
-  const record = { ...previous, acknowledgedMove: previous.localBaseMove.to };
-  await writeLocalBaseRecord(root, record);
-  return record;
 }

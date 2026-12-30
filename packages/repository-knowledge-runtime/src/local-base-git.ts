@@ -7,7 +7,7 @@ const execute = promisify(execFile);
 
 /** Lervo's own Git work never runs the owner's hooks or signing. */
 const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
-const GIT_TIMEOUT_MS = 120_000;
+export const GIT_TIMEOUT_MS = 120_000;
 const GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 export class LocalBaseGitError extends Error {
@@ -26,17 +26,20 @@ export interface LocalBaseGitOptions {
   limitMs?: number;
   /** What Git reads on its standard input. */
   input?: string;
+  /** How the output is read; `latin1` keeps one character for each byte. */
+  encoding?: "utf8" | "latin1";
 }
 
 export async function localBaseGit(
   root: string,
   args: readonly string[],
-  { env, limitMs = GIT_TIMEOUT_MS, input }: LocalBaseGitOptions = {},
+  { env, limitMs = GIT_TIMEOUT_MS, input, encoding = "utf8" }: LocalBaseGitOptions = {},
 ): Promise<string> {
   try {
     // ADR-0602: the limit is an abort signal, not a global timer, so an idle owner's cycle tail
     // arms no timer while Git runs.
     const running = execute("git", ["-C", root, ...QUIET, ...args], {
+      encoding,
       maxBuffer: GIT_OUTPUT_BYTES,
       signal: AbortSignal.timeout(limitMs),
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },

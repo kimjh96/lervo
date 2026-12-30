@@ -138,6 +138,16 @@ describe("moving the base branch over files that already hold its content (ADR-0
     expect(await readFile(join(checkout, "a.md"), "utf8")).toBe("new a\n");
   });
 
+  it("moves again right after, and past a file whose time alone changed", async () => {
+    const { checkout, advance } = await behind();
+    await writeFile(join(checkout, "a.md"), "new a\n");
+    await alignLocalBase(checkout);
+    await utimes(join(checkout, "b.md"), LONG_AGO, LONG_AGO);
+    await advance("b.md", "newer b\n");
+    const target = await advance("a.md", "newer a\n");
+    expect(await alignLocalBase(checkout)).toMatchObject({ status: "moved", to: target });
+  });
+
   it("does not write a file that is the same", async () => {
     const { checkout } = await behind();
     await writeFile(join(checkout, "a.md"), "new a\n");
