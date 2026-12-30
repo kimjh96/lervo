@@ -312,7 +312,7 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push."
   },
   "knowledgeGate.hook.gateFailed.person": {
-    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} If this comes back, report this code.",
+    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} If this comes back, report this code.",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push."
   },
   "knowledgeGate.hook.lervoMissing": {
@@ -320,7 +320,7 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push, hook the path of the hook file."
   },
   "knowledgeGate.hook.lervoMissing.person": {
-    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
+    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
   },
   "landedReview.findReviewer.doneWhen": {
