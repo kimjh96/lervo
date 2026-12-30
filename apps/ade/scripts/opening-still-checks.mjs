@@ -21,8 +21,8 @@ const ADDED = 3;
 /** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
 const LANDED_MS = 900;
 const SCROLLED_MS = 300;
-/** How far up the reader stands as the live page lands: at the end, and most of a view above it. */
-const UP_PX = [0, 600];
+/** How far up the reader stands as the live page lands: at the end, a little, and most of a view above it. */
+const UP_PX = [0, 120, 600];
 /** The frames within which the rows of a live page have mounted. */
 const MOUNT_FRAMES = 5;
 /** The fewest rows that must stay in view for a check to judge them. */
@@ -37,6 +37,8 @@ const STILL_PX = 1;
  */
 const DIFFERS = {
   "rows missing among those in view": { missing: [36, 37, 38] },
+  "rows missing in the middle of the view": { missing: [32, 33, 34] },
+  "rows missing just above the view": { missing: [24, 25, 26] },
   "rows missing far above": { missing: [5, 6, 7] },
   "an old row that says something else now, and rows after the last": {
     missing: [40, 41, 42],
@@ -62,7 +64,8 @@ const pagesThatDiffer = ({ missing, changed }) => {
 /**
  * Lands `live` over the saved rows, which the reader scrolled up by `up` px, and holds the entrances
  * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
- * row in view then stands from its place, and which rows stand in view before and at rest.
+ * row in view then stands from its place, how many rows above the view have yet to open, and which
+ * rows stand in view before and at rest.
  */
 const landOver = (page, theme, { saved, live }, up) =>
   page.evaluate(
@@ -103,11 +106,19 @@ const landOver = (page, theme, { saved, live }, up) =>
         held.has(name) ? Math.abs(held.get(name) - top) : 0,
       );
       const stayed = first.filter(([name]) => held.has(name)).length;
+      const { top: viewTop } = log().getBoundingClientRect();
+      const opensAbove = [...log().querySelectorAll("[data-index]:not([data-silent])")].filter(
+        (row) => {
+          const { bottom, height } = row.getBoundingClientRect();
+          return height === 0 && bottom < viewTop;
+        },
+      ).length;
       for (const move of moves) move.play();
       await pause(waits.watched);
       return {
         went: Math.max(...went),
         stayed,
+        opensAbove,
         before: first.map(([name]) => name),
         after: inView()
           .toSorted((one, other) => one[1] - other[1])
@@ -189,13 +200,13 @@ export const openingStillChecks = (theme) =>
       UP_PX.map((up) => [
         `a live page with ${what} carries no row in view at once, ${up} px above the end, in ${theme}`,
         async (page) => {
-          const { went, stayed, before, after } = await landOver(
+          const { went, stayed, opensAbove, before, after } = await landOver(
             page,
             theme,
             pagesThatDiffer(differs),
             up,
           );
-          const told = `${theme}: ${JSON.stringify({ went, stayed, before, after })}`;
+          const told = `${theme}: ${JSON.stringify({ went, stayed, opensAbove, before, after })}`;
           assert.ok(stayed >= LEAST_ROWS, `${told}: too few rows in view to judge`);
           assert.equal(new Set(after).size, after.length, `${told}: a row shows twice`);
           const numbers = after.map((name) => Number(name.slice(4)));
@@ -205,6 +216,8 @@ export const openingStillChecks = (theme) =>
             `${told}: a row is left out or out of its order`,
           );
           assert.ok(went <= STILL_PX, `${told}: a row in view went at once`);
+          // Each frame of such an opening has the list write its scroll, against a wheel too.
+          assert.equal(opensAbove, 0, `${told}: a row above the view opens its space`);
         },
       ]),
     ),

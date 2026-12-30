@@ -1,13 +1,15 @@
 // How one row opens at the live end of the main area harness: a tool line, a reply, a message, and a
 // reply that began without words, each held at set moments of its entrance, and a reply whose row
 // grows taller while it opens. The rows before it rise by its height at each moment, so its space
-// opens with it. What a run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
+// opens with it. A row that arrives under a reader who stands above the end opens its space too, and
+// their rows stay. What a run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { DOWN_TOLERANCE, ROWS } from "./live-end-arrivals.mjs";
 import { settle } from "./page-settle.mjs";
 
+const LOG = '[role="log"]';
 /** Where in its entrance an arriving row is held, as parts of the entrance's time. */
 const HELD_AT = [0, 0.25, 0.5, 1];
 
@@ -91,6 +93,24 @@ export function openedTheirSpace(name, { early, moves, held }) {
       Math.abs(rose - height) <= DOWN_TOLERANCE,
       `${told}: the rows rose by another height than the row's`,
     );
+}
+
+/** How far above the end a reader stands and still has the newest rows in view, in px. */
+const JUST_ABOVE_PX = [5, 24, 60];
+
+/** Asserts of what `holdArrival` answered that the row opened its space under rows that stayed. */
+function openedBelow(name, { moves, held }) {
+  const told = `${name}: ${JSON.stringify(held)}`;
+  assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+  const [start, , half, end] = held;
+  assert.ok(end.height > 20, `${told}: the row is too low to judge`);
+  assert.ok(start.height <= DOWN_TOLERANCE, `${told}: the row took its space at once`);
+  assert.ok(
+    half.height > DOWN_TOLERANCE && half.height < end.height - DOWN_TOLERANCE,
+    `${told}: the row was not on its way halfway through`,
+  );
+  for (const { rose } of held)
+    assert.ok(Math.abs(rose) <= DOWN_TOLERANCE, `${told}: the rows being read moved`);
 }
 
 /**
@@ -189,6 +209,15 @@ export const rowOpeningChecks = (theme, open) => [
     async (page) => {
       await open(page);
       openedTheirSpace(`${theme}, ${kind}`, await holdArrival(page, calls));
+    },
+  ]),
+  ...JUST_ABOVE_PX.map((up) => [
+    `a reply that arrives ${up} px below what is read opens its space and moves nothing, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.locator(LOG).evaluate((log, px) => log.scrollBy(0, -px), up);
+      await settle(page);
+      openedBelow(`${theme}, ${up} px`, await holdArrival(page, ARRIVES.reply));
     },
   ]),
   ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
