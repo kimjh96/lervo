@@ -95,6 +95,8 @@ async function keptRecords(root: string): Promise<Record[] | null> {
       (a.dependency.unread === undefined ||
         (Array.isArray(a.dependency.unread) &&
           a.dependency.unread.every((path) => typeof path === "string"))) &&
+      (a.dependency.listed === undefined ||
+        (Array.isArray(a.dependency.listed) && a.dependency.listed.every(relativePath))) &&
       (a.dependency.question === undefined || question(a.dependency.question)) &&
       Array.isArray(a.dependency.evidence) &&
       a.dependency.evidence.length <= 256 &&

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (the order of findings), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (128 examined entries and 16 changed files), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md) (decision 3: a referenced file stays bound to its bytes), [ADR-1025](1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (decision 4: one finding per reserved turn), [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (what one finding may spend in a day), [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (decision 4: a change of any linked file ends a candidate)
-Amended by: [ADR-1125](answers/1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (a joined question makes way for a smaller one before its evidence is read a second time)
+Amended by: [ADR-1125](answers/1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (a joined question makes way for a smaller one before its evidence is read a second time), [ADR-1134](answers/1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 5: a larger folder is told by a list)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0721](0721-read-a-findings-evidence-pages-in-one-cycle.md), [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-1066](1066-ask-about-a-document-that-states-a-removed-code-name.md), `pli_09464ea8`
 
 ## Context
