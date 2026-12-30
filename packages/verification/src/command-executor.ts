@@ -2,6 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 
 import type { VerificationCommand } from "@lervo/schemas";
 
+import type { VerificationProgram } from "./types.js";
+
 export interface RawCommandResult {
   status:
     "passed" | "failed" | "timed_out" | "output_limit_exceeded" | "execution_error" | "cancelled";
@@ -47,13 +49,16 @@ export async function executeVerificationCommand(input: {
   now: () => Date;
   environment: Readonly<Record<string, string | undefined>>;
   runnerVariables: Readonly<Record<string, string>>;
+  startedAs?: (program: VerificationProgram) => VerificationProgram;
 }): Promise<RawCommandResult> {
+  const program = { command: input.command.executable, args: [...input.command.arguments] };
+  const { command, args } = input.startedAs?.(program) ?? program;
   const startedAt = input.now();
   const monotonicStart = performance.now();
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
-      child = spawn(input.command.executable, input.command.arguments, {
+      child = spawn(command, args, {
         cwd: input.cwd,
         detached: process.platform !== "win32",
         env: commandEnvironment(input.command, input.environment, input.runnerVariables),

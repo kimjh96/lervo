@@ -5,7 +5,11 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import { keepLearnedAgentMemory, readAgentMemoryRows } from "./agent-memory-rows.js";
+import {
+  keepLearnedAgentMemory,
+  readAgentMemoryItemRows,
+  readAgentMemoryRows,
+} from "./agent-memory-rows.js";
 import type { LearnedAgentMemory } from "./agent-memory-rows-draft.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
@@ -129,6 +133,18 @@ async function readOneAgent(
       all: null,
     });
   return { entries, unreadable };
+}
+
+/** The current entries of those of `itemIds` that are `agentId`'s; no other text is opened. */
+export async function readAgentMemoryItems(
+  storage: KnowledgeStoreStorage,
+  agentId: string,
+  itemIds: readonly string[],
+): Promise<StoredAgentMemory[]> {
+  if (itemIds.length === 0) return [];
+  const items = readAgentMemoryItemRows(storage, [...new Set(itemIds)]);
+  const { entries } = await readItems(storage, items);
+  return entries.filter(({ entry }) => entry.agentId === agentId);
 }
 
 /**
