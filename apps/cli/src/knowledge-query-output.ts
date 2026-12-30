@@ -17,6 +17,7 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import { namedFileLine, type LeftOutGroup, type TargetNaming } from "./governing-preference.js";
+import type { CliIo } from "./types.js";
 
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
@@ -174,9 +175,19 @@ export function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
 /** One line per projection the preparation could not store, its fixed code first. */
 export function unstoredPreparationCacheLine(
   unstored: UnstoredPreparationCache,
-  command: "query" | "lint" | "status",
+  command: "query" | "lint" | "status" | "declaration" | "refresh",
 ): string {
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${unstoredCacheCause(unstored)}. The next ${command} prepares it again.`;
+}
+
+/** Tells a command's error output, one line each, what the command could not store. */
+export function unstoredPreparationCacheReport(
+  io: Pick<CliIo, "stderr">,
+  command: Parameters<typeof unstoredPreparationCacheLine>[1],
+): (unstored: readonly UnstoredPreparationCache[]) => void {
+  return (unstored) => {
+    for (const cache of unstored) io.stderr(`${unstoredPreparationCacheLine(cache, command)}\n`);
+  };
 }
 
 const OMITTED_PATHS_SHOWN = 5;
