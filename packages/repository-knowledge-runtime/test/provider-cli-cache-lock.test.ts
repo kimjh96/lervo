@@ -1,37 +1,72 @@
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { withProviderCliCacheLock } from "../src/provider-cli-cache-lock.js";
 
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-it("honors another holder's durable lease instead of overwriting its cache result", async () => {
+async function cacheDirectory(): Promise<string> {
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-cli-cache-lock-"));
   roots.push(directory);
-  await mkdir(directory, { recursive: true });
-  const db = openSqliteDatabase(resolve(directory, "cache-lock.sqlite"), { busyTimeoutMs: 1000 });
-  db.exec(
-    "CREATE TABLE holder (id INTEGER PRIMARY KEY CHECK(id=1), pid INTEGER NOT NULL, nonce TEXT NOT NULL)",
-  );
-  db.prepare("INSERT INTO holder VALUES(1,?,?)").run(process.pid, "other-holder");
+  return directory;
+}
+
+it("runs nothing while another process holds the lock, and runs once that process is gone", async () => {
+  const directory = await cacheDirectory();
+  const holder = spawn(process.execPath, [
+    "--no-warnings",
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+     const database = new DatabaseSync(${JSON.stringify(resolve(directory, "cache-lock.sqlite"))});
+     database.exec("BEGIN IMMEDIATE");
+     process.stdout.write("held");
+     setInterval(() => {}, 1000);`,
+  ]);
+  const exited = new Promise((done) => holder.once("exit", done));
+  await new Promise((ready) => holder.stdout.once("data", ready));
   const run = vi.fn(async () => {});
   try {
     await expect(withProviderCliCacheLock(directory, run)).rejects.toMatchObject({
       code: "knowledge_capacity_unavailable",
     });
     expect(run).not.toHaveBeenCalled();
-    expect(db.prepare("SELECT nonce FROM holder WHERE id=1").get()).toMatchObject({
-      nonce: "other-holder",
-    });
-    db.exec("DELETE FROM holder");
-    await withProviderCliCacheLock(directory, run);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(db.prepare("SELECT nonce FROM holder WHERE id=1").get()).toBeUndefined();
   } finally {
-    db.close();
+    holder.kill("SIGKILL");
+    await exited;
   }
+  await withProviderCliCacheLock(directory, run);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("gives callers of one process their turns, also after one that failed", async () => {
+  const directory = await cacheDirectory();
+  const order: string[] = [];
+  const turn = (name: string, fails = false) =>
+    withProviderCliCacheLock(directory, async () => {
+      order.push(`${name} starts`);
+      await new Promise((done) => setTimeout(done, 5));
+      order.push(`${name} ends`);
+      if (fails) throw new Error("a failed turn");
+    });
+  const turns = await Promise.allSettled([turn("first", true), turn("second"), turn("third")]);
+  expect(turns.map((result) => result.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
+  expect(order).toEqual(
+    ["first", "second", "third"].flatMap((name) => [`${name} starts`, `${name} ends`]),
+  );
+});
+
+it("makes no journal once its file has a page", async () => {
+  const directory = await cacheDirectory();
+  const journal = resolve(directory, "cache-lock.sqlite-journal");
+  const journals: boolean[] = [];
+  for (let turn = 0; turn < 3; turn += 1)
+    await withProviderCliCacheLock(directory, async () => {
+      journals.push(existsSync(journal));
+    });
+  expect(journals).toEqual([true, false, false]);
 });

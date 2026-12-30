@@ -24,6 +24,31 @@ export async function writePrivateJsonFile(path: string, value: unknown): Promis
   await writePrivateTextFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+/**
+ * `writePrivateJsonFile`, unless the file holds exactly this value already: a writer that records
+ * what it saw many times a minute then changes the file only when it saw something else.
+ */
+export async function writeChangedPrivateJsonFile(path: string, value: unknown): Promise<void> {
+  const content = `${JSON.stringify(value, null, 2)}\n`;
+  if (!(await isPrivateFileOf(path, content))) await writePrivateTextFile(path, content);
+}
+
+/** Whether `path` is an owner-only regular file with this content; false when it cannot be read. */
+async function isPrivateFileOf(path: string, content: string): Promise<boolean> {
+  try {
+    const stat = await lstat(path);
+    return (
+      stat.isFile() &&
+      (stat.mode & 0o777) === 0o600 &&
+      stat.size === Buffer.byteLength(content) &&
+      (await readFile(path, "utf8")) === content
+    );
+  } catch {
+    // The write that follows meets the same obstacle and says so.
+    return false;
+  }
+}
+
 /** Writes `content` as an owner-only file, atomically, like `writePrivateJsonFile`. */
 export async function writePrivateTextFile(path: string, content: string): Promise<void> {
   const target = resolve(path);
