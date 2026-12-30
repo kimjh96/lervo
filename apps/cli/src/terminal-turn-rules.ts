@@ -65,34 +65,17 @@ function selectedBy(
   );
 }
 
-/**
- * Whether a rule that comes whole for an edited file is still to reach the session: one for editing
- * any file, or with `anyPath` also one for editing the files its paths name, whichever they are.
- */
+/** Whether a rule that comes whole for any edited file is still to reach the session. */
 export function editRulesAwaited(
   rules: readonly KnowledgeRuleProfile[],
   delivered: Readonly<Record<string, string>>,
-  anyPath: boolean,
 ): boolean {
-  const awaited = rules.filter(
+  return selectedBy(rules, { kind: "written", paths: [] }).some(
     (rule) =>
       rule.state !== "dormant" &&
       rule.weight !== "reference" &&
       turnRuleState(rule, delivered) !== "held",
   );
-  const edited: KnowledgeDeliveryTrigger = { kind: "written", paths: [] };
-  if (selectedBy(awaited, edited).length > 0) return true;
-  if (!anyPath) return false;
-  return awaited
-    .filter((rule) => rule.scope.paths.length > 0)
-    .some((rule) => {
-      const withoutPaths = { ...rule, scope: { ...rule.scope, paths: [] } };
-      return (
-        rule.state !== "superseded" &&
-        rule.state !== "retired" &&
-        knowledgeScopeMatch(withoutPaths, edited, ACTOR) !== null
-      );
-    });
 }
 
 /**

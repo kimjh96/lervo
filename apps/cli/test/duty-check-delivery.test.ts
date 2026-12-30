@@ -132,7 +132,7 @@ describe("the pre-tool hook during a duty check trial (ADR-0974)", () => {
     await afterFixtureCommit();
     expect((await call("Bash", { command })).denied).toBe(false);
     await commitFile(root, "apps/n.ts", "x");
-    const answer = await call("Bash", { command: "ls" });
+    const answer = await call("Bash", { command: "git status" });
     expect(answer.denied).toBe(false);
     expect(answer.text).toContain("Split CLI modules by responsibility.");
     expect(answer.text).toContain(asked(pathRule));
