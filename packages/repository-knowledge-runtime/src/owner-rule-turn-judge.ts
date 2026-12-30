@@ -12,11 +12,15 @@ import {
   parseOwnerRuleTurnCheck,
   parseOwnerRuleTurnJudgment,
   parseTurnPromiseCheck,
+  parseTurnPromiseOlderWork,
   sha256,
   TURN_PROMISE_REQUIREMENT_ID,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
   turnPromiseCheckWork,
+  turnPromiseOlderWork,
+  turnPromiseOlderWorkInstruction,
+  turnPromiseOlderWorkRequest,
   type OwnerRuleTurnAnswer,
   type OwnerRuleTurnEvidence,
   type OwnerRuleTurnRuleDecision,
@@ -73,28 +77,52 @@ const digest = (value: unknown) => sha256(canonicalJson(value));
 /** A check's verdict with the digest of its answer; null when it did not finish. */
 type CheckResult = { verdict: "violation" | "no_violation"; digest: string } | null;
 
-async function checked(
+/** What `read` makes of a call's answer; null when it did not finish or broke its contract. */
+async function answered<T>(
   asked: ReturnType<OwnerRuleTurnAsk>,
-  verdictOf: (value: unknown) => "violation" | "no_violation",
-): Promise<CheckResult> {
+  read: (value: unknown) => T,
+): Promise<T | null> {
   const answer = await asked;
   if (answer.status !== "answered") return null;
   try {
-    return { verdict: verdictOf(answer.value), digest: digest(answer.value) };
+    return read(answer.value);
   } catch {
     return null;
   }
 }
 
+function checked(
+  asked: ReturnType<OwnerRuleTurnAsk>,
+  verdictOf: (value: unknown) => "violation" | "no_violation",
+): Promise<CheckResult> {
+  return answered(asked, (value) => ({ verdict: verdictOf(value), digest: digest(value) }));
+}
+
 /**
- * Whether `quote` of the last message promises work that none of `openWork` covers (ADR-0747). It is
- * asked on the strong tier, where it was measured (ADR-1131).
+ * Whether `quote` of the last message promises work that none of `openWork` covers (ADR-0747). The
+ * check reads a bounded list, on the strong tier, where it was measured (ADR-1131). An agent with
+ * more records has the older ones searched first, on the caller's tier, and the check reads the
+ * ones that search names too (ADR-1138). A search that did not finish leaves the promise unchecked.
  */
-export function checkTurnPromise(
+export async function checkTurnPromise(
   ask: OwnerRuleTurnAsk,
   promise: Parameters<typeof turnPromiseCheckRequest>[0],
 ): Promise<CheckResult> {
-  const openWork = turnPromiseCheckWork(promise.lastMessage, promise.openWork);
+  const { lastMessage, quote } = promise;
+  const olderWork = turnPromiseOlderWork(lastMessage, promise.openWork);
+  const candidates =
+    olderWork.length === 0
+      ? []
+      : await answered(
+          ask({
+            stage: "check",
+            systemPrompt: turnPromiseOlderWorkInstruction,
+            request: turnPromiseOlderWorkRequest({ lastMessage, quote, olderWork }),
+          }),
+          (value) => parseTurnPromiseOlderWork(value, olderWork),
+        );
+  if (candidates === null) return null;
+  const openWork = [...turnPromiseCheckWork(lastMessage, promise.openWork), ...candidates];
   return checked(
     ask({
       stage: "check",

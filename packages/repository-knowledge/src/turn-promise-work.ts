@@ -2,7 +2,7 @@ import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.
 
 // Which of an agent's open records are read for the promises of its last message. An agent can hold
 // hundreds, so neither the judgment nor the check of a promise is given them all: what they read
-// stays the same size however many records are open (ADR-1131, ADR-0000).
+// stays the same size however many records are open (ADR-1131, ADR-1138).
 
 /** The agent's records changed last that are read, beside those the message names. */
 export const TURN_PROMISE_RECORDS = 40;
@@ -41,9 +41,18 @@ export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): O
 }
 
 /**
+ * The agent's own records that `turnPromiseCheckWork` leaves out. They are searched for a promise's
+ * record before its check, so the check never calls a promise uncovered unseen (ADR-1138).
+ */
+export function turnPromiseOlderWork(lastMessage: string, openWork: OpenWork): OpenWork {
+  const read = new Set(turnPromiseCheckWork(lastMessage, openWork));
+  return openWork.filter((record) => record.others !== true && !read.has(record));
+}
+
+/**
  * The records a judgment of a turn reads: those of the turn's own conversation, bounded as a check
- * bounds them and in the order given. A promise whose record is left out is only suspected; its
- * check reads the records of every conversation.
+ * bounds them and in the order given. A promise whose record is left out is named here and settled
+ * by its check, which looks through `turnPromiseOlderWork` too.
  */
 export function turnJudgmentWork(messages: readonly string[], openWork: OpenWork): OpenWork {
   const here = openWork.filter(({ elsewhere }) => elsewhere !== true);

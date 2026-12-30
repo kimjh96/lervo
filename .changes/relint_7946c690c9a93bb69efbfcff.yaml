@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7946c690c9a93bb69efbfcff"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the cost of a turn's rule check the same however many work records are open: it reads the 40 records of the conversation that changed last and those the agent's last message names, instead of all of them."

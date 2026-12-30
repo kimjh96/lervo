@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amended by: [ADR-1138](1138-give-the-turn-judgment-a-bounded-list-of-open-records.md) (the judgment reads a bounded list too)
+Amended by: [ADR-1138](1138-give-the-turn-judgment-a-bounded-list-of-open-records.md) (the judgment reads a bounded list too, and the check reads the older records a search names)
 Amends: [ADR-0747](../0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (what the check is asked and how its answer is decided), [ADR-1118](1118-ask-a-promise-again-when-its-agent-has-opened-a-record-since.md) (which records the check reads), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
 Related: [the measurement](../../../../evidence/quality/turn-promise-check-record.md), [ADR-0924](../../../knowledge/store/turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md), pli_011806c05d91e36d6b3ab38f
 

@@ -5,6 +5,7 @@ import {
   TURN_PROMISE_RECORDS,
   TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckWork,
+  turnPromiseOlderWork,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
 
@@ -66,7 +67,20 @@ describe("the records a check of a promise reads (ADR-1131)", () => {
   });
 });
 
-describe("the records a judgment of a turn reads (ADR-0000)", () => {
+describe("the older records searched for a promise's record (ADR-1138)", () => {
+  it("are the agent's own of every conversation that its check does not read", () => {
+    const work = [
+      ...changed(TURN_PROMISE_RECORDS + 3),
+      record(1000, { elsewhere: true, changedAt: "2026-11-01" }),
+      record(1001, { elsewhere: true, others: true, changedAt: "2026-11-01" }),
+    ];
+    expect(ids(turnPromiseOlderWork("Later.", work))).toEqual([id(0), id(1), id(2), id(1000)]);
+    expect(ids(turnPromiseOlderWork(`Then ${id(1)}.`, work))).toEqual([id(0), id(2), id(1000)]);
+    expect(turnPromiseOlderWork("Later.", changed(TURN_PROMISE_RECORDS))).toEqual([]);
+  });
+});
+
+describe("the records a judgment of a turn reads (ADR-1138)", () => {
   it("reads none of another conversation or of other agents, and no mark of them", () => {
     const request = judged(
       ["Later."],
