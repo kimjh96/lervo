@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (decisions 1 and 3), [ADR-0926](0926-know-output-its-tool-could-not-mark.md) (decision 5), [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md) (decision 1: covered output that was carried whole may go before the 30 days), [ADR-0964](0964-close-the-worktrees-agents-made-inside-their-places.md) (decision 5, the same)
+Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (decisions 1 and 3), [ADR-0926](0926-know-output-its-tool-could-not-mark.md) (decision 5), [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md) (decision 1: covered output that was carried whole may go before the 30 days), [ADR-0964](0964-close-the-worktrees-agents-made-inside-their-places.md) (decision 5: carried output that tools can make again may go before its 30 days, when the bound needs the room)
 Related: [closing](../../../../specifications/knowledge/work-records/closing.md)
 
 ## Context

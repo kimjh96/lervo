@@ -119,7 +119,7 @@ export class PreparationCacheStore {
 
   constructor(
     private readonly root: string,
-    private readonly now: () => number,
+    readonly now: () => number,
   ) {}
 
   async read(name: PreparationCacheName): Promise<KeyedPreparationProjection | null> {
@@ -143,8 +143,8 @@ export class PreparationCacheStore {
 
   /**
    * Stores each computed projection in order. One that is undefined was not computed and is
-   * skipped. One that is null was computed and says what is stored already, so it is written only
-   * where a record says that an earlier write of it failed (ADR-0838, item 4). Returns why a
+   * skipped. One that is null adds nothing to what is stored, so what is stored is written again,
+   * and only where a record says that an earlier write failed (ADR-0838, item 4). Returns why a
    * projection was not stored; the bound covers its manifest and every shard the manifest names.
    */
   async write(
@@ -181,8 +181,9 @@ export class PreparationCacheStore {
   }
 
   /**
-   * What is stored of a cache, for a write that keeps no shard: only a write of all of it shows that
-   * what stopped the earlier one is gone. Null where nothing is stored to write.
+   * What is stored of a cache, for a write that keeps no shard, so that it tries each folder the
+   * stored entries need. A cache without entries needs no shard: its write tries the manifest alone,
+   * and says nothing of a shard folder that refuses. Null where nothing is stored to write.
    */
   private async readToStoreAgain(
     name: PreparationCacheName,

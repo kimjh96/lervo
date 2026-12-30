@@ -225,6 +225,9 @@ importers:
       '@lervo/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
+      '@lervo/prepared-folder':
+        specifier: workspace:*
+        version: link:../../packages/prepared-folder
       '@lervo/project':
         specifier: workspace:*
         version: link:../../packages/project
@@ -1032,6 +1035,8 @@ importers:
         specifier: workspace:*
         version: link:../workspace-host-git
 
+  packages/prepared-folder: {}
+
   packages/project:
     dependencies:
       '@lervo/event-contract':
@@ -1287,6 +1292,10 @@ importers:
       '@lervo/workspace-host-git':
         specifier: workspace:*
         version: link:../workspace-host-git
+    devDependencies:
+      '@lervo/prepared-folder':
+        specifier: workspace:*
+        version: link:../prepared-folder
 
   packages/repository-registry:
     dependencies:

@@ -541,10 +541,16 @@ describe("freshness request bound", () => {
       );
       await f.cycle();
 
-      expect(await candidateCalls(f)).toEqual([]);
-      const [recovery] = await recoveries(f);
-      expect(recovery).toMatchObject({ reason: "freshness_evidence_truncated" });
-      const bundle = await bundleOf(f, recovery!.receiptHash);
+      // All four are never asked together; ADR-1134 asks some of them in their place.
+      const calls = await candidateCalls(f);
+      expect(calls.every((call) => !call.paths!.includes("src/a-big.ts"))).toBe(true);
+      const bundles = await Promise.all(
+        (await recoveries(f)).map((recovery) => bundleOf(f, recovery.receiptHash)),
+      );
+      const bundle = bundles.find(
+        (item) => item.changedPaths.length + item.deletedPaths.length === 4,
+      )!;
+      expect(bundle.evidenceTruncated).toBe(true);
       const evidencePaths = new Set(bundle.evidence.map((item) => item.path));
       for (const path of ["src/a-big.ts", "src/b-gone.ts", "src/c.ts", "src/d.ts"])
         expect(evidencePaths, path).toContain(path);

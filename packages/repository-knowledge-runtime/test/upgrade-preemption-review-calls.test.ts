@@ -214,6 +214,7 @@ it("charges the second ask of a review page that an upgrade abandons (ADR-1025)"
   } as unknown as Awaited<ReturnType<typeof createNoCapabilityProviderJsonRunner>>);
   const page = {
     document: { path: "docs/runtime.md", hash: sha256("document"), text: "# Runtime\n" },
+    directories: [],
     relatedDocuments: [],
     evidence: [],
   } as unknown as FreshnessEvidenceBundleV1;
