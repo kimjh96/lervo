@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_94a5ba1b4ade95415e4c5c92"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A question about a document whose linked summary changed now carries that change, a change over 16 KiB no longer keeps a document from being asked about, and a rejected no-change answer passes the reviewer's reason to the next question and to lervo knowledge freshness review"

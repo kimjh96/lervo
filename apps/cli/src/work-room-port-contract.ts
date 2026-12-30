@@ -80,6 +80,13 @@ export interface WorkRoomPorts {
   stopRunner?(root: string, files: HandedRunFiles): Promise<HandedRunnerStop>;
   ledger(root: string): Promise<WorkLedger>;
   /**
+   * A look read a repository's records: what agents handed Lervo and still wait for is taken from
+   * them for the app to show. Absent where no app shows it.
+   */
+  recordsRead?(root: string, ledger: WorkLedger): void;
+  /** A look listed the repositories it serves. Absent where no app shows what is read of them. */
+  rootsListed?(roots: readonly string[]): void;
+  /**
    * Where a repository's work events stand: a number that changes with each of them, or null when
    * that is not known, so every look reads the repository (ADR-0980). Absent where nothing watches.
    */

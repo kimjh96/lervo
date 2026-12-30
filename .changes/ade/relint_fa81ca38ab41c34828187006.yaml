@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fa81ca38ab41c34828187006"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening a conversation takes less memory: the window and the start screen fade by their parts instead of as pictures of the whole window, and the install check now refuses a build whose opening goes above 270 MB."

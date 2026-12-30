@@ -7,7 +7,7 @@
 /* Only a sentence the line measured as too long, whose words stand still, ends in an ellipsis. A
    highlighted or moving clause is a box no ellipsis can shorten: WebKit draws the "…" over the box's
    first letter, even where the sentence runs over by a part of a pixel. */
-.sentence[data-cut] {
+.cut {
   text-overflow: ellipsis;
 }
 

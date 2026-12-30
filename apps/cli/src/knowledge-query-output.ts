@@ -17,6 +17,7 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import { namedFileLine, type LeftOutGroup, type TargetNaming } from "./governing-preference.js";
+import type { CliIo } from "./types.js";
 
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
@@ -49,7 +50,8 @@ const andMoreText = (more: number): string => (more > 0 ? `, and ${more} more` :
 
 /** Every line the answer prints of what names its target files (ADR-1022). */
 const TARGET_NAMING_TEXT = {
-  heading: "Current documents that name each target file. Read them before you edit the file:",
+  heading:
+    "What current documents say of each target file. Open them at the line before you edit the file:",
   leftOutHeading: "Documents that name a target file but do not govern it, with the reason:",
   more: (count: number) => `- and ${targetFiles(count)} more; ask for them in another query.`,
   unnamed: (count: number) =>
@@ -103,7 +105,7 @@ export function targetNamingLines(naming: TargetNaming): string[] {
       ? []
       : [
           TARGET_NAMING_TEXT.heading,
-          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map(namedFileLine),
+          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map((file) => namedFileLine(file, "whole")),
           ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
         ]),
     ...(unnamed.length === 0 ? [] : [TARGET_NAMING_TEXT.unnamed(unnamed.length)]),
@@ -173,9 +175,19 @@ export function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
 /** One line per projection the preparation could not store, its fixed code first. */
 export function unstoredPreparationCacheLine(
   unstored: UnstoredPreparationCache,
-  command: "query" | "lint" | "status",
+  command: "query" | "lint" | "status" | "declaration" | "refresh",
 ): string {
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${unstoredCacheCause(unstored)}. The next ${command} prepares it again.`;
+}
+
+/** Tells a command's error output, one line each, what the command could not store. */
+export function unstoredPreparationCacheReport(
+  io: Pick<CliIo, "stderr">,
+  command: Parameters<typeof unstoredPreparationCacheLine>[1],
+): (unstored: readonly UnstoredPreparationCache[]) => void {
+  return (unstored) => {
+    for (const cache of unstored) io.stderr(`${unstoredPreparationCacheLine(cache, command)}\n`);
+  };
 }
 
 const OMITTED_PATHS_SHOWN = 5;

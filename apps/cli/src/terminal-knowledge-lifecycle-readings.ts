@@ -13,9 +13,9 @@ import {
 export type InspectionScan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 
 /**
- * Given by a command whose repository is settled: the inspection takes what each unchanged file and
- * Git history came to from the caches a query and a lint keep, and stores its own (ADR-1058). It is
- * told which of them could not be stored.
+ * Given by a command, or by the resident's recording: the inspection takes what each unchanged file
+ * and Git history came to from the caches a query and a lint keep, and stores its own (ADR-1107).
+ * It is told which of them could not be stored.
  */
 export type KeepReadings = (unstored: readonly UnstoredPreparationCache[]) => void;
 
@@ -26,14 +26,19 @@ interface InspectionReadings {
   keepReadings?: KeepReadings | undefined;
 }
 
-/** The scan every step of the inspection takes. */
-export async function inspectionScan(input: InspectionReadings): Promise<InspectionScan> {
+/** The scan every step takes, and with kept readings what its documents came to (ADR-1081). */
+interface InspectionScanReading {
+  scan: InspectionScan;
+  documentFacts?: NonNullable<RepositoryKnowledgeLintOptions["documentFacts"]>;
+}
+
+export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
   const { root, supplementalSources, keepReadings } = input;
   if (keepReadings === undefined)
-    return (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan;
+    return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
   const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
   keepReadings(kept.unstoredPreparationCaches);
-  return kept.scan;
+  return { scan: kept.scan, documentFacts: kept.documentFacts };
 }
 
 /**

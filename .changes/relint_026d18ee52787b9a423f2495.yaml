@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_026d18ee52787b9a423f2495"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Ask about breaks of committed text in every checkout an agent left, tell those no call told, and review a correction in the commit the agent names."

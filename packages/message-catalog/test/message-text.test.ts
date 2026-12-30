@@ -51,6 +51,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "context.outdatedWorktreeHooksPointer": { count: 2 },
   "freshness.review.disagreed": { reason: "The limit is 2 now." },
   "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
+  "freshness.status.narrowed": { count: 2 },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,
@@ -150,6 +151,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.partlyReplaces": { rules: "r" },
   "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
+  "ownerRule.profileStartedAgain": { ruleId: "r", why: "w" },
+  "ownerRule.profileVersionNotAProfile": {},
   "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},

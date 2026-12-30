@@ -23,11 +23,15 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   await writeFile(resolve(root, "changed.md"), "# Changed\n\nWhile the inspection ran.\n");
 
   // The revision the refresh captured is no longer the repository's: nothing is kept.
-  expect(await recordRepositoryKnowledgeLifecycle(root, before)).toBe("repository_changed");
+  expect(await recordRepositoryKnowledgeLifecycle(root, before, () => undefined)).toBe(
+    "repository_changed",
+  );
   expect(await readRecordedKnowledgeLifecycle({ root, repositoryRevision: before })).toBeNull();
 
   const { revision } = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, revision)).toBe("recorded");
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
+    "recorded",
+  );
   expect(
     await readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
   ).toMatchObject({ current: true });

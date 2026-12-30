@@ -6,12 +6,12 @@ import { messageText } from "@lervo/message-catalog";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleProfileItemId,
-  parseKnowledgeRuleProfile,
   type DurableInstructionPlan,
+  type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
-import { newestSaidAt, readRuleSource } from "./instruction-capture-rule-source.js";
+import { newestSaidAt, readRuleSource, rulesSaidLater } from "./instruction-capture-rule-source.js";
 import {
   generatedRuleIdOf,
   type PlannedWords,
@@ -19,6 +19,7 @@ import {
 } from "./instruction-store-planning.js";
 import { changeKnowledgeRule, readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
+import { readRuleProfileVersion } from "./knowledge-rule-profile-versions.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
@@ -33,10 +34,12 @@ export const RESTATES_INACTIVE_RULE = "restates_inactive_rule";
 
 /** A rule, or one part of it, that is over. */
 export interface RulePartOver {
-  /** The later rule that took its place; null for one that ended. */
+  /** The later rule that took its place; null for one that ended, or whose version does not read. */
   by: string | null;
   /** When the store recorded it; null when a version that would tell cannot be read. */
   recordedAt: string | null;
+  /** The rules a version that does not read may have named, when `by` is not known for that. */
+  byOneOf?: readonly string[];
 }
 
 /**
@@ -85,8 +88,8 @@ export async function rulePartsOver(
  * not ended. A rule can be replaced and then retired, and words bring it back only when they are
  * later than both. A dormant rule has not ended: it rests because nothing used it, and the owner's
  * words bring it back whenever they were said. A profile version that does not read tells neither
- * when nor by what, so the rule counts as over since its newest version, which words the owner says
- * from now on are always later than.
+ * when nor by what, so the rule counts as over since its newest version, and by any rule the store
+ * held by then: a rule stored since cannot be the one it named.
  */
 export async function ruleEndings(
   storage: KnowledgeStoreStorage,
@@ -100,7 +103,11 @@ export async function ruleEndings(
   for (const { version, contentHash } of history) {
     if (contentHash === null) break;
     const profile = await readProfileVersion(storage, ruleId, version, contentHash);
-    if (profile === null) return [{ by: null, recordedAt: recordedAt(history[0]?.version) }];
+    if (profile === null) {
+      const newest = history[0]!.version;
+      const byOneOf = rulesHeldBy(ledger, newest).filter((other) => other !== ruleId);
+      return [{ by: null, recordedAt: recordedAt(newest), byOneOf }];
+    }
     const { state, supersededBy: by } = profile;
     if (state === "active" || state === "dormant") break;
     const later = endings.at(-1);
@@ -111,6 +118,14 @@ export async function ruleEndings(
   return endings.map(({ by, recordedAt: at }) => ({ by, recordedAt: at }));
 }
 
+/** The owner rules the store first held in `version` or before. */
+function rulesHeldBy(ledger: KnowledgeStoreLedger, version: number): string[] {
+  return [...ledger.items]
+    .filter(([, { kind }]) => kind === "owner_rule")
+    .map(([itemId]) => itemId)
+    .filter((itemId) => (ledger.history.get(itemId)?.[0]?.version ?? 0) <= version);
+}
+
 /** The rule's profile as one version of the store holds it; null, with a warning, when unread. */
 async function readProfileVersion(
   storage: KnowledgeStoreStorage,
@@ -118,34 +133,31 @@ async function readProfileVersion(
   version: number,
   contentHash: string,
 ): Promise<StoredKnowledgeRuleProfile | null> {
-  try {
-    const profile = parseKnowledgeRuleProfile(await readKnowledgeContent(storage, contentHash));
-    if (profile === null) throw new TypeError("it is no rule profile");
-    return profile;
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    process.emitWarning(messageText("ownerRule.profileVersionUnread", { version, ruleId, why }), {
-      type: "LervoKnowledgeWarning",
-      code: "knowledge_rule_profile_unread",
-    });
-    return null;
-  }
+  const read = await readRuleProfileVersion(storage, contentHash);
+  if (read.profile === null)
+    process.emitWarning(
+      messageText("ownerRule.profileVersionUnread", { version, ruleId, why: read.why }),
+      { type: "LervoKnowledgeWarning", code: "knowledge_rule_profile_unread" },
+    );
+  return read.profile;
 }
 
 /**
  * Whether one of these was over only after `saidAt`. A later rule counts from its owner's words;
  * without them on this Mac, and for what ended, the time the store recorded it counts. What has no
- * known time is not known to be older than the words, so it stays over.
+ * known time is not known to be older than the words, so it stays over. Where a version does not
+ * read, each rule it may have named counts as the one that took this rule's place.
  */
 async function overSince(
   root: string,
   over: readonly RulePartOver[],
   saidAt: string | null,
 ): Promise<boolean> {
-  for (const { by, recordedAt } of over) {
+  for (const { by, recordedAt, byOneOf } of over) {
     const source = by === null ? null : await readRuleSource(root, by);
     const overAt = newestSaidAt(source?.messages ?? []) ?? recordedAt;
     if (overAt === null || saidAt === null || saidAt <= overAt) return true;
+    if ((await rulesSaidLater(root, byOneOf ?? [], saidAt)).length > 0) return true;
   }
   return false;
 }

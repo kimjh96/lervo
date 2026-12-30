@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7fd18636869fec3231b5d731"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read a corrected line's history by its whole line and by a change that shows it, so a merge that dropped it does not read as its correction"

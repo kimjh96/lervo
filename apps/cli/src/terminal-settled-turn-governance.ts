@@ -96,6 +96,7 @@ export async function recordSettledTurnGovernance(input: {
       end: request.transcriptEnd,
       workingDirectory: checkout,
       sources: checkouts.flatMap((root) => consulted.map((path) => resolve(root, path))),
+      changed: told.flatMap((change) => change.paths),
     }),
     query: turnQueryRuns(input.storage, context),
     at: request.requestedAt,

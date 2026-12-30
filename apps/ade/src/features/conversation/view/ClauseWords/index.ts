@@ -1,1 +1,1 @@
-export { ClauseWords } from "./ClauseWords";
+export { ClauseWords, toneOf } from "./ClauseWords";

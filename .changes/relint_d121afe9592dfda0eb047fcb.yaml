@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d121afe9592dfda0eb047fcb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Judge a long turn from its first message: keep only the agent's lines of the transcript instead of its last 1 MiB."

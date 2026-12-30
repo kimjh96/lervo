@@ -46,10 +46,13 @@ const WORKING: LineAgent[] = TEAM.map((name) => ({
   agentId: `agt_${name}`,
   name,
   lead: name === "Yuna",
-  needsYou: false,
+  state: "working",
   retrying: false,
   activity: "Writing a reply",
   startedAtMs: Date.now() - 120_000,
+  tasks: [],
+  unconfirmed: false,
+  waits: [],
 }));
 
 /** A conversation far taller than the window: the owner's messages and the agent's replies. */
@@ -161,9 +164,7 @@ function Sidebar() {
  * The dock as the conversation pane fills it: the working line, inert and faded while the view is
  * away from the live end (`WorkingRow`, with no questions to leave out).
  */
-const dock = (live: boolean) => (
-  <WorkingRow line={WORKING} background={null} paused={null} live={live} />
-);
+const dock = (live: boolean) => <WorkingRow line={WORKING} paused={null} live={live} />;
 
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });

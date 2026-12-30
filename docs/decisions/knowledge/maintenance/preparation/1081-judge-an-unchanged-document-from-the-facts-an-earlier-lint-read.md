@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint no longer reads every document's text)
 Amends: [ADR-1045](../cycle-observation/1045-keep-what-each-document-came-to-between-convergence-discoveries.md) (a command that runs once now keeps what it read of a document)
+Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a lifecycle inspection keeps and uses the facts and the stored relation web too)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (the caches this one joins), [ADR-1069](../../documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (the refresh of the relation web)
 Work records: `pli_c0caea56`, `pli_26cda270`, `pli_3b0b2197`
 
@@ -23,7 +24,7 @@ Each fact is a pure function of the path and the bytes. `lervo knowledge lint` k
 
 The scan asks the cache before it leaves a text unread. A document without kept facts is read inside the scan, with the scan's own checks and retries, so no later step finds a text missing. An invalid entry is read again alone. The version of the cache covers the code that reads the facts, and a test holds a digest of the facts of sample documents beside that version.
 
-The scan's hash also answers for the outputs of normalization records. That holds only for a scan the lint took itself. A scan handed in by a caller can be older than the files, so there the files are read as before.
+The scan's hash also answers for the outputs of normalization records. That holds only for a scan the lint took itself. A scan handed in by a caller can be older than the files, so there the files are read as before, unless the caller hands in the facts of a scan it has just taken ([ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md)).
 
 ### The command refreshes the relation web instead of building one to throw away
 
@@ -94,4 +95,13 @@ A portable skill's `SKILL.md` is still read when its contract is resolved, and t
 
 ## Rollout
 
-The first lint after an upgrade reads every document once and stores the facts. An earlier CLI ignores the cache. The installed command is not measured yet: time `lervo knowledge lint` twice in the main checkout after installation.
+The first lint after an upgrade reads every document once and stores the facts. An earlier CLI ignores the cache.
+
+The installed command was timed on 2026-12-29 in one worktree at one commit, with 2,251 documents and 11,513 files. 0.111.2 is the last release without this decision and 0.111.3 the first with it:
+
+| Release | Runs | Wall time, median | Range          | CPU with Git, median | Range          | Load     |
+| ------- | ---: | ----------------: | -------------- | -------------------: | -------------- | -------- |
+| 0.111.2 |    3 |            38.4 s | 37.1 to 41.6 s |               10.5 s | 10.2 to 11.8 s | 35 to 49 |
+| 0.111.3 |    5 |            12.0 s | 8.2 to 12.8 s  |                3.7 s | 3.5 to 4.9 s   | 51 to 55 |
+
+The releases were timed hours apart, not in turns, and 0.111.3 holds other changes too.

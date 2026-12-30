@@ -5,13 +5,12 @@
 // reaches such a session without a second list.
 import {
   mergeTarget,
-  runsTerminalHook,
   selectedSources,
   SESSION_START_EVENT,
   SESSION_START_SOURCES,
   settingsHandlers,
-  terminalHookCommand,
 } from "./terminal-integration-provider.js";
+import { runsTerminalHook, terminalHookCommand } from "./terminal-hook-commands.js";
 import { parse } from "jsonc-parser";
 
 import type { TerminalIntegrationProvider } from "./terminal-integration-contract.js";

@@ -66,14 +66,24 @@ const windowPolicy = () =>
 
 // How long the server remembers a closed connection, longer than any page load waits.
 const CLOSED_KEPT_MS = 60_000;
+// How long before a load a connection may have closed and still be named with it: the page may have
+// sent the load on it before it heard of the close.
+const CLOSED_BEFORE_MS = 1000;
+/** The site each opened page was loaded from, for its next load. */
+const siteOf = new WeakMap();
 
 /**
  * Serves a built page's directory on a free local port. `pending()` names the requests it is
  * still answering, neither answered in full nor closed, for `openServed` to report.
  * `connections(since)` names each connection open now or closed at or after `since`: when it
  * opened, how many requests it carried, when it last answered one, and when and how it closed. A
- * load that never reached the server then says whether the page opened a connection for it, or
- * sent it on one the server was closing (pli_5d240b17). `clock` stamps every time it records.
+ * load that never reached the server then says whether the page opened a connection for it
+ * (pli_5d240b17). `clock` stamps every time it records.
+ *
+ * A connection that was answered stays open until the server stops. Node closes one 6 s after its last
+ * answer otherwise, so a page that a slow runner loads again just then would meet a closing one. One
+ * such load ended as "Connection terminated unexpectedly"; whether that was the cause is not known
+ * (pli_18fd61a7).
  *
  * Only a page that is `isolated` is answered with the headers that isolate it across origins. That
  * isolation is for measurements, which read the clock finer than WebKit's 1 ms. A check page never
@@ -117,6 +127,7 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
     seen.state = "sending";
     createReadStream(file).pipe(response);
   });
+  server.keepAliveTimeout = 0;
   server.on("connection", (socket) => {
     const now = clock();
     for (const old of links)
@@ -130,11 +141,9 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
     };
     links.add(link);
     linkOf.set(socket, link);
-    // The server's keep-alive limit ends an idle connection through its socket's timeout.
-    socket.on("timeout", () => (link.how ??= "keep-alive timeout"));
     socket.on("close", (failed) => {
       link.closed = clock();
-      link.how ??= failed ? "error" : "ended";
+      link.how = failed ? "error" : "ended";
     });
   });
   return new Promise((done) => {
@@ -144,7 +153,10 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
         pending: () => [...answering],
         connections: (since) =>
           [...links].filter((link) => link.closed === undefined || link.closed >= since),
-        close: () => server.close(),
+        close: () => {
+          server.close();
+          server.closeAllConnections();
+        },
         isolated,
         guarded,
       }),
@@ -153,16 +165,11 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
 }
 
 /**
- * Opens a page `serve` serves and waits for its load. A load that times out names every request
- * the page started and never finished, as WebKit and as the server saw it, so a load that hangs on
- * a runner says which request held it (pli_a7c6bec8), and every connection open while it waited.
- * A page served `isolated` that loaded without its isolation stops with
- * `harness_page_not_isolated`: its clock would read whole milliseconds, and a measurement taken
- * with it would say nothing of that (Orin on #1775). A page served `guarded` raises
- * `content_refused` for each thing the app window's policy refuses.
+ * Runs `load`, a load of `page` from `site`. One that fails names every request the page started and
+ * never finished, as WebKit and as the server saw it, so a load that hangs on a runner says which
+ * request held it (pli_a7c6bec8), and every connection open during it or closed shortly before.
  */
-export async function openServed(page, site) {
-  if (site.guarded) await raiseRefusals(page);
+async function loadServed(page, site, load) {
   const start = Date.now();
   const started = new Map();
   const onRequest = (request) =>
@@ -181,9 +188,8 @@ export async function openServed(page, site) {
   page.on("requestfinished", onFinished);
   page.on("requestfailed", onFailed);
   try {
-    await page.goto(site.url);
+    await load();
   } catch (error) {
-    if (error?.name !== "TimeoutError") throw error;
     const at = (since) => `${since - start} ms`;
     const inPage = [...started.values()].map(
       (seen) =>
@@ -197,14 +203,14 @@ export async function openServed(page, site) {
     const lines = [...inPage, ...onServer];
     error.message += `\nUnfinished requests:\n${lines.length === 0 ? "  none" : lines.join("\n")}`;
     const links = site
-      .connections(start)
+      .connections(start - CLOSED_BEFORE_MS)
       .map(
         (link) =>
           `  opened at ${at(link.opened)}, ${link.requests} requests, ${
             link.answered === undefined ? "none answered" : `last answered at ${at(link.answered)}`
           }, ${link.closed === undefined ? "open" : `closed at ${at(link.closed)} (${link.how})`}`,
       );
-    error.message += `\nConnections open during the load:\n${links.length === 0 ? "  none" : links.join("\n")}`;
+    error.message += `\nConnections open during the load, or closed up to ${CLOSED_BEFORE_MS} ms before it:\n${links.length === 0 ? "  none" : links.join("\n")}`;
     throw error;
   } finally {
     page.off("request", onRequest);
@@ -212,11 +218,28 @@ export async function openServed(page, site) {
     page.off("requestfinished", onFinished);
     page.off("requestfailed", onFailed);
   }
+}
+
+/**
+ * Opens a page `serve` serves and waits for its load. One that fails says what it waited on
+ * (`loadServed`).
+ * A page served `isolated` that loaded without its isolation stops with
+ * `harness_page_not_isolated`: its clock would read whole milliseconds, and a measurement taken
+ * with it would say nothing of that (Orin on #1775). A page served `guarded` raises
+ * `content_refused` for each thing the app window's policy refuses.
+ */
+export async function openServed(page, site) {
+  if (site.guarded) await raiseRefusals(page);
+  siteOf.set(page, site);
+  await loadServed(page, site, () => page.goto(site.url));
   if (site.isolated && (await page.evaluate(() => globalThis.crossOriginIsolated)) !== true)
     throw new Error(
       `harness_page_not_isolated: ${site.url} loaded without cross-origin isolation, so its clock reads whole milliseconds`,
     );
 }
+
+/** Loads a page that `openServed` opened again. One that fails says what it waited on. */
+export const reloadServed = (page) => loadServed(page, siteOf.get(page), () => page.reload());
 
 /** Playwright's WebKit, from this package or from the directory `LERVO_PLAYWRIGHT` names. */
 export async function webkit() {

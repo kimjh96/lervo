@@ -242,15 +242,23 @@ export function activePageAnswers(
   return kept.length === 0 ? {} : { pageAnswers: Object.fromEntries(kept) };
 }
 
-/** Evidence recovery of findings this cycle still observed, the newest `maximum` kept. */
+/**
+ * Evidence recovery of findings this cycle still observed, and of the questions it asked a smaller
+ * one in place of (ADR-1125), without which they would be asked again. The newest `maximum` stay.
+ */
 export function activeEvidenceRecovery(
   recovery: NonNullable<FreshnessCycleState["evidenceRecovery"]>,
   active: ReadonlySet<string>,
+  narrowed: ReadonlySet<string>,
   maximum: number,
 ): NonNullable<FreshnessCycleState["evidenceRecovery"]> {
   return Object.fromEntries(
     Object.entries(recovery)
-      .filter(([recoveryKey]) => active.has(recoveryKey))
+      .filter(([recoveryKey]) => active.has(recoveryKey) || narrowed.has(recoveryKey))
+      .map(([recoveryKey, { narrowed: _earlier, ...item }]) => [
+        recoveryKey,
+        active.has(recoveryKey) ? item : { ...item, narrowed: true as const },
+      ])
       .slice(-maximum),
   );
 }
@@ -258,13 +266,14 @@ export function activeEvidenceRecovery(
 /**
  * Whether the cycle left nothing for the next one. A deferred call, findings left by the per-cycle
  * count, a pending cross-check, a cross-check disagreement (whose finding regenerates once), and
- * documents whose names are not dated yet (ADR-1066) keep the stage running.
+ * documents whose names are not dated yet (ADR-1066) keep the stage running, and so does a question
+ * given up now, in whose place the next observation may raise a smaller one (ADR-1125).
  */
 export function nothingLeftToRun(cycle: {
   deferred: string | null;
   admission: { skippedForCycleLimit: number };
   crossChecks: { pending: boolean; disagreements: number };
-  findingWork: { disagreements: number; standbyTaken: number };
+  findingWork: { disagreements: number; standbyTaken: number; givenUp: number };
   observation: Pick<DocumentFreshnessObservation, "codeNames">;
 }): boolean {
   const { codeNames } = cycle.observation;
@@ -274,6 +283,7 @@ export function nothingLeftToRun(cycle: {
     cycle.admission.skippedForCycleLimit - cycle.findingWork.standbyTaken === 0 &&
     !cycle.crossChecks.pending &&
     !namesWait &&
+    cycle.findingWork.givenUp === 0 &&
     cycle.crossChecks.disagreements + cycle.findingWork.disagreements === 0
   );
 }

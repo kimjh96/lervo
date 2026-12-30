@@ -96,6 +96,8 @@ export function useAttachments(options: {
       notice === null || part.kind !== "loaded"
         ? null
         : part.view.noticeWords(intl, notice, waiting.files),
+    /** What waits, which is another object once it changed. */
+    waiting,
     clearNotice: () => attachments.notify(null),
     paste,
     drop: (paths: readonly string[]) => attachments.drop(cardKey, paths, acceptsImages),

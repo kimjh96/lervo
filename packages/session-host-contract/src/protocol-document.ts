@@ -34,6 +34,7 @@ import {
   roomAnswersResultSchema,
   roomRouteResultSchema,
   roomSessionSchema,
+  sessionWaitSchema,
 } from "./application-room-results.js";
 import { attentionReadResultSchema } from "./application-attention-results.js";
 import { workReadResultSchema } from "./application-work-results.js";
@@ -155,6 +156,7 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     roleEditResultSchema,
     roleRemoveResultSchema,
     roomSessionSchema,
+    sessionWaitSchema,
     roomJoinResultSchema,
     roomAnswersResultSchema,
     roomRouteResultSchema,

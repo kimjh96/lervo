@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6e39e85d1ae844aa45d90500"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rules and memory a prompt's answer could not show, because it failed or came too late, come again with the next prompt"

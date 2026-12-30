@@ -1,0 +1,277 @@
+// The steps of one knowledge lifecycle inspection: each asks the plans and the lint about one scan
+// and answers with lifecycle issues. When to inspect, and what is recorded, is decided in
+// `terminal-knowledge-lifecycle-inspection.ts`.
+import {
+  createKnowledgeInstructionBootstrapPlan,
+  createKnowledgeInstructionBridgePlan,
+  createKnowledgeMigrationPlan,
+  createRepositoryLayoutMigrationPlan,
+  documentDriftAttentionIssues,
+  documentNormalizationProcedure,
+  inspectConfiguredDocumentNormalization,
+  lintRepositoryKnowledge,
+  RepositoryKnowledgeError,
+  type RepositoryKnowledgeLintOptions,
+  type RepositorySupplementalSource,
+} from "@lervo/repository-knowledge";
+
+import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
+import { heldRegistryItemAdvisories } from "./registry-hold-lines.js";
+import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+import type { TerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
+import type { InspectionScan, KeepReadings } from "./terminal-knowledge-lifecycle-readings.js";
+import { failureIdentity } from "./work-save-failures.js";
+
+type LifecycleIssue = TerminalLifecycleInspection["issues"][number];
+
+/** Few enough that drift never crowds lifecycle gates out of the twelve-item prompt context. */
+const TERMINAL_DRIFT_ATTENTION_ITEMS = 4;
+
+/** The failures of a step: they say nothing of the repository, so no result with one is recorded. */
+export const TRANSIENT_INSPECTION_FAILURES = new Set([
+  "instruction_canonical_bootstrap_failed",
+  "repository_layout_inspection_failed",
+  "repository_knowledge_inspection_failed",
+  "claude_instruction_bridge_inspection_failed",
+  "repository_knowledge_lint_inspection_failed",
+  "document_normalization_inspection_failed",
+]);
+
+function lifecycleFailure(input: {
+  code: string;
+  command: string;
+  error: unknown;
+}): LifecycleIssue {
+  return {
+    code: input.code,
+    command: input.command,
+    ...(input.error instanceof RepositoryKnowledgeError
+      ? {
+          detail:
+            input.error.publicDiagnostic === undefined
+              ? input.error.code
+              : `${input.error.publicDiagnostic.code}: ${input.error.publicDiagnostic.message}`,
+        }
+      : {}),
+    cause: failureIdentity(input.error),
+  };
+}
+
+function sharedScan(scan: InspectionScan | undefined) {
+  return scan === undefined ? {} : { preparedScan: scan };
+}
+
+/**
+ * What waits for a structural plan. A plan is made only once the one before it has nothing to do,
+ * because each reads what the earlier one would write.
+ */
+export async function inspectStructuralLifecycle(input: {
+  root: string;
+  supplementalSources: RepositorySupplementalSource[];
+  preparedScan: InspectionScan | undefined;
+}): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
+  const issues: LifecycleIssue[] = [];
+  let instructionBootstrapStatus:
+    Awaited<ReturnType<typeof createKnowledgeInstructionBootstrapPlan>>["status"] | null = null;
+  try {
+    const instructionBootstrap = await createKnowledgeInstructionBootstrapPlan({
+      repositoryRoot: input.root,
+      supplementalSources: input.supplementalSources,
+      ...sharedScan(input.preparedScan),
+    });
+    instructionBootstrapStatus = instructionBootstrap.status;
+  } catch (error) {
+    issues.push(
+      lifecycleFailure({
+        code: "instruction_canonical_bootstrap_failed",
+        command: "lervo migrate knowledge",
+        error,
+      }),
+    );
+  }
+  if (instructionBootstrapStatus !== null && instructionBootstrapStatus !== "not_applicable") {
+    issues.push({
+      code: `instruction_canonical_bootstrap_${instructionBootstrapStatus}`,
+      command: "lervo migrate knowledge",
+    });
+  }
+
+  let layout: Awaited<ReturnType<typeof createRepositoryLayoutMigrationPlan>> | null = null;
+  if (instructionBootstrapStatus === "not_applicable") {
+    try {
+      layout = await createRepositoryLayoutMigrationPlan({
+        repositoryRoot: input.root,
+        supplementalSources: input.supplementalSources,
+        ...sharedScan(input.preparedScan),
+      });
+    } catch (error) {
+      issues.push(
+        lifecycleFailure({
+          code: "repository_layout_inspection_failed",
+          command: "lervo migrate knowledge",
+          error,
+        }),
+      );
+    }
+  }
+  // ADR-0561: a reviewed layout plan is applied by Lervo itself after an independent cross-check.
+  if (layout !== null && layout.status !== "current") {
+    issues.push({ code: `repository_layout_${layout.status}`, command: "lervo migrate knowledge" });
+  }
+  // ADR-0476: a document waiting for a semantic route is attention, never a lifecycle gate; so
+  // is a registry file the plan held instead of reading (owner rule rule_71ba2fb3).
+  const advisories =
+    layout === null
+      ? []
+      : [
+          ...documentRouteDeferralAdvisories(layout.deferredDocuments),
+          ...heldRegistryItemAdvisories(layout.heldRegistryItems ?? []),
+        ];
+
+  let structuralCurrent = false;
+  if (layout?.status === "current") {
+    try {
+      const structural = await createKnowledgeMigrationPlan({
+        repositoryRoot: input.root,
+        mode: "migrate",
+        supplementalSources: input.supplementalSources,
+        ...sharedScan(input.preparedScan),
+      });
+      structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
+      if (!structuralCurrent) {
+        issues.push({
+          code: `repository_knowledge_${structural.status}`,
+          command: "lervo migrate knowledge",
+        });
+      }
+    } catch (error) {
+      issues.push(
+        lifecycleFailure({
+          code: "repository_knowledge_inspection_failed",
+          command: "lervo migrate knowledge",
+          error,
+        }),
+      );
+    }
+  }
+
+  if (structuralCurrent) {
+    try {
+      const bridge = await createKnowledgeInstructionBridgePlan({
+        repositoryRoot: input.root,
+        provider: "claude",
+        supplementalSources: input.supplementalSources,
+        ...sharedScan(input.preparedScan),
+      });
+      if (bridge.status !== "current") {
+        issues.push({
+          code: `claude_instruction_bridge_${bridge.status}`,
+          command: "lervo migrate knowledge",
+        });
+      }
+    } catch (error) {
+      issues.push(
+        lifecycleFailure({
+          code: "claude_instruction_bridge_inspection_failed",
+          command: "lervo migrate knowledge",
+          error,
+        }),
+      );
+    }
+  }
+  return { issues, advisories };
+}
+
+/** What the lint and the document normalization find. */
+export async function inspectValidationLifecycle(input: {
+  root: string;
+  supplementalSources: RepositorySupplementalSource[];
+  preparedScan: InspectionScan | undefined;
+  stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
+  documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
+  keepReadings: KeepReadings | undefined;
+}): Promise<TerminalKnowledgeLifecycleCacheEntry> {
+  const lintIssues: LifecycleIssue[] = [];
+  let advisories: LifecycleIssue[] = [];
+  let normalization: Awaited<ReturnType<typeof inspectConfiguredDocumentNormalization>> | undefined;
+  let normalizationError: unknown;
+  const documentFacts =
+    input.documentFacts === undefined ? {} : { documentFacts: input.documentFacts };
+  try {
+    normalization = await inspectConfiguredDocumentNormalization({
+      repositoryRoot: input.root,
+      supplementalSources: input.supplementalSources,
+      ...sharedScan(input.preparedScan),
+      ...documentFacts,
+    });
+  } catch (error) {
+    normalizationError = error;
+  }
+
+  try {
+    const lint = await lintRepositoryKnowledge(input.root, {
+      supplementalSources: input.supplementalSources,
+      ...sharedScan(input.preparedScan),
+      ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
+      ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),
+      ...documentFacts,
+      relationWeb: input.keepReadings === undefined ? "read" : "refresh",
+    });
+    input.keepReadings?.(lint.unstoredPreparationCaches ?? []);
+    // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
+    advisories = documentDriftAttentionIssues(lint, TERMINAL_DRIFT_ATTENTION_ITEMS);
+    if (lint.coverage !== "complete" || !lint.valid) {
+      lintIssues.push({
+        code: "repository_knowledge_lint_failed",
+        command: "lervo knowledge lint",
+      });
+    }
+  } catch (error) {
+    lintIssues.push(
+      lifecycleFailure({
+        code: "repository_knowledge_lint_inspection_failed",
+        command: "lervo knowledge lint",
+        error,
+      }),
+    );
+  }
+
+  if (normalization !== undefined) {
+    if (normalization.pendingDocuments.length > 0) {
+      // ADR-0530: background convergence owns normalization, so pending documents are attention
+      // that never gates a turn, a declaration, or a checkpoint.
+      advisories.push({
+        code: "document_normalization_pending",
+        command: documentNormalizationProcedure(normalization.pendingDocuments.length),
+      });
+    }
+    // ADR-0653: a document too large to normalize is attention until the migration splits it;
+    // one the split keeps whole needs an owner decision, which the migration cannot make.
+    const named = (documents: typeof normalization.oversizedDocuments) =>
+      documents.map((document) => `${document.path} (${document.byteCount} bytes)`).join(", ");
+    const splittable = normalization.oversizedDocuments.filter((item) => item.splittable);
+    const keptWhole = normalization.oversizedDocuments.filter((item) => !item.splittable);
+    if (splittable.length > 0)
+      advisories.push({
+        code: "document_too_large_to_normalize",
+        command: "lervo migrate knowledge",
+        detail: named(splittable),
+      });
+    if (keptWhole.length > 0)
+      advisories.push({
+        code: "document_kept_whole_for_size",
+        command:
+          "Split the document by its headings, or list it under normalization.exclude in .lervo/knowledge/policy.yaml",
+        detail: named(keptWhole),
+      });
+  } else {
+    lintIssues.push(
+      lifecycleFailure({
+        code: "document_normalization_inspection_failed",
+        command: "lervo migrate knowledge --provider codex",
+        error: normalizationError,
+      }),
+    );
+  }
+  return { issues: lintIssues, advisories };
+}
