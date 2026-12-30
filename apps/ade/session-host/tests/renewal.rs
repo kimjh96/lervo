@@ -732,28 +732,33 @@ async fn gives_what_waited_before_what_comes_while_a_save_waits() {
     served.end().await;
 }
 
-/// A provider that does not end when asked is killed, and what waited still goes to a next run. The
-/// kill leaves 2 of the 10 seconds a renewal waits, which a busy machine may use up. The turn then
-/// goes back to the core, as `gives_back_what_waited_when_the_provider_ends_too_late` holds.
+/// How often a busy machine may use up the 2 seconds between the kill and the end of a renewal's wait.
+const LATE_KILLS: usize = 2;
+
+/// A provider that does not end when asked is killed in time for the next run, which what waited goes
+/// to. A machine too busy for that is no fault of the kill, so another provider is asked then; a kill
+/// that always comes too late fails. The turn of a renewal that was late must not be lost either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn kills_a_provider_that_does_not_end_and_starts_the_next() {
-    let directory = tempfile::tempdir().unwrap();
-    let served = Served::start(directory.path(), Prepares::ThisSession).await;
-    served.deliver("lingers", None);
-    let mut client = Client::connect(&served.layout).await;
-    client.hears_say("run1:lingers").await;
-    served.deliver("two", Some(SESSION));
-    let next = match served.renewals(1).await[0].as_str() {
-        "renewed" => "run2:two",
-        "not_ended" => {
-            served.hears("returned:two:session_ended").await;
-            served.deliver("two", Some(SESSION));
-            "run3:two"
+    for late in 0..=LATE_KILLS {
+        let directory = tempfile::tempdir().unwrap();
+        let served = Served::start(directory.path(), Prepares::ThisSession).await;
+        served.deliver("lingers", None);
+        let mut client = Client::connect(&served.layout).await;
+        client.hears_say("run1:lingers").await;
+        served.deliver("two", Some(SESSION));
+        let renewals = served.renewals(1).await;
+        if renewals == ["renewed"] {
+            let said = client.hears_say("run2:two").await;
+            assert_eq!(said, ["run1:lingers", "run2:two"]);
+            served.end().await;
+            return;
         }
-        outcome => panic!("{outcome}"),
-    };
-    assert_eq!(client.hears_say(next).await, ["run1:lingers", next]);
-    served.end().await;
+        assert_eq!(renewals, ["not_ended"], "after {late} late kills");
+        served.hears("returned:two:session_ended").await;
+        served.end().await;
+    }
+    panic!("no kill came in time for the next run");
 }
 
 /// The renewal waits no longer for a run that ends too late, and what waited is not lost with it.
