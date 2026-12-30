@@ -47,6 +47,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.terminalIntegration.blockedNext": { command: "c" },
   "attention.terminalIntegration.stale": {},
   "attention.terminalIntegration.staleNext": { command: "c" },
+  "attention.unreadConvergenceSource.instruction": { source: "stage_holds", cause: "c" },
+  "attention.unreadConvergenceSource.next": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
   "freshness.check.notRecorded": {},

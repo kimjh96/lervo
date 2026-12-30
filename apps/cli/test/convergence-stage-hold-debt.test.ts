@@ -9,6 +9,7 @@ import {
   knowledgeConvergenceAttentionItems,
   readKnowledgeConvergenceAttention,
 } from "../src/knowledge-convergence-attention.js";
+import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
 import { attentionLervoDebt } from "../src/repository-health-lervo-debt.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { answerClaimHook } from "../src/write-claims.js";
@@ -18,7 +19,25 @@ import { claimFixture, type ClaimFixture } from "./conversation-claim-fixture.js
  * Convergence stages the workforce lists beside the real assignments, and the obligations the
  * canonical convergence events replay to.
  */
-const stages = vi.hoisted(() => ({ extra: [] as WorkforceAssignment[], rows: [] as unknown[] }));
+const stages = vi.hoisted(() => ({
+  extra: [] as WorkforceAssignment[],
+  rows: [] as unknown[],
+  /** What the read of the assignments, or of the continuity facts, fails with. */
+  assignmentsFail: null as Error | null,
+  continuityFails: null as Error | null,
+}));
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    inspectConvergenceContinuity: async (
+      ...input: Parameters<typeof actual.inspectConvergenceContinuity>
+    ) => {
+      if (stages.continuityFails !== null) throw stages.continuityFails;
+      return await actual.inspectConvergenceContinuity(...input);
+    },
+  };
+});
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
   // Like the real read: the open obligation of one baseline, or null once it ended.
@@ -31,10 +50,10 @@ vi.mock("@lervo/agent-workforce", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/agent-workforce")>();
   return {
     ...actual,
-    listAssignments: async (...input: Parameters<typeof actual.listAssignments>) => [
-      ...(await actual.listAssignments(...input)),
-      ...stages.extra,
-    ],
+    listAssignments: async (...input: Parameters<typeof actual.listAssignments>) => {
+      if (stages.assignmentsFail !== null) throw stages.assignmentsFail;
+      return [...(await actual.listAssignments(...input)), ...stages.extra];
+    },
   };
 });
 
@@ -43,6 +62,8 @@ let app: ClaimFixture;
 beforeEach(async () => {
   stages.extra = [];
   stages.rows = [];
+  stages.assignmentsFail = null;
+  stages.continuityFails = null;
   app = await claimFixture();
 }, 60_000);
 
@@ -174,5 +195,57 @@ describe("a convergence stage a conversation holds", () => {
     expect(
       await readConvergenceStageHoldDebt(repository, now, { LERVO_COORDINATION: "0" }),
     ).toEqual([]);
+  }, 60_000);
+});
+
+describe("a part of the convergence report that does not read", () => {
+  const unread = async (repository: string) =>
+    knowledgeConvergenceAttentionItems(await readKnowledgeConvergenceAttention(repository)).filter(
+      (item) => item.kind === "knowledge_convergence_continuity" && item.detail !== null,
+    );
+  const failure = (code?: string) =>
+    Object.assign(new Error("too many open files, open '/private/place/asn_1.json'"), { code });
+
+  it("says the held stages are unknown, never none", async () => {
+    const { repository } = app;
+    stages.assignmentsFail = failure("EMFILE");
+    const items = await unread(repository);
+    expect(items).toEqual([
+      expect.objectContaining({
+        itemId: "knowledge_convergence_continuity_convergence_stage_holds_unread",
+        state: "observed",
+        findingCode: "convergence_stage_holds_unread",
+        severity: "attention",
+        detail: "EMFILE",
+        observedAt: null,
+        requiresUserAction: false,
+        blocking: false,
+      }),
+    ]);
+    expect(items[0]!.instruction).toContain("unknown, not none");
+    expect(items[0]!.instruction).not.toContain("/private/place");
+    expect(attributeOperatingAttention(items[0]!, new Date()).attribution).toMatchObject({
+      actor: "working agent",
+      waitingSince: null,
+      inspectCommand: "lervo application attention --json",
+    });
+
+    stages.assignmentsFail = null;
+    expect(await unread(repository)).toEqual([]);
+  }, 60_000);
+
+  it("names the continuity facts apart from the held stages, each with its own cause", async () => {
+    const { repository } = app;
+    stages.assignmentsFail = failure("EMFILE");
+    stages.continuityFails = failure();
+    const items = await unread(repository);
+    expect(items.map((item) => ("findingCode" in item ? item.findingCode : null))).toEqual([
+      "convergence_stage_holds_unread",
+      "convergence_continuity_unread",
+    ]);
+    expect(items[1]).toMatchObject({ detail: "convergence_source_read_failed" });
+    expect(attributeOperatingAttention(items[1]!, new Date()).attribution).toMatchObject({
+      inspectCommand: "lervo knowledge convergence doctor --json",
+    });
   }, 60_000);
 });
