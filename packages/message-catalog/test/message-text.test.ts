@@ -90,6 +90,9 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.check.unreadable": {},
   "freshness.review.disagreed": { reason: "The limit is 2 now." },
   "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
+  "freshness.pathHistory.notKept": { line: "l", detail: "ENOSPC" },
+  "freshness.pathHistory.notObserved": {},
+  "freshness.pathHistory.state": { status: "reading", waiting: 2, code: "", detail: "" },
   "freshness.status.narrowed": { count: 2 },
   "health.refresh": {
     state: "failed",

@@ -429,13 +429,33 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
   };
   const waiting = (waitingDocuments: number) => ({
     codeNames: { status: "read" as const, waitingDocuments, undatedNames: 0 },
+    pathHistory: null,
   });
 
   it("runs again while documents wait, and rests otherwise", () => {
     expect(nothingLeftToRun({ ...finished, observation: waiting(1) })).toBe(false);
     expect(nothingLeftToRun({ ...finished, observation: waiting(0) })).toBe(true);
     // The next change or day asks again; a check that cannot be made is no reason to spin.
-    expect(nothingLeftToRun({ ...finished, observation: { codeNames: null } })).toBe(true);
+    expect(
+      nothingLeftToRun({ ...finished, observation: { codeNames: null, pathHistory: null } }),
+    ).toBe(true);
+  });
+
+  it("runs again while documents wait for the rest of history (ADR-1152)", () => {
+    const unread = (
+      pathHistory: Parameters<typeof nothingLeftToRun>[0]["observation"]["pathHistory"],
+    ) => nothingLeftToRun({ ...finished, observation: { codeNames: null, pathHistory } });
+    expect(unread({ status: "reading", waitingDocuments: 1 })).toBe(false);
+    expect(unread({ status: "reading", waitingDocuments: 0 })).toBe(true);
+    // Git that does not answer is asked again at the next change or day, not in every turn.
+    const reasonCode = "freshness_path_history_unreadable" as const;
+    const failed = {
+      status: "unavailable",
+      reasonCode,
+      detail: "128",
+      waitingDocuments: 1,
+    } as const;
+    expect(unread(failed)).toBe(true);
   });
 
   it("runs again after a question was given up, because a smaller one may stand in its place", () => {

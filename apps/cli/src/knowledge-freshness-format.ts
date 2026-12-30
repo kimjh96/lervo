@@ -145,6 +145,24 @@ function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): strin
   ];
 }
 
+/** ADR-1152: how far history was read for the absent paths documents name, and who waits for it. */
+function pathHistoryLines(history: DocumentFreshnessStatusReport["pathHistory"]): string[] {
+  if (history === undefined) return [];
+  if (history === null) return [messageText("freshness.pathHistory.notObserved", {})];
+  const unavailable = history.status === "unavailable" ? history : null;
+  const line = messageText("freshness.pathHistory.state", {
+    status: history.status,
+    waiting: history.waitingDocuments,
+    code: unavailable?.reasonCode ?? "",
+    detail: unavailable?.detail ?? "",
+  });
+  return [
+    history.notKept === undefined
+      ? line
+      : messageText("freshness.pathHistory.notKept", { line, detail: history.notKept }),
+  ];
+}
+
 export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusReport): string {
   // Before any cycle wrote this state, no debt was observed, which is not the same as none.
   const debt =
@@ -171,6 +189,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
     ...checkLines(status.check),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),
+    ...pathHistoryLines(status.pathHistory),
     ...unjudgedNameLines(status.unjudgedNames),
     ...summarySetLines(status.summarySet),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,
