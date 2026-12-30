@@ -21,8 +21,10 @@ The Git common directory anchors the lazy owner-only coordination home for workf
 Only a checkout outside Git keeps its own home, in `.lervo/data/repository-coordination-v1`. When Git gives no answer, the checkout's files decide (`packages/project-storage/src/coordination-git-marker.ts`):
 
 - **Outside Git.** Neither the checkout nor a folder above it has a `.git` that leads to a repository. An empty `.git` folder leads to none. Neither does a `.git` file whose directory is gone, because the worktree was removed or its main repository moved. The checkout keeps its own home.
-- **A linked worktree, when Git never started, was stopped, or ran out of time.** Its files say where it belongs, unless it keeps a `config.worktree`, which only Git reads. That answer holds for the call and is not remembered, so the next call asks Git again.
+- **A linked worktree, when Git never started, was stopped, or ran out of time.** Its files say where it belongs, unless it keeps a `config.worktree`, which only Git reads. That answer holds for the call and is not remembered.
 - **Any other repository, and any Git that ran and refused.** Which home is the repository's is unknown. `packages/project-storage/src/coordination-git-coordinates.ts` fails with `coordination_git_unanswered`, names the `.git` it found, and makes nothing, and a read of the records fails with it instead of naming none (`packages/agent-workforce/src/readable-coordination-home.ts`).
+
+Git has 2 seconds for each of these answers. A Git that ran out of time is not asked about the same repository again for 5 seconds in that process, so a hook that asks about a worktree and its main checkout waits for it once. A Git that failed at once is asked again at the next call.
 
 One process at a time prepares the coordination home. The kernel holds its lock, so a crash leaves nothing that blocks the next one. An earlier version's lock file is waited for up to 15 seconds, removed when its process has ended, and otherwise reported as `coordination_lock_left` ([ADR-1002](../../../decisions/operations/storage/crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md)). A change of the agent organization is locked the same way, without the wait.
 

@@ -19,8 +19,6 @@ import {
   resolveTerminalRepositoryRoot,
 } from "./terminal-repository-root.js";
 
-const GIT_TIMEOUT_MS = 2_000;
-
 /**
  * Why the evidence root is what it is:
  * - `checkout`: a main checkout, which keeps its own evidence;
@@ -90,7 +88,7 @@ export const defaultTerminalRootsPorts: TerminalRootsPorts = {
   // gave no answer fails here: read as "outside Git", a linked worktree would open a store of its
   // own (pli_642b0e75).
   async gitCoordinates(root) {
-    const git = await gitCoordinates(root, { discovery: "path", timeoutMs: GIT_TIMEOUT_MS });
+    const git = await gitCoordinates(root, { discovery: "path" });
     if (git === null) return null;
     const [topLevel, gitDirectory, commonDirectory] = await Promise.all(
       [git.topLevel, git.gitDirectory, git.commonDirectory].map((path) => realpath(path)),

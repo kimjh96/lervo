@@ -18,6 +18,13 @@ export type { GitDiscovery } from "./coordination-git-checkout-inputs.js";
 
 const execute = promisify(execFile);
 const MAXIMUM_REMEMBERED_REPOSITORIES = 64;
+/**
+ * How long one Git process may run when the caller names no limit. A terminal hook asks for several
+ * checkouts, some more than once, and must end within its own deadline.
+ */
+const GIT_ANSWER_LIMIT_MS = 2_000;
+/** How long a repository whose Git ran out of time is not asked about again. */
+const HUNG_GIT_ASKED_AGAIN_MS = 5_000;
 
 export interface GitCoordinates {
   topLevel: string;
@@ -28,13 +35,23 @@ export interface GitCoordinates {
 export interface GitCoordinatesOptions {
   /** How Git finds the repository; `environment` unless given. */
   discovery?: GitDiscovery;
-  /** How long one Git process may run before it is stopped, which leaves Git without an answer. */
+  /**
+   * How long one Git process may run before it is stopped, which leaves Git without an answer;
+   * `GIT_ANSWER_LIMIT_MS` unless given.
+   */
   timeoutMs?: number;
+  /** A clock in milliseconds that never goes back; this process's unless given. */
+  now?: () => number;
 }
 
 interface RememberedGitCoordinates {
   coordinates: GitCoordinates;
   inputs: string;
+}
+
+interface HungGit {
+  failure: unknown;
+  askAgainAt: number;
 }
 
 /**
@@ -44,6 +61,12 @@ interface RememberedGitCoordinates {
  * Keyed by discovery and root.
  */
 const remembered = new Map<string, RememberedGitCoordinates>();
+
+/**
+ * The repositories, by their common directory, whose Git just ran out of time. One hook asks about
+ * a worktree and its main checkout several times; a Git that hangs is waited for once, not each time.
+ */
+const hung = new Map<string, HungGit>();
 
 function invalid(message: string, cause?: unknown): never {
   throw new ProjectStorageError(
@@ -70,7 +93,7 @@ const unanswered = (message: string, cause: unknown) =>
 async function observeGit(
   root: string,
   discovery: GitDiscovery,
-  timeoutMs: number | undefined,
+  timeoutMs: number,
 ): Promise<GitCoordinates | { readonly failure: unknown }> {
   try {
     const arguments_ = [
@@ -86,7 +109,7 @@ async function observeGit(
       encoding: "utf8",
       maxBuffer: 16_384,
       env: discoveryEnvironment(discovery),
-      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      timeout: timeoutMs,
     });
     const values = stdout.trim().split(/\r?\n/u);
     if (
@@ -115,7 +138,7 @@ async function observeGit(
  * commit hook ran, sets it (axli, 2026-11-28). Lervo sets it back and says so, since a checkout
  * with files and an index is never meant to be bare; the change is one reversible config value.
  */
-async function restoreBareCheckout(root: string): Promise<boolean> {
+async function restoreBareCheckout(root: string, timeoutMs: number): Promise<boolean> {
   const gitDirectory = resolve(root, ".git");
   try {
     const [gitInfo, index, manifest] = await Promise.all([
@@ -131,6 +154,7 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
     const bare = await execute("git", ["--git-dir", gitDirectory, "config", "--get", "core.bare"], {
       encoding: "utf8",
       env: environment,
+      timeout: timeoutMs,
     }).then(
       ({ stdout }) => stdout.trim() === "true",
       () => false,
@@ -138,6 +162,7 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
     if (!bare) return false;
     await execute("git", ["--git-dir", gitDirectory, "config", "core.bare", "false"], {
       env: environment,
+      timeout: timeoutMs,
     });
     process.stderr.write(
       `Lervo restored ${root} as a work tree: Git's core.bare was true in its checkout.\n`,
@@ -156,6 +181,35 @@ function saidNothing(failure: unknown): boolean {
     signal?: string | null;
   };
   return typeof code === "string" || killed === true || typeof signal === "string";
+}
+
+/** Whether Git was stopped at its time limit, the one silence that costs its caller a wait. */
+function ranOutOfTime(failure: unknown): boolean {
+  return (failure as { killed?: boolean } | null)?.killed === true;
+}
+
+/** `observeGit`, or the failure of a Git that just hung in the same repository. */
+async function observeGitUnlessHung(
+  root: string,
+  discovery: GitDiscovery,
+  timeoutMs: number,
+  inputs: CheckoutInputs | null,
+  now: () => number,
+): Promise<GitCoordinates | { readonly failure: unknown }> {
+  const repository = inputs?.commonDirectory;
+  if (repository === undefined) return observeGit(root, discovery, timeoutMs);
+  const earlier = hung.get(repository);
+  if (earlier !== undefined && now() < earlier.askAgainAt) return { failure: earlier.failure };
+  hung.delete(repository);
+  const answer = await observeGit(root, discovery, timeoutMs);
+  if ("failure" in answer && ranOutOfTime(answer.failure)) {
+    if (hung.size >= MAXIMUM_REMEMBERED_REPOSITORIES) hung.delete(hung.keys().next().value!);
+    hung.set(repository, {
+      failure: answer.failure,
+      askAgainAt: now() + HUNG_GIT_ASKED_AGAIN_MS,
+    });
+  }
+  return answer;
 }
 
 /**
@@ -192,11 +246,18 @@ async function namesInputs(
 async function answeredCoordinates(
   root: string,
   discovery: GitDiscovery,
-  timeoutMs: number | undefined,
+  timeoutMs: number,
+  inputs: CheckoutInputs | null,
+  now: () => number,
 ): Promise<GitCoordinates | null> {
-  let answer = await observeGit(root, discovery, timeoutMs);
-  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git.
-  if ("failure" in answer && (await restoreBareCheckout(root)))
+  let answer = await observeGitUnlessHung(root, discovery, timeoutMs, inputs, now);
+  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git. Only a
+  // Git that answered can say so; a silent one is not waited for again.
+  if (
+    "failure" in answer &&
+    !saidNothing(answer.failure) &&
+    (await restoreBareCheckout(root, timeoutMs))
+  )
     answer = await observeGit(root, discovery, timeoutMs);
   if (!("failure" in answer)) return answer;
   const { failure } = answer;
@@ -220,16 +281,23 @@ export async function gitCoordinates(
   const discovery = effectiveDiscovery(options.discovery ?? "environment");
   const name = `${discovery}\n${root}`;
   const inputs = await checkoutInputs(root, discovery);
+  const now = options.now ?? (() => performance.now());
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
   let coordinates: GitCoordinates | null;
   try {
-    coordinates = await answeredCoordinates(root, discovery, options.timeoutMs);
+    coordinates = await answeredCoordinates(
+      root,
+      discovery,
+      options.timeoutMs ?? GIT_ANSWER_LIMIT_MS,
+      inputs,
+      now,
+    );
   } catch (error) {
     const settled = settledByFiles(inputs, error);
     if (settled === null) throw error;
-    // Not remembered, so that the next call asks Git again.
+    // Not remembered, so that Git is asked again.
     return settled;
   }
   if (

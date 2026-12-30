@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rm,
   writeFile,
@@ -169,14 +170,42 @@ describe.skipIf(process.platform === "win32")("a linked worktree of a Git that i
   it.each([
     ["could not start", null],
     ["was stopped", "kill -9 $$"],
-    ["ran out of time", "exec /bin/sleep 5"],
+    ["ran out of time", "exec /bin/sleep 60"],
   ])("is where its files say when Git %s, until Git answers", async (_, script) => {
     const { worktree, answered } = await linkedWorktree();
+    let clock = 0;
+    const ask = () => gitCoordinates(worktree, { discovery: "path", now: () => clock });
     await gitThat(script);
-    expect(await gitCoordinates(worktree, { discovery: "path", timeoutMs: 200 })).toEqual(answered);
+    expect(await ask()).toEqual(answered);
     // Not remembered: a Git that answers again, and refuses, is heard.
     await gitThat("exit 128");
-    await expect(gitCoordinates(worktree, { discovery: "path" })).rejects.toMatchObject(UNANSWERED);
+    clock = 5_000;
+    await expect(ask()).rejects.toMatchObject(UNANSWERED);
+  });
+
+  // pli_85311f68: a hook in a linked worktree waited 167 s for a Git that hung at each of 17 calls.
+  it("is waited for once in a repository, and not without end", async () => {
+    const { main, worktree } = await linkedWorktree();
+    const calls = resolve(await temporaryDirectory(), "calls");
+    await gitThat(`echo "$*" >> ${calls}\nexec /bin/sleep 60`);
+    for (let call = 0; call < 2; call += 1)
+      expect((await resolveRepositoryCoordinationHome(worktree)).root).toBe(
+        resolve(main, ".git/lervo-coordination-v1"),
+      );
+    // Its files do not settle a main checkout, so where its home is stays unknown.
+    const failure = resolveRepositoryCoordinationHome(main);
+    await expect(failure).rejects.toMatchObject(UNANSWERED);
+    await expect(failure).rejects.toThrow(resolve(main, ".git"));
+    expect((await readFile(calls, "utf8")).trim().split("\n")).toHaveLength(1);
+  });
+
+  it("is not asked about core.bare, which only a Git that answered can settle", async () => {
+    const root = await project(true);
+    const calls = resolve(await temporaryDirectory(), "calls");
+    await git(root, "add", "-A");
+    await gitThat(`echo "$*" >> ${calls}\nexec /bin/sleep 60`);
+    await expect(gitCoordinates(root, { discovery: "path" })).rejects.toMatchObject(UNANSWERED);
+    expect((await readFile(calls, "utf8")).trim().split("\n")).toHaveLength(1);
   });
 
   it("is unknown when Git refused, and the failure names the file that shows a repository", async () => {
