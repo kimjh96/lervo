@@ -1,10 +1,11 @@
 // The host's release follower supervises the context server (resident-context-socket.md): it runs
 // one per host, restarts it when it exits, and replaces it when the installed terminal hook runtime
 // changes, so a server never outlives an upgrade.
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { startTerminalContextProcess } from "./terminal-context-process.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   TERMINAL_CONTEXT_SERVER_READY,
@@ -85,13 +86,10 @@ export function superviseTerminalContextServer(input: {
   const start =
     input.start ??
     ((runtime: TerminalContextRuntime, store: string) =>
-      spawn(process.execPath, [runtime.entry, "context-server"], {
-        cwd: store,
-        env: { ...process.env, ...BACKGROUND_MARK },
-        // A crash's trace reaches the host's log; the server never writes a request there. The
-        // channel lets the server exit when this host dies.
-        stdio: ["ignore", "ignore", "inherit", "ipc"],
-      }));
+      startTerminalContextProcess(
+        { entry: runtime.entry, lane: null },
+        { store, environment: { ...process.env, ...BACKGROUND_MARK } },
+      ));
   let child: { process: ChildProcess; runtime: TerminalContextRuntime; startedAt: number } | null =
     null;
   let delay = FIRST_RESTART_MILLISECONDS;
