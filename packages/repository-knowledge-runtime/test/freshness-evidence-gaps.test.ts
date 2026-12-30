@@ -19,6 +19,7 @@ import {
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
+import { buildFreshnessRequests } from "../src/freshness-request-bound.js";
 import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -114,7 +115,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     const deep = "src/one/two/three";
     for (let index = 0; index < 300; index += 1)
       await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
-    for (const name of ["history-reader", "sharedIndex", "index", "plain"])
+    for (const name of ["history-reader", "sharedIndex", "index", "plain", "main", "../main"])
       await f.write(`${deep}/${name}.ts`, "export const stalledAfter = 90;\n");
     await f.commit("add the parts");
     const finding = await folderFinding(f, "src", "src/part0.ts");
@@ -131,6 +132,14 @@ describe("the changes of a folder (ADR-1070)", () => {
     // One plain word is no name of a file, its name with the ending is.
     expect(await read("A plain sentence about an index.")).toEqual([]);
     expect(await read("See `plain.ts`.")).toEqual(["plain.ts"]);
+    // A name that two files have points to neither.
+    expect(await read("See `main.ts`.")).toEqual([]);
+    // Beside the least deep files, which take the rest of the room.
+    const { changes: beside } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "The history reader waits." },
+    });
+    expect(beside).toHaveLength(16);
+    expect(beside[0]!.path).toBe(`${deep}/history-reader.ts`);
     // One whose change is too large to read is named, never passed over.
     await f.write(`${deep}/plain.ts`, `export const text = "${"x".repeat(9_000)}";\n`);
     await f.commit("make one large");
@@ -165,6 +174,31 @@ describe("the changes of a folder (ADR-1070)", () => {
       unread: 3,
       lines: ["src/one/: new folder, 2 added", "src/two/: new folder, 1 added"],
     });
+  });
+
+  it.each([
+    ["goes with its nearest files while they fit one request", 0],
+    ["goes with the named files alone when the rest would take several requests", 60],
+  ])("the list %s (ADR-1134)", async (_, sections) => {
+    const section = (at: number) =>
+      `\n## Part ${at}\n\n${"The part keeps its count. ".repeat(20)}\n`;
+    const f = await documented({
+      says: `See \`part7.ts\`.\n${Array.from({ length: sections }, (_part, at) => section(at)).join("")}`,
+    });
+    for (let index = 0; index < 300; index += 1)
+      await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
+    await f.commit("add the parts");
+    const { pages } = await buildFreshnessRequests({
+      repositoryRoot: f.root,
+      finding: await folderFinding(f, "src", "src/part0.ts"),
+      content: Buffer.from(await f.read(GUIDE)),
+      maximumTokens: 30_000,
+    });
+    expect(pages).toHaveLength(1);
+    const read = new Set(pages.flatMap((page) => page.changedPaths.map(({ path }) => path)));
+    expect(read).toContain("src/part7.ts");
+    if (sections === 0) expect(read.size).toBe(16);
+    else expect([...read]).toEqual(["src/part7.ts"]);
   });
 
   it("reads the policy below .lervo and leaves the store's records out", async () => {
