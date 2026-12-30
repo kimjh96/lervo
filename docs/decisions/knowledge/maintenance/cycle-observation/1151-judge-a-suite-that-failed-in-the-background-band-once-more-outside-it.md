@@ -25,7 +25,7 @@ ADR-0793 met the same failure of the same repository and capped how many heavy c
 
 1. **A suite still runs first where the resident runs.** Most runs pass there, and they take nothing from the owner's work.
 2. **On macOS, a suite whose command failed or ran out of time there runs once more as an application does**, through `taskpolicy -a`, before any verdict. The second result stands, whatever it is. A failure in the band is no verdict, because a test's own time limit fails there without any fault in the sources.
-3. **It is once.** A command that could not start, a program that was missing, a cancelled suite, and a cycle that was stopped are not tried again. Both runs hold the same check slot, on the same bytes: the runner refuses the second when the sources changed.
+3. **It is once.** A command that could not start, a program that was missing, and a cancelled suite are not tried again. When the cycle was stopped after the first failure, there is no second run, and the suite ends as `knowledge_cancelled`, because nothing has judged the sources yet. Both runs hold the same check slot, on the same bytes: the runner refuses the second when the sources changed.
 4. **The resident's log says so**, in one line that starts with `verification_judged_again`: the suite, the first failure's code, the content hash of its result, the verdict of the second run, and its seconds.
 
 `packages/repository-knowledge-runtime/src/suite-outside-the-band.ts` holds the decision. `packages/node-work-admission/src/scheduling-band.ts` is the one place that knows how a program leaves the band, for this and for ADR-1126; its package gives it out through `packages/node-work-admission/src/index.ts`. `packages/verification/src/types.ts` lets a caller start a suite's commands through another call, and `packages/verification/src/command-executor.ts` does so and records the command as the suite declares it.
@@ -42,13 +42,26 @@ No event, state, or failure code is added. `knowledge_verification_failed` and `
 
 ## Consequences
 
-- A suite that fails twice costs its second run. `flemo` ran 4 to 24 suites a day from 2026-12-23 to 12-28, of which 3 of 72 failed. The other repositories on that Mac verify with a lint.
-- While it runs again, the suite competes with the owner's own programs. Here that was 2 to 3 seconds for the tests alone and 22 for the whole suite. A suite with more to compute competes for longer, up to its command's own time limit, and nothing else bounds it.
+- A suite that fails twice costs its second run. The stage records of that Mac from 2026-12-16 to 12-30 (`repository.knowledge.stage.recorded`) hold 59 failed verifications. Their first runs took about 71 minutes in all, so second runs of the same length would add that much in 15 days:
+
+  | Repository | Failed | What its suite runs                                   | What the failures looked like                |
+  | ---------- | ------ | ----------------------------------------------------- | -------------------------------------------- |
+  | `shiflo`   | 40     | Preparation of dependencies and eight type checks     | All in the preparation, most within 1 second |
+  | `flemo`    | 11     | One command for type checks, lint, tests, and a build | 9 of 11 with a time limit that ran out       |
+  | `lervo`    | 7      | Preparation, lint, documents, type check, and tests   | All in the check of documents                |
+  | `argo`     | 1      | Not looked at                                         | Not looked at                                |
+
+  Of the `shiflo` and `lervo` ones only the last output of each was read: a missing Bun 1.3.3, and a stale hash of the bundle. A core helps neither, so 47 of the 59 second runs would probably have failed again.
+
+- The second run repeats every command of the suite, also those that passed. Normalization checks a repository again without its change after a failure, so one whose suite always fails there runs it four times instead of twice.
+- While it runs again, the suite competes with the owner's own programs. Here that was 2 to 3 seconds for the tests alone and 22 for the whole suite. A suite with more to compute competes for longer, up to its command's own time limit, which is 25 minutes for `flemo`, and nothing else bounds it. The seconds in the log line are counted over one installed day. If they are long, the second run gets a limit of its own.
+- An upgrade that starts to wait during the first run does not stop the second. The suite asks about an upgrade only until it has its check slot, as before.
+- A source that really fails can pass the second run when the first one left a file that Git ignores and the second one reads. The runner compares only what Git sees. This was made in a scene, and not seen in a repository.
 - A cycle that a person starts from a shell is not in the band, and a failed suite runs twice there without need.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/suite-outside-the-band.test.ts`: which results are judged again, that the second stands, that there is no third, and the line of the log.
+- `packages/repository-knowledge-runtime/test/suite-outside-the-band.test.ts`: which results are judged again, that the second stands, that there is no third, a stop between the two, and the line of the log.
 - `packages/repository-knowledge-runtime/test/verification-check-slot.test.ts`: both runs under one slot.
 - `packages/verification/test/verification.test.ts`: a command started through another call is recorded as it was declared.
 - `packages/node-work-admission/test/scheduling-band.test.ts`: the call for each band and platform.

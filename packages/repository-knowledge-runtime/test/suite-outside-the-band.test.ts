@@ -80,13 +80,23 @@ it.each([
   expect(told).toEqual([]);
 });
 
-it("runs a failed suite once where no background band is, and once the cycle stopped", async () => {
-  const elsewhere = suite([FAILED], "linux");
-  expect(await elsewhere.judged()).toBe(FAILED);
-  const stopped = suite([FAILED]);
-  stopped.stop.abort();
-  expect(await stopped.judged()).toBe(FAILED);
-  expect([...elsewhere.told, ...stopped.told]).toEqual([]);
+it("lets the only failure stand where no background band is", async () => {
+  const { judged, programs, told, stop } = suite([FAILED], "linux");
+  stop.abort();
+  expect(await judged()).toBe(FAILED);
+  expect(programs).toEqual([PROGRAM]);
+  expect(told).toEqual([]);
+});
+
+it("ends as cancelled, not failed, when the cycle stopped after the first command had failed", async () => {
+  const { judged, programs, told, stop } = suite([FAILED, PASSED]);
+  stop.abort();
+  await expect(judged()).rejects.toMatchObject({ code: "knowledge_cancelled" });
+  expect(programs).toEqual([PROGRAM]);
+  expect(told).toEqual([]);
+  const missing = suite([answer("failed", { status: "execution_error" }, "sha256:e")]);
+  missing.stop.abort();
+  expect(await missing.judged()).toMatchObject({ result: { status: "failed" } });
 });
 
 it("says that a second run did not finish, and fails as it did", async () => {
