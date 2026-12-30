@@ -139,6 +139,7 @@ export async function checkedKnowledgeAnswer({
       reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
     const written = await writtenBefore(
       input,
+      provider,
       { evidenceRoot, executionRoot },
       now,
       wholeCharacterLimit,
@@ -282,7 +283,8 @@ function sendBackBefore(
 
 /** ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told. */
 async function writtenBefore(
-  { subagentId }: ParsedPreToolUseInput,
+  { subagentId, providerSessionId }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
   roots: Parameters<typeof writtenSendBackWithinHook>[0],
   now: Date,
   room: number,
@@ -290,7 +292,7 @@ async function writtenBefore(
 ): Promise<string | null> {
   if (subagentId !== undefined) return null;
   return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, room, answering),
+    writtenSendBackWithinHook(roots, { provider, providerSessionId }, now, room, answering),
   );
 }
 
