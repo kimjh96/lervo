@@ -31,6 +31,30 @@ export interface FreshnessDirectoryListing {
   moved?: string[];
 }
 
+/** Says what the named moves leave out, so that a file the document names and they do not has not moved. */
+const MOVES_TOLD =
+  "moved, as old place → new place. Every moved file whose name the document writes is here, except one named below as not read, one that may not be read at all, and a name that several changed files share:";
+
+/**
+ * The listing of `path` as evidence. It says all that the listing does: a reviewer that gets the
+ * evidence alone would otherwise refuse a correction that rests on a named move. The reviewer's
+ * excerpt can end before the last names of unread files, so their number comes before them.
+ */
+export function freshnessListingText(path: string, listing: FreshnessDirectoryListing): string {
+  const { lines, moved = [], notRead = [], notReadMore = 0 } = listing;
+  return [
+    path,
+    ...lines,
+    ...(moved.length === 0 ? [] : [MOVES_TOLD, ...moved]),
+    ...(notRead.length === 0
+      ? []
+      : [
+          `changed, but the change is not read (${notRead.length + notReadMore} files):`,
+          ...notRead,
+        ]),
+  ].join("\n");
+}
+
 /** What `git diff --name-status` tells of one changed file. */
 export interface FreshnessChangedFile {
   status: string;
@@ -162,7 +186,8 @@ export function freshnessDirectoryListing(input: {
   ];
   let lines = divided(folderTree(input.path, input.files));
   const whole = new Set<Folder>();
-  for (;;) {
+  // A list over the bound already is not split further: only a longer one could come of it.
+  while (bytes(lines) <= MAXIMUM_LISTING_BYTES) {
     const [largest] = lines
       .filter(({ folder, split }) => !split && folder.folders.size > 0 && !whole.has(folder))
       .sort((left, right) => total(right.folder.counts) - total(left.folder.counts));
@@ -173,18 +198,17 @@ export function freshnessDirectoryListing(input: {
   }
   lines.sort((left, right) => left.folder.path.localeCompare(right.folder.path));
   // Only a folder with very many subfolders is over the bound here: the largest changes stay.
-  const left: Line[] = [];
-  while (bytes(lines) > MAXIMUM_LISTING_BYTES && lines.length > 1) {
-    const size = ({ folder, split }: Line) => total(split ? folder.direct : folder.counts);
-    const smallest = lines.reduce((least, line) => (size(line) < size(least) ? line : least));
-    lines = lines.filter((line) => line !== smallest);
-    left.push(smallest);
+  const size = ({ folder, split }: Line) => total(split ? folder.direct : folder.counts);
+  const left = new Set<Line>();
+  let listed = bytes(lines);
+  for (const smallest of [...lines].sort((one, other) => size(one) - size(other))) {
+    if (listed <= MAXIMUM_LISTING_BYTES || left.size === lines.length - 1) break;
+    listed -= bytes([smallest]);
+    left.add(smallest);
   }
   return [
-    ...lines.map(text),
-    ...(left.length === 0
-      ? []
-      : [`and changes in ${left.length} more places below ${input.path}/`]),
+    ...lines.filter((line) => !left.has(line)).map(text),
+    ...(left.size === 0 ? [] : [`and changes in ${left.size} more places below ${input.path}/`]),
   ];
 }
 

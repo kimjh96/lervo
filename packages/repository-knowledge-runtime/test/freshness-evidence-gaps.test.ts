@@ -18,6 +18,10 @@ import {
   freshnessDependencyDrift,
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
+import {
+  freshnessDirectoryListing,
+  freshnessListingText,
+} from "../src/freshness-directory-listing.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
 import { buildFreshnessRequests } from "../src/freshness-request-bound.js";
 import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
@@ -230,6 +234,24 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(Buffer.byteLength(listing.moved!.join(""))).toBeLessThanOrEqual(2 * 1024);
     expect(listing.notRead).toHaveLength(24);
     expect(listing.moved!.length + 24 + listing.notReadMore!).toBe(70);
+    // The reviewer's excerpt of 6 KiB holds every move and the number of the unread files.
+    const excerpt = Buffer.from(freshnessListingText("src", listing)).subarray(0, 6 * 1024);
+    for (const told of [...listing.moved!, `not read (${24 + listing.notReadMore!} files)`])
+      expect(excerpt.toString()).toContain(told);
+  });
+
+  it("lists a folder with very many subfolders by its largest changes (ADR-1134)", () => {
+    const files = Array.from({ length: 4_000 }, (_, at) => `src/part${at}/deep/a.ts`);
+    files.push(...["b", "c", "d"].map((name) => `src/part3999/deep/${name}.ts`));
+    const folders = new Set(files.flatMap((path) => [path.slice(0, -5), path.slice(0, -10)]));
+    const lines = freshnessDirectoryListing({
+      path: "src",
+      files: files.map((path) => ({ status: "M", path, renamedTo: null })),
+      ...{ before: folders, after: folders },
+    });
+    expect(lines).toContain("src/part3999/: 4 modified");
+    expect(Buffer.byteLength(lines.slice(0, -1).join("\n"))).toBeLessThanOrEqual(3 * 1024);
+    expect(lines.at(-1)).toBe(`and changes in ${4_001 - lines.length} more places below src/`);
   });
 
   it("ties a shared name to the file whose folder the document writes (ADR-1134)", async () => {

@@ -3,8 +3,12 @@
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { observeDocumentFreshnessFindings } from "@lervo/repository-knowledge";
+import {
+  observeDocumentFreshnessFindings,
+  type DocumentFreshnessCrossCheckInputV1,
+} from "@lervo/repository-knowledge";
 
+import { listFreshnessCandidates } from "../src/freshness-state-store.js";
 import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
@@ -182,6 +186,49 @@ describe("a changed folder with more than one question carries", () => {
     await f.cycle();
     expect(await f.cycle()).toMatchObject({ status: "unchanged" });
     expect(await f.providerCalls()).toHaveLength(calls.length);
+  });
+
+  it("gives the reviewer of a correction the moves that its writer saw", async () => {
+    const f = await freshnessFixture(5);
+    fixtures.push(f);
+    const parts = async (value: number) => {
+      for (const [path, content] of Object.entries(folder(300, value, "bulk")))
+        await f.write(path, content);
+    };
+    const text = (name: string, lines: number) =>
+      Array.from({ length: lines }, (_, at) => `export const v${at} = "${name}";\n`).join("");
+    const stale = "The history reader, `history-reader.ts`, is in the core folder.";
+    await parts(1);
+    await f.write("src/core/history-reader.ts", text("history", 30));
+    await f.write("src/core/wait-clock.ts", text("wait", 30));
+    await f.write(DOCUMENT, `# One\n\nSee \`src/\`.\n\n${stale}\n\nThe wait clock waits.\n`);
+    await f.commit("before");
+    await parts(2);
+    await f.git(["mv", "src/core/history-reader.ts", "src/bulk/history-reader.ts"]);
+    await f.write("src/core/wait-clock.ts", text("clock", 900));
+    await f.commit("after");
+    await f.queueSuspicion(DOCUMENT, "src");
+    const after = stale.replace("core", "bulk");
+    await f.plan({
+      [DOCUMENT]: {
+        operation: "edit",
+        hunks: [{ before: stale, after, evidencePaths: ["src"] }],
+      },
+    });
+    await f.cycle();
+    const [candidate] = await listFreshnessCandidates(f.root);
+    const hash = candidate!.crossCheckReview!.inputHash!.replace("sha256:", "");
+    const stored = await f.storage.artifacts.get(`lervo-cas://sha256/${hash}`);
+    const { evidence } = JSON.parse(
+      new TextDecoder().decode(stored),
+    ) as DocumentFreshnessCrossCheckInputV1;
+    expect(evidence.map(({ path, truncated }) => [path, truncated])).toEqual([["src", false]]);
+    const lines = evidence[0]!.excerpt.split("\n");
+    expect(lines).toContain("src/core/history-reader.ts → src/bulk/history-reader.ts");
+    expect(lines.slice(-2)).toEqual([
+      "changed, but the change is not read (1 files):",
+      "src/core/wait-clock.ts",
+    ]);
   });
 
   it("is listed when the files of two folders are too many to bind together", async () => {

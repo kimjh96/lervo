@@ -26,6 +26,7 @@ import {
   type FreshnessDirectoryWitness,
   type FreshnessFolders,
 } from "./freshness-directory-evidence.js";
+import { freshnessListingText } from "./freshness-directory-listing.js";
 import { freshnessFindingDocument } from "./freshness-document-anchors.js";
 import type { FreshnessDocumentSection } from "./freshness-document-window.js";
 import { freshnessBlob } from "./freshness-git-evidence.js";
@@ -235,7 +236,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   // ADR-1134: a list is evidence of its folder, so an answer can cite what it shows.
   for (const { path, listing } of expanded.directories)
     if (listing !== undefined) {
-      const text = [path, ...listing.lines].join("\n");
+      const text = freshnessListingText(path, listing);
       addEvidence(path, sha256(text), text, Number.POSITIVE_INFINITY);
     }
   const changedPaths: FreshnessEvidenceBundleV1["changedPaths"] = [];
