@@ -1,7 +1,12 @@
 // What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
-import { reviewsOf, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
+import {
+  childrenOf,
+  reviewsOf,
+  type WorkLanded,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 
 import type { RefAnswersAt } from "./work-default-branch-answers.js";
 import {
@@ -34,6 +39,12 @@ export type LandedMissCode =
 export interface LandedMiss {
   readonly merge: string;
   readonly code: LandedMissCode;
+}
+
+/** A result's commit, and the approved commits Git may say land with it: those of its own work. */
+export interface ResultAsked {
+  readonly commit: string | null;
+  readonly approved?: readonly (string | null)[];
 }
 
 export interface LandedReading {
@@ -269,34 +280,44 @@ async function carriersOf(
   return carriers;
 }
 
+const isCommit = (commit: string | null): commit is string =>
+  commit !== null && COMMIT_ID.test(commit);
+
+/** The approved commits asked for each commit; two results with one commit are asked as one. */
+function approvedByCommit(results: readonly ResultAsked[]): Map<string, Set<string>> {
+  const asked = new Map<string, Set<string>>();
+  for (const { commit, approved = [] } of results) {
+    if (!isCommit(commit)) continue;
+    const candidates = asked.get(commit) ?? new Set<string>();
+    for (const one of approved.filter(isCommit)) candidates.add(one);
+    asked.set(commit, candidates);
+  }
+  return asked;
+}
+
 /**
- * Of each commit among `commits`, the commits whose approval covers it, and the merges that stopped
- * them. A merge commit lands what it merged in unchanged. Of `approved`, a commit the merge lands
- * as a rebased copy of the same change counts too, and so does a later commit the default branch
- * holds that carries the commit. A commit Git cannot read lands nothing, so the rules stay as
+ * Of each result's commit, the commits whose approval covers it, and the merges that stopped them.
+ * A merge commit lands what it merged in unchanged. Of the commits approved for that result, one the
+ * merge lands as a rebased copy of the same change counts too, and so does a later commit the
+ * default branch holds that carries the commit. Each pair costs several Git calls, so a result is
+ * never paired with what was approved for another one. A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
  * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
  * while the repository's history stays, also when the default branch moves (pli_e8dcd090).
  */
 export async function landedBy(
   root: string,
-  commits: readonly (string | null)[],
-  approved: readonly (string | null)[] = [],
+  results: readonly ResultAsked[],
   kept?: LandedKept,
 ): Promise<LandedReading> {
   const landed = new Map<string, readonly string[]>();
   const misses = new Map<string, readonly LandedMiss[]>();
-  const candidates = [...new Set(approved)].filter(
-    (commit): commit is string => commit !== null && COMMIT_ID.test(commit),
-  );
-  const asked = [...new Set(commits)].filter(
-    (commit): commit is string => commit !== null && COMMIT_ID.test(commit),
-  );
+  const asked = approvedByCommit(results);
   const at =
-    kept === undefined || asked.length === 0 ? null : await kept.at(root, DEFAULT_BRANCH_REFS);
-  for (const commit of asked) {
+    kept === undefined || asked.size === 0 ? null : await kept.at(root, DEFAULT_BRANCH_REFS);
+  for (const [commit, candidates] of asked) {
     const read = await judgedOne(root, commit, at);
-    const others = candidates.filter((one) => one !== commit && !read.merged.includes(one));
+    const others = [...candidates].filter((one) => one !== commit && !read.merged.includes(one));
     const pairs = await judgedPairs(root, commit, others, at);
     const related = (as: LandedPair) => others.filter((one) => pairs.get(one) === as);
     const merged = [
@@ -317,6 +338,20 @@ export function approvedCommitsOf(ledger: WorkLedger, itemIds: readonly string[]
     for (const { verdict, commit } of review.verdicts)
       if (verdict === "approve" && commit !== null) commits.push(commit);
   return commits;
+}
+
+/**
+ * What to ask Git of each record's result: its commit, with the commits approved on the record and
+ * on the work under it (ADR-1026). On 2026-12-30 one turn end asked of 26 results each commit
+ * approved for any of them, and Git took 342 seconds (pli_e8dcd090).
+ */
+export function resultsAsked(ledger: WorkLedger, itemIds: readonly string[]): ResultAsked[] {
+  return itemIds.flatMap((itemId) => {
+    const commit = ledger.records.get(itemId)?.result?.commit ?? null;
+    if (commit === null) return [];
+    const under = childrenOf(ledger, itemId).map((child) => child.itemId);
+    return [{ commit, approved: approvedCommitsOf(ledger, [itemId, ...under]) }];
+  });
 }
 
 const REASONS: Readonly<Record<LandedMissCode, string>> = {

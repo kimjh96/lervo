@@ -13,7 +13,7 @@ import {
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
-import { approvedCommitsOf } from "./work-landed.js";
+import { resultsAsked } from "./work-landed.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
 /**
@@ -36,7 +36,7 @@ export async function closeLanded(
   const judged = openRecords(ledger)
     .filter(({ result }) => onMain.has(result?.commit ?? ""))
     .map(({ itemId }) => itemId);
-  const landed = (await ports.landed(root, [...onMain], approvedCommitsOf(ledger, judged))).landed;
+  const landed = (await ports.landed(root, resultsAsked(ledger, judged))).landed;
   // Asked only for the reviews this look starts, so a look that starts none asks Git nothing more.
   const ranges = landedRanges(ledger, onMain, landed);
   const follows = ranges.length === 0 ? undefined : await ports.landedFollows(root, ranges);

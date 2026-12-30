@@ -52,7 +52,7 @@ export async function readProblemAnswers(
       break;
     }
     if (answered || result === null) continue;
-    const carried = (await landedBy(root, [result], approved)).landed.get(result) ?? [];
+    const carried = (await landedBy(root, [{ commit: result, approved }])).landed.get(result) ?? [];
     landed.set(result, [...new Set([...(landed.get(result) ?? []), ...carried])]);
   }
   return { newer, landed };

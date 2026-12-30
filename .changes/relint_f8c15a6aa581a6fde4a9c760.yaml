@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f8c15a6aa581a6fde4a9c760"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn end no longer holds the next ones for minutes: Lervo asks Git about a result only with the commits approved for that work."

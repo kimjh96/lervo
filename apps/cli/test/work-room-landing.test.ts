@@ -14,8 +14,9 @@ import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { runWorkCommand } from "../src/work-command.js";
-import { landedBy, landedFollows, onDefaultBranch } from "../src/work-landed.js";
+import { landedBy, landedFollows, onDefaultBranch, resultsAsked } from "../src/work-landed.js";
 import { closeLanded } from "../src/work-room-landing.js";
+import { landedOf } from "../src/work-room-records.js";
 import {
   caller,
   CONVERSATION,
@@ -150,7 +151,26 @@ async function approvedChild(landing: "child" | "result alone" | "after the appr
     const args = ["done", work.itemId, "--json"];
     return { code: await runWorkCommand(args, session.value, caller(juno)), session };
   };
-  return { look, reviewsOf, take, work, review, juno, approved, past };
+  /** Another work of Orin's under `parentId`, whose result and approval name `named`. */
+  const other = async (parentId: string, named: string) => {
+    const given = ["--title", `Another at ${named}`, "--done-when", "It is done"];
+    const item = await run(juno, "assign", "--to", orin, ...given, "--parent", parentId);
+    const read = await run(juno, "assign", "--to", juno, ...given, "--reviews", item.itemId);
+    await turn(juno, read);
+    await run(juno, "done", read.itemId, "--approve", "--commit", named);
+    await turn(orin, item);
+    await run(orin, "done", item.itemId, "--commit", named);
+    return item;
+  };
+  /** A work Juno keeps for itself under `parentId`. */
+  const own = async (parentId: string) => {
+    const given = ["--title", "Above", "--done-when", "It is done"];
+    const item = await run(juno, "assign", "--to", juno, ...given, "--parent", parentId);
+    await turn(juno, item);
+    return item;
+  };
+  const scene = { look, reviewsOf, take, work, review, juno, result, approved, past };
+  return { ...scene, other, own, run, turn, ledger, root, orin };
 }
 
 describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
@@ -183,5 +203,48 @@ describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
     expect(started.map(({ title }) => title)).toEqual([
       `Review ${approved.slice(0, 9)}..${past.slice(0, 9)}, which landed for ${work.itemId} past your approval`,
     ]);
+  });
+});
+
+// pli_e8dcd090: the contract of ADR-1026, "approved on the record and under it".
+describe("what a record's result is asked with (pli_e8dcd090)", () => {
+  it("names the commits approved on it and under it, and none approved for other work", async () => {
+    const { work, result, approved, past, juno, other, own, run, ledger } =
+      await approvedChild("after the approved");
+    const beside = await other(ROOT, past);
+    expect(resultsAsked(await ledger(), [ROOT, work.itemId, beside.itemId])).toEqual([
+      { commit: past, approved: [approved] },
+      { commit: past, approved: [past] },
+    ]);
+    const above = await own(ROOT);
+    await other(above.itemId, result);
+    await run(juno, "done", above.itemId, "--commit", past);
+    expect(resultsAsked(await ledger(), [above.itemId, beside.itemId])).toEqual([
+      { commit: past, approved: [result] },
+      { commit: past, approved: [past] },
+    ]);
+  });
+
+  it("is what a turn end asks Git, so the approved child counts there too", async () => {
+    const { work, result, approved, ledger, root } = await approvedChild("child");
+    const ports = { ledger, landed: landedBy };
+    expect(await landedOf(ports, root, [ROOT, work.itemId])).toEqual(
+      new Map([[result, [approved]]]),
+    );
+  });
+
+  it("covers the commit given to take a result that names none", async () => {
+    const { result, approved, juno, orin, run, turn } = await approvedChild("child");
+    const given = ["--title", "No commit", "--done-when", "It is done"];
+    const item = await run(juno, "assign", "--to", orin, ...given, "--parent", ROOT);
+    const read = await run(juno, "assign", "--to", juno, ...given, "--reviews", item.itemId);
+    await turn(juno, read);
+    await run(juno, "done", read.itemId, "--approve", "--commit", approved);
+    await turn(orin, item);
+    await run(orin, "done", item.itemId, "--message", "It is written.");
+    // Only `approved`, which main holds and which carries `result`, was approved.
+    expect(await run(juno, "done", item.itemId, "--commit", result)).toMatchObject({
+      state: "done",
+    });
   });
 });

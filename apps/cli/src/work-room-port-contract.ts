@@ -20,7 +20,7 @@ import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { KeepPushed } from "./work-pushed-checks.js";
-import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
+import type { DefaultBranchReading, LandedReading, ResultAsked } from "./work-landed.js";
 import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
 import type { OriginWords } from "./work-origin-words.js";
@@ -177,14 +177,11 @@ export interface WorkRoomPorts {
    */
   wordsUnkept?(error: unknown): void;
   /**
-   * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
-   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
+   * Of each result's commit, the commits whose approval covers it, as the repository's Git says:
+   * what a merge lands, and of the commits approved for that result, a rebased copy or a later
+   * commit main holds that carries it.
    */
-  landed(
-    root: string,
-    commits: readonly (string | null)[],
-    approved?: readonly (string | null)[],
-  ): Promise<LandedReading>;
+  landed(root: string, results: readonly ResultAsked[]): Promise<LandedReading>;
   /**
    * Whether each landed head has the commit its reviewer approved in its history, as Git says; a
    * pair without an answer is left out.

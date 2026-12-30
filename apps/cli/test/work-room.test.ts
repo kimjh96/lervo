@@ -249,8 +249,8 @@ class Host {
       nextNamed: (sessionId, next) => this.nexts.push([sessionId, next]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
-      landed: async (_root, commits) => ({
-        landed: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+      landed: async (_root, results) => ({
+        landed: new Map(results.flatMap(({ commit }) => this.merges.get(commit ?? "") ?? [])),
         misses: new Map(),
       }),
       sessionDigest: async (sessionId) => {

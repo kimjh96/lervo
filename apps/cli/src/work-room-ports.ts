@@ -186,7 +186,7 @@ export function workRoomPorts(
     },
     changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOfSession, sessionId, sinceMs),
     landedFollows,
-    landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
+    landed: (root, results) => landedBy(root, results, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
     pushed: (sessionId) => sessionPushes(worktreeOfSession, sessionId),
     keepPushed: (root, pushed) => keepPushedHeads(root, { ...pushed, at: new Date(now()) }),
