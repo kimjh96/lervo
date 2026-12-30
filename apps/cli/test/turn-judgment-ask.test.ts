@@ -74,4 +74,18 @@ describe("a turn judgment's provider call", () => {
     expect(runner.models).toEqual(models.map(([, model]) => model));
     expect(new Set(runner.models).size).toBe(3);
   });
+
+  it("runs one call on the strong tier when it asks, whatever tier the others run on", async () => {
+    runner.open = () => ({ resolve: async () => ({}) });
+    const strategy = noCapabilityJsonInvocationStrategy("claude");
+    const bound = await openTurnJudgmentAsk("claude", performance.now() + 60_000);
+    await bound.ask(call);
+    await bound.ask({ ...call, stage: "check", systemPrompt: "in turn", tier: "strong" });
+    await bound.ask({ ...call, stage: "check", systemPrompt: "alone" });
+    expect(runner.models).toEqual([strategy.fastModel, strategy.strongModel, strategy.fastModel]);
+    expect(bound).toMatchObject({
+      judge: { model: strategy.fastModel },
+      strongModel: strategy.strongModel,
+    });
+  });
 });

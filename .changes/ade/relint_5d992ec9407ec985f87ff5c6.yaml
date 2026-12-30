@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5d992ec9407ec985f87ff5c6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Change nothing in the app: the pages its automatic checks open now stand among its tests."

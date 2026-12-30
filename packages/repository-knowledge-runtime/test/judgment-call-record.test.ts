@@ -15,6 +15,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ownerRuleTurnCheckRequest } from "@lervo/repository-knowledge";
+
 import {
   JUDGMENT_CALLS_DIRECTORY,
   readJudgmentCalls,
@@ -145,6 +147,31 @@ describe("an ask that records its calls", () => {
     expect(await readJudgmentCalls(root, day)).toMatchObject({
       calls: [{ ...call, stage: "check", end }],
     });
+  });
+
+  it.each([
+    ["the strong model for a call that asks for it", "strong", "big", "big"],
+    ["the caller's model when no strong one is named", "strong", undefined, call.model],
+    ["the caller's model for any other call", undefined, "big", call.model],
+  ] as const)("records %s", async (_name, tier, strongModel, model) => {
+    const root = await newRoot();
+    await recordedJudgmentAsk({
+      root,
+      ask: async () => ({ status: "answered", value: 1, usage }),
+      call,
+      strongModel,
+      now: () => new Date(`${day}T10:00:00.000Z`),
+    })({
+      stage: "check",
+      ...(tier === undefined ? {} : { tier }),
+      systemPrompt: "",
+      request: ownerRuleTurnCheckRequest({
+        rule: { ruleId: "rule_a", text: "Korean." },
+        kind: "message",
+        text: "Now.",
+      }),
+    });
+    expect(await readJudgmentCalls(root, day)).toMatchObject({ calls: [{ model }] });
   });
 
   it("keeps the answer when the record cannot be written", async () => {

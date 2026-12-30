@@ -40,7 +40,7 @@ import {
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
-import { freshnessTurnDelta } from "./terminal-freshness-turn-end.js";
+import { freshnessTurnDelta } from "./terminal-freshness-turn-delta.js";
 import {
   OWNER_RULE_REPEATS_UNREAD,
   ownerRuleRepeatPromptLines,
