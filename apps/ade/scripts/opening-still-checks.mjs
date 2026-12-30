@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { holdArrival, openedTheirSpace } from "./live-end-row-openings.mjs";
 
 /** How many agents speak in the room, and how many rows each one's page brings. */
-const AGENTS = 3;
+export const AGENTS = 3;
 const ROWS = 40;
 /** How late a part comes: on the conversation just shown, and once every row above it has landed. */
 const LATE_MS = [300, 900];
@@ -19,8 +19,8 @@ const WATCHED_MS = 700;
 const ADDED = 3;
 
 /** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
-const LANDED_MS = 900;
-const SCROLLED_MS = 300;
+export const LANDED_MS = 900;
+export const SCROLLED_MS = 300;
 /**
  * Where the reader stands as the live page lands: `up` px above the end, which is at it, a little, and
  * most of a view above it.
@@ -165,7 +165,7 @@ const landOver = (page, theme, { saved, live }, stand) =>
   );
 
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
-const lane = (agent, rows) =>
+export const lane = (agent, rows) =>
   Array.from({ length: rows }, (_, at) => ({
     kind: "agent_message",
     itemId: `item_${agent}_${at}`,

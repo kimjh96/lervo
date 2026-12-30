@@ -24,7 +24,7 @@ interface RowProps {
   /** Whether the row, which arrived, opens its space as it mounts. */
   opens: boolean;
   reads: RowReads;
-  history: string;
+  history: number;
   queued: boolean;
   leads: boolean;
   lead: ReactNode;

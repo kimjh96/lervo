@@ -100,7 +100,7 @@ export function speakers(root: Root, intl: IntlShape): { row: string; speaks: bo
                 arrived={false}
                 opens={false}
                 reads={rowReads(item, TIMELINE, NONE, NONE_HELD, ASKS_NOTHING)}
-                history=""
+                history={0}
                 queued={false}
                 leads={false}
                 lead={undefined}

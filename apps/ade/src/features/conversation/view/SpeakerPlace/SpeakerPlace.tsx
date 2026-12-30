@@ -5,16 +5,16 @@ import styles from "./SpeakerPlace.module.css";
 import { SpeakerLine } from "../SpeakerLine";
 
 /**
- * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
- * item lands between others. A row that mounts with it shows it at once, since the row arrives or
- * was already read, and so do a page of history that adds one and the list of agents that names its
- * speaker: the place starts again with each earlier page and each other list (`history`), so only a
- * change while the conversation runs moves (2026-11-28). The room a change of speaker keeps above
+ * An item's speaker line. It comes and goes with its space when agents join, a joined agent's item
+ * lands between others, or the list of agents names its speaker only once the row shows, as after a
+ * list that failed (pli_943f646f). A row that mounts with it shows it at once, since the row arrives
+ * or was already read, and so does a page of history that adds one: the place starts again with each
+ * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28). The room a change of speaker keeps above
  * the line is the line's own (`.speakerRoom`), so it comes and goes with the line. The layout
  * harness lays out a room with it.
  */
 export function SpeakerPlace(props: {
-  history: string | undefined;
+  history: number;
   /** Whether the speaker changes at this item. */
   speaks: boolean;
   /** The agent the timeline names as the item's speaker, if any. */

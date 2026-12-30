@@ -15,7 +15,7 @@ import { UnsentMention } from "../UnsentMention";
 interface RowItemProps {
   item: ConversationItem;
   reads: RowReads;
-  history: string;
+  history: number;
 }
 
 /** Whether what a row holds is given the same as before. What it reads is compared by value. */

@@ -111,7 +111,7 @@ export function Conversation(props: {
     follow,
   } = list;
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
-  const history = [useEarlierPages(shown), ...room.listed].join(" ");
+  const history = useEarlierPages(shown);
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
