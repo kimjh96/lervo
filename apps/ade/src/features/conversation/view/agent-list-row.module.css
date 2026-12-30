@@ -1,0 +1,64 @@
+/* The rows of the list the status line opens. An agent's row starts with its mark at the row's
+   inset, then its name, so every name starts in one column. */
+.item {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-6) var(--space-8);
+  font-size: var(--type-meta-size);
+}
+
+.name {
+  flex: none;
+  color: var(--color-text-primary);
+}
+
+/* The state's place; a new state crossfades in it, in place. */
+.state {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  transition: color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.stateWords {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stateWaits {
+  composes: state;
+  color: var(--color-status-needs-you);
+}
+
+.time {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What runs for an agent, or what it waits for, starts under the agent's name, past the mark and
+   the gap after it, so the one list reads as one column (owner, 2026-12-06). */
+.under {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding-block: var(--space-4);
+  padding-inline: calc(var(--space-8) + var(--size-mark-sm) + var(--space-8)) var(--space-8);
+  font-size: var(--type-meta-size);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

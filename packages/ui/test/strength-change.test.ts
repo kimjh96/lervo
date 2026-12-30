@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { changeStrength, type Strength, STRENGTH } from "../src/motion/strength-change";
 
 /** What a mark's stylesheet draws at each strength; a breath is read wherever it stands. */
-const drawn = { breathing: 1, whole: 1, faint: 0.4, none: 0 };
+const drawn = { breathing: 1, whole: 1, none: 0 };
 
 /** A mark whose opacity is its strength's, or `shown` while something moves it. */
 function mark(first: Strength | null) {
@@ -43,10 +43,10 @@ describe("a mark's change of strength", () => {
     reduced(false);
     const dot = mark("breathing");
     dot.moveTo(0.63);
-    changeStrength({ element: dot.element }, "faint", motion.changeMs, null);
-    expect(dot.steps).toEqual(["read 0.63", "set faint", "read 0.4"]);
+    changeStrength({ element: dot.element }, "none", motion.changeMs, null);
+    expect(dot.steps).toEqual(["read 0.63", "set none", "read 0"]);
     expect(dot.animate).toHaveBeenCalledWith(
-      [{ opacity: 0.63 }, { opacity: 0.4 }],
+      [{ opacity: 0.63 }, { opacity: 0 }],
       expect.objectContaining({
         id: STRENGTH,
         duration: motion.changeMs,
@@ -80,16 +80,16 @@ describe("a mark's change of strength", () => {
     reduced(true);
     const still = mark("breathing");
     still.moveTo(0.63);
-    changeStrength({ element: still.element }, "faint", motion.changeMs, null);
-    expect(still.steps).toEqual(["read 0.63", "set faint"]);
+    changeStrength({ element: still.element }, "none", motion.changeMs, null);
+    expect(still.steps).toEqual(["read 0.63", "set none"]);
     expect([first.animate, still.animate].map((each) => each.mock.calls.length)).toEqual([0, 0]);
   });
 
   it("leaves the fade it runs alone when the strength is the same", () => {
     reduced(false);
-    const dot = mark("faint");
+    const dot = mark("none");
     const running = { cancel: vi.fn() } as unknown as Animation;
-    expect(changeStrength({ element: dot.element }, "faint", motion.changeMs, running)).toBe(
+    expect(changeStrength({ element: dot.element }, "none", motion.changeMs, running)).toBe(
       running,
     );
     expect(dot.steps).toEqual([]);

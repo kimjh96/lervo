@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ee22f37966a288f983c8900e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Jump to latest no longer blinks when you scroll down again at the end of a conversation"

@@ -91,6 +91,53 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect((await observed(f)).findings).toHaveLength(1);
   });
 
+  it.each([
+    ["while its answer waits for the review", 1],
+    ["after it was answered", 3],
+  ])("closes a question recorded again %s, and asks it once", async (_when, cycles) => {
+    const f = await questioned(["one"]);
+    for (let cycle = 0; cycle < cycles; cycle += 1) await f.cycle(new Date(testNow()), "apply", 1);
+    expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(cycles === 1 ? 0 : 1);
+    await new Promise((passed) => setTimeout(passed, 5));
+    await f.queueSuspicion(document("one"), "src/one.ts");
+    await settle(f, 1);
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+    expect((await f.providerCalls()).map((call) => call.task)).toEqual([
+      "document_freshness_candidate",
+      "document_freshness_assessment_review",
+    ]);
+  });
+
+  it.each(["linked_document_suspect", "amended", "target_superseded"] as const)(
+    "asks a question about %s again only when what it names holds other content",
+    async (reason) => {
+      const f = await questioned([]);
+      await f.write(document("one"), "# One\n\nSee [more](linked.md).\n");
+      await f.commit("add the document");
+      await f.plan({ [document("one")]: { operation: "no_change_needed" } });
+      const candidates = async () =>
+        (await f.providerCalls()).filter((call) => call.task === "document_freshness_candidate");
+      const ask = async (limit: number, commit: readonly string[]) => {
+        await f.write(LINKED, `# Linked\n\nThe limit is ${limit}.\n`);
+        await f.git(["add", "-A"]);
+        await f.git(["commit", "-q", ...commit]);
+        // Recorded later than the answer, so only its content can close it.
+        await new Promise((passed) => setTimeout(passed, 5));
+        await f.queueSuspicion(document("one"), LINKED, null, 3, reason);
+        const { findings } = await observed(f);
+        await settle(f, 1);
+        expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+        return findings.length;
+      };
+      expect(await ask(2, ["-m", "change the linked document"])).toBe(1);
+      expect(await candidates()).toHaveLength(1);
+      expect(await ask(2, ["--amend", "-m", "the same bytes again"])).toBe(0);
+      expect(await candidates()).toHaveLength(1);
+      expect(await ask(3, ["--amend", "-m", "other bytes"])).toBe(1);
+      expect(await candidates()).toHaveLength(2);
+    },
+  );
+
   it("closes only the question it answered, not one raised while the answer waited", async () => {
     const f = await freshnessFixture(5);
     fixtures.push(f);

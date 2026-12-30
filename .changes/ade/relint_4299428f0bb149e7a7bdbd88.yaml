@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4299428f0bb149e7a7bdbd88"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An agent shows as working while any of its work runs: a turn, a command, subagent, or monitor left after one, or a command it handed Lervo. An agent that only waits says for what and until when."

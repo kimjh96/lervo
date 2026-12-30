@@ -103,6 +103,7 @@ export function residentWorkLink(
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
+  shown?: Pick<WorkRoomPorts, "recordsRead" | "rootsListed">,
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
@@ -117,6 +118,7 @@ export function residentWorkLink(
       return head === null ? null : head + runEnds.foundIn(root);
     },
     runEnds,
+    ...shown,
   });
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again. A repository that
