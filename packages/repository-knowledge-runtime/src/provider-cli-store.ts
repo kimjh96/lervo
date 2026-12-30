@@ -23,7 +23,7 @@ import {
   type BackgroundProvider,
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
-import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+import { readPrivateJsonFile, writeChangedPrivateJsonFile } from "./private-state-file.js";
 
 /** The most executables one admission looks at, and the cache holds, for one provider. */
 const MAXIMUM_CANDIDATE_PATHS = 16;
@@ -165,7 +165,7 @@ export function retainedProviderCliCache(
 }
 
 export function writeProviderCliCache(directory: string, cache: ProviderCliCache): Promise<void> {
-  return writePrivateJsonFile(resolve(directory, "current.json"), cache);
+  return writeChangedPrivateJsonFile(resolve(directory, "current.json"), cache);
 }
 
 /** The executables an admission looks at for `provider`: the owner's override, then what it detected. */
