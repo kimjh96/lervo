@@ -88,7 +88,7 @@ The snapshot IDs were equal after all five. The first run, with nothing kept yet
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
-These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
+These are builds in a checkout. The times of the resident and of the process after a Stop in an installed release are unknown.
 
 `lervo terminal status` was compared in two installed releases on 2026-12-30: 0.111.4, without the kept readings, and 0.111.5, with them. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
 
