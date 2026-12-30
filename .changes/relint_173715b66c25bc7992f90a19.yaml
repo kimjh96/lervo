@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_301b04e4e781dfeabc7bfc8c"
+"intentId": "relint_173715b66c25bc7992f90a19"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "Hand a reviewed document proposal left unapplied for 7 days to one agent at a time, at most five a day to each, instead of to every agent session at once."
