@@ -15,6 +15,10 @@ import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 
 const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
+/** The records kept, one for each answered document; a file with more is not one Lervo wrote. */
+const MAXIMUM_KEPT_RECORDS = 4_096;
+/** The form of the file that holds the records; a reader takes no other. */
+const KEPT_RECORDS_SCHEMA_VERSION = 1;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const relativePath = (path: unknown): path is string =>
   typeof path === "string" &&
@@ -52,7 +56,11 @@ async function keptRecords(root: string): Promise<Record[] | null> {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
-  if (value.schemaVersion !== 1 || !Array.isArray(value.records) || value.records.length > 4096)
+  if (
+    value.schemaVersion !== KEPT_RECORDS_SCHEMA_VERSION ||
+    !Array.isArray(value.records) ||
+    value.records.length > MAXIMUM_KEPT_RECORDS
+  )
     return null;
   return value.records.filter((item: unknown): item is Record => {
     const record = item as Partial<Record> | null;
@@ -206,8 +214,11 @@ export async function storeDocumentFreshnessAssessment(
     if (stat?.isFile() && !stat.isSymbolicLink()) retained.push(item);
   }
   retained.push(record);
-  const bytes = canonicalJson({ schemaVersion: 1, records: retained });
-  if (retained.length > 4096 || Buffer.byteLength(bytes) > MAXIMUM_BYTES)
+  const bytes = canonicalJson({
+    schemaVersion: KEPT_RECORDS_SCHEMA_VERSION,
+    records: retained,
+  });
+  if (retained.length > MAXIMUM_KEPT_RECORDS || Buffer.byteLength(bytes) > MAXIMUM_BYTES)
     throw Object.assign(new Error("Freshness assessment capacity exceeded."), {
       code: "freshness_assessment_capacity",
     });

@@ -63,10 +63,19 @@ Read on 2026-12-30 in the `lervo` project. The release that carries this decisio
 | Rules brought whole outside their scope               | 2026-12-29T08:00 to 2026-12-30T08:00 | 0 of the 107 whose scope names an act       | 0      |
 
 - **How a reached rule is counted.** The rule's own text must stand in the transcript between the context's last emptying and the broken words. An earlier count read the time of each delivery instead and took a rule given at launch for lost at the next emptying. That rule stands in the system prompt, which an emptying does not remove. Its figures, 11 and 10 breaks a day without their rule, are withdrawn. A break whose session has no transcript left is unknown.
-- **The two graded breaks** are of `rule_26281f8c` and `rule_f6dcd179`, in one shell write. The first rule came 15 seconds after the write and the second 26 seconds after it. The second break was corrected 57 seconds after the write. 4 late turns have no transcript, 2 had written nothing the grading reads, and both votes come from one model.
+- **The two graded breaks** are of `rule_26281f8c` and `rule_f6dcd179`, in one shell write. The first rule came 15 seconds after the write and the second 26 seconds after it. The second break was corrected 57 seconds after the write. The first was not corrected in its turn: a bare limit of 4,096 records in `packages/repository-knowledge/src/document-freshness-assessment-store.ts`. The line stood in that file before, and the write moved it into a new function. 4 late turns have no transcript, 2 had written nothing the grading reads, and both votes come from one model.
 - **Writing turns with a rule missing** were 90 of 274 on 2026-12-24, 132 of 298 on 2026-12-26, 91 of 324 on 2026-12-27, and 73 of 421 on 2026-12-28. 32 of the 34 late turns read here had a context that was emptied before the write.
 - **Outside the scope.** 1,053 rules were brought whole. 946 of them have a scope that names no act, so this count cannot find them outside it.
 - **Not met.** The first row found no such break among the 64 it could read, and says nothing of the other 15. The third row does not meet its target: the order of ADR-0886, a possible write before its rules, still lets a break through.
+
+### The criterion for a write before its rule, from 2026-12-30
+
+The target of 0 in the third row was not met, and the product owner changed it on 2026-12-30 (`pli_559d6eea87f5887062de9ae6`). The order of ADR-0886 stays. The criterion is now: **of the breaks made by a write that came before its rule, 0 are left uncorrected when the turn ends.**
+
+- **Result for the day above: 1 of 230 pairs, not met.** 1 more pair is unknown. The 15 and 18 unknown breaks of the first two rows and the 946 rules of the last one stay outside what these counts can tell.
+- **Why the order stays.** Holding a first write until its rules arrive costs a refused and repeated call each time. Whether it would have prevented the break that was left is not known, because that line also stood after its rule had come and through the commit.
+- **Why no check named that line** (`pli_8fd7ce45b08627354203ee80`). A line that a commit only moved is context to the commit's check, by [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md). Asked 5 times as it is, that check named the line 0 times; asked 5 times with moved lines read as written, 4 times. The check at the turn's end never asked: `rule_26281f8c0532b97305b79591` is checked at review alone, as 39 of the 69 rules in this repository are.
+- **What comes next.** The day was read on releases that still held ADR-1067's wait. `pli_04f6e4fd557dc942f56a494b` counts again on a release without it, with the uncorrected breaks apart.
 
 ## What this does not change
 

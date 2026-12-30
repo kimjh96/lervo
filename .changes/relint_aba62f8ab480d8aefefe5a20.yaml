@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_aba62f8ab480d8aefefe5a20"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The bound of 4,096 kept document answers has one named constant that the reader and the writer share; what they do is unchanged."
