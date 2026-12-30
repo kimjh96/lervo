@@ -383,6 +383,13 @@ export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export {
+  documentText,
+  namingDocuments,
+  type DocumentText,
+  type NamingDocument,
+  type NamingDocuments,
+} from "./document-place.js";
 export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
