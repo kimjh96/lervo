@@ -123,6 +123,7 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 | Interface JavaScript that the start screen loads, gzip                | 120 KB                             |
 | Any interface chunk that loads on first use, gzip                     | 160 KB                             |
 | UI CPU, idle with the window visible and no text field focused        | under 0.5% of one core             |
+| UI CPU while agents work, window visible, by the minute, p95          | at most 10% of one core            |
 | UI CPU, idle with the window hidden                                   | under 0.1% of one core             |
 | Session host CPU with twenty idle sessions                            | under 0.2% of one core             |
 | Looks at commands' memory while a session works                       | under 0.5% of one core             |
@@ -244,6 +245,18 @@ The owner's window of 0.27.34 was then read once a minute from its launch, 13:25
 
 - **The heap grew in the first two hours. Whether it then stopped is unknown.** Its median rose from 128 MB in the first 20 minutes to 251 in the last 20 of the second hour. Over the next two hours it did not grow as a whole: by 20 minutes its medians were 242, 241, 240, 192, 203, and 260 MB. But the last of them is the highest of the four hours, and the lowest reading rose from 170 to 190 MB over the last 80 minutes.
 - **It is lower than before, with a limit to that.** Over all readings the heap's median was 207 MB, beside 308 in the 240 readings of 0.27.32 and 268 in the last 200 of 0.27.30, and the web process used 4.0% of one core, beside 13.1 and 11.4. In the last two hours alone, away from the launch, the medians were 228 MB beside 319 in 0.27.32. The direction agrees with the page comparison above, but how much of the fall the highlight's change makes is unknown: each version was read once, in different use, and the 0.27.32 window was already in use when its readings began.
-- **The heap is what is left.** At its median it alone takes more than the 200 MB that the whole window may use. With the person away for more than 5 minutes, in 47 readings, it was 250 MB, so rest does not empty it. What holds it is the work of pli_a13603ae. What the CPU goes to, and what a window with working agents may use, is the work of pli_6a803183.
+- **The heap is what is left.** At its median it alone takes more than the 200 MB that the whole window may use. With the person away for more than 5 minutes, in 47 readings, it was 250 MB, so rest does not empty it. What holds it is the work of pli_a13603ae.
+
+**CPU while agents work** (pli_6a803183). "Idle" in the budgets above means that no agent works. The owner's window is seldom idle in that sense: in each of the 390 minutes read of 0.27.34 on 2026-12-30 (13:25 to 17:25 and 17:38 to 20:10), agents wrote to their provider transcripts, 12 to 468 entries a minute. So a window with working agents has a budget of its own. Each minute's CPU of the web process was set beside the entries written in that minute by the conversations Lervo hosts:
+
+| ADE     | Minutes | Median | p95   | Highest | Quietest quarter, median | Busiest quarter, median |
+| ------- | ------- | ------ | ----- | ------- | ------------------------ | ----------------------- |
+| 0.27.32 | 239     | 13.3%  | 16.7% | 18.3%   | 11.7%                    | 15.0%                   |
+| 0.27.34 | 390     | 3.3%   | 8.3%  | 13.1%   | 3.3%                     | 6.7%                    |
+
+- **What went away.** A straight line through the minutes puts 0.27.32 at 6.6 seconds of CPU a minute before anything arrives, and 0.27.34 at 1.1. In 0.27.32 the web process redrew the marks of work in progress in every frame: 23 of the 25 busy samples in 4 seconds of its main thread were rendering updates, and none was a message from the core. 0.27.34 runs those marks on the compositor.
+- **What is left follows what the agents write.** The same line adds about 8 milliseconds of CPU for each entry in both versions. In a 10-second sample of 0.27.34, 3 minutes after the last input, the main thread was busy in 343 of 8,860 samples. Rendering updates took 197 of them, 96 of those in the callbacks that measure rows whose size changed; the page's own tasks took 92.
+- **Why 10%.** 0.27.34 stays inside it at the p95, and 0.27.32 does not, so the loss of the compositor's marks would show. In the quarter with the most entries, 229 to 468 a minute, 0.27.34's p95 is 10.0%, so there is no room to spare on the busiest minutes. In half of the minutes 8 or more conversations wrote, in the busiest 18; the budget says nothing about more. No check enforces it: it is judged by reading the installed window.
+- **Limits.** The two versions were read once each, on different days. The CPU was read in whole seconds, so one minute's figure is good to about 1.7 points. The entries of all hosted conversations count, not only those of the open one. The relation is loose (correlation 0.47 in 0.27.34), so the line is a description and not a prediction. The remaining 1.1 seconds are not explained: no minute without a working agent was read, so whether the installed window meets the 0.5% of an idle window is unknown. The built page at rest with the working line shown took 0.4 to 0.7%.
 
 What the change to arrivals does there is unknown until a release that holds it is read the same way.
