@@ -48,44 +48,41 @@ function resident(root: string, admissionDirectory: string, turn: () => Promise<
       verdict: () => null,
     },
   );
-  let waitsForTurn = false;
-  let waitsForSlot = false;
-  const step = {
-    moved: () => undefined,
-    waiting: () => (waitsForSlot = true),
-    end: () => undefined,
-  };
+  let wait: "none" | "waits" | "over" = "none";
+  const step = { moved: () => undefined, waiting: vi.fn(), end: () => undefined };
   return {
     turns,
     cycle: () =>
       cycle.run(step, (work, ends) =>
         turns.whileCycleWorks(work, (turn) => {
           const ended = ends(turn);
-          waitsForTurn = true;
+          wait = "waits";
+          void ended.then(() => (wait = "over"));
           return ended;
         }),
       ),
-    waitsForTurn: () => waitsForTurn,
-    waitsForSlot: () => waitsForSlot,
+    /** The cycle's wait for the turn in flight; its bound counts from "waits" on. */
+    turnWait: () => wait,
+    waits: () => step.waiting.mock.calls.length > 0,
   };
 }
 
-/** One turn of the event loop, in which the admission's files are read. */
+/** One turn of real time, in which the admission can read its files. */
 const realTurn = () => new Promise((resolve) => setImmediate(resolve));
 
-/**
- * Waits in real time, with the clock standing still. How long the admission's files take depends on
- * the machine, so the clock moves only once the wait it is to end has begun.
- */
+/** Waits for the admission's files in real time; no timer moves meanwhile. */
 async function until(reached: () => boolean): Promise<void> {
   while (!reached()) await realTurn();
 }
 
-/** Moves the clock until `work` settles: what waits for a timer after a slow read still gets it. */
-async function clockUntilSettled<T>(work: Promise<T>): Promise<T> {
+/**
+ * Lets time pass until `work` settles, then answers as it did. The admission sets its timers only
+ * after files it reads in real time, so no fixed number of steps is sure to reach them.
+ */
+async function passUntilSettled<T>(work: Promise<T>): Promise<T> {
   let settled = false;
-  const mark = () => void (settled = true);
-  void work.then(mark, mark);
+  const end = () => (settled = true);
+  void work.then(end, end);
   while (!settled) {
     await vi.advanceTimersByTimeAsync(1_000);
     await realTurn();
@@ -117,22 +114,26 @@ it("gives the host's slot to another repository when its own turn does not end",
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const heldOff = hung.cycle();
-  await until(hung.waitsForTurn);
+  await until(() => hung.turnWait() === "waits");
   const waiting = other.cycle();
-  await until(other.waitsForSlot);
-  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
+  await until(other.waits);
+  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS - 1);
+  expect(hung.turnWait()).toBe("waits");
   expect(worked).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  await until(() => hung.turnWait() === "over");
 
-  await expect(clockUntilSettled(heldOff)).resolves.toEqual({
+  await expect(passUntilSettled(heldOff)).resolves.toEqual({
     status: "busy",
     reason: "knowledge_worker_lock_held",
     heldBy: { pid: process.pid, work: "continuity" },
   });
-  await clockUntilSettled(waiting);
+  await passUntilSettled(waiting);
   expect(worked).toEqual([second]);
+  vi.useRealTimers();
 
   endTurn();
   await hung.turns.settled();
-  await clockUntilSettled(hung.cycle());
+  await hung.cycle();
   expect(worked).toEqual([second, first]);
 }, 30_000);
