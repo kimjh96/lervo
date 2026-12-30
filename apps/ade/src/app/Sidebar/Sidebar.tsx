@@ -32,8 +32,8 @@ function useSidebarFold(folded: boolean) {
 
 /**
  * The window's sidebar, which gives its space back while it is folded. One that folds before it
- * listed anything, as the first run opens, gives it back at once and closes over the main area, so
- * the welcome stands in the window's middle from its first frame (ADE motion, "Launch").
+ * listed anything, as the first run opens, closes the same way over the main area, which is laid out
+ * for the whole window, so the welcome never travels as it closes (ADE motion, "Launch").
  */
 export function Sidebar(props: { folded: boolean; empty?: boolean; children?: ReactNode }) {
   const { folded, empty = false } = props;

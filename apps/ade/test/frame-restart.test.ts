@@ -26,6 +26,7 @@ vi.mock("../src/features/agents", () => ({
   preloadAgentProfile: nothing,
   preloadAgentSheets: nothing,
   preloadHireMenu: nothing,
+  preloadParticipantsMenu: nothing,
   useAgentStore: () => true,
 }));
 vi.mock("../src/features/projects", () => ({

@@ -9,6 +9,7 @@ import {
   preloadAgentProfile,
   preloadAgentSheets,
   preloadHireMenu,
+  preloadParticipantsMenu,
   WorkingMarks,
   teamShown,
   useAgentStore,
@@ -75,7 +76,7 @@ export function Frame() {
   const lists = useListHold(folded);
   useClosesFinished();
   // The sidebar footer's notices, the workspace's chunks, its conversation and header, the sheets, the
-  // hire menu, and the start screen's welcome, removal notes, failed starts, and added project's
+  // hire and participants menus, and the start screen's welcome, removal notes, failed starts, and added project's
   // notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -85,6 +86,7 @@ export function Frame() {
       preloadAgentProfile();
       preloadAgentSheets();
       preloadHireMenu();
+      preloadParticipantsMenu();
       preloadProjectSheet();
       preloadFirstRunWelcome();
       preloadRemovalNotes();

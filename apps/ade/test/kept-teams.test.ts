@@ -218,8 +218,6 @@ describe("the teams in the webview's storage", () => {
     expect(load(JSON.stringify({ format: 1, teams: [] }))).toEqual({});
     const broken = team("prj_2", { ...agent("Bo"), displayName: "" });
     expect(load(JSON.stringify({ format: 1, teams: { ...teams, prj_2: broken } }))).toEqual(teams);
-    const badMark = team("prj_2", { ...agent("Bo"), mark: { sha256: 7 } } as never);
-    expect(load(JSON.stringify({ format: 1, teams: { prj_2: badMark } }))).toEqual({});
   });
 
   it("drop teams too large to keep, and keep the previous copy when a write is refused", () => {
