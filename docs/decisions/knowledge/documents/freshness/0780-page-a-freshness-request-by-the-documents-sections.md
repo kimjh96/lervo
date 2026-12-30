@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (a request the document keeps over the bound is deferred with `freshness_request_over_budget`), [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md) (only changed paths are split)
-Amended by: [ADR-0790](0790-page-one-changed-paths-diff-by-its-hunks.md) (parts that cannot carry every path are joined within the document's share, and a path over a page beside them goes in pieces of its diff), [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (section pages that cost more than a day are asked over several days)
+Amended by: [ADR-0790](0790-page-one-changed-paths-diff-by-its-hunks.md) (parts that cannot carry every path are joined within the document's share, and a path over a page beside them goes in pieces of its diff), [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (section pages that cost more than a day are asked over several days), [ADR-1134](answers/1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (smaller parts when half a request leaves no room)
 Related: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md)
 
 ## Context

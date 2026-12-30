@@ -11,7 +11,10 @@ import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
+import { repositoryScanFingerprintHolds } from "./scan-fingerprint.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
+import { repositoryScanInputsDigest } from "./scan-reuse.js";
+import { scannedBytesCheck } from "./scanned-bytes.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
@@ -91,23 +94,51 @@ export async function scanConfiguredKeepingFiles(
   });
 }
 
+/** A snapshot ID with a check that it names the repository's bytes as they still are. */
+interface CheckedKnowledgeSnapshot {
+  snapshotId: string;
+  /**
+   * Whether nothing the scan read has changed since, a change that was put back included: a file's
+   * stamp moves with every write, whatever the write leaves there. False when that cannot be seen.
+   */
+  stillHolds(): Promise<boolean>;
+}
+
 /**
  * The snapshot ID that the configured scan of a repository has, from the same caches. An ID names
  * bytes by their hashes, so no unchanged file is read, documents included (ADR-1107). Hooks and the
  * resident ask for it with nobody to tell, so only the record of a cache that was not stored says
  * so (ADR-0838).
  */
-export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<string> {
+export async function snapshotConfiguredKeepingFiles(
+  repositoryRoot: string,
+): Promise<CheckedKnowledgeSnapshot> {
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
-    const { scan } = await scanKeepingFileCaches(
+    const { scan, fingerprint } = await scanKeepingFileCaches(
       input,
       store,
       new RepositoryScanObservations(Date.now),
       () => false,
     );
-    return scan.snapshotId;
+    return {
+      snapshotId: scan.snapshotId,
+      stillHolds: async () => {
+        if (fingerprint === null) return false;
+        // An input that cannot be read now vouches for nothing, and the ID was already made.
+        const now = await configuredScanInput(root, {}).catch(() => null);
+        return (
+          now !== null &&
+          repositoryScanInputsDigest(now) === repositoryScanInputsDigest(input) &&
+          (await repositoryScanFingerprintHolds(
+            fingerprint,
+            scannedBytesCheck(scan.sources, input.policy.publicationRoot),
+            new RepositoryScanObservations(Date.now),
+          ))
+        );
+      },
+    };
   });
 }

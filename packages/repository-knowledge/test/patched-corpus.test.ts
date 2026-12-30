@@ -28,7 +28,6 @@ import {
 } from "../src/index.js";
 import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
-import { legacyPublicationSnapshotId } from "../src/legacy-snapshot-ids.js";
 import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { generatedKnowledgePaths } from "../src/repository-publication-files.js";
@@ -710,32 +709,17 @@ describe("patched corpus (ADR-0990)", () => {
     expect([before, after].flatMap(indexFreshness)).toEqual(["current", "stale"]);
   });
 
-  // Bundles compiled before scheme 2 name no scheme and hold the id of scheme 1.
+  // The id stays the current one, so only its scheme can make the bundle stale.
   it.each([
-    { bundle: "of scheme 1", scheme: "", freshness: ["current", "stale"] },
-    {
-      bundle: "of an unknown scheme",
-      scheme: "sourceSnapshotScheme: 3\n",
-      freshness: ["stale", "stale"],
-    },
-  ])("judges a stored bundle $bundle as a full preparation does", async ({ scheme, freshness }) => {
+    { bundle: "that names no scheme", scheme: "" },
+    { bundle: "of an unknown scheme", scheme: "sourceSnapshotScheme: 3\n" },
+  ])("judges a stored bundle $bundle stale, as a full preparation does", async ({ scheme }) => {
     const root = await repository();
     await rm(resolve(root, "docs/specifications/derived.md"));
-    const scan = await scanner.scanRepositoryKnowledge({
-      repositoryRoot: root,
-      projectId,
-      policy: await loadRepositoryKnowledgePolicy(root),
-      generatedPaths: await generatedKnowledgePaths(root),
-    });
     const names = await readdir(resolve(root, structuralBundleDirectory), { recursive: true });
     const bundle = names.find((name) => name.endsWith(".yaml"));
     await edit(root, `${structuralBundleDirectory}/${bundle!}`, (text) =>
-      text
-        .replace(
-          /^sourceSnapshotId: .*$/mu,
-          `sourceSnapshotId: ${legacyPublicationSnapshotId(scan)}`,
-        )
-        .replace(/^sourceSnapshotScheme: 2\n/mu, scheme),
+      text.replace(/^sourceSnapshotScheme: 2\n/mu, scheme),
     );
     pastRacyWindow();
     const before = await prepared(root);
@@ -744,7 +728,7 @@ describe("patched corpus (ADR-0990)", () => {
     const after = await prepared(root);
     expect(after.scans).toBe(0);
     expect(after.results).toEqual(after.expected);
-    expect([before, after].flatMap(indexFreshness)).toEqual(freshness);
+    expect([before, after].flatMap(indexFreshness)).toEqual(["stale", "stale"]);
   });
 
   it("scans after an edit while the text is over the policy's total", async () => {

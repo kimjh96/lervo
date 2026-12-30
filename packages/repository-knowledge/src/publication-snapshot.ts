@@ -29,7 +29,7 @@ const namedScans = new WeakMap<RepositoryKnowledgeScan<RepositorySourceUnitIdent
  * whole-file units enter the identity: an observed-only source (ADR-0544) then fingerprints
  * exactly as a retained one.
  */
-export function publicationParts(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): {
+function publicationParts(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): {
   sources: { sourceId: string; path: string; json: string }[];
   units: RepositorySourceUnitIdentity[];
 } {

@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { sha256 } from "./integrity.js";
@@ -12,6 +12,11 @@ import type {
   RepositoryKnowledgeScanOptions,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
+import {
+  createStructuralWriteFolder,
+  discardUnfinishedStructuralWrites,
+  recordStructuralWrite,
+} from "./unfinished-structural-writes.js";
 
 function targetPath(root: string, path: string): string {
   const target = resolve(root, path);
@@ -162,9 +167,7 @@ export async function applyKnowledgeMigrationPlan(
       operation.action === "update" ||
       operation.action === "delete",
   );
-  const stagingParent = resolve(root, ".lervo/state/knowledge");
-  await mkdir(stagingParent, { recursive: true });
-  const staging = await mkdtemp(resolve(stagingParent, "apply-"));
+  const staging = await createStructuralWriteFolder(root);
   const files = createGuardedFileSwap(resolve(staging, "aside"));
   /** Deletes what the write set aside. The folder stays when it still holds someone's save. */
   const finish = async (failure: "knowledge_finalization_failed" | "knowledge_rollback_failed") => {
@@ -177,7 +180,7 @@ export async function applyKnowledgeMigrationPlan(
           .join(", ")}.`,
       );
     await rm(staging, { recursive: true, force: true });
-    await pruneEmptyParents(root, stagingParent);
+    await pruneEmptyParents(root, dirname(staging));
     for (const operation of changed)
       await pruneEmptyParents(root, dirname(targetPath(root, operation.path)));
   };
@@ -214,6 +217,7 @@ export async function applyKnowledgeMigrationPlan(
       await mkdir(dirname(staged), { recursive: true });
       await writeFile(staged, operation.content, { encoding: "utf8", flag: "wx" });
     }
+    await recordStructuralWrite(staging, plan.operations);
     for (const operation of changed) {
       const target = targetPath(root, operation.path);
       await assertSafeParent(root, target);
@@ -254,6 +258,7 @@ export async function applyKnowledgeMigrationPlan(
   // Recorded: a failed clean-up leaves every write in place.
   try {
     await finish("knowledge_finalization_failed");
+    await discardUnfinishedStructuralWrites(root);
   } catch (error) {
     options.onWritesKept?.();
     throw error;
