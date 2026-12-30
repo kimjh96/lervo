@@ -19,12 +19,15 @@ const CLEARED = "lervo-cleared-output";
 /** Enough of the end of a `HEAD` log to hold its last line. */
 const LOG_TAIL_BYTES = 64 * 1024;
 
+/** Only what is not there has no time; anything else that does not read is unknown, and rejects. */
+function absentAs<Value>(value: Value) {
+  return (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return value;
+    throw error;
+  };
+}
 /** When the path itself last changed; 0 when nothing stands there. */
-const changedAt = (path: string) =>
-  lstat(path).then(
-    ({ mtimeMs }) => mtimeMs,
-    () => 0,
-  );
+const changedAt = (path: string) => lstat(path).then(({ mtimeMs }) => mtimeMs, absentAs(0));
 const latest = (times: readonly number[]) => times.reduce((a, b) => Math.max(a, b), 0);
 
 export const gitDirectoryOf = (worktree: string) =>
@@ -41,7 +44,7 @@ export const clearedOutputIn = async (worktree: string) =>
  */
 async function headMovedAt(git: string): Promise<number> {
   const path = resolve(git, "logs/HEAD");
-  const file = await open(path).catch(() => null);
+  const file = await open(path).catch(absentAs(null));
   if (file === null) return 0;
   try {
     const { size, mtimeMs } = await file.stat();

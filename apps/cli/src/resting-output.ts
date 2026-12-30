@@ -70,7 +70,10 @@ export interface RestingOutputOutcome {
   /** Directories left alone: a process uses them, or something did within the rest time. */
   readonly inUse: number;
   readonly recent: number;
-  /** Worktrees and projects that could not be read, so nothing of them is in `before` or `after`. */
+  /**
+   * What could not be read and was left: worktrees and projects, which are then not in `before` or
+   * `after`, and directories whose second look failed, which are in both.
+   */
   readonly unread: number;
   /** Directories that were to go and stayed. */
   readonly failed: number;
@@ -109,25 +112,27 @@ function clearedBefore<Place extends OutputPlace>(
 }
 
 /** What became of one directory that was to go. */
-type Became = "cleared" | "failed" | "used";
+type Became = "cleared" | "failed" | "inUse";
 
-/** Clears one directory, unless something used it since it was found. */
+/**
+ * Clears one directory, unless something used it since it was found. Rejects when a second look
+ * does not read, because nobody knows then whether it is in use.
+ */
 async function clearOne<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
   { place, output, usedAt }: RestingOutput<Place>,
 ): Promise<Became> {
-  const found = await port.look(place, output.worktree).catch(() => null);
-  if (found === null) return "used";
+  const found = await port.look(place, output.worktree);
   const again = found.find(({ path }) => path === output.path);
   // Its mark is gone, or something stands in it now that may be the only copy.
   if (again === undefined) return "failed";
-  const contents = await port.contents(again).catch(() => undefined);
+  const contents = await port.contents(again);
   if (contents === null) return "failed";
   // Clearing its neighbours may take signs of use away, so only a later one tells.
-  if (contents === undefined || lastUse(again, contents) > usedAt) return "used";
+  if (lastUse(again, contents) > usedAt) return "inUse";
   // Asked last: the looks, and the directories before it, may have taken a while.
-  const uses = await port.processes().catch(() => () => true);
-  if (uses(output.use.directory)) return "used";
+  const uses = await port.processes();
+  if (uses(output.use.directory)) return "inUse";
   return port.clear(output).then(
     () => "cleared",
     () => "failed",
@@ -180,14 +185,10 @@ export async function boundRestingOutput<Place extends OutputPlace>(
   let after = before;
   for (const one of resting.toSorted(clearedBefore)) {
     if (after <= limits.boundBytes) break;
-    const became = await clearOne(port, one);
-    if (became === "failed") {
-      count.failed += 1;
-      continue;
-    }
-    count[became === "used" ? "inUse" : "cleared"] += 1;
+    const became = await clearOne(port, one).catch(() => "unread" as const);
+    count[became] += 1;
     // What is in use again does not rest, so it is not under the bound.
-    after -= one.bytes;
+    if (became === "cleared" || became === "inUse") after -= one.bytes;
   }
   return { before, after, ...count, restsAt };
 }
