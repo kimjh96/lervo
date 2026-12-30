@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0b75f84e1c35e64086345643"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A Stop hook that runs late ends only its own turn, and work given after a Stop hook held a turn counts when a notification comes before the turn ends."

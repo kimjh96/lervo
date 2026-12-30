@@ -319,6 +319,18 @@
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
   },
+  "turn.heldUnended": {
+    "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnread": {
+    "defaultMessage": "held_turn_unread: Lervo could not read whether this prompt came inside a turn that a Stop hook held ({failure}). Work that turn did before this prompt does not count for its end.",
+    "description": "In the prompt hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnrecorded": {
+    "defaultMessage": "held_turn_not_recorded: Lervo could not record that it held this turn ({failure}). If a notification comes before the turn ends, work done before it may not count.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
+  },
   "turn.stoppedUnread": {
     "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",
     "description": "In the prompt hook's error output. failure is the system's own message."

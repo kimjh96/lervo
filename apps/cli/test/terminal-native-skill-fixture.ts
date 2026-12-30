@@ -227,6 +227,7 @@ export async function fixture(
         repositoryChange: { beforeRevision: revision, afterRevision: revision, changed: false },
       } as TerminalLifecycleInspection,
       workspaceCheckpointEventId: null,
+      contextEventId,
       occurredAt: now.toISOString(),
       environment,
     });

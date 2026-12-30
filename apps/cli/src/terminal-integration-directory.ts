@@ -7,7 +7,13 @@ import { resolve } from "node:path";
 /** The directory `name` of `root`'s terminal integration state; throws when it is absent or unsafe. */
 export async function terminalIntegrationDirectory(
   root: string,
-  name: "open-turns" | "stopped-turns" | "session-start" | "turn-settlements" | "turn-reached",
+  name:
+    | "open-turns"
+    | "stopped-turns"
+    | "held-turns"
+    | "session-start"
+    | "turn-settlements"
+    | "turn-reached",
   create: boolean,
 ): Promise<string> {
   let directory = root;
@@ -22,4 +28,10 @@ export async function terminalIntegrationDirectory(
       throw new Error(`Unsafe terminal integration directory: ${name}.`);
   }
   return directory;
+}
+
+const DIGEST_PREFIX = "sha256:";
+/** The name of a session's one file in such a directory: its digest's hexadecimal part. */
+export function terminalSessionFileName(providerSessionDigest: string): string {
+  return `ses_${providerSessionDigest.slice(DIGEST_PREFIX.length)}`;
 }
