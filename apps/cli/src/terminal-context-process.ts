@@ -8,6 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { programInBand, type ProgramCall } from "@lervo/node-work-admission";
 
 import { TERMINAL_CONTEXT_LANE_FLAG } from "./terminal-context-lanes.js";
+import { TERMINAL_CONTEXT_SERVER_MODE } from "./terminal-context-request.js";
 
 /** The call that starts the server of the runtime at `entry`, or its lane `lane`. */
 export function terminalContextProcessCall(
@@ -15,7 +16,7 @@ export function terminalContextProcessCall(
   lane: number | null,
   platform: NodeJS.Platform = process.platform,
 ): ProgramCall {
-  const args = [entry, "context-server"];
+  const args = [entry, TERMINAL_CONTEXT_SERVER_MODE];
   if (lane !== null) args.push(TERMINAL_CONTEXT_LANE_FLAG, String(lane));
   return programInBand({ command: process.execPath, args }, "application", platform);
 }

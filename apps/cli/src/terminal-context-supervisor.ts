@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { startTerminalContextProcess } from "./terminal-context-process.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  TERMINAL_CONTEXT_SERVER_MODE,
   TERMINAL_CONTEXT_SERVER_READY,
 } from "./terminal-context-request.js";
 import { BACKGROUND_MARK } from "./background-mark.js";
@@ -60,7 +61,9 @@ export async function currentTerminalContextRuntime(
  */
 async function servesContext(runtime: TerminalContextRuntime): Promise<boolean> {
   try {
-    return (await readFile(runtime.entry, "utf8")).includes('"context-server"');
+    return (await readFile(runtime.entry, "utf8")).includes(
+      JSON.stringify(TERMINAL_CONTEXT_SERVER_MODE),
+    );
   } catch {
     return false;
   }
