@@ -1,6 +1,6 @@
 // When something last used a worktree and each directory in it that a tool can make again: what the
 // tidying of resting places decides by (ADR-0888, ADR-0964).
-import { lstat, open, readdir, rm } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -10,9 +10,9 @@ import {
   type OutputKind,
 } from "./conversation-worktree-marks.js";
 import { outputMarkMemory, type OutputMarkMemory } from "./output-mark-memory.js";
-import type { DirectoryUse, FoundOutput } from "./resting-output.js";
+import type { DirectoryUse, FoundOutput, LinkHolder, WorktreeLook } from "./resting-output.js";
 import { runGit } from "./workspace-base-git.js";
-import { ignoredEntries, listed } from "./worktree-listing.js";
+import { ignoredEntries, listed, untrackedEntries } from "./worktree-listing.js";
 
 /** Where a cleared directory goes first, in the worktree's own Git directory. */
 const CLEARED = "lervo-cleared-output";
@@ -77,18 +77,15 @@ interface KnownOutput {
   readonly kind: OutputKind;
 }
 
-/**
- * The directories a tool marked, or that hold only what tags covered at the same path; with `only`,
- * that one alone.
- */
+/** Those of the ignored entries a tool marked, or that hold only what tags covered at the path. */
 async function knownOutput(
   worktree: string,
   memory: OutputMarkMemory,
-  only?: string,
+  ignored: readonly string[],
 ): Promise<KnownOutput[]> {
   const markOf = await toolMarkKinds(worktree, new Set(await listed(worktree, "--cached")));
   const known: KnownOutput[] = [];
-  for (const path of await ignoredEntries(worktree, only)) {
+  for (const path of ignored) {
     if (!path.endsWith("/")) continue;
     const mark = await markOf(path);
     if (mark !== null) known.push({ path, kind: mark });
@@ -115,57 +112,72 @@ export const worktreeUsedAt = async (worktree: string) =>
   usedAtBy(
     worktree,
     await gitDirectoryOf(worktree),
-    await knownOutput(worktree, await outputMarkMemory(worktree)),
+    await knownOutput(worktree, await outputMarkMemory(worktree), await ignoredEntries(worktree)),
   );
 
-/**
- * What was built is used when something in it changes; this is only the time of its top. Who works
- * with what was installed only reads it, so the worktree's use is its use.
- */
-async function useOf(
-  { path, kind }: KnownOutput,
-  worktreeUse: DirectoryUse,
-): Promise<DirectoryUse> {
-  if (kind === "installed") return worktreeUse;
-  const directory = resolve(worktreeUse.directory, path);
-  return { directory, at: await writtenAt(directory) };
+/** Where the links Git does not track in the worktree lead; one that leads nowhere is left out. */
+async function linkedFrom(worktree: string, ignored: readonly string[]): Promise<string[]> {
+  const entries = [...ignored, ...(await untrackedEntries(worktree))];
+  const led = await Promise.all(
+    entries
+      .filter((entry) => !entry.endsWith("/"))
+      .map(async (entry) => {
+        const path = resolve(worktree, entry);
+        const link = await lstat(path).then((stats) => stats.isSymbolicLink(), absentAs(false));
+        return link ? realpath(path).catch(absentAs(null)) : null;
+      }),
+  );
+  return led.filter((path) => path !== null);
+}
+
+/** The links of a worktree that is in no place, and its use when it has one. */
+export async function lookAtLinks(worktree: string): Promise<LinkHolder> {
+  const leadsTo = await linkedFrom(worktree, await ignoredEntries(worktree));
+  const at = leadsTo.length === 0 ? 0 : await worktreeUsedAt(worktree);
+  return { use: { directory: worktree, at }, leadsTo };
 }
 
 /**
  * The output of one worktree. `preparedAt` is when a session was last prepared there; the worktree
- * was used then, or at a later sign.
+ * was used then, or at a later sign. What was built is used when something in it changes, and the
+ * time here is only that of its top. Who works with what was installed only reads it, so the
+ * worktree's use is its use.
  */
-export async function lookAtOutput(worktree: string, preparedAt: number): Promise<FoundOutput[]> {
+export async function lookAtOutput(worktree: string, preparedAt: number): Promise<WorktreeLook> {
   const git = await gitDirectoryOf(worktree);
   // What a pass that was stopped had moved out is of no use to anyone.
   await rm(resolve(git, CLEARED), { recursive: true, force: true }).catch(() => undefined);
   const memory = await outputMarkMemory(worktree);
-  const known = await knownOutput(worktree, memory);
+  const ignored = await ignoredEntries(worktree);
+  const known = await knownOutput(worktree, memory, ignored);
   const at = Math.max(preparedAt, await usedAtBy(worktree, git, known));
   const worktreeUse = { directory: worktree, at };
-  const found: FoundOutput[] = [];
-  for (const one of known) {
-    found.push({ ...one, worktree, use: await useOf(one, worktreeUse), worktreeUse });
-    if (await tagged(resolve(worktree, one.path))) await memory.learn(one.path);
+  const outputs: FoundOutput[] = [];
+  for (const { path, kind } of known) {
+    const directory = resolve(worktree, path);
+    const use = kind === "installed" ? worktreeUse : { directory, at: await writtenAt(directory) };
+    outputs.push({ worktree, path, kind, uses: [use], worktreeUse });
+    if (await tagged(directory)) await memory.learn(path);
   }
   await memory.keep();
-  return found;
+  return { outputs, use: worktreeUse, leadsTo: await linkedFrom(worktree, ignored) };
 }
 
 /**
- * The use of one directory found before, as it is now; null when it no longer is output. Only what
- * was installed asks for a look at the whole worktree again.
+ * The uses of one directory found before, as they are now; null when it no longer is output of the
+ * same kind. Only what was installed asks for a look at whole worktrees again.
  */
-export async function lookAgain(
-  { worktree, path, worktreeUse }: FoundOutput,
-  preparedAt: number,
-): Promise<DirectoryUse | null> {
+export async function lookAgain({
+  worktree,
+  path,
+  kind,
+  uses,
+}: FoundOutput): Promise<DirectoryUse[] | null> {
   const memory = await outputMarkMemory(worktree);
-  const is = (one: KnownOutput) => one.path === path;
-  const again = (await knownOutput(worktree, memory, path)).find(is);
-  if (again === undefined) return null;
-  if (again.kind === "built") return useOf(again, worktreeUse);
-  const known = await knownOutput(worktree, memory);
-  const at = await usedAtBy(worktree, await gitDirectoryOf(worktree), known);
-  return { directory: worktree, at: Math.max(preparedAt, at) };
+  const [again] = await knownOutput(worktree, memory, await ignoredEntries(worktree, path));
+  if (again?.path !== path || again.kind !== kind) return null;
+  const now = kind === "installed" ? worktreeUsedAt : writtenAt;
+  return Promise.all(
+    uses.map(async ({ directory, at }) => ({ directory, at: Math.max(at, await now(directory)) })),
+  );
 }

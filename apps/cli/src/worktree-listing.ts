@@ -21,3 +21,7 @@ export function ignoredEntries(worktree: string, within?: string): Promise<strin
     ...(within === undefined ? [] : ["--", `:(literal)${within}`]),
   );
 }
+
+/** What Git neither tracks nor ignores in the worktree; a directory with nothing tracked is one. */
+export const untrackedEntries = (worktree: string): Promise<string[]> =>
+  listed(worktree, "--others", "--exclude-standard", "--directory");

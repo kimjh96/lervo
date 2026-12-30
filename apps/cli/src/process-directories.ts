@@ -1,11 +1,12 @@
 // Where the processes of this host work, from the process table: what tells whether a worktree is
 // in use.
 import { execFile } from "node:child_process";
-import { readdir, readlink } from "node:fs/promises";
-import { dirname, sep } from "node:path";
+import { readdir, readlink, realpath } from "node:fs/promises";
+import { dirname, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 import { CommandFailure } from "./command-error-output.js";
+import { BETWEEN_PATHS, startedWith, type StartedWith } from "./process-arguments.js";
 
 const execute = promisify(execFile);
 /** Enough for the working directories, or the open files, of every process on a busy host. */
@@ -42,45 +43,62 @@ function printedPaths(name: string): string[] {
   return control === path ? [path] : [path, control];
 }
 
-/** The paths `lsof -F pn` lists, without this process's own. */
-function listedPaths(stdout: string): string[] {
-  const directories: string[] = [];
-  let own = false;
-  for (const line of stdout.split("\n")) {
-    if (line.startsWith("p")) own = Number(line.slice(1)) === process.pid;
-    else if (line.startsWith("n") && !own) directories.push(...printedPaths(line.slice(1)));
-  }
-  return directories;
+interface ProcessFile {
+  readonly pid: number;
+  readonly path: string;
+  /** Whether it is where the process works. */
+  readonly cwd: boolean;
 }
 
-/** Where the links under `/proc` of every other process lead. */
-async function procLinks(linksOf: (process: string) => Promise<string[]>): Promise<string[]> {
-  const pids = (await readdir("/proc")).filter((name) => /^\d+$/u.test(name));
-  const paths = await Promise.all(
+/** The files `lsof -F pfn` lists, without this process's own. */
+function listedFiles(stdout: string): ProcessFile[] {
+  const files: ProcessFile[] = [];
+  let pid = process.pid;
+  let cwd = false;
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("f")) cwd = line === "fcwd";
+    else if (line.startsWith("n") && pid !== process.pid)
+      files.push(...printedPaths(line.slice(1)).map((path) => ({ pid, path, cwd })));
+  }
+  return files;
+}
+
+/** Where the links under `/proc` of every other process lead; `cwd` is the first of them. */
+async function procFiles(
+  linksOf: (process: string) => Promise<string[]> = async () => [],
+): Promise<ProcessFile[]> {
+  const pids = (await readdir("/proc")).filter((name) => /^\d+$/u.test(name)).map(Number);
+  const files = await Promise.all(
     pids
-      .filter((pid) => Number(pid) !== process.pid)
+      .filter((pid) => pid !== process.pid)
       .map(async (pid) => {
-        const links = await linksOf(`/proc/${pid}`);
-        return Promise.all(links.map((link) => readlink(link).catch(() => null)));
+        const links = ["cwd", ...(await linksOf(`/proc/${pid}`))];
+        return Promise.all(
+          links.map(async (link) => {
+            const path = await readlink(`/proc/${pid}/${link}`).catch(() => null);
+            return path === null ? null : { pid, path, cwd: link === "cwd" };
+          }),
+        );
       }),
   );
-  return paths.flat().filter((path): path is string => path !== null);
+  return files.flat().filter((file) => file !== null);
 }
 
 /** What `lsof` lists with these arguments. */
-async function lsofPaths(select: readonly string[]): Promise<string[]> {
+async function lsofFiles(select: readonly string[]): Promise<ProcessFile[]> {
   try {
-    const { stdout } = await execute("lsof", [...select, "-F", "pn"], {
+    const { stdout } = await execute("lsof", [...select, "-F", "pfn"], {
       encoding: "utf8",
       // One spelling for `printedPaths` to read, whatever locale this process has, or none.
       env: { ...process.env, LC_ALL: "C" },
       maxBuffer: MAX_LSOF_OUTPUT_BYTES,
     });
-    return listedPaths(stdout);
+    return listedFiles(stdout);
   } catch (error) {
     // lsof exits 1 when it lists nothing, and its output still holds whatever it found.
     const stdout = (error as { stdout?: unknown }).stdout;
-    if (typeof stdout === "string" && stdout.length > 0) return listedPaths(stdout);
+    if (typeof stdout === "string" && stdout.length > 0) return listedFiles(stdout);
     throw new CommandFailure(
       "workspace_use_unverifiable",
       "Lervo could not list the working directories of this host's processes, so it does not retire the workspace.",
@@ -92,28 +110,58 @@ async function lsofPaths(select: readonly string[]): Promise<string[]> {
  * The working directory of every other process. Linux and WSL read `/proc`; macOS asks `lsof`,
  * which every macOS installs. A host that offers neither cannot tell, so retiring refuses.
  */
-export const processDirectories = (): Promise<string[]> =>
-  process.platform === "linux"
-    ? procLinks(async (own) => [`${own}/cwd`])
-    : lsofPaths(["-a", "-d", "cwd"]);
+export const processDirectories = async (): Promise<string[]> =>
+  (await (process.platform === "linux" ? procFiles() : lsofFiles(["-a", "-d", "cwd"]))).map(
+    ({ path }) => path,
+  );
 
 /** The working directory, the program, and the open files of every other process. */
-const processPaths = (): Promise<string[]> =>
+const processFiles = (): Promise<ProcessFile[]> =>
   process.platform === "linux"
-    ? procLinks(async (own) => {
+    ? procFiles(async (own) => {
         const open = await readdir(`${own}/fd`).catch(() => []);
-        return [`${own}/cwd`, `${own}/exe`, ...open.map((name) => `${own}/fd/${name}`)];
+        return ["exe", ...open.map((name) => `fd/${name}`)];
       })
-    : lsofPaths(["-n", "-P"]);
+    : lsofFiles(["-n", "-P"]);
 
-/** Tells whether a process works in a directory, a real path, or has a file inside it open. */
+/** The paths the processes were started with, as they are written and where their links lead. */
+async function startPaths(
+  started: readonly StartedWith[],
+  files: readonly ProcessFile[],
+): Promise<string[]> {
+  const works = new Map(files.filter(({ cwd }) => cwd).map(({ pid, path }) => [pid, path]));
+  const paths = new Set<string>();
+  for (const { pid, text } of started)
+    for (const word of new Set(text.split(BETWEEN_PATHS)))
+      if (word !== "") paths.add(resolve(works.get(pid) ?? sep, word));
+  // The program of an environment is itself a link out of it, so only the directory is followed.
+  // Most words are no path at all; those stay as they are written.
+  const directories = new Set([...paths].map((path) => dirname(path)));
+  const real = await Promise.all([...directories].map((path) => realpath(path).catch(() => path)));
+  return [...paths, ...real];
+}
+
+/**
+ * Tells whether a process uses a directory, a real path: it works inside, has a file in it open, or
+ * was started with a path in it. A program that runs from an environment shows only the last.
+ */
 export async function directoriesInUse(): Promise<(directory: string) => boolean> {
+  // First, because the other listing is a process with this one's environment.
+  const started = await startedWith();
+  const files = await processFiles();
   const used = new Set<string>();
-  for (const path of await processPaths()) {
+  for (const path of [...files.map((file) => file.path), ...(await startPaths(started, files))]) {
     if (!path.startsWith(sep)) continue;
     for (let at = path.normalize("NFC"); !used.has(at); at = dirname(at)) used.add(at);
   }
-  return (directory) => used.has(directory.normalize("NFC"));
+  return (directory) => {
+    const path = directory.normalize("NFC");
+    if (used.has(path)) return true;
+    // Such a path is in pieces among the words, so it is looked for as it stands.
+    return (
+      BETWEEN_PATHS.test(path) && started.some(({ text }) => text.normalize("NFC").includes(path))
+    );
+  };
 }
 
 /**

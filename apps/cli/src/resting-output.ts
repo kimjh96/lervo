@@ -2,6 +2,8 @@
 // (ADR-0888). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when
 // each directory was last used (ADR-1153), never by a tool's or a directory's name.
 
+import { join } from "node:path";
+
 import type { OutputKind } from "./conversation-worktree-marks.js";
 import type { OutputContents } from "./output-contents.js";
 
@@ -25,6 +27,7 @@ export interface OutputPlace {
   readonly worktree: string;
   /** The place itself and every registered worktree inside it. */
   readonly worktrees: readonly string[];
+  readonly repositoryRoot: string;
   /** When a session was last prepared in it, its coordination record last changed, or it closed. */
   readonly usedAt: number;
 }
@@ -42,21 +45,44 @@ export interface FoundOutput {
   /** Relative to `worktree`. */
   readonly path: string;
   readonly kind: OutputKind;
-  /** What tells its own use, as far as it shows without a look inside. */
-  readonly use: DirectoryUse;
+  /** What tells its use, as far as it shows without a look inside; the latest one counts. */
+  readonly uses: readonly DirectoryUse[];
   /** The use of the worktree around it. */
   readonly worktreeUse: DirectoryUse;
 }
 
+/** A registered worktree in no place, such as the owner's own checkout: nothing in it ever goes. */
+export interface BesideWorktree {
+  readonly worktree: string;
+  readonly repositoryRoot: string;
+}
+
+/** A worktree whose links may lead to output of another one. */
+export interface LinkHolder {
+  readonly use: DirectoryUse;
+  /** The real paths the links Git does not track in it lead to. */
+  readonly leadsTo: readonly string[];
+}
+
+export interface WorktreeLook extends LinkHolder {
+  readonly outputs: readonly FoundOutput[];
+}
+
 export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
   /** Every place on this host; `unread` counts what of its places could not be read. */
-  places(): Promise<{ readonly places: readonly Place[]; readonly unread: number }>;
+  places(): Promise<{
+    readonly places: readonly Place[];
+    readonly beside: readonly BesideWorktree[];
+    readonly unread: number;
+  }>;
   /** Tells whether a process uses a directory, from one reading of the process table. */
   processes(): Promise<(directory: string) => boolean>;
   /** The output of one of the place's worktrees, by the marks of tools or by tags (ADR-0926). */
-  look(place: Place, worktree: string): Promise<readonly FoundOutput[]>;
-  /** The use of a directory it found, as it is now; null when it no longer is output. */
-  lookAgain(place: Place, output: FoundOutput): Promise<DirectoryUse | null>;
+  look(place: Place, worktree: string): Promise<WorktreeLook>;
+  /** The links of a worktree that is in no place. */
+  lookAtLinks(worktree: string): Promise<LinkHolder>;
+  /** The uses of a directory it found, as they are now; null when it no longer is output. */
+  lookAgain(place: Place, output: FoundOutput): Promise<readonly DirectoryUse[] | null>;
   /** What stands in the directory, or null when it may hold more than a tool can make again. */
   contents(output: FoundOutput): Promise<OutputContents | null>;
   /** Removes the directory; throws when it stayed. */
@@ -96,8 +122,8 @@ interface RestingOutput<Place extends OutputPlace> {
 }
 
 /** What was built is used whenever something in it changes, however deep. */
-const lastUse = (kind: OutputKind, { at }: DirectoryUse, { changedAt }: OutputContents) =>
-  kind === "built" ? Math.max(at, changedAt) : at;
+const lastUse = (kind: OutputKind, uses: readonly DirectoryUse[], { changedAt }: OutputContents) =>
+  Math.max(...uses.map(({ at }) => at), kind === "built" ? changedAt : 0);
 
 /**
  * What goes first: output of worktrees that rest themselves, at rest longest first, the largest
@@ -133,11 +159,69 @@ async function clearOne<Place extends OutputPlace>(
   if (lastUse(output.kind, again, contents) > usedAt) return "inUse";
   // Asked last: the looks, and the directories before it, may have taken a while.
   const uses = await port.processes();
-  if (uses(again.directory)) return "inUse";
+  if (again.some(({ directory }) => uses(directory))) return "inUse";
   return port.clear(output).then(
     () => "cleared",
     () => "failed",
   );
+}
+
+interface Found<Place extends OutputPlace> {
+  readonly place: Place;
+  readonly output: FoundOutput;
+}
+
+const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(`${outer}/`);
+
+/** The directory with the uses of the worktrees that reach it through a link of theirs. */
+function withLinkedUses(output: FoundOutput, holders: readonly LinkHolder[]): FoundOutput {
+  // What was built shows its use itself, whoever writes there.
+  if (output.kind === "built") return output;
+  const directory = join(output.worktree, output.path, ".").normalize("NFC");
+  const linked = holders.filter(
+    ({ use, leadsTo }) =>
+      use.directory !== output.worktree &&
+      leadsTo.some((path) => holds(directory, path) || holds(path, directory)),
+  );
+  return { ...output, uses: [...output.uses, ...linked.map(({ use }) => use)] };
+}
+
+/**
+ * All output of the places, each with every use of it that shows. While a worktree of a repository
+ * does not read, nobody knows where its links lead, so what is installed there is `unread` too.
+ */
+async function findOutput<Place extends OutputPlace>(
+  port: RestingOutputPort<Place>,
+): Promise<{ readonly found: readonly Found<Place>[]; readonly unread: number }> {
+  const { places, beside, unread } = await port.places();
+  const found: Found<Place>[] = [];
+  const holders: LinkHolder[] = [];
+  const unknownLinks: string[] = [];
+  const reading = async (repositoryRoot: string, look: () => Promise<LinkHolder>) => {
+    try {
+      const { use, leadsTo } = await look();
+      if (leadsTo.length > 0)
+        holders.push({ use, leadsTo: leadsTo.map((path) => path.normalize("NFC")) });
+    } catch {
+      unknownLinks.push(repositoryRoot);
+    }
+  };
+  for (const place of places)
+    for (const worktree of place.worktrees)
+      await reading(place.repositoryRoot, async () => {
+        const look = await port.look(place, worktree);
+        found.push(...look.outputs.map((output) => ({ place, output })));
+        return look;
+      });
+  for (const { worktree, repositoryRoot } of beside)
+    await reading(repositoryRoot, () => port.lookAtLinks(worktree));
+  const known = found.filter(
+    ({ place, output }) => output.kind === "built" || !unknownLinks.includes(place.repositoryRoot),
+  );
+  return {
+    found: known.map((one) => ({ ...one, output: withLinkedUses(one.output, holders) })),
+    unread: unread + unknownLinks.length + found.length - known.length,
+  };
 }
 
 /**
@@ -149,7 +233,7 @@ export async function boundRestingOutput<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
   limits: RestingOutputLimits = RESTING_OUTPUT_LIMITS,
 ): Promise<RestingOutputOutcome> {
-  const { places, unread } = await port.places();
+  const { found, unread } = await findOutput(port);
   const count = { cleared: 0, inUse: 0, recent: 0, unread, failed: 0 };
   const resting: RestingOutput<Place>[] = [];
   let restsAt: number | null = null;
@@ -163,25 +247,19 @@ export async function boundRestingOutput<Place extends OutputPlace>(
     restsAt = Math.min(at, restsAt ?? at);
     return true;
   };
-  const judge = async (place: Place, output: FoundOutput) => {
-    if (uses(output.use.directory)) count.inUse += 1;
-    else if (!recent(output.use.at)) {
+  const judge = async ({ place, output }: Found<Place>) => {
+    if (output.uses.some(({ directory }) => uses(directory))) count.inUse += 1;
+    else if (!recent(Math.max(...output.uses.map(({ at }) => at)))) {
       const contents = await port.contents(output);
       if (contents === null) return;
-      const usedAt = lastUse(output.kind, output.use, contents);
+      const usedAt = lastUse(output.kind, output.uses, contents);
       if (recent(usedAt)) return;
       const { directory, at } = output.worktreeUse;
       const worktreeRests = !uses(directory) && restedAt(at) <= port.now();
       resting.push({ place, output, usedAt, bytes: contents.bytes, worktreeRests });
     }
   };
-  for (const place of places)
-    for (const worktree of place.worktrees)
-      try {
-        for (const output of await port.look(place, worktree)) await judge(place, output);
-      } catch {
-        count.unread += 1;
-      }
+  for (const one of found) await judge(one).catch(() => (count.unread += 1));
   const before = resting.reduce((total, { bytes }) => total + bytes, 0);
   let after = before;
   for (const one of resting.toSorted(clearedBefore)) {

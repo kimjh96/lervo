@@ -80,5 +80,11 @@ export async function lookAtClosedPlace({
   const tracked = (await runGit(repositoryRoot, [...listing, ...paths])).split("\0");
   const whole = paths.filter((path) => !tracked.some((file) => file.startsWith(path)));
   const use = { directory: worktree, at: usedAt };
-  return whole.map((path) => ({ worktree, path, kind: "installed", use, worktreeUse: use }));
+  return whole.map((path) => ({
+    worktree,
+    path,
+    kind: "installed",
+    uses: [use],
+    worktreeUse: use,
+  }));
 }

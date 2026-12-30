@@ -19,6 +19,7 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import { boundHostRestingOutput } from "../src/resting-output-host.js";
+import { lookAgain, lookAtLinks, lookAtOutput } from "../src/worktree-use.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 
 const TAG = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -37,6 +38,11 @@ async function output(directory: string, tag: boolean): Promise<void> {
   if (tag) await writeFile(resolve(directory, "CACHEDIR.TAG"), TAG);
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+const touch = (path: string) => utimes(path, new Date(), new Date());
+const gitFile = async (worktree: string, name: string) =>
+  resolve(await git(worktree, "rev-parse", "--absolute-git-dir"), name);
+
 /** What an installer makes: whoever works with it only reads it. */
 async function installed(directory: string): Promise<void> {
   await output(directory, true);
@@ -45,11 +51,12 @@ async function installed(directory: string): Promise<void> {
 
 /** A process of someone else's, until `work` ends. */
 async function during(
-  { script = "setInterval(() => {}, 1000)", cwd = "/", args = [] as string[] },
+  { script = "setInterval(() => {}, 1000)", cwd = "/", args = [] as string[], env = {} },
   work: () => Promise<void>,
 ): Promise<void> {
   const other = spawn(process.execPath, ["-e", `${script}; console.log("ready")`, ...args], {
     cwd,
+    env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await once(other.stdout, "data");
@@ -135,8 +142,9 @@ it("leaves built output a process works in, or holds a file of open", async () =
   for (const { worktree } of [first, second])
     await writeFile(resolve(worktree, "out/CACHEDIR.TAG"), TAG);
   const open = {
-    script: 'require("fs").openSync(process.argv[1]); setInterval(() => {}, 1000)',
-    args: [resolve(second.worktree, "out/deep/built")],
+    // Its arguments alone do not name the file.
+    script: 'require("fs").openSync(atob(process.argv[1])); setInterval(() => {}, 1000)',
+    args: [btoa(resolve(second.worktree, "out/deep/built"))],
   };
   await during({ cwd: resolve(first.worktree, "out/deep") }, () =>
     during(open, async () => {
@@ -145,6 +153,95 @@ it("leaves built output a process works in, or holds a file of open", async () =
   );
   expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 2, inUse: 0 });
 }, 60_000);
+
+/** Two worktrees inside a place; the second reaches what was installed in the first by a link. */
+async function sharing(): Promise<{ owner: string; user: string }> {
+  const { first } = fixture;
+  const [owner, user] = ["copies/owner", "copies/user"].map((path) =>
+    resolve(first.worktree, path),
+  ) as [string, string];
+  for (const path of [owner, user]) await git(first.worktree, "worktree", "add", "--detach", path);
+  await installed(resolve(owner, "out-installed"));
+  await symlink(resolve(owner, "out-installed"), resolve(user, "out-link"));
+  return { owner, user };
+}
+
+it.each([
+  ["ignores", "/out*\n"],
+  ["does not ignore", ""],
+])(
+  "leaves what a worktree in use reaches through a link that Git %s",
+  async (_, ignore) => {
+    await appendFile(resolve(fixture.repository, ".git/info/exclude"), ignore);
+    const { owner, user } = await sharing();
+    await during({ cwd: user }, async () => {
+      expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 0, inUse: 1, unread: 0 });
+    });
+    expect(await stands(owner, "out-installed/built")).toBe(true);
+    expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, inUse: 0 });
+  },
+  60_000,
+);
+
+it("leaves what a recently used worktree reaches through a link, also the owner's checkout", async () => {
+  const { repository } = fixture;
+  const { owner, user } = await sharing();
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * HOUR_MS });
+  const LATER = { boundBytes: 0, restMs: HOUR_MS };
+  await touch(await gitFile(user, "index"));
+  expect(await boundHostRestingOutput(LATER)).toMatchObject({ cleared: 0, recent: 1 });
+
+  await rm(resolve(user, "out-link"));
+  await symlink(resolve(owner, "out-installed"), resolve(repository, "out-link"));
+  await touch(resolve(repository, ".git/index"));
+  expect(await boundHostRestingOutput(LATER)).toMatchObject({ cleared: 0, recent: 1 });
+  expect(await stands(owner, "out-installed/built")).toBe(true);
+}, 60_000);
+
+it("sees at the second look what a linking worktree did since the first, and a mark that went", async () => {
+  const { owner, user } = await sharing();
+  const { outputs, use } = await lookAtOutput(owner, 0);
+  const linked = await lookAtLinks(user);
+  expect(linked.leadsTo).toEqual([resolve(owner, "out-installed")]);
+  const found = { ...outputs[0]!, uses: [use, linked.use] };
+  expect(await lookAgain(found)).toEqual(found.uses);
+
+  const later = new Date(linked.use.at + HOUR_MS);
+  await utimes(await gitFile(user, "index"), later, later);
+  expect(await lookAgain(found)).toEqual([use, { directory: user, at: later.getTime() }]);
+
+  await rm(resolve(owner, "out-installed/CACHEDIR.TAG"));
+  expect(await lookAgain(found)).toBeNull();
+}, 60_000);
+
+/** How a process outside a worktree shows that it runs from an environment inside. */
+const STARTED: readonly [string, string, (environment: string, place: string) => object][] = [
+  ["a path in its arguments", "plain", (path) => ({ args: [`${path}/bin/python`] })],
+  // In pieces among the words, and with letters outside ASCII.
+  ["a path of several words", "두 낱말", (path) => ({ args: [`${path}/bin/python`] })],
+  [
+    "a path from where it works",
+    "plain",
+    (path, cwd) => ({ cwd, args: ["--", `--python=${path.slice(cwd.length + 1)}/bin/python`] }),
+  ],
+  ["an environment its shell activated", "plain", (path) => ({ env: { VIRTUAL_ENV: path } })],
+];
+
+it.each(STARTED)(
+  "leaves what was installed where a process was started with %s",
+  async (_, name, how) => {
+    const { worktree } = fixture.first;
+    const inner = resolve(worktree, "copies", name);
+    await git(worktree, "worktree", "add", "--detach", inner);
+    await installed(resolve(inner, "out-installed"));
+    await during(how(resolve(inner, "out-installed"), worktree), async () => {
+      expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 0, inUse: 1 });
+    });
+    expect(await stands(inner, "out-installed/built")).toBe(true);
+    expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, inUse: 0 });
+  },
+  60_000,
+);
 
 it("leaves a place used within the rest time", async () => {
   const { worktree } = fixture.first;
@@ -171,8 +268,6 @@ it("leaves a directory reached through a link, and only copies beside tracked fi
   expect(await stands(first.worktree, "out-part/only-copy.txt")).toBe(true);
 }, 60_000);
 
-const HOUR_MS = 60 * 60 * 1000;
-
 async function editLaunchRecords(
   edit: (records: HostedLaunchRecord[]) => readonly unknown[],
 ): Promise<void> {
@@ -180,10 +275,6 @@ async function editLaunchRecords(
   const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
   await writeFile(path, JSON.stringify({ ...file, records: edit(file.records) }), { mode: 0o600 });
 }
-
-const touch = (path: string) => utimes(path, new Date(), new Date());
-const gitFile = async (worktree: string, name: string) =>
-  resolve(await git(worktree, "rev-parse", "--absolute-git-dir"), name);
 
 /** A line of the `HEAD` log that a move at `at` leaves. */
 const move = async ({ first }: ClaimFixture, at: number) =>

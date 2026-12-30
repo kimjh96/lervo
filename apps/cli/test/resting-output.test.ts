@@ -13,6 +13,8 @@ interface Held {
   written?: number;
   inside?: number;
   kind?: "installed" | "built";
+  /** Where links of the worktree lead. */
+  leadsTo?: string[];
   outputs: Record<string, number>;
 }
 
@@ -22,23 +24,32 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
   const looked: string[] = [];
   const port: RestingOutputPort = {
     places: async () => ({
-      places: Object.keys(held).map((worktree) => ({ worktree, worktrees: [worktree], usedAt: 0 })),
+      places: Object.keys(held).map((worktree) => ({
+        worktree,
+        worktrees: [worktree],
+        repositoryRoot: "/r",
+        usedAt: 0,
+      })),
+      beside: [],
       unread: 0,
     }),
     processes: async () => () => false,
     look: async (_, worktree) => {
-      const { usedAt = 0, written = 0, kind = "built", outputs } = held[worktree]!;
+      const { usedAt = 0, written = 0, kind = "built", leadsTo = [], outputs } = held[worktree]!;
       const worktreeUse = { directory: worktree, at: usedAt };
-      return Object.keys(outputs).map((path) => ({
+      const found = Object.keys(outputs).map((path) => ({
         worktree,
         path,
         kind,
-        use: kind === "installed" ? worktreeUse : { directory: `${worktree}/${path}`, at: written },
+        uses: [
+          kind === "installed" ? worktreeUse : { directory: `${worktree}/${path}`, at: written },
+        ],
         worktreeUse,
       }));
+      return { outputs: found, use: worktreeUse, leadsTo };
     },
-    lookAgain: async (place, { worktree, path }) =>
-      (await port.look(place, worktree)).find((again) => again.path === path)?.use ?? null,
+    lookAtLinks: async () => ({ use: { directory: "beside", at: 0 }, leadsTo: [] }),
+    lookAgain: async (_, { uses }) => uses,
     contents: async ({ worktree, path }) => {
       looked.push(`${worktree}/${path}`);
       const { inside = 0, outputs } = held[worktree]!;
@@ -136,6 +147,71 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     expect(looked).toEqual(["deep/x", "idle/x", "idle/x"]);
   });
 
+  it("takes the use of every worktree that links to what was installed for its use", async () => {
+    const shared = (usedAt = 0) => ({ kind: "installed" as const, usedAt, outputs: { x: 500 } });
+    const { port, cleared } = host(
+      {
+        "/recent": shared(),
+        "/working": shared(),
+        "/inside": shared(),
+        "/around": shared(),
+        "/idle": shared(1),
+        "/xy": { kind: "installed", usedAt: 2, outputs: { xx: 500 } },
+        "/built": { written: 1, outputs: { x: 500 } },
+        "/a": { usedAt: NOW - 5, leadsTo: ["/recent/x", "/built/x"], outputs: {} },
+        "/b": { leadsTo: ["/working/x"], outputs: {} },
+        "/c": { usedAt: NOW - 1, leadsTo: ["/inside/x/bin", "/around", "/xy/x"], outputs: {} },
+        "/d": { usedAt: 3, leadsTo: ["/idle/x"], outputs: {} },
+      },
+      { processes: async () => (directory) => directory === "/b" },
+    );
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({
+      ...NONE,
+      before: 1500,
+      after: 0,
+      cleared: 3,
+      inUse: 1,
+      recent: 3,
+      restsAt: NOW - 5 + LIMITS.restMs,
+    });
+    expect(cleared).toEqual(["/built/x", "/xy/xx", "/idle/x"]);
+  });
+
+  it("asks the worktrees outside every place for their links too", async () => {
+    const { port, cleared } = host(
+      { "/a": { kind: "installed", outputs: { x: 500 } } },
+      {
+        lookAtLinks: async (worktree) => ({
+          use: { directory: worktree, at: NOW - 1 },
+          leadsTo: ["/a/x"],
+        }),
+      },
+    );
+    const { places } = port;
+    port.places = async () => ({
+      ...(await places()),
+      beside: [{ worktree: "/own", repositoryRoot: "/r" }],
+    });
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ before: 0, recent: 1 });
+    // Where its links lead is unknown then, and only what was built can go.
+    port.lookAtLinks = unreadable;
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ before: 0, unread: 2 });
+    expect(cleared).toEqual([]);
+  });
+
+  it("keeps what was installed in a repository while one of its worktrees does not read", async () => {
+    const { port, cleared } = host({
+      installed: { kind: "installed", outputs: { x: 500 } },
+      built: { outputs: { x: 400 } },
+      unreadable: { outputs: {} },
+    });
+    const { look } = { ...port };
+    port.look = async (place, worktree) =>
+      worktree === "unreadable" ? unreadable() : look(place, worktree);
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ unread: 2, cleared: 1 });
+    expect(cleared).toEqual(["built/x"]);
+  });
+
   it.each([
     ["the worktree's use", { kind: "installed" as const, usedAt: NOW - 8 }, NOW - 8],
     ["what was written at its top", { written: NOW - 8 }, NOW - 8],
@@ -179,7 +255,7 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
 
   it.each([
     ["changed deep inside", { contents: async () => ({ bytes: 500, changedAt: 1 }) }, { inUse: 1 }],
-    ["was used since", { lookAgain: async () => ({ directory: "a/x", at: 1 }) }, { inUse: 1 }],
+    ["was used since", { lookAgain: async () => [{ directory: "a/x", at: 1 }] }, { inUse: 1 }],
     ["lost its mark", { lookAgain: async () => null }, { failed: 1 }],
     ["may hold more now", { contents: async () => null }, { failed: 1 }],
     ["is in a worktree that no longer reads", { lookAgain: unreadable }, { unread: 1 }],

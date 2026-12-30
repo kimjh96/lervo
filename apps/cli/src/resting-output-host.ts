@@ -15,40 +15,41 @@ import { outputContents } from "./output-contents.js";
 import { directoriesInUse } from "./process-directories.js";
 import {
   boundRestingOutput,
-  type OutputPlace,
   type RestingOutputLimits,
   type RestingOutputOutcome,
   type RestingOutputPort,
 } from "./resting-output.js";
-import { clearedOutputIn, lookAgain, lookAtOutput } from "./worktree-use.js";
+import { clearedOutputIn, lookAgain, lookAtLinks, lookAtOutput } from "./worktree-use.js";
 
 type HostPlace = AgentPlace | ClosedPlace;
 
 /** The places agents rest in, and those of the worktrees that closed (ADR-1122). */
-async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
+async function hostPlaces() {
   const [standing, closed] = await Promise.all([hostAgentPlaces(), closedWorktreePlaces()]);
   return {
-    places: [...standing.places, ...closed.places],
+    places: [...standing.places, ...closed.places] satisfies HostPlace[],
+    beside: standing.beside,
     unread: standing.unread + closed.unread,
   };
 }
-
-/** What prepared or recorded the place is a use of the place itself, not of those inside it. */
-const preparedAt = (place: OutputPlace, worktree: string) =>
-  worktree === place.worktree ? place.usedAt : 0;
 
 function restingOutputPort(): RestingOutputPort<HostPlace> {
   return {
     places: hostPlaces,
     processes: directoriesInUse,
-    look: async (place, worktree) =>
-      "closedHead" in place
-        ? lookAtClosedPlace(place)
-        : lookAtOutput(worktree, preparedAt(place, worktree)),
+    async look(place, worktree) {
+      if (!("closedHead" in place))
+        // What prepared or recorded the place is a use of the place itself, not of those inside it.
+        return lookAtOutput(worktree, worktree === place.worktree ? place.usedAt : 0);
+      // Nobody works there, so no link of it is anyone's.
+      const use = { directory: worktree, at: place.usedAt };
+      return { outputs: await lookAtClosedPlace(place), use, leadsTo: [] };
+    },
+    lookAtLinks,
     async lookAgain(place, output) {
-      if (!("closedHead" in place)) return lookAgain(output, preparedAt(place, output.worktree));
+      if (!("closedHead" in place)) return lookAgain(output);
       const found = await lookAtClosedPlace(place);
-      return found.find(({ path }) => path === output.path)?.use ?? null;
+      return found.some(({ path }) => path === output.path) ? output.uses : null;
     },
     contents: ({ worktree, path }) => outputContents(resolve(worktree, path)),
     async clear({ worktree, path }) {
