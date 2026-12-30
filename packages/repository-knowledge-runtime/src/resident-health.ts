@@ -2,7 +2,11 @@ import { mkdir, lstat, chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { probeProcessPresence } from "@lervo/project-storage";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  SQLITE_BUSY_TIMEOUT_MS,
+  sqliteResultName,
+} from "@lervo/sqlite-connection";
 import { sha256 } from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
@@ -23,9 +27,15 @@ export interface KnowledgeResidentHealth {
   reason: string | null;
 }
 
+/** The folders and the file, from the repository's root, that hold which residents run here. */
+const HEALTH_FOLDERS = [".lervo", "state", "knowledge"] as const;
+const HEALTH_FILE = "resident-health.sqlite";
+/** The same place as attention and health name it. */
+export const RESIDENT_HEALTH_PATH = [...HEALTH_FOLDERS, HEALTH_FILE].join("/");
+
 async function healthDatabase(root: string, create: boolean): Promise<DatabaseSync | null> {
   let directory = root;
-  for (const part of [".lervo", "state", "knowledge"]) {
+  for (const part of HEALTH_FOLDERS) {
     directory = resolve(directory, part);
     if (create)
       await mkdir(directory, { mode: 0o700 }).catch((error) => {
@@ -40,7 +50,7 @@ async function healthDatabase(root: string, create: boolean): Promise<DatabaseSy
       throw error;
     }
   }
-  const path = resolve(directory, "resident-health.sqlite");
+  const path = resolve(directory, HEALTH_FILE);
   try {
     const stat = await lstat(path);
     if (!stat.isFile() || stat.isSymbolicLink())
@@ -93,7 +103,7 @@ const writeHandles = new Map<string, WriteHandle>();
 const MAXIMUM_WRITE_HANDLES = 64;
 
 function healthPath(root: string): string {
-  return resolve(root, ".lervo", "state", "knowledge", "resident-health.sqlite");
+  return resolve(root, RESIDENT_HEALTH_PATH);
 }
 
 function closeWriteHandle(root: string): void {
@@ -247,4 +257,15 @@ export async function inspectKnowledgeResidentHealth(
   } finally {
     db?.close();
   }
+}
+
+/** The code of a failed health read that carries none of its own. */
+export const RESIDENT_HEALTH_READ_FAILED = "resident_health_read_failed";
+/** A code that holds no path and no words. */
+const PUBLIC_CODE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+
+/** Why the health record did not read, as a code that may be shown. */
+export function residentHealthFailure(error: unknown): string {
+  const code = sqliteResultName(error) ?? (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && PUBLIC_CODE.test(code) ? code : RESIDENT_HEALTH_READ_FAILED;
 }
