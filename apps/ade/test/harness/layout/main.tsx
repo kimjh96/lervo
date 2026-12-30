@@ -7,7 +7,7 @@
 // sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
 // (`mentions.tsx`), the conversation header over a core that refuses to remove (`removal.tsx`), and the folders a
 // removal left (`left-folders.tsx`), and what adding a project did with its hooks
-// (`added-hooks.tsx`).
+// (`added-hooks.tsx`), and everything that opens in place (`disclosures.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -16,7 +16,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
-import { startMotionsOnTheirFrame } from "@lervo/ui";
+import { Disclosure, startMotionsOnTheirFrame } from "@lervo/ui";
 
 import "../../../src/app/global.css";
 import "@lervo/ui/motion.css";
@@ -43,6 +43,7 @@ import {
   marksWorking,
 } from "./marks";
 import { addedHooks, type ShownHooks } from "./added-hooks";
+import { disclosures } from "./disclosures";
 import { footer, footerNotice, loadFooter } from "./footer";
 import { leftFolders, unclosed } from "./left-folders";
 import { mentionTints } from "./mention-tints";
@@ -260,13 +261,20 @@ function notice(): void {
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ width: "260px", paddingBlockStart: "40vh" }}>
-          <NoticeLine
-            notice={{ kind: "updated", stops: null }}
-            more={1}
+          <Disclosure
             open={false}
-            onToggle={() => undefined}
-            onAction={() => undefined}
-          />
+            line={
+              <NoticeLine
+                notice={{ kind: "updated", stops: null }}
+                more={1}
+                open={false}
+                onToggle={() => undefined}
+                onAction={() => undefined}
+              />
+            }
+          >
+            {null}
+          </Disclosure>
         </div>
       </RawIntlProvider>,
     );
@@ -283,6 +291,7 @@ function notice(): void {
       tools: typeof tools;
       notice: typeof notice;
       noticeDetail: () => Promise<void>;
+      disclosures: () => Promise<void>;
       footer: (waiting: boolean) => void;
       footerNotice: typeof footerNotice;
       loadFooter: () => void;
@@ -321,6 +330,7 @@ function notice(): void {
   tools,
   notice,
   noticeDetail: () => noticeDetail(root, intl),
+  disclosures: () => disclosures(root, intl),
   footer: (waiting) => footer(root, intl, waiting),
   footerNotice,
   loadFooter,

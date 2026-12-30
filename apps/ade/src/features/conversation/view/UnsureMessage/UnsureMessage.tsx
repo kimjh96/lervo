@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
-import { useResizeSpace } from "@lervo/ui";
 
 import { Notice } from "../Notice";
 import { unsureSentence } from "../notice-sentences";
@@ -62,7 +61,6 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
   const readable = read !== undefined && props.message !== undefined && cut;
   const [opened, toggle] = useToolLine(props.line);
   const [overflows, folded] = useOverflows<HTMLParagraphElement>();
-  const space = useResizeSpace<HTMLDivElement>();
   const opens = readable || overflows;
   const start = (
     <p
@@ -75,7 +73,7 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
   );
   return (
     <Notice
-      ref={space}
+      folds
       severity={unsureSentence.severity}
       opens={opens ? { opened, toggle } : undefined}
       details={

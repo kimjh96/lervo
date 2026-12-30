@@ -119,7 +119,7 @@ export function NoticeLine(props: {
       {/* motion: Fixed parts */}
       {action === null && props.onToggle !== undefined ? (
         <span className={styles.caret}>
-          <DisclosureCaret open={open} turn="down-up" />
+          <DisclosureCaret />
         </span>
       ) : null}
     </>

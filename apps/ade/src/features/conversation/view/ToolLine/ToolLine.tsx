@@ -1,6 +1,6 @@
 import type { ToolDetail } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
-import { DisclosureCaret, Presence } from "@lervo/ui";
+import { Disclosure, DisclosureCaret, Presence } from "@lervo/ui";
 
 import { commandSummary } from "./command-summary";
 import { toolMessages } from "../messages";
@@ -41,43 +41,45 @@ export function ToolLine({ item }: { item: ToolItem }) {
     detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
   return (
     <div className={styles.tool}>
-      <ToolSummaryRow opens={opens} opened={opened} toggle={toggle}>
-        {/* A call with nothing to show lines up with the others: the caret's place, then its
+      <Disclosure
+        open={opened && opens}
+        line={
+          <ToolSummaryRow opens={opens} opened={opened} toggle={toggle}>
+            {/* A call with nothing to show lines up with the others: the caret's place, then its
             name. A call that gains details as it finishes fades its caret in. */}
-        <span className={styles.caret}>
-          <Presence as="span" enterOnMount={false}>
-            {opens ? <DisclosureCaret open={opened} turn="end-down" /> : null}
-          </Presence>
-        </span>
-        {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
+            <span className={styles.caret}>
+              <Presence as="span" enterOnMount={false}>
+                {opens ? <DisclosureCaret /> : null}
+              </Presence>
+            </span>
+            {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
             detail: the old words leave, then the new arrive, and the width moves between them
             (ADE motion, "Changing in place", rules 3 and 4). Loaded history shows at once. */}
-        <Presence
-          as="span"
-          enterOnMount={false}
-          className={styles.place}
-          contentKey={detail === undefined ? `${tool.status} ${tool.calls}` : "detail"}
-        >
-          {detail === undefined ? (
-            <span className={styles.bare} data-status={tool.status}>
-              <FormattedMessage
-                {...toolMessages[tool.status]}
-                values={{
-                  name: <span className={shared.name}>{tool.name}</span>,
-                  calls: tool.calls,
-                }}
-              />
-            </span>
-          ) : (
-            <ToolSummary tool={tool} detail={detail} short={short} />
-          )}
-        </Presence>
-      </ToolSummaryRow>
-      {/* Opened details open their space under the line and fade in; closed ones fade out and close
-          it, so the line stays where it was pressed. Details open in loaded history show at once
-          (ADE motion, "Disclosure"; pli_2ca6971b). */}
-      <Presence dwell={false} enterOnMount={false}>
-        {opened && opens ? (
+            <Presence
+              as="span"
+              enterOnMount={false}
+              className={styles.place}
+              contentKey={detail === undefined ? `${tool.status} ${tool.calls}` : "detail"}
+            >
+              {detail === undefined ? (
+                <span className={styles.bare} data-status={tool.status}>
+                  <FormattedMessage
+                    {...toolMessages[tool.status]}
+                    values={{
+                      name: <span className={shared.name}>{tool.name}</span>,
+                      calls: tool.calls,
+                    }}
+                  />
+                </span>
+              ) : (
+                <ToolSummary tool={tool} detail={detail} short={short} />
+              )}
+            </Presence>
+          </ToolSummaryRow>
+        }
+      >
+        {/* motion: Fixed parts */}
+        {opens ? (
           <ToolPreview
             command={lervo === undefined && !shortened ? undefined : detail.subject.text}
             search={
@@ -88,7 +90,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
             preview={detail.preview}
           />
         ) : null}
-      </Presence>
+      </Disclosure>
     </div>
   );
 }
