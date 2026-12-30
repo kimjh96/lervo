@@ -27,6 +27,7 @@ import { DisabledTerminalStageObservation } from "../src/terminal-stage-observat
 import { recordTurnGovernance } from "../src/turn-governance.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
 import { storeGoverningIndex } from "./governing-index-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 import { deliveries, selectWriter } from "./knowledge-delivery-fixture.js";
 import { ruleId } from "./knowledge-store-fixture.js";
 
@@ -271,11 +272,14 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await say("Go on.")).not.toContain("Reply in two sentences.");
   });
 
-  it("reads a prompt's rules until the hook's deadline, and makes a ready answer wait 1.5 s at most", async () => {
+  it("reads a prompt's rules until the hook's deadline, and makes a ready answer wait its limit at most", async () => {
     const root = await everyReplyCheckout(roots, [ruleId]);
+    limitedTo({ everyReplyEnding: 50 });
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
     const slow = {
       storeDirectory: async (evidenceRoot: string) => {
-        await new Promise((done) => setTimeout(done, 1_800));
+        await held;
         return knowledgeStoreDirectoryOf(evidenceRoot);
       },
       openStore: openKnowledgeStoreStorage,
@@ -287,11 +291,12 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
         hook: "prompt",
         form: "full",
         now: new Date(),
-        deadline: performance.now() + 15_000,
+        deadline: performance.now() + 60_000,
       },
       slow,
     );
     expect(await everyReplyEndingInTime(reading)).toBeNull();
+    release();
     expect((await reading)?.text).toBe(ENDING);
   });
 

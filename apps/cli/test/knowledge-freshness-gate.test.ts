@@ -32,6 +32,7 @@ import { GATE_SECONDS, knowledgeGitHookScript } from "../src/knowledge-git-hooks
 import { heldOwnerRuleDeletion } from "../src/knowledge-rule-deletion-gate.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import { forgetFreshnessHandover, handedMisses } from "./freshness-handover-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const { notingFreshnessHandover } = await import("./freshness-handover-fixture.js");
@@ -320,7 +321,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     ["exit 129", "merge_tree_unsupported"],
     ["exit 128", "merge_tree_failed"],
     ["exit 0", "merge_tree_failed"],
-    ["exec sleep 5", "merge_tree_timed_out"],
+    ["exec sleep 60", "merge_tree_timed_out"],
   ])("says why Git could not say what it merged by itself (%s)", async (answer, code) => {
     const { root, git } = await resolvedMerge("edit", "document_both");
     await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 2 now.\n");
@@ -334,6 +335,8 @@ describe("ADR-0716 commit gate in the CLI", () => {
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", `${shims}${delimiter}${process.env.PATH}`);
+    // Longer than a read of this repository takes, and shorter than the Git that does not answer.
+    if (code === "merge_tree_timed_out") limitedTo({ commitPaths: 5_000 });
     try {
       const notice = await freshnessNoticeAtCommit({ workingDirectory: root, now: new Date() });
       // The document this merge edited is listed too, and the notice says why it may be.

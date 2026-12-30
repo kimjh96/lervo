@@ -24,6 +24,7 @@ import {
 import { readWorkLedgerWithin } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { hookWentOn } from "./hook-delivery.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type { SessionAgent } from "./session-agent.js";
 import { answerText, readAnswer } from "./work-answer-words.js";
@@ -35,7 +36,7 @@ import {
   workElsewhereText,
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
-import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
+import { keepWorkTold, workToldPath, workToldSoFar } from "./terminal-work-told.js";
 import { callForms, type CallForm } from "./work-call-forms.js";
 import { WorkOffers, type OfferTake, type WorkOffer } from "./work-turn-offers.js";
 
@@ -138,7 +139,10 @@ const LINES_SEPARATOR = "\n\n";
 /** The lines a pre-tool hook adds, and what to keep once its answer is out. */
 export interface WorkChangeLines {
   readonly text: string;
-  /** Keeps the calls the text tells as told; called only after the answer is out (ADR-0700). */
+  /**
+   * Keeps what the text tells as told; called only after the answer is out (ADR-0700), so an answer
+   * that went out without the text leaves all of it for the next hook.
+   */
   shown(): Promise<void>;
   /**
    * Puts the calls the text tells back for the next hook; called when the answer went out without
@@ -233,29 +237,39 @@ async function linesOf(
 ): Promise<WorkChangeLines | null> {
   const { digest, path } = told;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
+  const before = await workToldSoFar(path, digest);
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
-  const read = await readSince(path, digest, ledger.changes, (after) => {
-    const from = after === undefined ? told.launched : { after };
-    if (from === null) return [];
-    return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
-  });
+  const from = before.seen === undefined ? told.launched : { after: before.seen };
+  const read =
+    from === null || before.seen === ledger.changes
+      ? []
+      : workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   const answered = read.flatMap(({ record, change }) => (change === "answered" ? [record] : []));
   const turn = turnItemId === null ? undefined : ledger.records.get(turnItemId);
   if (turn !== undefined && answeredBy(ledger, turn) !== null) answered.push(turn);
   const words = await answersRead(ledger, answered);
   const change = workChangeOf(ledger, digest, self, words);
-  const own =
-    change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
-      ? change.text
-      : null;
+  const key = change === null ? undefined : `${change.itemId}@${change.revision}`;
+  const own = change === null || key === before.key ? null : change.text;
+  const keep = (options?: { waitMs: number }) =>
+    keepWorkTold(path, digest, { ...(own === null ? {} : { key }), seen: ledger.changes }, options);
   // One builder both measures the calls and makes the text, so what is counted is what is said.
   const textOf = (calls: readonly ToldForm[]) => linesText(calls, own, read, self, words);
   const taken = await callsTaken(ledger, told, textOf);
   const text = textOf(taken);
-  if (text === null) return null;
+  if (text === null) {
+    // How far it read only spares the next call; one that cannot keep it reads the same again.
+    if (before.seen !== ledger.changes)
+      await keep({ waitMs: Math.max(0, told.deadlineMs - performance.now()) }).catch(
+        () => undefined,
+      );
+    return null;
+  }
   return {
     text,
-    shown: () => told.offers.shown(digest, taken, told.now),
+    shown: async () => {
+      await Promise.all([keep(), told.offers.shown(digest, taken, told.now)]);
+    },
     withheld: () => told.offers.putBack(digest, taken),
   };
 }
@@ -278,8 +292,9 @@ async function answersRead(
 }
 
 /**
- * The lines a pre-tool hook adds for the session, or null. Never a tool call's failure: a ledger or
- * file that does not read tells nothing, and the change is still shown with the agent's next turn.
+ * The lines a pre-tool hook adds for the session, or null for none. It throws when it could not
+ * find out: a ledger or file that does not read, or a ledger not read to its end in time. Nothing
+ * is kept as told then, so the next call tells it.
  */
 export async function workChangeBeforeTool(input: {
   evidenceRoot: string;
@@ -288,8 +303,8 @@ export async function workChangeBeforeTool(input: {
   agent: SessionAgent | null;
   toldPath?: string;
   /**
-   * When the ledger read stops, on `performance.now()`'s clock: past it the hook tells nothing,
-   * and the next one goes on from where this read stopped. None reads to the end.
+   * When the ledger read stops, on `performance.now()`'s clock: past it this throws, and the next
+   * hook goes on from where this read stopped. None reads to the end.
    */
   deadlineMs?: number;
   /** Aborted once the hook answered without these lines; past it, no call is taken. */
@@ -318,42 +333,38 @@ export async function workChangeBeforeTool(input: {
     workspaceId: agent.conversationId,
   };
   const digest = providerSessionDigest(input.provider, input.providerSessionId);
-  try {
-    // Named scopes, so a context server that exits while one runs can say which.
-    const ledger = await step("ledger", async (): Promise<WorkLedger | null> => {
-      const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
-      try {
-        return await readWorkLedgerWithin(storage, input.deadlineMs ?? Number.POSITIVE_INFINITY);
-      } finally {
-        await storage.close();
-      }
-    });
-    // A cold process reads the history over several calls; until it is read, nothing is told.
-    if (ledger === null) return null;
-    const launch = await step("launch", () =>
-      hostedLaunchOfSession(hostedLaunchRecordsPath(), input.provider, input.providerSessionId),
-    );
-    const path = input.toldPath ?? workToldPath();
-    const launched =
-      launch === null
-        ? null
-        : launch.workChanges === undefined
-          ? { since: launch.preparedAt }
-          : { after: launch.workChanges };
-    return await step("lines", () =>
-      linesOf(ledger, self, {
-        digest,
-        launched,
-        path,
-        offers: input.offers ?? new WorkOffers(),
-        now: input.now.toISOString(),
-        deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
-        answeredWithout: input.answeredWithout,
-        room: input.room ?? Number.POSITIVE_INFINITY,
-        emptyRoom: input.emptyRoom ?? input.room ?? Number.POSITIVE_INFINITY,
-      }),
-    );
-  } catch {
-    return null;
-  }
+  // Named scopes, so a context server that exits while one runs can say which.
+  const ledger = await step("ledger", async (): Promise<WorkLedger | null> => {
+    const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
+    try {
+      return await readWorkLedgerWithin(storage, input.deadlineMs ?? Number.POSITIVE_INFINITY);
+    } finally {
+      await storage.close();
+    }
+  });
+  // A cold process reads the history over several calls; until it is read, the call says so.
+  if (ledger === null) throw hookWentOn();
+  const launch = await step("launch", () =>
+    hostedLaunchOfSession(hostedLaunchRecordsPath(), input.provider, input.providerSessionId),
+  );
+  const path = input.toldPath ?? workToldPath();
+  const launched =
+    launch === null
+      ? null
+      : launch.workChanges === undefined
+        ? { since: launch.preparedAt }
+        : { after: launch.workChanges };
+  return await step("lines", () =>
+    linesOf(ledger, self, {
+      digest,
+      launched,
+      path,
+      offers: input.offers ?? new WorkOffers(),
+      now: input.now.toISOString(),
+      deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
+      answeredWithout: input.answeredWithout,
+      room: input.room ?? Number.POSITIVE_INFINITY,
+      emptyRoom: input.emptyRoom ?? input.room ?? Number.POSITIVE_INFINITY,
+    }),
+  );
 }

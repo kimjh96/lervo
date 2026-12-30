@@ -3,11 +3,10 @@
 import type { WrittenBreak, WrittenLinePresence } from "@lervo/repository-knowledge-runtime";
 
 import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import { linesTakenOut, type MissingLine } from "./written-branch-removal.js";
 import { linesHolding, writtenLinesNow, type WrittenLinesLook } from "./written-checkout.js";
 
-/** How long Git may take to read the files of the branches the checkout is not on. */
-const BRANCH_READ_MS = 400;
 /** The header `git cat-file --batch` writes before an object it has. */
 const OBJECT_HEADER = /^([a-f0-9]+) [a-z]+ (\d+)$/u;
 
@@ -93,7 +92,7 @@ async function saidOnRevisions(
     revisions(item).flatMap((revision) => [commitName(revision), `${revision}:${item.path}`]),
   );
   if (names.length === 0) return said;
-  const deadlineAt = performance.now() + BRANCH_READ_MS;
+  const deadlineAt = performance.now() + TERMINAL_HOOK_LIMITS.writtenBranchGit;
   const objects = await objectsOf(root, [...new Set(names)], deadlineAt);
   const missing: MissingOn[] = [];
   for (const item of asked)

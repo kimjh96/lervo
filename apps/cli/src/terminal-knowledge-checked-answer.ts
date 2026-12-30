@@ -15,6 +15,7 @@ import {
   TOOL_HOOK_STORE_BUSY_MS,
   withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
+import type { TerminalHookLimits } from "./terminal-hook-limits.js";
 import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeAnswer,
@@ -25,6 +26,14 @@ import {
   type KnowledgeGateAction,
 } from "./knowledge-action-gate.js";
 import type { ObservedKnowledgeCall } from "./terminal-knowledge-delivery-record.js";
+import {
+  NOTHING_TO_TELL,
+  toldOf,
+  unfinishedDelivery,
+  type HookDelivery,
+  type HookDeliveryName,
+  type UnfinishedDelivery,
+} from "./hook-delivery.js";
 import { providerCheckId } from "./knowledge-late-check.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
@@ -58,6 +67,40 @@ function observedCallOf(
   };
 }
 
+/** What the session's words, and the checkout's commits, were sent back for, as far as it came. */
+class SendBacksOfCall {
+  private readonly ended = new Map<HookDeliveryName, HookDelivery<string>>();
+  private readonly owed: HookDeliveryName[];
+
+  constructor(own: { readonly words: boolean; readonly commits: boolean }) {
+    this.owed = [
+      ...(own.words ? (["send_back"] as const) : []),
+      ...(own.commits ? (["written_send_back"] as const) : []),
+    ];
+  }
+
+  /** Notes how `delivery` ended and gives the reason it denies the call with, or null. */
+  async ends(name: HookDeliveryName, delivery: Promise<HookDelivery<string>>) {
+    const ended = await delivery;
+    this.ended.set(name, ended);
+    return toldOf(ended, []);
+  }
+
+  /**
+   * What the call does not know of its send-backs. `failure` is why the call got no answer: a
+   * delivery it had not reached or that still ran then is unfinished for that same reason.
+   */
+  unfinished(failure: { readonly error: unknown } | null): UnfinishedDelivery[] {
+    const missed: UnfinishedDelivery[] = [];
+    for (const name of this.owed) {
+      const ended = this.ended.get(name);
+      if (ended !== undefined) toldOf(ended, missed);
+      else if (failure !== null) missed.push(unfinishedDelivery(name, failure.error));
+    }
+    return missed;
+  }
+}
+
 /** A refusal for something else than the call's own rules, which gives none of them. */
 const refusedWith = (text: string): TerminalKnowledgeAnswer => ({
   decision: "deny",
@@ -76,7 +119,7 @@ export async function checkedKnowledgeAnswer({
   workingDirectory,
   environment,
   now,
-  budgetMs,
+  limits,
   reading,
   ending,
   recordedEnding,
@@ -87,7 +130,7 @@ export async function checkedKnowledgeAnswer({
   workingDirectory: string;
   environment: NodeJS.ProcessEnv;
   now: Date;
-  budgetMs: number;
+  limits: TerminalHookLimits;
   reading: KnowledgeDeliveryReading;
   /** The rules for every reply that end the answer, read beside the check. */
   ending: ReturnType<typeof everyReplyEndingAt>;
@@ -105,15 +148,25 @@ export async function checkedKnowledgeAnswer({
   session: { evidenceRoot: string; agent: SessionAgent | null } | null;
   /** What to say of the call's unchecked actions whose record could not be kept. */
   unrecorded: readonly string[];
+  /** The send-backs it could not finish looking for; the next call looks again. */
+  unfinished: readonly UnfinishedDelivery[];
 }> {
   let answering = true;
-  const sendBack = sendBackBefore(input, provider, workingDirectory, now, () => answering);
+  const ownCall = input.subagentId === undefined;
+  const sendBacks = new SendBacksOfCall({
+    words: ownCall && input.transcriptPath !== undefined,
+    commits: ownCall,
+  });
+  const sendBack = sendBacks.ends(
+    "send_back",
+    sendBackBefore(input, provider, workingDirectory, { now, limits }, () => answering),
+  );
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const deadline = performance.now() + budgetMs;
+  const deadline = performance.now() + limits.knowledge;
   const occasion = input.toolUseId ?? now.toISOString();
   const checkId = (action: KnowledgeGateAction) =>
     providerCheckId(input.providerSessionId, occasion, action);
-  let uncheckedCause: "deadline" | "check_failed" = "check_failed";
+  let failure: { readonly error: unknown } | null = null;
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
     const { evidenceRoot, executionRoot, lookup } = await callSession({
       input,
@@ -130,12 +183,14 @@ export async function checkedKnowledgeAnswer({
     // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
     const wholeCharacterLimit =
       reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
-    const written = await writtenBefore(
-      input,
-      { evidenceRoot, executionRoot },
-      now,
-      wholeCharacterLimit,
-      () => answering && !abandoned.aborted,
+    const written = await sendBacks.ends(
+      "written_send_back",
+      writtenBefore(
+        input,
+        { evidenceRoot, executionRoot },
+        { now, limits, room: wholeCharacterLimit },
+        () => answering && !abandoned.aborted,
+      ),
     );
     if (written !== null) return refusedWith(written);
     return deliverTerminalKnowledge({
@@ -187,10 +242,11 @@ export async function checkedKnowledgeAnswer({
       environment,
     });
   }).catch((error: unknown) => {
-    if (terminalHookFailureReason(error) === "hook_deadline_exceeded") uncheckedCause = "deadline";
+    failure = { error };
     return null;
   });
   answering = false;
+  const unfinished = sendBacks.unfinished(failure);
   const unrecorded =
     answer === null
       ? await withProcessCostScope("unchecked_record", () =>
@@ -200,13 +256,19 @@ export async function checkedKnowledgeAnswer({
             input,
             calls,
             now,
-            uncheckedCause,
+            uncheckedCause: uncheckedCauseOf(failure),
             checkId,
           }),
         )
       : [];
-  return { answer, session, unrecorded };
+  return { answer, session, unrecorded, unfinished };
 }
+
+/** Why a call without an answer ran unchecked. */
+const uncheckedCauseOf = (failure: { readonly error: unknown } | null) =>
+  failure !== null && terminalHookFailureReason(failure.error) === "hook_deadline_exceeded"
+    ? "deadline"
+    : "check_failed";
 
 /**
  * The roots the call works in and its session's agent. ADR-0693: the agent comes from its launch
@@ -251,17 +313,22 @@ function sendBackBefore(
   { transcriptPath, subagentId, providerSessionId }: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   workingDirectory: string,
-  now: Date,
+  { now, limits }: { now: Date; limits: TerminalHookLimits },
   answering: () => boolean,
-): Promise<string | null> {
-  if (transcriptPath === undefined || subagentId !== undefined) return Promise.resolve(null);
+): Promise<HookDelivery<string>> {
+  if (transcriptPath === undefined || subagentId !== undefined)
+    return Promise.resolve(NOTHING_TO_TELL);
   return resolveTerminalRoots(workingDirectory).then(
     ({ evidenceRoot }) =>
       sendBackWithinHook(
         { evidenceRoot, provider, providerSessionId, transcriptPath, now },
         answering,
+        limits,
       ),
-    () => null,
+    (error: unknown) => ({
+      status: "unfinished",
+      unfinished: unfinishedDelivery("send_back", error),
+    }),
   );
 }
 
@@ -269,13 +336,12 @@ function sendBackBefore(
 async function writtenBefore(
   { subagentId }: ParsedPreToolUseInput,
   roots: Parameters<typeof writtenSendBackWithinHook>[0],
-  now: Date,
-  room: number,
+  { now, limits, room }: { now: Date; limits: TerminalHookLimits; room: number },
   answering: () => boolean,
-): Promise<string | null> {
-  if (subagentId !== undefined) return null;
+): Promise<HookDelivery<string>> {
+  if (subagentId !== undefined) return NOTHING_TO_TELL;
   return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, room, answering),
+    writtenSendBackWithinHook(roots, now, room, answering, limits),
   );
 }
 

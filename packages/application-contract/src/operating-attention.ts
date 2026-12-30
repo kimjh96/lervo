@@ -14,6 +14,7 @@ import type {
 import type { InstructionCaptureSourceUnreadableAttentionItemV1 } from "./capture-source-attention.js";
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { PrivateRecordsSetAsideAttentionItemV1 } from "./private-record-attention.js";
+import type { HookDeliveryUnfinishedAttentionItemV1 } from "./hook-delivery-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -554,6 +555,7 @@ export type OperatingAttentionItemV1 =
   | LinkedWorktreeHooksOutdatedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
   | RepositoryRuleSetMissedAttentionItemV1
+  | HookDeliveryUnfinishedAttentionItemV1
   | SessionBlockLargeAttentionItemV1
   | SessionBlockUnsupportedAttentionItemV1
   | SessionBlockUncheckedAttentionItemV1

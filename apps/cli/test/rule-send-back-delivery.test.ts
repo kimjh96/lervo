@@ -13,10 +13,8 @@ import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/proje
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
-import {
-  SEND_BACK_DELIVERY_BUDGET_MS,
-  sendBackWithinHook,
-} from "../src/rule-send-back-delivery.js";
+import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
+import { causeOf, clockOfTheTest, limitedTo, toldBy } from "./hook-delivery-fixture.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
 /** Whether the rules' store answers, and what a caller that finds it silent is told. */
@@ -40,7 +38,6 @@ beforeEach(async () => {
   process.env.LERVO_USER_STATE_DIRECTORY = home;
 });
 afterEach(async () => {
-  vi.useRealTimers();
   rulesStore.silent = false;
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
@@ -131,7 +128,7 @@ async function sessionWithBreaks(
   }
   await writeFile(transcriptPath, "{}\n".repeat(12));
   const { size: grown } = await stat(transcriptPath);
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  clockOfTheTest();
   return {
     root,
     input: { ...session, evidenceRoot: root, transcriptPath, now },
@@ -142,42 +139,41 @@ async function sessionWithBreaks(
 describe("a tool call that delivers the session's send-backs (ADR-0854)", () => {
   it("denies one call with the rule and the words, and lets the next one run", async () => {
     const { root, input, size } = await sessionWithBreaks(["Now the diffs."]);
-    const reason = await sendBackWithinHook(input, () => true);
+    const reason = await toldBy(sendBackWithinHook(input, () => true));
     expect(reason).toContain("denied this one call");
     expect(reason).toContain(`Owner rule rule_language: "${RULE_TEXT}"`);
     expect(reason).toContain('Your words: "Now the diffs."');
     expect((await readSendBackRecord(root, session))?.sendBacks).toMatchObject([
       { deliveredAt: now.toISOString(), deliveredOffset: size, outcome: "pending" },
     ]);
-    expect(await sendBackWithinHook(input, () => true)).toBeNull();
+    expect(await toldBy(sendBackWithinHook(input, () => true))).toBeNull();
   });
 
   it("takes a delivery back when the hook stopped waiting before it answered", async () => {
     const { root, input } = await sessionWithBreaks(["Now the diffs."]);
     // The hook still waits when the record is read and changed, and no longer when it answers.
     let asked = 0;
-    expect(await sendBackWithinHook(input, () => (asked += 1) <= 2)).toBeNull();
+    expect(await causeOf(sendBackWithinHook(input, () => (asked += 1) <= 2))).toBe("deadline");
     const [item] = (await readSendBackRecord(root, session))!.sendBacks;
     expect(item!.deliveredAt).toBeUndefined();
     expect(item!.deliveredOffset).toBeUndefined();
     // So the next call delivers it.
-    expect(await sendBackWithinHook(input, () => true)).toContain("Now the diffs.");
+    expect(await toldBy(sendBackWithinHook(input, () => true))).toContain("Now the diffs.");
   });
 
   it("delivers nothing and writes nothing for a session with nothing to send back", async () => {
     const { root, input } = await sessionWithBreaks([]);
-    expect(await sendBackWithinHook(input, () => true)).toBeNull();
+    expect(await toldBy(sendBackWithinHook(input, () => true))).toBeNull();
     expect(await readdir(root)).toEqual(["session.jsonl"]);
   });
 
-  it("delivers nothing for a transcript that is not there, and keeps it for a later call", async () => {
+  it("does not finish for a transcript that is not there, and keeps it for a later call", async () => {
     const { root, input } = await sessionWithBreaks(["Now the diffs."]);
-    expect(
-      await sendBackWithinHook(
-        { ...input, transcriptPath: resolve(root, "gone.jsonl") },
-        () => true,
-      ),
-    ).toBeNull();
+    const gone = { ...input, transcriptPath: resolve(root, "gone.jsonl") };
+    expect(await sendBackWithinHook(gone, () => true)).toEqual({
+      status: "unfinished",
+      unfinished: { delivery: "send_back", cause: "failed", kind: "Error:ENOENT" },
+    });
     expect((await readSendBackRecord(root, session))!.sendBacks[0]!.deliveredAt).toBeUndefined();
   });
 });
@@ -189,7 +185,7 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
       root,
       ruleIds: [ENDED, REPLACED],
     });
-    expect(await sendBackWithinHook(input, () => true)).toBeNull();
+    expect(await toldBy(sendBackWithinHook(input, () => true))).toBeNull();
     expect(await marks(root)).toEqual([
       ["One.", true, false],
       ["Two.", true, false],
@@ -202,7 +198,7 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
       root,
       ruleIds: [ENDED, ENDED, REPLACED, KEPT],
     });
-    const reason = await sendBackWithinHook(input, () => true);
+    const reason = await toldBy(sendBackWithinHook(input, () => true));
     expect(reason).toContain(`Owner rule ${KEPT}:`);
     expect(reason).toContain("words you already wrote break an owner rule.");
     expect(reason).not.toContain(ENDED);
@@ -220,18 +216,19 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
     const root = await repositoryWithEndedRules();
     const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [ENDED] });
     await rm(knowledgeStoreDirectory("prj_knowledgecmd01", home), { recursive: true });
-    const reason = await sendBackWithinHook(input, () => true);
+    const reason = await toldBy(sendBackWithinHook(input, () => true));
     expect(reason).toContain(`Owner rule ${ENDED}: "${RULE_TEXT}" ${OWNER_RULE_MAY_HAVE_ENDED}`);
     expect(await marks(root)).toEqual([["One.", false, true]]);
   });
 
-  it("waits 200 ms for the rules, then is denied with the doubt said", async () => {
+  it("waits its limit for the rules, then is denied with the doubt said", async () => {
+    limitedTo({ sendBack: 500, ruleStanding: 200 });
     const root = await repositoryWithEndedRules();
     const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [KEPT] });
     const asked = new Promise<void>((done) => (rulesStore.asked = done));
     rulesStore.silent = true;
     let answered = false;
-    const call = sendBackWithinHook(input, () => true).finally(() => (answered = true));
+    const call = toldBy(sendBackWithinHook(input, () => true)).finally(() => (answered = true));
     await asked;
     await vi.advanceTimersByTimeAsync(199);
     expect(answered).toBe(false);
@@ -243,15 +240,16 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
   });
 
   it("lets the call run once its own time is over, and keeps the send-back for the next", async () => {
+    limitedTo({ sendBack: 500, ruleStanding: 200 });
     const root = await repositoryWithEndedRules();
     const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [KEPT] });
     const asked = new Promise<void>((done) => (rulesStore.asked = done));
     rulesStore.silent = true;
-    const call = sendBackWithinHook(input, () => true);
+    const call = causeOf(sendBackWithinHook(input, () => true));
     await asked;
     // In one step, so the delivery cannot go on between the end of the rules' wait and its own.
-    vi.advanceTimersByTime(SEND_BACK_DELIVERY_BUDGET_MS);
-    expect(await call).toBeNull();
+    vi.advanceTimersByTime(500);
+    expect(await call).toBe("deadline");
     expect(await marks(root)).toEqual([["One.", false, false]]);
   });
 });

@@ -577,6 +577,20 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       reasons: { missing: 1, unchecked: 1 },
     },
+    hook_delivery_unfinished: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "hook_delivery_unfinished",
+      state: "observed",
+      itemId: "hook_delivery_unfinished",
+      count: 2,
+      countedFrom: healthNow.toISOString(),
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      causes: { "send_back: deadline": 2 },
+      untold: 0,
+    },
     session_block_large: {
       ...base,
       actionOwner: "agent",
@@ -945,6 +959,8 @@ describe("attention authority at consequential effects", () => {
     ["git_push_verify_skipped", "provider hook", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
     ["repository_rule_set_missed", "knowledge hook", false],
+    // The next hook looks again for what an earlier one could not finish telling.
+    ["hook_delivery_unfinished", "provider hook", false],
     // ADR-0728: agents shorten a long block; only the owner upgrades the provider CLI.
     ["session_block_large", "knowledge derivation", false],
     ["session_block_unsupported", "owner", true],

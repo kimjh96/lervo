@@ -15,7 +15,17 @@ import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
 import { dutyCheckAfterAnswer } from "./duty-check-delivery.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import {
+  deliverWithin,
+  hookWentOn,
+  NOTHING_TO_TELL,
+  toldOf,
+  type HookDelivery,
+  type UnfinishedDelivery,
+} from "./hook-delivery.js";
+import { keepHookDeliveryMisses } from "./hook-delivery-misses.js";
+import { unfinishedDeliveriesText } from "./hook-delivery-words.js";
+import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
@@ -44,12 +54,9 @@ import { startRuleLineCheck } from "./rule-line-check.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { startWrittenCheck } from "./written-check.js";
 
-/** How long a knowledge hook may take before it answers with nothing. */
-export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
 const PAUSE_NOT_TAKEN =
   "Lervo could not pause this turn to give the session its current settings, so the turn runs on with the earlier ones. The next tool call tries again.";
-/** How long telling an agent that its work changed may add to a tool call. */
-const WORK_CHANGE_BUDGET_MS = 500;
+
 /**
  * Answers the pre-tool hook for one tool call: the rules its scope selects as context, a deny
  * whose reason carries them, or nothing. A call that reads, writes, and acts on nothing Lervo
@@ -61,17 +68,17 @@ export async function answerKnowledgeHook(
   io: Pick<CliIo, "cwd" | "stdout" | "answer"> & Partial<Pick<CliIo, "stderr">>,
   now: Date = new Date(),
   environment: NodeJS.ProcessEnv = process.env,
-  budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
   /** Opens the provider calls of a served call's line check (ADR-0854); absent, none is made. */
   openAsk?: OpenTurnJudgmentAsk,
 ): Promise<void> {
+  const missed: UnfinishedDelivery[] = [];
   const { answer, shown } = await knowledgeHookAnswer(
     input,
     provider,
     io.cwd,
     environment,
-    now,
-    budgetMs,
+    { now, limits, missed },
     (line) => io.stderr?.(line),
   );
   if (io.answer === undefined) io.stdout(answer);
@@ -83,6 +90,11 @@ export async function answerKnowledgeHook(
     if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
   }
   await shown();
+  await keepHookDeliveryMisses(
+    async () => (await resolveTerminalRoots(input.workingDirectory ?? io.cwd)).evidenceRoot,
+    missed,
+    { at: now, limits, tell: io.stderr },
+  );
 }
 
 /**
@@ -128,13 +140,60 @@ function readToolCall(
   return { calls: read.calls, classified: read.classified, namedPaths: read.facts.namedPaths };
 }
 
+/** When a call is answered, within which limits, and what its deliveries could not finish. */
+interface AnswerRun {
+  readonly now: Date;
+  readonly limits: TerminalHookLimits;
+  readonly missed: UnfinishedDelivery[];
+}
+
+/**
+ * ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks is
+ * refused before anything else, whatever the session's rules say, since nothing would check it.
+ */
+async function pushWithoutHooks(
+  { providerSessionId }: Pick<ParsedPreToolUseInput, "providerSessionId">,
+  provider: TerminalIntegrationProvider,
+  environment: NodeJS.ProcessEnv,
+  workingDirectory: string,
+  calls: readonly TerminalKnowledgeCall[],
+  { now, limits, missed }: AnswerRun,
+): Promise<string | null> {
+  if (!skipsPushHooks(calls)) return null;
+  if (toldOf(await repositoryHooksOptedIn(workingDirectory, limits), missed) === null) return null;
+  return refuseGitPushVerifySkipped({
+    workingDirectory,
+    provider,
+    providerSessionId,
+    environment,
+    now,
+    limits,
+  });
+}
+
+/**
+ * ADR-0974: asked after the delivery, so what it asks about was given; a refused call's next step is
+ * the same call, sent again.
+ */
+async function dutiesAsked(
+  input: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  given: Pick<Awaited<ReturnType<typeof checkedKnowledgeAnswer>>, "answer" | "session">,
+  { now, limits, missed }: AnswerRun,
+  room: (text: string) => Promise<number>,
+): Promise<string | null> {
+  const asked = await withProcessCostScope("duty_check", () =>
+    dutyCheckAfterAnswer(input, provider, { ...given, now, room }, limits),
+  );
+  return toldOf(asked, missed);
+}
+
 async function knowledgeHookAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   cwd: string,
   environment: NodeJS.ProcessEnv,
-  now: Date,
-  budgetMs: number,
+  { now, limits, missed }: AnswerRun,
   tell: (line: string) => void,
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
@@ -153,45 +212,32 @@ async function knowledgeHookAnswer(
   const { calls, classified, namedPaths } = withProcessCostScope("call_reading", () =>
     readToolCall(reading, input, workingDirectory, home),
   );
-  // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
-  // is refused before anything else, whatever the session's rules say, since nothing would check it.
-  if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
-    return deny(
-      await refuseGitPushVerifySkipped({
-        workingDirectory,
-        provider,
-        providerSessionId: input.providerSessionId,
-        environment,
-        now,
-      }),
-    );
-  const { answer, session, unrecorded } = await checkedKnowledgeAnswer({
+  const run = { now, limits, missed };
+  const unhooked = await pushWithoutHooks(
+    input,
+    provider,
+    environment,
+    workingDirectory,
+    calls,
+    run,
+  );
+  if (unhooked !== null) return deny(unhooked);
+  const { answer, session, unrecorded, unfinished } = await checkedKnowledgeAnswer({
     input,
     provider,
     workingDirectory,
     environment,
     now,
-    budgetMs,
+    limits,
     reading,
     ending,
     recordedEnding,
     call: { calls, classified, namedPaths, home },
   });
-  // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
-  // the same call, sent again.
-  const duties = await withProcessCostScope("duty_check", () =>
-    dutyCheckAfterAnswer(input, provider, {
-      answer,
-      session,
-      now,
-      room: async (text) =>
-        contextRoom(
-          reading.contextCharacterLimit,
-          answer?.decision === "deny" ? { kind: "none" } : rewrite,
-          [text],
-          (await ending)?.text ?? null,
-        ),
-    }),
+  missed.push(...unfinished);
+  const beside = answer?.decision === "deny" ? ({ kind: "none" } as const) : rewrite;
+  const duties = await dutiesAsked(input, provider, { answer, session }, run, async (text) =>
+    contextRoom(reading.contextCharacterLimit, beside, [text], (await ending)?.text ?? null),
   );
   if (answer?.decision === "deny")
     return deny(duties === null ? answer.text : `${answer.text}\n\n${duties}`);
@@ -252,15 +298,21 @@ async function knowledgeHookAnswer(
   const outgrown = await withProcessCostScope("outgrown_command", () =>
     outgrownCommandLines({ ...input, provider }, environment, roomBeside(null)),
   );
-  const room = roomBeside(outgrown?.text ?? null);
-  const emptyRoom = contextRoom(reading.contextCharacterLimit, rewrite, [], endingText);
-  const work = await workChangeWithin(session, provider, input, now, { room, emptyRoom });
+  const rooms = {
+    room: roomBeside(outgrown?.text ?? null),
+    emptyRoom: contextRoom(reading.contextCharacterLimit, rewrite, [], endingText),
+  };
+  const work = toldOf(
+    await workChangeWithin(session, provider, input, { now, limits }, rooms),
+    missed,
+  );
   const context = present([
     ...knowledge,
     duties,
     outgrown?.text,
     proposals.text,
     work?.text,
+    unfinishedDeliveriesText(missed),
     freshness,
     decisions,
     decisionStatus,
@@ -313,13 +365,15 @@ function workChangeWithin(
     providerSessionId,
     subagentId,
   }: Pick<ParsedPreToolUseInput, "providerSessionId" | "subagentId">,
-  now: Date,
+  { now, limits }: { readonly now: Date; readonly limits: TerminalHookLimits },
   rooms: { readonly room: number; readonly emptyRoom: number },
-): Promise<WorkChangeLines | null> {
-  if (session === null) return Promise.resolve(null);
+): Promise<HookDelivery<WorkChangeLines>> {
+  if (session === null) return Promise.resolve(NOTHING_TO_TELL);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
-  const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
-  return withinTerminalDeadline(deadlineMs, "work_change", async (answeredWithout) => {
+  const delivery = "work_change";
+  const limitMs = limits.workChange;
+  const deadlineMs = performance.now() + limitMs;
+  return deliverWithin({ delivery, work: delivery, limitMs }, async (answeredWithout) => {
     const lines = await workChangeBeforeTool({
       ...session!,
       provider,
@@ -333,6 +387,6 @@ function workChangeWithin(
     if (!answeredWithout.aborted) return lines;
     // pli_fe059a9c: the answer went out without these lines, so the calls they took go back.
     await lines?.withheld();
-    return null;
-  }).catch(() => null);
+    throw hookWentOn();
+  });
 }

@@ -33,6 +33,7 @@ import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
+import { clockOfTheTest, limitedTo } from "./hook-delivery-fixture.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
 const now = "2026-12-03T04:00:00.000Z";
@@ -404,15 +405,25 @@ describe("the pre-tool hook's line of changed work", () => {
       await held;
     });
     await isLocked;
-    expect(await toolCall()).not.toContain(CALL);
-    // Freed within the lock's own two seconds, so a take still waiting for it would take the call.
+    const abandoned: Promise<unknown>[] = [];
+    watchAbandonedTerminalWork((running) => abandoned.push(running));
+    const ample = limitedTo({ workChange: 500 });
+    try {
+      const without = await toolCall();
+      expect(without).not.toContain(CALL);
+      expect(without).toContain("hook_delivery_unfinished (work_change: ");
+    } finally {
+      watchAbandonedTerminalWork(null);
+      ample();
+    }
+    // A take still waiting for the lock would take the call once it is free.
     release();
     await holder;
-    await new Promise((done) => setTimeout(done, 300));
+    await Promise.allSettled(abandoned);
     expect(await offers.told(session)).toEqual([]);
     expect(await toolCall()).toContain(CALL);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
-  }, 15_000);
+  });
 
   // pli_fe059a9c: the deadline's timer can fire before `performance.now()` reaches the deadline, so
   // a take that got the offers' file then could finish after the hook answered without the call,
@@ -423,6 +434,7 @@ describe("the pre-tool hook's line of changed work", () => {
     await answerSide(checkout);
     await toolCall();
     const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
     const take = WorkOffers.prototype.take;
     let answered!: () => void;
     const out = new Promise<void>((done) => (answered = done));
@@ -432,24 +444,33 @@ describe("the pre-tool hook's line of changed work", () => {
       ...args
     ) {
       const taken = await take.apply(this, args);
+      vi.advanceTimersByTime(500);
       await out;
       return taken;
     });
     const abandoned: Promise<unknown>[] = [];
     watchAbandonedTerminalWork((running) => abandoned.push(running));
+    const ample = limitedTo({ workChange: 500 });
+    clockOfTheTest();
     try {
       expect(await toolCall()).not.toContain(CALL);
     } finally {
+      vi.useRealTimers();
       watchAbandonedTerminalWork(null);
       late.mockRestore();
+      ample();
     }
     answered();
     await Promise.allSettled(abandoned);
     expect(abandoned.length).toBeGreaterThan(0);
     expect(await offers.told(session)).toEqual([]);
-    expect(await toolCall()).toContain(CALL);
+    // The turn's own line was lost then too: it was kept as told before the answer went out.
+    const next = await toolCall();
+    expect(next).toContain(CALL);
+    expect(next).toContain(`${work} \\"Merge the branch\\": ${yuna.agentId} dropped it`);
+    expect(await toolCall()).not.toContain(work);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
-  }, 15_000);
+  });
 
   /** Haru's next lines, read with the room the hook's answer leaves them. */
   function linesWithin(checkout: string, characters: number) {

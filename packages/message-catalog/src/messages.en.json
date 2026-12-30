@@ -15,6 +15,26 @@
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
   },
+  "attention.hookDelivery.instruction": {
+    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {Each stays untold and the next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the breaks.}}",
+    "description": "What the attention report says of the messages Lervo's hooks could not finish giving an agent in the last day. causes lists what was to be told and why it was not, with a count each. untold counts those no later hook tells."
+  },
+  "attention.hookDelivery.next": {
+    "defaultMessage": "{untold, plural, =0 {None: the next hook looks again} other {Read the breaks no answer told with `lervo knowledge rules violations`}}",
+    "description": "Next step of that line. untold as above."
+  },
+  "attention.hookDelivery.summary": {
+    "defaultMessage": "{count} unfinished · {causes} · counted from {countedFrom}",
+    "description": "That line in one row. causes as above."
+  },
+  "attention.hookDelivery.summaryUnknown": {
+    "defaultMessage": "how many is unknown · the record cannot be read",
+    "description": "The row when the file that counts them cannot be read."
+  },
+  "attention.hookDelivery.unreadable": {
+    "defaultMessage": "Lervo could not read {path}, so how many deliveries its hooks left unfinished is unknown. The next one a hook leaves starts the file over.",
+    "description": "The same line when the file that counts them cannot be read."
+  },
   "attention.linkedWorktreeHooks.instruction": {
     "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether the hooks of one need a repair is unknown.} other {{interrupted, plural, =0 {} one {A write of Lervo was cut off in one linked worktree, and its hooks are stale or blocked, so its sessions can miss the owner''s rules. } other {A write of Lervo was cut off in {interrupted} linked worktrees, and their hooks are stale or blocked, so their sessions can miss the owner''s rules. }}{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hooks of one linked worktree, or whether a write was cut off there. } other {Lervo could not read the hooks of {unreadable} linked worktrees, or whether a write was cut off there. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
     "description": "Explains the attention item about linked Git worktrees whose hooks need a repair. listing is unlisted when Git could not list the worktrees; interrupted, outdated and unreadable are counts."
@@ -102,6 +122,26 @@
   "health.find": {
     "defaultMessage": "Lervo health: Find unproven in 7d ({turns, select, counted {{selectedTurns, select, uncounted {unknown} other {{selectedTurns}}}/{turnCount} turns selected governing documents, {cited, select, uncounted {unknown} other {{cited}}} cited{citedUnknown, plural, =0 {} other {, unknown for {citedUnknown} turns}}; } other {}}{injection, select, known {last injection {injectedAgo} ago} other {last recorded injection unknown}}; {references} managed references{reach, select, shorter {; turn checks counted only for the last {countedFor}} other {}}{named, plural, =0 {} other {; {noQuery}/{named} turns changed canon-named paths without a query{queryUnknown, plural, =0 {} other {, {queryUnknown} unknown}}}}{selected, plural, =0 {} other {; {missed}/{governed} turns missed the canon they selected{missedUnknown, plural, =0 {} other {, {missedUnknown} unknown}}}}{unjudged, plural, =0 {} other {; code_paths_unjudged: {unjudged} turns, because a document layout or knowledge policy did not read}}{untold, plural, =0 {} other {; {untold} turns with changes Lervo could not read}}{codePaths, plural, =0 {} other {; {namedPaths, select, uncounted {unknown} other {{namedPaths}}}/{codePaths} changed code paths named by canon}}{replay, select, run {; replay of {replayCases} past changes: recall {recall, select, uncounted {unknown} other {{recall}%}}, precision {precision, select, uncounted {unknown} other {{precision}%}}} other {}}); context preparer.",
     "description": "One line of the health section: no proof in seven days that knowledge search was used. countedFor and injectedAgo are durations such as 2d; selectedTurns, cited, namedPaths, recall and precision are numbers, or uncounted when Lervo has no count; recall and precision are whole percentages."
+  },
+  "hookDelivery.missUnrecorded": {
+    "defaultMessage": "hook_delivery_miss_unrecorded ({reason}): Lervo could not record what this hook left untold ({deliveries}).",
+    "description": "Error line of a hook that could not even keep the count of what it left untold. deliveries lists each with its cause."
+  },
+  "hookDelivery.unfinished.repositoryHooks": {
+    "defaultMessage": "{code}: Lervo could not read whether this checkout runs its repository''s own hooks, so it let this push without them run.",
+    "description": "As above, for a push that skips Git's hooks."
+  },
+  "hookDelivery.unfinished.sendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that your words broke. The next tool call looks again.",
+    "description": "Told an agent beside a tool call's result. code names what was not finished and why."
+  },
+  "hookDelivery.unfinished.workChange": {
+    "defaultMessage": "{code}: Lervo could not finish looking for changes of your work. The next tool call looks again.",
+    "description": "As above, for changes others made to the agent's work records."
+  },
+  "hookDelivery.unfinished.writtenSendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that this checkout''s commits broke. The next tool call looks again.",
+    "description": "As above, for the text the agent committed."
   },
   "hookTimes.band.none": {
     "defaultMessage": "{band}: none answered",

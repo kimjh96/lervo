@@ -21,21 +21,13 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
+import { hookWentOn, deliverWithin, type HookDelivery } from "./hook-delivery.js";
+import { takeBackUntold } from "./hook-delivery-misses.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import { uncheckedWrittenBreaks, unansweredBlock, writtenDenial } from "./written-break-words.js";
 import { toldLinesNow } from "./written-branch-lines.js";
 import { writtenLinesNow } from "./written-checkout.js";
-
-/** How long delivery, or a turn end's look, may take of its hook. */
-const WRITTEN_SEND_BACK_BUDGET_MS = 500;
-/**
- * How long a turn's first end may take to ask. A session's last turn has no later end to ask at, so
- * a cold process gets the time it needs; a checkout with nothing unanswered spends none of it.
- */
-const WRITTEN_ASK_BUDGET_MS = 2_000;
-const LOCK_WAIT_MS = 200;
-/** What delivery waits for the rules' state; with the lock's wait it stays within the budget. */
-const RULE_STANDING_WAIT_MS = 200;
 
 /** The checkout whose record is read, and where the record is kept. */
 export interface WrittenCheckout {
@@ -43,8 +35,23 @@ export interface WrittenCheckout {
   executionRoot: string;
 }
 
-/** Keeps what Git said of HEAD, so the next call does not ask it again. */
-const keepSaid = ({ evidenceRoot, executionRoot }: WrittenCheckout, said: OutsideHead) =>
+/** Git did not say where a break's commit stands, so whether it is told here is unknown. */
+class WrittenPlaceUnknownError extends Error {
+  constructor() {
+    super("Git did not say whether the checkout stands on a written break's commit.");
+    this.name = "WrittenPlaceUnknownError";
+  }
+}
+
+/**
+ * Keeps what Git said of HEAD, so the next call does not ask it again. Where it cannot be kept, the
+ * next call asks again, and nothing is left untold for it.
+ */
+const keepSaid = (
+  { evidenceRoot, executionRoot }: WrittenCheckout,
+  said: OutsideHead,
+  waitMs: number,
+) =>
   updateWrittenRecord(
     evidenceRoot,
     executionRoot,
@@ -52,48 +59,67 @@ const keepSaid = ({ evidenceRoot, executionRoot }: WrittenCheckout, said: Outsid
       const kept = current && withOutsideHead(current, said);
       return { record: kept === current ? null : kept, result: undefined };
     },
-    { waitMs: LOCK_WAIT_MS },
-  );
+    { waitMs },
+  ).catch(() => undefined);
 
 /** Puts back what was told or asked in an answer nobody waits for any more. */
 const takeBack = (
   { evidenceRoot, executionRoot }: WrittenCheckout,
   told: readonly ToldWrittenBreak[],
+  at: Date,
+  limits: TerminalHookLimits,
 ) =>
-  updateWrittenRecord(
+  takeBackUntold(
     evidenceRoot,
-    executionRoot,
-    (current) => ({ record: current && returnWrittenBreaks(current, told), result: undefined }),
-    { waitMs: LOCK_WAIT_MS },
+    "written_send_back",
+    (waitMs) =>
+      updateWrittenRecord(
+        evidenceRoot,
+        executionRoot,
+        (current) => ({ record: current && returnWrittenBreaks(current, told), result: undefined }),
+        { waitMs },
+      ),
+    { at, limits },
   );
+
+/** How a delivery or a question goes on: its limits, and whether its hook still waits for it. */
+interface WrittenRun {
+  readonly limits: TerminalHookLimits;
+  waiting(): boolean;
+}
 
 async function deliver(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   now: Date,
   room: number,
-  waiting: () => boolean,
+  { limits, waiting }: WrittenRun,
 ): Promise<string | null> {
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const undelivered = record === null ? [] : untoldWrittenBreaks(record);
   if (undelivered.length === 0) return null;
   const look = await writtenLinesNow(executionRoot, undelivered, record?.outside);
   const { said } = look;
+  const nothingHere = () => {
+    if (look.gitSilent) throw new WrittenPlaceUnknownError();
+    return null;
+  };
   const here = undelivered.filter((item) => look.presence(item) !== "not_looked");
   if (here.length === 0) {
-    if (said !== null) await keepSaid({ evidenceRoot, executionRoot }, said);
-    return null;
+    if (said !== null) await keepSaid({ evidenceRoot, executionRoot }, said, limits.recordLock);
+    return nothingHere();
   }
   const standing = await ownerRuleStandings(
     evidenceRoot,
     [...new Set(here.map(({ ruleId }) => ruleId))],
-    standingReadsWithin(RULE_STANDING_WAIT_MS),
+    standingReadsWithin(limits.ruleStanding),
   );
-  if (!waiting()) return null;
+  if (!waiting()) throw hookWentOn();
   const denied = await updateWrittenRecord(
     evidenceRoot,
     executionRoot,
     (current) => {
-      if (current === null || !waiting()) return { record: null, result: null };
+      if (!waiting()) throw hookWentOn();
+      if (current === null) return { record: null, result: null };
       // A break recorded since the look is not looked at, and waits for the next call.
       const marked = takeWrittenBreaks(
         withOutsideHead(current, said),
@@ -110,37 +136,42 @@ async function deliver(
       );
       return { record: leaveOutWrittenBreaks(next, leftOut), result: { taken, text } };
     },
-    { waitMs: LOCK_WAIT_MS },
+    { waitMs: limits.recordLock },
   );
-  if (denied === null) return null;
+  if (denied === null) return nothingHere();
   if (waiting()) return denied.text;
-  await takeBack({ evidenceRoot, executionRoot }, denied.taken);
-  return null;
+  await takeBack({ evidenceRoot, executionRoot }, denied.taken, now, limits);
+  throw hookWentOn();
 }
 
 /**
- * The reason that denies this call, in at most `room` characters where one break fits them, or
- * null, within delivery's share of the tool hook. Past its
- * share, or once the hook stops `answering`, the call runs and what was marked is taken back. Never
- * throws: a record that cannot be read delivers nothing, and the report counts it as unreadable.
+ * The reason that denies this call, in at most `room` characters where one break fits them, within
+ * delivery's share of the tool hook. Past its share, or once the hook stops `answering`, the call
+ * runs and what was marked is taken back. Never throws: a delivery that did not finish says why,
+ * and the next call delivers what it left.
  */
 export function writtenSendBackWithinHook(
   checkout: WrittenCheckout,
   now: Date,
   room: number,
   answering: () => boolean,
-): Promise<string | null> {
-  return withinTerminalDeadline(
-    performance.now() + WRITTEN_SEND_BACK_BUDGET_MS,
-    "written_send_back",
-    (abandoned) => deliver(checkout, now, room, () => !abandoned.aborted && answering()),
-  ).catch(() => null);
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+): Promise<HookDelivery<string>> {
+  return deliverWithin(
+    {
+      delivery: "written_send_back",
+      work: "written_send_back",
+      limitMs: limits.writtenSendBack,
+    },
+    (abandoned) =>
+      deliver(checkout, now, room, { limits, waiting: () => !abandoned.aborted && answering() }),
+  );
 }
 
 async function ask(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   now: Date,
-  waiting: () => boolean,
+  { limits, waiting }: WrittenRun,
 ): Promise<string | null> {
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const open = record === null ? [] : unansweredWrittenBreaks(record);
@@ -151,7 +182,7 @@ async function ask(
   const standing = await ownerRuleStandings(
     evidenceRoot,
     [...new Set(here.map(({ ruleId }) => ruleId))],
-    standingReadsWithin(RULE_STANDING_WAIT_MS),
+    standingReadsWithin(limits.ruleStanding),
   );
   if (!waiting()) return null;
   const { asked, more } = await updateWrittenRecord(
@@ -166,11 +197,11 @@ async function ask(
       );
       return { record: next === current ? null : next, result };
     },
-    { waitMs: LOCK_WAIT_MS },
+    { waitMs: limits.recordLock },
   );
   if (asked.length === 0) return null;
   if (!waiting()) {
-    await takeBack({ evidenceRoot, executionRoot }, asked);
+    await takeBack({ evidenceRoot, executionRoot }, asked, now, limits);
     return null;
   }
   return unansweredBlock(
@@ -189,31 +220,32 @@ async function ask(
 export function unansweredBreaksAtStop(
   checkout: WrittenCheckout,
   now: Date,
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
 ): Promise<string | null> {
   return withinTerminalDeadline(
-    performance.now() + WRITTEN_ASK_BUDGET_MS,
+    performance.now() + limits.writtenAsk,
     "written_send_back",
-    (abandoned) => ask(checkout, now, () => !abandoned.aborted),
+    (abandoned) => ask(checkout, now, { limits, waiting: () => !abandoned.aborted }),
   ).catch(uncheckedWrittenBreaks);
 }
 
 /**
  * Looks at a turn's end whether each delivered break's line still stands. `turnGoesOn`: this end was
  * the turn's first, and may be held. Never throws: one that could not be looked at stays as it was,
- * for a later turn's end.
+ * for a later turn's end, and the answer says why.
  */
 export function settleWrittenBreaksAtStop(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   turnGoesOn: boolean,
   now: Date,
-): Promise<void> {
-  return withinTerminalDeadline(
-    performance.now() + WRITTEN_SEND_BACK_BUDGET_MS,
-    "written_send_back",
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+): Promise<HookDelivery<never>> {
+  return deliverWithin<never>(
+    { delivery: "written_settle", work: "written_send_back", limitMs: limits.writtenSendBack },
     async () => {
       const record = await readWrittenRecord(evidenceRoot, executionRoot);
       const followed = record === null ? [] : followedWrittenBreaks(record);
-      if (followed.length === 0) return;
+      if (followed.length === 0) return null;
       const look = await toldLinesNow(executionRoot, followed, record?.outside);
       await updateWrittenRecord(
         evidenceRoot,
@@ -224,8 +256,9 @@ export function settleWrittenBreaksAtStop(
             settleWrittenBreaks(withOutsideHead(current, look.said), look, turnGoesOn, now);
           return { record: settled === current ? null : settled, result: undefined };
         },
-        { waitMs: LOCK_WAIT_MS },
+        { waitMs: limits.recordLock },
       );
+      return null;
     },
-  ).catch(() => undefined);
+  );
 }

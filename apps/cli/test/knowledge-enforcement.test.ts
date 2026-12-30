@@ -51,6 +51,7 @@ import {
   enforceBeforeToolCall,
   recordUncheckedActions,
 } from "../src/terminal-knowledge-enforcement.js";
+import { TERMINAL_HOOK_LIMITS } from "../src/terminal-hook-limits.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { runWorkforceCommand } from "../src/workforce-command.js";
 import {
@@ -1055,15 +1056,18 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
       { cwd: root, stdout: (line) => output.push(line) },
       now,
       process.env,
-      0,
+      { ...TERMINAL_HOOK_LIMITS, knowledge: 0 },
     );
     return output.join("");
   };
+  /** The one line such an answer holds: the checkout's commits were not looked at either. */
+  const onlyCommitsUnread =
+    /"additionalContext":"hook_delivery_unfinished \(written_send_back: deadline\): [^\\"]*"/u;
 
   it("lets a merge whose deadline passed run, and records it as failed open", async () => {
     const root = await repository();
     await launched();
-    expect(await answer(root, merge(root))).toBe("");
+    expect(await answer(root, merge(root))).toMatch(onlyCommitsUnread);
     expect(await checks(root)).toMatchObject([
       {
         actor: "unmanaged",
@@ -1265,7 +1269,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     const root = await repository(19);
     await blockMarker(root);
     const read = { toolName: "Read", toolInput: { file_path: "apps/a.ts" } };
-    expect(await answer(root, { ...merge(root), ...read })).toBe("");
+    expect(await answer(root, { ...merge(root), ...read })).toMatch(onlyCommitsUnread);
   });
 });
 

@@ -8,14 +8,12 @@ import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentCommand } from "../src/agent-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { recordOutgrownCommand } from "../src/hosted-outgrown-command.js";
-import {
-  EVERY_REPLY_ENDING_BUDGET_MS,
-  type LoadedEveryReplyEnding,
-} from "../src/terminal-every-reply-rules.js";
+import type { LoadedEveryReplyEnding } from "../src/terminal-every-reply-rules.js";
 import { terminalPromptAnswer } from "../src/terminal-prompt-answer.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { oldRoomMessagesPath } from "../src/old-room-messages.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 import { deliveries, io, repository, tool } from "./knowledge-delivery-fixture.js";
 
 // The preparation can be held until something else happened, or given a workstream it delivered.
@@ -80,7 +78,7 @@ async function answer(
     observationId: "observation-1",
     environment: process.env,
     transcriptPath: undefined,
-    deadlineMs: performance.now() + 15_000,
+    deadlineMs: performance.now() + 60_000,
     occurredAt: new Date().toISOString(),
     everyReply,
   });
@@ -176,15 +174,12 @@ describe("the prompt hook's answer within the provider's limit", () => {
 
   it("leaves out rules that come after the wait, since nothing made room for them", async () => {
     const root = await repository();
+    limitedTo({ everyReplyEnding: 50 });
     const rules = ending(100);
     let read: (rules: LoadedEveryReplyEnding) => void = () => undefined;
     const reading = new Promise<LoadedEveryReplyEnding>((resolve) => (read = resolve));
-    preparing.mockImplementationOnce(async (input) => {
-      const prepared = await prepare(input);
-      setTimeout(() => read(rules), EVERY_REPLY_ENDING_BUDGET_MS + 300);
-      return prepared;
-    });
     const said = await answer(root, "session-1", reading);
+    read(rules);
     expect(said.additionalContext).toContain("Respond in Korean.");
     expect(said.additionalContext).not.toContain(rules.text);
     expect(said.everyReply).toBeUndefined();

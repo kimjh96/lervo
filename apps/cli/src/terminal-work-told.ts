@@ -44,41 +44,40 @@ function keptLast<T>(map: Record<string, T>, digest: string, value: T): Record<s
   return Object.fromEntries([...Object.entries(others), [digest, value]].slice(-MAX_SESSIONS));
 }
 
-async function update(path: string, change: (file: ToldFile) => ToldFile | null): Promise<void> {
-  await withPrivateFileLock(path, async () => {
-    const next = change(await readTold(path));
-    if (next !== null) await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
-  });
+/** What a session was told: the last change of its turn's record, and how far it has read. */
+export interface WorkTold {
+  readonly key?: string | undefined;
+  /** The number of changes in the records when it last read; undefined when it never read. */
+  readonly seen?: number | undefined;
 }
 
-/** True once for each change of the turn's record: the first tool call after it says it. */
-export async function tellOnce(path: string, digest: string, key: string): Promise<boolean> {
-  let first = false;
-  await update(path, (file) => {
-    if (file.told[digest] === key) return null;
-    first = true;
-    return { ...file, told: keptLast(file.told, digest, key) };
-  });
-  return first;
+/** What the session at `digest` was told so far; an entry from before (a time) reads as none. */
+export async function workToldSoFar(path: string, digest: string): Promise<WorkTold> {
+  const { told, seen } = await readTold(path);
+  return { key: told[digest], seen: seen[digest] };
 }
 
 /**
- * Reads what the session has not been told since it last read, and keeps `now`, the number of
- * changes in the records it read, as how far it has read. `since` gets that place, or undefined
- * when the session never read; an entry from before (a time) is not a place and reads as none.
+ * Keeps what an answer that is out told the session: a change of its turn's record, and how far it
+ * has read. A call that another answer overtook moves the place back for nobody.
  */
-export async function readSince<T>(
+export async function keepWorkTold(
   path: string,
   digest: string,
-  now: number,
-  since: (after: number | undefined) => readonly T[],
-): Promise<readonly T[]> {
-  let unread: readonly T[] = [];
-  await update(path, (file) => {
-    const before = file.seen[digest];
-    unread = since(before);
-    if (before === now) return null;
-    return { ...file, seen: keptLast(file.seen, digest, now) };
-  });
-  return unread;
+  { key, seen }: WorkTold,
+  options: { readonly waitMs?: number } = {},
+): Promise<void> {
+  await withPrivateFileLock(
+    path,
+    async () => {
+      const file = await readTold(path);
+      const place = Math.max(seen ?? 0, file.seen[digest] ?? 0);
+      const next = {
+        told: key === undefined ? file.told : keptLast(file.told, digest, key),
+        seen: seen === undefined ? file.seen : keptLast(file.seen, digest, place),
+      };
+      await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
+    },
+    options,
+  );
 }
