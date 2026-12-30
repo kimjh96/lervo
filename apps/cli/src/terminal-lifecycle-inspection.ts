@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { RepositorySnapshot } from "@lervo/orchestrator";
+import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   inspectTerminalIntegration,
@@ -51,7 +51,7 @@ type KnowledgeEvidence = "collected" | "as_recorded";
 interface LifecycleInspectionReads {
   knowledgeEvidence?: KnowledgeEvidence;
   /** A capture of `checkoutRoot` the caller already started, taken instead of a second one. */
-  repositoryCapture?: Promise<RepositorySnapshot>;
+  repositoryCapture?: Promise<CapturedRepositorySnapshot>;
   /** For a foreground command: an inspection keeps what each file came to for the next one. */
   keepReadings?: KeepReadings;
 }
@@ -71,7 +71,12 @@ async function inspectLifecycleKnowledge(
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
-      ? await readRecordedTerminalRepositoryKnowledge({ ...coordinates, repositoryRoot })
+      ? await readRecordedTerminalRepositoryKnowledge({
+          root: coordinates.root,
+          repositoryRevision: coordinates.repository.revision,
+          materialization: coordinates.materialization,
+          repositoryRoot,
+        })
       : null;
   if (recorded !== null) {
     const { issues, advisories, current, recordedAt } = recorded;
@@ -207,7 +212,7 @@ export async function inspectTerminalLifecycle(
       ? await inspectLifecycleKnowledge(
           {
             root: checkoutRoot,
-            repositoryRevision: currentRepository.revision,
+            repository: currentRepository,
             materialization,
             keepReadings,
           },

@@ -20,6 +20,7 @@ import {
   ignoredPathJudge,
   reincluded,
 } from "./repository-snapshot-ignored.js";
+import { writesDigest, type CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
@@ -93,7 +94,7 @@ const nameOrder: { compare(left: string, right: string): number } =
 export async function captureRepositorySnapshot(
   repositoryRoot: string,
   policy: RepositorySnapshotPolicy = defaultRepositorySnapshotPolicy,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   return captureRepositorySnapshotWithCache({
     repositoryRoot,
     policy,
@@ -131,7 +132,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   previous: SnapshotCaptureState | undefined;
   readFile: RepositorySnapshotFileReader;
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
-}): Promise<{ snapshot: RepositorySnapshot; state: SnapshotCaptureState }> {
+}): Promise<{ snapshot: CapturedRepositorySnapshot; state: SnapshotCaptureState }> {
   const resolvedPolicy = resolveRepositorySnapshotPolicy(input.policy);
   const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
@@ -380,6 +381,7 @@ export async function captureRepositorySnapshotWithCache(input: {
       revision: sha256(JSON.stringify(canonicalEntries)),
       files,
       ...coordinates,
+      writes: writesDigest(Object.keys(files).sort(), nextEntries),
     },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };

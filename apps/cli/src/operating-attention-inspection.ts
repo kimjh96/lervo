@@ -9,7 +9,7 @@ import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
 import { readOwnerRuleUnenforcedAttention } from "./owner-rule-enforcement-attention.js";
 import { readDenialEffectAttention } from "./denial-effect-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
-import type { RepositorySnapshot } from "@lervo/orchestrator";
+import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   defaultWorkstreamFreshnessPolicy,
@@ -100,7 +100,7 @@ function recordedCoverage(recorded: { current: boolean; at: Date }) {
  */
 async function readLifecycleAttention(
   input: InspectOperatingAttentionInput,
-  repositoryCapture: Promise<RepositorySnapshot>,
+  repositoryCapture: Promise<CapturedRepositorySnapshot>,
   checkoutRoot: string,
 ): Promise<LifecycleAttention> {
   try {

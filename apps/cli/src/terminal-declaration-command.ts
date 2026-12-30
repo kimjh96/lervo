@@ -228,7 +228,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     const knowledgeLifecycleIssues = repositoryChanged
       ? await inspectTerminalRepositoryKnowledgeLifecycle({
           root,
-          repositoryRevision: repository.revision,
+          repository,
           supplementalSources,
           materialization: foregroundKnowledgeMaterializationSettlement({
             repositoryRoot: root,

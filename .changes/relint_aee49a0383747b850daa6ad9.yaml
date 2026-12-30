@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_aee49a0383747b850daa6ad9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo no longer records a knowledge check during which a file was changed and put back, so lervo terminal status and attention cannot keep showing an answer from bytes that are gone."

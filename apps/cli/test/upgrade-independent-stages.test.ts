@@ -13,6 +13,7 @@ import {
   planTerminalIntegrationStage,
 } from "../src/terminal-integration-stage.js";
 import { inspectTerminalRepositoryKnowledge } from "../src/terminal-knowledge-lifecycle-inspection.js";
+import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
 import * as terminalRuntime from "../src/terminal-runtime.js";
 import { TERMINAL_HOOK_STUB } from "../src/terminal-hook-stub.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
@@ -215,7 +216,7 @@ describe("lervo upgrade with a blocked stage", () => {
 
     const knowledge = await inspectTerminalRepositoryKnowledge({
       root,
-      repositoryRevision: "unrecorded",
+      repository: await captureTerminalRepositorySnapshot(root),
       supplementalSources: [],
     });
     expect(knowledge.advisories).toContainEqual({

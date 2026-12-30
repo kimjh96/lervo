@@ -1,3 +1,6 @@
+import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import {
   assertNoKnowledgeMaterializationTransaction,
   type KnowledgeMaterializationSettlement,
@@ -6,10 +9,17 @@ import {
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 
+import {
+  RepositorySnapshotError,
+  sameRepositoryWrites,
+  type CapturedRepositorySnapshot,
+} from "@lervo/orchestrator";
+
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import {
   inspectionHistory,
   inspectionScan,
+  type InspectionScan,
   type KeepReadings,
 } from "./terminal-knowledge-lifecycle-readings.js";
 import {
@@ -29,7 +39,8 @@ type LifecycleIssue = TerminalLifecycleInspection["issues"][number];
 
 interface TerminalRepositoryKnowledgeInput {
   root: string;
-  repositoryRevision: string;
+  /** A capture of `root` from before the inspection; a result is recorded for its revision. */
+  repository: CapturedRepositorySnapshot;
   supplementalSources: RepositorySupplementalSource[];
   /** Defaults to the hook-bounded wait; foreground commands pass their own settlement. */
   materialization?: KnowledgeMaterializationSettlement | undefined;
@@ -44,7 +55,8 @@ interface TerminalRepositoryKnowledgeInput {
  * has no resident. Null only when neither was ever recorded.
  */
 export async function readRecordedTerminalRepositoryKnowledge(
-  input: Omit<TerminalRepositoryKnowledgeInput, "supplementalSources"> & {
+  input: Pick<TerminalRepositoryKnowledgeInput, "root" | "materialization"> & {
+    repositoryRevision: string;
     /** The registered repository; the checkout itself unless the checkout is a linked worktree. */
     repositoryRoot: string;
   },
@@ -62,7 +74,7 @@ export async function readRecordedTerminalRepositoryKnowledge(
 
 /**
  * What became of one background recording: `repository_changed` when the files moved on while it
- * ran, so its result describes no single state, and `not_recorded` for any other failure.
+ * ran, put back or not, so its result describes no single state, and `not_recorded` for any other failure.
  */
 type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_recorded";
 
@@ -79,24 +91,58 @@ export async function recordRepositoryKnowledgeLifecycle(
   repositoryRevision: string,
   keepReadings: KeepReadings,
 ): Promise<KnowledgeLifecycleRecording> {
-  const { recorded } = await inspectAndRecord({
-    root,
-    repositoryRevision,
-    supplementalSources: [],
-    keepReadings,
-  });
-  if (recorded) return "recorded";
-  // A file that vanished mid-run can also fail the inspection, so the revision decides.
-  const revision = await presentRevision(root);
-  return revision !== null && revision !== repositoryRevision
-    ? "repository_changed"
-    : "not_recorded";
+  const repository = await present(root);
+  if (typeof repository === "string") return repository;
+  if (repository.revision !== repositoryRevision) return "repository_changed";
+  return (await inspectAndRecord({ root, repository, supplementalSources: [], keepReadings }))
+    .recording;
 }
 
-function presentRevision(root: string): Promise<string | null> {
-  return captureTerminalRepositorySnapshot(root)
-    .then((snapshot) => snapshot.revision)
-    .catch(() => null);
+/** The repository now, or why nothing can be recorded for it. */
+function present(
+  root: string,
+): Promise<CapturedRepositorySnapshot | Exclude<KnowledgeLifecycleRecording, "recorded">> {
+  return captureTerminalRepositorySnapshot(root).catch((error: unknown) =>
+    error instanceof RepositorySnapshotError && MOVED_WHILE_CAPTURED.has(error.fault)
+      ? "repository_changed"
+      : "not_recorded",
+  );
+}
+
+/** A capture that failed for one of these met a write, so a later one can succeed. */
+const MOVED_WHILE_CAPTURED: ReadonlySet<RepositorySnapshotError["fault"]> = new Set([
+  "file_changed",
+  "git_head_changed",
+] as const);
+
+/**
+ * Whether an inspection read the files of its revision and no others. A file that was changed and
+ * put back leaves the revision as it was, so the captures must also agree that nobody wrote one.
+ * A file that came and went is in neither capture, so the scan is asked for those it read.
+ */
+async function readOnlyTheRevision(
+  root: string,
+  {
+    repository,
+    scan,
+  }: { repository: CapturedRepositorySnapshot; scan: InspectionScan | undefined },
+): Promise<KnowledgeLifecycleRecording> {
+  const now = await present(root);
+  if (typeof now === "string") return now;
+  if (!sameRepositoryWrites(repository, now)) return "repository_changed";
+  const others = (scan?.sources ?? []).filter(
+    ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
+  );
+  // The capture leaves out paths that a scan may read, so only a file that is gone tells.
+  const there = await Promise.all(
+    others.map(({ path }) =>
+      lstat(resolve(root, path)).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  return there.every(Boolean) ? "recorded" : "repository_changed";
 }
 
 /** Lifecycle gates only; drift advisories never block a turn, declaration, or checkpoint. */
@@ -113,19 +159,21 @@ export async function inspectTerminalRepositoryKnowledge(
   return (await inspectAndRecord(input)).entry;
 }
 
-/** One inspection, and whether the entry for its revision is on disk afterwards. */
-async function inspectAndRecord(
-  input: TerminalRepositoryKnowledgeInput,
-): Promise<{ entry: TerminalKnowledgeLifecycleCacheEntry; recorded: boolean }> {
+/** One inspection, and what became of its record: `recorded` when the entry is on disk. */
+async function inspectAndRecord(input: TerminalRepositoryKnowledgeInput): Promise<{
+  entry: TerminalKnowledgeLifecycleCacheEntry;
+  recording: KnowledgeLifecycleRecording;
+}> {
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
-  const cached = await readTerminalKnowledgeLifecycleCacheEntry(input);
-  if (cached !== null) return { entry: cached, recorded: true };
+  const { root, repository, supplementalSources, keepReadings } = input;
+  const recordedFor = { root, repositoryRevision: repository.revision, supplementalSources };
+  const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
+  if (cached !== null) return { entry: cached, recording: "recorded" };
   const reading = await inspectionScan(input).catch(() => undefined);
   const preparedScan = reading?.scan;
   const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
-    const { root, supplementalSources, keepReadings } = input;
     const documentFacts = reading?.documentFacts;
     const preparedConcepts = reading?.preparedConcepts;
     const inspected = { root, supplementalSources, preparedScan, preparedConcepts };
@@ -140,17 +188,22 @@ async function inspectAndRecord(
   });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
-  let recorded = false;
-  if (
-    preparedScan !== undefined &&
-    !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code))
-  ) {
-    if ((await presentRevision(input.root)) === input.repositoryRevision) {
-      recorded = await writeTerminalKnowledgeLifecycleCache({ ...input, issues, advisories }).then(
-        () => true,
-        () => false,
-      );
-    }
+  const entry = { issues, advisories };
+  let recording = await readOnlyTheRevision(root, { repository, scan: preparedScan });
+  if (recording === "recorded") {
+    const complete =
+      preparedScan !== undefined &&
+      !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code));
+    recording = complete ? await store({ ...recordedFor, ...entry }) : "not_recorded";
   }
-  return { entry: { issues, advisories }, recorded };
+  return { entry, recording };
+}
+
+function store(
+  entry: Parameters<typeof writeTerminalKnowledgeLifecycleCache>[0],
+): Promise<KnowledgeLifecycleRecording> {
+  return writeTerminalKnowledgeLifecycleCache(entry).then(
+    () => "recorded",
+    () => "not_recorded",
+  );
 }

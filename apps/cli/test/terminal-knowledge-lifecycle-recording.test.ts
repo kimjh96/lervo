@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -14,6 +15,7 @@ import {
   inspectTerminalRepositoryKnowledge,
   recordRepositoryKnowledgeLifecycle,
 } from "../src/terminal-knowledge-lifecycle-inspection.js";
+import { inspectionScan } from "../src/terminal-knowledge-lifecycle-readings.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
 
 const roots: string[] = [];
@@ -43,6 +45,84 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   ).toMatchObject({ current: true });
 });
 
+const LAYOUT = ".lervo/knowledge/document-layout.yaml";
+
+it.each<[string, (root: string) => () => void]>([
+  [
+    "the layout, which only the steps read, put back",
+    (root) => rewritten(root, LAYOUT, (text) => `${text}# Another\n`),
+  ],
+  ["a document put back", (root) => rewritten(root, "guide.md", () => "# Other\n")],
+  ["a file written again as it was", (root) => rewritten(root, "guide.md", (text) => text)],
+  [
+    "a document that came and went",
+    (root) => {
+      writeFileSync(resolve(root, "extra.md"), "# Extra\n");
+      return () => rmSync(resolve(root, "extra.md"));
+    },
+  ],
+])("records nothing that %s was read for", async (_name, change) => {
+  const root = await inspectedRepository();
+  const repository = await captureTerminalRepositorySnapshot(root);
+  const { revision } = repository;
+  const recorded = () => readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision });
+
+  // The first readings are kept once the scan ended and before the steps run.
+  let putBack: (() => void) | null = change(root);
+  const keepReadings = () => {
+    putBack?.();
+    putBack = null;
+  };
+  const input = { root, repository, supplementalSources: [] };
+  await inspectTerminalRepositoryKnowledge({ ...input, keepReadings });
+  expect(putBack).toBeNull();
+  expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
+  expect(await recorded()).toBeNull();
+});
+
+it("tells the resident that a file was written during its recording, put back or not", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  let first = true;
+  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+    if (first) rewritten(root, LAYOUT, (text) => `${text}# Another\n`)();
+    first = false;
+  });
+  // Not "not_recorded", after which the resident waits an hour before it tries again.
+  expect(outcome).toBe("repository_changed");
+  expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
+});
+
+it("records an inspection that read a file the revision leaves out", async () => {
+  const root = await inspectedRepository();
+  mkdirSync(resolve(root, ".vercel"));
+  writeFileSync(resolve(root, ".vercel/notes.md"), "# Notes\n");
+  const repository = await captureTerminalRepositorySnapshot(root);
+  expect(Object.keys(repository.files)).not.toContain(".vercel/notes.md");
+  const { scan } = await inspectionScan({ root, supplementalSources: [] });
+  expect(scan.sources.map(({ path }) => path)).toContain(".vercel/notes.md");
+  await inspectTerminalRepositoryKnowledge({ root, repository, supplementalSources: [] });
+  expect(
+    await readRecordedKnowledgeLifecycle({ root, repositoryRevision: repository.revision }),
+  ).toMatchObject({ current: true });
+});
+
+async function inspectedRepository(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-put-back-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_lifecycle_put_back" }));
+  await writeFile(resolve(root, "guide.md"), "# Guide\n");
+  return root;
+}
+
+/** Writes a file and gives what puts its bytes back. */
+function rewritten(root: string, path: string, to: (text: string) => string): () => void {
+  const target = resolve(root, path);
+  const text = readFileSync(target, "utf8");
+  writeFileSync(target, to(text));
+  return () => writeFileSync(target, text);
+}
+
 it("leaves for attention what it could not store, until a later try stores it (ADR-0838)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-unstored-"));
   roots.push(root);
@@ -57,16 +137,16 @@ it("leaves for attention what it could not store, until a later try stores it (A
   /** Edits a file, so that the inspection has something new to store, and runs it. */
   const inspectAfterEdit = async (by: "resident" | "command") => {
     await writeFile(resolve(root, "main.ts"), `export const value = ${(edits += 1)};\n`);
-    const { revision: repositoryRevision } = await captureTerminalRepositorySnapshot(root);
+    const repository = await captureTerminalRepositorySnapshot(root);
     const told: string[] = [];
     const keepReadings = (unstored: readonly { cache: string }[]) =>
       told.push(...unstored.map(({ cache }) => cache));
     if (by === "resident")
-      await recordRepositoryKnowledgeLifecycle(root, repositoryRevision, keepReadings);
+      await recordRepositoryKnowledgeLifecycle(root, repository.revision, keepReadings);
     else
       await inspectTerminalRepositoryKnowledge({
         root,
-        repositoryRevision,
+        repository,
         supplementalSources: [],
         keepReadings,
       });
