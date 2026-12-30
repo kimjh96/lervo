@@ -1,4 +1,5 @@
 import {
+  hasPart,
   sameAgent,
   sameParty,
   type WorkAgent,
@@ -64,8 +65,22 @@ export function handedAway(
   if (sameAgent(record.worker, agent)) return null;
   const handed = ledger.handedFrom
     .get(record.itemId)
-    ?.find(({ worker }) => sameAgent(worker, agent));
+    ?.findLast(({ role, party }) => role === "worker" && sameAgent(party, agent));
   return handed === undefined || sameParty(handed.by, agent) ? null : handed;
+}
+
+/**
+ * The last change that took the record from this one conversation, whatever it was to it and also
+ * when the same agent has it elsewhere now; null while the conversation still has a part in it.
+ */
+export function takenFrom(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  party: WorkAgent,
+): WorkHandedFrom | null {
+  if (hasPart(record, party)) return null;
+  const taken = ledger.handedFrom.get(record.itemId);
+  return taken?.findLast((from) => sameParty(from.party, party)) ?? null;
 }
 
 const comesAfter = ({ order, at }: WorkHandedFrom, from: WorkReadFrom): boolean =>

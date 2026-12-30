@@ -3,10 +3,15 @@
 import {
   answeredBy,
   finishedByOwnSession,
-  handedAway,
+  hasPart,
+  sameAgent,
   sameParty,
+  takenFrom,
   type WorkAgent,
+  type WorkHandedFrom,
   type WorkLedger,
+  type WorkParty,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 import { actor, became, who, type AnswerWords } from "./terminal-work-elsewhere.js";
@@ -20,7 +25,32 @@ export interface ChangedWork {
   readonly text: string;
 }
 
-/** What became of the record, said to the agent whose turn is for it; null when nothing left it. */
+/**
+ * Who has a record in which the turn's conversation has no part any more; null when the
+ * conversation gave it away itself. It is read from the change that took it, never from the last
+ * one: the new worker may have changed the record since (pli_5e788ca3).
+ */
+function leftTo(record: WorkRecord, taken: WorkHandedFrom | null, agent: WorkAgent): string | null {
+  if (taken !== null && sameParty(taken.by, agent)) return null;
+  const { worker, requester } = record;
+  if (taken?.role === "worker")
+    return sameAgent(worker, agent)
+      ? `${actor(taken.by, taken.forOwner)} handed it to ${holder(worker, agent)}; leave it to that one.`
+      : became.handed(taken.by, taken.forOwner, worker);
+  const has =
+    taken?.role === "requester"
+      ? `its result is for ${holder(requester, agent)} now`
+      : `it is with ${holder(record.with, agent)} now`;
+  return `${has}; nothing more is asked of you here.`;
+}
+
+/** Who has it now, as this conversation's agent reads it: its own other conversation by its ID. */
+const holder = (party: WorkParty, agent: WorkAgent): string =>
+  party.kind === "agent" && sameAgent(party, agent)
+    ? `your conversation ${party.workspaceId}`
+    : who(party);
+
+/** What became of a record the turn's conversation has a part in; null when nothing left it. */
 function whatBecame(
   ledger: WorkLedger,
   itemId: string,
@@ -37,13 +67,6 @@ function whatBecame(
   if (record.state === "done")
     return `${actor(by, forOwner)} closed it; nothing more is asked of it.`;
   if (record.stopped !== null) return became.stopped();
-  // A turn for a result is its requester's; only the worker's turn loses the work to another.
-  if (!sameParty(record.worker, agent) && !sameParty(record.requester, agent)) {
-    // The new worker may have changed it since; the hand-over is still by whoever made it.
-    // One the agent made itself is nothing to tell, whatever the new worker did after it.
-    const handed = handedAway(ledger, record, agent);
-    return handed === null ? null : became.handed(handed.by, handed.forOwner, record.worker);
-  }
   if (!sameParty(record.with, agent)) return `it is with ${who(record.with)} now.`;
   const answerer = answeredBy(ledger, record);
   if (answerer !== null) return answerText(became.answered(answerer), words.get(itemId) ?? null);
@@ -62,12 +85,18 @@ export function workChangeOf(
   if (record === undefined || record.revision <= call!.revision) return null;
   const by = ledger.causedBy.get(record.itemId);
   if (by !== undefined && sameParty(by, agent)) return null;
-  const what = whatBecame(ledger, record.itemId, agent, words);
+  // What took the record from the conversation is said once, by its own revision, and what others
+  // do to the record after it is not this conversation's to hear.
+  const left = !hasPart(record, agent);
+  const taken = left ? takenFrom(ledger, record, agent) : null;
+  const what = left
+    ? leftTo(record, taken, agent)
+    : whatBecame(ledger, record.itemId, agent, words);
   return what === null
     ? null
     : {
         itemId: record.itemId,
-        revision: record.revision,
+        revision: taken?.revision ?? record.revision,
         text: `Lervo work changed while you work on it:\n${workLine(record, what)}`,
       };
 }

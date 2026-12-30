@@ -45,9 +45,13 @@ const room = `wsp_${"e".repeat(24)}`;
 const yuna = { kind: "agent", agentId: `agt_${"a".repeat(24)}`, workspaceId: room } as const;
 const haru = { kind: "agent", agentId: `agt_${"b".repeat(24)}`, workspaceId: room } as const;
 const juno = { kind: "agent", agentId: `agt_${"c".repeat(24)}`, workspaceId: room } as const;
+const eren = { kind: "agent", agentId: `agt_${"8".repeat(24)}`, workspaceId: room } as const;
+const mira = { kind: "agent", agentId: `agt_${"9".repeat(24)}`, workspaceId: room } as const;
 const SESSION = "session-of-haru";
 const root = "pli_000000000000000000000001";
 const work = "pli_000000000000000000000002";
+const below = "pli_000000000000000000000003";
+const part = "pli_000000000000000000000004";
 const session = providerSessionDigest("claude", SESSION);
 
 function apply(ledger: WorkLedger, move: WorkMove): WorkLedger {
@@ -91,10 +95,29 @@ function haruWorks(): WorkLedger {
   );
 }
 
-/** The record's new worker gives its result. */
-function resultBy(ledger: WorkLedger, by: WorkAgent): WorkLedger {
+/** One agent gives another a part of a record. */
+function given(
+  ledger: WorkLedger,
+  itemId: string,
+  by: WorkAgent,
+  to: WorkAgent,
+  parentId: string,
+): WorkLedger {
+  const words = { title: "A part", doneWhen: "It is done", after: [], now };
+  return apply(ledger, assignWork(ledger, { itemId, by, to, parentId, ...words }));
+}
+
+/** The session's turn is for the record as it stands. */
+function calledFor(ledger: WorkLedger, itemId: string): WorkLedger {
+  const { revision } = ledger.records.get(itemId)!;
+  const payload = { itemId, revision, providerSessionDigest: session };
+  return foldWorkLedger([{ type: "plan.work.called", payload }], ledger);
+}
+
+/** The record's worker gives its result. */
+function resultBy(ledger: WorkLedger, by: WorkAgent, itemId = work): WorkLedger {
   const result = { commit: "b".repeat(40), branch: null, verdict: null, messageDigest: null };
-  return apply(ledger, finishWork(ledger, { itemId: work, by, turnItemId: work, result, now }));
+  return apply(ledger, finishWork(ledger, { itemId, by, turnItemId: itemId, result, now }));
 }
 
 describe("a running worker told its work changed (ADR-0700)", () => {
@@ -104,7 +127,57 @@ describe("a running worker told its work changed (ADR-0700)", () => {
     const handed = apply(ledger, handWork(ledger, { itemId: work, by: yuna, to: juno }));
     const said = `${yuna.agentId} handed it to ${juno.agentId}; leave it to them.`;
     expect(workChangeOf(handed, session, haru)?.text).toContain(said);
-    expect(workChangeOf(resultBy(handed, juno), session, haru)?.text).toContain(said);
+    const after = workChangeOf(resultBy(handed, juno), session, haru);
+    expect(after?.text).toContain(said);
+    // Told by the hand-over's own revision, so the new worker's result does not say it again.
+    expect(after?.revision).toBe(handed.records.get(work)!.revision);
+  });
+
+  // Nari on #3127: each of these left the turn's conversation without a word.
+  it("says that the turn's work went to another conversation of the same agent", () => {
+    const ledger = haruWorks();
+    const elsewhere = { ...haru, workspaceId: `wsp_${"f".repeat(24)}` } as const;
+    const handed = apply(ledger, handWork(ledger, { itemId: work, by: yuna, to: elsewhere }));
+    const said = `${yuna.agentId} handed it to your conversation ${elsewhere.workspaceId}; leave it to that one.`;
+    expect(workChangeOf(handed, session, haru)?.text).toContain(said);
+    // That conversation has the work: a turn for it there hears of no hand-over.
+    expect(workChangeOf(calledFor(handed, work), session, elsewhere)).toBeNull();
+  });
+
+  it("says that a question the turn answers is no longer asked of it", () => {
+    let ledger = given(haruWorks(), below, haru, juno, work);
+    ledger = given(ledger, part, juno, eren, below);
+    ledger = apply(ledger, askWork(ledger, { itemId: part, by: eren, to: haru }));
+    ledger = calledFor(ledger, part);
+    expect(workChangeOf(ledger, session, haru)).toBeNull();
+    const move = handWork(ledger, { itemId: part, by: juno, to: mira, changedFiles: true });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `it is with ${mira.agentId} now; nothing more is asked of you here.`,
+    );
+    // Haru's own answer ends its part too: the turn knows, whatever comes after it.
+    const answered = apply(ledger, returnWork(ledger, { itemId: part, by: haru }));
+    expect(workChangeOf(answered, session, haru)).toBeNull();
+    expect(workChangeOf(resultBy(answered, eren, part), session, haru)).toBeNull();
+  });
+
+  it("reads the last part the conversation lost, not an earlier one", () => {
+    // Haru hands a step of its own to Juno, and stays the one its result is for.
+    let ledger = given(haruWorks(), below, haru, haru, work);
+    ledger = apply(ledger, handWork(ledger, { itemId: below, by: haru, to: juno }));
+    ledger = calledFor(resultBy(ledger, juno, below), below);
+    const move = handWork(ledger, { itemId: work, by: yuna, to: eren });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `its result is for ${eren.agentId} now`,
+    );
+  });
+
+  it("says whose a result is once the work above it was handed on", () => {
+    let ledger = given(haruWorks(), below, haru, juno, work);
+    ledger = calledFor(resultBy(ledger, juno, below), below);
+    const move = handWork(ledger, { itemId: work, by: yuna, to: eren });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `its result is for ${eren.agentId} now; nothing more is asked of you here.`,
+    );
   });
 
   it("says what somebody else did to the record the turn is for", () => {

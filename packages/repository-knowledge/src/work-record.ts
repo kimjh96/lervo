@@ -474,12 +474,21 @@ export interface WorkLedger {
   readonly planItems: IndexedMap<PlanItem>;
 }
 
-/** A hand-over that took a record from its worker: whose it was, and when and by whom it went. */
+/**
+ * What a party was to a record before a change took it: its worker, the one its result is for, or
+ * the one a question of its worker was with.
+ */
+export type WorkRole = "worker" | "requester" | "asked";
+
+/** A change that took a record from a party: whose it was, as what, and when and by whom it went. */
 export interface WorkHandedFrom {
-  readonly worker: WorkAgent;
+  readonly party: WorkAgent;
+  readonly role: WorkRole;
   readonly by: WorkParty;
   /** `by` handed it over for the owner (ADR-0765). */
   readonly forOwner: boolean;
+  /** The revision it gave the record. */
+  readonly revision: number;
   /** Its place in the store's order, and its time, as `changedOrder` and `changedAt` give them. */
   readonly order: number;
   readonly at: string;
@@ -912,6 +921,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     noteHandedFrom(ledger.handedFrom, current, record, {
       by: change.by,
       forOwner: forOwner.has(record.itemId),
+      revision: record.revision,
       order,
       at,
     });
@@ -940,18 +950,38 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   return true;
 }
 
-/** Notes the worker a hand-over took the record from; a hand-over that keeps the agent took nothing. */
+/**
+ * Notes each party a change took the record from, by conversation: its worker when the work went on,
+ * and its requester or the one it was with when nothing of the record is that party's any more.
+ */
 function noteHandedFrom(
   handedFrom: Mutable<WorkLedger["handedFrom"]>,
-  { worker }: WorkRecord,
+  before: WorkRecord,
   record: WorkRecord,
-  handed: Omit<WorkHandedFrom, "worker">,
+  handed: Omit<WorkHandedFrom, "party" | "role">,
 ): void {
-  if (sameAgent(worker, record.worker)) return;
+  const had: readonly (readonly [WorkRole, WorkParty])[] = [
+    ["worker", before.worker],
+    ["requester", before.requester],
+    ["asked", before.with],
+  ];
+  const took: WorkHandedFrom[] = [];
+  for (const [role, party] of had) {
+    if (party.kind !== "agent" || took.some((other) => sameParty(other.party, party))) continue;
+    const keeps = role === "worker" ? sameParty(record.worker, party) : hasPart(record, party);
+    if (!keeps) took.push({ party, role, ...handed });
+  }
+  if (took.length === 0) return;
   const others = (handedFrom.get(record.itemId) ?? []).filter(
-    (earlier) => !sameAgent(earlier.worker, worker),
+    (earlier) =>
+      !took.some(({ party, role }) => role === earlier.role && sameParty(party, earlier.party)),
   );
-  handedFrom.set(record.itemId, [...others, { worker, ...handed }]);
+  handedFrom.set(record.itemId, [...others, ...took]);
+}
+
+/** Whether the record is still the party's: to work on, to take the result of, or to answer. */
+export function hasPart(record: WorkRecord, party: WorkParty): boolean {
+  return [record.worker, record.requester, record.with].some((held) => sameParty(held, party));
 }
 
 /** Notes each verdict the record was given since its first `known` ones, by the commit it named. */

@@ -122,7 +122,20 @@ describe("what changed of an agent's records elsewhere (pli_98646d07)", () => {
     write(room, hand(back, yuna, eren), time(2));
     write(room, hand(back, yuna, junoSub), time(3));
     expect(told(room.ledger, from)).toEqual([]);
-    expect(room.ledger.handedFrom.get(back)?.map(({ worker }) => worker)).toEqual([junoSub, eren]);
+    expect(room.ledger.handedFrom.get(back)?.map(({ party }) => party)).toEqual([junoSub, eren]);
+  });
+
+  it("tells the work handed on, not the result below it that goes along", () => {
+    const eren = agent("eren", main);
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, junoSub, root, "work");
+    const below = room.given(junoSub, agent("mira", main), work, "below");
+    const from = read(room.ledger);
+    const hand = { itemId: work, by: yuna, to: eren, changedFiles: true };
+    write(room, handWork(room.ledger, hand), time(1));
+    expect(room.ledger.records.get(below)?.requester).toEqual(eren);
+    expect(told(room.ledger, from)).toEqual([[work, "handed"]]);
   });
 
   // Bora, #1075: a drop whose writer read the clock first but was stored after the session read.
