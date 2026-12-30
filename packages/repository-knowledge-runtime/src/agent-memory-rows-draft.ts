@@ -2,7 +2,7 @@
 // memory (ADR-1116), and the number that tells whether an owner still has every row it was given.
 // When the rows are read, made, and brought up to the store is agent-memory-rows'.
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
   knowledgeRuleSetDigest,
@@ -61,11 +61,20 @@ export interface LearnedAgentMemory {
   readonly provenById: boolean;
 }
 
-export const all = <T>(
+/** Each open file's statements by their text: adding a text runs the same few for each word. */
+const statements = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
+
+export function all<T>(
   database: DatabaseSync,
   sql: string,
   ...values: (string | number | Uint8Array)[]
-): T[] => database.prepare(sql).all(...values) as T[];
+): T[] {
+  const known = statements.get(database) ?? new Map<string, StatementSync>();
+  statements.set(database, known);
+  const statement = known.get(sql) ?? database.prepare(sql);
+  known.set(sql, statement);
+  return statement.all(...values) as T[];
+}
 
 /** The rows as one read adds events to them; its writes are in the read's transaction. */
 export class RowsDraft {

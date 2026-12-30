@@ -118,15 +118,26 @@ function* readTexts(
   }
 }
 
+/** A version of an item, and the text it gave the item. */
+export type AgentTextVersion = Omit<IndexedAgentText, "conversationId"> & {
+  readonly entry: AgentMemoryEntry;
+};
+
 /** Adds texts to what `agentId` is found by, or moves one that is there to a newer version. */
 export function addAgentTexts(
   database: DatabaseSync,
   agentId: string,
-  texts: Iterable<Omit<IndexedAgentText, "conversationId"> & { readonly entry: AgentMemoryEntry }>,
+  versions: readonly AgentTextVersion[],
 ): void {
+  const newest = new Map<string, AgentTextVersion>();
+  for (const version of versions)
+    if ((newest.get(version.contentHash)?.version ?? 0) < version.version)
+      newest.set(version.contentHash, version);
   const keep = database.prepare("INSERT OR REPLACE INTO texts VALUES (?, ?, ?, ?, ?, ?, ?)");
   const words = new WordsDraft(database, agentId);
-  for (const { contentHash, itemId, version, entry } of texts) {
+  // Each word's texts are added together, so its row is read and written once.
+  const added = new Map<string, TextPlace[]>();
+  for (const { contentHash, itemId, version, entry } of newest.values()) {
     const [known] = all<TextRow>(
       database,
       `${TEXT_ROW} WHERE agent = ? AND content_hash = ?`,
@@ -145,7 +156,11 @@ export function addAgentTexts(
     keep.run(number, agentId, contentHash, itemId, version, conversationId, held);
     for (const word of agentMemoryEntryWords(entry)) {
       if (known !== undefined) words.remove(word, { version: known.version, text: number });
-      words.add(word, { version, text: number });
+      const key = word.toString("hex");
+      const places = added.get(key);
+      if (places === undefined) added.set(key, [{ version, text: number }]);
+      else places.push({ version, text: number });
     }
   }
+  for (const [word, places] of added) words.add(Buffer.from(word, "hex"), places);
 }

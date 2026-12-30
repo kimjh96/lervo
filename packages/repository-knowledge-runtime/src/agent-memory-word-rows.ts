@@ -198,14 +198,18 @@ export class WordsDraft {
     return word;
   }
 
-  /** The text at `place` holds `word`. */
-  add(word: Uint8Array, place: TextPlace): void {
-    const row = this.#wordOf(word);
-    const before = atOrBefore(this.#database, row, place);
-    if (before !== null && samePlace(before, place)) return;
-    const next = before?.next ?? row.newest;
-    this.#keepText.run(row.number, place.version, place.text, next.version, next.text);
-    this.#writeWord({ ...this.#link(row, before, place), count: row.count + 1 });
+  /** The texts at `places` hold `word`. */
+  add(word: Uint8Array, places: readonly TextPlace[]): void {
+    let row = this.#wordOf(word);
+    // The oldest first, so a text newer than those before needs no look for its neighbour.
+    for (const place of [...places].sort(newestFirst).reverse()) {
+      const before = older(row.newest, place) ? null : atOrBefore(this.#database, row, place);
+      if (before !== null && samePlace(before, place)) continue;
+      const next = before?.next ?? row.newest;
+      this.#keepText.run(row.number, place.version, place.text, next.version, next.text);
+      row = { ...this.#link(row, before, place), count: row.count + 1 };
+    }
+    this.#writeWord(row);
   }
 
   /** The text at `place`, which holds `word`, stands there no more. */

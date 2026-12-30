@@ -6,6 +6,7 @@ import {
   findAgentMemory,
   keepSearchedAgentMemory,
   readUnsearchedAgentMemory,
+  type UnsearchedAgentMemory,
 } from "./agent-memory-rows.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 import { agentMemoryWordHash, agentMemoryWords } from "./agent-memory-words.js";
@@ -48,54 +49,50 @@ export interface AgentMemoryRecall {
  */
 const LOOKS_LIMIT = 2;
 
-/** The versions a look opened no readable text of, which every later recall tries again. */
-interface Unlooked {
-  /** Those known to be the agent's. */
+/** What a recall looked at for the first time and could not read, which the next one tries again. */
+interface Looked {
+  /** The versions known to be the agent's. */
   readonly unreadable: number;
   /** Those whose agent nothing names. */
   readonly unowned: number;
-  /** All of them, also those since known to be another agent's. */
-  readonly unread: number;
-  /** The replaced ones past the limit. */
+  /** The replaced versions past the limit. */
   readonly past: number;
 }
 
 /**
- * Opens the texts of `agentId`'s that no recall looked at yet: all current ones, and the newest
+ * Opens the texts of `agentId`'s that no recall looked at yet: all current ones, and then the newest
  * replaced ones up to the limit; the next recall goes on from there. What each is found by is kept,
- * so no recall opens it again to search it. An item is one agent's, so once its agent is known
- * another agent's texts are not opened. An item whose agent is not known, as one removed before
- * anything read it, says so only in its texts, which count toward the limit.
+ * so no recall opens it again to search it. An item is one agent's, so once its current text says
+ * whose it is another agent's replaced texts are not opened. An item whose agent is not known, as
+ * one removed before anything read it, says so only in those, which count toward the limit.
  */
-async function lookAtNew(storage: KnowledgeStoreStorage, agentId: string): Promise<Unlooked> {
-  const rows = readUnsearchedAgentMemory(storage, agentId);
-  const replaced = rows
+async function lookAtNew(storage: KnowledgeStoreStorage, agentId: string): Promise<Looked> {
+  const ownerOf = new Map<string, string>();
+  const unread: string[] = [];
+  const open = async (rows: readonly UnsearchedAgentMemory[]) => {
+    const texts = await readAgentMemoryTexts(
+      storage,
+      rows.map(({ contentHash }) => contentHash),
+    );
+    const opened: (UnsearchedAgentMemory & { entry: AgentMemoryEntry })[] = [];
+    for (const row of rows) {
+      const entry = texts.get(row.contentHash) ?? null;
+      if (entry === null) unread.push(row.itemId);
+      else opened.push({ ...row, entry });
+      // What is already known stands: an older text never takes an item from its agent.
+      const owner = row.owner ?? (row.itemIsTheirs ? agentId : entry?.agentId);
+      if (owner !== undefined && !ownerOf.has(row.itemId)) ownerOf.set(row.itemId, owner);
+    }
+    keepSearchedAgentMemory(storage, agentId, opened, learnedAgentMemory(opened, rows));
+  };
+  await open(readUnsearchedAgentMemory(storage, agentId).filter((row) => row.current));
+  const replaced = readUnsearchedAgentMemory(storage, agentId)
     .filter((row) => !row.current)
     .sort((left, right) => right.version - left.version);
-  const looked = [
-    ...rows.filter((row) => row.current),
-    ...replaced.slice(0, RECALL_REPLACED_LIMIT),
-  ];
-  const texts = await readAgentMemoryTexts(
-    storage,
-    looked.map(({ contentHash }) => contentHash),
-  );
-  const opened = looked.flatMap((row) => {
-    const entry = texts.get(row.contentHash) ?? null;
-    return entry === null ? [] : [{ ...row, entry }];
-  });
-  // What is already known stands: an older text never takes an item from its agent.
-  const ownerOf = new Map<string, string>();
-  for (const { itemId, owner, itemIsTheirs } of rows)
-    if (owner !== null || itemIsTheirs) ownerOf.set(itemId, owner ?? agentId);
-  for (const { itemId, entry } of opened)
-    if (!ownerOf.has(itemId)) ownerOf.set(itemId, entry.agentId);
-  keepSearchedAgentMemory(storage, agentId, opened, learnedAgentMemory(opened, rows));
-  const unread = looked.filter(({ contentHash }) => (texts.get(contentHash) ?? null) === null);
+  await open(replaced.slice(0, RECALL_REPLACED_LIMIT));
   return {
-    unreadable: unread.filter(({ itemId }) => ownerOf.get(itemId) === agentId).length,
-    unowned: unread.filter(({ itemId }) => !ownerOf.has(itemId)).length,
-    unread: unread.length,
+    unreadable: unread.filter((itemId) => ownerOf.get(itemId) === agentId).length,
+    unowned: unread.filter((itemId) => !ownerOf.has(itemId)).length,
     past: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT),
   };
 }
@@ -135,15 +132,16 @@ export async function recallAgentMemory(
   if (terms.length === 0) return { results: [], unreadable: 0, unowned: 0, unsearched: 0 };
   const asked = { agentId, conversationId, words: terms.map(agentMemoryWordHash) };
   for (let looks = 1; ; looks += 1) {
-    const { unreadable, unowned, unread, past } = await lookAtNew(storage, agentId);
+    const { unreadable, unowned, past } = await lookAtNew(storage, agentId);
     const found = await openFound(storage, asked, limit);
+    const unsearched = Math.max(0, found.unsearched - unreadable - unowned);
     // More than it left: the rows are not the ones it wrote to. What stays so is told as unsearched.
-    if (found.unsearched > unread + past && looks < LOOKS_LIMIT) continue;
+    if (unsearched > past && looks < LOOKS_LIMIT) continue;
     return {
       results: found.results,
       unreadable: unreadable + found.unreadable,
       unowned,
-      unsearched: Math.max(past, found.unsearched - unread) + found.passedOver,
+      unsearched: unsearched + found.passedOver,
     };
   }
 }

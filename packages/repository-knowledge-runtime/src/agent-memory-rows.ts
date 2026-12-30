@@ -11,11 +11,15 @@ import {
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   knowledgeAuthority,
   ownerKnowledgeKind,
-  type AgentMemoryEntry,
   type KnowledgeStoreEvent,
 } from "@lervo/repository-knowledge";
 
-import { addAgentTexts, findAgentTexts, type IndexedAgentText } from "./agent-memory-found-rows.js";
+import {
+  addAgentTexts,
+  type AgentTextVersion,
+  findAgentTexts,
+  type IndexedAgentText,
+} from "./agent-memory-found-rows.js";
 import {
   AgentMemoryRowsDamaged,
   transaction,
@@ -341,11 +345,6 @@ export function keepLearnedAgentMemory(
   if (learned.length > 0) learnInto(storage, learned, () => undefined);
 }
 
-/** A version whose text a recall opened. */
-export type LookedAgentMemory = Omit<IndexedAgentText, "conversationId"> & {
-  readonly entry: AgentMemoryEntry;
-};
-
 /**
  * Keeps whose each text is that a recall of `agentId` opened, and the words those of the agent are
  * found by, so no recall of the agent opens them again to search them.
@@ -353,7 +352,7 @@ export type LookedAgentMemory = Omit<IndexedAgentText, "conversationId"> & {
 export function keepSearchedAgentMemory(
   storage: KnowledgeStoreStorage,
   agentId: string,
-  looked: readonly LookedAgentMemory[],
+  looked: readonly AgentTextVersion[],
   learned: readonly LearnedAgentMemory[],
 ): void {
   if (looked.length === 0) return;
