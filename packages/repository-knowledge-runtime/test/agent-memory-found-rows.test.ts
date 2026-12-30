@@ -176,6 +176,9 @@ async function recall(
   try {
     const asked = { agentId: agent, query, conversationId: conversationId ?? null, limit };
     const { results, ...missed } = await recallAgentMemory(storage, asked);
+    expect(results.map((item) => [item.itemId, item.contentHash])).toEqual(
+      results.map(({ entry: of }) => [itemIdOf(of), sha256(serializeAgentMemoryEntry(of))]),
+    );
     return {
       found: results.map(({ entry: { text }, version, current, score }) => ({
         text,
@@ -230,7 +233,7 @@ it("adds rows for a new text's own words, however many texts hold them", async (
   await publish(storage, [entry("lesson/new", "Fold the ledger.")]);
   await recall(storage, "ledger");
   // lesson/new, lesson, new, fold, the, ledger: the newest text of each, so no row before changes.
-  expect(before.isSubsetOf(kept())).toBe(true);
+  expect([...before].filter((row) => !kept().has(row))).toEqual([]);
   expect(kept().size).toBe(before.size + 6);
 });
 
@@ -467,11 +470,18 @@ it("finds no text of an item that its ID has proved another agent's since", asyn
   const storage = await store();
   const theirs = entry("their/one", "Fold it.", { agentId: other });
   const underTheirs = () => itemIdOf(theirs);
+  const file = () => statSync(rowsFile(storage.directory)).ino;
   // A text of this agent under an ID that only the other agent's entry could have.
-  await publish(storage, [entry("mine/one", "Fold it as I do.")], [], underTheirs);
-  expect((await recall(storage, "fold")).found).toMatchObject([{ text: "Fold it as I do." }]);
+  const mine = entry("mine/one", "Fold it as I do.");
+  await publish(storage, [mine], [], underTheirs);
+  const asked = { agentId, query: "fold", conversationId: null, limit: 5 };
+  const { results } = await recallAgentMemory(storage, asked);
+  expect(results.map((item) => item.entry)).toEqual([mine]);
+  const before = file();
   await publish(storage, [theirs]);
   expect((await recall(storage, "fold")).found).toEqual([]);
+  // That is no damage, so the rows are not made again.
+  expect(file()).toBe(before);
   expect((await recall(storage, "fold", 5, undefined, other)).found).toMatchObject([
     { text: "Fold it." },
   ]);
