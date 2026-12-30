@@ -24,7 +24,7 @@ Each durable agent record binds a stable agent ID, role contract and version, al
 6. Assignments record stable IDs, priority, dependencies, acceptance criteria, verification suites, approval requirements, workstream linkage, and terminal states. Conversation text is not the task record.
 7. Handoffs bind exact artifacts and context evidence, loaded by recipients through the ordinary evidence pipeline. Shared conversation memory is never assumed.
 8. Finalization automatically refreshes deterministic knowledge and assesses changed-path responsibility. Every changed noncanonical source must bind to exact updated canonical bytes, a no-durable-change rationale, or proposed Markdown in a local review candidate. Lervo never implicitly rewrites or promotes user-owned semantic content.
-9. Local execution works without a Hub. Optional Hub coordination can replicate authorized roster and assignment coordinates but cannot transfer approval authority.
+9. Local execution works without a Hub. The optional Hub replication of roster and assignment coordinates was removed with the Hub (ADR-0694).
 
 ## Acceptance
 

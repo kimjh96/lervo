@@ -43,7 +43,7 @@ Every cycle result carries `attention[]`: one `ConversationDeliveryAttention` pe
 
 The record contains only identifiers and bounded codes, never message content, provider text, or credentials. It records no new canonical event. Because `attention_required` rows are never claimed again, an outbound appears in at most one cycle's `attention[]`.
 
-If the store refuses the transition, the cycle throws and the lease expires. The next claim exceeds the bound and is refused again without delivery. The regression in `packages/interaction-sqlite/test/native-chat-runtime.test.ts` replays three interrupted claims followed by 20 more cycles, confirming that the adapter is never called and the stored counter remains 4.
+If the store refuses the transition, the cycle throws and the lease expires. The next claim exceeds the bound and is refused again without delivery. The regression, in a test that ADR-0560 removed with native chat, replayed three interrupted claims followed by 20 more cycles, confirming that the adapter was never called and the stored counter remained 4.
 
 Open work: publish an operator-surface notice from `attention[]`; apply the contract to replica cycles, knowledge jobs, and supervision dispatch.
 

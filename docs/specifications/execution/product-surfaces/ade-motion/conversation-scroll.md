@@ -206,7 +206,7 @@ These are figures of the interface harness in the system's web view. Not known: 
 
 ## What a growing message draws
 
-A row is one layer, so a letter added to a long reply had the whole reply drawn again. Each new height also needed a picture of another size, and WebKit gives the old ones back late (pli_2e6bc861). While a reply grows, each of its blocks, and each item of a list, is therefore a layer of its own (`.growing` in `apps/ade/src/features/conversation/view/markdown/Markdown.module.css`). Only the one that grows is drawn again. Once the reply is whole, its row is one picture again.
+A row is one layer, so a letter added to a long reply had the whole reply drawn again. Each new height also needed a picture of another size, and WebKit gives the old ones back late (pli_2e6bc861). While a reply grows, each of its blocks, and each item of a list, is therefore a layer of its own (`.growing` in `apps/ade/src/features/conversation/view/markdown/markdown-blocks.module.css`). Only the one that grows is drawn again. Once the reply is whole, its row is one picture again.
 
 Memory of the web process in MB, two runs each, for about 45 seconds:
 

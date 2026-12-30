@@ -1,5 +1,7 @@
 # Organization deployment policy and runtime credentials
 
+> Historical: [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the organization deployment policy and runtime credential grants.
+
 Status: `complete`
 As of: 2026-08-27
 Completed: 2026-08-27

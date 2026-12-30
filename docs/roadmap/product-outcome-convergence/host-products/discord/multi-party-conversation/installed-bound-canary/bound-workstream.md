@@ -1,5 +1,7 @@
 # Bound-workstream canary and publication diagnostics
 
+> Historical: [ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord and the Node-hosted conversation service. This page records the installed observations made before that.
+
 ## Installation and binding
 
 On 2026-09-19, Linux Node distribution `sha256:05f04a3972b54d02681456397ba59d6b39fcdcbf4b6b177cf5d03a70d09a5787` was built, archive-verified, installed immutably as `runtime-05f04a39-r29`, preflighted against the existing configuration, and activated only on canary service `nfi_28de5803e2db5aec8bd4ee7d`. Its r28 service definition was preserved byte-for-byte for rollback. r29 stayed active with zero restarts; after startup reconciliation, conversation, sync, workstream replication, remote control, and supervision were `ready`.

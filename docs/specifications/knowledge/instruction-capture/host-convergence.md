@@ -1,16 +1,18 @@
 # Instruction-capture host convergence
 
+> Historical: [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub and its candidate exchange. One host captures and applies owner rules on its own; [owner-turn instruction capture](../instruction-capture.md) says how.
+
 Capture behaves identically on every host, regardless of who holds the [ADR-0466](../../../decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) convergence owner lease.
 
 ## Execution and gates
 
-| Step | Where it runs | Gate |
-| --- | --- | --- |
-| Queue an owner turn | Host whose hook or conversation runtime observed it | None |
-| Assess the turn | Same host, in `runOwnerTurnCaptureWork` on every resident cycle, owner or not | Host's delegation, provider admission, and per-host budget |
-| Exchange candidates | Every Hub-coordinated host, after assessment | Hub coordinates in `convergence-owner-host.json` |
-| Apply a candidate | Convergence owner (`knowledgeOutputCommitGrant`), committing as `Lervo Knowledge` | ADR-0466 owner fence and the existing instruction plan gate |
-| Reject a candidate | Any host | None |
+| Step                | Where it runs                                                                     | Gate                                                        |
+| ------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Queue an owner turn | Host whose hook or conversation runtime observed it                               | None                                                        |
+| Assess the turn     | Same host, in `runOwnerTurnCaptureWork` on every resident cycle, owner or not     | Host's delegation, provider admission, and per-host budget  |
+| Exchange candidates | Every Hub-coordinated host, after assessment                                      | Hub coordinates in `convergence-owner-host.json`            |
+| Apply a candidate   | Convergence owner (`knowledgeOutputCommitGrant`), committing as `Lervo Knowledge` | ADR-0466 owner fence and the existing instruction plan gate |
+| Reject a candidate  | Any host                                                                          | None                                                        |
 
 After candidate exchange, the convergence owner automatically applies eligible owner-stated `explicit_user` rules. These candidates require no owner or agent review command. Application still requires current catalog bindings and a ready plan with matching rule, target, and bytes. Held items retain their resolution path. See the [current owner-turn capture delivery contract](../../../roadmap/open-collaboration-platform/delivery-sequence.md#owner-turn-instruction-capture-evidence).
 

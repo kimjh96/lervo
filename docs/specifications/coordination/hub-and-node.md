@@ -13,13 +13,13 @@ As of: 2026-12-03
 - [Agent workspace coordination](hub-and-node/agent-workspaces.md): reservations, lifecycle summaries, and local authority.
 - [Capability packages](hub-and-node/capability-packages.md): optional publication and content validation.
 - [Runtime lifecycle](hub-and-node/runtime-lifecycle.md): health, service stabilization, upgrades, and bounded offline replacement.
-- [Hosts](hosts.md) (ADR-0688, accepted, not yet built): one Hub per organization, workers, per-agent placement, turn checkpoints, and devices.
+- [Hosts](hosts.md) (ADR-0688, never built and superseded by ADR-0694): one Hub per organization, workers, per-agent placement, turn checkpoints, and devices.
 - [Conversation runtime scheduling and evidence composition](conversation-runtime-composition.md)
 - [Current clarification of semantic recovery and Node upgrade amendments](../../specs/semantic-recovery-and-node-upgrade-amendments.md)
 
 ## Idle reconciliation
 
-[Node idle reconciliation](node-idle-reconciliation.md) defines authenticated change hints, local WAL wakeups, bounded incremental workstream verification, full-audit detection windows, and legacy polling fallback. Hints grant no authority; local operation remains independent of the Hub.
+[Node idle reconciliation](node-idle-reconciliation.md) defines local WAL wakeups. Its Hub change hints and workstream verification are history.
 
 ## References
 
