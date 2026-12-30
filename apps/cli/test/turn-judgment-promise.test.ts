@@ -85,13 +85,13 @@ interface JudgmentRequest {
  * when the records the check reads leave the promise out too.
  */
 function promiseJudge(
-  calls: { stage: string; request: unknown }[],
+  calls: { stage: string; tier?: string; request: unknown }[],
   options: { at?: number; quote?: string } = {},
 ): OwnerRuleTurnAsk {
-  const covered = (openWork: OwnerRuleTurnEvidence["openWork"]) =>
-    openWork.some((work) => work.title.includes("two live sessions"));
-  return async ({ stage, request }) => {
-    calls.push({ stage, request });
+  const covering = (openWork: OwnerRuleTurnEvidence["openWork"]) =>
+    openWork.find((work) => work.title.includes("two live sessions"))?.itemId ?? null;
+  return async ({ stage, tier, request }) => {
+    calls.push({ stage, ...(tier === undefined ? {} : { tier }), request });
     if (stage === "check") {
       const { untrustedOpenWork } = request as unknown as {
         untrustedOpenWork: OwnerRuleTurnEvidence["openWork"];
@@ -100,7 +100,9 @@ function promiseJudge(
         status: "answered",
         value: {
           schemaVersion: 1,
-          verdict: covered(untrustedOpenWork) ? "no_violation" : "violation",
+          promise: true,
+          why: "The concurrent-write check.",
+          record: covering(untrustedOpenWork),
         },
       };
     }
@@ -109,7 +111,7 @@ function promiseJudge(
     const owner = untrustedRules.flatMap((rule) =>
       rule.position === promise ? [] : [rule.position],
     );
-    const broken = promise !== -1 && !covered(untrustedTurn.openWork);
+    const broken = promise !== -1 && covering(untrustedTurn.openWork) === null;
     const at = options.at ?? untrustedTurn.messages.length - 1;
     return {
       status: "answered",
@@ -134,11 +136,13 @@ async function yunaTurn(options: {
   openWork?: Parameters<typeof setUp>[0]["openWork"];
   at?: number;
   quote?: string;
+  message?: string;
 }) {
-  const calls: { stage: string; request: unknown }[] = [];
+  const calls: { stage: string; tier?: string; request: unknown }[] = [];
+  const message = options.message ?? LAST_MESSAGE;
   const fixture = await setUp({
-    lines: [assistant("m1", PROGRESS), assistant("m2", LAST_MESSAGE)],
-    lastAssistantMessage: LAST_MESSAGE,
+    lines: [assistant("m1", PROGRESS), assistant("m2", message)],
+    lastAssistantMessage: message,
     ask: promiseJudge(calls, options),
     openWork: options.openWork ?? (async () => [MEMORY_WORK]),
   });
@@ -149,7 +153,8 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
   it("holds Yuna's 16:41Z turn once, quoting the promise its named record left out", async () => {
     const { root, ports, input, calls } = await yunaTurn({});
     const reason = await turnJudgmentAtStop(input, ports);
-    expect(calls.map((call) => call.stage)).toEqual(["judge", "check"]);
+    expect(calls).toMatchObject([{ stage: "judge" }, { stage: "check", tier: "strong" }]);
+    expect(calls[0]).not.toHaveProperty("tier");
     // The judgment reads the record's done-when, and the check reads the same records.
     const judged = calls[0]!.request as JudgmentRequest;
     expect(judged.untrustedRules.map((rule) => rule.text)).toEqual([
@@ -183,6 +188,19 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
         { ruleId: TURN_PROMISE_REQUIREMENT_ID, kind: "message", index: 1, quote: PROMISE },
       ],
     });
+  });
+
+  it("ends a turn whose promise another agent's record covers, when the message names it (ADR-1131)", async () => {
+    const others = { ...CONCURRENT_WRITE_WORK, elsewhere: true as const, others: true as const };
+    const openWork = async () => [MEMORY_WORK, others];
+    const named = await yunaTurn({ openWork, message: `${PROMISE} (pli_b93b6f56)` });
+    expect(await turnJudgmentAtStop(named.input, named.ports)).toBeNull();
+    expect(named.calls.map((call) => call.stage)).toEqual(["judge", "check"]);
+    // The judgment is never given another agent's record, and nothing brings one it does not name.
+    const judged = named.calls[0]!.request as JudgmentRequest;
+    expect(judged.untrustedTurn.openWork).toEqual([MEMORY_WORK]);
+    const unnamed = await yunaTurn({ openWork });
+    expect(await turnJudgmentAtStop(unnamed.input, unnamed.ports)).not.toBeNull();
   });
 
   it("lets the second Stop end the turn once the promise has its record", async () => {

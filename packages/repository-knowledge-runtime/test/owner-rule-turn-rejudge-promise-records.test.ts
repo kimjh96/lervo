@@ -157,7 +157,10 @@ function record(
 function judge(seen: OwnerRuleTurnEvidence["openWork"][]): OwnerRuleTurnResidentAsk {
   return async (_entry, { stage, request }) => {
     if (stage !== "judge")
-      return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, promise: true, why: "The merge.", record: null },
+      };
     const { openWork } = (request as unknown as { untrustedTurn: OwnerRuleTurnEvidence })
       .untrustedTurn;
     seen.push(openWork);
@@ -275,7 +278,10 @@ it("checks a promise with the records of other conversations the judgment did no
       untrustedOpenWork: OwnerRuleTurnEvidence["openWork"];
     };
     checkedWith.push(untrustedOpenWork.map(({ itemId }) => itemId));
-    return { status: "answered", value: { schemaVersion: 1, verdict: "no_violation" } };
+    return {
+      status: "answered",
+      value: { schemaVersion: 1, promise: true, why: "The merge.", record: id(4) },
+    };
   });
   expect(seen).toEqual([[]]);
   expect(checkedWith).toEqual([[id(4)]]);

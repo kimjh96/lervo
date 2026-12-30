@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amended by: [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (the hold asks only for a record), [ADR-0796](../../knowledge/store/turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (a `Stop` judges no earlier turn's promise), [ADR-1118](promises/1118-ask-a-promise-again-when-its-agent-has-opened-a-record-since.md) (the check reads the records of every conversation, and asks again before a denial)
+Amended by: [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (the hold asks only for a record), [ADR-0796](../../knowledge/store/turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (a `Stop` judges no earlier turn's promise), [ADR-1118](promises/1118-ask-a-promise-again-when-its-agent-has-opened-a-record-since.md) (the check reads the records of every conversation, and asks again before a denial), [ADR-1131](promises/1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md) (the check names the covering record)
 Amends: [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Lervo checks the records, never the words", and Limits), [ADR-0738](../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (open work, the check, and what counts as unfinished), [ADR-0700](0700-call-agents-only-when-work-changes.md) (item 2 of "The seven items")
 Related: [ADR-0745](../../knowledge/store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md) (the resident judges unchecked turns), [next steps](../../../specifications/knowledge/work-records/next-steps.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [the replay](../../../evidence/quality/turn-promise-replay.md), pli_4a504f6d
 
@@ -54,7 +54,7 @@ Beside the owner rules, the turn judgment is given one fixed requirement, `lervo
 
 ### A promise is checked against the same records
 
-A named promise goes through the second, independent call of ADR-0738, with its own instruction. The call reads the last message, the quote, and the open records the judgment read, all as data. It answers `violation` only when the quote plainly promises work and no record covers it, and `no_violation` when it is not a promise, when a record can fairly be read as covering it, or when it cannot tell.
+A named promise goes through the second, independent call of ADR-0738, with its own instruction. The call reads the last message, the quote, and the open records the judgment read, all as data. It answers `violation` only when the quote plainly promises work and no record covers it, and `no_violation` when it is not a promise, when a record can fairly be read as covering it, or when it cannot tell. From ADR-1131 it names the covering record instead, and code decides from that.
 
 The decision in code is unchanged: a violation counts only when the check agrees, the quote is in the named message, and the requirement was given to this judgment.
 
