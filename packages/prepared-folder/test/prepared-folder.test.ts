@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 
 import { beforeEach, expect, it } from "vitest";
 
-import { copyPrepared } from "./prepared-folder.fixture.js";
+import { copyPrepared } from "../src/index.js";
 
 let directory = "";
 let name = "";

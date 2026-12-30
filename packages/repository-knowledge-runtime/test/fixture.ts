@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { copyPrepared } from "@lervo/prepared-folder";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { FileSystemCas } from "@lervo/cas";
 import { registerAgent } from "@lervo/agent-workforce";
@@ -24,7 +25,6 @@ import {
   knowledgeStoreViewOf,
 } from "../src/knowledge-store-view-location.js";
 
-import { copyPrepared } from "../../project/test/prepared-folder.fixture.js";
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 const execute = promisify(execFile);
 const PROJECT_ID = "prj_convergence_runtime";

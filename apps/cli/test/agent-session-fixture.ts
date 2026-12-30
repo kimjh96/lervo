@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { copyPrepared } from "@lervo/prepared-folder";
 import {
   openKnowledgeStoreStorage,
   resolveRepositoryCoordinationHome,
@@ -14,7 +15,6 @@ import { sha256, type AgentMemoryWait } from "@lervo/repository-knowledge";
 import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect } from "vitest";
 
-import { copyPrepared } from "../../../packages/project/test/prepared-folder.fixture.js";
 import { runAgentCommand } from "../src/agent-command.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
