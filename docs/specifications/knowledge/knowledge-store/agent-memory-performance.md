@@ -359,7 +359,17 @@ The next form checked every row of the asking agent also for one subject. The la
 | Doubled                            | 16.2 / 17.8 ms        | 9.8 / 12.4 ms  | 38.5 / 60.7 ms         | 26.5 / 238.1 ms |
 | Ten times the agent's own 686 rows | not measured          | 11.7 / 14.9 ms | not measured           | 21.3 / 258.6 ms |
 
-The rows of the last line were added straight to the file. `show` of all titles took a median of 89 and 82 ms of CPU time in the landed form, against 78 and 71 ms in the one before, 7 runs each; a run a little earlier gave 71 and 73 against 75 and 82, so the two are not told apart. `recall` was not measured again: the form before the landed one took 126 and 130 ms. The time of the installed commands is unknown until a release holds this change.
+The rows of the last line were added straight to the file. `show` of all titles took a median of 89 and 82 ms of CPU time in the landed form, against 78 and 71 ms in the one before, 7 runs each; a run a little earlier gave 71 and 73 against 75 and 82, so the two are not told apart. `recall` was not measured again: the form before the landed one took 126 and 130 ms.
+
+**The installed commands.** Release 0.111.5 holds the rows and 0.111.4 does not. On 2026-12-30 both installed releases ran in turns on the owner's Mac against the live store, whole process, with equal answers in all 90 rounds. Median / p95:
+
+| Load average | Rounds | `show <subject>`, 0.111.4 | `show <subject>`, 0.111.5 | `recall`, 0.111.4 | `recall`, 0.111.5 |
+| ------------ | ------ | ------------------------- | ------------------------- | ----------------- | ----------------- |
+| 23 to 31     | 30     | 385 / 902 ms              | 258 / 562 ms              | 499 / 1,260 ms    | 427 / 1,040 ms    |
+| 31 to 39     | 40     | 385 / 809 ms              | 284 / 511 ms              | 528 / 1,055 ms    | 466 / 1,104 ms    |
+| 39 to 43     | 20     | 436 / 1,231 ms            | 364 / 589 ms              | 635 / 1,021 ms    | 525 / 1,000 ms    |
+
+`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones, about 200 ms in one profile. It grows with what the agent has written; `pli_8f6f8fcf939f093ef6e04085` holds that.
 
 ## The Git hook gate
 
