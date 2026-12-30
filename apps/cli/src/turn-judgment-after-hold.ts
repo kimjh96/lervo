@@ -254,6 +254,7 @@ async function judgeAfterHold(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "turn_after_hold",
       ...bound.judge,

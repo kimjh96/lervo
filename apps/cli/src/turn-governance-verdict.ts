@@ -1,15 +1,21 @@
 // ADR-0852, section 5, as ADR-0874 amends it: which canon governs a turn's edits, and which of it
 // the turn missed. Only a canonical source the turn's own queries or prepared context selected
-// governs; one that merely names an edited path does not. A governing source is missed when no call
-// of the turn showed the model its text before the turn first edited the path it names. A source
-// whose text could not be compared with what calls returned is unknown unless a file tool read it
-// in time, and so is a source a call showed only inside other text or cut short. A point where the turn may have
-// written the path without proof, or any path, ends the stretch a read is proven early in: a read
-// after it and before the proven edit is unknown, since the edit may already have happened. A pure
-// decision: the caller reads the index, the turn's steps, and its query runs.
+// governs, and only when it names the path itself (ADR-1132): one that names a folder above it says
+// where the path is, and one no query selected does not govern the turn. A governing source is
+// missed when no call of the turn showed the model its text, or its part that names the path,
+// before the turn first edited that path. A source whose text could not be compared with what calls
+// returned is unknown unless it was shown in time, and so is one a call showed only inside other
+// text or cut short. A point where the turn may have written the path without proof, or any path,
+// ends the stretch a read is proven early in: a read after it and before the proven edit is
+// unknown, since the edit may already have happened. A pure decision: the caller reads the index,
+// the turn's steps, and its query runs.
 import { resolve } from "node:path";
 
-import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
+import {
+  documentsNamingFile,
+  governingDocumentsFor,
+  type GoverningIndex,
+} from "@lervo/repository-knowledge";
 
 import type { CheckoutChange } from "./terminal-turn-changes.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
@@ -18,15 +24,15 @@ import type { TurnFileSteps } from "./terminal-turn-reads.js";
 export interface TurnGovernanceVerdict {
   /** Changed paths, other than Markdown, that some governing document names. */
   readonly namedChanges: readonly string[];
-  /** Of those, the ones a selected source names. */
+  /** Of those, the ones a selected source names itself. */
   readonly governedChanges: readonly string[];
-  /** Selected canonical sources that name a changed path, sorted. */
+  /** Selected canonical sources that name a changed path itself, sorted. */
   readonly governing: readonly string[];
   /**
    * Governing sources proven not read before the first edit of a path they name. Null when none is
    * proven missed but some read is unknown: the steps were not read, the source's text could not
-   * be compared with what calls returned, a call showed it only inside other text or cut short, or the read
-   * came after a point where the path, or any path, may have been written.
+   * be compared with what calls returned, a call showed it only inside other text or cut short, or
+   * the read came after a point where the path, or any path, may have been written.
    */
   readonly missed: readonly string[] | null;
   readonly query: TurnQueryRuns;
@@ -54,7 +60,9 @@ export function turnGovernanceVerdict(input: {
     const documents = governingDocumentsFor(input.index, path);
     if (documents.length === 0) continue;
     namedChanges.push(path);
-    const governing = documents.filter((document) => selected.has(document));
+    const governing = documentsNamingFile(input.index, path).filter((document) =>
+      selected.has(document),
+    );
     if (governing.length === 0) continue;
     governedChanges.push(path);
     governedBy.set(path, governing);
@@ -99,14 +107,17 @@ function missedSources(
     }
     const first = {
       read: firstRead,
+      part_read: firstRead,
       possible_read: firstMayRead,
+      possible_part_read: firstMayRead,
       write: firstWrite,
       unproven_write: firstMayWrite,
     }[step.kind];
-    for (const path of step.paths) {
-      const absolute = resolve(path);
-      if (!first.has(absolute)) first.set(absolute, position);
-    }
+    const shown =
+      "paths" in step
+        ? step.paths.map((path) => resolve(path))
+        : [partKey(resolve(step.source), step.names)];
+    for (const key of shown) if (!first.has(key)) first.set(key, position);
   });
   const missed = new Set<string>();
   let unknown = false;
@@ -124,15 +135,19 @@ function missedSources(
     for (const source of sources) {
       if (changed.has(source)) continue;
       const copies = checkouts.map((checkout) => resolve(checkout, source));
-      const read = firstOf(firstRead, copies);
+      const readings = copies.flatMap((copy) => [copy, partKey(copy, path)]);
+      const read = firstOf(firstRead, readings);
       if (read !== undefined && read < mayHaveEdited) continue;
-      const mayRead = Math.min(read ?? edited, firstOf(firstMayRead, copies) ?? edited);
+      const mayRead = Math.min(read ?? edited, firstOf(firstMayRead, readings) ?? edited);
       if (copies.some((copy) => unjudged.has(copy)) || mayRead < edited) unknown = true;
       else missed.add(source);
     }
   }
   return missed.size === 0 && unknown ? null : [...missed].sort();
 }
+
+/** One source's part that names one changed path; no path holds a line break. */
+const partKey = (source: string, names: string): string => `${source}\n${names}`;
 
 /** The first position any of `paths` has in `positions`. */
 function firstOf(
