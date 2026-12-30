@@ -203,7 +203,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     const root = await everyReplyCheckout(roots, [ruleId]);
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
     await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    const ended = (digit: string, at: number, summaryNotice?: string) =>
+    const ended = (digit: string, at: number, summaryNotice?: string, checkout = root) =>
       updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
         ...sets,
         {
@@ -218,7 +218,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
           documents: [],
           truncatedCount: 0,
           sessionDigest: sha256("session-1"),
-          checkoutDigest: sha256(root),
+          checkoutDigest: sha256(checkout),
           checkedCommits: [],
           ...(summaryNotice === undefined ? {} : { summaryNotice }),
         },
@@ -237,6 +237,27 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     await ended("2", Date.now());
     expect(await prompt("Go on.")).not.toContain(line);
   });
+
+  it.each([200, 800, 1200])(
+    "shows the summary changes of two checkouts, %i characters each, or says that it left them out",
+    async (size) => {
+      const { root, ended, prompt } = await endingTurns();
+      const at = Date.now() - 60_000;
+      const changes = ["1", "2"].map((digit) =>
+        `Lervo: docs/${digit}.md leaves the summary set (3 areas, needs 4). `.padEnd(size, digit),
+      );
+      await ended("1", at, changes[0]);
+      await ended("2", at, changes[1], `${root}-other`);
+      const told = await prompt("What changed?");
+      const shown = changes.filter((change) => told!.includes(change)).length;
+      if (size === 200) expect(shown).toBe(2);
+      if (size === 1200) expect(shown).toBeLessThan(2);
+      const leftOut = told!.split("\n").filter((line) => line.startsWith("Lervo left lines out"));
+      expect(leftOut.some((line) => line.includes("`lervo knowledge freshness status`"))).toBe(
+        shown < 2,
+      );
+    },
+  );
 
   it("says with a notice that a damaged store could not be read, which the notice's own turn sets aside", async () => {
     const { root, ended, prompt } = await endingTurns();
