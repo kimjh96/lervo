@@ -157,6 +157,99 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(again.directories[0]!.listing!.notRead).toBeUndefined();
   });
 
+  /** The list of `src` after 300 of its files and `change`, for a document that says `documentText`. */
+  async function listedAfter(
+    f: FreshnessFixture,
+    before: () => Promise<void>,
+    change: () => Promise<void>,
+    documentText: string,
+  ) {
+    const parts = async (value: number) => {
+      for (let index = 0; index < 300; index += 1)
+        await f.write(`src/part${index}.ts`, `export const part = ${value};\n`);
+    };
+    await parts(1);
+    await before();
+    await f.commit("before");
+    const verifiedRevision = (await f.git(["rev-parse", "HEAD"])).trim();
+    await parts(2);
+    await change();
+    await f.commit("after");
+    const finding = { ...(await folderFinding(f, "src", "src/part0.ts")), verifiedRevision };
+    const { changes, directories } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText, folders: "listed_named" },
+    });
+    return { read: changes.map(({ path }) => path), listing: directories[0]!.listing! };
+  }
+  const move = (f: FreshnessFixture, names: readonly string[]) =>
+    f.git(["mv", ...names.map((name) => `src/core/${name}.ts`), "src/bulk/"]);
+
+  it("gives both places of the moved files the document speaks of (ADR-1134)", async () => {
+    const f = await documented();
+    const names = ["history-reader", "queue-writer", "room-opener", "turn-counter", "wait-clock"];
+    const text = (name: string) =>
+      Array.from({ length: 30 }, (_, line) => `export const v${line} = "${name}";\n`).join("");
+    const { read, listing } = await listedAfter(
+      f,
+      async () => {
+        await f.write("src/bulk/stays.ts", text("stays"));
+        for (const name of [...names, "other-part"])
+          await f.write(`src/core/${name}.ts`, text(name));
+      },
+      async () => {
+        await move(f, [...names, "other-part"]);
+        await f.write("src/bulk/wait-clock.ts", `${text("wait-clock")}// ${"x".repeat(200)}\n`);
+      },
+      names.map((name) => `\`${name}.ts\` is in the core folder.`).join("\n"),
+    );
+    expect(listing.moved).toEqual(names.map((name) => `src/core/${name}.ts → src/bulk/${name}.ts`));
+    // Only the one that changed as well has something the list does not tell.
+    expect(listing.notRead).toEqual(["src/bulk/wait-clock.ts"]);
+    expect(read).toEqual([]);
+  });
+
+  it("names or counts every file the document speaks of (ADR-1134)", async () => {
+    const f = await documented();
+    const moving = Array.from({ length: 40 }, (_, index) => `moving-part-${index}-of-many`);
+    const changed = Array.from({ length: 30 }, (_, index) => `changed-part-${index}-x`);
+    const { listing } = await listedAfter(
+      f,
+      async () => {
+        await f.write("src/bulk/stays.ts", "export {};\n");
+        for (const name of moving)
+          await f.write(`src/core/${name}.ts`, `export const name = "${name.repeat(9)}";\n`);
+        for (const name of changed) await f.write(`src/core/${name}.ts`, "export {};\n");
+      },
+      async () => {
+        await move(f, moving);
+        for (const name of changed)
+          await f.write(`src/core/${name}.ts`, `export const text = "${"x".repeat(6_000)}";\n`);
+      },
+      [...moving, ...changed].map((name) => `See \`${name}.ts\`.`).join("\n"),
+    );
+    expect(Buffer.byteLength(listing.moved!.join(""))).toBeLessThanOrEqual(2 * 1024);
+    expect(listing.notRead).toHaveLength(24);
+    expect(listing.moved!.length + 24 + listing.notReadMore!).toBe(70);
+  });
+
+  it("ties a shared name to the file whose folder the document writes (ADR-1134)", async () => {
+    const f = await documented();
+    const places = ["src/deep/er/host/main.ts", "src/deep/er/core/main.ts"];
+    // Two files end in `parts/index.ts`, so it points to neither.
+    const alike = ["src/one/parts/index.ts", "src/two/parts/index.ts"];
+    const scene = async (value: string) => {
+      for (const place of [...places, ...alike])
+        await f.write(place, `export const waits = "${value}";\n`);
+    };
+    const { listing } = await listedAfter(
+      f,
+      () => scene("short"),
+      () => scene("x".repeat(9_000)),
+      "`host/main.ts` waits 60 seconds, unlike the other `main.ts` and `parts/index.ts`.",
+    );
+    expect(listing.notRead).toEqual([places[0]]);
+  });
+
   it("lists a folder whose changes are larger than one question carries (ADR-1134)", async () => {
     const f = await documented();
     for (const name of ["one/a", "one/b", "two/c"])

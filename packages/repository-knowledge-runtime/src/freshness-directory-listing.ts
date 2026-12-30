@@ -22,6 +22,13 @@ export interface FreshnessDirectoryListing {
    * one of them is not settled by this evidence.
    */
   notRead?: string[];
+  /** How many more of them `notRead` has no room for, left out when there is none. */
+  notReadMore?: number;
+  /**
+   * The moved files the document speaks of, each as "old place → new place", left out when there is
+   * none. It tells all there is to a file that only moved.
+   */
+  moved?: string[];
 }
 
 /** What `git diff --name-status` tells of one changed file. */
@@ -41,6 +48,10 @@ const MAXIMUM_NEAR_FILES = 16;
 const NEAR_CANDIDATES = 32;
 /** The most unread files a list names, the least deep first. */
 const MAXIMUM_NOT_READ = 24;
+/** The most bytes of moves a list names; a file whose move has no room is named as not read. */
+const MAXIMUM_MOVED_BYTES = 2 * 1024;
+/** Git's status of a file that moved without a change. */
+const ONLY_MOVED = "R100";
 
 type Kind = "added" | "deleted" | "moved" | "modified";
 const KINDS: readonly Kind[] = ["added", "deleted", "moved", "modified"];
@@ -196,8 +207,9 @@ const spokenWords = (text: string): string =>
 
 /**
  * Whether a document speaks of a file: it links it, writes its name, or says the two or more words
- * of its name in order ("the history reader" for `history-reader.mjs`). One word is no name, and a
- * name that several of `files` share, such as `main.tsx`, points to none of them.
+ * of its name in order ("the history reader" for `history-reader.mjs`). One word is no name. A name
+ * that several of `files` share, such as `main.tsx`, points to one of them only when it is written
+ * with folders that no other has (`host/main.tsx`).
  */
 function speaksOf(
   finding: DocumentFreshnessFindingV1,
@@ -207,19 +219,30 @@ function speaksOf(
   const linked = new Set(finding.references.map((reference) => reference.target));
   const words = spokenWords(documentText);
   const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-  const holders = new Map<string, number>();
-  for (const { path, renamedTo } of files) {
-    const name = nameOf(renamedTo ?? path);
-    holders.set(name, (holders.get(name) ?? 0) + 1);
-  }
+  const holders = new Map<string, FreshnessChangedFile[]>();
+  for (const file of files)
+    for (const name of new Set([nameOf(file.path), nameOf(file.renamedTo ?? file.path)]))
+      holders.set(name, [...(holders.get(name) ?? []), file]);
+  const endsWith = (path: string, end: string) => `/${path}`.endsWith(`/${end}`);
+  const writtenWithItsFolder = (path: string, sharing: readonly FreshnessChangedFile[]) => {
+    const names = path.split("/");
+    return names.slice(0, -1).some((_, start) => {
+      const end = names.slice(start).join("/");
+      return (
+        words.includes(spokenWords(end)) &&
+        sharing.filter((file) => endsWith(file.path, end) || endsWith(file.renamedTo ?? "", end))
+          .length === 1
+      );
+    });
+  };
   const speaksOfPath = (path: string) => {
+    if (linked.has(path)) return true;
     const name = nameOf(path);
+    const sharing = holders.get(name) ?? [];
+    if (sharing.length > 1) return writtenWithItsFolder(path, sharing);
     const spoken = spokenWords(name.replace(/(?<=.)\..*$/u, ""));
     return (
-      linked.has(path) ||
-      ((holders.get(name) ?? 0) < 2 &&
-        (words.includes(spokenWords(name)) ||
-          (spoken.trim().includes(" ") && words.includes(spoken))))
+      words.includes(spokenWords(name)) || (spoken.trim().includes(" ") && words.includes(spoken))
     );
   };
   return ({ path, renamedTo }) =>
@@ -241,6 +264,20 @@ function nearestFirst(
   return [...files].sort(
     (left, right) => rank(left) - rank(right) || left.path.localeCompare(right.path),
   );
+}
+
+/** The moves of the files the document speaks of that a list has room to name, by the old place. */
+function namedMoves(spokenOf: readonly FreshnessChangedFile[]): Map<string, string> {
+  const moves = new Map<string, string>();
+  let bytes = 0;
+  for (const { status, path, renamedTo } of spokenOf) {
+    if (kindOf(status) !== "moved" || renamedTo === null) continue;
+    const move = `${path} → ${renamedTo}`;
+    if (bytes + Buffer.byteLength(move) > MAXIMUM_MOVED_BYTES) continue;
+    bytes += Buffer.byteLength(move);
+    moves.set(path, move);
+  }
+  return moves;
 }
 
 /**
@@ -270,12 +307,18 @@ export async function listedDirectoryChange(input: {
   const missedBefore = (file: { path: string; renamedTo: string | null }) =>
     input.lacked.includes(file.renamedTo ?? file.path);
   const nearest = nearestFirst(isSpokenOf, files);
+  const spokenOf = nearest.filter(isSpokenOf);
+  const moves = namedMoves(spokenOf);
+  const toldByItsMove = (file: FreshnessChangedFile) =>
+    file.status === ONLY_MOVED && moves.has(file.path);
   const lacked = nearest.filter(missedBefore);
   // What was lacked needs the room that files of no name in the document would take.
   const onlyNamed = input.onlyNamed || lacked.length > 0;
   const candidates = [
     ...lacked,
-    ...nearest.filter((file) => !missedBefore(file) && (!onlyNamed || isSpokenOf(file))),
+    ...nearest.filter(
+      (file) => !missedBefore(file) && !toldByItsMove(file) && (!onlyNamed || isSpokenOf(file)),
+    ),
   ].slice(0, NEAR_CANDIDATES);
   for (const change of await input.changesOf(candidates)) {
     if (near.length >= Math.min(MAXIMUM_NEAR_FILES, input.room)) break;
@@ -307,17 +350,19 @@ export async function listedDirectoryChange(input: {
     after: await foldersBelow(root, finding.currentRevision, path),
   });
   const read = new Set(near.map((change) => change.path));
-  const notRead = nearestFirst(isSpokenOf, files)
-    // The list tells all there is to a file that only moved.
-    .filter((file) => file.status !== "R100" && isSpokenOf(file) && !read.has(file.path))
-    .slice(0, MAXIMUM_NOT_READ)
+  const notRead = spokenOf
+    .filter((file) => !toldByItsMove(file) && !read.has(file.path))
     .map((file) => file.renamedTo ?? file.path);
   return {
     near,
     listing: {
       unread: files.length - near.length,
       lines,
-      ...(notRead.length === 0 ? {} : { notRead }),
+      ...(notRead.length === 0 ? {} : { notRead: notRead.slice(0, MAXIMUM_NOT_READ) }),
+      ...(notRead.length > MAXIMUM_NOT_READ
+        ? { notReadMore: notRead.length - MAXIMUM_NOT_READ }
+        : {}),
+      ...(moves.size === 0 ? {} : { moved: [...moves.values()] }),
     },
   };
 }
