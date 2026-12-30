@@ -2,7 +2,7 @@
 // like the check against the owner rules (ADR-0973), because it only waits for the provider's answers.
 import type { AgentMemoryGroundResult } from "./agent-memory-ground.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
-import { runResidentMemoryPass } from "./resident-memory-pass.js";
+import { residentJudgment } from "./resident-judgments.js";
 import { residentPasses, type NextPass, type ResidentPasses } from "./resident-passes.js";
 
 /** A pause, a missing delegation, or a spent ceiling lasts minutes at least. */
@@ -36,16 +36,7 @@ export function startResidentMemoryGround(
     onFailure: (error) => worker.onFailure(error, "memory_ground"),
     stopped: () => signal.aborted,
     async pass() {
-      const result = await runResidentMemoryPass(
-        worker,
-        signal,
-        "ground",
-        async (context, store) => {
-          // Loaded only here, so the hook bundle never carries the judgment (ADR-0542).
-          const { judgeMemoryGround } = await import("./agent-memory-ground.js");
-          return await judgeMemoryGround(context, store);
-        },
-      );
+      const result = await residentJudgment(worker, "memory_ground", signal);
       if (result === null) return null;
       if (tellsSomething(result)) worker.onMemoryGround?.(result);
       return nextGroundPass(result);
