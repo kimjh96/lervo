@@ -21,8 +21,17 @@ const ADDED = 3;
 /** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
 const LANDED_MS = 900;
 const SCROLLED_MS = 300;
-/** How far up the reader stands as the live page lands: at the end, a little, and most of a view above it. */
-const UP_PX = [0, 120, 600];
+/**
+ * Where the reader stands as the live page lands: `up` px above the end, which is at it, a little, and
+ * most of a view above it.
+ */
+const STANDS = [0, 120, 600].map((up) => [`${up} px above the end`, { up }]);
+/**
+ * The same where the first of the missing rows comes `under` px below the view's top. The list takes
+ * the first height of a row that starts within its start room, 62 px, for one above the reader, unless
+ * that row opens its space there (Orin, pli_8a1ba0cc).
+ */
+const UNDER_TOP = [10, 40].map((under) => [`${under} px below the view's top`, { under }]);
 /** The frames within which the rows of a live page have mounted. */
 const MOUNT_FRAMES = 5;
 /** The fewest rows that must stay in view for a check to judge them. */
@@ -38,6 +47,7 @@ const STILL_PX = 1;
 const DIFFERS = {
   "rows missing among those in view": { missing: [36, 37, 38] },
   "rows missing in the middle of the view": { missing: [32, 33, 34] },
+  "rows missing under the first ones in view": { missing: [24, 25, 26], stands: UNDER_TOP },
   "rows missing just above the view": { missing: [24, 25, 26] },
   "rows missing far above": { missing: [5, 6, 7] },
   "an old row that says something else now, and rows after the last": {
@@ -62,14 +72,14 @@ const pagesThatDiffer = ({ missing, changed }) => {
 };
 
 /**
- * Lands `live` over the saved rows, which the reader scrolled up by `up` px, and holds the entrances
+ * Lands `live` over the saved rows, which the reader scrolled up to `stand`, and holds the entrances
  * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
  * row in view then stands from its place, how many rows above the view have yet to open, and which
  * rows stand in view before and at rest.
  */
-const landOver = (page, theme, { saved, live }, up) =>
+const landOver = (page, theme, { saved, live }, stand) =>
   page.evaluate(
-    async ([mode, before, after, back, waits]) => {
+    async ([mode, before, after, { up = 0, under }, waits]) => {
       const driver = globalThis.__mainArea;
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -85,8 +95,19 @@ const landOver = (page, theme, { saved, live }, up) =>
       driver.open(mode);
       driver.bringLanes([before]);
       await pause(waits.landed);
-      if (back > 0) {
-        log().scrollBy(0, -back);
+      if (under !== undefined) {
+        // The first missing row comes where the first saved row that a later one follows starts now.
+        const next = before.findIndex(({ text }, at) => text !== after[at].text);
+        const name = /Row \d+\./u.exec(before[next].text)[0];
+        const row = [...log().querySelectorAll("[data-index]")].find((each) =>
+          each.textContent.includes(name),
+        );
+        const below = () => row.getBoundingClientRect().top - log().getBoundingClientRect().top;
+        log().scrollBy(0, below() - under);
+        await pause(waits.scrolled);
+        if (Math.abs(below() - under) > 1) throw new Error(`the row stands ${below()} px under`);
+      } else if (up > 0) {
+        log().scrollBy(0, -up);
         await pause(waits.scrolled);
       }
       const first = inView();
@@ -129,7 +150,7 @@ const landOver = (page, theme, { saved, live }, up) =>
       theme,
       saved,
       live,
-      up,
+      stand,
       { landed: LANDED_MS, scrolled: SCROLLED_MS, frames: MOUNT_FRAMES, watched: WATCHED_MS },
     ],
   );
@@ -197,14 +218,14 @@ export const openingStillChecks = (theme) =>
     ],
   ]).concat(
     Object.entries(DIFFERS).flatMap(([what, differs]) =>
-      UP_PX.map((up) => [
-        `a live page with ${what} carries no row in view at once, ${up} px above the end, in ${theme}`,
+      (differs.stands ?? STANDS).map(([where, stand]) => [
+        `a live page with ${what} carries no row in view at once, ${where}, in ${theme}`,
         async (page) => {
           const { went, stayed, opensAbove, before, after } = await landOver(
             page,
             theme,
             pagesThatDiffer(differs),
-            up,
+            stand,
           );
           const told = `${theme}: ${JSON.stringify({ went, stayed, opensAbove, before, after })}`;
           assert.ok(stayed >= LEAST_ROWS, `${told}: too few rows in view to judge`);
