@@ -30,21 +30,13 @@ The snapshot id and the content snapshot id (`packages/repository-knowledge/src/
 
 Entries are keyed by their digests and the header never changes, so storing the index writes again only the shards that hold a moved group.
 
-### Ids of the old scheme are still read
+### An id of the old scheme names no current snapshot
 
-`packages/repository-knowledge/src/legacy-snapshot-ids.ts` makes ids of scheme 1. Three stored things can name one:
+A compiled bundle names its scheme in `sourceSnapshotScheme`. A bundle that names another scheme, or none, is stale (`packages/repository-knowledge/src/concept-freshness.ts`). A generation manifest (`packages/repository-knowledge/src/lint-query.ts`) and a normalization candidate (`packages/repository-knowledge/src/document-normalization.ts`) are current only when they hold the id of now.
 
-| Stored                                      | How the scheme is known                                          | Judged in                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------- |
-| A compiled bundle's publication snapshot id | `sourceSnapshotScheme: 2` in the bundle; no field means scheme 1 | `packages/repository-knowledge/src/concept-freshness.ts`      |
-| A generation manifest                       | Its name matches the new id, or else the old one                 | `packages/repository-knowledge/src/lint-query.ts`             |
-| A normalization candidate                   | Its id matches the new id, or else the old one                   | `packages/repository-knowledge/src/document-normalization.ts` |
-
-A bundle of any other scheme is stale. The new CLI therefore calls nothing stale only because the definition changed. The next compile writes ids of scheme 2, which changes the id in the generated index, the bundle, and the manifest once.
+Until 2026-12-30 ids of scheme 1 were made again to compare with, so that nothing read as stale only because the definition changed. That reading is gone. On that day the 8 registered repositories and their 8 store views held no bundle, manifest, or candidate that was current by an old id alone. The day before, one candidate was.
 
 A kept index of schema 1 is not used. A stored corpus belongs to one build, so a new CLI prepares once in full anyway.
-
-The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no bundle, manifest, or candidate without a scheme is left in a registered repository.
 
 ## Alternatives
 
@@ -54,9 +46,9 @@ The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no 
 
 ## Verification
 
-- `packages/repository-knowledge/test/kept-scan-index.test.ts` checks that an edit moves only its own group, that the replaced index equals the index of a full scan, that the content and publication ids stay when only the revision moves, also in a group that holds both, and that ids of scheme 1 equal ids the old code made. It also holds the scan, content, and publication ids scheme 2 gave one scan when it was defined, so a change of what an id covers fails until the scheme moves with it.
-- `packages/repository-knowledge/test/patched-corpus.test.ts`, `concept-publication-lint.test.ts`, and `document-normalization-stale-selection.test.ts` in the same folder check each stored thing of scheme 1: it is current until a source moves.
-- Ten planted faults each fail `kept-scan-index.test.ts`: the units, the sources, the scheme, or the group names left out of an id; groups of another size; a revision's source or unit kept in the content id; a revision or inner units kept in the publication id; and other units than whole files read for the old id.
+- `packages/repository-knowledge/test/kept-scan-index.test.ts` checks that an edit moves only its own group, that the replaced index equals the index of a full scan, and that the content and publication ids stay when only the revision moves, also in a group that holds both. It also holds the scan, content, and publication ids scheme 2 gave one scan when it was defined, so a change of what an id covers fails until the scheme moves with it.
+- `packages/repository-knowledge/test/patched-corpus.test.ts`, `concept-publication-lint.test.ts`, and `document-normalization-stale-selection.test.ts` in the same folder check each stored thing: it is current until a source moves, and one that names another scheme or snapshot is stale.
+- When the decision was made, ten planted faults each failed `kept-scan-index.test.ts`: the units, the sources, the scheme, or the group names left out of an id; groups of another size; a revision's source or unit kept in the content id; and a revision or inner units kept in the publication id.
 - [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md#ids-made-of-group-hashes) compare each part at this repository's size and at ten times it, and built CLIs at this size.
 
 ## Limits
@@ -64,6 +56,5 @@ The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no 
 - The number of groups is fixed, so one group grows with the repository: an edit costs 1/256 of it per edited source's group. An edit of files in every group costs the whole.
 - A full scan makes its ids and its index with more work than before: about 140 ms more CPU time for this repository when that part runs alone. Eight pairs of queries that scanned in full showed no difference beyond their spread, but sixteen later pairs took about half a second longer, because each shard of the index was forced to the disk. [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) no longer does that, and [sixteen pairs at each of two sizes](../../../../evidence/quality/knowledge-query-combined-changes.md#final-against-before) then showed no difference in wall time.
 - Finding the units of moved versions among kept ones, checking every file's stat, and reading the stored corpus and index still follow the repository. [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) covers the check and the reading.
-- While a repository keeps a bundle without a scheme, each query after an edit also makes the old publication id from every source and whole-file unit. That costs more than the change saves: about 24 ms more CPU time per query at the paired median, higher in 13 of 20 pairs. It is accepted because, without it, a bundle would read as stale only because the definition changed. It ends for a repository at its next compile, which can be weeks away, and for all of them when `pli_07017eabf4a9955d94259501` removes the old reading.
 - An older CLI reads a bundle of scheme 2 as stale.
 - Ids already written in evidence and events stay as they are. An id of scheme 1 and one of scheme 2 cannot be compared.

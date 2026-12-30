@@ -54,7 +54,6 @@ import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js"
 import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { compileRepositoryPathPatterns } from "./knowledge-intake-policy.js";
-import { namesScan } from "./legacy-snapshot-ids.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -1250,7 +1249,7 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
     })),
   });
   if (
-    namesScan(input.candidate.sourceSnapshotId, input.scan) &&
+    input.candidate.sourceSnapshotId === input.scan.snapshotId &&
     canonicalJson(expectedWorkset) !== canonicalJson(input.candidate.workset)
   )
     staleCandidate("the workset does not match the current normalization lifecycle");
@@ -2436,7 +2435,7 @@ export async function createDocumentNormalizationPlan(input: {
   });
   const blockers: DocumentNormalizationPlan["blockers"] = [];
   if (
-    !namesScan(input.candidate.sourceSnapshotId, scan) ||
+    input.candidate.sourceSnapshotId !== scan.snapshotId ||
     policy.publication.language !== input.candidate.outputLanguage
   )
     blockers.push({ code: "candidate_stale", path: ".lervo/knowledge/policy.yaml" });

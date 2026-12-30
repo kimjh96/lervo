@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_309053efc877edcabca0799d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge queries after an edit no longer make the older snapshot id again to compare it with a stored bundle."
