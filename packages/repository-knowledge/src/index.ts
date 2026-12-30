@@ -64,6 +64,7 @@ export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
+export { gitBlobName } from "./git-blob-name.js";
 export * from "./git-ignored-paths.js";
 export {
   followProcessCostScopes,
