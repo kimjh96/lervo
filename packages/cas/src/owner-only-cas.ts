@@ -2,7 +2,7 @@ import { chmod, lstat, mkdir, opendir, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { syncDirectory } from "@lervo/filesystem-durability";
-import type { ArtifactPutResult, ArtifactStore } from "@lervo/storage-contract";
+import { artifactUri, type ArtifactPutResult, type ArtifactStore } from "@lervo/storage-contract";
 
 import { CasError, FileSystemCas } from "./cas.js";
 
@@ -116,7 +116,7 @@ export class OwnerOnlyFileSystemCas implements ArtifactStore {
     const page = selected.slice(0, limit);
     const items = await Promise.all(
       page.map(async (hash) => {
-        const uri = `lervo-cas://sha256/${hash}`;
+        const uri = artifactUri(`sha256:${hash}`);
         const bytes = await this.delegate.get(uri);
         const metadata = await stat(resolve(this.root, "sha256", hash.slice(0, 2), hash.slice(2)));
         return { uri, byteCount: bytes.byteLength, modifiedAt: metadata.mtime.toISOString() };
