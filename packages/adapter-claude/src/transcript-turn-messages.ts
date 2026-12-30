@@ -100,6 +100,24 @@ interface UserLine {
  * transcript older than `turnPromptId` names the prompt by `promptId`, or by the line's `uuid`.
  */
 export function claudeTurnPrompt(line: string): string | null {
+  return promptLine(line)?.id ?? null;
+}
+
+/** The text of a line that starts a turn; null for any other line. */
+export function claudeTurnPromptText(line: string): string | null {
+  const prompt = promptLine(line);
+  if (prompt === null) return null;
+  return prompt.blocks
+    .flatMap((block) => {
+      if (typeof block === "string") return [block];
+      const { type, text } = (block ?? {}) as Block;
+      return type === "text" && typeof text === "string" ? [text] : [];
+    })
+    .join("\n");
+}
+
+/** What starts a turn: the prompt's ID and its content's blocks; null for any other line. */
+function promptLine(line: string): { id: string; blocks: unknown[] } | null {
   if (!line.includes('"user"')) return null;
   let record: UserLine;
   try {
@@ -123,6 +141,6 @@ export function claudeTurnPrompt(line: string): string | null {
   )
     return null;
   for (const id of [record.turnPromptId, record.promptId, record.uuid])
-    if (typeof id === "string" && id !== "") return id;
+    if (typeof id === "string" && id !== "") return { id, blocks };
   return null;
 }

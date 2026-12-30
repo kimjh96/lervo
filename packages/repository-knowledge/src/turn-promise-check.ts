@@ -1,6 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
+import { shownWorkRecord, workForCheck } from "./owner-rule-turn-check-work.js";
 
 /**
  * ADR-1131: the independent check of one promise the turn judgment named (ADR-0747). The model reads
@@ -9,11 +10,6 @@ import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.
  * taken to exist on the check's word alone.
  */
 export const TURN_PROMISE_CHECK_TASK = "turn_promise_check";
-
-/** The most recently changed records of the agent a check reads, beside those the message names. */
-export const TURN_PROMISE_CHECK_RECORDS = 40;
-/** How much of a record's ID, from its start, a message gives at least when it names the record. */
-const NAMED_ID_CHARACTERS = 12;
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -48,15 +44,7 @@ export const turnPromiseCheckInstruction = [
  * the promise stays the check's to read.
  */
 export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): OpenWork {
-  const isNamed = ({ itemId }: OpenWork[number]) =>
-    lastMessage.includes(itemId.slice(0, NAMED_ID_CHARACTERS));
-  const own = openWork
-    .filter(({ others }) => others !== true)
-    .toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
-  return [
-    ...openWork.filter((record) => record.others === true && isNamed(record)),
-    ...own.filter((record, at) => at < TURN_PROMISE_CHECK_RECORDS || isNamed(record)),
-  ];
+  return workForCheck(lastMessage, openWork, ({ others }) => others !== true);
 }
 
 /** The request of one check, with `openWork` as `turnPromiseCheckWork` gave it. */
@@ -71,9 +59,7 @@ export function turnPromiseCheckRequest(input: {
     responseContract: { schemaVersion: 1, schema: turnPromiseCheckResponseSchema },
     untrustedLastMessage: input.lastMessage,
     untrustedQuote: input.quote,
-    untrustedOpenWork: input.openWork.map(
-      ({ elsewhere: _elsewhere, others: _others, changedAt: _changedAt, ...record }) => record,
-    ),
+    untrustedOpenWork: input.openWork.map(shownWorkRecord),
   };
 }
 

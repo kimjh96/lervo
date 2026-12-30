@@ -11,6 +11,7 @@ import {
   TURN_JUDGMENT_RECORD_PATH,
   uncheckedCorrections,
   writeTurnJudgments,
+  type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
@@ -891,6 +892,42 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect(
       ownerRuleViolatedItems([named!, holding!], later, [], { records: [], unreadable: 0 }),
     ).toMatchObject([{ count: 2 }]);
+  });
+
+  it("checks a break in the turn it stands in, and ends the turn when the turn keeps the rule (ADR-1133)", async () => {
+    // What keeps the rule stands in the turn's other message, which the item alone never showed.
+    const keptBy = "대표님이 영어 문장을 그대로 달라고 하셨어요.";
+    const checks: Parameters<OwnerRuleTurnAsk>[0][] = [];
+    const judge = englishJudge([]);
+    const { root, ports, input } = await setUp({
+      lines: [],
+      ask: async (call) => {
+        if (call.stage !== "check") return judge(call);
+        checks.push(call);
+        const { messages } = (call.request as unknown as { untrustedTurn: { messages: string[] } })
+          .untrustedTurn;
+        const kept = messages.find((message) => message === keptBy) ?? null;
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, clause: "Korean", breaks: "Now the diffs.", kept, why: "It." },
+        };
+      },
+    });
+    const path = resolve(root, "session.jsonl");
+    const prompt = { type: "user", uuid: "u1", promptId: "p1", message: { content: "Show it." } };
+    await writeFile(
+      path,
+      `${[JSON.stringify(prompt), assistant("m1", "Now the diffs."), assistant("m2", keptBy)].join("\n")}\n`,
+    );
+    ports.transcript = readTurnTranscript;
+    ports.transcriptEnd = async (file) => (await stat(file)).size;
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(checks).toMatchObject([
+      { tier: "strong", request: { untrustedTurn: { asked: "Show it." } } },
+    ]);
+    expect(await record(root)).toMatchObject([
+      { status: "judged", rules: [{ ruleId: RULE.ruleId, result: "cleared" }], violations: [] },
+    ]);
   });
 
   it("confirms a message again once in a turn of many MiB, over the stretch its first judgment read", async () => {
