@@ -6,10 +6,8 @@ import {
   type TranscriptPosition,
 } from "./terminal-transcript-position.js";
 import type { QueuedTerminalSkillTurn } from "./terminal-skill-queue.js";
-import {
-  transcriptNamesSkills,
-  transcriptSkillIdentifiers,
-} from "./terminal-skill-transcript-adapters.js";
+import { transcriptSkillIdentifiers } from "./terminal-skill-transcript-adapters.js";
+import { transcriptNamesSkills } from "./terminal-skill-transcript-capability.js";
 
 export const MAXIMUM_SKILL_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
 const CLAUDE_FILE_HISTORY = new Set(["file-history-snapshot", "file-history-delta"]);

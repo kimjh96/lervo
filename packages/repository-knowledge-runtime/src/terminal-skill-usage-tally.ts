@@ -1,6 +1,6 @@
 import type { EventEnvelope } from "@lervo/schemas";
 
-import { transcriptNamesSkills } from "./terminal-skill-transcript-adapters.js";
+import { transcriptNamesSkills } from "./terminal-skill-transcript-capability.js";
 
 export const TERMINAL_SKILL_USAGE_EVENT_TYPES = [
   "terminal.skill.observed",

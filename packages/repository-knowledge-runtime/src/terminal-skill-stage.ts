@@ -16,10 +16,8 @@ import {
   type QueuedTerminalSkillTurn,
 } from "./terminal-skill-queue.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
-import {
-  transcriptNamesSkills,
-  transcriptSkillIdentifiers,
-} from "./terminal-skill-transcript-adapters.js";
+import { transcriptSkillIdentifiers } from "./terminal-skill-transcript-adapters.js";
+import { transcriptNamesSkills } from "./terminal-skill-transcript-capability.js";
 import { observePracticeWork } from "./practice-observation.js";
 import { refreshTerminalSkillUsage } from "./terminal-skill-usage-state.js";
 import { withProcessCostScope } from "@lervo/repository-knowledge";
