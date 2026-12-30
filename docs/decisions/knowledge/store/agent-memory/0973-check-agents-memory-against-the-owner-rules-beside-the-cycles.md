@@ -8,6 +8,7 @@ Amended by: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a
 Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (the comparison of decision records fills the same gaps)
 Amended by: [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (an entry just written or delivered waits behind open suspicions)
 Amended by: [ADR-1079](1079-ask-about-an-entry-once-an-agent-reads-it.md) (a change in the store arms a pass too)
+Amended by: [ADR-1147](../../maintenance/cycle-observation/1147-judge-beside-the-cycles-in-a-process-of-its-own.md) (a pass runs in a process of its own beside the resident)
 Related: [ADR-0962](../../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) (work that only waits leaves the cycle), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_523f7997bf42d2b4dba840b0
 
 ## Context

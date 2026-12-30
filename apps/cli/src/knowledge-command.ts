@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { LintPreparationCache } from "@lervo/repository-knowledge";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { JUDGMENT_WORKER_FLAG } from "./resident-judgment-worker.js";
 import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
 import type { CliIo, CliServices } from "./types.js";
 
@@ -75,6 +76,23 @@ async function runKnowledgeRulesFamily(
   return (await import("./knowledge-store-command.js")).runKnowledgeRules(args, io);
 }
 
+/** `lervo knowledge worker`: a resident, one of the processes a resident starts, or one cycle. */
+async function runKnowledgeWorkerSubcommand(args: readonly string[], io: CliIo): Promise<number> {
+  if (args.includes(PROJECTION_WORKER_FLAG))
+    return (await import("./resident-projection-command.js")).runResidentProjectionWorker(io);
+  if (args.includes(JUDGMENT_WORKER_FLAG))
+    return (await import("./resident-judgment-command.js")).runResidentJudgmentWorker(io);
+  if (args.includes("--host"))
+    return (await import("./knowledge-host-resident-command.js")).runHostKnowledgeResidentsCommand(
+      args,
+      io,
+    );
+  return (await import("./knowledge-worker-command.js")).runKnowledgeWorkerCommand(args, io, {
+    startProjections: (await import("./resident-projection-process.js")).residentProjectionProcess,
+    startJudgments: (await import("./resident-judgment-process.js")).residentJudgmentProcess,
+  });
+}
+
 /** Runs one `lervo knowledge` subcommand, loading that subcommand's code alone (ADR-1102). */
 export async function runKnowledgeCommand(
   args: string[],
@@ -115,22 +133,7 @@ export async function runKnowledgeCommand(
       args.slice(1),
       io,
     );
-  if (subcommand === "worker" && args.includes(PROJECTION_WORKER_FLAG))
-    return (await import("./resident-projection-command.js")).runResidentProjectionWorker(io);
-  if (subcommand === "worker")
-    return args.includes("--host")
-      ? (await import("./knowledge-host-resident-command.js")).runHostKnowledgeResidentsCommand(
-          args.slice(1),
-          io,
-        )
-      : (await import("./knowledge-worker-command.js")).runKnowledgeWorkerCommand(
-          args.slice(1),
-          io,
-          {
-            startProjections: (await import("./resident-projection-process.js"))
-              .residentProjectionProcess,
-          },
-        );
+  if (subcommand === "worker") return runKnowledgeWorkerSubcommand(args.slice(1), io);
   if (subcommand === "refresh")
     return (await import("./knowledge-migration-command.js")).runKnowledgeMigration({
       args: args.slice(1),
