@@ -51,7 +51,7 @@ Under `store` authority, canonicalization and normalization keep running, but Le
   - the repository policy at `repository` authority;
   - no other file under a moved root or `docs/instructions/generated/`, such as one left before the cleanup merges or one whose item the store removed.
 
-  Building the base writes only the contents the repository's object store does not hold yet, so a store version that changes a few documents costs a few writes, not one for every document the store holds.
+  `packages/repository-knowledge-runtime/src/knowledge-store-view-base-commit.ts` builds the base commit. It writes only the contents the repository's object store does not hold yet, so a store version that changes a few documents costs a few writes, not one for every document the store holds.
 
   A file the checkout already holds keeps its mode in the base. The base commit takes the date of the commit it is built on. A bridge record in the base names the entrypoint bytes the base holds, pending proposals included ([ADR-0912](../../decisions/knowledge/repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)).
 
