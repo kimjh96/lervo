@@ -95,14 +95,15 @@ const TALLER_WHILE_OPENING = {
 const FRAME_MS = 1000 / 60;
 /**
  * The most of its whole height a row may open by in one frame: the fade easing's steepest frame of
- * `enter` opens 0.13 of it.
+ * `enter` opens 0.13 of it, and growth on the way makes what is left steeper.
  */
-const MOST_A_FRAME = 0.2;
+const MOST_A_FRAME = 0.25;
 
 /**
  * Brings a reply to the live end, holds its entrance halfway, makes its row taller there with
  * `calls`, and then takes the entrance to its end a frame's time at a time. Answers how tall the row
- * stood before and after the change, at each of those moments, and once the entrance was over.
+ * stood before and after the change, at each of those moments, and once the entrance was over, and
+ * whether the entrance still ends when it would have.
  */
 const tallerWhileOpening = (page, calls) =>
   page.evaluate(
@@ -135,9 +136,12 @@ const tallerWhileOpening = (page, calls) =>
       at(0.5);
       await settled();
       const before = height();
+      const times = () => moves.map(({ currentTime }) => currentTime);
+      const were = times();
       for (const [call, ...given] of changes) globalThis.__mainArea[call](...given);
       await settled();
       const grown = height();
+      const onTime = times().every((time, at) => time === were[at]);
       // Each of the row's own motions goes on from where it stands, so what the growth moved counts.
       const left = () =>
         Math.max(
@@ -152,7 +156,7 @@ const tallerWhileOpening = (page, calls) =>
       for (const move of moves) move.finish();
       await frame();
       await frame();
-      return { moves: moves.length, before, grown, heights, after: height() };
+      return { moves: moves.length, onTime, before, grown, heights, after: height() };
     },
     [ROWS, calls, FRAME_MS],
   );
@@ -189,9 +193,13 @@ export const rowOpeningChecks = (theme, open) => [
         for (const [call, ...given] of named) globalThis.__mainArea[call](...given);
       }, first);
       await settle(page);
-      const { moves, before, grown, heights, after } = await tallerWhileOpening(page, calls);
+      const { moves, onTime, before, grown, heights, after } = await tallerWhileOpening(
+        page,
+        calls,
+      );
       const told = `${theme}: ${JSON.stringify({ before, grown, heights, after })}`;
       assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      assert.ok(onTime, `${told}: the growth put off the end of the opening`);
       assert.ok(after - before > least, `${told}: the row grew too little to judge`);
       assert.ok(
         Math.abs(grown - before) <= DOWN_TOLERANCE,

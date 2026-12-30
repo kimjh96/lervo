@@ -7,7 +7,7 @@ const OPENS_MS = 200;
 
 /**
  * A row 40 px tall whose content the test resizes, with the browser's parts the move uses. Its easing
- * is even, so the time it is at tells how far it has opened.
+ * is even, so the time it is at tells how far it has gone.
  */
 function openingRow(grows: boolean, margins?: Parameters<typeof moveSpace>[1]["margins"]) {
   class Part {}
@@ -26,6 +26,7 @@ function openingRow(grows: boolean, margins?: Parameters<typeof moveSpace>[1]["m
     currentTime: 0,
     effect: {
       setKeyframes: (frames: Keyframe[]) => (page.frames = frames),
+      getKeyframes: () => page.frames,
       getComputedTiming: () => ({ progress: animation.currentTime / OPENS_MS }),
     },
     addEventListener: (type: string, listener: () => void) =>
@@ -60,17 +61,23 @@ function openingRow(grows: boolean, margins?: Parameters<typeof moveSpace>[1]["m
     },
   );
   vi.stubGlobal("requestAnimationFrame", (next: () => void) => (page.next = next));
+  /** What the move's keyframes give a property at its time, or nothing without keyframes. */
+  const moving = (property: string) => {
+    const at = animation.currentTime / OPENS_MS;
+    const stops = page.frames.map((frame, index) => ({
+      offset: frame.offset ?? index / (page.frames.length - 1),
+      px: Number.parseFloat(String(frame[property] ?? 0)),
+    }));
+    const next = stops.findIndex(({ offset }) => offset >= at);
+    const [from, to] = [stops[Math.max(0, next - 1)], stops[next]];
+    if (from === undefined || to === undefined) return undefined;
+    const way = to.offset === from.offset ? 1 : (at - from.offset) / (to.offset - from.offset);
+    return from.px + (to.px - from.px) * way;
+  };
   /** The height on screen: its content's own without keyframes, or the move's at its time. */
-  const height = () => {
-    const [from, to] = page.frames.map((frame) => Number.parseFloat(String(frame["height"])));
-    if (from === undefined || to === undefined) return page.natural;
-    return from + (to - from) * (animation.currentTime / OPENS_MS);
-  };
+  const height = () => moving("height") ?? page.natural;
   /** The row's margin on screen at one of its sides, in a list whose gap opens with it. */
-  const margin = (side: "marginBlockStart" | "marginBlockEnd") => {
-    const [from = 0, to = 0] = page.frames.map((frame) => Number.parseFloat(String(frame[side])));
-    return from + (to - from) * (animation.currentTime / OPENS_MS);
-  };
+  const margin = (side: "marginBlockStart" | "marginBlockEnd") => moving(side) ?? 0;
   vi.stubGlobal("getComputedStyle", () => ({
     marginBlockStart: `${margin("marginBlockStart")}px`,
     marginBlockEnd: `${margin("marginBlockEnd")}px`,
@@ -120,52 +127,46 @@ function openingRow(grows: boolean, margins?: Parameters<typeof moveSpace>[1]["m
 describe("content that changes its size while its space opens", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("goes on from the size on screen to what the content grew to", () => {
+  it("goes on from the size on screen to what the content grew to, and ends when it would have", () => {
     const { animation, height, heights, grow } = openingRow(true);
     expect(heights()).toEqual(["0px", "40px"]);
     animation.currentTime = OPENS_MS / 2;
-    for (const natural of [80, 160]) {
-      grow(natural);
-      expect(height()).toBeCloseTo(20, 0);
-      expect(heights()).toEqual(["0px", `${natural}px`]);
-    }
-    expect(animation.currentTime).toBeCloseTo((OPENS_MS * 20) / 160, 0);
-  });
-
-  it("grows with its content at once when growth has lengthened it by as long as it lasts", () => {
-    const { animation, height, heights, grow } = openingRow(true);
-    // Just before it ends, each doubling takes it back by about half of its time.
-    for (const natural of [80, 160, 320]) {
-      animation.currentTime = OPENS_MS * 0.99;
-      const shown = height();
-      grow(natural);
-      if (natural === 320) break;
-      expect(height()).toBeCloseTo(shown, 0);
-    }
-    expect(heights()).toEqual(["0px", "320px"]);
-    animation.currentTime = OPENS_MS * 0.99;
-    grow(344);
-    expect(heights()).toEqual(["24px", "344px"]);
-    expect(animation.currentTime).toBe(OPENS_MS * 0.99);
+    grow(80);
+    expect(height()).toBe(20);
+    expect(animation.currentTime).toBe(OPENS_MS / 2);
+    animation.currentTime = OPENS_MS * 0.75;
+    expect(height()).toBe(50);
+    grow(170);
+    expect(height()).toBe(50);
+    animation.currentTime = OPENS_MS;
+    expect(height()).toBe(170);
   });
 
   it("takes the gap beside it on from where it stands too", () => {
     const { animation, margin, grow } = openingRow(true, { from: [-8, -6], to: [0, 0] });
-    animation.currentTime = OPENS_MS / 2;
     const margins = () => [margin("marginBlockStart"), margin("marginBlockEnd")];
+    animation.currentTime = OPENS_MS / 2;
     expect(margins()).toEqual([-4, -3]);
     grow(160);
-    expect(margins().map((px) => Math.round(px * 10) / 10)).toEqual([-4, -3]);
+    expect(margins()).toEqual([-4, -3]);
     animation.currentTime = OPENS_MS;
-    expect(margins()).toEqual([0, 0]);
+    expect(margins().map(Math.abs)).toEqual([0, 0]);
   });
 
-  it("takes content that got shorter at once", () => {
-    const { animation, heights, grow } = openingRow(true);
+  it("goes on to content that got shorter too", () => {
+    const { animation, height, grow } = openingRow(true);
     animation.currentTime = OPENS_MS / 2;
     grow(30);
-    expect(heights()).toEqual(["0px", "30px"]);
-    expect(animation.currentTime).toBe(OPENS_MS / 2);
+    expect(height()).toBe(20);
+    animation.currentTime = OPENS_MS;
+    expect(height()).toBe(30);
+  });
+
+  it("keeps its way when its content is told of at the size it has", () => {
+    const { animation, heights, grow } = openingRow(true);
+    animation.currentTime = OPENS_MS / 2;
+    grow(40);
+    expect(heights()).toEqual(["0px", "40px"]);
   });
 
   it("watches what joins while the space opens, beside what was there from the start", () => {
