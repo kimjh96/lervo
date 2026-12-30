@@ -4,7 +4,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { codedFailureMessage } from "./terminal-coded-message.js";
-import { markUnlinkedTold } from "./terminal-freshness-turn-end.js";
+import { markUnlinkedTold } from "./terminal-freshness-turn-delta.js";
 import { promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";

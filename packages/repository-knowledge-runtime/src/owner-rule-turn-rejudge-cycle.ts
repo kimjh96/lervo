@@ -119,7 +119,7 @@ async function writtenIn(
 
 /** The resident's call: governed by the delegation, the host admission, and the budget. */
 function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentAsk {
-  return async (entry, { stage, systemPrompt, request }) => {
+  return async (entry, { stage, tier, systemPrompt, request }) => {
     const key = sha256(canonicalJson([entry.turnKey, stage, canonicalJson(request)]));
     const call = await runGovernedCaptureCall({
       context,
@@ -129,6 +129,7 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
         turnEventPrefix: "ktjg",
         stage: OWNER_RULE_TURN_JUDGMENT_STAGE,
         purpose: "owner_rule_turn_rejudge",
+        ...(tier === undefined ? {} : { tier }),
       },
       systemPrompt,
       catalogEntries: [],

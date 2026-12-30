@@ -120,12 +120,14 @@ export async function recordObservedTerminalTurn(
     const repositoryRevision = await stoppedTurnRevision(input, checkout);
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
     const consultedPaths = [...new Set([...selected, ...documents].map((item) => item.path))];
+    const changes = stoppedTurnChanges(checkouts, input.lifecycle, new Date(context.occurredAt));
     const steps = await stopTurnSteps(
       input,
       ownMarker,
       transcriptEnd,
       checkout,
       checkoutRoots(checkouts).flatMap((root) => consultedPaths.map((path) => resolve(root, path))),
+      changes,
     );
     const evidence = turnKnowledgeEvidence(input, storage, ownMarker, () =>
       turnLoaded(steps, selected, checkout),
@@ -204,7 +206,7 @@ export async function recordObservedTerminalTurn(
       steps,
       query,
       consultedPaths,
-      changes: await stoppedTurnChanges(checkouts, input.lifecycle, new Date(context.occurredAt)),
+      changes: await changes,
     };
   } finally {
     if (contextEventId !== null)
@@ -245,7 +247,8 @@ function checkoutsOfStoppedTurn(
  * What the closing turn read and wrote (ADR-0852, section 5, as ADR-0874 amends it), from the same
  * transcript range its skill and memory capture read: its own prompt's start to the `Stop`'s end. A
  * source, the absolute path of a consulted document in a checkout of the turn, counts as read when
- * a call showed the model its text.
+ * a call showed the model its text. The turn is recorded even when its changes cannot be read: the
+ * steps then look for no part that names one, and the caller fails with the reason afterwards.
  */
 async function stopTurnSteps(
   input: StoppedTerminalTurn,
@@ -253,6 +256,7 @@ async function stopTurnSteps(
   end: TranscriptPosition | null,
   checkout: string,
   sources: readonly string[],
+  changes: Promise<TurnChanges>,
 ): Promise<TurnFileSteps> {
   const start =
     ownMarker === null
@@ -264,6 +268,10 @@ async function stopTurnSteps(
     end,
     workingDirectory: checkout,
     sources,
+    changed: await changes.then(
+      ({ told }) => told.flatMap((change) => change.paths),
+      () => [],
+    ),
   });
 }
 

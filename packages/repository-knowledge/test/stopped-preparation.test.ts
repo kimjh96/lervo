@@ -14,6 +14,7 @@ import {
   readStoppedPreparationRecords,
   RepositoryKnowledgeQueryIndex,
   scanConfiguredKeepingFiles,
+  snapshotConfiguredKeepingFiles,
 } from "../src/index.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
 import * as sourceUnits from "../src/repository-source-units.js";
@@ -334,6 +335,28 @@ describe("what a stopped preparation could not store", () => {
     later();
     expect((await scanConfiguredKeepingFiles(root)).unstoredPreparationCaches).toEqual([]);
     expect(await recorded(root)).toEqual([]);
+  });
+
+  it("is recorded by a snapshot ID's scan that completes, which names it to nobody", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    const snapshotId = await snapshotConfiguredKeepingFiles(root);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    later();
+    await unblock(root, "file-reads");
+    expect(await snapshotConfiguredKeepingFiles(root)).toBe(snapshotId);
+    expect(await recorded(root)).toEqual([]);
+  });
+
+  it("is recorded by a snapshot ID's scan that fails", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    const extraction = vi.spyOn(sourceUnits, "extractUnitsWithOutcome").mockImplementation(() => {
+      throw new Error("the extraction stopped");
+    });
+    await expect(snapshotConfiguredKeepingFiles(root)).rejects.toThrow("the extraction stopped");
+    extraction.mockRestore();
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 
   it("is named in a process warning when the record cannot be written, and the stop stays", async () => {

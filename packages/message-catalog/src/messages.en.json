@@ -103,9 +103,17 @@
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
     "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
   },
+  "health.brokenLinks": {
+    "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
+    "description": "One line of the health section: links in documents that lead nowhere, and amended decisions that do not name the amending one. broken and backlinks are counts."
+  },
   "health.find": {
     "defaultMessage": "Lervo health: Find unproven in 7d ({turns, select, counted {{selectedTurns, select, uncounted {unknown} other {{selectedTurns}}}/{turnCount} turns selected governing documents, {cited, select, uncounted {unknown} other {{cited}}} cited{citedUnknown, plural, =0 {} other {, unknown for {citedUnknown} turns}}; } other {}}{injection, select, known {last injection {injectedAgo} ago} other {last recorded injection unknown}}; {references} managed references{reach, select, shorter {; turn checks counted only for the last {countedFor}} other {}}{named, plural, =0 {} other {; {noQuery}/{named} turns changed canon-named paths without a query{queryUnknown, plural, =0 {} other {, {queryUnknown} unknown}}}}{selected, plural, =0 {} other {; {missed}/{governed} turns missed the canon they selected{missedUnknown, plural, =0 {} other {, {missedUnknown} unknown}}}}{unjudged, plural, =0 {} other {; code_paths_unjudged: {unjudged} turns, because a document layout or knowledge policy did not read}}{untold, plural, =0 {} other {; {untold} turns with changes Lervo could not read}}{codePaths, plural, =0 {} other {; {namedPaths, select, uncounted {unknown} other {{namedPaths}}}/{codePaths} changed code paths named by canon}}{replay, select, run {; replay of {replayCases} past changes: recall {recall, select, uncounted {unknown} other {{recall}%}}, precision {precision, select, uncounted {unknown} other {{precision}%}}} other {}}); context preparer.",
     "description": "One line of the health section: no proof in seven days that knowledge search was used. countedFor and injectedAgo are durations such as 2d; selectedTurns, cited, namedPaths, recall and precision are numbers, or uncounted when Lervo has no count; recall and precision are whole percentages."
+  },
+  "health.unlinked": {
+    "defaultMessage": "Lervo health: no other document links {open, plural, one {{open} canonical document} other {{open} canonical documents}}{alone, plural, =0 {} one { ({alone} more stands alone for a stated reason)} other { ({alone} more stand alone for a stated reason)}}; {asked, select, batch {{itemId} holds {held}, the others wait for the next batch} record {the owner''s delegate gets up to {limit} a day} turn_end {turns that change a file here are asked about up to {limit} a day} nobody {nobody is asked yet} other {who is asked is unknown}}{cause, select, none {} failed { (last look failed: {code})} other { ({code})}}.",
+    "description": "One line of the health section: documents that no other document leads to, and who is asked to link, retire, or explain them. open and alone are counts, held is how many the open work record itemId still asks about, limit is a daily bound, and code is a fixed reason code."
   },
   "hookTimes.band.none": {
     "defaultMessage": "{band}: none answered",
@@ -306,6 +314,82 @@
   "turn.stoppedUnrecorded": {
     "defaultMessage": "stopped_turn_not_recorded: Lervo could not record that this turn stopped ({failure}). If the turn's records are cut off too, the next prompt may count as part of it.",
     "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "unlinked.action.unknown": {
+    "defaultMessage": "knowledge unlinked takes no action, or alone with --reason.",
+    "description": "Refuses a wrong command line."
+  },
+  "unlinked.alone.kept": {
+    "defaultMessage": "Kept why {path} stands alone; Lervo does not ask about it again until a document links it.",
+    "description": "Confirms that a reason was kept for a document."
+  },
+  "unlinked.alone.notUnlinked": {
+    "defaultMessage": "{path} is no canonical document of this checkout that no other document links; nothing was kept.",
+    "description": "Refuses a reason for a document that is linked, not canonical, or absent."
+  },
+  "unlinked.alone.reasonTooLong": {
+    "defaultMessage": "--reason takes at most {limit} characters.",
+    "description": "Refuses a reason past the bound."
+  },
+  "unlinked.alone.usage": {
+    "defaultMessage": "knowledge unlinked alone takes one document and --reason.",
+    "description": "Refuses a wrong command line."
+  },
+  "unlinked.list.alone": {
+    "defaultMessage": "Alone for a stated reason: {alone}.",
+    "description": "Heading of the unlinked documents that somebody kept a reason for. alone is a count."
+  },
+  "unlinked.list.asked": {
+    "defaultMessage": "Asked by {itemId}: {open} still open.",
+    "description": "Heading of the documents an open work record asks about. itemId is the record's identifier and open is a count."
+  },
+  "unlinked.list.document": {
+    "defaultMessage": "  {path}{given, select, reason {: {reason}} other {}}",
+    "description": "One document of a list. given is reason when somebody kept why it stands alone."
+  },
+  "unlinked.list.total": {
+    "defaultMessage": "No other document links {total, plural, one {{total} canonical document} other {{total} canonical documents}} in this checkout.",
+    "description": "First line of the list of documents that no other document leads to. total is a count."
+  },
+  "unlinked.list.waiting": {
+    "defaultMessage": "Not in an open record: {waiting}.",
+    "description": "Heading of the unlinked documents that no open work record asks about yet. waiting is a count."
+  },
+  "unlinked.notice.document": {
+    "defaultMessage": "  {path}{place, select, elsewhere { (in {root})} other {}}",
+    "description": "One document of a notice. place is elsewhere when it is in another checkout, whose folder is root."
+  },
+  "unlinked.notice.lastTurn": {
+    "defaultMessage": "Lervo: when it last looked, no other document linked {count, plural, one {{count} document} other {{count} documents}} of your last turn. {waysOut}.",
+    "description": "Start of a line in the next prompt about documents the last turn left without a link. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.notice.more": {
+    "defaultMessage": "  and {more} more",
+    "description": "Ends a notice that lists only its first documents. more is a count."
+  },
+  "unlinked.notice.older": {
+    "defaultMessage": "Lervo: no other document links {count, plural, one {{count} document} other {{count} documents}} from before this turn, and nobody else is asked today. {waysOut}.",
+    "description": "Start of a turn-end notice about documents that were unlinked before the turn. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.notice.own": {
+    "defaultMessage": "Lervo: no other document links {count, plural, one {{count} document} other {{count} documents}} that this turn wrote or took a link from. {waysOut}.",
+    "description": "Start of a turn-end notice about documents this turn left without a link. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.stateUnread": {
+    "defaultMessage": "Lervo could not read which documents were asked about or stand alone. The next background look sets a damaged file aside; run this again after it.",
+    "description": "The private state of the question could not be read. The command shows its fixed code before this text."
+  },
+  "unlinked.turnEnd.notAsked": {
+    "defaultMessage": "unlinked_backlog_not_asked: Lervo could not look for documents that were unlinked before this turn: {failure}. A later turn is asked.",
+    "description": "Written to a hook's error output when that look failed. failure is the error's own text."
+  },
+  "unlinked.waysOut": {
+    "defaultMessage": "Link each from the document its reader starts at, retire it, or keep why it stands alone: lervo knowledge unlinked alone <path> --reason <text>",
+    "description": "The three answers to an unlinked document, with the command that keeps a reason. Shown after a list and inside a turn-end notice."
+  },
+  "unlinked.webUnread": {
+    "defaultMessage": "Lervo could not look at this checkout''s links ({failure}).",
+    "description": "The links of the checkout could not be read. failure is the error's own text."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

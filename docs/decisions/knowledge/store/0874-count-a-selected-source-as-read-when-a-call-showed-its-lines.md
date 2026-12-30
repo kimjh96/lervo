@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 5: what counts as a read, and when a miss is unknown)
-Amended by: [ADR-1039](delivery-evidence/1039-leave-a-source-shown-only-in-cut-lines-possibly-read.md) (a result line that cuts a source line short)
-Related: [ADR-0860](call-acts/0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (possible writes), [context reference and turn evidence](../../../specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md), pli_da5eda50b600fec9dfe25bf0
+Amends: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 5: what counts as a read, and when a miss is unknown), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what a miss is), [ADR-0860](call-acts/0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a possible write is no unobserved read)
+Amended by: [ADR-1039](delivery-evidence/1039-leave-a-source-shown-only-in-cut-lines-possibly-read.md) (a result line that cuts a source line short), [ADR-1132](../../execution/grounding/1132-judge-a-turn-by-the-documents-that-name-the-file-it-changed.md) (the part that names a changed file counts for that file)
+Related: [context reference and turn evidence](../../../specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md), pli_da5eda50b600fec9dfe25bf0
 
 ## Context
 

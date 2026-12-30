@@ -264,6 +264,7 @@ export async function judgeWholeTurn(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "turn_end",
       ...bound.judge,

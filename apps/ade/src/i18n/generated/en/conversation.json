@@ -3278,6 +3278,18 @@
       "value": "Planned or applied a document's split"
     }
   ],
+  "lervo.command.knowledge.unlinked": [
+    {
+      "type": 0,
+      "value": "Listed documents nothing links to"
+    }
+  ],
+  "lervo.command.knowledge.unlinked.alone": [
+    {
+      "type": 0,
+      "value": "Kept why a document stands alone"
+    }
+  ],
   "lervo.command.knowledge.web.stats": [
     {
       "type": 0,

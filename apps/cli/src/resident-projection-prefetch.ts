@@ -1,4 +1,4 @@
-import { canonicalJson, snapshotConfiguredKeepingFiles } from "@lervo/repository-knowledge";
+import { canonicalJson } from "@lervo/repository-knowledge";
 import { repositoryHeadIdentity } from "@lervo/repository-knowledge-runtime";
 
 import { prefetchRepositoryHealth } from "./repository-health-prefetch.js";
@@ -44,8 +44,7 @@ function commitIdentity(root: string): string | null {
  * The rebuildable projections a resident refreshes after a change: the repository health, then,
  * once a commit moved HEAD, the knowledge snapshot the next compact prompt reads. Stop prefetches
  * that snapshot for each turn's final bytes; a resident commit afterwards moved the revision, and
- * the next prompt paid a full knowledge scan (about 10 seconds on this repository), past the hook
- * budget. The scan reuses the revision the health refresh captured (ADR-0601: one repository
+ * the next prompt paid for a knowledge scan, past the hook budget in a large repository. The scan reuses the revision the health refresh captured (ADR-0601: one repository
  * walk), runs only for a checkout that has been prompted (its snapshot cache exists), runs one at
  * a time per process, and is not awaited by the refresh, the cycle, or `stop()`. A commit counts
  * as handled only once the cache holds its revision, so a scan whose result a concurrent edit
@@ -56,8 +55,8 @@ function commitIdentity(root: string): string | null {
  * health show, when the recorded one describes an earlier state and is an hour old. A health step
  * that failed after publishing throws only after both steps started.
  *
- * Both steps take the files and Git histories that did not change from kept readings (ADR-1107);
- * `keepReadings` is told which of theirs could not be stored.
+ * Both steps take the files and Git histories that did not change from kept readings (ADR-1107).
+ * `keepReadings` is told which of the lifecycle's could not be stored; a snapshot records its own.
  */
 export async function prefetchResidentProjections(
   root: string,
@@ -67,7 +66,7 @@ export async function prefetchResidentProjections(
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
   const { revision, failure } = await prefetchRepositoryHealth(root, movedAt);
-  await prefetchKnowledgeSnapshot(root, commit, revision, keepReadings);
+  await prefetchKnowledgeSnapshot(root, commit, revision);
   await recordChangedLifecycle(root, revision, keepReadings);
   // A health step that failed after publishing is the refresh's failure, reported after the
   // snapshot step, never in place of it.
@@ -78,7 +77,6 @@ async function prefetchKnowledgeSnapshot(
   root: string,
   commit: string | null,
   revision: string,
-  keepReadings: KeepReadings,
 ): Promise<void> {
   if (commit === null || prefetched.get(root) === commit || scanning) return;
   const cached = await cachedKnowledgeSnapshotRevision(root).catch(() => null);
@@ -88,12 +86,7 @@ async function prefetchKnowledgeSnapshot(
     return;
   }
   scanning = true;
-  const scan = async (scanned: string) => {
-    const kept = await snapshotConfiguredKeepingFiles(scanned);
-    keepReadings(kept.unstoredPreparationCaches);
-    return kept;
-  };
-  void terminalKnowledgeSnapshotId(root, revision, scan)
+  void terminalKnowledgeSnapshotId(root, revision)
     .then(async () => {
       if ((await cachedKnowledgeSnapshotRevision(root)) === revision) prefetched.set(root, commit);
     })

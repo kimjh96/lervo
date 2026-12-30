@@ -47,3 +47,26 @@ export function unknownRepositoryHealth(
 export function residentStateStopped(state: string | null): boolean {
   return state === "attention" || state === "waiting" || state === "stopped";
 }
+
+/** A measure read whole at `at`; unknown once it is older than `maxAge`. */
+export function observedHealthMeasure<T>(
+  value: T,
+  at: string,
+  maxAge: number,
+  source: string[],
+  gap: boolean,
+  now: Date,
+): RepositoryHealthMeasureV1<T> {
+  const elapsed = now.getTime() - Date.parse(at);
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > maxAge)
+    return unknownHealthMeasure("source_stale", source);
+  return {
+    value,
+    observedAt: at,
+    validUntil: new Date(Date.parse(at) + maxAge).toISOString(),
+    source,
+    coverage: "complete",
+    status: gap ? "gap" : "within_target",
+    reason: null,
+  };
+}
