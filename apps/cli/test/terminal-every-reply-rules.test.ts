@@ -1,7 +1,7 @@
 // ADR-0728: every prompt answer and every covered tool answer ends with the owner rules placed in
 // `every_reply` (ADR-0729), after all other Lervo context; the second `PreToolUse` group prints
 // only those rules. ADR-0822: a prompt answer carries them in full, a tool answer by title.
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -199,11 +199,11 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await say("Go on.")).not.toContain("Lervo check:");
   });
 
-  it("tells the summary change of the session's last turn with a notice, whose own turn leaves a newer set (ADR-1112)", async () => {
+  /** A session whose turns end one after the other, each leaving what it found. */
+  async function endingTurns() {
     const root = await everyReplyCheckout(roots, [ruleId]);
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
     await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    const line = "Lervo: README.md leaves the summary set (3 areas, needs 4).";
     const ended = (digit: string, at: number, summaryNotice?: string) =>
       updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
         ...sets,
@@ -226,11 +226,31 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
       ]);
     const prompt = (text: string) =>
       hook(root, [], { hook_event_name: "UserPromptSubmit", prompt: text });
+    return { root, ended, prompt };
+  }
+
+  it("tells the summary change of the session's last turn with a notice, whose own turn leaves a newer set (ADR-1112)", async () => {
+    const { ended, prompt } = await endingTurns();
+    const line = "Lervo: README.md leaves the summary set (3 areas, needs 4).";
     await ended("1", Date.now() - 60_000, line);
     expect(await prompt("What changed?")).toContain(line);
     expect(await prompt(NOTICE)).toContain(line);
     await ended("2", Date.now());
     expect(await prompt("Go on.")).not.toContain(line);
+  });
+
+  it("says with a notice that a damaged store could not be read, which the notice's own turn sets aside", async () => {
+    const { root, ended, prompt } = await endingTurns();
+    await ended("1", Date.now() - 60_000);
+    await writeFile(
+      join(root, ".lervo/state/knowledge/freshness-suspicions/sets.json"),
+      "{ damaged",
+    );
+    const unread = "freshness_turn_delta_unread";
+    expect(await prompt(NOTICE)).toContain(unread);
+    expect(await prompt("What is left?")).toContain(unread);
+    await ended("2", Date.now());
+    expect(await prompt("Go on.")).not.toContain(unread);
   });
 
   it("records each prompt and tool answer's ending with its form and what the call does (ADR-0853)", async () => {
