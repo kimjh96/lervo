@@ -45,6 +45,34 @@ export function isSqliteLockContention(error: unknown): boolean {
  * I/O error, a full disk, or a defect is not one of them.
  */
 export function isSqliteUnusableFile(error: unknown): boolean {
-  const code = (error as { errcode?: unknown } | null)?.errcode;
-  return typeof code === "number" && [11, 26].includes(code & 0xff);
+  return SQLITE_UNUSABLE_FILE_RESULTS.has(sqliteResultName(error) ?? "");
+}
+
+/** The results, by SQLite's name, that say the file itself is damaged, so reading it again fails. */
+export const SQLITE_UNUSABLE_FILE_RESULTS: ReadonlySet<string> = new Set([
+  "SQLITE_CORRUPT",
+  "SQLITE_NOTADB",
+]);
+
+/** The names of SQLite's primary result codes a failed read or write meets, by number. */
+const RESULT_NAMES: Readonly<Record<number, string>> = {
+  5: "SQLITE_BUSY",
+  8: "SQLITE_READONLY",
+  10: "SQLITE_IOERR",
+  11: "SQLITE_CORRUPT",
+  13: "SQLITE_FULL",
+  14: "SQLITE_CANTOPEN",
+  26: "SQLITE_NOTADB",
+};
+
+/**
+ * SQLite's own name for the result a statement failed with, or its number when this table has no
+ * name for it; null for an error that is not SQLite's. Every such error has one code, which tells
+ * none apart.
+ */
+export function sqliteResultName(error: unknown): string | null {
+  const errcode = (error as { errcode?: unknown } | null)?.errcode;
+  if (typeof errcode !== "number") return null;
+  const primary = errcode & 0xff;
+  return RESULT_NAMES[primary] ?? `SQLITE_${primary}`;
 }

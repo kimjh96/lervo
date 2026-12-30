@@ -38,7 +38,7 @@ export async function runKnowledgeLint(
       supplementalSources,
       // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
       ...(enclosing === null
-        ? { preparationCache: options.preparationCache ?? "reuse", unstoredTo: "result" }
+        ? { preparationCache: options.preparationCache ?? "reuse" }
         : { allowTransactionPlanId: enclosing }),
     });
     // ADR-0687 authority precedence: compared only where this host has the project's store.

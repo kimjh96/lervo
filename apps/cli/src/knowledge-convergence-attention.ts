@@ -17,6 +17,11 @@ import {
   convergenceOwnerHubRetired,
   convergenceOwnerRemediation,
 } from "./knowledge-convergence-owner-remediation.js";
+import {
+  convergenceSourceAttentionItems,
+  readConvergenceSource,
+  type UnreadConvergenceSource,
+} from "./convergence-source-attention.js";
 import { readConvergenceStageHoldDebt } from "./convergence-stage-hold-debt.js";
 import { continuityAttentionItems } from "./knowledge-continuity-attention.js";
 import {
@@ -30,10 +35,12 @@ export interface KnowledgeConvergenceAttentionInput {
   owner: Awaited<ReturnType<typeof readConvergenceOwnerFence>>;
   /** Superseded knowledge commits this checkout could not drop; absent means none. */
   supersession?: Awaited<ReturnType<typeof readKnowledgeSupersessionLedger>>;
-  /** ADR-0469 continuity findings of this checkout; absent means none were inspected. */
+  /** ADR-0469 continuity findings of this checkout; `unread` names it when it failed. */
   continuity?: Awaited<ReturnType<typeof inspectConvergenceContinuity>> | null;
-  /** Convergence stages a conversation has held for more than a day; absent means none. */
-  stageHolds?: readonly KnowledgeConvergenceContinuityAttentionItemV1[];
+  /** Convergence stages a conversation has held for more than a day; `unread` names it when it failed. */
+  stageHolds?: readonly KnowledgeConvergenceContinuityAttentionItemV1[] | null;
+  /** The parts above that could not be read, so what they hold is unknown. */
+  unread?: readonly UnreadConvergenceSource[];
   /** ADR-0704: the base branch record the resident keeps; absent means nothing to report. */
   localBase?: LocalBaseRecord;
   /** ADR-0708: background knowledge work waits for the move to the store; absent means it does not. */
@@ -47,20 +54,24 @@ export async function readKnowledgeConvergenceAttention(
     await Promise.all([
       readConvergenceOwnerFence(root),
       readKnowledgeSupersessionLedger(root),
-      inspectConvergenceContinuity({
-        repositoryRoot: root,
-        policyPath: defaultConvergenceContinuityPolicyPath(),
-      }).catch(() => null),
-      readConvergenceStageHoldDebt(root).catch(() => []),
+      readConvergenceSource(
+        "continuity",
+        inspectConvergenceContinuity({
+          repositoryRoot: root,
+          policyPath: defaultConvergenceContinuityPolicyPath(),
+        }),
+      ),
+      readConvergenceSource("stage_holds", readConvergenceStageHoldDebt(root)),
       readLocalBaseRecord(root),
-      // A store that does not read is reported by convergence itself.
+      // A store that does not read is reported as `owner_rule_store_unreadable`.
       knowledgeStoreMovePending(root).catch(() => false),
     ]);
   return {
     owner,
     supersession,
-    continuity,
-    stageHolds,
+    continuity: continuity.value,
+    stageHolds: stageHolds.value,
+    unread: [stageHolds.unread, continuity.unread].filter((part) => part !== null),
     localBase,
     storeMovePending,
   };
@@ -78,7 +89,8 @@ const SUPERSESSION_HELD_INSTRUCTIONS: Record<string, string> = {
 
 /**
  * At most one ownership item, one item for a pending store move, the ADR-0704 local base items,
- * one held-supersession item, and the bounded ADR-0469 continuity items. ADR-0708 retired knowledge publication and its items.
+ * one held-supersession item, one item per part that did not read, and the bounded ADR-0469
+ * continuity items. ADR-0708 retired knowledge publication and its items.
  */
 export function knowledgeConvergenceAttentionItems(
   input: KnowledgeConvergenceAttentionInput,
@@ -135,6 +147,7 @@ export function knowledgeConvergenceAttentionItems(
     items.push(item);
   }
   items.push(
+    ...convergenceSourceAttentionItems(input.unread ?? []),
     ...continuityAttentionItems(
       input.continuity?.findings ?? [],
       input.continuity?.state?.observedAt ?? null,

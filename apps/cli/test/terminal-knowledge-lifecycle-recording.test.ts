@@ -43,7 +43,7 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   ).toMatchObject({ current: true });
 });
 
-it("leaves for attention what it could not store, until a later try stores or names it (ADR-0838)", async () => {
+it("leaves for attention what it could not store, until a later try stores it (ADR-0838)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-unstored-"));
   roots.push(root);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
@@ -69,7 +69,6 @@ it("leaves for attention what it could not store, until a later try stores or na
         repositoryRevision,
         supplementalSources: [],
         keepReadings,
-        unstoredTo: "result",
       });
     return told.sort();
   };
@@ -88,15 +87,10 @@ it("leaves for attention what it could not store, until a later try stores or na
   await mkdir(dirname(folder), { recursive: true });
   await writeFile(folder, "not a folder\n");
 
-  // Nobody asked the resident, so its log is not enough: the owner sees it in attention.
-  expect(await inspectAfterEdit("resident")).toEqual(caches);
-  expect(await shown()).toEqual(caches);
-  // A command names them to whoever ran it.
-  expect(await inspectAfterEdit("command")).toEqual(caches);
-  expect(await shown()).toEqual([]);
-
-  await inspectAfterEdit("resident");
-  expect(await shown()).toEqual(caches);
+  for (const by of ["resident", "command"] as const) {
+    expect(await inspectAfterEdit(by)).toEqual(caches);
+    expect(await shown()).toEqual(caches);
+  }
   await rm(folder);
   expect(await inspectAfterEdit("resident")).toEqual([]);
   expect(await shown()).toEqual([]);

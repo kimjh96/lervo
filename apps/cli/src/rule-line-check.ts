@@ -87,7 +87,7 @@ async function writtenIn(
     if (found.status === "unreadable") return null;
     if (found.status === "none" || found.agent.conversationId === null) return [];
     return await ports.writtenRecords({
-      root: input.executionRoot,
+      root: input.evidenceRoot,
       agent: { agentId: found.agent.agentId, conversationId: found.agent.conversationId },
       reading: input.reading,
       path: input.transcriptPath,

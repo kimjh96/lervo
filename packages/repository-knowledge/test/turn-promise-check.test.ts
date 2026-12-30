@@ -5,15 +5,11 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
-  ownerRuleTurnJudgmentRequest,
   parseTurnPromiseCheck,
-  TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
-  turnPromiseCheckWork,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
-import { TURN_CHECK_RECORDS } from "../src/owner-rule-turn-check-work.js";
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -25,12 +21,6 @@ const record = (at: number, more: Partial<OpenWork[number]> = {}): OpenWork[numb
   state: "yours",
   ...more,
 });
-/** Records changed one minute apart, the first the longest ago. */
-const changed = (count: number): OpenWork =>
-  Array.from({ length: count }, (_, at) =>
-    record(at, { changedAt: new Date(Date.UTC(2026, 11, 1, 0, at)).toISOString() }),
-  );
-const ids = (work: OpenWork) => work.map(({ itemId }) => itemId);
 
 describe("the check of a promise (ADR-1131)", () => {
   it("asks about the last message, the quote, and the open records as data", () => {
@@ -54,52 +44,6 @@ describe("the check of a promise (ADR-1131)", () => {
       untrustedOpenWork: [record(1)],
     });
     expect(JSON.stringify(request)).not.toMatch(/elsewhere|others|changedAt/u);
-  });
-
-  it("reads the agent's records changed last, newest first, and an older one the message names", () => {
-    const work = changed(TURN_CHECK_RECORDS + 5);
-    const newest = ids(work).slice(5).toReversed();
-    expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(newest);
-    expect(ids(turnPromiseCheckWork("Then `pli_00000002`.", work))).toEqual([...newest, id(2)]);
-    expect(ids(turnPromiseCheckWork(`Then ${id(2)}.`, work))).toEqual([...newest, id(2)]);
-  });
-
-  it("reads another agent's record only where the message names it, beside the agent's own bound", () => {
-    const others = { elsewhere: true, others: true } as const;
-    const work = [
-      ...changed(TURN_CHECK_RECORDS),
-      record(100, { ...others, changedAt: "2026-12-20" }),
-      record(101, { ...others, changedAt: "2026-12-21" }),
-    ];
-    const own = ids(work).slice(0, TURN_CHECK_RECORDS).toReversed();
-    expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(own);
-    expect(ids(turnPromiseCheckWork("Haru goes on (pli_00000064).", work))).toEqual([
-      id(100),
-      ...own,
-    ]);
-  });
-
-  it("gives the judgment none of what only the check reads", () => {
-    const request = ownerRuleTurnJudgmentRequest({
-      rules: [TURN_PROMISE_REQUIREMENT],
-      evidence: {
-        basis: "turn",
-        messages: ["Later."],
-        messagesRetold: 0,
-        actions: [],
-        actionsCut: [],
-        actionsNotShown: 0,
-        earlierTurnNotRead: false,
-        records: [],
-        openWork: [
-          record(1, { changedAt: "2026-12-01" }),
-          record(2, { elsewhere: true }),
-          record(3, { elsewhere: true, others: true }),
-        ],
-      },
-    });
-    expect(request).toMatchObject({ untrustedTurn: { openWork: [record(1)] } });
-    expect(JSON.stringify(request)).not.toMatch(/elsewhere|"others"|changedAt/u);
   });
 
   const said = { schemaVersion: 1, promise: true, why: "Shipping it.", record: id(1) };

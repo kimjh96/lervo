@@ -274,6 +274,19 @@ describe("none, for work that names no message of the owner's", () => {
     expect((await at.ledger()).records.size).toBe(0);
   });
 
+  it("is refused with the value shown for other work, although the list is the same (ADR-1141)", async () => {
+    const at = await setup();
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const first = noneShown((await at.assign("Fix it")).error!.message)!;
+    expect((await at.assign("Fix it", "--from", first)).code).toBe(0);
+    const refused = await at.assign("Fix the parser", "--from", first);
+    expect(refused).toMatchObject({ error: { code: "work_origin_unseen" } });
+    expect(refused.error!.message).toContain("Fix the parser first.");
+    expect((await at.ledger()).records.size).toBe(1);
+    const second = noneShown(refused.error!.message)!;
+    expect((await at.assign("Fix the parser", "--from", second)).code).toBe(0);
+  });
+
   it("is taken at once when no message is near the work", async () => {
     const at = await setup();
     await at.said(at.orin, "3", "Orin, only yours.");

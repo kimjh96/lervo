@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amended by: [ADR-1131](1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md) (the check reads the agent's 40 records changed last and those the message names, not all)
+Amended by: [ADR-1131](1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md) (the check reads the agent's 40 records changed last and those the message names, not all), [ADR-1138](1138-give-the-turn-judgment-a-bounded-list-of-open-records.md) (the judgment reads no more than that of its conversation)
 Amends: [ADR-0747](../0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (which records the check of a promise reads), [ADR-0854](../../../knowledge/store/turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (when a call is denied for a promise), [ADR-0945](../../../knowledge/store/turn-judgment/0945-count-what-both-paths-sent-back-and-what-followed.md) (what the counts tell apart), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md)
 Related: [ADR-0955](../../../knowledge/store/turn-judgment/0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md) (asks the rule's state again the same way), pli_39d866fa10f805161508b71c, pli_629b6186
 

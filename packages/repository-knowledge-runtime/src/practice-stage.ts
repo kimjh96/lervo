@@ -1,5 +1,5 @@
 import { canonicalJson, reusablePracticeSchema } from "@lervo/repository-knowledge";
-import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
+import type { PracticeLearningContext } from "./practice-provider-preparation.js";
 import { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
 import { compactPracticeState } from "./practice-retention.js";
 import { readPracticeState, writePracticeState } from "./practice-store.js";
@@ -39,7 +39,7 @@ const PROVIDER_WAITS = new Set([
 
 /** One lower-priority call per cycle; owner-turn capture has already had first admission. */
 export async function runPracticeLearningCycle(
-  context: InstructionCaptureContext,
+  context: PracticeLearningContext,
   effects: "observe" | "write",
 ): Promise<void> {
   const root = context.storage.paths.repositoryRoot;

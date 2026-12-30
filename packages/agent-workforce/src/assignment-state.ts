@@ -69,16 +69,18 @@ export async function readAssignmentState(
   assignmentId: string,
 ): Promise<{ value: WorkforceAssignment; source: string }> {
   const target = await assignmentPath(root, assignmentId);
-  return readAssignmentAt(assignmentId, target, createRoleContractResolver(root));
+  const found = await readAssignmentAt(assignmentId, target, createRoleContractResolver(root));
+  return found ?? fail("assignment_not_found", "The assignment does not exist.");
 }
 
+/** The assignment stored at `target`, or null when no file is there. */
 async function readAssignmentAt(
   assignmentId: string,
   target: { path: string; projectId: string },
   resolveRole: RoleContractResolver,
-): Promise<{ value: WorkforceAssignment; source: string }> {
+): Promise<{ value: WorkforceAssignment; source: string } | null> {
   const source = await readBounded(target.path);
-  if (source === null) fail("assignment_not_found", "The assignment does not exist.");
+  if (source === null) return null;
   const value = JSON.parse(source) as WorkforceAssignment;
   if (!validAssignment(value, target.projectId) || value.assignmentId !== assignmentId)
     fail("workforce_state_invalid", "The assignment state is invalid.");
@@ -108,6 +110,7 @@ export interface RawAssignmentState {
   projectId: string;
 }
 
+/** Every stored assignment as its file holds it; one archived after the listing is left out. */
 export async function listRawAssignmentStates(root: string): Promise<RawAssignmentState[]> {
   const current = await state(root, { readOnly: true });
   const directory = resolve(current.base, "assignments");
@@ -120,11 +123,12 @@ export async function listRawAssignmentStates(root: string): Promise<RawAssignme
   }
   if (names.length > workforceLimits.maximumAssignments)
     fail("workforce_state_invalid", "The assignment limit was exceeded.");
-  return Promise.all(
+  const found = await Promise.all(
     names.map(async (name) => {
       const path = resolve(directory, name);
       const source = await readBounded(path);
-      const value = JSON.parse(source ?? "null") as WorkforceAssignment;
+      if (source === null) return null;
+      const value = JSON.parse(source) as WorkforceAssignment;
       const assignmentId = name.slice(0, -5);
       if (
         !validAssignment(value, current.manifest.projectId) ||
@@ -134,12 +138,13 @@ export async function listRawAssignmentStates(root: string): Promise<RawAssignme
       return {
         path,
         lockPath: resolve(current.base, WORKFORCE_LOCK_FILE),
-        source: source!,
+        source,
         value,
         projectId: current.manifest.projectId,
       };
     }),
   );
+  return found.filter((entry) => entry !== null);
 }
 
 export async function readAssignment(
@@ -151,7 +156,8 @@ export async function readAssignment(
 
 /**
  * Every assignment of the repository. With `readOnly`, as a reader such as a profile needs, it
- * creates nothing: a repository without a workforce home has no assignments.
+ * creates nothing: a repository without a workforce home has no assignments. One archived after the
+ * listing named it is no longer an assignment and is left out; a file that is there must read.
  */
 export async function listAssignments(
   root: string,
@@ -172,19 +178,17 @@ export async function listAssignments(
     fail("workforce_state_invalid", "The assignment limit was exceeded.");
   // Every assignment in one listing is checked against the same read of the role sources.
   const resolveRole = createRoleContractResolver(root);
-  return Promise.all(
-    names.map(
-      async (name) =>
-        (
-          await readAssignmentAt(
-            name.slice(0, -5),
-            {
-              path: resolve(current.base, "assignments", name),
-              projectId: current.manifest.projectId,
-            },
-            resolveRole,
-          )
-        ).value,
+  const found = await Promise.all(
+    names.map((name) =>
+      readAssignmentAt(
+        name.slice(0, -5),
+        {
+          path: resolve(current.base, "assignments", name),
+          projectId: current.manifest.projectId,
+        },
+        resolveRole,
+      ),
     ),
   );
+  return found.flatMap((entry) => (entry === null ? [] : [entry.value]));
 }

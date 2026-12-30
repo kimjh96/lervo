@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_51a89f8913402adf36ad3a81"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge cache that Lervo could not store now stays in attention after a background inspection that could not store it either. The messages also cover what hooks could not store, and say when the issue leaves."
