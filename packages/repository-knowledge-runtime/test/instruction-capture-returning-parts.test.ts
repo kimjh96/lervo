@@ -1,6 +1,6 @@
 // The owner states a rule again whose sentences a later rule had replaced, or which had ended: the
 // words bring the whole rule back (ADR-1063), by either way the conversation cycle reads them.
-import { readdir, rm } from "node:fs/promises";
+import { chmod, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
@@ -10,6 +10,7 @@ import {
   knowledgeRuleProfileItemId,
   listDurableInstructionCandidates,
   sha256,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,6 +21,7 @@ import {
   listQueuedInstructionCaptures,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  recordKnowledgeRuleViolation,
   ruleSourceCheck,
   storePlanReaders,
   writeOwnerKnowledgeRule,
@@ -28,7 +30,12 @@ import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
+import { readKnowledgeRuleProfile } from "../src/knowledge-rule-changes.js";
 import { readRuleProfileVersion } from "../src/knowledge-rule-profile-versions.js";
+import {
+  type KnowledgeRuleScopeWrite,
+  recordKnowledgeRuleScopes,
+} from "../src/knowledge-rule-scope-write.js";
 import { ruleEndings, rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
@@ -82,16 +89,50 @@ const contradicts = {
   ],
 };
 
-/** Removes one stored content from the disk, as damage does. */
-async function loseContent(contentHash: string): Promise<void> {
+/** Where the disk holds one stored content. */
+async function contentPath(contentHash: string): Promise<string> {
   const state = process.env.LERVO_USER_STATE_DIRECTORY!;
   const name = contentHash.slice("sha256:".length);
   const [stored, ...more] = (await readdir(state, { recursive: true })).filter((path) =>
     path.replaceAll("/", "").endsWith(name),
   );
   expect(more).toEqual([]);
-  await rm(resolve(state, stored!));
+  return resolve(state, stored!);
 }
+
+/** Removes one stored content from the disk, as damage does. */
+const loseContent = async (contentHash: string) => rm(await contentPath(contentHash));
+
+/** Runs `during` while one stored content cannot be opened, which passes. */
+async function whileClosed<T>(contentHash: string, during: () => Promise<T>): Promise<T> {
+  const path = await contentPath(contentHash);
+  await chmod(path, 0);
+  try {
+    return await during();
+  } finally {
+    await chmod(path, 0o600);
+  }
+}
+
+/** A scope Lervo decided for a rule's current text. */
+const derivedScope = ({
+  ruleId,
+  basedOn,
+}: StoredKnowledgeRuleProfile): KnowledgeRuleScopeWrite => ({
+  ruleId,
+  scope: { paths: [], roles: [], phases: [], actions: ["commit"] },
+  documents: [],
+  derivation: {
+    basedOn,
+    outcome: "derived",
+    reach: "narrower",
+    reasonIds: [],
+    grounds: [],
+    evidenceRefs: ["sha256:proposal", "sha256:check"],
+    by: "lervo",
+    decidedAt: FIRST_SAID,
+  },
+});
 
 /** What the owner said for a rule, kept beside it as capture keeps it. */
 const sourceOf = (
@@ -797,6 +838,67 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       expect(await f.capture({ turn: AGAIN, at: between })).toMatchObject({
         instructionCandidateCount: 1,
       });
+    });
+  });
+
+  describe("whose newest record cannot be opened for a moment", () => {
+    /** The rule with a scope and a weight Lervo gave it, and what its profile holds now. */
+    async function placed() {
+      const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+      const profile = () =>
+        f.inStore((store) => readKnowledgeRuleProfile(store, readKnowledgeStore(store), f.ruleId));
+      await f.inStore(async (store) => {
+        await recordKnowledgeRuleScopes(store, [derivedScope(await profile())], new Date());
+        const evidenceRefs = ["chk_1", "chk_2", "chk_3"].map((evidenceRef) =>
+          recordKnowledgeRuleViolation(
+            store,
+            { ruleId: f.ruleId, source: "check_failed", evidenceRef },
+            new Date(),
+          ),
+        );
+        await changeKnowledgeRule(store, {
+          ruleId: f.ruleId,
+          request: {
+            kind: "weight",
+            toWeight: "required",
+            reason: "violations",
+            by: "lervo",
+            evidenceRefs,
+          },
+        });
+      });
+      const newest = async () => (await versionsOf(f))[0]!.contentHash;
+      return { ...f, profile, newest };
+    }
+
+    it("keeps the candidate, and applies it later with the rule's scope and weight", async () => {
+      const f = await placed();
+      const before = await f.profile();
+      expect(before).toMatchObject({ weight: "required", scope: { actions: ["commit"] } });
+      expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
+
+      const applied = whileClosed(await f.newest(), f.apply);
+      await expect(applied).rejects.toMatchObject({ code: "EACCES" });
+      expect(await listDurableInstructionCandidates(f.root)).toHaveLength(1);
+      expect(await f.profile()).toEqual(before);
+
+      expect(await f.apply()).toMatchObject({ status: "applied" });
+      const { weight, scope, scopeDerivation, replacedParts } = await f.profile();
+      expect({ weight, scope, scopeDerivation }).toEqual({
+        weight: before.weight,
+        scope: before.scope,
+        scopeDerivation: before.scopeDerivation,
+      });
+      expect(replacedParts).toBeUndefined();
+    });
+
+    it("does not settle a turn whose words it could not compare", async () => {
+      const f = await placed();
+      await f.endWhole("superseded");
+
+      const cycle = await whileClosed(await f.newest(), () => f.capture({ turn: AGAIN }));
+      expect(cycle).toMatchObject({ assessedCount: 0, instructionCandidateCount: 0 });
+      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
     });
   });
 
