@@ -1,6 +1,6 @@
 # Agent workspace coordination
 
-This page is history. [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, and the `hub_coordinated` mode and its reservations described here no longer exist. [Agent workspaces](../../execution/agent-workspaces.md) says what holds today.
+> Historical: [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, and the `hub_coordinated` mode and its reservations described here no longer exist. [Agent workspaces](../../execution/agent-workspaces.md) says what holds today.
 
 ## Mode and authority
 

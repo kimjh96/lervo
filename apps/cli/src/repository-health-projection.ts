@@ -1,6 +1,5 @@
 import type {
   OperatingAttentionReportV1,
-  RepositoryHealthMeasureV1,
   RepositoryHealthProjectionV1,
 } from "@lervo/application-contract";
 import {
@@ -12,6 +11,7 @@ import {
   type RelationWebRefreshFailure,
   type RepositoryLayoutMigrationPlan,
   type RepositoryLinkWeb,
+  type UnlinkedStanding,
 } from "@lervo/repository-knowledge";
 import type {
   inspectKnowledgeResidentHealth,
@@ -24,9 +24,14 @@ import {
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
-import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
+import {
+  observedHealthMeasure,
+  residentStateStopped,
+  unknownHealthMeasure,
+} from "./repository-health-measure.js";
 import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
+import { unlinkedWithoutReason } from "./repository-health-unlinked.js";
 import type { TurnGovernanceSummary } from "./turn-governance-tally.js";
 
 const DAY = 86_400_000;
@@ -64,6 +69,8 @@ export interface HealthProjectionSources {
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;
   history: HealthEventHistory | null;
+  /** ADR-1108: who is asked about the unlinked documents. */
+  unlinked?: UnlinkedStanding | null;
   /** ADR-0551 link web over current Markdown, or why it could not be brought to the checkout. */
   linkWeb?:
     | (Pick<
@@ -84,28 +91,6 @@ export interface HealthProjectionSources {
     recall: number | null;
     precision: number | null;
   } | null;
-}
-
-function observed<T>(
-  value: T,
-  at: string,
-  maxAge: number,
-  source: string[],
-  gap: boolean,
-  now: Date,
-): RepositoryHealthMeasureV1<T> {
-  const elapsed = now.getTime() - Date.parse(at);
-  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > maxAge)
-    return unknownHealthMeasure("source_stale", source);
-  return {
-    value,
-    observedAt: at,
-    validUntil: new Date(Date.parse(at) + maxAge).toISOString(),
-    source,
-    coverage: "complete",
-    status: gap ? "gap" : "within_target",
-    reason: null,
-  };
 }
 
 const CONVERGENCE_MAXIMUM_AGE_MS = 20 * 60_000;
@@ -143,7 +128,7 @@ function ownerElsewhereConvergence(
   )
     return unknownHealthMeasure("owner_resident_state_unrecorded", source);
   const stopped = residentStateStopped(peer.residentState);
-  return observed(
+  return observedHealthMeasure(
     {
       state: "owner_elsewhere",
       reason: stopped ? `owner_resident_${peer.residentState}` : null,
@@ -197,7 +182,7 @@ function convergence(
       ? input.continuity.continuationFailure.firstObservedAt
       : null);
   const recovery = convergenceRecovery(status);
-  const measure: RepositoryHealthProjectionV1["measures"]["convergence"] = observed(
+  const measure: RepositoryHealthProjectionV1["measures"]["convergence"] = observedHealthMeasure(
     {
       state: status.state,
       reason: status.reason ?? resident?.reason ?? null,
@@ -240,7 +225,7 @@ function longestStop(
   const longest = longestRecentStop(input.history, input.now);
   if (longest === null && convergence(input).status !== "within_target")
     return unknownHealthMeasure("stop_start_unrecorded", [EVENTS, MAINTENANCE]);
-  const result = observed(
+  const result = observedHealthMeasure(
     {
       since: longest?.stop.since ?? null,
       ageMilliseconds: longest?.durationMilliseconds ?? 0,
@@ -270,7 +255,7 @@ function deferred(
   const pending = input.layout.deferredDocuments.filter(
     (d) => d.reason === "semantic_classification_pending",
   );
-  const result = observed(
+  const result = observedHealthMeasure(
     {
       count: pending.length,
       items: pending
@@ -325,7 +310,7 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
   const managedProven =
     lastInjectedAt !== null && Date.parse(lastInjectedAt) >= start && value.referencedCount > 0;
   const terminalProven = value.selectedTurnCount > 0 && value.pathMentionCount > 0;
-  const measure = observed(
+  const measure = observedHealthMeasure(
     value,
     input.now.toISOString(),
     20 * 60_000,
@@ -344,7 +329,8 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
 
 /**
  * ADR-0551: broken links and missing amendment back-links are gaps; documents without inbound
- * links are reported with them, because an orphan is unconnected knowledge but not an error.
+ * links are reported with them. ADR-1108: such a document is a gap until it is linked, retired, or has
+ * a reason to stand alone.
  */
 function brokenLinks(
   input: HealthProjectionSources,
@@ -354,16 +340,19 @@ function brokenLinks(
   // The counts of before a change that could not be stored are not this checkout's (ADR-0880).
   if ("failure" in web)
     return unknownHealthMeasure("relation_web_stale", [RELATION_WEB_STATE_PATH]);
-  const measure = observed(
+  const measure = observedHealthMeasure(
     {
       count: web.brokenCount,
       missingBacklinkCount: web.missingBacklinkCount,
       orphanCount: web.orphanCount,
+      ...(input.unlinked == null ? {} : { unlinked: input.unlinked }),
     },
     web.observedAt,
     DAY,
     [RELATION_WEB_STATE_PATH],
-    web.brokenCount > 0 || web.missingBacklinkCount !== 0,
+    web.brokenCount > 0 ||
+      web.missingBacklinkCount !== 0 ||
+      unlinkedWithoutReason(web.orphanCount, input.unlinked ?? null) > 0,
     input.now,
   );
   // A document past the extraction bound may hide links, so counts are a lower bound.

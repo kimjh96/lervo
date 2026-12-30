@@ -99,10 +99,7 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   const root = await repository();
   const same = async () => {
     const whole = await scanConfiguredRepositoryKnowledge(root);
-    expect(await snapshotConfiguredKeepingFiles(root)).toEqual({
-      snapshotId: whole.scan.snapshotId,
-      unstoredPreparationCaches: [],
-    });
+    expect(await snapshotConfiguredKeepingFiles(root)).toBe(whole.scan.snapshotId);
     const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
     expect([scan.snapshotId, scan.contentSnapshotId]).toEqual([
       whole.scan.snapshotId,

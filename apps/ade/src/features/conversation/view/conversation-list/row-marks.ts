@@ -6,7 +6,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { goesWhenOver } from "../../model/notices-over";
 import { followedKind, showsNothing } from "../../model/shown-items";
 
-/** The data attributes `Conversation.module.css` spaces a row by. */
+/** The data attributes `ConversationRow.module.css` spaces a row by. */
 export interface RowMarks {
   readonly "data-kind": ConversationItem["kind"];
   readonly "data-silent": "true" | undefined;
@@ -30,6 +30,35 @@ export function rowMarks(
   };
 }
 
+/** Each kind's place in a row's room, from 1: 0 is a row with nothing shown before it. */
+const KIND_PLACE: Readonly<Record<ConversationItem["kind"], number>> = {
+  user_message: 1,
+  agent_message: 2,
+  tool_activity: 3,
+  lervo_notice: 4,
+  peer_message: 5,
+  question: 6,
+};
+/** More than any place above. */
+const KIND_PLACES = 8;
+/** More than any room of a row (`roomOf`): two kinds, and three marks that are there or not. */
+const ROOMS = KIND_PLACES * KIND_PLACES * 2 * 2 * 2;
+
+/**
+ * A row's marks and whether it names its speaker, as one number: a list of hundreds of rows works
+ * all of them out again for each item that arrives, and numbers leave nothing behind to collect.
+ */
+function roomOf(marks: RowMarks | undefined, speaks: boolean): number {
+  if (marks === undefined) return 0;
+  const follows = marks["data-follows"];
+  const kinds =
+    KIND_PLACE[marks["data-kind"]] * KIND_PLACES +
+    (follows === undefined ? 0 : KIND_PLACE[follows]);
+  const silent = marks["data-silent"] === "true" ? 1 : 0;
+  const ends = marks["data-ends"] === "true" ? 1 : 0;
+  return ((kinds * 2 + silent) * 2 + ends) * 2 + (speaks ? 1 : 0);
+}
+
 /**
  * What the row of `items[index]` takes from what lies around it: its marks, and whether it names its
  * speaker (`changes`, `roomView`). The same item is as tall as before only while this is the same.
@@ -39,9 +68,8 @@ export function rowRoom(
   index: number,
   over: ReadonlySet<string>,
   changes: ReadonlySet<string>,
-): string {
-  const speaks = changes.has(items[index]?.itemId ?? "");
-  return JSON.stringify([rowMarks(items, index, over), speaks]);
+): number {
+  return roomOf(rowMarks(items, index, over), changes.has(items[index]?.itemId ?? ""));
 }
 
 /** What each row of a window takes from what lies around it, worked out once while that stays. */
@@ -49,7 +77,7 @@ export interface RowRooms {
   /** The marks of the row of `items[at]`: the same object, so an unchanged row is not drawn again. */
   readonly marks: (at: number) => RowMarks | undefined;
   /** What that row shows, at the view's width: its height holds only for this. */
-  readonly shows: (at: number) => string;
+  readonly shows: (at: number) => number;
 }
 
 /**
@@ -62,16 +90,17 @@ export function rowRooms(
   changes: ReadonlySet<string>,
   width: number,
 ): RowRooms {
+  const marks = eachOnce(items.length, (at) => rowMarks(items, at, over));
   return {
-    marks: eachOnce((at) => rowMarks(items, at, over)),
-    shows: eachOnce((at) => `${width} ${rowRoom(items, at, over, changes)}`),
+    marks,
+    shows: eachOnce(
+      items.length,
+      (at) => width * ROOMS + roomOf(marks(at), changes.has(items[at]?.itemId ?? "")),
+    ),
   };
 }
 
-function eachOnce<Value>(of: (at: number) => Value): (at: number) => Value {
-  const known = new Map<number, Value>();
-  return (at) => {
-    if (!known.has(at)) known.set(at, of(at));
-    return known.get(at) as Value;
-  };
+function eachOnce<Value>(count: number, of: (at: number) => Value): (at: number) => Value {
+  const known = new Array<Value | undefined>(count).fill(undefined);
+  return (at) => (known[at] ??= of(at));
 }

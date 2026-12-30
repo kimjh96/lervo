@@ -1,5 +1,7 @@
 # Human acceptance and routing corrections
 
+> Historical: [ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord and the Node-hosted conversation service. This page records the installed observations made before that.
+
 ## Pending human-authored route
 
 The observed Shiflo organization has active product owner Ruen and active hired agents Nuri, Sora, and Dami. Installed `#shiflo` binds Ruen's application bot and the three hired agents' existing webhook speakers in one conversation. Shiflo conversation status was `ready` at `2026-09-19T13:33:09.064Z`. This is an observed test roster, not a role or routing constant.

@@ -1,5 +1,7 @@
 # Owner publication
 
+> Historical: [ADR-0708](../../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) removed knowledge publication, because Lervo knowledge lives in the Lervo store. This page records what was delivered and tested before that.
+
 - [ ] Settled knowledge reaches the shared remote from whichever host owns convergence under ADR-0466 publication.
 
 Implemented and source-tested against a bare Git remote and a fake pull request host. Tests cover:

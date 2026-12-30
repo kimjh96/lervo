@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_51a1e309e21f997626dc68bb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Stop drawing the whole window again in each frame while a conversation opens: the wait over it now keeps its space and only fades."

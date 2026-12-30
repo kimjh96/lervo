@@ -1,5 +1,7 @@
 # Repository Node fleet implementation and acceptance
 
+> Historical: This page records the Node fleet delivery completed on 2026-08-25. [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) later retired the Hub and its replication. The Node stage of `lervo upgrade` installs a Node today.
+
 ## Required work
 
 1. Replace the global singleton with stable per-repository service identity derived from safe project and node coordinates.

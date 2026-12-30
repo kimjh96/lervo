@@ -30,6 +30,7 @@ export {
   recordWorkCalled,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export { moveUnlinkedDocumentWork, UNLINKED_WORK_TITLE } from "./unlinked-document-work.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,
@@ -512,14 +513,17 @@ export { revertFreshnessCandidate } from "./freshness-revert.js";
 export {
   acknowledgeFreshnessCandidate,
   documentFreshnessAttentionSources,
-  documentFreshnessSummary,
-  inspectDocumentFreshnessStatus,
   listDocumentFreshnessReview,
   renderDocumentFreshnessDiff,
   requireFreshnessCandidate,
   withDocumentFreshnessOwnerLock,
-  type DocumentFreshnessStatusReport,
 } from "./freshness-review.js";
+export {
+  documentFreshnessSummary,
+  inspectDocumentFreshnessStatus,
+  type DocumentFreshnessStatusReport,
+} from "./freshness-status-report.js";
+export { maintenanceStepsStatus } from "./maintenance-steps-status.js";
 export { type HeldFreshnessCandidate } from "./freshness-held-candidates.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {

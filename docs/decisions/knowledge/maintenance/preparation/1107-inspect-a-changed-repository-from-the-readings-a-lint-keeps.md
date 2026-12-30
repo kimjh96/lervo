@@ -4,11 +4,13 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (which commands use the kept caches)
 Amends: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (who keeps the facts, and a scan handed in with them)
+Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (an inspection that plans without applying passes the cache of file readings too)
+Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (a snapshot that completes records what it could not store)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the structural plans take unit identities too)
 Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (the background recording keeps its readings)
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
-Work records: `pli_212d744b`, `pli_f61d4565`
+Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`
 
 ## Context
 
@@ -32,24 +34,23 @@ A scan whose text is deferred must give each plan what a full scan gives. Two pl
 
 ### Who keeps readings
 
-Three do:
+Four do:
 
 - `lervo terminal status`.
 - `lervo terminal declare`, when the turn changed the repository.
-- The resident, for the lifecycle it records in the background (ADR-0923) and for the knowledge snapshot it takes after a commit. An ID names bytes by their hashes, so `snapshotConfiguredKeepingFiles` reads no unchanged file for it, documents included.
+- The resident, for the lifecycle it records in the background (ADR-0923).
+- The knowledge snapshot of a registered repository's own checkout, whoever takes it: a prompt, the process after a Stop, or the resident after a commit. An ID names bytes by their hashes, so `snapshotConfiguredKeepingFiles` reads no unchanged file for it, documents included.
 
-Each keeps its readings in a repository the owner holds too. The two commands run because someone asked for them, like `lervo knowledge lint`. The resident already writes the recorded lifecycle, the snapshot, and the health projection there, and these caches are the same kind of thing: state under `.lervo/state` that Lervo rebuilds from the repository. A hold stops upgrades, stages, publication, and continuity (ADR-0561). The lint that an upgrade runs itself still keeps nothing (ADR-1058).
+Each keeps its readings in a repository the owner holds too. The two commands run because someone asked for them, like `lervo knowledge lint`. The resident and the hooks already write the recorded lifecycle, the snapshot, and the health projection there, and these caches are the same kind of thing: state under `.lervo/state` that Lervo rebuilds from the repository. A hold stops upgrades, stages, publication, and continuity (ADR-0561). The lint that an upgrade runs itself still keeps nothing (ADR-1058).
 
 Three do not, because they have almost nothing to gain:
 
-- The Stop hook and the settlement worker inspect only when the turn has a declaration of the present revision. That declaration inspected the same bytes and recorded the result, so they read the record. They inspect again only when it could not be stored, or when the structural knowledge or the CLI version changed in between.
+- The Stop hook and the settlement worker inspect only when the turn has a declaration of the present revision. That declaration inspected the same bytes and recorded the result, so they read the record. They inspect again only when it could not be stored, or when the structural knowledge, the CLI version, or the recorded executions and verifications changed in between.
 - Attention inspects only in a checkout where no lifecycle was ever recorded.
-
-The snapshot that a prompt or the process after a Stop computes in a registered repository's own checkout still reads every file. `pli_0bf8d5be` holds that.
 
 ### Failure meaning
 
-A cache that could not be stored is named once, code first. A command names it on its error output, and the resident in its log, with the time and the repository (`apps/cli/src/resident-projection-command.ts`). The result and its exit code do not change, and the next run prepares that cache again. A cache that cannot be read counts as absent.
+A cache that could not be stored is named once, code first. A command names it on its error output, and the resident in its log, with the time and the repository (`apps/cli/src/resident-projection-command.ts`). A snapshot has nobody to tell, because a hook's output belongs to the provider. So it leaves the record of [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4, also when it completes, and `lervo application attention` shows it until a later try stores the cache. The result and its exit code do not change, and the next run prepares that cache again. A cache that cannot be read counts as absent.
 
 ## Measurements
 
@@ -75,7 +76,20 @@ The same comparison for the resident, in a clone of this repository with 12,202 
 
 The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration runs the same inspection, with the execution events added. It was not timed on its own.
 
-These are builds in a checkout. Two installed releases were compared on 2026-12-30: 0.111.4, without this change, and 0.111.5, with it. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
+The process after a Stop, in a clone with 12,206 files: the built hook runtime ran `prefetch-context` after each one-line edit of one TypeScript file, the build before this change and this one on the same bytes, in turns. CPU time includes Git. Five edits, load 26 to 53:
+
+| Build              | Wall time, median | Range          | CPU time, median | Range          | Peak memory, median |
+| ------------------ | ----------------: | -------------- | ---------------: | -------------- | ------------------: |
+| Reads every file   |            57.9 s | 46.3 to 86.0 s |           12.5 s | 12.4 to 15.2 s |             403 MiB |
+| Reads what changed |            15.0 s | 10.3 to 33.5 s |            3.6 s | 2.8 to 3.8 s   |             252 MiB |
+
+The snapshot IDs were equal after all five. The first run, with nothing kept yet, took 11.6 s of CPU time. A prompt computes the ID with the same function. It was not timed as a prompt.
+
+The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
+
+These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
+
+`lervo terminal status` was compared in two installed releases on 2026-12-30: 0.111.4, without the kept readings, and 0.111.5, with them. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
 
 | Installed release | Wall time, median | Range          | CPU time, median | Range          |
 | ----------------- | ----------------: | -------------- | ---------------: | -------------- |
@@ -103,5 +117,6 @@ The last two need plans that keep what they decided of one file. `pli_047485cc` 
 - `packages/repository-knowledge/test/repository-layout-migration.test.ts`: a deferred file that names a moved document is rewritten as from a full scan.
 - `apps/cli/test/terminal-status-kept-readings.test.ts`: the inspection finds the same with and without kept readings, a second inspection asks Git for no document's authors, the recording in the background finds what a whole inspection finds after edits of code and of a document, and each cache that could not be stored is named once.
 - `apps/cli/test/terminal-declaration-kept-readings.test.ts`: a declaration through the real hooks stores its readings, and one that cannot names each cache once and finds the same.
-- `apps/cli/test/terminal-knowledge-snapshot.test.ts`, `apps/cli/test/resident-projection-prefetch.test.ts`, and `apps/cli/test/resident-projection-command.test.ts`: the snapshot from kept readings is that of a whole scan, the resident takes both from kept readings (`apps/cli/src/resident-projection-prefetch.ts`), and its log names what could not be kept.
+- `apps/cli/test/terminal-knowledge-snapshot.test.ts`, `apps/cli/test/resident-projection-prefetch.test.ts`, and `apps/cli/test/resident-projection-command.test.ts`: the snapshot from kept readings is that of a whole scan and keeps its own, the resident records the lifecycle from kept readings (`apps/cli/src/resident-projection-prefetch.ts`), and its log names what could not be kept.
+- `packages/repository-knowledge/test/stopped-preparation.test.ts`: a snapshot that completes or fails records a cache it could not store, and a later one that stores it removes the record.
 - Ten faults were planted one at a time where the readings, the facts, and the web are handed over and named. The first run caught seven. The other three only made the inspection slower or silent, so `terminal-status-kept-readings.test.ts` now checks what each step is handed and that a web that was not stored is named. With that each of the ten is caught.

@@ -52,7 +52,7 @@ export interface TurnJudgmentStopPorts {
   ): Promise<SessionAgentLookup>;
   /**
    * The agent's open work records in every conversation, each with its done-when (ADR-0747,
-   * ADR-1118), and with `since` the records that closed after it, each with when it closed, for a
+   * ADR-1118), other agents' marked `others` (ADR-1131), and with `since` the records that closed after it, each with when it closed, for a
    * held turn judged whole again against the records open when it ended (ADR-0796). `through` is
    * the last work change they hold, by which a record brought since is told; null when the
    * repository keeps no work records yet. A store that cannot be read rejects.
@@ -154,6 +154,7 @@ async function agentOpenWork(
       title: record.title,
       doneWhen: turnPromiseDoneWhen(record.doneWhen),
       state,
+      changedAt: ledger.changedAt.get(record.itemId) ?? record.createdAt,
     }));
     // This conversation's records say what each waits for, as `lervo work list` does. The agent's
     // others are read as the resident reads them: a promise is covered wherever its record is.

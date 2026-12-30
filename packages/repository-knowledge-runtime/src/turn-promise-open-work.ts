@@ -3,7 +3,8 @@
 // against the records open when it ended, so a record closed since, often because the promised step
 // was done, still covers the promise. A record closes once, and its last change is when it closed.
 // Every record the agent holds or gave out, in any conversation, is read: a promise is covered
-// wherever its record is (ADR-1118). Records opened since the turn ended are read too: they can only
+// wherever its record is (ADR-1118). The records of other agents are read beside them, for a message
+// that names one (ADR-1131). Records opened since the turn ended are read too: they can only
 // cover a promise that has a record now.
 import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -31,6 +32,15 @@ function holder(record: WorkRecord, agentId: string): string {
   return `with ${partyName(record.with)}`;
 }
 
+/** Who holds a record of other agents alone, and whose move it is now. */
+function otherHolder(record: WorkRecord): string {
+  const held = `held by ${partyName(record.worker)}`;
+  const { worker, with: mover } = record;
+  return mover.kind === "agent" && mover.agentId === worker.agentId
+    ? held
+    : `${held}, with ${partyName(mover)}`;
+}
+
 function agentsRecord(record: WorkRecord, agentId: string): boolean {
   return (
     record.worker.agentId === agentId ||
@@ -49,12 +59,13 @@ function ofConversation(record: WorkRecord, agentId: string, conversationId: str
   );
 }
 
-function item(record: WorkRecord, state: string): OpenWorkItem {
+function item(record: WorkRecord, state: string, changedAt: string | undefined): OpenWorkItem {
   return {
     itemId: record.itemId,
     title: record.title,
     doneWhen: turnPromiseDoneWhen(record.doneWhen),
     state,
+    ...(changedAt === undefined ? {} : { changedAt }),
   };
 }
 
@@ -82,12 +93,12 @@ export function workBroughtSince(
   through: number,
 ): OpenWorkItem[] {
   const brought = new Set<string>();
-  const latest = new Map<string, WorkRecord>();
+  const latest = new Map<string, { record: WorkRecord; at: string }>();
   for (let afterSeq = through; ;) {
     const events = storage.events.list({ types: ["plan.work.changed"], afterSeq, limit: PAGE });
     for (const event of events) {
       const { record, cause } = event.payload as unknown as { record: WorkRecord; cause: string };
-      latest.set(record.itemId, record);
+      latest.set(record.itemId, { record, at: event.occurredAt });
       if ((record.revision === 1 || BRINGS.has(cause)) && agentsRecord(record, agentId))
         brought.add(record.itemId);
     }
@@ -95,9 +106,10 @@ export function workBroughtSince(
     afterSeq = events.at(-1)!.seq;
   }
   return [...brought].flatMap((itemId) => {
-    const record = latest.get(itemId)!;
+    const { record, at } = latest.get(itemId)!;
     if (record.state === "cancelled") return [];
-    return [item(record, record.state === "open" ? holder(record, agentId) : "finished since")];
+    const state = record.state === "open" ? holder(record, agentId) : "finished since";
+    return [item(record, state, at)];
   });
 }
 
@@ -114,7 +126,7 @@ export function workClosedSince(
     if (!(Date.parse(closedAt) > after)) return [];
     const record = ledger.records.get(itemId);
     if (record === undefined || record.state === "open" || !read(record)) return [];
-    return [{ ...item(record, "open when the turn ended"), closedAt }];
+    return [{ ...item(record, "open when the turn ended", closedAt), closedAt }];
   });
 }
 
@@ -131,9 +143,10 @@ export function workOpenAtTurnEnd(
 }
 
 /**
- * The agent's open records in every conversation, with those closed after `since` when it is given.
- * One of another conversation than `conversationId` is marked `elsewhere`; none is for null, when
- * the conversation is not known.
+ * The agent's open records in every conversation, then other agents' own, each with those closed
+ * after `since` when it is given. One of another conversation than `conversationId` is marked
+ * `elsewhere`; none of the agent's is for null, when the conversation is not known. Those of other
+ * agents are marked `others` as well.
  */
 export function agentWorkRecords(
   ledger: WorkLedger,
@@ -143,16 +156,24 @@ export function agentWorkRecords(
 ): TurnPromiseWorkItem[] {
   const ours = (record: WorkRecord) => agentsRecord(record, agentId);
   const records: TurnPromiseWorkItem[] = [
-    ...openRecords(ledger).flatMap((record) =>
-      ours(record) ? [item(record, holder(record, agentId))] : [],
+    ...openRecords(ledger).map((record) =>
+      item(
+        record,
+        ours(record) ? holder(record, agentId) : otherHolder(record),
+        ledger.changedAt.get(record.itemId),
+      ),
     ),
-    ...(since === null ? [] : workClosedSince(ledger, ours, since)),
+    ...(since === null ? [] : workClosedSince(ledger, () => true, since)),
   ];
-  return records.map((read) =>
-    ofConversation(ledger.records.get(read.itemId)!, agentId, conversationId)
-      ? read
-      : { ...read, elsewhere: true as const },
-  );
+  const own: TurnPromiseWorkItem[] = [];
+  const others: TurnPromiseWorkItem[] = [];
+  for (const read of records) {
+    const record = ledger.records.get(read.itemId)!;
+    if (!ours(record)) others.push({ ...read, elsewhere: true, others: true });
+    else if (ofConversation(record, agentId, conversationId)) own.push(read);
+    else own.push({ ...read, elsewhere: true });
+  }
+  return [...own, ...others];
 }
 
 /** The records a promise is judged with, and the last work change of the store they hold. */

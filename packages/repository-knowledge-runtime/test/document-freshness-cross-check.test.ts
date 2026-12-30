@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   documentFreshnessAttentionSources,
-  inspectDocumentFreshnessStatus,
   listDocumentFreshnessReview,
   renderDocumentFreshnessDiff,
 } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import {
   listFreshnessCandidates,

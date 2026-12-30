@@ -36,6 +36,7 @@ import {
   marks,
   marksActive,
   marksArrive,
+  LAUNCH_VIEW,
   marksLaunch,
   marksPin,
   marksUnfold,
@@ -287,6 +288,7 @@ function notice(): void {
       loadFooter: () => void;
       speakers: () => ReturnType<typeof speakers>;
       marks: () => void;
+      launchView: string;
       marksLaunch: () => void;
       marksWorking: () => void;
       marksPin: typeof marksPin;
@@ -324,6 +326,7 @@ function notice(): void {
   loadFooter,
   speakers: () => speakers(root, intl),
   marks: () => marks(root, intl),
+  launchView: LAUNCH_VIEW,
   marksLaunch: () => marksLaunch(root, intl),
   marksWorking: () => marksWorking(root, intl),
   marksPin,

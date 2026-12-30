@@ -8,7 +8,7 @@
 // are skipped on both sides. A result line matches a source line when it ends with it, so a
 // line-number or path prefix (`cat -n`, `grep -n`, a diff mark) keeps the match. A source counts
 // once one result shows SHOWN_RUN_LINES of its counted lines one after another, or all of them
-// when it has fewer. A result line that matches no source line, such as a prefixed blank line or a
+// when it has fewer; one given as `whole` needs all of them (ADR-1132). A result line that matches no source line, such as a prefixed blank line or a
 // diff's other side, leaves a run as it is; one that matches a source line that does not continue
 // the run ends it.
 //
@@ -72,9 +72,15 @@ function countedLines(text: string): string[] {
     .filter((line) => line.length >= SHOWN_LINE_CHARACTERS);
 }
 
-export function shownSources(
-  sources: readonly { readonly path: string; readonly text: string }[],
-): ShownSources {
+/** A text to look for in results, under the path or key the caller knows it by. */
+export interface LookedFor {
+  readonly path: string;
+  readonly text: string;
+  /** Whether only all of its counted lines show it, not a run of them. */
+  readonly whole?: boolean;
+}
+
+export function shownSources(sources: readonly LookedFor[]): ShownSources {
   // Source lines by their last SHOWN_LINE_CHARACTERS characters, which a matching result line
   // ends with too.
   const byEnding = new Map<string, SourceLine[]>();
@@ -88,7 +94,7 @@ export function shownSources(
   let id = 0;
   sources.forEach((source, position) => {
     const lines = countedLines(source.text);
-    needed.push(Math.min(SHOWN_RUN_LINES, lines.length));
+    needed.push(source.whole === true ? lines.length : Math.min(SHOWN_RUN_LINES, lines.length));
     if (lines.length === 0) unjudged.push(source.path);
     lines.forEach((line, index) => {
       sourceOf.push(position);

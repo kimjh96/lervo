@@ -53,7 +53,7 @@
 }
 
 /* The row's room above a notice that goes once it is over (`--row-room`,
-   Conversation.module.css). */
+   ConversationRow.module.css). */
 .ending {
   padding-block-start: var(--row-room);
 }

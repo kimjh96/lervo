@@ -2,6 +2,7 @@ import { loadProjectManifest, resolveProjectPaths } from "@lervo/project";
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   inspectAutonomousKnowledgeStatus,
+  maintenanceStepsStatus,
   readAutonomousKnowledgeStatus,
 } from "@lervo/repository-knowledge-runtime";
 import { CommandUsageError, withheldFailure, writeCommandError } from "./command-error-output.js";
@@ -44,6 +45,8 @@ export async function runKnowledgeConvergenceCommand(
       const manifest = await loadProjectManifest(paths.repositoryRoot);
       const status = {
         ...(await readAutonomousKnowledgeStatus({ paths, manifest })),
+        // When each step of its turns last ran, and which wait for a turn that reaches them.
+        maintenanceSteps: await maintenanceStepsStatus(paths.repositoryRoot),
         // ADR-0960: this repository may be waiting for another one's cycle.
         hostCycleSlot: await readKnowledgeCycleSlot(new Date()),
       };
