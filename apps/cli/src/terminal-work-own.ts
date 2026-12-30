@@ -25,6 +25,22 @@ export interface ChangedWork {
   readonly text: string;
 }
 
+/** What a record that left the turn's conversation left it to do, as `became` says it for a change. */
+const left = {
+  toConversation: (taken: WorkHandedFrom, holder: string) =>
+    `${actor(taken.by, taken.forOwner)} handed it to ${holder}; leave it to that one.`,
+  resultTo: (holder: string) =>
+    `its result is for ${holder} now; nothing more is asked of you here.`,
+  askedOf: (holder: string) => `it is with ${holder} now; nothing more is asked of you here.`,
+  ownConversation: (workspaceId: string) => `your conversation ${workspaceId}`,
+} as const;
+
+/** Who has it now, as this conversation's agent reads it: its own other conversation by its ID. */
+const holderOf = (party: WorkParty, agent: WorkAgent): string =>
+  party.kind === "agent" && sameAgent(party, agent)
+    ? left.ownConversation(party.workspaceId)
+    : who(party);
+
 /**
  * Who has a record in which the turn's conversation has no part any more; null when the
  * conversation gave it away itself. It is read from the change that took it, never from the last
@@ -35,20 +51,11 @@ function leftTo(record: WorkRecord, taken: WorkHandedFrom | null, agent: WorkAge
   const { worker, requester } = record;
   if (taken?.role === "worker")
     return sameAgent(worker, agent)
-      ? `${actor(taken.by, taken.forOwner)} handed it to ${holder(worker, agent)}; leave it to that one.`
+      ? left.toConversation(taken, holderOf(worker, agent))
       : became.handed(taken.by, taken.forOwner, worker);
-  const has =
-    taken?.role === "requester"
-      ? `its result is for ${holder(requester, agent)} now`
-      : `it is with ${holder(record.with, agent)} now`;
-  return `${has}; nothing more is asked of you here.`;
+  if (taken?.role === "requester") return left.resultTo(holderOf(requester, agent));
+  return left.askedOf(holderOf(record.with, agent));
 }
-
-/** Who has it now, as this conversation's agent reads it: its own other conversation by its ID. */
-const holder = (party: WorkParty, agent: WorkAgent): string =>
-  party.kind === "agent" && sameAgent(party, agent)
-    ? `your conversation ${party.workspaceId}`
-    : who(party);
 
 /** What became of a record the turn's conversation has a part in; null when nothing left it. */
 function whatBecame(
@@ -87,9 +94,9 @@ export function workChangeOf(
   if (by !== undefined && sameParty(by, agent)) return null;
   // What took the record from the conversation is said once, by its own revision, and what others
   // do to the record after it is not this conversation's to hear.
-  const left = !hasPart(record, agent);
-  const taken = left ? takenFrom(ledger, record, agent) : null;
-  const what = left
+  const gone = !hasPart(record, agent);
+  const taken = gone ? takenFrom(ledger, record, agent) : null;
+  const what = gone
     ? leftTo(record, taken, agent)
     : whatBecame(ledger, record.itemId, agent, words);
   return what === null
