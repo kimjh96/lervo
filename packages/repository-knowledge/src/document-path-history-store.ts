@@ -34,34 +34,41 @@ const SCHEMA = `
   PRAGMA user_version = ${SCHEMA_VERSION};
 `;
 
-/** A path itself, or a folder that a held path was in: "0" is the character after "/". */
+/**
+ * Whether a path itself, or a file in a folder of that name, was held: "0" is the character after
+ * "/". One statement also tells the commit it was asked at, so no other process comes between. The
+ * path is given three times, because Node 22 binds no numbered parameter.
+ */
 const HELD = `
-  SELECT 1 FROM held_path
-  WHERE path = ?1 OR (path > ?1 || '/' AND path < ?1 || '0') LIMIT 1
+  SELECT (SELECT "commit" FROM read_to) AS "commit", EXISTS (
+    SELECT 1 FROM held_path WHERE path = ? OR (path > ? || '/' AND path < ? || '0')
+  ) AS held
 `;
-
-/** Another process moved the history on meanwhile, so this one's step must not follow it. */
-class PathHistoryMovedError extends Error {
-  readonly code = "path_history_moved";
-}
 
 export interface PathHistoryStore {
   /** The commit whose history was read, or null when none was. */
   readTo(): string | null;
   /** Forgets all of it, for a history that it is no part of. */
   clear(): void;
-  /** Adds what the commits after `from`, where the kept history ends, up to `to` added. */
-  add(from: string | null, to: string, paths: Iterable<string>): void;
-  /** Whether a commit read so far held this file, or a file in this folder. */
-  holds(path: string): boolean;
+  /**
+   * Adds what the commits after `from`, where the kept history ends, up to `to` added. It adds
+   * nothing and answers false when another process moved the history on meanwhile.
+   */
+  add(from: string | null, to: string, paths: Iterable<string>): boolean;
+  /**
+   * Which of `asked` a commit up to `at` held, as a file or as a folder with one in it; null when
+   * another process moved the kept history from `at`, so that it answers for other commits.
+   */
+  heldAt(at: string | null, asked: readonly string[]): string[] | null;
   close(): void;
 }
 
-function transaction(database: DatabaseSync, write: () => void): void {
+function transaction<Result>(database: DatabaseSync, write: () => Result): Result {
   database.exec("BEGIN IMMEDIATE");
   try {
-    write();
+    const result = write();
     database.exec("COMMIT");
+    return result;
   } catch (error) {
     try {
       database.exec("ROLLBACK");
@@ -116,12 +123,21 @@ export function openPathHistoryStore(root: string): PathHistoryStore {
       ),
     add: (from, to, paths) =>
       transaction(database, () => {
-        if (readTo() !== from) throw new PathHistoryMovedError("path history moved on");
+        if (readTo() !== from) return false;
         const insert = database.prepare("INSERT OR IGNORE INTO held_path VALUES (?)");
         for (const added of paths) insert.run(added);
         database.prepare('UPDATE read_to SET "commit" = ?').run(to);
+        return true;
       }),
-    holds: (asked) => held.get(asked) !== undefined,
+    heldAt(at, asked) {
+      const found: string[] = [];
+      for (const path of asked) {
+        const row = held.get(path, path, path) as Row;
+        if (optionalText(row, "commit") !== at) return null;
+        if (integer(row, "held") === 1) found.push(path);
+      }
+      return found;
+    },
     close: () => database.close(),
   };
 }

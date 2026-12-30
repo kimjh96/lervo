@@ -23,14 +23,37 @@ vi.mock("../src/document-code-name-history.js", async (original) => {
   };
 });
 
-const failing = vi.hoisted(() => ({ with: null as unknown }));
+const failing = vi.hoisted(() => ({ with: null as unknown, during: null as (() => void) | null }));
 vi.mock("../src/document-freshness-resident-git.js", async (original) => {
   const real = await original<typeof import("../src/document-freshness-resident-git.js")>();
   return {
     ...real,
     residentGit: async (...call: Parameters<typeof real.residentGit>) => {
       if (failing.with !== null && call[1].includes("rev-list")) throw failing.with;
+      if (failing.during !== null && call[1].includes("log")) {
+        failing.during();
+        failing.during = null;
+      }
       return real.residentGit(...call);
+    },
+  };
+});
+
+/** Runs once, right before the store is asked which paths it holds. */
+const between = vi.hoisted(() => ({ run: null as (() => void) | null }));
+vi.mock("../src/document-path-history-store.js", async (original) => {
+  const real = await original<typeof import("../src/document-path-history-store.js")>();
+  return {
+    ...real,
+    openPathHistoryStore: (root: string) => {
+      const store = real.openPathHistoryStore(root);
+      const heldAt: typeof store.heldAt = (at, asked) => {
+        const run = between.run;
+        between.run = null;
+        run?.();
+        return store.heldAt(at, asked);
+      };
+      return { ...store, heldAt };
     },
   };
 });
@@ -42,6 +65,7 @@ const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   failing.with = null;
+  between.run = null;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -222,14 +246,50 @@ describe("reading which paths history held", () => {
     await r.ask([NEVER]);
     const store = openPathHistoryStore(r.root);
     try {
-      expect(() => store.add("another commit", "a third", ["late.ts"])).toThrow(
-        expect.objectContaining({ code: "path_history_moved" }) as Error,
-      );
-      expect(store.holds("late.ts")).toBe(false);
+      expect(store.add("another commit", "a third", ["late.ts"])).toBe(false);
+      expect(store.heldAt(r.head(), ["late.ts", "0/file.ts"])).toEqual(["0/file.ts"]);
+      expect(store.heldAt("another commit", ["0/file.ts"])).toBeNull();
       expect(store.readTo()).toBe(r.head());
     } finally {
       store.close();
     }
+  });
+
+  it("decides nothing, and goes on, when another process moved the history before the question", async () => {
+    const r = await repository(2);
+    const targets = ["0/file.ts", NEVER];
+    const moved = {
+      ...{ never: [], undecided: targets },
+      health: { status: "reading", waitingDocuments: 0 },
+    };
+    between.run = () => {
+      const other = openPathHistoryStore(r.root);
+      other.clear();
+      other.close();
+    };
+    expect(await r.ask(targets)).toEqual(moved);
+    expect(await r.ask(targets)).toEqual({ never: [NEVER], undecided: [], health: read });
+    // One that keeps other commits' paths must not lend them to this history either.
+    between.run = () =>
+      r.inKept((database) =>
+        database.exec(
+          `INSERT INTO held_path VALUES ('${NEVER}'); UPDATE read_to SET "commit" = 'other'`,
+        ),
+      );
+    expect(await r.ask(targets)).toEqual(moved);
+  });
+
+  it("goes on in the next observation when another process added a step first", async () => {
+    const r = await repository(2);
+    failing.during = () => {
+      const other = openPathHistoryStore(r.root);
+      other.add(null, r.git(["rev-parse", "HEAD~1"]), ["0/file.ts"]);
+      other.close();
+    };
+    expect(await r.ask(["0/file.ts", NEVER])).toMatchObject({
+      ...{ never: [], undecided: ["0/file.ts", NEVER], health: { status: "reading" } },
+    });
+    expect((await r.ask(["0/file.ts", "1/file.ts", NEVER])).never).toEqual([NEVER]);
   });
 
   it.each([

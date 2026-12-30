@@ -22,6 +22,7 @@ The cause is the cost of the question. It walks the whole history each time: 13,
 5. **The assembled commit is not kept.** A knowledge store view stands on a commit that Lervo makes anew at every move. The kept commit is the repository's own commit below it, and the paths of the assembled commit are read each time.
 6. **A rewritten history is read anew.** When the kept commit is not an ancestor of the current one, or Git holds it no more, what was kept says nothing about this history.
 7. **A question reads only what it names.** The paths stand in a database under their names, so a check looks up the absent paths that documents name and adds the paths of the new commits. It never reads the kept paths as a whole, and their number has no bound of its own.
+8. **An answer holds only for the commit it was read to.** Two processes can read at once, also for different heads. The database gives the paths and the commit it stands at in one answer. When that is not the commit this reading left it at, nothing is decided, and the state is `reading`, so the stage runs again.
 
 `packages/repository-knowledge/src/document-path-history.ts` owns the reading, `packages/repository-knowledge/src/document-path-history-store.ts` what is kept, `packages/repository-knowledge/src/document-freshness-reference-history.ts` what it says of a target, `packages/repository-knowledge/src/document-freshness-open-finding.ts` which documents wait, and `packages/repository-knowledge-runtime/src/freshness-cycle-observation.ts` whether the stage runs again for them.
 
@@ -32,7 +33,7 @@ The cause is the cost of the question. It walks the whole history each time: 13,
 | Value              | Meaning                                                                                                                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read`             | History was read to its end. No document waits.                                                                                                                                             |
-| `reading`          | Commits are left to read. `waitingDocuments` were not asked about, and they keep the stage running.                                                                                         |
+| `reading`          | Commits are left to read, or another process moved the kept history. `waitingDocuments` were not asked about, and they keep the stage running.                                              |
 | `unavailable`      | History could not be read: `freshness_path_history_unreadable`, with Git's exit code, `git_timed_out`, or the code of the database. `waitingDocuments` as above. The next check asks again. |
 | `shallow`          | The clone holds part of the history, so every absent path counts as removed.                                                                                                                |
 | none (older state) | The status says that the last cycle did not observe it.                                                                                                                                     |
@@ -65,7 +66,7 @@ An unavailable history does not keep the stage running by itself, because repeat
 
 ## Verification
 
-- `packages/repository-knowledge/test/document-path-history.test.ts`: going on from what was kept, a read cut by time, merged branches, a rewritten history, the assembled commit, a place that cannot be written, damaged files, two processes, and a document that waits. On the earlier code that document was asked about.
+- `packages/repository-knowledge/test/document-path-history.test.ts`: going on from what was kept, a read cut by time, merged branches, a rewritten history, the assembled commit, a place that cannot be written, damaged files, another process before a step and before the question, and a document that waits. On the earlier code that document was asked about.
 - `packages/repository-knowledge/test/document-freshness-reference-history.test.ts`: what counts as held, and a Git failure that decides nothing.
 - `packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts`: when the stage runs again.
 - `apps/cli/test/knowledge-freshness-format.test.ts`: the status line for each value.

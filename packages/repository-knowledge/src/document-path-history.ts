@@ -18,7 +18,7 @@ export interface PathsInHistory {
   held: ReadonlySet<string>;
   /**
    * `read`: an asked path that is not in `held` was never held. `reading`: commits are left to
-   * read. `unavailable`: history, or what was kept of it, could not be read. `shallow`: this clone
+   * read, or another process moved the kept history meanwhile. `unavailable`: history, or what was kept of it, could not be read. `shallow`: this clone
    * does not hold the whole history.
    */
   status: "read" | "reading" | "unavailable" | "shallow";
@@ -85,26 +85,33 @@ async function keptCommit(
   return (await residentGit(root, ["rev-parse", "--verify", `${of}^{commit}`])).trim();
 }
 
-/** Reads the history of `target` into the store from where it ends there, until `until`. */
+/**
+ * Reads the history of `target` into the store from where it ends there, until `until`. `reached`
+ * is the commit it left the store at.
+ */
 async function readUpTo(
   root: string,
   store: PathHistoryStore,
   target: string,
   until: number,
-): Promise<Reading> {
+): Promise<Reading & { reached: string | null }> {
   const kept = store.readTo();
   let reached = kept !== null && (await isAncestor(root, kept, target)) ? kept : null;
   // What was kept of another history says nothing about this one.
   if (kept !== null && reached === null) store.clear();
-  for (const stop of await stopsBetween(root, reached, target)) {
-    if (Date.now() >= until) return { status: "reading" };
-    const added = await pathsAddedIn(root, reached === null ? stop : `${reached}..${stop}`);
-    // A fetch can cut the history while it is read, and a cut one must not be kept for a whole one.
-    if (await shallowRepository(root)) return { status: "shallow" };
-    store.add(reached, stop, added);
-    reached = stop;
+  try {
+    for (const stop of await stopsBetween(root, reached, target)) {
+      if (Date.now() >= until) return { status: "reading", reached };
+      const added = await pathsAddedIn(root, reached === null ? stop : `${reached}..${stop}`);
+      // A fetch can cut the history while it is read, and a cut one must not be kept for a whole one.
+      if (await shallowRepository(root)) return { status: "shallow", reached };
+      if (!store.add(reached, stop, added)) return { status: "reading", reached };
+      reached = stop;
+    }
+  } catch (error) {
+    return { status: "unavailable", detail: failureCode(error), reached };
   }
-  return { status: "read" };
+  return { status: "read", reached };
 }
 
 /** Whether one of `paths` is this file or lies in this folder. */
@@ -123,21 +130,17 @@ export async function pathsInHistory(input: {
 }): Promise<PathsInHistory> {
   const { root, head, asked } = input;
   const until = Date.now() + (input.readMilliseconds ?? HISTORY_READ_MILLISECONDS);
+  const inOwn = (own: readonly string[]) => asked.filter((path) => amongPaths(own, path));
   let store: PathHistoryStore | undefined;
   try {
     if (await shallowRepository(root)) return { held: new Set(), status: "shallow" };
     const target = await keptCommit(root, head, input.assembledCommit);
     const own = head === target ? [] : await pathsAddedIn(root, `${target}..${head}`);
     store = openPathHistoryStore(root);
-    const kept = store;
-    const reading = await readUpTo(root, kept, target, until).catch((error: unknown): Reading => ({
-      status: "unavailable",
-      detail: failureCode(error),
-    }));
-    return {
-      held: new Set(asked.filter((path) => kept.holds(path) || amongPaths(own, path))),
-      ...reading,
-    };
+    const { reached, ...reading } = await readUpTo(root, store, target, until);
+    const held = store.heldAt(reached, asked);
+    if (held === null) return { held: new Set(inOwn(own)), status: "reading" };
+    return { held: new Set([...held, ...inOwn(own)]), ...reading };
   } catch (error) {
     return { held: new Set(), status: "unavailable", detail: failureCode(error) };
   } finally {
