@@ -11,9 +11,11 @@ import {
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   knowledgeAuthority,
   ownerKnowledgeKind,
+  type AgentMemoryEntry,
   type KnowledgeStoreEvent,
 } from "@lervo/repository-knowledge";
 
+import { addAgentTexts, findAgentTexts, type FoundAgentText } from "./agent-memory-found-rows.js";
 import {
   AgentMemoryRowsDamaged,
   transaction,
@@ -28,11 +30,10 @@ import {
   requireHeld,
   RowsDraft,
   UNKNOWN_OWNER,
-  versionsOf,
+  unsearchedOf,
   type KnowledgeStoreHead,
   type LearnedAgentMemory,
 } from "./agent-memory-rows-draft.js";
-import { searchedTextNumber, type SearchedAgentText } from "./agent-memory-words.js";
 import { eventsSince } from "./knowledge-store-events-since.js";
 import { readKnowledgeStoreAtPlace } from "./knowledge-store.js";
 
@@ -46,13 +47,6 @@ export interface AgentMemoryRow {
   readonly contentHash: string | null;
   /** The store version that last changed it. */
   readonly version: number;
-}
-
-export interface AgentMemoryVersionRow {
-  readonly itemId: string;
-  readonly owner: string | null;
-  readonly version: number;
-  readonly contentHash: string;
 }
 
 function keptHead(database: DatabaseSync): KeptHead | undefined {
@@ -76,7 +70,16 @@ function rebuild(database: DatabaseSync, storage: KnowledgeStoreStorage): Knowle
         proven ? [{ itemId, owner }] : [],
       ),
   );
-  for (const table of ["head", "items", "versions", "owners", "rules", "requests"])
+  for (const table of [
+    "head",
+    "items",
+    "versions",
+    "owners",
+    "rules",
+    "requests",
+    "texts",
+    "words",
+  ])
     database.exec(`DELETE FROM ${table}`);
   const { ledger, seq, eventHash } = readKnowledgeStoreAtPlace(storage);
   const { projectId } = storage.manifest;
@@ -153,13 +156,8 @@ function heldItems(database: DatabaseSync, owner: string, unprovenOnly: boolean)
   return rows;
 }
 
-/**
- * The item `itemId`, whose ID proves that it is `agentId`'s, or none while only a text says whose
- * it is. It is checked against the item's latest version, which another row holds: a lost row leaves
- * its versions, and an item without either is one the store never had. So one subject costs the same
- * however much its agent remembers, also a subject the agent has nothing on.
- */
-function provenItem(database: DatabaseSync, agentId: string, itemId: string): AgentMemoryRow[] {
+/** The item's row, checked against its latest version, which another row holds. */
+function itemNow(database: DatabaseSync, itemId: string) {
   const [row] = all<Omit<AgentMemoryRow, "proven" | "owner"> & { proven: number; owner: string }>(
     database,
     `SELECT item_id AS itemId, owner, proven, content_hash AS contentHash, version
@@ -174,6 +172,17 @@ function provenItem(database: DatabaseSync, agentId: string, itemId: string): Ag
   );
   if (latest?.version !== row?.version || latest?.contentHash !== row?.contentHash)
     throw new AgentMemoryRowsDamaged("An item of agents' memory is not at its latest version.");
+  return row;
+}
+
+/**
+ * The item `itemId`, whose ID proves that it is `agentId`'s, or none while only a text says whose
+ * it is. It is checked against the item's latest version, which another row holds: a lost row leaves
+ * its versions, and an item without either is one the store never had. So one subject costs the same
+ * however much its agent remembers, also a subject the agent has nothing on.
+ */
+function provenItem(database: DatabaseSync, agentId: string, itemId: string): AgentMemoryRow[] {
+  const row = itemNow(database, itemId);
   if (row === undefined) return [];
   if (row.proven !== 1) {
     // Whoever it is given to must have been given it.
@@ -202,113 +211,106 @@ export function readAgentMemoryRows(
   ]);
 }
 
-/** Every version with a text that is `agentId`'s, or that no read opened yet, the oldest first. */
-export function readAgentMemoryVersionRows(
+/** A version with a text that no recall of its agent looked at yet. */
+export interface UnsearchedAgentMemory {
+  readonly itemId: string;
+  /** The agent the row is given to: null while only the text says whose it is. */
+  readonly owner: string | null;
+  /** Whether another version of the item is known to be the asking agent's. */
+  readonly itemIsTheirs: boolean;
+  readonly version: number;
+  readonly contentHash: string;
+  /** Whether its text is the one its item holds now. */
+  readonly current: boolean;
+}
+
+/** What the store gained of `agentId`'s, or of no agent known yet, since a recall looked at it. */
+export function readUnsearchedAgentMemory(
   storage: KnowledgeStoreStorage,
   agentId: string,
-): AgentMemoryVersionRow[] {
-  return withRows(storage, (database) => heldVersions(database, agentId));
-}
-
-function heldVersions(database: DatabaseSync, agentId: string): AgentMemoryVersionRow[] {
-  return [agentId, UNKNOWN_OWNER].flatMap((owner) => {
-    const rows = all<Omit<AgentMemoryVersionRow, "contentHash"> & { contentHash: string | null }>(
-      database,
-      `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, version, content_hash AS contentHash
-         FROM versions WHERE owner = ? ORDER BY version`,
-      owner,
-    );
-    requireHeld(database, versionsOf(owner), rows);
-    return rows.flatMap(({ contentHash, ...row }) =>
-      contentHash === null ? [] : [{ ...row, contentHash }],
-    );
-  });
-}
-
-/** What `agentId`'s texts are found by, by content hash, each row checked against its number. */
-function searchedTexts(database: DatabaseSync, agentId: string): Map<string, SearchedAgentText> {
-  const rows = all<SearchedAgentText & { held: string }>(
-    database,
-    `SELECT content_hash AS contentHash, conversation AS conversationId, words, held
-     FROM searched WHERE agent = ?`,
-    agentId,
-  );
-  return new Map(
-    rows.map(({ held, ...text }) => {
-      if (searchedTextNumber(agentId, text) !== held)
-        throw new AgentMemoryRowsDamaged("The words of an agent's text are not what was written.");
-      return [text.contentHash, text];
+): UnsearchedAgentMemory[] {
+  return withRows(storage, (database) =>
+    [agentId, UNKNOWN_OWNER].flatMap((owner) => {
+      const rows = all<Omit<AgentMemoryRow, "proven"> & { itemIsTheirs: number }>(
+        database,
+        `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, version, content_hash AS contentHash,
+           EXISTS (SELECT 1 FROM versions AS other
+                   WHERE other.item_id = versions.item_id AND other.owner = ?) AS itemIsTheirs
+         FROM versions WHERE owner = ? AND searched = 0 ORDER BY version, item_id`,
+        agentId,
+        owner,
+      );
+      requireHeld(database, unsearchedOf(owner), rows);
+      return rows.flatMap(({ contentHash, itemIsTheirs, ...row }) =>
+        contentHash === null
+          ? []
+          : [
+              {
+                ...row,
+                contentHash,
+                itemIsTheirs: itemIsTheirs === 1,
+                current: itemNow(database, row.itemId)?.contentHash === contentHash,
+              },
+            ],
+      );
     }),
   );
 }
 
-/** A version as a search looks at it: `searched` is null until a recall opened its text. */
-export interface AgentMemorySearchRow extends AgentMemoryVersionRow {
-  /** Whether its text is the one its item holds now. */
+/** A version of the asking agent's that a word asked for was found in. */
+export interface FoundAgentMemory extends FoundAgentText {
+  readonly itemId: string;
+  /** The newest version that gave the item this text. */
+  readonly version: number;
   readonly current: boolean;
-  readonly searched: SearchedAgentText | null;
 }
 
-/** The versions `readAgentMemoryVersionRows` gives, each with what a recall kept of its text. */
-export function readAgentMemorySearchRows(
+/**
+ * The texts of `agentId` that hold any of `words`, by how many of them and then the newest first:
+ * all with the same number, until at least `count` are found. With a conversation, only texts
+ * written in it.
+ */
+export function findAgentMemory(
   storage: KnowledgeStoreStorage,
-  agentId: string,
-): AgentMemorySearchRow[] {
+  asked: { agentId: string; words: readonly Uint8Array[]; conversationId: string | null },
+  count: number,
+): FoundAgentMemory[] {
   return withRows(storage, (database) => {
-    const texts = searchedTexts(database, agentId);
-    const now = new Map(
-      [agentId, UNKNOWN_OWNER].flatMap((owner) =>
-        heldItems(database, owner, false).map((item) => [item.itemId, item.contentHash] as const),
-      ),
+    const { agentId, words, conversationId } = asked;
+    const texts = findAgentTexts(database, agentId, words).filter(
+      (text) => conversationId === null || text.conversationId === conversationId,
     );
-    return heldVersions(database, agentId).map((row) => ({
-      ...row,
-      current: now.get(row.itemId) === row.contentHash,
-      searched: texts.get(row.contentHash) ?? null,
-    }));
+    const least = texts[Math.min(count, texts.length) - 1]?.score ?? 0;
+    return texts
+      .filter(({ score }) => score >= least)
+      .map((text) => {
+        const [newest] = all<{ itemId: string; version: number }>(
+          database,
+          `SELECT item_id AS itemId, version FROM versions
+           WHERE content_hash = ? AND owner = ? ORDER BY version DESC, item_id LIMIT 1`,
+          text.contentHash,
+          agentId,
+        );
+        if (newest === undefined)
+          throw new AgentMemoryRowsDamaged("A text of an agent has no version that gave it.");
+        const current = itemNow(database, newest.itemId)?.contentHash === text.contentHash;
+        return { ...text, ...newest, current };
+      })
+      .sort((left, right) => right.score - left.score || right.version - left.version);
   });
 }
 
 /**
- * Keeps what `agentId`'s newly opened texts are found by, and drops what no recall of it looks at
- * any more, so the rows stay within what one recall searches.
+ * Keeps whose each opened text is: its item's owner where the ID proves it, else that text's. With
+ * the texts a recall of an agent looked at, those that are the agent's are found by their words
+ * from now on, and none of them is looked at again.
  */
-export function keepSearchedAgentTexts(
-  storage: KnowledgeStoreStorage,
-  agentId: string,
-  opened: readonly SearchedAgentText[],
-  looked: readonly { readonly contentHash: string }[],
-): void {
-  if (opened.length === 0) return;
-  const wanted = new Set(looked.map(({ contentHash }) => contentHash));
-  withAgentMemoryDatabase(storage, (database) =>
-    transaction(database, "BEGIN IMMEDIATE", () => {
-      const drop = database.prepare("DELETE FROM searched WHERE agent = ? AND content_hash = ?");
-      for (const { contentHash } of all<{ contentHash: string }>(
-        database,
-        "SELECT content_hash AS contentHash FROM searched WHERE agent = ?",
-        agentId,
-      ))
-        if (!wanted.has(contentHash)) drop.run(agentId, contentHash);
-      const keep = database.prepare("INSERT OR REPLACE INTO searched VALUES (?, ?, ?, ?, ?)");
-      for (const text of opened)
-        keep.run(
-          agentId,
-          text.contentHash,
-          text.conversationId,
-          text.words,
-          searchedTextNumber(agentId, text),
-        );
-    }),
-  );
-}
-
-/** Keeps whose each opened text is: its item's owner where the ID proves it, else that text's. */
 export function keepLearnedAgentMemory(
   storage: KnowledgeStoreStorage,
   learned: readonly LearnedAgentMemory[],
+  looked?: { agentId: string; texts: ReadonlyMap<string, AgentMemoryEntry> },
 ): void {
-  if (learned.length === 0) return;
+  if (learned.length === 0 && (looked === undefined || looked.texts.size === 0)) return;
   withAgentMemoryDatabase(storage, (database) =>
     transaction(database, "BEGIN IMMEDIATE", () => {
       const head = keptHead(database) ?? rebuild(database, storage);
@@ -316,6 +318,15 @@ export function keepLearnedAgentMemory(
       for (const { itemId, contentHash, agentId, provenById } of learned)
         if (provenById) draft.itemOwner(itemId, agentId);
         else draft.textOwner(itemId, contentHash, agentId);
+      if (looked !== undefined) {
+        const { agentId, texts } = looked;
+        addAgentTexts(
+          database,
+          agentId,
+          new Map([...texts].filter(([, entry]) => entry.agentId === agentId)),
+        );
+        for (const contentHash of texts.keys()) draft.searched(agentId, contentHash);
+      }
       draft.settle();
     }),
   );

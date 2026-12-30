@@ -19,7 +19,11 @@ import {
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 
 // Reading has its own state, the memo; it stays named here for the modules that read and write.
-export { readAgentMemory, type StoredAgentMemory } from "./agent-memory-read.js";
+export {
+  readAgentMemory,
+  readAgentMemoryItems,
+  type StoredAgentMemory,
+} from "./agent-memory-read.js";
 
 /** What the turn event identities of the provider calls about agent memory start with. */
 export const AGENT_MEMORY_TURN_EVENT_PREFIX = "kmem";

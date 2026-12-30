@@ -14,6 +14,7 @@ import {
   agentMemoryWritable,
   measureAgentMemoryUse,
   readAgentMemory,
+  readAgentMemoryItems,
   readKnowledgeRuleSetDigest,
   readKnowledgeStoreHead,
   recallAgentMemory,
@@ -85,7 +86,8 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
 }
 
 /**
- * What the read commands know of the agent's current entries: which items canon holds back, so
+ * What the read commands know of the `current` entries they were asked for: which items canon holds
+ * back, so
  * no version of them is given as memory, and which no check against the owner rules settled.
  */
 async function canonView(
@@ -291,7 +293,11 @@ export async function runAgentMemoryReadCommand(
       const canon = await canonView(
         storage,
         roots.evidenceRoot,
-        (await readAgentMemory(storage, agentId)).entries,
+        await readAgentMemoryItems(
+          storage,
+          agentId,
+          found.map(({ itemId }) => itemId),
+        ),
       );
       // No version of an item canon holds back reaches a session as memory: the one before the
       // hold has the same text. Each is recorded omitted.

@@ -23,8 +23,8 @@ export const UNKNOWN_OWNER = "";
  * alone says it, because a read of one subject needs every one of the latter and one of the former.
  */
 export const itemsOf = (owner: string, proven: boolean) => `${proven ? "items" : "texts"} ${owner}`;
-/** What an owner's versions are held under. */
-export const versionsOf = (owner: string) => `versions ${owner}`;
+/** What an owner's versions are held under until a recall looked at their texts. */
+export const unsearchedOf = (owner: string) => `unsearched ${owner}`;
 const textsOf = (owner: string) => itemsOf(owner, false);
 /** What the owner rules' rows are held under. */
 const RULES = "rules";
@@ -61,8 +61,11 @@ export interface LearnedAgentMemory {
   readonly provenById: boolean;
 }
 
-export const all = <T>(database: DatabaseSync, sql: string, ...values: (string | number)[]): T[] =>
-  database.prepare(sql).all(...values) as T[];
+export const all = <T>(
+  database: DatabaseSync,
+  sql: string,
+  ...values: (string | number | Uint8Array)[]
+): T[] => database.prepare(sql).all(...values) as T[];
 
 /** The rows as one read adds events to them; its writes are in the read's transaction. */
 export class RowsDraft {
@@ -86,7 +89,7 @@ export class RowsDraft {
        ON CONFLICT (item_id) DO UPDATE SET owner = excluded.owner,
          content_hash = excluded.content_hash, version = excluded.version`,
     );
-    this.#addVersion = database.prepare("INSERT OR REPLACE INTO versions VALUES (?, ?, ?, ?)");
+    this.#addVersion = database.prepare("INSERT OR REPLACE INTO versions VALUES (?, ?, ?, ?, 0)");
     this.#addRequest = database.prepare("INSERT OR IGNORE INTO requests VALUES (?)");
     this.#addRule = database.prepare("INSERT OR REPLACE INTO rules VALUES (?, ?, ?)");
     this.#removeRule = database.prepare("DELETE FROM rules WHERE item_id = ?");
@@ -130,19 +133,20 @@ export class RowsDraft {
     if (known !== undefined) {
       const replaced = { itemId, version: known.version, contentHash: known.contentHash };
       this.#toggle(itemsOf(known.owner, proven), replaced);
-      // No contract says one version changes an item once; the last change of it stands.
-      if (known.version === version) this.#toggle(versionsOf(owner), replaced);
     }
+    // No contract says one version changes an item once; the last change of it stands.
+    for (const same of this.#versions("item_id = ? AND version = ?", itemId, version))
+      if (same.searched === 0) this.#toggle(unsearchedOf(same.owner), same);
     this.#toggle(itemsOf(owner, proven), row);
-    this.#toggle(versionsOf(owner), row);
+    this.#toggle(unsearchedOf(owner), row);
     this.#setItem.run(itemId, owner, contentHash, version);
     this.#addVersion.run(itemId, version, contentHash, owner);
   }
 
   /** The agent of an item, which its ID proves, so it never changes, nor does that of a version. */
   itemOwner(itemId: string, owner: string): void {
-    this.#give("items", textsOf, owner, itemsOf(owner, true), "item_id = ? AND proven = 0", itemId);
-    this.#give("versions", versionsOf, owner, versionsOf(owner), "item_id = ?", itemId);
+    this.#giveItems(owner, itemsOf(owner, true), "item_id = ? AND proven = 0", itemId);
+    this.#giveVersions(owner, "item_id = ?", itemId);
     this.#database.prepare("UPDATE items SET proven = 1 WHERE item_id = ?").run(itemId);
   }
 
@@ -150,30 +154,52 @@ export class RowsDraft {
   textOwner(itemId: string, contentHash: string, owner: string): void {
     const which = "item_id = ? AND content_hash = ? AND owner = ?";
     const values = [itemId, contentHash, UNKNOWN_OWNER];
-    this.#give("items", textsOf, owner, textsOf(owner), which, ...values);
-    this.#give("versions", versionsOf, owner, versionsOf(owner), which, ...values);
+    this.#giveItems(owner, textsOf(owner), which, ...values);
+    this.#giveVersions(owner, which, ...values);
   }
 
-  /** Gives the rows of `table` that `which` names to `owner`, and counts them under `to`. */
-  #give(
-    table: "items" | "versions",
-    from: (owner: string) => string,
-    owner: string,
-    to: string,
-    which: string,
-    ...values: string[]
-  ): void {
+  /** `owner`'s versions with this text need not be looked at again to search it. */
+  searched(owner: string, contentHash: string): void {
+    const which = "owner = ? AND content_hash = ? AND searched = 0";
+    for (const row of this.#versions(which, owner, contentHash))
+      this.#toggle(unsearchedOf(owner), row);
+    this.#database
+      .prepare(`UPDATE versions SET searched = 1 WHERE ${which}`)
+      .run(owner, contentHash);
+  }
+
+  #versions(which: string, ...values: (string | number)[]) {
+    return all<HeldRow & { owner: string; searched: number }>(
+      this.#database,
+      `SELECT item_id AS itemId, version, content_hash AS contentHash, owner, searched
+       FROM versions WHERE ${which}`,
+      ...values,
+    );
+  }
+
+  /** Gives the versions `which` names to `owner`. */
+  #giveVersions(owner: string, which: string, ...values: string[]): void {
+    for (const row of this.#versions(which, ...values)) {
+      if (row.searched === 1) continue;
+      this.#toggle(unsearchedOf(row.owner), row);
+      this.#toggle(unsearchedOf(owner), row);
+    }
+    this.#database.prepare(`UPDATE versions SET owner = ? WHERE ${which}`).run(owner, ...values);
+  }
+
+  /** Gives the items `which` names, which only a text said were an agent's, to `owner` under `to`. */
+  #giveItems(owner: string, to: string, which: string, ...values: string[]): void {
     const rows = all<HeldRow & { owner: string }>(
       this.#database,
-      `SELECT item_id AS itemId, version, content_hash AS contentHash, owner FROM ${table}
+      `SELECT item_id AS itemId, version, content_hash AS contentHash, owner FROM items
        WHERE ${which}`,
       ...values,
     );
     for (const row of rows) {
-      this.#toggle(from(row.owner), row);
+      this.#toggle(textsOf(row.owner), row);
       this.#toggle(to, row);
     }
-    this.#database.prepare(`UPDATE ${table} SET owner = ? WHERE ${which}`).run(owner, ...values);
+    this.#database.prepare(`UPDATE items SET owner = ? WHERE ${which}`).run(owner, ...values);
   }
 
   /** One store event, by the rules `foldKnowledgeStoreOnto` folds it by. */

@@ -3,18 +3,12 @@ import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { learnedAgentMemory } from "./agent-memory-read.js";
 import {
+  findAgentMemory,
   keepLearnedAgentMemory,
-  keepSearchedAgentTexts,
-  readAgentMemorySearchRows,
-  type AgentMemorySearchRow,
+  readUnsearchedAgentMemory,
 } from "./agent-memory-rows.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
-import {
-  agentMemoryScore,
-  agentMemoryWords,
-  searchedAgentText,
-  type SearchedAgentText,
-} from "./agent-memory-words.js";
+import { agentMemoryWordHash, agentMemoryWords } from "./agent-memory-words.js";
 
 /**
  * `lervo agent memory recall` (ADR-0693): an agent asks for its earlier entries, current or since
@@ -31,7 +25,7 @@ export interface RecalledAgentMemory {
   score: number;
 }
 
-/** The most replaced texts one recall looks through, the newest first, so its cost has a bound. */
+/** The most replaced texts one recall opens to search them, the newest first. */
 export const RECALL_REPLACED_LIMIT = 512;
 
 /** What a recall found, and how much of the agent's memory it could not look through. */
@@ -41,23 +35,22 @@ export interface AgentMemoryRecall {
   unreadable: number;
   /** Such versions of items whose agent neither the store's owners nor a text this recall read names. */
   unowned: number;
-  /** Replaced versions past `RECALL_REPLACED_LIMIT`. */
+  /** Replaced versions past `RECALL_REPLACED_LIMIT`, which the next recall opens. */
   unsearched: number;
 }
 
-type Version = Omit<AgentMemorySearchRow, "searched"> & { readonly searched: SearchedAgentText };
-
 /**
- * The versions `agentId` wrote, with what each is found by: its current entries, and the newest
- * replaced ones. A text is opened only while no row holds its words. An item is one agent's, so
- * once its agent is known another agent's texts are not opened. An item whose agent is not known,
- * as one removed before anything read it, says so only in its texts, which count toward the limit.
+ * Opens the texts of `agentId`'s that no recall looked at yet: all current ones, and the newest
+ * replaced ones up to the limit; the next recall goes on from there. What each is found by is kept,
+ * so no recall opens it again to search it. An item is one agent's, so once its agent is known
+ * another agent's texts are not opened. An item whose agent is not known, as one removed before
+ * anything read it, says so only in its texts, which count toward the limit.
  */
-async function versionsOf(
+async function lookAtNew(
   storage: KnowledgeStoreStorage,
   agentId: string,
-): Promise<{ versions: Version[] } & Omit<AgentMemoryRecall, "results">> {
-  const rows = readAgentMemorySearchRows(storage, agentId);
+): Promise<Omit<AgentMemoryRecall, "results">> {
+  const rows = readUnsearchedAgentMemory(storage, agentId);
   const replaced = rows
     .filter((row) => !row.current)
     .sort((left, right) => right.version - left.version);
@@ -65,61 +58,56 @@ async function versionsOf(
     ...rows.filter((row) => row.current),
     ...replaced.slice(0, RECALL_REPLACED_LIMIT),
   ];
-  const unknown = looked.filter((row) => row.searched === null);
-  const texts = await readAgentMemoryTexts(
+  const read = await readAgentMemoryTexts(
     storage,
-    unknown.map(({ contentHash }) => contentHash),
+    looked.map(({ contentHash }) => contentHash),
   );
-  const opened = unknown.flatMap((row) => {
-    const entry = texts.get(row.contentHash) ?? null;
-    return entry === null ? [] : [{ ...row, entry }];
+  const texts = new Map(
+    [...read].flatMap(([hash, entry]) => (entry === null ? [] : [[hash, entry]])),
+  );
+  const opened = looked.flatMap((row) => {
+    const entry = texts.get(row.contentHash);
+    return entry === undefined ? [] : [{ ...row, entry }];
   });
-  const ownerOf = new Map(rows.flatMap(({ itemId, owner }) => (owner ? [[itemId, owner]] : [])));
-  for (const { itemId, current, entry } of opened)
-    if (current && entry.agentId === agentId) ownerOf.set(itemId, agentId);
   // What is already known stands: an older text never takes an item from its agent.
+  const ownerOf = new Map(
+    rows.flatMap(({ itemId, owner, itemIsTheirs }) =>
+      owner !== null || itemIsTheirs ? [[itemId, owner ?? agentId]] : [],
+    ),
+  );
   for (const { itemId, entry } of opened)
     if (!ownerOf.has(itemId)) ownerOf.set(itemId, entry.agentId);
-  const learned = new Map(
-    opened
-      .filter(({ entry }) => entry.agentId === agentId)
-      .map(({ contentHash, entry }) => [contentHash, searchedAgentText(contentHash, entry)]),
-  );
-  keepLearnedAgentMemory(storage, learnedAgentMemory(opened, rows));
-  keepSearchedAgentTexts(storage, agentId, [...learned.values()], looked);
-  const unread = unknown.filter(({ contentHash }) => (texts.get(contentHash) ?? null) === null);
+  keepLearnedAgentMemory(storage, learnedAgentMemory(opened, rows), { agentId, texts });
+  const unread = looked.filter(({ contentHash }) => !texts.has(contentHash));
   return {
-    versions: looked.flatMap((row) => {
-      const searched = row.searched ?? learned.get(row.contentHash);
-      return searched === undefined ? [] : [{ ...row, searched }];
-    }),
     unreadable: unread.filter(({ itemId }) => ownerOf.get(itemId) === agentId).length,
     unowned: unread.filter(({ itemId }) => !ownerOf.has(itemId)).length,
     unsearched: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT),
   };
 }
 
-/** The first `limit` of `found` whose text can be read, and how many before them cannot. */
-async function openFirst(
+/** The first `limit` found entries whose text can be read, and how many before them cannot. */
+async function openFound(
   storage: KnowledgeStoreStorage,
-  found: readonly (Version & { readonly score: number })[],
+  asked: Parameters<typeof findAgentMemory>[1],
   limit: number,
 ): Promise<{ results: RecalledAgentMemory[]; unreadable: number }> {
-  const results: RecalledAgentMemory[] = [];
-  let next = 0;
-  while (results.length < limit && next < found.length) {
-    const asked = found.slice(next, next + limit - results.length);
-    next += asked.length;
-    const texts = await readAgentMemoryTexts(
-      storage,
-      asked.map(({ contentHash }) => contentHash),
-    );
-    for (const { itemId, contentHash, version, current, score } of asked) {
-      const entry = texts.get(contentHash) ?? null;
-      if (entry !== null) results.push({ itemId, version, contentHash, current, entry, score });
+  const texts = new Map<string, AgentMemoryEntry | null>();
+  for (;;) {
+    const unreadable = [...texts.values()].filter((entry) => entry === null).length;
+    const found = findAgentMemory(storage, asked, limit + unreadable).slice(0, limit + unreadable);
+    const unopened = found.map((item) => item.contentHash).filter((hash) => !texts.has(hash));
+    if (unopened.length > 0) {
+      for (const [hash, entry] of await readAgentMemoryTexts(storage, unopened))
+        texts.set(hash, entry);
+      continue;
     }
+    const results = found.flatMap(({ itemId, contentHash, version, current, score }) => {
+      const entry = texts.get(contentHash) ?? null;
+      return entry === null ? [] : [{ itemId, contentHash, version, current, entry, score }];
+    });
+    return { results, unreadable };
   }
-  return { results, unreadable: next - results.length };
 }
 
 export async function recallAgentMemory(
@@ -128,19 +116,8 @@ export async function recallAgentMemory(
 ): Promise<AgentMemoryRecall> {
   const terms = agentMemoryWords(input.query);
   if (terms.length === 0) return { results: [], unreadable: 0, unowned: 0, unsearched: 0 };
-  const { versions, ...missed } = await versionsOf(storage, input.agentId);
-  const scoreOf = agentMemoryScore(terms);
-  // The same text kept across versions is one result: its newest version.
-  const seen = new Set<string>();
-  const found = versions
-    .filter(
-      ({ searched }) =>
-        input.conversationId === null || searched.conversationId === input.conversationId,
-    )
-    .map((version) => ({ ...version, score: scoreOf(version.searched.words) }))
-    .filter(({ score }) => score > 0)
-    .sort((left, right) => right.score - left.score || right.version - left.version)
-    .filter((item) => !seen.has(item.contentHash) && seen.add(item.contentHash) !== undefined);
-  const { results, unreadable } = await openFirst(storage, found, input.limit);
+  const missed = await lookAtNew(storage, input.agentId);
+  const words = terms.map(agentMemoryWordHash);
+  const { results, unreadable } = await openFound(storage, { ...input, words }, input.limit);
   return { results, ...missed, unreadable: missed.unreadable + unreadable };
 }
