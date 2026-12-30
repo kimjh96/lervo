@@ -12,9 +12,8 @@ export const TURN_PROMISE_CHECK_TASK = "turn_promise_check";
 
 /** The most recently changed records of the agent a check reads, beside those the message names. */
 export const TURN_PROMISE_CHECK_RECORDS = 40;
-/** The part of a record's ID by which `lervo work` output and messages name it. */
-const NAMED_RECORD = /\bpli_[0-9a-f]{8}/gu;
-const NAMED_RECORD_CHARACTERS = "pli_".length + 8;
+/** How much of a record's ID, from its start, a message gives at least when it names the record. */
+const NAMED_ID_CHARACTERS = 12;
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -49,9 +48,8 @@ export const turnPromiseCheckInstruction = [
  * the promise stays the check's to read.
  */
 export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): OpenWork {
-  const named = new Set(lastMessage.match(NAMED_RECORD) ?? []);
   const isNamed = ({ itemId }: OpenWork[number]) =>
-    named.has(itemId.slice(0, NAMED_RECORD_CHARACTERS));
+    lastMessage.includes(itemId.slice(0, NAMED_ID_CHARACTERS));
   const own = openWork
     .filter(({ others }) => others !== true)
     .toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
