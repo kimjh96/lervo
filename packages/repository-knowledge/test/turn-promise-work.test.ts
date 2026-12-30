@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   ownerRuleTurnJudgmentRequest,
   TURN_PROMISE_OLDER_RECORDS,
-  TURN_PROMISE_RECORDS,
   TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckWork,
   turnPromiseOlderWork,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
+import { TURN_CHECK_RECORDS } from "../src/owner-rule-turn-check-work.js";
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -45,7 +45,7 @@ const judged = (messages: string[], openWork: OpenWork) =>
 
 describe("the records a check of a promise reads (ADR-1131)", () => {
   it("reads the agent's records changed last, newest first, and an older one the message names", () => {
-    const work = changed(TURN_PROMISE_RECORDS + 5);
+    const work = changed(TURN_CHECK_RECORDS + 5);
     const newest = ids(work).slice(5).toReversed();
     expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(newest);
     expect(ids(turnPromiseCheckWork("Then `pli_00000002`.", work))).toEqual([...newest, id(2)]);
@@ -55,11 +55,11 @@ describe("the records a check of a promise reads (ADR-1131)", () => {
   it("reads another agent's record only where the message names it, beside the agent's own bound", () => {
     const others = { elsewhere: true, others: true } as const;
     const work = [
-      ...changed(TURN_PROMISE_RECORDS),
+      ...changed(TURN_CHECK_RECORDS),
       record(100, { ...others, changedAt: "2026-12-20" }),
       record(101, { ...others, changedAt: "2026-12-21" }),
     ];
-    const own = ids(work).slice(0, TURN_PROMISE_RECORDS).toReversed();
+    const own = ids(work).slice(0, TURN_CHECK_RECORDS).toReversed();
     expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(own);
     expect(ids(turnPromiseCheckWork("Haru goes on (pli_00000064).", work))).toEqual([
       id(100),
@@ -71,17 +71,17 @@ describe("the records a check of a promise reads (ADR-1131)", () => {
 describe("the older records searched for a promise's record (ADR-1138)", () => {
   it("are the agent's own of every conversation that its check does not read", () => {
     const work = [
-      ...changed(TURN_PROMISE_RECORDS + 3),
+      ...changed(TURN_CHECK_RECORDS + 3),
       record(1000, { elsewhere: true, changedAt: "2026-11-01" }),
       record(1001, { elsewhere: true, others: true, changedAt: "2026-11-01" }),
     ];
     expect(ids(turnPromiseOlderWork("Later.", work))).toEqual([id(2), id(1), id(0), id(1000)]);
     expect(ids(turnPromiseOlderWork(`Then ${id(1)}.`, work))).toEqual([id(2), id(0), id(1000)]);
-    expect(turnPromiseOlderWork("Later.", changed(TURN_PROMISE_RECORDS))).toEqual([]);
+    expect(turnPromiseOlderWork("Later.", changed(TURN_CHECK_RECORDS))).toEqual([]);
   });
 
   it("are the newest of them, so a search keeps one size however many records are open", () => {
-    const read = TURN_PROMISE_RECORDS + TURN_PROMISE_OLDER_RECORDS;
+    const read = TURN_CHECK_RECORDS + TURN_PROMISE_OLDER_RECORDS;
     const work = changed(read + 2);
     expect(ids(turnPromiseOlderWork("Later.", work))).toEqual(
       ids(work)
@@ -110,7 +110,7 @@ describe("the records a judgment of a turn reads (ADR-1138)", () => {
   });
 
   it("reads the newest of its conversation, in their order, and an older one its last message names", () => {
-    const work = changed(TURN_PROMISE_RECORDS + 5);
+    const work = changed(TURN_CHECK_RECORDS + 5);
     const newest = ids(work).slice(5);
     expect(ids(judged(["Later."], work).untrustedTurn.openWork)).toEqual(newest);
     expect(
@@ -121,16 +121,16 @@ describe("the records a judgment of a turn reads (ADR-1138)", () => {
 
   it("gives newer records of another conversation none of the places", () => {
     const work = [
-      ...changed(TURN_PROMISE_RECORDS),
+      ...changed(TURN_CHECK_RECORDS),
       ...Array.from({ length: 5 }, (_, at) =>
         record(1000 + at, { elsewhere: true, changedAt: "2026-12-20T00:00:00.000Z" }),
       ),
     ];
-    expect(judged(["Later."], work).untrustedTurn.openWork).toHaveLength(TURN_PROMISE_RECORDS);
+    expect(judged(["Later."], work).untrustedTurn.openWork).toHaveLength(TURN_CHECK_RECORDS);
   });
 
   it("asks a question of one size however many records are open", () => {
     const size = (count: number) => JSON.stringify(judged(["Later."], changed(count))).length;
-    expect(size(TURN_PROMISE_RECORDS * 10)).toBeLessThanOrEqual(size(TURN_PROMISE_RECORDS) * 1.05);
+    expect(size(TURN_CHECK_RECORDS * 10)).toBeLessThanOrEqual(size(TURN_CHECK_RECORDS) * 1.05);
   });
 });

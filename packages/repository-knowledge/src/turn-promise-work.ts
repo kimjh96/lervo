@@ -1,47 +1,22 @@
+import { newestAndNamed, newestFirst, workForCheck } from "./owner-rule-turn-check-work.js";
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
 
-// Which of an agent's open records are read for the promises of its last message. An agent can hold
-// hundreds, so neither the judgment nor the check of a promise is given them all: what they read
-// stays the same size however many records are open (ADR-1131, ADR-1138).
+// Which of an agent's open records are read for the promises of its last message: by the judgment
+// that names a promise, by the search before its check, and by the check (ADR-1138).
 
-/** The agent's records changed last that are read, beside those the message names. */
-export const TURN_PROMISE_RECORDS = 40;
 /** The older records changed last that are searched for a promise's record. */
 export const TURN_PROMISE_OLDER_RECORDS = 160;
-/** How much of a record's ID, from its start, a message gives at least when it names the record. */
-const NAMED_ID_CHARACTERS = 12;
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
-const namedIn =
-  (lastMessage: string) =>
-  ({ itemId }: OpenWork[number]) =>
-    lastMessage.includes(itemId.slice(0, NAMED_ID_CHARACTERS));
-
-/** Changed last first. */
-const newestFirst = (records: OpenWork): OpenWork =>
-  records.toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
-
-/** `records` changed last, newest first, then the older ones `lastMessage` names. */
-function newestAndNamed(lastMessage: string, records: OpenWork): OpenWork {
-  const isNamed = namedIn(lastMessage);
-  return newestFirst(records).filter((record, at) => at < TURN_PROMISE_RECORDS || isNamed(record));
-}
+const isOwn = ({ others }: OpenWork[number]) => others !== true;
 
 /**
- * The records a check of `lastMessage` reads: the agent's own changed last, newest first, and every
- * record the message names, whoever holds it. An agent often tells what another agent's record
- * already plans. An ID only chooses what is shown; whether the record covers the promise stays the
- * check's to read.
+ * The records a check of `lastMessage` reads: the agent's own changed last, and every record the
+ * message names, whoever holds it. Whether one covers the promise stays the check's to read.
  */
 export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): OpenWork {
-  return [
-    ...openWork.filter((record) => record.others === true).filter(namedIn(lastMessage)),
-    ...newestAndNamed(
-      lastMessage,
-      openWork.filter(({ others }) => others !== true),
-    ),
-  ];
+  return workForCheck(lastMessage, openWork, isOwn);
 }
 
 /**
@@ -51,9 +26,10 @@ export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): O
  */
 export function turnPromiseOlderWork(lastMessage: string, openWork: OpenWork): OpenWork {
   const read = new Set(turnPromiseCheckWork(lastMessage, openWork));
-  return newestFirst(
-    openWork.filter((record) => record.others !== true && !read.has(record)),
-  ).slice(0, TURN_PROMISE_OLDER_RECORDS);
+  return newestFirst(openWork.filter((record) => isOwn(record) && !read.has(record))).slice(
+    0,
+    TURN_PROMISE_OLDER_RECORDS,
+  );
 }
 
 /**

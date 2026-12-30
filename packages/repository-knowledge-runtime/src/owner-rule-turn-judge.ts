@@ -5,11 +5,14 @@ import {
   canonicalJson,
   decideOwnerRuleTurn,
   ownerRuleTurnCheckInstruction,
+  ownerRuleTurnCheckInTurnInstruction,
+  ownerRuleTurnCheckInTurnRequest,
   ownerRuleTurnCheckRequest,
   ownerRuleTurnJudgmentInstruction,
   ownerRuleTurnJudgmentRequest,
   ownerRuleTurnSuspects,
   parseOwnerRuleTurnCheck,
+  parseOwnerRuleTurnCheckInTurn,
   parseOwnerRuleTurnJudgment,
   parseTurnPromiseCheck,
   parseTurnPromiseOlderWork,
@@ -25,6 +28,7 @@ import {
   type OwnerRuleTurnEvidence,
   type OwnerRuleTurnRuleDecision,
   type OwnerRuleTurnSubject,
+  type OwnerRuleTurnSuspect,
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonUsage } from "@lervo/repository-knowledge-compiler";
 import type { ProviderJsonRequest } from "@lervo/schemas";
@@ -135,6 +139,41 @@ export async function checkTurnPromise(
 }
 
 /**
+ * One suspected break's check. A turn that ended and was read whole is checked in that turn, on the
+ * strong tier, where it was measured (ADR-1133). Any other stretch is checked by the item alone:
+ * what the stretch leaves out would read as left undone.
+ */
+function checkSuspect(
+  ask: OwnerRuleTurnAsk,
+  rule: OwnerRuleTurnSubject,
+  suspect: OwnerRuleTurnSuspect,
+  evidence: OwnerRuleTurnEvidence,
+): Promise<CheckResult> {
+  const { kind, text, quote } = suspect;
+  const { asked } = evidence;
+  if (rule.ruleId === TURN_PROMISE_REQUIREMENT_ID)
+    return checkTurnPromise(ask, { lastMessage: text, quote, openWork: evidence.openWork });
+  if (asked === undefined || evidence.earlierTurnNotRead || evidence.turnRunning === true)
+    return checked(
+      ask({
+        stage: "check",
+        systemPrompt: ownerRuleTurnCheckInstruction,
+        request: ownerRuleTurnCheckRequest({ rule, kind, text }),
+      }),
+      parseOwnerRuleTurnCheck,
+    );
+  return checked(
+    ask({
+      stage: "check",
+      tier: "strong",
+      systemPrompt: ownerRuleTurnCheckInTurnInstruction,
+      request: ownerRuleTurnCheckInTurnRequest({ rule, kind, text, quote, asked, evidence }),
+    }),
+    parseOwnerRuleTurnCheckInTurn,
+  );
+}
+
+/**
  * Judges one turn against `rules`. A judgment call that fails or answers outside its contract
  * leaves the turn unchecked; a check that fails leaves its rule unchecked, never kept or violated.
  */
@@ -169,24 +208,8 @@ export async function judgeOwnerRuleTurn(input: {
   const suspects = ownerRuleTurnSuspects({ rules: input.rules, evidence: input.evidence, answers });
   const isPromise = (suspect: (typeof suspects)[number]) =>
     input.rules[suspect.rule]!.ruleId === TURN_PROMISE_REQUIREMENT_ID;
-  const check = (suspect: (typeof suspects)[number]): Promise<CheckResult> => {
-    const rule = input.rules[suspect.rule]!;
-    // A promise is checked against the records it may be covered by, so its check reads them too.
-    return isPromise(suspect)
-      ? checkTurnPromise(input.ask, {
-          lastMessage: suspect.text,
-          quote: suspect.quote,
-          openWork: input.evidence.openWork,
-        })
-      : checked(
-          input.ask({
-            stage: "check",
-            systemPrompt: ownerRuleTurnCheckInstruction,
-            request: ownerRuleTurnCheckRequest({ rule, kind: suspect.kind, text: suspect.text }),
-          }),
-          parseOwnerRuleTurnCheck,
-        );
-  };
+  const check = (suspect: (typeof suspects)[number]) =>
+    checkSuspect(input.ask, input.rules[suspect.rule]!, suspect, input.evidence);
   const checks: CheckResult[] = [];
   if (input.checks === "sequential")
     for (const suspect of suspects) checks.push(await check(suspect));

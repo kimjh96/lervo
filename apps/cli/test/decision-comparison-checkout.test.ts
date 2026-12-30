@@ -22,6 +22,7 @@ import { runKnowledgeCommand } from "../src/knowledge-command.js";
 import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 const OLDER = "docs/decisions/0001-wait.md";
 const NEWER = "docs/decisions/0002-limit.md";
@@ -270,6 +271,7 @@ describe("telling the agent that wrote the decision (ADR-0930)", () => {
     const holder = new DatabaseSync(resolve(root, ".lervo/state/decision-comparisons.sqlite"));
     onTestFinished(() => holder.close());
     holder.exec("BEGIN EXCLUSIVE");
+    limitedTo({ decisionRead: 500, decisionRequest: 1_000 });
     const timed = async (use: () => Promise<string | null>) => {
       const started = performance.now();
       const text = await use();

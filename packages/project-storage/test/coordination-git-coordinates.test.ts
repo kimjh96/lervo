@@ -67,10 +67,12 @@ async function reuses(root: string, expected: unknown, discovery?: GitDiscovery)
   );
 }
 
-/** Asserts that Git is asked: without Git on PATH the root reads as outside Git. */
+/** Asserts that Git is asked: without Git on PATH, which repository the root is in is unknown. */
 async function asksGit(root: string, discovery?: GitDiscovery) {
   await withoutGit(() =>
-    expect(gitCoordinates(root, discovery === undefined ? {} : { discovery })).resolves.toBeNull(),
+    expect(
+      gitCoordinates(root, discovery === undefined ? {} : { discovery }),
+    ).rejects.toMatchObject({ code: "coordination_git_unanswered" }),
   );
 }
 
@@ -123,7 +125,9 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
     const observed = await gitCoordinates(worktree);
     await writeFile(resolve(gitDirectory, "HEAD"), "not a reference\n");
     await asksGit(worktree);
-    await expect(gitCoordinates(worktree)).resolves.toBeNull();
+    await expect(gitCoordinates(worktree)).rejects.toMatchObject({
+      code: "coordination_git_unanswered",
+    });
     await writeFile(resolve(gitDirectory, "HEAD"), "ref: refs/heads/main\n");
     await expect(gitCoordinates(worktree)).resolves.toEqual(observed);
   });

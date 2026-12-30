@@ -79,10 +79,10 @@ function inspect(root: string) {
   return resolveRepositoryCoordinationHome(root, { readOnly: true });
 }
 
-/** Asserts that resolution asks Git again: without Git on PATH it falls back and is rejected. */
+/** Asserts that resolution asks Git again: without Git on PATH it gets no answer and is rejected. */
 async function asksGit(root: string) {
   await withoutGit(() =>
-    expect(inspect(root)).rejects.toMatchObject({ code: "coordination_home_invalid" }),
+    expect(inspect(root)).rejects.toMatchObject({ code: "coordination_git_unanswered" }),
   );
 }
 

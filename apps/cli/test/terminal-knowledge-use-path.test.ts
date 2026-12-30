@@ -277,6 +277,7 @@ it("reads a turn's query runs only when the turn is proven its own", async () =>
         recursive: true,
         force: true,
       });
+    const [prepared] = await terminalEvents(root, ["terminal.context.prepared"]);
     const unchanged = sha256("unchanged repository");
     const hookInput = {
       event: "Stop" as const,
@@ -297,6 +298,7 @@ it("reads a turn's query runs only when the turn is proven its own", async () =>
           repositoryChange: { beforeRevision: unchanged, afterRevision: unchanged, changed: false },
         } as TerminalLifecycleInspection,
         workspaceCheckpointEventId: null,
+        contextEventId: prepared!.eventId,
         occurredAt: new Date().toISOString(),
         environment: {},
       })

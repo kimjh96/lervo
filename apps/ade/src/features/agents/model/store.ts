@@ -1,4 +1,9 @@
-import type { AgentModelChoice, AgentSummary, HireableRole } from "@lervo/session-host-contract";
+import type {
+  AgentModelChoice,
+  AgentSummary,
+  ApplicationResults,
+  HireableRole,
+} from "@lervo/session-host-contract";
 import { create } from "zustand";
 
 import { useWorkspaceStore } from "../../workspaces/model";
@@ -21,6 +26,8 @@ export interface AgentState {
   readonly loaded: boolean;
   /** The failure code of the last list or hire, or null. */
   readonly failure: string | null;
+  /** The latest list each project answered with, by project, which shows as it is asked again. */
+  readonly answered: Readonly<Record<string, ApplicationResults["agents.list"]>>;
   /** Agents that arrived in the latest list of the same project, such as one just hired. */
   readonly arrived: ReadonlySet<string>;
   /** The models a team agent can run on, most capable first (ADR-0647). */
@@ -39,6 +46,7 @@ export const useAgentStore = create<AgentState>(() => ({
   roles: [],
   loaded: false,
   failure: null,
+  answered: {},
   arrived: new Set(),
   models: [],
   profile: null,

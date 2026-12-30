@@ -6,20 +6,23 @@ import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { RepositoryCoordinationRecords } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLAIM_PATH_KEY_FILE,
   claimPathDigest,
   conversationWorkspaceRecordId,
   createWorkspace,
+  hasConversationWorkspaceRecords,
   isAgentWorkspace,
   isSupersededCheckoutGeneration,
   isWorkerWorkspace,
+  listConversationChangedPaths,
   listConversationCheckouts,
   listConversationWorkspaceGenerations,
   listWorkspaces,
   newestCheckoutWorkspace,
+  readConversationChangedPaths,
   readNewestCheckoutWorkspace,
   readNewestConversationWorkspace,
   readOrCreateClaimPathKey,
@@ -223,6 +226,34 @@ describe("conversation workspace records", () => {
         (workspace) => workspace.generation,
       ),
     ).toEqual([1, 2]);
+  });
+
+  // pli_f7f23ff3: read as none, a checkout in use would be closed as nobody's.
+  it("throw while Git gives no answer or the home does not read, and never read as none", async () => {
+    const fixture = await repository();
+    await recordConversationWorkspaceGeneration(generationInput(fixture, 1));
+    const reads = [
+      () => listConversationCheckouts(fixture.root),
+      () => hasConversationWorkspaceRecords(fixture.root, conversationId),
+      () => readConversationChangedPaths(fixture.root, conversationId),
+      () => listConversationChangedPaths(fixture.root),
+    ];
+    // Git's remembered answer holds while its files are unchanged, and in this folder none can start.
+    await writeFile(resolve(fixture.root, ".git/config"), "\n", { flag: "a" });
+    vi.stubEnv("PATH", fixture.root);
+    try {
+      for (const read of reads)
+        await expect(read()).rejects.toMatchObject({ code: "coordination_git_unanswered" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await Promise.all(reads.map((read) => read()));
+    expect(await listConversationCheckouts(fixture.root)).toHaveLength(1);
+    // A home that is there and does not read is not an absent one; a folder of no project has none.
+    await writeFile(resolve(fixture.records.home.root, "repository.json"), "{}\n");
+    for (const read of reads)
+      await expect(read()).rejects.toMatchObject({ code: "coordination_home_invalid" });
+    expect(await listConversationCheckouts(resolve(fixture.root, ".lervo"))).toEqual([]);
   });
 
   it("say when a conversation began, its removed first generation included", async () => {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
+import { TERMINAL_HOOK_LIMITS } from "../src/terminal-hook-limits.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { TurnPauseOffers } from "../src/turn-pause-offers.js";
 import { repository } from "./knowledge-delivery-fixture.js";
@@ -57,7 +58,10 @@ describe("the pre-tool hook at an offered pause", () => {
       stderr: (text: string) => told.push(text),
     };
     // A spent budget, so the answer holds nothing but what the call itself decides.
-    await answerKnowledgeHook(input, provider, io, now, environment, 0);
+    await answerKnowledgeHook(input, provider, io, now, environment, {
+      ...TERMINAL_HOOK_LIMITS,
+      knowledge: 0,
+    });
     const text = printed.join("");
     return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
   }

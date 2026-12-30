@@ -13,9 +13,7 @@ import { followedPath, recordOwnerRulePointResult } from "@lervo/repository-know
 
 import type { SessionAgentLookup } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-
-/** The longest the hook waits on the record; the call is refused whether or not it is written. */
-const RECORD_BUDGET_MS = 1000;
+import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 
 /**
  * What the hook read of one call for the denials: the paths its structured fields name, or null
@@ -41,6 +39,8 @@ export async function refuseRuleDeniedCall(input: {
   rules: readonly KnowledgeRuleCallDenialRule[];
   call: TerminalRuleCallInput;
   now: Date;
+  /** Its `refusalRecord` bounds the record; the call is refused whether or not it is written. */
+  limits?: TerminalHookLimits;
 }): Promise<string | null> {
   if (input.agent.status !== "agent") return null;
   const refusal = knowledgeRuleCallRefusal(input.rules, {
@@ -51,7 +51,7 @@ export async function refuseRuleDeniedCall(input: {
   if (refusal === null) return null;
   const agentId = input.agent.agent.agentId;
   const recorded = await withinTerminalDeadline(
-    performance.now() + RECORD_BUDGET_MS,
+    performance.now() + (input.limits ?? TERMINAL_HOOK_LIMITS).refusalRecord,
     "rule_call_refusal_record",
     async () => {
       await recordOwnerRulePointResult(input.evidenceRoot, {

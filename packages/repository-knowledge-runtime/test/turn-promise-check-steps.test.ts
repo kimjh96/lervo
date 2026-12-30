@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   TURN_PROMISE_CHECK_TASK,
   TURN_PROMISE_OLDER_WORK_TASK,
-  TURN_PROMISE_RECORDS,
+  turnPromiseCheckWork,
 } from "@lervo/repository-knowledge";
 
 import { checkTurnPromise, type OwnerRuleTurnAsk } from "../src/index.js";
@@ -58,10 +58,12 @@ async function check(input: {
 }
 
 const OLDER = 5;
-const open = work(TURN_PROMISE_RECORDS + OLDER);
+/** How many records the check reads of an agent that has more. */
+const READ = turnPromiseCheckWork("", work(1_000)).length;
+const open = work(READ + OLDER);
 const newestFirst = open.toReversed().map(({ itemId }) => itemId);
-const recent = newestFirst.slice(0, TURN_PROMISE_RECORDS);
-const older = newestFirst.slice(TURN_PROMISE_RECORDS);
+const recent = newestFirst.slice(0, READ);
+const older = newestFirst.slice(READ);
 
 describe("the check of a promise with more records open than it reads (ADR-1138)", () => {
   it("reads the older record that covers it, and does not confirm the promise", async () => {
@@ -88,7 +90,7 @@ describe("the check of a promise with more records open than it reads (ADR-1138)
   });
 
   it("searches nothing when the check reads every record", async () => {
-    const { verdict, asked } = await check({ open: work(TURN_PROMISE_RECORDS), covering: null });
+    const { verdict, asked } = await check({ open: work(READ), covering: null });
     expect([verdict, asked.map(({ task }) => task)]).toEqual([
       "violation",
       [TURN_PROMISE_CHECK_TASK],

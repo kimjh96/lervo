@@ -26,18 +26,11 @@ import {
   standingReadsWithin,
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
+import { hookWentOn, deliverWithin, type HookDelivery } from "./hook-delivery.js";
+import { takeBackUntold, type MissKeeping } from "./hook-delivery-misses.js";
 import { promiseStandings } from "./promise-asked-again.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
-
-/** How long delivery may take of the tool hook's budget; it runs beside the knowledge delivery. */
-export const SEND_BACK_DELIVERY_BUDGET_MS = 500;
-const LOCK_WAIT_MS = 200;
-/**
- * What delivery waits for the rules' state, and beside it for the work changes a promise is asked
- * again for; with the lock's wait it stays within the budget.
- */
-const RULE_STANDING_WAIT_MS = 200;
 
 export interface SendBackDeliveryInput extends SendBackSession {
   evidenceRoot: string;
@@ -69,8 +62,17 @@ export function sendBackDenial(
   return `Lervo (ADR-0854) denied this one call: words you already wrote break ${brokenCount(sendBacks.map((item) => item.ruleId))}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
 }
 
+/** The session's transcript is no file now, so where its next words start is unknown. */
+class TranscriptMissingError extends Error {
+  constructor() {
+    super("The session's transcript is not a file.");
+    this.name = "TranscriptMissingError";
+  }
+}
+
 async function deliver(
   input: SendBackDeliveryInput,
+  { limits, tell }: Pick<MissKeeping, "limits" | "tell">,
   waiting: () => boolean,
 ): Promise<string | null> {
   const session = { provider: input.provider, providerSessionId: input.providerSessionId };
@@ -79,19 +81,21 @@ async function deliver(
   if (ruleIds.length === 0) return null;
   const waiters = record!.sendBacks.filter(awaitsDelivery);
   const [stats, standing, promise] = await Promise.all([
-    lstat(input.transcriptPath).catch(() => null),
-    ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
+    lstat(input.transcriptPath),
+    ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(limits.ruleStanding)),
     promiseStandings(input.evidenceRoot, waiters, input.now, {
-      withinMs: RULE_STANDING_WAIT_MS,
+      withinMs: limits.ruleStanding,
       canAsk: input.asksPromises,
     }),
   ]);
-  if (!stats?.isFile() || !waiting()) return null;
+  if (!stats.isFile()) throw new TranscriptMissingError();
+  if (!waiting()) throw hookWentOn();
   const taken = await updateSendBackRecord(
     input.evidenceRoot,
     session,
     (current) => {
-      if (current === null || !waiting()) return { record: null, result: [] };
+      if (!waiting()) throw hookWentOn();
+      if (current === null) return { record: null, result: [] };
       const marked = takeUndelivered(
         current,
         input.now,
@@ -101,12 +105,17 @@ async function deliver(
       );
       return { record: marked.record === current ? null : marked.record, result: marked.taken };
     },
-    { waitMs: LOCK_WAIT_MS },
+    { waitMs: limits.recordLock },
   );
   if (taken.length === 0) return null;
   if (waiting()) return sendBackDenial(taken, standing, promise);
-  await takeBack(input, session, taken);
-  return null;
+  await takeBackUntold(
+    input.evidenceRoot,
+    "send_back",
+    (waitMs) => takeBack(input, session, taken, waitMs),
+    { at: input.now, limits, tell },
+  );
+  throw hookWentOn();
 }
 
 /** Marks `taken` undelivered again where this hook's delivery still stands. */
@@ -114,6 +123,7 @@ async function takeBack(
   input: SendBackDeliveryInput,
   session: SendBackSession,
   taken: readonly RuleSendBack[],
+  waitMs: number,
 ): Promise<void> {
   const ours = new Map(taken.map((item) => [item.id, item.deliveredAt]));
   await updateSendBackRecord(
@@ -128,23 +138,24 @@ async function takeBack(
       });
       return { record: { ...current, sendBacks }, result: undefined };
     },
-    { waitMs: LOCK_WAIT_MS },
-  ).catch(() => undefined);
+    { waitMs },
+  );
 }
 
 /**
- * The reason that denies this call, or null, within delivery's share of the tool hook. Past its
- * share, or once the hook stops `answering`, the call runs and what was marked is taken back; work
- * past it is reported abandoned as `send_back`. Never throws: a record that cannot be read
- * delivers nothing, and the turn's `Stop` still judges its words.
+ * The reason that denies this call, within delivery's share of the tool hook. Past its share, or
+ * once the hook stops `answering`, the call runs and what was marked is taken back; work past it is
+ * reported abandoned as `send_back`. Never throws: a delivery that did not finish says why, and the
+ * next call delivers what it left.
  */
 export function sendBackWithinHook(
   input: SendBackDeliveryInput,
   answering: () => boolean,
-): Promise<string | null> {
-  return withinTerminalDeadline(
-    performance.now() + SEND_BACK_DELIVERY_BUDGET_MS,
-    "send_back",
-    (abandoned) => deliver(input, () => !abandoned.aborted && answering()),
-  ).catch(() => null);
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+  tell?: MissKeeping["tell"],
+): Promise<HookDelivery<string>> {
+  return deliverWithin(
+    { delivery: "send_back", work: "send_back", limitMs: limits.sendBack },
+    (abandoned) => deliver(input, { limits, tell }, () => !abandoned.aborted && answering()),
+  );
 }

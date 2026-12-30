@@ -415,11 +415,12 @@ describe("ADR-1088 unlinked documents at Stop", () => {
     await rm(sets);
     await mkdir(sets);
     const input = { root: repo.root, executionRoot: repo.root, providerSessionId: "session-1" };
-    const { lines, unlinked } = await freshnessTurnDelta({ ...input, now: new Date() });
-    expect(lines).toEqual([
-      expect.stringContaining("freshness_turn_delta_unread: Lervo could not"),
-    ]);
-    expect(unlinked).toBeNull();
+    expect(await freshnessTurnDelta({ ...input, now: new Date() })).toEqual({
+      summary: null,
+      lines: [],
+      unlinked: null,
+      unread: expect.stringContaining("freshness_turn_delta_unread: Lervo could not"),
+    });
   });
 
   it("says so when it can neither look nor record that, and ends the turn", async () => {

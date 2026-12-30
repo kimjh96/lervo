@@ -6,6 +6,7 @@ import { type ArtifactStore, type OutboxStore } from "@lervo/storage-contract";
 export type ProjectStorageErrorCode =
   | "cleanup_failed"
   | "coordination_busy"
+  | "coordination_git_unanswered"
   | "coordination_home_invalid"
   | "coordination_lock_left"
   | "coordination_migration_conflict"

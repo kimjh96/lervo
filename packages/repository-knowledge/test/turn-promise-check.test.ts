@@ -21,6 +21,7 @@ const record = (at: number, more: Partial<OpenWork[number]> = {}): OpenWork[numb
   state: "yours",
   ...more,
 });
+
 describe("the check of a promise (ADR-1131)", () => {
   it("asks about the last message, the quote, and the open records as data", () => {
     const openWork = [record(1, { elsewhere: true, others: true, changedAt: "2026-12-01" })];

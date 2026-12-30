@@ -5,8 +5,10 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
-import { markTurnStopped } from "./terminal-open-turns.js";
-import { stoppedTurnUnrecorded } from "./terminal-stopped-turn-notices.js";
+import { keepHeldTurn } from "./terminal-held-turns.js";
+import { hookCalledAt } from "./terminal-hook-called-at.js";
+import { markTurnStopped, turnBeganAt } from "./terminal-open-turns.js";
+import { heldTurnUnrecorded, stoppedTurnUnrecorded } from "./terminal-stopped-turn-notices.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerStopWithoutContext,
@@ -63,8 +65,9 @@ export async function answerFirstStop({
   served: ServedAnswer;
 }): Promise<number> {
   // The time the hook was called: the session's checkpoint came between, and a prompt may have too.
-  const calledAt = new Date(Date.now() - (performance.now() - startedAt)).toISOString();
-  await markTurnStopped(root, coordinates.providerSessionDigest, calledAt).catch((error: unknown) =>
+  const calledAt = hookCalledAt(startedAt);
+  const session = coordinates.providerSessionDigest;
+  await markTurnStopped(root, session, calledAt.toISOString()).catch((error: unknown) =>
     io.stderr(`${stoppedTurnUnrecorded(error)}\n`),
   );
   const openAsk = services.openTurnJudgmentAsk;
@@ -100,18 +103,29 @@ export async function answerFirstStop({
             holdsNothing,
           ),
         );
-  const judgment = nothingHeld === undefined ? judged : Promise.race([nothingHeld, judged]);
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
   const claims = await timing.measure("stop_reconciliation", () =>
     reconcileStop(input, provider, io, startedAt, false),
   );
   const expectation = await timing.measure("turn_expectation", () =>
-    preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
+    preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId, calledAt),
   );
   // Only timed: the checks keep their own deadlines, and a block reason is never turned into a
   // failed hook (BudgetedTerminalStages.observe).
   const blockReason = await timing.observe("stop_decision", () =>
     stopBlockReason(claims, root, provider, input, expectation, io),
+  );
+  // The answer sends the agent on inside this turn, so what holds it is recorded before it goes.
+  const openedAt = expectation === null ? null : await turnBeganAt(root, session, expectation);
+  const judgment = (nothingHeld === undefined ? judged : Promise.race([nothingHeld, judged])).then(
+    async (held) => {
+      await keepHeldTurn(
+        root,
+        session,
+        joinStopBlocks(blockReason, held) === null ? null : openedAt,
+      ).catch((error: unknown) => io.stderr(`${heldTurnUnrecorded(error)}\n`));
+      return held;
+    },
   );
   served.finalBlock = judgment.then((held) => joinStopBlocks(blockReason, held));
   if (expectation === null)

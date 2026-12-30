@@ -21,8 +21,10 @@ const LIST_RETRY: ListRetry = {
 type Listed = ApplicationResults["agents.list"];
 
 /**
- * Shows the selected project's agents (Lervo ADE agents, "The sidebar"). The shown list stays
- * until the asked project's arrives, so switching projects crossfades the rows instead of emptying
+ * Shows the selected project's agents (Lervo ADE agents, "The sidebar"). A project asked before
+ * shows the list it answered with last, at once, until the new one arrives, so a conversation
+ * opened there names its speakers without waiting for the core. A project never asked leaves the
+ * shown list until its own arrives, so switching projects crossfades the rows instead of emptying
  * them (ADE craft rules, 13). A failed list tries again after each of the retry's waits, and its
  * failure shows only once the last try failed; asking again, as returning to the project or the
  * next reload does, starts over. Only the latest ask's answer shows.
@@ -35,6 +37,9 @@ export async function showProjectAgents(
   const ask = useAgentStore.getState().asks + 1;
   useAgentStore.setState({ asks: ask, asked: projectId });
   const current = () => useAgentStore.getState().asks === ask;
+  const { projectId: shown, answered } = useAgentStore.getState();
+  const last = answered[projectId];
+  if (shown !== projectId && last !== undefined) showListed(projectId, last);
   for (let attempt = 0; ; attempt += 1) {
     try {
       const listed = await commands.run("agents.list", { projectId });
@@ -85,6 +90,7 @@ function showListed(projectId: string, listed: Listed): void {
     failure: null,
     arrived,
     models: listed.models ?? [],
+    answered: { ...before.answered, [projectId]: listed },
   });
 }
 

@@ -242,6 +242,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
           canon,
           request: [query, ...(parsed.values.path ?? [])].join("\n"),
           signal,
+          unstoredTo: "result",
         }),
       ),
     );

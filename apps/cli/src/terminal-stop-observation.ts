@@ -13,11 +13,11 @@ import {
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
 import { sha256 } from "@lervo/repository-knowledge";
+import type { EventEnvelope } from "@lervo/schemas";
 
 import {
   assertTerminalRepositoryRelativePath,
   newTerminalIdentifier,
-  terminalEventDraft,
 } from "./terminal-event-coordinates.js";
 import type { PreparedTerminalDocument } from "./terminal-prompt-context.js";
 import {
@@ -32,19 +32,20 @@ import {
 } from "./terminal-turn-changes.js";
 import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
-import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
+import { settledTerminalTurnEventId } from "./terminal-turn-settlement.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 import { observedTerminalReferences } from "./terminal-output-references.js";
 import {
   closeTerminalTurn,
-  openTurnTranscriptStart,
   sessionOpenTerminalTurn,
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { openTurnTranscriptStart } from "./terminal-turn-start.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import { turnFileSteps, turnLoaded, type TurnFileSteps } from "./terminal-turn-reads.js";
 import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
 import {
+  observedReferenceDraft,
   observedTurnDraft,
   turnKnowledgeEvidence,
   type StoppedTerminalTurn,
@@ -72,13 +73,18 @@ export interface ObservedTerminalTurn {
   query: TurnQueryRuns;
 }
 
+/**
+ * Records the turn of `input.contextEventId`, which the `Stop` named when it was called: a prompt
+ * recorded since is the next turn's, and its marker stays (pli_80dccf2d). Null, and nothing is
+ * recorded, when that prompt already settled this turn (ADR-0669).
+ */
 export async function recordObservedTerminalTurn(
   input: StoppedTerminalTurn,
-): Promise<ObservedTerminalTurn> {
+): Promise<ObservedTerminalTurn | null> {
   const storage = await openProjectStorage(input.root);
   let contextEventId: string | null = null;
   try {
-    const context = findLatestPreparedContext(storage.events, input.coordinates, input.provider);
+    const context = storage.events.get(input.contextEventId);
     if (context === null)
       throw new Error("No matching prepared terminal context exists for this provider turn.");
     contextEventId = context.eventId;
@@ -145,23 +151,18 @@ export async function recordObservedTerminalTurn(
       turnEventId,
       occurredAt: input.occurredAt,
     });
-    storage.events.transact((transaction) => {
-      references.forEach((document, index) =>
+    const settled = settledTerminalTurnEventId(context.eventId);
+    const recorded = storage.events.transact((transaction) => {
+      // Read under the write lock: the settlement worker records the same turn beside this Stop.
+      if (storage.events.get(settled) !== null) return false;
+      references.forEach((reference, index) =>
         transaction.append(
-          terminalEventDraft({
-            eventId: referenceEventIds[index]!,
+          observedReferenceDraft({
+            input,
             projectId: storage.manifest.projectId,
-            coordinates: input.coordinates,
-            provider: input.provider,
-            type: "terminal.reference.observed",
-            occurredAt: input.occurredAt,
-            payload: {
-              observationId: newTerminalIdentifier("tobs"),
-              contextEventId: context.eventId,
-              ...document,
-              providerSessionDigest: input.coordinates.providerSessionDigest,
-              providerTurnDigest: input.coordinates.providerTurnDigest,
-            },
+            contextEventId: context.eventId,
+            eventId: referenceEventIds[index]!,
+            reference,
           }),
         ),
       );
@@ -187,7 +188,9 @@ export async function recordObservedTerminalTurn(
           change,
           admission,
         });
+      return true;
     });
+    if (!recorded) return null;
     await queueSettledTurn({
       input,
       writer: writerEventSchemaVersion(storage.writableEventSchemaVersion),
@@ -232,7 +235,7 @@ async function stoppedTurnRevision(input: StoppedTerminalTurn, checkout: string)
 /** The checkouts the closing turn worked in, found from its prepared context (ADR-0913). */
 function checkoutsOfStoppedTurn(
   input: StoppedTerminalTurn,
-  context: NonNullable<ReturnType<typeof findLatestPreparedContext>>,
+  context: EventEnvelope,
 ): ReturnType<typeof stoppedTurnCheckouts> {
   return stoppedTurnCheckouts({
     executionRoot: input.executionRoot ?? input.root,

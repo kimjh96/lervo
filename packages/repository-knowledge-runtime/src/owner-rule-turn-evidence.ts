@@ -8,7 +8,11 @@ import { open } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
-import type { KnowledgeDeliveryTrigger, OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
+import {
+  OWNER_RULE_TURN_ASKED_CHARACTERS,
+  type KnowledgeDeliveryTrigger,
+  type OwnerRuleTurnEvidence,
+} from "@lervo/repository-knowledge";
 
 import type { TurnWrittenRecord } from "./owner-rule-turn-written-records.js";
 import { visitTurnTranscript, type TurnTranscriptOutcome } from "./turn-transcript-chunks.js";
@@ -32,10 +36,15 @@ export interface TurnTranscript {
    * one of its lines was longer than `TURN_LINE_BYTES`.
    */
   earlierNotRead: boolean;
+  /**
+   * The words of the first prompt read, when it stands before every one of `lines`; absent when the
+   * agent speaks or acts first, since the stretch then starts inside a turn.
+   */
+  asked?: string;
 }
 
 /** The part of an adapter's reading that says what a transcript line holds of the agent. */
-type TurnMessageReading = Pick<KnowledgeDeliveryReading, "turnMessages">;
+type TurnMessageReading = Pick<KnowledgeDeliveryReading, "turnMessages" | "turnPromptText">;
 
 /**
  * The agent's lines of the turn's transcript from `start` to its end; null when it cannot be read
@@ -67,9 +76,13 @@ export async function readTurnTranscriptOutcome(
 ): Promise<TurnTranscriptRead> {
   const lines: string[] = [];
   const starts: number[] = [];
+  let asked: string | undefined;
   const read = await visitTurnTranscript(path, start, end, (given) => {
     for (const line of given) {
-      if ((reading.turnMessages?.([line.text]) ?? []).length === 0) continue;
+      if ((reading.turnMessages?.([line.text]) ?? []).length === 0) {
+        if (lines.length === 0) asked ??= reading.turnPromptText?.(line.text)?.trim() || undefined;
+        continue;
+      }
       lines.push(line.text);
       starts.push(line.start);
     }
@@ -78,7 +91,14 @@ export async function readTurnTranscriptOutcome(
   const from = read.whole ? start : (starts[0] ?? read.end);
   return {
     status: "read",
-    transcript: { lines, starts, from, end: read.end, earlierNotRead: !read.whole },
+    transcript: {
+      lines,
+      starts,
+      from,
+      end: read.end,
+      earlierNotRead: !read.whole,
+      ...(asked === undefined ? {} : { asked }),
+    },
   };
 }
 
@@ -224,7 +244,7 @@ export function turnJudgmentEvidence(input: {
       openWork: input.openWork,
       places: null,
     };
-  const { starts } = input.transcript;
+  const { starts, asked } = input.transcript;
   const messages: string[] = [];
   const calls: { text: string; cut: boolean; place: number | null }[] = [];
   const places: TurnEvidencePlaces = {
@@ -257,6 +277,7 @@ export function turnJudgmentEvidence(input: {
   }
   return {
     basis: "turn",
+    ...(asked === undefined ? {} : { asked: asked.slice(0, OWNER_RULE_TURN_ASKED_CHARACTERS) }),
     messages,
     messagesRetold,
     actions: shown.map(({ text }) => text),

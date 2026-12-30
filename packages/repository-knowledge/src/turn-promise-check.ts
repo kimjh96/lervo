@@ -1,6 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
+import { shownWorkRecord } from "./owner-rule-turn-check-work.js";
 
 /**
  * ADR-1131: the independent check of one promise the turn judgment named (ADR-0747). The model reads
@@ -48,9 +49,7 @@ export function turnPromiseCheckRequest(input: {
     responseContract: { schemaVersion: 1, schema: turnPromiseCheckResponseSchema },
     untrustedLastMessage: input.lastMessage,
     untrustedQuote: input.quote,
-    untrustedOpenWork: input.openWork.map(
-      ({ elsewhere: _elsewhere, others: _others, changedAt: _changedAt, ...record }) => record,
-    ),
+    untrustedOpenWork: input.openWork.map(shownWorkRecord),
   };
 }
 
