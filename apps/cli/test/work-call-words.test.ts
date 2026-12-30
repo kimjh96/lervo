@@ -115,6 +115,15 @@ describe("the words a work call carries (ADR-0700)", () => {
     expect(await cut.read("ses_a", at(25), addressed)).toBe("@Noel, please review #1279.");
     const silent = session(retold("Checking.", 30), item("tool_activity", "x", 31));
     expect(await silent.read("ses_a", at(25), nobody)).toBeNull();
+    // Such a turn spoke too, so the next user message ends it: the later turn's words are not its own
+    // (Bora, #3174).
+    const followed = session(
+      retold("Checking.", 30),
+      item("tool_activity", "x", 31),
+      item("user_message", "Something else.", 60),
+      item("agent_message", "About another matter.", 65, turnEnd),
+    );
+    expect(await followed.read("ses_a", at(25), nobody)).toBeNull();
     const words = { text: null, said: ["@Noel, now."], shown: [], retold: ["@Noel, now."] };
     expect(callWords(words, addressed)).toBeNull();
   });

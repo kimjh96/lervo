@@ -3,16 +3,15 @@
 import { blocks, type Line } from "./hosted-stream-lines.js";
 import { spokenWords } from "./spoken-words.js";
 
-/** Messages kept until they are taken; one output chunk rarely carries more than one. */
-const RETOLD_KEPT = 16;
-
 export class ClaudeRetold {
   private texts: string[] = [];
 
   observe(line: Line): void {
     if (line.type !== "assistant") return;
-    const words = blocks(line).flatMap((block) => spokenWords(block, line.thinking_display) ?? []);
-    if (words.length > 0) this.texts = [...this.texts, ...words].slice(-RETOLD_KEPT);
+    for (const block of blocks(line)) {
+      const words = spokenWords(block, line.thinking_display);
+      if (words !== null) this.texts.push(words);
+    }
   }
 
   take(): readonly string[] {

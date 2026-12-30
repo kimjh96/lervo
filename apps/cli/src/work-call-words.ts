@@ -10,7 +10,8 @@ import type { WorkRoomPorts } from "./work-room-port-contract.js";
  * The words a call carries from the turn that ran at `sinceMs` ({@link callWords}): its earlier
  * messages that ended an answer or that `addressed` accepts, and the message that ends it, or else
  * the last before the next user message. A turn the owner's words joined may end early this way
- * when its provider does not mark the end. Messages the provider worded are passed over.
+ * when its provider does not mark the end. A message the provider worded is not among the words, but
+ * it shows that the turn spoke, so the next user message ends the reading behind it too.
  */
 async function lastAgentMessage(
   items: AsyncIterable<HostedTranscriptItem>,
@@ -18,16 +19,20 @@ async function lastAgentMessage(
   addressed: Addressed,
 ): Promise<string | null> {
   let last: string | null = null;
+  let spoke = false;
   const said: string[] = [];
   const shown: string[] = [];
   for await (const { content, createdAtMs, endsTurn, endsAnswer, retold } of items) {
-    if (createdAtMs < sinceMs || retold === true) continue;
+    if (createdAtMs < sinceMs) continue;
     if (content.kind === "agent_message") {
-      last = content.text;
-      said.push(last);
-      if (endsAnswer === true) shown.push(last);
+      spoke = true;
+      if (retold !== true) {
+        last = content.text;
+        said.push(last);
+        if (endsAnswer === true) shown.push(last);
+      }
       if (endsTurn === true) break;
-    } else if (last !== null && content.kind === "user_message") break;
+    } else if (spoke && content.kind === "user_message") break;
   }
   return callWords({ text: last, said, shown }, addressed);
 }
