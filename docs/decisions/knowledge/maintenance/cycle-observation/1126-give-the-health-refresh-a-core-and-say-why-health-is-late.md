@@ -11,40 +11,55 @@ ADR-1110 moved the refresh of repository health out of the resident's event loop
 
 The process had not stopped. It had used 55 seconds of CPU in its first 42 minutes, at a load average of 31 to 43 on 10 cores. One refresh of this repository took 18 minutes. Another repository's failed at Git's own limit of 10 seconds, which holds for a process that runs at the same scheduling.
 
-launchd runs the resident as `Background`. In a throwaway job of that type, a child stayed at priority 4 when it was started plainly, with `nice -n 19`, with `taskpolicy -c utility`, with `taskpolicy -B` on its process ID, or with `os.setPriority`. `taskpolicy -a`, which starts a program with the policies of an application, took it out.
+launchd runs the resident as `Background`. In a throwaway job of that type, a child stayed at priority 4 when it was started plainly, with `nice -n 19`, with `taskpolicy -c utility`, with `taskpolicy -B` on its process ID, or with `os.setPriority`. `taskpolicy -a`, which starts a program with the policies of an application, took it out. What each start then gets, at a load of 40 to 70 on 10 cores:
 
-| Start of the child in a `Background` job | Share of a core, load 24 to 43      |
-| ---------------------------------------- | ----------------------------------- |
-| Plain, as ADR-1110 has it                | 1 to 43%, 9 runs, 14% at the median |
-| `taskpolicy -a -c utility`               | 6 to 18%, 5 runs                    |
-| `taskpolicy -a nice -n 19`               | 99 to 100%, 23 runs                 |
+| Start of the child in a `Background` job | Priority | Share of a core, 5 runs | Uncached 16 KiB reads a second |
+| ---------------------------------------- | -------- | ----------------------- | ------------------------------ |
+| Plain, as ADR-1110 has it                | 4        | 1 to 29%                | 421 to 662, 3 runs             |
+| `taskpolicy -a -c utility`               | 20       | 10 to 25%               | 1,025 to 2,129, 4 runs         |
+| `taskpolicy -a`                          | 46       | 99 to 100%              | 11,206 to 20,008, 4 runs       |
 
-The reads of one refresh of a large repository, four in a row, were timed side by side in two such jobs at a load of 43 to 55. Started the new way, they took 31.9, 2.5, 2.5, and 2.7 seconds. Started plainly, the first had not ended after 268 seconds, with 6.6 seconds of CPU. Whether the background band held it back by its CPU or by its disk reads was not taken apart.
+A command from a shell runs at 31. `nice -n 19` changes none of the shares: with it, `-a` still got 99 to 100% in 23 runs, while a plain shell command got 33% at the median in the review of this decision. So `-a` alone goes before the owner's own commands.
+
+The refresh was also held by its disk reads. A page of events of several types read a whole page of events, with their payloads, for every type, and kept one page of them. A first refresh that found no kept fold of the work ledger, and so read 254,000 events of 13 types, had not ended after 25 minutes at utility priority, with 1.3 million page reads. The installed CLI usually finds a kept fold and reads fewer such pages. How many it read is not known.
 
 A prompt said only that health was old (`projection_stale`). Why it was old stood in the host's log, which no agent reads.
 
 ## Decision
 
-1. **On macOS the refresh process leaves the background band and yields inside the next one.** The resident starts it through `/usr/sbin/taskpolicy -a /usr/bin/nice -n 19`. Both replace themselves with the next program, so its process ID, its channel, and its end stay as ADR-1110 describes. The Git it runs inherits the same. `apps/cli/src/resident-projection-launch.ts` holds the call. On other platforms nothing changes, because nothing puts the resident in such a band there.
-2. **Only this process leaves.** The resident and all its cycles stay `Background`. A refresh is short, and every prompt of every agent reads what it writes.
-3. **The resident records each refresh** in `.lervo/state/repository-health-refresh.json`: when it was asked for, when it ended, and the code and time of the last failure, which stays until a refresh succeeds. It holds no message and no path. `apps/cli/src/repository-health-refresh-record.ts` writes and reads it. A record that cannot be written does not fail the refresh, and the host's log says so.
-4. **A prompt that finds health old or missing says why**, in one line that starts with a fixed code: the failure's own code, or `resident_not_running`, `resident_unread`, `health_refresh_unfinished`, `health_refresh_not_asked`, or `health_refresh_unrecorded`. `lervo application attention --json` carries the same as `health.refresh`.
+1. **On macOS the refresh process runs at utility priority.** The resident starts it through `/usr/sbin/taskpolicy -a -c utility`, one band above background and below what the owner runs. `taskpolicy` replaces itself with the program, so the process ID, the channel, and the end stay as ADR-1110 describes. The Git it runs inherits the same. `apps/cli/src/resident-projection-launch.ts` holds the call. On other platforms nothing changes, because nothing puts the resident in such a band there.
+2. **Only this process leaves the band.** The resident and all its cycles stay `Background`. A refresh is short, and every prompt of every agent reads what it writes.
+3. **A page of several types chooses its sequences first.** The type index alone answers which events the page holds, and only those are read. `packages/event-store-sqlite/src/event-page-sql.ts` holds the query, and every reader of such pages gains by it.
+4. **The resident records each refresh** in `.lervo/state/repository-health-refresh.json`: when it was asked for, when it ended, the code and time of the last failure, which stays until a refresh succeeds, and the times of the last one that ended well. It holds no message and no path. `apps/cli/src/repository-health-refresh-record.ts` writes and reads it. A record that cannot be written does not fail the refresh, and the host's log says so.
+5. **A prompt that finds health old or missing says why**, in one line that starts with a fixed code: the failure's own code, or `resident_not_running`, `health_refresh_unfinished`, `health_refresh_slow`, `health_refresh_not_asked`, or `health_refresh_unrecorded`. A refresh asked for 10 minutes ago or more that has not ended is named before an earlier failure, because no other starts until it ends. One that ended well after 10 minutes or more is named as slow, because health is as old as its asking. `lervo application attention --json` carries the same as `health.refresh`.
 
 ## Rejected alternatives
 
+- **`taskpolicy -a`, with or without `nice`.** The first version of this decision had it. It computes at a whole core and goes before a command of the owner's shell.
 - **Raise the resident's priority.** Its cycles run for most of the day, and they would then compete with the owner's work. This stays rejected, as in ADR-1110.
-- **Leave the process in the band and give it less to do.** Leaving out the layout plan would save 4 of the 24 seconds of a first refresh. At 2% of a core the rest still takes longer than health is valid.
+- **Leave the process in the band and give it less to do.** With the query of decision 3 a plain start took 166 to 304 seconds for a first refresh, against 97 to 209 at utility priority beside it. A plain start also got as little as 1% of a core.
 - **Accept older health.** Health of an hour ago would read as present.
 - **Let the follower refresh health.** It runs outside the band already, but it would then answer for the knowledge host's state.
 
 ## Consequences
 
-- While the process computes, it takes a whole core, also with `nice -n 19`. A short command that ran beside it took 228 to 242 ms at the median instead of 206 to 213 ms, 9 to 17% longer, in the larger of three comparisons (84 to 105 runs of each). The two earlier ones gave 9% and 48%, with fewer runs and a changing load.
-- It computes for a small part of the time. A later refresh of a large repository used 2.4 to 7.4 seconds of CPU, and the first one after a start 24 to 39. What this comes to in one hour of the installed product is not known yet.
-- The two programs are part of macOS. When one is missing, the refresh fails with `health_refresh_process_unstarted` or `health_refresh_process_ended`, and the prompt names that code.
+- The refresh gives way to the owner's work, so it takes longer on a busy Mac. The reads of four refreshes in a row, timed as the bundled CLI reads them, at a load of 20 to 64:
+
+  | Repository, start | First refresh | The next three |
+  | ----------------- | ------------- | -------------- |
+  | `lervo`, utility  | 117, 209 s    | 1.4 to 21.2 s  |
+  | `lervo`, plain    | 231, 304 s    | 2.2 to 16.1 s  |
+  | `axli`, utility   | 97, 172 s     | 1.1 to 4.3 s   |
+  | `axli`, plain     | 166, 277 s    | 1.9 to 8.9 s   |
+
+  At a load above 64 with this query nothing was timed.
+
+- A first refresh uses 11 to 21 seconds of CPU, most of it for the layout plan, and a later one 1.0 to 2.8. The review counted 14 refreshes and 15.2 seconds of CPU over 8 repositories in 487 seconds of CLI 0.111.4. That is about 113 seconds an hour, or 3% of a core, without the Git it runs.
+- One page of 512 events of 20 types took 2.0 to 7.4 ms instead of 174 to 541 ms, at five places in each of two stores, with the same events.
+- `taskpolicy` is part of macOS. When it is missing, the refresh fails with `health_refresh_process_unstarted` or `health_refresh_process_ended`, and the prompt names that code.
 - A process that is killed while it refreshes leaves the record at `health_refresh_unfinished` until the next refresh is asked for.
 
 ## Verification
 
-- Tests hold the call for each platform, start a real process through it, and read its niceness and its end. Others run each state of the record through the reader and the line, with a record that does not read, one that cannot be written, and a resident that cannot be looked at.
+- Tests hold the call for each platform, start a real process through it, and read the priority the system gives it and its end. One holds that the page query takes its sequences from the index alone. Others run each state of the record through the reader and the line, with a record that does not read, one that cannot be written, and a resident that cannot be looked at.
 - Not shown yet: the installed product. One installed day has to show, in the counts of `pli_6f743315`, how often prompts still find health older than 20 minutes, and how many seconds of CPU the process used. When it uses more than 5% of one core over that day, the refresh gets less to do before anything else is added to it.

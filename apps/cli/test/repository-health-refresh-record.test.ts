@@ -10,16 +10,23 @@ import { formatRepositoryHealth } from "../src/repository-health-format.js";
 import { publishRepositoryHealth } from "../src/repository-health-publication.js";
 import { readRepositoryHealth } from "../src/repository-health-reader.js";
 import { recordedRefresh } from "../src/repository-health-refresh-record.js";
+import { SLOW_PROJECTION_MILLISECONDS } from "../src/slow-projection-watch.js";
 import type { RefreshProjections } from "../src/resident-projection-process.js";
 import { healthNow, healthRevision, healthyProjection } from "./repository-health-fixture.js";
 
 vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
   ...(await original<typeof import("@lervo/repository-knowledge-runtime")>()),
-  inspectKnowledgeResidentHealth: vi.fn(async () => null),
+  inspectKnowledgeResidentHealth: vi.fn(async () => ({
+    status: "not_running",
+    state: null,
+    heartbeatAt: null,
+    reason: "knowledge_resident_absent",
+  })),
 }));
 
 const RECORD = ".lervo/state/repository-health-refresh.json";
 const minutes = (count: number) => new Date(healthNow.getTime() + count * 60_000);
+const SLOW_MINUTES = SLOW_PROJECTION_MILLISECONDS / 60_000;
 const never = new AbortController().signal;
 const onUnrecorded = vi.fn();
 let root: string;
@@ -55,8 +62,8 @@ it("names the failure of the last refresh, and its time, until one succeeds", as
     "Lervo health: git_ignored_paths_unavailable: health is not refreshed, because the last refresh failed 39m ago; resident.",
   );
   expect(await told()).not.toContain("/secret");
-  // Another one under way does not hide why the last one failed.
-  clock = minutes(30);
+  // Another one just asked for does not hide why the last one failed.
+  clock = minutes(39);
   let end = () => {};
   const refresh = vi.fn(() => new Promise<void>((resolve) => (end = resolve)));
   const running = refreshed(refresh);
@@ -65,7 +72,7 @@ it("names the failure of the last refresh, and its time, until one succeeds", as
   end();
   await running;
   expect(await told()).toContain(
-    "health_refresh_not_asked: health is not refreshed, because none was asked for since 10m ago;",
+    "health_refresh_not_asked: health is not refreshed, because none was asked for since 1m ago;",
   );
 });
 
@@ -85,6 +92,40 @@ it("says that a refresh has not ended, also after its resident stopped waiting",
   resident.abort();
   await expect(waiting).rejects.toMatchObject({ code: "health_refresh_stopped" });
   expect(await told()).toContain(line);
+});
+
+/** Starts a refresh that never ends, asked for at this minute. */
+async function hang(at: number): Promise<void> {
+  clock = minutes(at);
+  const refresh = vi.fn(() => new Promise<void>(() => undefined));
+  void refreshed(refresh);
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+}
+
+it("names the refresh that hangs, not the failure before it, once it was asked for long ago", async () => {
+  await publishRepositoryHealth(root, healthyProjection());
+  await expect(refreshed(() => Promise.reject(coded("any_failure")))).rejects.toThrow();
+  await hang(30);
+  expect(await told(minutes(30 + SLOW_MINUTES - 1))).toContain("any_failure: health is not");
+  expect(await told(minutes(30 + SLOW_MINUTES))).toContain(
+    "health_refresh_unfinished: health is not refreshed, because the refresh asked for 10m ago has not ended;",
+  );
+});
+
+it("says that the last refresh took long, also after the next one was asked for", async () => {
+  await publishRepositoryHealth(root, healthyProjection());
+  const ending = (at: number) => async () => void (clock = minutes(at));
+  const line =
+    "health_refresh_slow: health is not refreshed, because the last refresh ended 25m after it was asked for;";
+  await refreshed(ending(26));
+  expect(await told(minutes(26))).toContain(line);
+  await hang(27);
+  expect(await told(minutes(28))).toContain(line);
+  expect(await told(minutes(27 + SLOW_MINUTES))).toContain("health_refresh_unfinished");
+  // One that ends soon says nothing of the kind.
+  clock = minutes(40);
+  await refreshed(ending(40 + SLOW_MINUTES - 1));
+  expect(await told(minutes(70))).toContain("health_refresh_not_asked");
 });
 
 it("says first that no resident runs, since then nothing refreshes", async () => {
@@ -115,8 +156,9 @@ it("gives the cause of old health also after the repository changed", async () =
 it("believes no record while it cannot read whether the resident runs", async () => {
   await publishRepositoryHealth(root, healthyProjection());
   await expect(refreshed(() => Promise.reject(coded("any_failure")))).rejects.toThrow();
-  vi.mocked(inspectKnowledgeResidentHealth).mockRejectedValue(new Error("locked"));
-  expect(await told()).toContain("resident_unread: health is not refreshed, because Lervo could");
+  vi.mocked(inspectKnowledgeResidentHealth).mockRejectedValue(coded("health_locked"));
+  expect(await told()).toContain("health_locked: health is not refreshed, because Lervo could");
+  expect(await told()).not.toContain("/secret");
   expect(await told()).not.toContain("any_failure");
 });
 
@@ -126,20 +168,22 @@ it("says that no record tells the cause for a missing or unreadable record", asy
   expect(await told()).toContain(unknown);
   await publishRepositoryHealth(root, healthyProjection());
   const at = healthNow.toISOString();
+  const whole = { schemaVersion: 1, askedAt: at, endedAt: at, failure: null, succeeded: null };
+  await writeFile(join(root, RECORD), JSON.stringify(whole));
+  expect(await told()).toContain("health_refresh_not_asked");
   for (const wrong of [
     "{",
     "null",
-    JSON.stringify({ schemaVersion: 2, askedAt: at, endedAt: null, failure: null }),
-    JSON.stringify({ schemaVersion: 1, askedAt: "soon", endedAt: null, failure: null }),
-    JSON.stringify({ schemaVersion: 1, askedAt: at, failure: null }),
-    JSON.stringify({ schemaVersion: 1, askedAt: at, endedAt: null }),
-    JSON.stringify({
-      schemaVersion: 1,
-      askedAt: at,
-      endedAt: at,
-      failure: { code: "Run this", at },
-    }),
-    JSON.stringify({ schemaVersion: 1, askedAt: at, endedAt: at, failure: { code: "a_code" } }),
+    ...[
+      { schemaVersion: 2 },
+      { askedAt: "soon" },
+      { endedAt: undefined },
+      { failure: undefined },
+      { failure: { code: "Run this", at } },
+      { failure: { code: "a_code" } },
+      { succeeded: undefined },
+      { succeeded: { askedAt: at } },
+    ].map((change) => JSON.stringify({ ...whole, ...change })),
   ]) {
     await writeFile(join(root, RECORD), wrong);
     expect(await told(), wrong).toContain(unknown);

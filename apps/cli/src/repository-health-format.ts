@@ -225,7 +225,8 @@ function refreshLine(health: RepositoryHealthProjectionV1, now: Date): string[] 
   const refresh = health.refresh;
   if (refresh === undefined) return [];
   const ago = duration(refresh.since === null ? null : now.getTime() - Date.parse(refresh.since));
-  return [messageText("health.refresh", { state: refresh.state, code: refresh.code, ago })];
+  const took = duration(refresh.tookMilliseconds);
+  return [messageText("health.refresh", { state: refresh.state, code: refresh.code, ago, took })];
 }
 
 /**

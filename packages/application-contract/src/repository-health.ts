@@ -44,8 +44,10 @@ export interface RepositoryHealthDocumentLifecycleV1 {
 /**
  * Why health was not refreshed, which only a reader that finds it old or missing says (ADR-1126).
  * `failed`: the last refresh failed, with its code. `unfinished`: one asked for has not ended.
+ * `slow`: the last one ended well, but so late that the health it wrote was old soon after.
  * `not_asked`: the last one ended and none was asked for since. `unrecorded`: no record says.
- * `resident_unread`: whether a resident runs could not be read, so no record is believed.
+ * `resident_unread`: whether a resident runs could not be read, with the code of that failure, so
+ * no record is believed.
  */
 export interface RepositoryHealthRefreshV1 {
   state:
@@ -53,12 +55,15 @@ export interface RepositoryHealthRefreshV1 {
     | "resident_unread"
     | "failed"
     | "unfinished"
+    | "slow"
     | "not_asked"
     | "unrecorded";
   /** The failure's own code, or the fixed code of the state. */
   code: string;
   /** When it failed, or when the refresh was asked for. */
   since: string | null;
+  /** How long after it was asked for a `slow` refresh ended; null in every other state. */
+  tookMilliseconds: number | null;
 }
 
 /**

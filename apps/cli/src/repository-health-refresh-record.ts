@@ -12,9 +12,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { RefreshProjections } from "./resident-projection-process.js";
+import { SLOW_REFRESH_CODE } from "./slow-projection-line.js";
+import { SLOW_PROJECTION_MILLISECONDS } from "./slow-projection-watch.js";
 
 const REFRESH_RECORD_PATH = ".lervo/state/repository-health-refresh.json";
-/** Three times and a code; anything longer is not this record. */
+/** Five times and a code; anything longer is not this record. */
 const REFRESH_RECORD_MAXIMUM_BYTES = 1024;
 
 interface RefreshRecord {
@@ -25,6 +27,8 @@ interface RefreshRecord {
   endedAt: string | null;
   /** The last failure, kept until a refresh succeeds. It holds the code alone, never a text. */
   failure: { code: string; at: string } | null;
+  /** The last refresh that ended well, kept while a later one waits, runs, or fails. */
+  succeeded: { askedAt: string; endedAt: string } | null;
 }
 
 const isTime = (value: unknown): value is string =>
@@ -34,7 +38,8 @@ function refreshRecord(value: unknown): RefreshRecord | null {
   const record = value as Partial<RefreshRecord> | null;
   if (record?.schemaVersion !== 1 || !isTime(record.askedAt)) return null;
   if (record.endedAt !== null && !isTime(record.endedAt)) return null;
-  const { failure } = record;
+  const { failure, succeeded } = record;
+  if (succeeded !== null && !(isTime(succeeded?.askedAt) && isTime(succeeded.endedAt))) return null;
   if (failure === null) return record as RefreshRecord;
   return typeof failure?.code === "string" &&
     RESIDENT_FAILURE_CODE.test(failure.code) &&
@@ -65,20 +70,58 @@ export function recordedRefresh(
     );
   return async (root, movedAt, signal) => {
     const askedAt = now().toISOString();
-    const last = (await readRecord(root))?.failure ?? null;
-    await write(root, { askedAt, endedAt: null, failure: last });
+    const last = await readRecord(root);
+    const succeeded = last?.succeeded ?? null;
+    await write(root, { askedAt, endedAt: null, failure: last?.failure ?? null, succeeded });
     try {
       await refresh(root, movedAt, signal);
-      await write(root, { askedAt, endedAt: now().toISOString(), failure: null });
+      const endedAt = now().toISOString();
+      await write(root, { askedAt, endedAt, failure: null, succeeded: { askedAt, endedAt } });
     } catch (error) {
       // A resident that stops ends its wait; that says nothing about the refresh.
       if (!signal.aborted) {
         const at = now().toISOString();
         const { code } = residentCycleFailure(error, root);
-        await write(root, { askedAt, endedAt: at, failure: { code, at } });
+        await write(root, { askedAt, endedAt: at, failure: { code, at }, succeeded });
       }
       throw error;
     }
+  };
+}
+
+const span = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+
+/**
+ * What a record says of health that is old. A refresh asked for long ago comes first, because no
+ * other starts until it ends; one asked for just now does not hide what went wrong before it.
+ */
+function recordedCause(record: RefreshRecord, now: Date): RepositoryHealthRefreshV1 {
+  const { askedAt, endedAt, failure, succeeded } = record;
+  const unfinished = {
+    state: "unfinished",
+    code: "health_refresh_unfinished",
+    since: askedAt,
+    tookMilliseconds: null,
+  } as const;
+  if (endedAt === null && span(askedAt, now.toISOString()) >= SLOW_PROJECTION_MILLISECONDS)
+    return unfinished;
+  if (failure !== null)
+    return { state: "failed", code: failure.code, since: failure.at, tookMilliseconds: null };
+  // Health is as old as its asking, so a refresh that ended late wrote health that was already old.
+  const took = succeeded === null ? 0 : span(succeeded.askedAt, succeeded.endedAt);
+  if (succeeded !== null && took >= SLOW_PROJECTION_MILLISECONDS)
+    return {
+      state: "slow",
+      code: SLOW_REFRESH_CODE,
+      since: succeeded.askedAt,
+      tookMilliseconds: took,
+    };
+  if (endedAt === null) return unfinished;
+  return {
+    state: "not_asked",
+    code: "health_refresh_not_asked",
+    since: askedAt,
+    tookMilliseconds: null,
   };
 }
 
@@ -87,18 +130,17 @@ export async function healthRefreshCause(
   root: string,
   now: Date,
 ): Promise<RepositoryHealthRefreshV1> {
-  const [resident, record] = await Promise.all([
-    inspectKnowledgeResidentHealth(root, now).catch(() => null),
-    readRecord(root),
-  ]);
-  if (resident === null) return { state: "resident_unread", code: "resident_unread", since: null };
+  const untimed = { since: null, tookMilliseconds: null };
+  let resident;
+  try {
+    resident = await inspectKnowledgeResidentHealth(root, now);
+  } catch (error) {
+    return { state: "resident_unread", code: residentCycleFailure(error, root).code, ...untimed };
+  }
   if (resident.status === "not_running")
-    return { state: "resident_not_running", code: "resident_not_running", since: null };
-  if (record === null)
-    return { state: "unrecorded", code: "health_refresh_unrecorded", since: null };
-  if (record.failure !== null)
-    return { state: "failed", code: record.failure.code, since: record.failure.at };
-  return record.endedAt === null
-    ? { state: "unfinished", code: "health_refresh_unfinished", since: record.askedAt }
-    : { state: "not_asked", code: "health_refresh_not_asked", since: record.askedAt };
+    return { state: "resident_not_running", code: "resident_not_running", ...untimed };
+  const record = await readRecord(root);
+  return record === null
+    ? { state: "unrecorded", code: "health_refresh_unrecorded", ...untimed }
+    : recordedCause(record, now);
 }

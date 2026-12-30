@@ -6,15 +6,17 @@ export interface ProgramCall {
   args: string[];
 }
 
-/** Gives a program the scheduling of an app started by hand, whatever its parent has. */
-const LEAVE_BACKGROUND_BAND = ["/usr/sbin/taskpolicy", "-a"] as const;
-/** The lowest share among programs of one band. */
-const YIELD_TO_OTHERS = ["/usr/bin/nice", "-n", "19"] as const;
+/**
+ * `-a` takes a program out of its parent's background band, and alone puts it at an app's
+ * priority, before a command of the owner's shell. The utility clamp keeps it behind those.
+ */
+const AT_UTILITY_PRIORITY = ["/usr/sbin/taskpolicy", "-a", "-c", "utility"] as const;
 
 /**
  * launchd runs the resident as background work, and every child inherits that band, which a busy
- * Mac gives next to no core. On macOS the refresh leaves the band and yields inside the next one.
- * Both programs replace themselves with the next, so the process keeps its ID and its channel.
+ * Mac gives next to no core. On macOS the refresh runs one band above it, which still yields to
+ * whatever the owner runs. `taskpolicy` replaces itself with the program, so the process keeps its
+ * ID and its channel.
  * Other platforms put a resident in no such band.
  */
 export function projectionWorkerCall(
@@ -22,6 +24,6 @@ export function projectionWorkerCall(
   platform: NodeJS.Platform = process.platform,
 ): ProgramCall {
   if (platform !== "darwin") return program;
-  const [command, ...args] = [...LEAVE_BACKGROUND_BAND, ...YIELD_TO_OTHERS];
-  return { command: command!, args: [...args, program.command, ...program.args] };
+  const [command, ...args] = AT_UTILITY_PRIORITY;
+  return { command, args: [...args, program.command, ...program.args] };
 }

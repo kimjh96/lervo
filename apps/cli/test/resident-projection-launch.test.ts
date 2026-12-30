@@ -9,13 +9,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { projectionWorkerCall } from "../src/resident-projection-launch.js";
 import { residentProjectionProcess } from "../src/resident-projection-process.js";
 
+/** The priority macOS gives a thread of utility work. */
+const UTILITY_PRIORITY = 20;
+const priorityOf = (pid: string) =>
+  Number(execFileSync("ps", ["-o", "pri=", "-p", pid], { encoding: "utf8" }));
+
 afterEach(() => vi.unstubAllEnvs());
 
-it("leaves the background band on macOS and yields there, and changes nothing elsewhere", () => {
+it("runs a refresh at utility priority on macOS, and changes nothing elsewhere", () => {
   const program = { command: "/bin/node", args: ["cli.js", "--projections"] };
   expect(projectionWorkerCall(program, "darwin")).toEqual({
     command: "/usr/sbin/taskpolicy",
-    args: ["-a", "/usr/bin/nice", "-n", "19", "/bin/node", "cli.js", "--projections"],
+    args: ["-a", "-c", "utility", "/bin/node", "cli.js", "--projections"],
   });
   expect(projectionWorkerCall(program, "linux")).toEqual(program);
 });
@@ -28,11 +33,10 @@ it("answers a refresh through the call it really starts with", async () => {
     const health = join(directory, "health");
     await projections.refresh(health, new Date(), new AbortController().signal);
     const pid = await readFile(health, "utf8");
-    const nice = Number(execFileSync("ps", ["-o", "nice=", "-p", pid], { encoding: "utf8" }));
-    const own = Number(
-      execFileSync("ps", ["-o", "nice=", "-p", `${process.pid}`], { encoding: "utf8" }),
-    );
-    expect(nice).toBe(process.platform === "darwin" ? Math.min(20, own + 19) : own);
+    // What the system gives it, not what it was asked for: a command of the owner's shell has 31.
+    // One look can meet a moment the system lent it more.
+    if (process.platform === "darwin")
+      await vi.waitFor(() => expect(priorityOf(pid)).toBeLessThanOrEqual(UTILITY_PRIORITY));
     projections.stop();
     // The signal reaches the refresh itself, not a program in front of it.
     await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow());
