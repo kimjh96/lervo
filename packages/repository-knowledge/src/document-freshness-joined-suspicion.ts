@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import {
   documentFreshnessQuestionAnswers,
   type DocumentFreshnessQuestion,
@@ -24,13 +22,6 @@ import { canonicalJson } from "./integrity.js";
  * that needs more waits for a question of its own instead of holding the others back.
  */
 const MAXIMUM_JOINED_CHANGE_BYTES = 64 * 1024;
-
-/** The names Git gives a blob of these bytes, in either object format. */
-export function gitBlobNames(bytes: Uint8Array): string[] {
-  return ["sha1", "sha256"].map((format) =>
-    createHash(format).update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex"),
-  );
-}
 
 const raisedLookup = ({ headRevision, document }: QueuedDocumentFreshnessSuspicion) =>
   headRevision === null ? null : `${headRevision}:${document.documentPath}`;

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 
+import { gitBlobNames } from "./git-blob-name.js";
 import {
   observeRemovedCodeNames,
   statedRemovedNames,
@@ -32,7 +33,6 @@ import {
   suspicionInput,
 } from "./document-freshness-queued-findings.js";
 import {
-  gitBlobNames,
   joinedSuspicion,
   openSuspicions,
   raisedRevisions,
