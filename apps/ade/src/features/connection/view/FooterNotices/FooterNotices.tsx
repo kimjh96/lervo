@@ -31,10 +31,10 @@ import { NoticeLines } from "../NoticeLines";
 export function FooterNotices(props: {
   /** The core reports the current project's Lervo knowledge missing on this host. */
   knowledgeEmpty: boolean;
-  /** How many turns run now in every conversation. */
-  turns: number;
+  /** How many agents have work now that a session host restart stops. */
+  stops: number;
 }) {
-  const { knowledgeEmpty, turns } = props;
+  const { knowledgeEmpty, stops } = props;
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
@@ -54,10 +54,10 @@ export function FooterNotices(props: {
             knowledgeEmpty,
             coreFailure,
             attention,
-            turns,
+            stops,
           }),
         ),
-      [state, update, appUpdate, knowledgeEmpty, coreFailure, attention, turns],
+      [state, update, appUpdate, knowledgeEmpty, coreFailure, attention, stops],
     ),
   );
   useSettledRestart(update.kind === "restarted");

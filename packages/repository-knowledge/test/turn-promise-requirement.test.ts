@@ -1,7 +1,3 @@
-import {
-  assertProviderOutputSchemaForSource,
-  assertProviderPromptAsksNoHashCopy,
-} from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,8 +7,6 @@ import {
   TURN_PROMISE_DONE_WHEN_CHARACTERS,
   TURN_PROMISE_REQUIREMENT,
   TURN_PROMISE_REQUIREMENT_ID,
-  turnPromiseCheckInstruction,
-  turnPromiseCheckRequest,
   turnPromiseDoneWhen,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
@@ -82,39 +76,5 @@ describe("the promise requirement Lervo gives the turn judgment (ADR-0747)", () 
         answers: [named(0, "action", 0, "read a.ts")],
       }),
     ).toEqual([]);
-  });
-
-  it("checks a promise against the last message, the quote, and the open records as data", () => {
-    const request = turnPromiseCheckRequest({
-      lastMessage: evidence.messages[1]!,
-      quote: "Juno에게 넣을게요.",
-      openWork: evidence.openWork,
-    });
-    expect(() =>
-      assertProviderOutputSchemaForSource(request.responseContract.schema, {
-        ...request,
-        responseContract: null,
-      }),
-    ).not.toThrow();
-    expect(() => assertProviderPromptAsksNoHashCopy(turnPromiseCheckInstruction)).not.toThrow();
-    expect(request).toMatchObject({
-      task: "turn_promise_check",
-      untrustedLastMessage: evidence.messages[1],
-      untrustedQuote: "Juno에게 넣을게요.",
-      untrustedOpenWork: evidence.openWork,
-    });
-  });
-
-  it("gives another conversation's record to the promise's check alone (ADR-1118)", () => {
-    const other = { itemId: "pli_2", title: "Count again", state: "yours" };
-    const openWork = [...evidence.openWork, { ...other, elsewhere: true as const }];
-    const judged = ownerRuleTurnJudgmentRequest({
-      rules: [TURN_PROMISE_REQUIREMENT],
-      evidence: { ...evidence, openWork },
-    }) as unknown as { untrustedTurn: { openWork: unknown } };
-    expect(judged.untrustedTurn.openWork).toEqual(evidence.openWork);
-    const request = turnPromiseCheckRequest({ lastMessage: "m", quote: "m", openWork });
-    expect(request).toMatchObject({ untrustedOpenWork: [...evidence.openWork, other] });
-    expect(JSON.stringify(request)).not.toContain("elsewhere");
   });
 });

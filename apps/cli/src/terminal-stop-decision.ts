@@ -146,7 +146,7 @@ export async function stopBlockReason(
     readonly contextEventId: string;
   } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
-  io?: Pick<CliIo, "cwd"> & Partial<Pick<CliIo, "stderr">>,
+  io?: Pick<CliIo, "cwd" | "stderr">,
 ): Promise<string | null> {
   const sessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
   const since = expectation === null ? null : await turnBeganAt(root, sessionDigest, expectation);
@@ -162,14 +162,17 @@ export async function stopBlockReason(
   const freshnessBlock =
     expectation === null || io === undefined
       ? null
-      : await freshnessBlockAtStop({
-          workingDirectory: io.cwd,
-          providerSessionId: input.providerSessionId,
-          terminalSessionDigest: sessionDigest,
-          observationId: expectation.observationId,
-          turnStartedAt: new Date(expectation.preparedAt),
-          now: new Date(),
-        });
+      : await freshnessBlockAtStop(
+          {
+            workingDirectory: io.cwd,
+            providerSessionId: input.providerSessionId,
+            terminalSessionDigest: sessionDigest,
+            observationId: expectation.observationId,
+            turnStartedAt: new Date(expectation.preparedAt),
+            now: new Date(),
+          },
+          (line) => io.stderr(line),
+        );
   // ADR-0930: a difference the resident found in this checkout's new decisions, shown once.
   const decisionBlock =
     io === undefined

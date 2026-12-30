@@ -100,7 +100,10 @@ describe("a decision left proposed, before a push or a merge (ADR-0995)", () => 
     restore();
     git("switch", "-q", "main");
     const stop = { providerSessionId: "session-1", lastAssistantMessage: "Pushed." };
-    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    const block = await stopBlockReason(null, root, "claude", stop, null, {
+      cwd: root,
+      stderr: () => undefined,
+    });
     expect(block).toContain(`- ${RECORD}: src/wait.ts cites`);
     expect(await kept(root)).toEqual([]);
     expect(await decisionStatusAtStop(root, null)).toBeNull();

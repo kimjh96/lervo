@@ -33,7 +33,7 @@ import {
 import { preloadWorkspaceHeader } from "../../features/workspace-header";
 import {
   useClosesFinishedSubConversations,
-  turnsRunning,
+  agentsARestartStops,
   useWorkspaceStore,
   WorkspaceList,
 } from "../../features/workspaces";
@@ -64,7 +64,7 @@ export function Frame() {
   const connected = useConnectionStore((store) => store.state === "connected");
   // An older core answers no agent command: the sidebar then lists conversations alone.
   const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
-  const turns = useWorkspaceStore((store) => turnsRunning(store.workspaces, store.statuses));
+  const stops = useWorkspaceStore((store) => agentsARestartStops(store.workspaces, store));
   // The conversations' heading arrives with the agents above it, in the same frame, so the rows
   // below slide once (ADE motion, "Space").
   const agentsShown = useAgentStore(listSettled);
@@ -110,7 +110,7 @@ export function Frame() {
         />
         {/* The notices sit under the list, which scrolls above them and never behind them. */}
         <div className={styles.footer}>
-          <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} turns={turns} />
+          <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} stops={stops} />
         </div>
       </Sidebar>
       <MainColumn>

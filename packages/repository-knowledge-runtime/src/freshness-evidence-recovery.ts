@@ -14,6 +14,27 @@ export function evidenceRecoveryExhausted(
   return recovery.attempts >= EVIDENCE_READ_ATTEMPTS && recovery.nextCursor === null;
 }
 
+/** Whether a later cycle still has evidence to read for the finding. */
+export const evidenceRecoveryPending = (recovery: EvidenceRecovery): boolean =>
+  recovery.narrowed !== true && !evidenceRecoveryExhausted(recovery);
+
+/** How many findings still have evidence to read, and what became of the others. */
+export function evidenceRecoveryCounts(recoveries: readonly EvidenceRecovery[]) {
+  const narrowed = recoveries.filter((item) => item.narrowed === true).length;
+  const pending = recoveries.filter(evidenceRecoveryPending).length;
+  return { pending, exhausted: recoveries.length - narrowed - pending, narrowed };
+}
+
+/** How many findings had their evidence read to its end in a cycle, without its being whole. */
+export function evidenceGivenUpSince(
+  before: Readonly<Record<string, EvidenceRecovery>> = {},
+  after: Readonly<Record<string, EvidenceRecovery>>,
+): number {
+  return Object.entries(after).filter(
+    ([key, item]) => item.nextCursor === null && item.attempts !== before[key]?.attempts,
+  ).length;
+}
+
 /** The paths whose uncommitted edit kept a finding from being asked. */
 const editedPaths = (recovery: EvidenceRecovery): string[] =>
   (recovery.gaps ?? []).flatMap((gap) =>
@@ -27,7 +48,7 @@ const editedPaths = (recovery: EvidenceRecovery): string[] =>
  */
 export async function standingEvidenceRecovery(
   root: string,
-  recovery: Readonly<Record<string, EvidenceRecovery>>,
+  recovery: Readonly<Record<string, EvidenceRecovery>> = {},
 ): Promise<Record<string, EvidenceRecovery>> {
   const waiting = new Set(
     Object.values(recovery)

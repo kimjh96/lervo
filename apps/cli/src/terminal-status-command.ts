@@ -6,7 +6,7 @@ import { readTerminalSkillUsage } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
-import { unstoredPreparationCacheLine } from "./knowledge-query-output.js";
+import { unstoredPreparationCacheReport } from "./knowledge-query-output.js";
 import { terminalUsage } from "./terminal-command-usage.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
@@ -39,12 +39,7 @@ export async function runTerminalStatusCommand(args: string[], io: CliIo): Promi
       foregroundKnowledgeMaterializationSettlement({ repositoryRoot: root, io }),
       roots.executionRoot,
       undefined,
-      {
-        keepReadings: (unstored) => {
-          for (const cache of unstored)
-            io.stderr(`${unstoredPreparationCacheLine(cache, "status")}\n`);
-        },
-      },
+      { keepReadings: unstoredPreparationCacheReport(io, "status") },
     );
     const skillUsage = await readTerminalSkillUsage(root);
     io.stdout(

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a853aaa27d68e6eb9683231c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count the work an agent gave before a background notification came inside its turn"

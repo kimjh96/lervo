@@ -2,7 +2,7 @@
 // which can tell once more the place the list just moved the view from. Playwright's WebKit does not
 // scroll so, so these checks tell the page that place themselves, a frame after each of the list's
 // writes. Taken for a reader's scroll up, it ended the following for good (pli_e70f1bdd).
-/* global document, Element, requestAnimationFrame, WheelEvent -- handed to the page */
+/* global document, Element, KeyboardEvent, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How far above its end the view may stand and still follow it, as `END_PX` of the list. */
@@ -27,6 +27,18 @@ const CODE_ROOMS = {
  * following.
  */
 const FRAMES_AT_REST = 3;
+/** How many wheels turn down, one a frame, and at which of them a place above is told. */
+const WHEELS_DOWN = { count: 30, toldAt: 6 };
+/** How far above the end that place was in the two the installed app recorded, in px. */
+const TOLD_ABOVE = [7, 49];
+/** What turns the list down without end: a wheel, or a key held down. */
+const TURNS_DOWN = ["wheel", "key"];
+/**
+ * A reader taken up with no wheel, as by the scroll bar, while the list is still turned down: how
+ * far, how many turns come after it, and in how many frames from the last one the jump must show. Past
+ * `FRAMES_TOLD` turns the scroll's own event comes too early to be judged by.
+ */
+const DRAGGED_UP = { px: 200, turnsAfter: 12, frames: 10 };
 /** How far up the reader scrolls on each frame, in px, and on how many. */
 const SCROLLED_UP = { step: 1, frames: 40 };
 
@@ -130,6 +142,72 @@ const wheelUpToWhereItWas = (page) =>
     return { moved, grew: log.scrollHeight - length, took: log.scrollTop - before };
   });
 
+/**
+ * Turns the wheel down at the live end, once a frame, and tells the page a place `up` px above it
+ * for one frame on the way, as the installed app's WebKit did when a wheel turned down anew
+ * (pli_97a43161). Answers in how many frames "Jump to latest" was drawn, and whether the list still
+ * follows its end.
+ */
+const wheelDownPastPlaceAbove = (page, up) =>
+  page.evaluate(
+    async ([by, wheels, toldAt]) => {
+      const log = document.querySelector('[role="log"]');
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { get, set } = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      let above = 0;
+      Object.defineProperty(log, "scrollTop", {
+        configurable: true,
+        get: () => get.call(log) - above,
+        set: (top) => {
+          set.call(log, top);
+        },
+      });
+      let jumps = 0;
+      for (let turned = 0; turned < wheels; turned += 1) {
+        log.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+        if (turned === toldAt || turned === toldAt + 1) {
+          above = turned === toldAt ? by : 0;
+          log.dispatchEvent(new Event("scroll"));
+        }
+        await frame();
+        if (document.querySelector('main [data-arrival="rise"] button') !== null) jumps += 1;
+      }
+      return { jumps, follows: log.dataset.live !== undefined };
+    },
+    [up, WHEELS_DOWN.count, WHEELS_DOWN.toldAt],
+  );
+
+/**
+ * Takes the view up once with no wheel while `by` goes on turning the list down, once a frame, and
+ * then lets everything rest. Answers how many frames after the last turn "Jump to latest" is in the
+ * page, or null, and how far above its end the view then stands.
+ */
+const dragUpUnderTurnsDown = (page, by) =>
+  page.evaluate(
+    async ({ px, turnsAfter, frames, by }) => {
+      const log = document.querySelector('[role="log"]');
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const turnDown = async () => {
+        log.dispatchEvent(
+          by === "wheel"
+            ? new WheelEvent("wheel", { deltaY: 4, bubbles: true })
+            : new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+        );
+        await frame();
+      };
+      await turnDown();
+      log.scrollTop -= px;
+      for (let turned = 0; turned < turnsAfter; turned += 1) await turnDown();
+      let shown = null;
+      for (let passed = 0; passed <= frames && shown === null; passed += 1) {
+        if (document.querySelector('main [data-arrival="rise"] button') !== null) shown = passed;
+        await frame();
+      }
+      return { shown, above: log.scrollHeight - log.clientHeight - log.scrollTop };
+    },
+    { ...DRAGGED_UP, by },
+  );
+
 /** Puts `code` at `back`, unless that is null, and answers where it stands once it is at rest. */
 const restsAt = (code, back) =>
   code.evaluate(
@@ -199,6 +277,24 @@ export const latePlaceChecks = (theme, open) => [
       assert.equal(took, 0, `${theme}: the reply took the reader ${took} px down`);
     },
   ],
+  ...TOLD_ABOVE.map((up) => [
+    `a wheel down at the live end never shows the jump though a place ${up} px up is told, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { jumps, follows } = await wheelDownPastPlaceAbove(page, up);
+      assert.equal(jumps, 0, `${theme}: "Jump to latest" was drawn in ${jumps} frames`);
+      assert.ok(follows, `${theme}: the view left its live end`);
+    },
+  ]),
+  ...TURNS_DOWN.map((by) => [
+    `a reader dragged up while a ${by} turns down is shown the jump once it rests, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { shown, above } = await dragUpUnderTurnsDown(page, by);
+      assert.ok(shown !== null, `${theme}: no jump, with the view ${above} px above its end`);
+      assert.equal(above, DRAGGED_UP.px, `${theme}: the view was moved from the reader's place`);
+    },
+  ]),
   ...Object.entries(CHANGES).flatMap(([what, change]) => [
     [
       `the view keeps its live end under ${what} while the page tells old places, in ${theme}`,

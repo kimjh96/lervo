@@ -27,6 +27,7 @@ const relativePath = (path: unknown): path is string =>
 const question = (value: DocumentFreshnessQuestion | null): boolean =>
   typeof value?.raisedAt === "string" &&
   Number.isFinite(Date.parse(value.raisedAt)) &&
+  (value.findingDigest === undefined || HASH.test(value.findingDigest)) &&
   Array.isArray(value.reasons) &&
   value.reasons.length <= MAXIMUM_SUSPICION_REASONS &&
   value.reasons.every(
@@ -66,6 +67,8 @@ async function keptRecords(root: string): Promise<Record[] | null> {
       (a.answeredNames === undefined ||
         (Array.isArray(a.answeredNames) &&
           a.answeredNames.every((name) => typeof name === "string"))) &&
+      (a.answeredQuestions === undefined ||
+        (Array.isArray(a.answeredQuestions) && a.answeredQuestions.every(question))) &&
       typeof a.assessedRevision === "string" &&
       typeof a.assessedAt === "string" &&
       Number.isFinite(Date.parse(a.assessedAt)) &&
@@ -166,6 +169,22 @@ export function answeredCodeNames(
   return records.flatMap(({ assessment }) =>
     assessment.documentPath === path && assessment.documentHash === documentHash
       ? (assessment.answeredNames ?? [])
+      : [],
+  );
+}
+
+/** ADR-1125: the questions the assessment of exactly these bytes answered, its own first. */
+export function answeredQuestions(
+  records: readonly Record[],
+  path: string,
+  documentHash: string,
+): DocumentFreshnessQuestion[] {
+  return records.flatMap(({ assessment }) =>
+    assessment.documentPath === path && assessment.documentHash === documentHash
+      ? [
+          ...(assessment.dependency.question === undefined ? [] : [assessment.dependency.question]),
+          ...(assessment.answeredQuestions ?? []),
+        ]
       : [],
   );
 }

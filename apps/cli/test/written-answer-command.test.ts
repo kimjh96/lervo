@@ -65,7 +65,10 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
   it("reaches the agent in the block of its turn's end", async () => {
     const { root, id } = await told();
     const stop = { providerSessionId: "session-1", lastAssistantMessage: "Committed." };
-    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    const block = await stopBlockReason(null, root, "claude", stop, null, {
+      cwd: root,
+      stderr: () => undefined,
+    });
     expect(block).toContain(`[${id}]`);
   });
 
@@ -77,10 +80,13 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
     expect(said).toMatch(/^written_breaks_unchecked \(\w+(?::\w+)?\): Lervo could not check /u);
     expect(said).not.toContain(root);
     const stop = { providerSessionId: "session-1", lastAssistantMessage: "Committed." };
-    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    const block = await stopBlockReason(null, root, "claude", stop, null, {
+      cwd: root,
+      stderr: () => undefined,
+    });
     expect(block).toContain("written_breaks_unchecked");
     // A folder in no Lervo project: the checkout itself cannot be found.
-    const away = { cwd: dirname(root) };
+    const away = { cwd: dirname(root), stderr: () => undefined };
     expect(await stopBlockReason(null, root, "claude", stop, null, away)).toContain(
       "written_breaks_unchecked",
     );

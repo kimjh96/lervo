@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d4d54a0d9abd831d55f05653"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a file changes, the knowledge snapshot for a prompt, and the one prepared after a turn ends, read again only what changed. A cache they cannot store is shown by lervo application attention."

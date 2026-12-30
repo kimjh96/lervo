@@ -10,6 +10,8 @@ export interface EndLeft {
   readonly up: boolean;
   /** Whether a wheel or a key that turns up was heard up to `BEFORE_MS` before. */
   readonly turnedUp: boolean;
+  /** Whether one that turns down was, in the same time. */
+  readonly turnedDown: boolean;
 }
 
 /** What a painted frame showed of "Jump to latest", and where it left the view. */
@@ -97,6 +99,7 @@ export class JumpShowings {
       live: showing.live,
       up: showing.left?.up ?? false,
       turnedUp: showing.left?.turnedUp ?? false,
+      turnedDown: showing.left?.turnedDown ?? false,
       written: sum((frame) => frame.written),
       read: sum(readerScroll),
       fromEnd: Math.round(fromEnd(first)),

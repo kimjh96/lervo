@@ -44,6 +44,7 @@ import type { ConversationSource } from "../../../src/features/conversation/mode
 import { Conversation } from "../../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../../src/features/conversation/view/ConversationPane";
 import { PaneFrame } from "../../../src/features/conversation/view/PaneFrame";
+import type { LineAgent } from "../../../src/features/conversation/model/working-line";
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
@@ -81,15 +82,18 @@ const ASK = "What should Lervo do?";
 const REPLY = "Reply";
 
 /** The agent at work on the working line. */
-const AT_WORK = [
+const AT_WORK: LineAgent[] = [
   {
     agentId: "agt_harness",
     name: "Ada",
     lead: true,
-    needsYou: false,
+    state: "working",
     retrying: false,
     activity: "Thinking",
     startedAtMs: null,
+    tasks: [],
+    unconfirmed: false,
+    waits: [],
   },
 ];
 
@@ -164,9 +168,7 @@ function Workspace(props: { working: boolean }) {
             queuedSince={queuedSince}
             dock={() => (
               <>
-                {props.working ? (
-                  <WorkingRow line={AT_WORK} background={null} paused={null} live />
-                ) : null}
+                {props.working ? <WorkingRow line={AT_WORK} paused={null} live /> : null}
                 <ReplyCard />
               </>
             )}

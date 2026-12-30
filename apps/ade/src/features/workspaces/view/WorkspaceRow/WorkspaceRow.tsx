@@ -5,7 +5,7 @@ import { ListRow, NameField, PinIcon, Presence, StatusDot } from "@lervo/ui";
 
 import { useApplicationCommands, useListCache, useMenus } from "../../../../ports";
 import { changesConversations, renameConversation } from "../../model/changes";
-import { workspaceStatus } from "../../model/decisions";
+import { needsOwner } from "../../model/decisions";
 import { useWorkspaceStore } from "../../model/store";
 import type { Workspace } from "../../model/types";
 import { showConversationMenu } from "./conversation-menu";
@@ -31,14 +31,13 @@ export function WorkspaceRow(props: {
   const lists = useListCache();
   const menus = useMenus();
   const { workspace } = props;
-  const status = useWorkspaceStore((store) => workspaceStatus(workspace, store.statuses));
+  const needsYou = useWorkspaceStore((store) => needsOwner(workspace, store.statuses));
   const folded = useWorkspaceStore((store) => store.folded.has(workspace.workspaceId));
   const foldKeys = useFoldKeys(workspace.workspaceId, folded);
   // A folded parent shows what needs the person among its sub-conversations, and keeps showing who
   // works in it and under it, so folding never makes it look idle (owner, 2026-12-02).
   const subNeedsYou = useWorkspaceStore(
-    (store) =>
-      folded && props.subs.some((sub) => workspaceStatus(sub, store.statuses) === "needsYou"),
+    (store) => folded && props.subs.some((sub) => needsOwner(sub, store.statuses)),
   );
   const current = useWorkspaceStore((store) => store.selected === workspace.workspaceId);
   const renaming = useWorkspaceStore((store) => store.renaming === workspace.workspaceId);
@@ -95,7 +94,7 @@ export function WorkspaceRow(props: {
             )}
           </Presence>
           <Presence as="span">
-            {status === "needsYou" || subNeedsYou ? (
+            {needsYou || subNeedsYou ? (
               <StatusDot label={intl.formatMessage(statusMessages.needsYou)} />
             ) : null}
           </Presence>

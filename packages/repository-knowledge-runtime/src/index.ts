@@ -30,6 +30,7 @@ export {
   recordWorkCalled,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export { moveUnlinkedDocumentWork, UNLINKED_WORK_TITLE } from "./unlinked-document-work.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,

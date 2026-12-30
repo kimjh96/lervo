@@ -4,6 +4,7 @@ import { repositoryHeadIdentity } from "@lervo/repository-knowledge-runtime";
 import { prefetchRepositoryHealth } from "./repository-health-prefetch.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { recordRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
+import type { KeepReadings } from "./terminal-knowledge-lifecycle-readings.js";
 import {
   cachedKnowledgeSnapshotRevision,
   terminalKnowledgeSnapshotId,
@@ -11,13 +12,13 @@ import {
 
 /** Per checkout: the commit identity whose prompt snapshot is cached. */
 const prefetched = new Map<string, string>();
-/** One scan at a time per process: a scan is about 10 seconds of one shared thread. */
+/** One scan at a time per process: a scan holds the one shared thread for seconds. */
 let scanning = false;
 /** Per checkout: when its knowledge lifecycle was last inspected here, and the wait after it. */
 const lifecycleAttempts = new Map<string, { at: number; wait: number }>();
 /**
- * ADR-0923: the least time between two lifecycle inspections of one checkout. An inspection reads
- * the whole repository, and a busy one changes many times an hour.
+ * ADR-0923: the least time between two lifecycle inspections of one checkout. An inspection looks
+ * at the whole repository, and a busy one changes many times an hour.
  */
 const LIFECYCLE_RECORD_INTERVAL_MILLISECONDS = 60 * 60_000;
 /**
@@ -43,8 +44,7 @@ function commitIdentity(root: string): string | null {
  * The rebuildable projections a resident refreshes after a change: the repository health, then,
  * once a commit moved HEAD, the knowledge snapshot the next compact prompt reads. Stop prefetches
  * that snapshot for each turn's final bytes; a resident commit afterwards moved the revision, and
- * the next prompt paid a full knowledge scan (about 10 seconds on this repository), past the hook
- * budget. The scan reuses the revision the health refresh captured (ADR-0601: one repository
+ * the next prompt paid for a knowledge scan, past the hook budget in a large repository. The scan reuses the revision the health refresh captured (ADR-0601: one repository
  * walk), runs only for a checkout that has been prompted (its snapshot cache exists), runs one at
  * a time per process, and is not awaited by the refresh, the cycle, or `stop()`. A commit counts
  * as handled only once the cache holds its revision, so a scan whose result a concurrent edit
@@ -54,16 +54,20 @@ function commitIdentity(root: string): string | null {
  * ADR-0923: in the same slot it then records the knowledge lifecycle that operating attention and
  * health show, when the recorded one describes an earlier state and is an hour old. A health step
  * that failed after publishing throws only after both steps started.
+ *
+ * Both steps take the files and Git histories that did not change from kept readings (ADR-1107).
+ * `keepReadings` is told which of the lifecycle's could not be stored; a snapshot records its own.
  */
 export async function prefetchResidentProjections(
   root: string,
-  movedAt: Date | null = null,
+  movedAt: Date | null,
+  keepReadings: KeepReadings,
 ): Promise<void> {
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
   const { revision, failure } = await prefetchRepositoryHealth(root, movedAt);
   await prefetchKnowledgeSnapshot(root, commit, revision);
-  await recordChangedLifecycle(root, revision);
+  await recordChangedLifecycle(root, revision, keepReadings);
   // A health step that failed after publishing is the refresh's failure, reported after the
   // snapshot step, never in place of it.
   if (failure !== null) throw failure;
@@ -110,13 +114,17 @@ async function lifecycleRecordDue(root: string, revision: string, now: number): 
   );
 }
 
-async function recordChangedLifecycle(root: string, revision: string): Promise<void> {
+async function recordChangedLifecycle(
+  root: string,
+  revision: string,
+  keepReadings: KeepReadings,
+): Promise<void> {
   if (scanning) return;
   const now = Date.now();
   if (!(await lifecycleRecordDue(root, revision, now)) || scanning) return;
   scanning = true;
   lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_RECORD_INTERVAL_MILLISECONDS });
-  void recordRepositoryKnowledgeLifecycle(root, revision)
+  void recordRepositoryKnowledgeLifecycle(root, revision, keepReadings)
     .then((outcome) => {
       if (outcome === "repository_changed")
         lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_DISCARDED_RETRY_MILLISECONDS });

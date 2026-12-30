@@ -127,17 +127,14 @@ export function Composer(props: ComposerProps) {
         };
   const empty = text.trim().length === 0 && !attachments.holds;
   const stops = stop !== undefined && empty && !attachments.preparing;
-  const send = () => {
+  const leave = () => {
     const words = text.trim();
-    if (empty || attachments.preparing) return;
     const { images, files: attached, lent } = attachments.take();
     const paths = attached.map((file) => file.path);
     const key = replyKey();
     // The field empties in this press, and React draws it before the next one, so no press finds
     // the words again.
     setText("");
-    setFailure(null);
-    attachments.clearNotice();
     props.outbox.post({
       key,
       text: withAttachedFiles(words, paths),
@@ -145,8 +142,15 @@ export function Composer(props: ComposerProps) {
       card: { words, images, files: attached },
       lent,
     });
+  };
+  const send = () => {
+    if (empty || attachments.preparing) return;
+    setFailure(null);
+    attachments.clearNotice();
+    leave();
     props.onSent?.();
   };
+  useCardNumber(props.outbox, { text, attachments, leave });
   const tray = attachments.tray(intl);
   // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
   // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
@@ -275,6 +279,33 @@ function partlyMessage(named: boolean, imagesLost: boolean): { readonly id: stri
   return imagesLost
     ? { id: "conversation.reply.partly.images_lost" }
     : { id: "conversation.reply.partly" };
+}
+
+/**
+ * Keeps the number of what the card holds beside it, and gives up what the app before this one left
+ * there once the agent turns out to have it.
+ */
+function useCardNumber(
+  outbox: ReplyOutbox,
+  card: {
+    readonly text: string;
+    readonly attachments: Pick<ReturnType<typeof useAttachments>, "waiting" | "preparing">;
+    readonly leave: () => void;
+  },
+) {
+  const { text } = card;
+  const { waiting, preparing } = card.attachments;
+  useLayoutEffect(() => {
+    // Behind the attachments' own record of the change, which waits for the end of the step too.
+    queueMicrotask(() => outbox.cardChanged());
+  }, [outbox, text, waiting]);
+  const recall = useStore(outbox.store, (state) => state.recall);
+  const giveUp = useEffectEvent(() => {
+    if (outbox.recalls()) card.leave();
+  });
+  useLayoutEffect(() => {
+    if (recall !== null && !preparing) giveUp();
+  }, [recall, preparing]);
 }
 
 /** Puts replies that came back into the card, in the frame they leave the conversation. */

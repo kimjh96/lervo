@@ -17,6 +17,8 @@ import {
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
+import { withoutReason } from "./document-unlinked-backlog.js";
+import { readUnlinkedBacklog } from "./document-unlinked-backlog-store.js";
 import {
   documentsLeftUnlinked,
   documentsUnlinkedBefore,
@@ -158,10 +160,12 @@ export type TurnEndLookup =
 
 /**
  * What the turn end has to say of unlinked documents. One an earlier turn in this checkout was told
- * of is not named again until it was linked in between.
+ * of is not named again until it was linked in between, and one with a kept reason not at all
+ * (ADR-1108). Reasons that cannot be read are none here, so the question may repeat; health says
+ * that they cannot be read.
  */
 export async function lookUpUnlinked(
-  input: Pick<TurnEndInput, "root" | "change" | "checkoutDigest">,
+  input: Pick<TurnEndInput, "root" | "stateRoot" | "change" | "checkoutDigest">,
   { change, linkedBefore }: Pick<TurnWeb, "change" | "linkedBefore">,
   sets: readonly DocumentFreshnessSuspicionSetV1[],
 ): Promise<{ unlinked: string[]; linkedSince: Set<string> }> {
@@ -176,8 +180,9 @@ export async function lookUpUnlinked(
     change,
     linkedBefore,
   );
+  const { backlog } = await readUnlinkedBacklog(input.stateRoot ?? root);
   return {
-    unlinked: left.filter((path) => !told.has(path)),
+    unlinked: withoutReason(backlog, left).filter((path) => !told.has(path)),
     linkedSince: new Set([...named].filter((path) => !still.has(path))),
   };
 }

@@ -9,6 +9,7 @@ export interface HostedSettingsReading {
   /**
    * Whether a session that started from the settings file `content` runs on a setting that a launch
    * writes otherwise now. Hook handlers do not count: they run whichever version of Lervo is installed.
+   * One that the session lacks altogether is judged apart, from what the installer writes (ADR-1099).
    */
   settingsOutdated(content: string): boolean;
 }

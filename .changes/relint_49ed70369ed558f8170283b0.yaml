@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_49ed70369ed558f8170283b0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background document checks now keep the answers they settled, so a document that was found right is not asked about again for the same change."

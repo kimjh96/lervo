@@ -26,10 +26,10 @@ function unnamedWorking(projectId: string): string[] {
   const team = useAgentStore.getState();
   if (team.projectId !== projectId || !team.loaded) return [];
   const known = new Set(team.agents.map((agent) => agent.agentId));
-  const { workspaces, statuses } = useWorkspaceStore.getState();
+  const { workspaces, ...live } = useWorkspaceStore.getState();
   return workspaces
     .filter((workspace) => workspace.projectId === projectId)
-    .flatMap((workspace) => workingAgents(workspace, statuses))
+    .flatMap((workspace) => workingAgents(workspace, live))
     .filter((agentId) => !known.has(agentId));
 }
 

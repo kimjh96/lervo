@@ -71,21 +71,22 @@ function lineAgents(count: number): LineAgent[] {
     agentId: `agt_${name}`,
     name,
     lead: index === 0,
-    needsYou: false,
+    state: "working",
     retrying: false,
     activity,
     startedAtMs: null,
+    tasks: [],
+    unconfirmed: false,
+    waits: [],
   }));
 }
 
 /** The status line with the first `count` agents at work. */
-const line = (count: number) => (
-  <StatusLine agents={lineAgents(count)} background={null} pause={null} />
-);
+const line = (count: number) => <StatusLine agents={lineAgents(count)} pause={null} />;
 
 /** The status line with the lead alone at work, doing `activity`. */
 const alone = (activity: string) => () => (
-  <StatusLine agents={[{ ...lineAgents(1)[0]!, activity }]} background={null} pause={null} />
+  <StatusLine agents={[{ ...lineAgents(1)[0]!, activity }]} pause={null} />
 );
 
 /**
@@ -96,9 +97,9 @@ function clauses(on: readonly ("needs" | "retry" | "work")[]) {
   const [ada, ben, cleo] = lineAgents(3) as [LineAgent, LineAgent, LineAgent];
   const agents: LineAgent[] = [];
   if (on.includes("work")) agents.push(ada);
-  if (on.includes("needs")) agents.push({ ...ben, needsYou: true, activity: "Needs you" });
+  if (on.includes("needs")) agents.push({ ...ben, state: "needsYou", activity: "Needs you" });
   if (on.includes("retry")) agents.push({ ...cleo, retrying: true, activity: "Retrying (2/10)" });
-  return () => <StatusLine agents={agents} background={null} pause={null} />;
+  return () => <StatusLine agents={agents} pause={null} />;
 }
 
 const ROW: Workspace = {
