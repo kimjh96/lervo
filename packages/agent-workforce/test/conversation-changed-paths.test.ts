@@ -545,7 +545,7 @@ describe("recording a generation's changed paths", () => {
     expect(await read(null, idle)).toHaveLength(1);
   });
 
-  it("keeps Lervo's own claims off a changed path, and never fails them on a bad record", async () => {
+  it("keeps Lervo's own claims off a changed path, and fails them only on a record it could not read", async () => {
     const fixture = await repository();
     const folder = (await RepositoryCoordinationRecords.open(fixture.root)).home;
     const worker = await registerAgent({
@@ -581,6 +581,25 @@ describe("recording a generation's changed paths", () => {
     await record(fixture.root, workspace, ["src/a.ts"]);
     await expect(claim(["src"])).rejects.toMatchObject({ code: "assignment_path_conflict" });
     await expect(claim(["src/other.ts"])).resolves.toMatchObject({ status: "leased" });
+
+    // Orin, 94059289111e: one record nobody could read made the claim take every path as free.
+    const holding = resolve(
+      folder.workforce,
+      "conversation-changes",
+      `${workspace.workspaceId}.json`,
+    );
+    unread.set(holding, 2);
+    await expect(claim(["src/a.ts"])).rejects.toMatchObject({ code: "workforce_state_invalid" });
+    unread.set(holding, 2);
+    await expect(
+      readAssignmentClaimRefusals({
+        repositoryRoot: fixture.root,
+        assignment: await create(["src/a.ts"]),
+        assignments: await listAssignments(fixture.root),
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "workforce_state_invalid" });
+    await expect(claim(["src/a.ts"])).rejects.toMatchObject({ code: "assignment_path_conflict" });
     // A waiter reads the same judgment without claiming or writing anything.
     const refusals = async (expectedPaths: string[]) =>
       readAssignmentClaimRefusals({
@@ -618,7 +637,7 @@ describe("recording a generation's changed paths", () => {
       }),
     ).rejects.toMatchObject({ code: "assignment_path_outside_responsibility" });
 
-    // A changes file this release cannot read, or one of a record it cannot read, holds nothing.
+    // A changes file this release cannot use, or one of a record it cannot use, holds nothing.
     const changes = resolve(folder.workforce, "conversation-changes");
     await writeFile(resolve(changes, `${workspace.workspaceId}.json`), "not json", { mode: 0o600 });
     await writeFile(resolve(changes, `wsp_${"d".repeat(24)}.json`), "{}", { mode: 0o644 });
