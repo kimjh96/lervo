@@ -1,34 +1,54 @@
 // The owner states a rule again whose sentences a later rule had replaced, or which had ended: the
 // words bring the whole rule back (ADR-1063), by either way the conversation cycle reads them.
-import { readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  citedSectionHash,
+  citedSectionText,
   createDurableInstructionPlan,
   type GroundedDurableInstruction,
   knowledgeRuleProfileItemId,
   listDurableInstructionCandidates,
   sha256,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
 import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
 import {
+  captureContentWaits,
   changeKnowledgeRule,
   enqueueInstructionCapture,
   listQueuedInstructionCaptures,
+  readDeliverableKnowledgeRules,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  recordKnowledgeRuleViolation,
   ruleSourceCheck,
   storePlanReaders,
   writeOwnerKnowledgeRule,
 } from "../src/index.js";
+import {
+  INSTRUCTION_CAPTURE_QUEUE_ROOT,
+  type QueuedInstructionCapture,
+} from "../src/instruction-capture-queue.js";
 import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
-import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import {
+  readRuleSource,
+  recordRuleSource,
+  RULE_SOURCE_ROOT,
+  writeRuleSourceCitations,
+} from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
+import { readKnowledgeRuleProfile } from "../src/knowledge-rule-changes.js";
 import { readRuleProfileVersion } from "../src/knowledge-rule-profile-versions.js";
+import {
+  type KnowledgeRuleScopeWrite,
+  recordKnowledgeRuleScopes,
+} from "../src/knowledge-rule-scope-write.js";
 import { ruleEndings, rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
@@ -40,6 +60,7 @@ import {
 
 captureStoreScene();
 
+const ASSESSMENT = "instruction_capture_assessment";
 const OVER = "Start every hook in the old mode.";
 const KEPT = "Keep hooks under one second.";
 const HOOKS = { title: "Hooks", statement: `${OVER} ${KEPT}` };
@@ -82,16 +103,50 @@ const contradicts = {
   ],
 };
 
-/** Removes one stored content from the disk, as damage does. */
-async function loseContent(contentHash: string): Promise<void> {
+/** Where the disk holds one stored content. */
+async function contentPath(contentHash: string): Promise<string> {
   const state = process.env.LERVO_USER_STATE_DIRECTORY!;
   const name = contentHash.slice("sha256:".length);
   const [stored, ...more] = (await readdir(state, { recursive: true })).filter((path) =>
     path.replaceAll("/", "").endsWith(name),
   );
   expect(more).toEqual([]);
-  await rm(resolve(state, stored!));
+  return resolve(state, stored!);
 }
+
+/** Removes one stored content from the disk, as damage does. */
+const loseContent = async (contentHash: string) => rm(await contentPath(contentHash));
+
+/** Runs `during` while one stored content cannot be opened, which passes. */
+async function whileClosed<T>(contentHash: string, during: () => Promise<T>): Promise<T> {
+  const path = await contentPath(contentHash);
+  await chmod(path, 0);
+  try {
+    return await during();
+  } finally {
+    await chmod(path, 0o600);
+  }
+}
+
+/** A scope Lervo decided for a rule's current text. */
+const derivedScope = ({
+  ruleId,
+  basedOn,
+}: StoredKnowledgeRuleProfile): KnowledgeRuleScopeWrite => ({
+  ruleId,
+  scope: { paths: [], roles: [], phases: [], actions: ["commit"] },
+  documents: [],
+  derivation: {
+    basedOn,
+    outcome: "derived",
+    reach: "narrower",
+    reasonIds: [],
+    grounds: [],
+    evidenceRefs: ["sha256:proposal", "sha256:check"],
+    by: "lervo",
+    decidedAt: FIRST_SAID,
+  },
+});
 
 /** What the owner said for a rule, kept beside it as capture keeps it. */
 const sourceOf = (
@@ -797,6 +852,266 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       expect(await f.capture({ turn: AGAIN, at: between })).toMatchObject({
         instructionCandidateCount: 1,
       });
+    });
+  });
+
+  describe("whose newest record cannot be opened for a moment", () => {
+    /** The rule with a scope and a weight Lervo gave it, and what its profile holds now. */
+    async function placed() {
+      const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+      const profile = () =>
+        f.inStore((store) => readKnowledgeRuleProfile(store, readKnowledgeStore(store), f.ruleId));
+      await f.inStore(async (store) => {
+        await recordKnowledgeRuleScopes(store, [derivedScope(await profile())], new Date());
+        const evidenceRefs = ["chk_1", "chk_2", "chk_3"].map((evidenceRef) =>
+          recordKnowledgeRuleViolation(
+            store,
+            { ruleId: f.ruleId, source: "check_failed", evidenceRef },
+            new Date(),
+          ),
+        );
+        await changeKnowledgeRule(store, {
+          ruleId: f.ruleId,
+          request: {
+            kind: "weight",
+            toWeight: "required",
+            reason: "violations",
+            by: "lervo",
+            evidenceRefs,
+          },
+        });
+      });
+      const newest = async () => (await versionsOf(f))[0]!.contentHash;
+      return { ...f, profile, newest };
+    }
+
+    it("keeps the candidate, and applies it later with the rule's scope and weight", async () => {
+      const f = await placed();
+      const before = await f.profile();
+      expect(before).toMatchObject({ weight: "required", scope: { actions: ["commit"] } });
+      expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
+
+      const applied = whileClosed(await f.newest(), f.apply);
+      await expect(applied).rejects.toMatchObject({ code: "EACCES" });
+      expect(await listDurableInstructionCandidates(f.root)).toHaveLength(1);
+      expect(await f.profile()).toEqual(before);
+
+      expect(await f.apply()).toMatchObject({ status: "applied" });
+      const { weight, scope, scopeDerivation, replacedParts } = await f.profile();
+      expect({ weight, scope, scopeDerivation }).toEqual({
+        weight: before.weight,
+        scope: before.scope,
+        scopeDerivation: before.scopeDerivation,
+      });
+      expect(replacedParts).toBeUndefined();
+    });
+
+    const MINUTE = 60_000;
+    const CLOSED_CYCLES = 5;
+    /** Later than any wait a cycle at `at` can have set. */
+    const nextHour = (at: Date) => new Date(at.getTime() + 61 * MINUTE);
+    const assessments = async (f: { calls: () => Promise<Array<Record<string, unknown>>> }) =>
+      (await f.calls()).filter(({ task }) => task === ASSESSMENT).length;
+
+    const everyRead: Read[] = [...reads, "a covered rule"];
+    const whole = endings.flatMap((over) =>
+      everyRead.map((read) => ({ over, read, ending: `a ${over} rule` })),
+    );
+    const parts = everyRead.map((read) => ({
+      over: "parts" as const,
+      read,
+      ending: "some sentences",
+    }));
+    it.each([...whole, ...parts])(
+      "keeps the words of $read through many closed cycles, and brings back $ending",
+      async ({ over, read }) => {
+        const f = await scene({ over: "ended", read });
+        if (over !== "parts") await f.endWhole(over);
+        const closed = (await versionsOf(f))[0]!.contentHash;
+        let at = new Date();
+        const waits: QueuedInstructionCapture[] = [];
+        await whileClosed(closed, async () => {
+          await f.capture({ turn: AGAIN });
+          for (let cycle = 1; cycle < CLOSED_CYCLES; cycle += 1) {
+            at = nextHour(at);
+            expect(await f.cycle(at)).toMatchObject({ assessedCount: 0, deferred: null });
+            waits.push(...(await listQueuedInstructionCaptures(f.root)));
+          }
+        });
+
+        expect(waits.map(({ attempts }) => attempts)).toEqual([0, 0, 0, 0]);
+        expect(waits.at(-1)?.contentWait).toMatchObject({ cause: "EACCES", tries: CLOSED_CYCLES });
+        expect(captureContentWaits([waits.at(-1)!])).toMatchObject({
+          queuedCount: 1,
+          causes: ["EACCES"],
+          since: waits[0]!.contentWait!.since,
+        });
+        expect(Date.parse(waits.at(-1)!.expiresAt)).toBeGreaterThan(
+          at.getTime() + 24 * 60 * MINUTE,
+        );
+        // The assessment made first is kept, so no closed cycle asks for another.
+        expect(await assessments(f)).toBe(1);
+        expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+
+        // The words the reading called covered are read again, now that the rule is known to be over.
+        await f.plan({
+          [digest(AGAIN)]: captureAnswer(HOOKS),
+          [digest(HOOKS.statement)]: captureAnswer(HOOKS),
+        });
+        for (let cycle = 0; cycle < 2; cycle += 1) await f.cycle((at = nextHour(at)));
+        expect(await listDurableInstructionCandidates(f.root)).toHaveLength(1);
+        expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+        expect(await assessments(f)).toBe(over !== "parts" && read === "a covered rule" ? 2 : 1);
+      },
+    );
+
+    /** The words a reading calls covered by a rule that is over, and the record of that rule. */
+    async function coveredByAnEndedRule() {
+      const f = await scene({ over: "ended", read: "a covered rule" });
+      await f.endWhole("retired");
+      return { ...f, closed: (await versionsOf(f))[0]!.contentHash };
+    }
+    /** What the words come to once the reading sees that no rule in force covers them. */
+    async function readAgain(f: Awaited<ReturnType<typeof scene>>, at = new Date()) {
+      await f.plan({
+        [digest(AGAIN)]: captureAnswer(HOOKS),
+        [digest(HOOKS.statement)]: captureAnswer(HOOKS),
+      });
+      await f.cycle(nextHour(at));
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      return listDurableInstructionCandidates(f.root);
+    }
+
+    it("reads covered words again when the record opens while the model reads them", async () => {
+      const f = await coveredByAnEndedRule();
+      await f.insideCall(ASSESSMENT, `chmod 600 "${await contentPath(f.closed)}"`);
+
+      await whileClosed(f.closed, () => f.capture({ turn: AGAIN }));
+
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ attempts: 0 }]);
+      expect(await readAgain(f)).toHaveLength(1);
+    });
+
+    it("reads covered words again when the cycle ended before it wrote that they wait", async () => {
+      const f = await coveredByAnEndedRule();
+      await whileClosed(f.closed, () => f.capture({ turn: AGAIN }));
+      const [waiting] = await listQueuedInstructionCaptures(f.root);
+      const { contentWait, nextAttemptAt, ...asQueued } = waiting!;
+      expect([contentWait, nextAttemptAt]).not.toContain(undefined);
+      const file = resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${waiting!.captureId}.json`);
+      await writeFile(file, JSON.stringify(asQueued));
+
+      await f.cycle();
+      expect(await readAgain(f)).toHaveLength(1);
+    });
+
+    /** The rule cites a section that no longer says what the rule agreed with, and shows it. */
+    async function citing() {
+      const f = await placed();
+      const cited = { path: "docs/hooks.md", heading: "Modes" };
+      const document = (body: string) => `# Hooks\n\n## ${cited.heading}\n\n${body}\n`;
+      const agreed = "The old mode.";
+      const write = (body: string) => writeFile(resolve(f.root, cited.path), document(body));
+      const text = citedSectionText(document(agreed), cited.heading)!;
+      const citedSections = [{ ...cited, contentHash: citedSectionHash(text) }];
+      await mkdir(resolve(f.root, "docs"), { recursive: true });
+      await write("The new mode.");
+      await recordRuleSource(f.root, {
+        ...sourceOf(f.ruleId, HOOKS.statement, FIRST_SAID),
+        citedSections,
+      });
+      const source = async () => (await readRuleSource(f.root, f.ruleId))!;
+      const diverged = { contentHash: null, at: FIRST_SAID, reasonIds: ["cited_section_missing"] };
+      const marked = citedSections.map((section) => ({ ...section, diverged }));
+      await writeRuleSourceCitations(f.root, await source(), marked);
+      const spent = async () => {
+        const { assessed, budget } = await readInstructionCaptureState(f.root);
+        return { settled: assessed.length, calls: budget.assessmentsToday };
+      };
+      return { ...f, source, marked, spent, sayAgreed: () => write(agreed) };
+    }
+
+    it("goes on past a closed rule that cites a changed section, and judges it once it opens", async () => {
+      const f = await citing();
+      const others = ["Date every note you keep.", "Sign every note you keep."];
+      const read = (statement: string) => captureAnswer({ title: statement, statement });
+      await f.plan(Object.fromEntries(others.map((other) => [digest(other), read(other)])));
+
+      await whileClosed(await f.newest(), async () => {
+        for (const [before, turn] of others.entries()) {
+          expect(await f.capture({ turn })).toMatchObject({ status: "completed", deferred: null });
+          expect(await f.spent()).toEqual({ settled: before + 1, calls: before + 1 });
+        }
+        // Delivery names the closed rule, which is what attention shows.
+        const { unreadable } = await f.inStore((store) =>
+          readDeliverableKnowledgeRules(store, f.root),
+        );
+        expect(JSON.stringify(unreadable)).toContain(f.ruleId);
+      });
+      expect((await f.source()).citedSections).toEqual(f.marked);
+
+      await f.cycle();
+      expect((await f.source()).citedSections).not.toEqual(f.marked);
+    });
+
+    it("keeps what the turns spent and settled when the review after them fails", async () => {
+      const f = await citing();
+      await f.plan({ [digest(HOOKS.statement)]: captureAnswer(HOOKS) });
+      await f.sayAgreed();
+      const sources = resolve(f.root, RULE_SOURCE_ROOT);
+      await chmod(sources, 0o500);
+      try {
+        const cycle = f.capture({ turn: HOOKS.statement });
+        await expect(cycle).rejects.toMatchObject({ code: "EACCES" });
+      } finally {
+        await chmod(sources, 0o700);
+      }
+      expect(await f.spent()).toEqual({ settled: 1, calls: 1 });
+    });
+
+    it("settles the other turns, and tries the waiting one only when its time comes", async () => {
+      const f = await placed();
+      await f.endWhole("superseded");
+      const other = "Date every note you keep.";
+      await f.plan({
+        [digest(AGAIN)]: captureAnswer(HOOKS),
+        [digest(other)]: captureAnswer({ title: "Dated notes", statement: other }),
+      });
+
+      await whileClosed(await f.newest(), async () => {
+        await enqueueInstructionCapture({
+          repositoryRoot: f.root,
+          source: "terminal_prompt",
+          provider: "claude",
+          ownerTurn: AGAIN,
+          precedingAgentTurn: null,
+          messageId: messageOf(AGAIN),
+          saidAt: AFTER_LATER,
+          now: new Date(),
+        });
+        // One cycle reads both, the turn that waits first.
+        expect(await f.capture({ turn: other })).toMatchObject({ instructionCandidateCount: 1 });
+        const waiting = await listQueuedInstructionCaptures(f.root);
+        expect(waiting).toMatchObject([
+          { ownerTurn: AGAIN, attempts: 0, contentWait: { tries: 1 } },
+        ]);
+
+        await f.cycle();
+        expect(await listQueuedInstructionCaptures(f.root)).toEqual(waiting);
+      });
+    });
+
+    it("counts a failed attempt as one again once the record opens", async () => {
+      const f = await placed();
+      await f.endWhole("superseded");
+      await whileClosed(await f.newest(), () => f.capture({ turn: AGAIN }));
+      await f.plan({ [digest(AGAIN)]: { ...captureAnswer(HOOKS), crossCheck: "fail" } });
+
+      await f.cycle(nextHour(new Date()));
+
+      const [turn] = await listQueuedInstructionCaptures(f.root);
+      expect(turn).toMatchObject({ attempts: 1 });
+      expect(turn).not.toHaveProperty("contentWait");
     });
   });
 

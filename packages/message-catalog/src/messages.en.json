@@ -135,6 +135,14 @@
     "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
     "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
   },
+  "instructionCapture.contentWait": {
+    "defaultMessage": "{count, plural, one {# owner message waits} other {# owner messages wait}} to be read for rules, because Lervo could not open a stored rule record ({causes}). The messages stay queued, and Lervo tries again within the hour.",
+    "description": "Attention item, health line, and command line while queued owner messages wait for a stored record that did not open. count is how many wait; causes are the codes the reads failed with, separated by commas."
+  },
+  "instructionCapture.contentWait.step": {
+    "defaultMessage": "Read the stored record again at the next try",
+    "description": "What the knowledge resident does next about owner messages that wait for a stored record that did not open."
+  },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
     "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."
@@ -170,6 +178,10 @@
   "knowledgeGate.hook.lervoMissing.person": {
     "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
+  },
+  "knowledgeStore.contentUnreadNow": {
+    "defaultMessage": "Lervo could not open a stored knowledge record now ({code}). The record may be whole; try again.",
+    "description": "Error when stored knowledge is there and did not open, such as when no file handle is left. code is the fixed code the read failed with."
   },
   "landedReview.findReviewer.doneWhen": {
     "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",

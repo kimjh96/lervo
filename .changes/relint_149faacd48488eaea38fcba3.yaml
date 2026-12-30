@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_149faacd48488eaea38fcba3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo keeps a rule's scope and weight when its record cannot be opened for a moment: the statement waits and is applied later instead of starting the rule again."
