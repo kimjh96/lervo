@@ -131,7 +131,7 @@ export async function createDocumentSizeSplitPlan(input: {
           root,
           virtualScan,
           held,
-          change: "document split",
+          change: "document_split",
         });
   const operations: DocumentSizeSplitPlan["operations"] = [
     ...structural.operations,

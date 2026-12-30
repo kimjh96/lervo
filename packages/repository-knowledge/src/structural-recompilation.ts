@@ -8,6 +8,14 @@ import {
   type RepositorySourceUnitIdentity,
 } from "./types.js";
 
+/** What a plan says when the generated files cannot follow each kind of document change. */
+const UNSAFE_PUBLICATION_MESSAGES = {
+  move: "Generated publications cannot be updated safely after the move.",
+  split: "Generated publications cannot be updated safely after the split.",
+  merge: "Generated publications cannot be updated safely after the merge.",
+  document_split: "Generated publications cannot be updated safely after the document split.",
+} as const;
+
 /**
  * Compiles the publications of the scan a document change leads to. The plan stops when one of them
  * cannot be written safely, so a document never changes without what is generated from it.
@@ -17,7 +25,7 @@ export async function recompileAfterDocumentChange(input: {
   /** The scan after the change. It holds the text of every document. */
   virtualScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   held: ReadonlyArray<HeldConceptRegistryItem>;
-  change: "move" | "split" | "merge" | "document split";
+  change: keyof typeof UNSAFE_PUBLICATION_MESSAGES;
 }): Promise<KnowledgeMigrationPlan> {
   const structural = await createKnowledgeMigrationPlanForScan({
     repositoryRoot: input.root,
@@ -32,7 +40,7 @@ export async function recompileAfterDocumentChange(input: {
   )
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
-      `Generated publications cannot be updated safely after the ${input.change}.`,
+      UNSAFE_PUBLICATION_MESSAGES[input.change],
     );
   return structural;
 }
