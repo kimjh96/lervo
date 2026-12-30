@@ -31,8 +31,11 @@ export type KnowledgeRuleScopeAnswer =
   /** `source`: who answered; a caller that could not observe it leaves it out. */
   | { status: "answered"; value: unknown; source?: KnowledgeRuleScopeAnswerSource }
   | { status: "failed" }
-  /** `attempted`: the call ran before it was deferred, as when the provider became unavailable. */
-  | { status: "deferred"; attempted?: true };
+  /**
+   * `attempted`: the call ran before it was deferred, as when the provider became unavailable.
+   * `cut`: it ran, and the resident's stop ended it, which says nothing about the rule.
+   */
+  | { status: "deferred"; attempted?: true; cut?: true };
 
 /** Runs one no-capability call in a fresh session, so the check never sees the proposal's. */
 export type KnowledgeRuleScopeAsk = (call: {

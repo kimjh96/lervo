@@ -184,6 +184,9 @@ function answers(...given: (object | string | (() => Promise<object>))[]) {
     });
     const value = typeof next === "function" ? await next() : next;
     if ("failed" in value) return { status: "failed" };
+    // As the governed call answers when the resident's stop ends the provider.
+    if ("cut" in value)
+      return { status: "deferred", reason: "knowledge_cancelled", attempted: true };
     return { status: "assessed", provider: "claude", value, usage: null };
   });
 }
@@ -750,13 +753,14 @@ describe("memory whose ground moved (ADR-1071)", () => {
     const controller = new AbortController();
     answers(async () => {
       controller.abort();
-      return { failed: true };
+      return { cut: true };
     });
     expect(await pass(it.storage, LATER, controller.signal)).toMatchObject({
       calls: 0,
       failed: 0,
       due: 1,
-      ended: "stopped",
+      ended: "deferred",
+      deferral: "knowledge_cancelled",
     });
     answers(says("keep"));
     expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });

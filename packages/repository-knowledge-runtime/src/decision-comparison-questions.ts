@@ -61,7 +61,7 @@ export interface DecisionComparisonRun {
 export type AskedOutcome =
   | { status: "answered" | "failed"; answeredIn: number }
   | { status: "deferred"; reason: GovernedCallDeferral }
-  | { status: "advanced" | "stopped" };
+  | { status: "advanced" };
 
 const unread = { olderQuote: "", newQuote: "" };
 
@@ -117,7 +117,6 @@ async function ask(
     },
   });
   if (call.status === "deferred") return { status: "deferred", reason: call.reason };
-  if (call.status === "failed" && run.context.signal.aborted) return { status: "stopped" };
   const now = run.context.now();
   const answeredIn = askedAt === null ? 0 : now.getTime() - askedAt;
   const usage = call.status === "assessed" ? call.usage : null;
