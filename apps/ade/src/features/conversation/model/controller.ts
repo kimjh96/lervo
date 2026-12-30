@@ -12,7 +12,7 @@ import {
   readLatest,
 } from "./history-reads";
 import { appendLive, growLive } from "./live-append";
-import { withLivePage } from "./live-page";
+import { withLivePage, withSavedPage } from "./live-page";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -30,7 +30,6 @@ import {
   applyAttachFailed,
   applyAttaching,
   applyReaderAtLiveEnd,
-  applyPage,
   applyRevisitFailed,
   emptyWindow,
 } from "./window";
@@ -322,7 +321,7 @@ export class ConversationController implements ConversationSource {
     // The index can answer after the open failed: the failure then names the saved rows.
     this.hold.set(({ error }) => ({
       sessionId: this.sessionId,
-      window: applyPage(emptyWindow, page, "latest"),
+      window: withSavedPage(page),
       ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
     }));
   }

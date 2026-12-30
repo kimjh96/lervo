@@ -18,6 +18,96 @@ const WATCHED_MS = 700;
 /** How many rows the live page holds after the saved ones. */
 const ADDED = 3;
 
+/** How far a row in view may stand from its place while no arriving row has opened yet, in px. */
+const STILL_PX = 1;
+
+/**
+ * How a live page differs from the saved rows other than by what follows them, by which of its rows
+ * the saved ones lacked and which one says something else now. The session host names items by their
+ * place, so each of the saved rows after a missing one has another ID on the live page.
+ */
+const DIFFERS = {
+  "rows missing among those in view": { missing: [36, 37, 38] },
+  "rows missing far above": { missing: [5, 6, 7] },
+  "an old row that says something else now, and rows after the last": {
+    missing: [40, 41, 42],
+    changed: 5,
+  },
+};
+
+/** The saved rows and the live page of a conversation that differ so, each item named by its place. */
+const pagesThatDiffer = ({ missing, changed }) => {
+  const said = lane(1, ROWS + ADDED).map((item, at) => ({
+    ...item,
+    text: `Row ${at}. ${item.text}`,
+  }));
+  const placed = (items) => items.map((item, at) => ({ ...item, itemId: `item_${at}` }));
+  return {
+    saved: placed(said.filter((_, at) => !missing.includes(at))),
+    live: placed(
+      said.map((item, at) => (at === changed ? { ...item, text: `Row ${at}. Now this.` } : item)),
+    ),
+  };
+};
+
+/**
+ * Lands `live` over the saved rows, which the reader scrolled up by `up` px, and holds the entrances
+ * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
+ * row in view then stands from its place, and which rows stand in view before and at rest.
+ */
+const landOver = (page, theme, { saved, live }, up) =>
+  page.evaluate(
+    async ([mode, before, after, back, watched]) => {
+      const driver = globalThis.__mainArea;
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const log = () => document.querySelector('[role="log"]');
+      const inView = () => {
+        const view = log().getBoundingClientRect();
+        return [...log().querySelectorAll("[data-index]")].flatMap((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          const name = /Row \d+/u.exec(row.textContent)?.[0];
+          return name !== undefined && bottom > view.top && top < view.bottom ? [[name, top]] : [];
+        });
+      };
+      driver.open(mode);
+      driver.bringLanes([before]);
+      await pause(900);
+      if (back > 0) {
+        log().scrollBy(0, -back);
+        await pause(300);
+      }
+      const first = inView();
+      driver.resumeWith(after);
+      // The rows mount within these frames, and each entrance is put back to its start.
+      const moves = new Set();
+      for (let count = 0; count < 5; count += 1) {
+        await frame();
+        for (const move of log().getAnimations({ subtree: true })) moves.add(move);
+        for (const move of moves) {
+          move.pause();
+          move.currentTime = 0;
+        }
+      }
+      const held = new Map(inView());
+      const went = first.map(([name, top]) =>
+        held.has(name) ? Math.abs(held.get(name) - top) : 0,
+      );
+      const stayed = first.filter(([name]) => held.has(name)).length;
+      for (const move of moves) move.play();
+      await pause(watched);
+      return {
+        went: Math.max(...went),
+        stayed,
+        before: first.map(([name]) => name),
+        after: inView()
+          .toSorted((one, other) => one[1] - other[1])
+          .map(([name]) => name),
+      };
+    },
+    [theme, saved, live, up, WATCHED_MS],
+  );
+
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
 const lane = (agent, rows) =>
   Array.from({ length: rows }, (_, at) => ({
@@ -79,4 +169,28 @@ export const openingStillChecks = (theme) =>
         openedTheirSpace(theme, await holdArrival(page, [["resumeWith", rows]]));
       },
     ],
-  ]);
+  ]).concat(
+    Object.entries(DIFFERS).flatMap(([what, differs]) =>
+      [0, 600].map((up) => [
+        `a live page with ${what} carries no row in view at once, ${up} px above the end, in ${theme}`,
+        async (page) => {
+          const { went, stayed, before, after } = await landOver(
+            page,
+            theme,
+            pagesThatDiffer(differs),
+            up,
+          );
+          const told = `${theme}: ${JSON.stringify({ went, stayed, before, after })}`;
+          assert.ok(stayed > 3, `${told}: too few rows in view to judge`);
+          assert.equal(new Set(after).size, after.length, `${told}: a row shows twice`);
+          const numbers = after.map((name) => Number(name.slice(4)));
+          assert.deepEqual(
+            numbers,
+            numbers.map((_, at) => numbers[0] + at),
+            `${told}: a row is left out or out of its order`,
+          );
+          assert.ok(went <= STILL_PX, `${told}: a row in view went at once`);
+        },
+      ]),
+    ),
+  );

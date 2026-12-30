@@ -31,6 +31,7 @@ import { startRoomOf } from "./start-room";
 import { knowsItsPlace, rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewSize } from "./view-size";
+import { rowOf } from "../../model/row-names";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -166,7 +167,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over, held);
+      return landing.heightOf(rowOf(item)) ?? estimatedRowHeight(item, over, held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
@@ -180,7 +181,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
       judgeHeight(list, element);
       const index = list.indexFromElement(element);
       above.measured(index, movesItsSpace(element));
-      landing.taken(shown[index]?.itemId);
+      const item = shown[index];
+      landing.taken(item === undefined ? undefined : rowOf(item));
       return drawing.options.measureElement(element, entry, list);
     },
   });

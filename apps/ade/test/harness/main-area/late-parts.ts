@@ -6,6 +6,7 @@ import { useAgentStore } from "../../../src/features/agents/model";
 import { withLivePage } from "../../../src/features/conversation/model/live-page";
 import { useRoomStore } from "../../../src/features/conversation/model/room-store";
 import { openWithNames } from "../../../src/features/conversation/model/speaker-names";
+import { namedRows } from "../../../src/features/conversation/model/row-names";
 import { useConversationStore } from "../../../src/features/conversation/model/store";
 
 /** The project the conversation belongs to, whose agents are not listed yet. */
@@ -34,7 +35,7 @@ function bringLanes(lanes: readonly (readonly ConversationItem[])[]): void {
   });
   useConversationStore.setState({
     sessionId: "ses_room",
-    window: { items: lead, hasEarlier: true, hasLater: false },
+    window: { items: namedRows(lead), hasEarlier: true, hasLater: false },
   });
 }
 
