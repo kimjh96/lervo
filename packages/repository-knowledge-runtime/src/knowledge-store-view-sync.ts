@@ -20,12 +20,8 @@ import {
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
 } from "./knowledge-store-view-base.js";
-import {
-  revision,
-  viewChangedPaths,
-  viewGit,
-  writeBaseCommit,
-} from "./knowledge-store-view-git.js";
+import { putViewFilesAt, viewChangedPaths } from "./knowledge-store-view-files.js";
+import { revision, viewGit, writeBaseCommit } from "./knowledge-store-view-git.js";
 import {
   knowledgeStoreViewLocation,
   readKnowledgeStoreViewRegistration,
@@ -163,9 +159,7 @@ export async function syncKnowledgeStoreView(
     );
     moved = true;
   } else if (!(await viewHolds(location, commit))) {
-    await viewGit(location.viewRoot, ["checkout", "--detach", "--force", commit], "checkout");
-    // `-fd` without `-x`: untracked results go, ignored state such as `.lervo/state` stays.
-    await viewGit(location.viewRoot, ["clean", "-fd"], "clean");
+    await putViewFilesAt(location.viewRoot, commit);
     moved = true;
   }
   // Before the registration: a sync that stops here runs again and records it again.

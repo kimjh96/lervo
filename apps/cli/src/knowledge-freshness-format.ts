@@ -135,6 +135,24 @@ function checkLines(check: DocumentFreshnessStatusReport["check"]): string[] {
   ];
 }
 
+/** Nothing is said while no write stopped part-way. */
+function viewRecoveryLines(recoveries: DocumentFreshnessStatusReport["viewRecoveries"]): string[] {
+  if (recoveries === undefined || recoveries.status === "none") return [];
+  if (recoveries.status === "unreadable") {
+    const { code, path } = recoveries;
+    return [messageText("freshness.status.viewRecoveriesUnreadable", { code, path })];
+  }
+  const { settled, reset, last } = recoveries.recoveries;
+  return [
+    messageText("freshness.status.viewRecoveries", {
+      settled,
+      reset,
+      at: last.at,
+      reason: last.reason ?? "none",
+    }),
+  ];
+}
+
 function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
   if (names === undefined) return [];
   if (names === null) return [CODE_NAMES_TEXT.notObserved];
@@ -170,6 +188,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
         ]),
     ...checkLines(status.check),
     ...suspicionQueueLines(status.suspicionQueue),
+    ...viewRecoveryLines(status.viewRecoveries),
     ...codeNameLines(status.codeNames),
     ...unjudgedNameLines(status.unjudgedNames),
     ...summarySetLines(status.summarySet),

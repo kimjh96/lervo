@@ -1,12 +1,11 @@
-// The Git boundary of a convergence view: building its base commit from plumbing, moving the
-// linked worktree to it, and listing what convergence changed there. Nothing here writes the
-// checkout's working tree, index, or branches; the view has its own worktree, index, and ref.
+// The Git boundary of a convergence view: running Git there, reading
+// what commits hold, and building its base commit from plumbing. Nothing here writes the checkout's
+// working tree, index, or branches; the view has its own worktree, index, and ref.
 import { spawn } from "node:child_process";
-import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 
-import { isLervoCheckoutLocal } from "@lervo/project";
 import { recordSynchronousGitProcess } from "@lervo/repository-knowledge";
 
 export class KnowledgeStoreViewGitError extends Error {
@@ -329,56 +328,3 @@ export const unmergedVersion = (
     wanted,
     () => false,
   );
-
-/**
- * The tree the view's working tree holds now, committed or not, untracked files Git does not ignore
- * included. A copy of the view's index keeps its stat cache and its times, so unchanged files are
- * not hashed again and recent ones still are; the view's own index is untouched.
- */
-export async function viewWorkingTree(viewRoot: string): Promise<string> {
-  const scratch = await mkdtemp(join(tmpdir(), "lervo-store-view-tree-"));
-  try {
-    const index = join(scratch, "index");
-    const own = (await viewGit(viewRoot, ["rev-parse", "--git-path", "index"], "tree"))
-      .toString("utf8")
-      .trim();
-    const source = isAbsolute(own) ? own : join(viewRoot, own);
-    const copied = await copyFile(source, index).then(
-      () => true,
-      () => false,
-    );
-    // Git trusts a cached stat only for entries older than the index file itself, and checks the
-    // rest by content. The copy keeps the original's times, or a file written in the same second
-    // as the view's index would read as unchanged.
-    if (copied) {
-      const times = await stat(source);
-      await utimes(index, times.atime, times.mtime);
-    }
-    const env = { GIT_INDEX_FILE: index };
-    await viewGit(viewRoot, ["add", "-A", "--", "."], "tree", { env });
-    return (await viewGit(viewRoot, ["write-tree"], "tree", { env })).toString("utf8").trim();
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
-/**
- * Paths whose bytes in the view's working tree differ from `base`, committed or not, untracked
- * files included. One checkout's own files, such as convergence's state and the delegation copied
- * into the view, are never a change, also where the repository's `.lervo/.gitignore` is older than
- * one of them or missing.
- */
-export async function viewChangedPaths(viewRoot: string, base: string): Promise<string[]> {
-  const tree = await viewWorkingTree(viewRoot);
-  return (
-    await viewGit(
-      viewRoot,
-      ["diff-tree", "-r", "--name-only", "-z", "--no-renames", base, tree],
-      "diff",
-    )
-  )
-    .toString("utf8")
-    .split("\0")
-    .filter((path) => path !== "" && !isLervoCheckoutLocal(path))
-    .sort();
-}
