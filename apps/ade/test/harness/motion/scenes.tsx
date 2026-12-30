@@ -11,7 +11,7 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { InputCard, InputField, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import { FrameBox } from "../../../src/app/FrameBox";
 import { Sidebar } from "../../../src/app/Sidebar";
-import { useLaunchViewLeaves } from "../../../src/app/App/launch";
+import { LAUNCH_VIEW_ID, useLaunchViewLeaves } from "../../../src/app/App/launch";
 import "../../../src/app/launch.css";
 import { AgentProfile, WorkingMarks } from "../../../src/features/agents";
 import type { LineAgent } from "../../../src/features/conversation/model/working-line";
@@ -329,7 +329,7 @@ function Launch(props: { launched: boolean; children: ReactNode }) {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const view = document.createElement("div");
-    view.id = "launch";
+    view.id = LAUNCH_VIEW_ID;
     view.className = "launch";
     view.textContent = LAUNCH_MARK;
     place.current?.append(view);

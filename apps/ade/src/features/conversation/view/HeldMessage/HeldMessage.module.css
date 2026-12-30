@@ -25,7 +25,7 @@
 }
 
 /* A later one opens the room its row keeps above any message, and the room under it that a tool
-   line there does not hold (`--row-room`, `--row-room-after`, Conversation.module.css). */
+   line there does not hold (`--row-room`, `--row-room-after`, ConversationRow.module.css). */
 .next {
   padding-block: var(--row-room) var(--row-room-after, 0);
 }

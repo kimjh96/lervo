@@ -1,0 +1,5 @@
+/* The room a change of speaker keeps above its line, which the row says when it needs one
+   (`--row-speaker-room`, `ConversationRow.module.css`). */
+.speakerRoom {
+  padding-block-start: var(--row-speaker-room, 0);
+}

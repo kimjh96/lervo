@@ -1,8 +1,15 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { launchLimitMs, launchReady } from "../src/app/App/launch";
+import { LAUNCH_VIEW_ID, launchLimitMs, launchReady } from "../src/app/App/launch";
 
 describe("the launch view", () => {
+  it("is the element the document draws before any script runs", () => {
+    const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    expect(page.split(`id="${LAUNCH_VIEW_ID}"`)).toHaveLength(2);
+  });
+
   const waiting = {
     connection: "connecting",
     listsSettled: false,

@@ -116,6 +116,25 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   return [`suspicion queue: ${parts.join(" · ")}`];
 }
 
+/** When a turn last checked the documents: a check that waits is said, not read as a passed one. */
+function checkLines(check: DocumentFreshnessStatusReport["check"]): string[] {
+  if (check === undefined) return [];
+  if (check.status !== "read")
+    return [
+      check.status === "unreadable"
+        ? messageText("freshness.check.unreadable", {})
+        : messageText("freshness.check.notRecorded", {}),
+    ];
+  return [
+    messageText("freshness.check.turn", {
+      ran: check.lastRanAt === null ? "unrecorded" : "recorded",
+      lastRanAt: check.lastRanAt ?? "",
+      turn: check.waitingSince === null ? "taken" : "waiting",
+      waitingSince: check.waitingSince ?? "",
+    }),
+  ];
+}
+
 function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
   if (names === undefined) return [];
   if (names === null) return [CODE_NAMES_TEXT.notObserved];
@@ -149,6 +168,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
               ]
             : []),
         ]),
+    ...checkLines(status.check),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),
     ...unjudgedNameLines(status.unjudgedNames),

@@ -4,7 +4,6 @@ import { withTurnCalls } from "./convergence-turn-calls.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runReservedFreshnessCycle } from "./freshness-write-route.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
-import { reserveFreshnessPreparation } from "./maintenance-schedule.js";
 
 /**
  * ADR-1025: the provider calls the reserved preparation may make in one resident turn. A finding
@@ -20,18 +19,16 @@ type ReservedCycleContext = Parameters<typeof runReservedFreshnessCycle>[0]["con
 type CompletedCycle = Extract<DocumentFreshnessCycleResult, { status: "completed" }>;
 
 /**
- * Every third cycle's freshness step before the other stages. It applies in the store view what it
- * verified, unless a convergence stage is in flight.
- * `null`: this cycle's turn does not prepare.
+ * The reserved freshness step, which runs beside convergence work. It applies in the store view
+ * what it verified, unless a convergence stage is in flight.
  */
 export async function prepareDocumentFreshness(
   /** Its quantum is the call the rest of the turn shares; what preparation spends is taken from it. */
   context: ReservedCycleContext & { providerQuantum: { remaining: number } },
   maximumCalls: number,
   mustYield: () => Promise<boolean>,
-): Promise<DocumentFreshnessCycleResult | null> {
+): Promise<DocumentFreshnessCycleResult> {
   const root = context.storage.paths.repositoryRoot;
-  if (!(await reserveFreshnessPreparation(root))) return null;
   const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
   return withTurnCalls(context.providerQuantum, maximumCalls, (calls) => {
     const cycle = () =>

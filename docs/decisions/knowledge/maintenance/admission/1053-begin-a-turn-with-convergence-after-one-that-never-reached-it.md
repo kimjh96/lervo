@@ -5,9 +5,11 @@ Decision date: 2026-12-28
 Amends: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (the steps before convergence cannot use up the share in two turns in a row)
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a turn that begins with convergence neither prepares nor counts toward the next reserved preparation)
 Amends: [ADR-1036](../cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md) (a turn that only prepared no longer records the last observation again)
+Amends: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (practice learning and change review follow convergence in a turn after one that never reached it)
 Amended by: [ADR-1059](../cycle-observation/1059-keep-where-convergence-stands-when-an-upgrade-ends-its-turn.md) (a `busy` outcome can carry `convergenceObservedAt` too)
 Amended by: [ADR-1061](../wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md) (a turn that a reserved preparation ended says so, and wakes after the base delay)
 Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (requested comparisons are no longer a step of a turn)
+Amended by: [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (every step has a wait, and the longest wait begins a turn)
 Related: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (a round that began finishes), [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work has a call of its own)
 
 ## Context
@@ -27,7 +29,7 @@ Three more of the 12 cycles (15:11Z, 16:44Z, 18:29Z) ended after a reserved prep
 5. **A worker that converges nothing leaves no mark.** A host that does not own convergence neither reads nor writes the schedule, because its turns have only the one order. A worker that another worker's lock keeps out takes back the mark it set, because the worker that holds the repository takes the turn. A mark it found stays.
 6. **A turn that did not look at convergence records nothing about it.** Its outcome carries the last observation, with the time of that observation in `convergenceObservedAt`. Only when no observation exists does it look, and records what it found.
 
-`packages/repository-knowledge-runtime/src/maintenance-schedule.ts` owns the mark, `packages/repository-knowledge-runtime/src/cycle-intake.ts` the steps that take in new work, and `packages/repository-knowledge-runtime/src/worker.ts` their order.
+ADR-1129 replaced the mark and names the files that own the order now.
 
 ## States, privacy, and failure meaning
 

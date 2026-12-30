@@ -1,0 +1,5 @@
+.bar {
+  height: var(--space-8);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}

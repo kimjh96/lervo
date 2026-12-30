@@ -8,11 +8,11 @@ export function grownEdges(
   before: readonly ConversationItem[],
   after: readonly ConversationItem[],
 ): { readonly earlier: boolean; readonly later: boolean } {
-  const ids = new Set(before.map((item) => item.itemId));
+  const held = (itemId: string) => before.some((item) => item.itemId === itemId);
   const first = after[0]?.itemId;
   const last = after.at(-1)?.itemId;
   return {
-    earlier: first !== undefined && !ids.has(first),
-    later: last !== undefined && !ids.has(last),
+    earlier: first !== undefined && !held(first),
+    later: last !== undefined && !held(last),
   };
 }

@@ -1,9 +1,9 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { shallow } from "zustand/shallow";
 
 import { type HeldWord, type HeldWords, heldWordOf } from "../model/held-words";
 import { type MentionJudgment, sameJudgment } from "../model/mention-judgments";
 import { type QuestionsView, type RowQuestion, rowQuestion } from "./questions-context";
+import { sameFields } from "./same-fields";
 import type { useTimeline } from "./timeline";
 
 /** What one row reads of the conversation around its item. */
@@ -46,19 +46,19 @@ export function rowReads(
 /** Whether a row's question is the same as before, with the same become of it. */
 function sameQuestion(before: RowQuestion | undefined, after: RowQuestion | undefined): boolean {
   if (before === undefined || after === undefined) return before === after;
-  const { fate: became, answer: answered, ...was } = before;
-  const { fate, answer, ...now } = after;
-  return shallow(was, now) && shallow(became, fate) && shallow(answered, answer);
+  return (
+    sameFields(before, after, ["fate", "answer"]) &&
+    sameFields(before.fate, after.fate) &&
+    sameFields(before.answer, after.answer)
+  );
 }
 
 /** Whether a row reads the same as before, however often it was worked out again. */
 export function sameReads(before: RowReads, after: RowReads): boolean {
-  const { judgment: judged, held: folded, question: asked, ...was } = before;
-  const { judgment, held, question, ...now } = after;
   return (
-    shallow(was, now) &&
-    shallow(folded, held) &&
-    sameJudgment(judged, judgment) &&
-    sameQuestion(asked, question)
+    sameFields(before, after, ["judgment", "held", "question"]) &&
+    sameFields(before.held, after.held) &&
+    sameJudgment(before.judgment, after.judgment) &&
+    sameQuestion(before.question, after.question)
   );
 }
