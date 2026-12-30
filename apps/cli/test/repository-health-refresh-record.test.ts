@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
+import {
+  inspectKnowledgeResidentHealth,
+  RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { formatRepositoryHealth } from "../src/repository-health-format.js";
@@ -27,6 +30,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 const RECORD = ".lervo/state/repository-health-refresh.json";
 const minutes = (count: number) => new Date(healthNow.getTime() + count * 60_000);
 const SLOW_MINUTES = SLOW_PROJECTION_MILLISECONDS / 60_000;
+const ASKED_AGAIN_MINUTES = RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS / 60_000;
 const never = new AbortController().signal;
 const onUnrecorded = vi.fn();
 let root: string;
@@ -126,6 +130,20 @@ it("says that the last refresh took long, also after the next one was asked for"
   clock = minutes(40);
   await refreshed(ending(40 + SLOW_MINUTES - 1));
   expect(await told(minutes(70))).toContain("health_refresh_not_asked");
+});
+
+it("does not blame a slow refresh that ended long ago", async () => {
+  await publishRepositoryHealth(root, healthyProjection());
+  const endedAt = 1 + SLOW_MINUTES;
+  await refreshed(async () => void (clock = minutes(endedAt)));
+  const due = endedAt + ASKED_AGAIN_MINUTES;
+  expect(await told(minutes(due - 1))).toContain("health_refresh_slow");
+  expect(await told(minutes(due))).toContain("health_refresh_not_asked");
+  // A Mac that slept for hours, and a refresh asked for just after it woke.
+  await hang(300);
+  expect(await told(minutes(302))).toContain(
+    "health_refresh_unfinished: health is not refreshed, because the refresh asked for 2m ago has not ended;",
+  );
 });
 
 it("says first that no resident runs, since then nothing refreshes", async () => {

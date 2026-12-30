@@ -8,6 +8,7 @@ import {
   readPrivateJsonFile,
   residentCycleFailure,
   RESIDENT_FAILURE_CODE,
+  RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS,
   writePrivateJsonFile,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -107,9 +108,14 @@ function recordedCause(record: RefreshRecord, now: Date): RepositoryHealthRefres
     return unfinished;
   if (failure !== null)
     return { state: "failed", code: failure.code, since: failure.at, tookMilliseconds: null };
-  // Health is as old as its asking, so a refresh that ended late wrote health that was already old.
+  // Health ages from the start of its refresh, not from its asking. Old before the resident is due
+  // to ask again, it was well on its way when it was written; later, that refresh explains nothing.
   const took = succeeded === null ? 0 : span(succeeded.askedAt, succeeded.endedAt);
-  if (succeeded !== null && took >= SLOW_PROJECTION_MILLISECONDS)
+  if (
+    succeeded !== null &&
+    took >= SLOW_PROJECTION_MILLISECONDS &&
+    span(succeeded.endedAt, now.toISOString()) < RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS
+  )
     return {
       state: "slow",
       code: SLOW_REFRESH_CODE,

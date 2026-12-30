@@ -1006,3 +1006,4 @@ export {
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";
+export { RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS } from "./resident-projection-fence.js";

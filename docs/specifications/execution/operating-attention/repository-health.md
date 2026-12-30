@@ -97,16 +97,16 @@ A reader that finds the projection older than 20 minutes, missing, or unreadable
 and the compact section says it in one line that starts with the code. The first row that
 holds is the one told:
 
-| `state`                | `code`                      | Meaning                                                                                                 |
-| ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `resident_unread`      | the failure's own code      | Whether a resident runs could not be read, so no record is believed.                                    |
-| `resident_not_running` | `resident_not_running`      | No resident runs, so nothing refreshes health.                                                          |
-| `unrecorded`           | `health_refresh_unrecorded` | The record is missing or does not read.                                                                 |
-| `unfinished`           | `health_refresh_unfinished` | The refresh asked for at `since`, 10 minutes ago or more, waits, runs, or was cut off.                  |
-| `failed`               | the failure's own code      | The last refresh that ended failed, at `since`; another may run.                                        |
-| `slow`                 | `health_refresh_slow`       | The last one, asked for at `since`, ended well after 10 minutes or more, so its health was old at once. |
-| `unfinished`           | `health_refresh_unfinished` | The refresh was asked for less than 10 minutes ago, and none of the above holds.                        |
-| `not_asked`            | `health_refresh_not_asked`  | The last one, asked for at `since`, ended well; none followed.                                          |
+| `state`                | `code`                      | Meaning                                                                                                     |
+| ---------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `resident_unread`      | the failure's own code      | Whether a resident runs could not be read, so no record is believed.                                        |
+| `resident_not_running` | `resident_not_running`      | No resident runs, so nothing refreshes health.                                                              |
+| `unrecorded`           | `health_refresh_unrecorded` | The record is missing or does not read.                                                                     |
+| `unfinished`           | `health_refresh_unfinished` | The refresh asked for at `since`, 10 minutes ago or more, waits, runs, or was cut off.                      |
+| `failed`               | the failure's own code      | The last refresh that ended failed, at `since`; another may run.                                            |
+| `slow`                 | `health_refresh_slow`       | The last one, asked for at `since`, ended well 10 minutes or more after that, and less than 15 minutes ago. |
+| `unfinished`           | `health_refresh_unfinished` | The refresh was asked for less than 10 minutes ago, and none of the above holds.                            |
+| `not_asked`            | `health_refresh_not_asked`  | The last one, asked for at `since`, ended well; none followed.                                              |
 
 The published file never holds `refresh`.
 
