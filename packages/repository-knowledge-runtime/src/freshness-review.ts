@@ -9,6 +9,7 @@ import {
   documentsUnjudgedForTheirNames,
   type DocumentsUnjudgedForTheirNames,
   loadRepositoryKnowledgePolicy,
+  readDocumentFreshnessAssessments,
   sha256,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
@@ -19,6 +20,7 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
+import { activeZeroSuccessHold } from "./freshness-debt-state.js";
 import { evidenceRecoveryCounts } from "./freshness-evidence-recovery.js";
 import {
   heldFreshnessCandidates,
@@ -74,6 +76,8 @@ export interface DocumentFreshnessStatusReport {
     /** Additive (ADR-1125): questions whose evidence was not whole, so a part of each is asked. */
     narrowed?: number;
   };
+  /** Additive (ADR-1134): kept answers that judged a changed folder by the list of its changes. */
+  listedFolderAnswers?: number;
   /** Additive (ADR-0561): findings Lervo holds as its own debt, oldest first. */
   debt?: Array<
     Pick<DocumentFreshnessDebt, "documentPath" | "reason" | "since" | "attempts" | "retryAt">
@@ -100,10 +104,11 @@ export async function inspectDocumentFreshnessStatus(
   const knowledgePolicy = await loadRepositoryKnowledgePolicy(root);
   const policy = documentFreshnessPolicy(knowledgePolicy);
   const state = await knowledgeStoreViewInspectionRoot(root);
-  const [candidates, holds, cycle] = await Promise.all([
+  const [candidates, holds, cycle, assessments] = await Promise.all([
     listFreshnessCandidates(state),
     listFreshnessHolds(state),
     readFreshnessCycleState(state),
+    readDocumentFreshnessAssessments(state),
   ]);
   const open = candidates
     .filter(documentFreshnessHeld)
@@ -129,6 +134,9 @@ export async function inspectDocumentFreshnessStatus(
         ]),
       ),
     },
+    listedFolderAnswers: assessments.filter(
+      ({ assessment }) => assessment.dependency.listed !== undefined,
+    ).length,
     counts: {
       byState: tally(candidates.map((candidate) => candidate.state)),
       byPriority: tally(candidates.map((candidate) => candidate.priorityClass)),
@@ -175,16 +183,6 @@ export async function inspectDocumentFreshnessStatus(
     })),
     zeroSuccessHold: activeZeroSuccessHold(cycle, now),
   };
-}
-
-function activeZeroSuccessHold(
-  cycle: Awaited<ReturnType<typeof readFreshnessCycleState>>,
-  now: Date,
-): { since: string; until: string } | null {
-  const hold = cycle.zeroSuccessHold;
-  return hold === undefined || hold === null || Date.parse(hold.until) <= now.getTime()
-    ? null
-    : { since: hold.since, until: hold.until };
 }
 
 /**

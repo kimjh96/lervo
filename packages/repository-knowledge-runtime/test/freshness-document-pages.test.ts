@@ -245,7 +245,7 @@ describe("freshness document pages", () => {
     expect(statuses({ paths: ["src/b.ts"], names: [] })).toEqual(["ready", "incomplete"]);
   });
 
-  it("returns null when one part with one path is over the bound", () => {
+  it("splits into smaller parts when one part does not fit beside a path", () => {
     const bound = freshnessRequestBytesBound(30_000);
     // One paragraph of about 9,000 bytes is one part, within the 10,000-byte document share, but
     // not beside this path's evidence.
@@ -254,7 +254,13 @@ describe("freshness document pages", () => {
     );
     const text = `# Large\n\n## Big\n\n${paragraph.join("\n")}\n\n${sections(60)}`;
     const bundle = bundleOf(text, { "src/a.ts": "+a\n".repeat(3_000) });
-    expect(freshnessRequestPages(bundle, bound)).toBeNull();
+    const pages = freshnessRequestPages(bundle, bound) ?? [];
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages)
+      expect(freshnessGenerationRequestBytes(page)).toBeLessThanOrEqual(bound);
+    // One row of a path's diff that is over the bound alone is never split.
+    const row = bundleOf(text, { "src/a.ts": `+${"a".repeat(bound)}\n` });
+    expect(freshnessRequestPages(row, bound)).toBeNull();
     // With a small path the same document pages.
     expect(freshnessRequestPages(bundleOf(text, { "src/a.ts": "+a\n" }), bound)).not.toBeNull();
   });

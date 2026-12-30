@@ -85,6 +85,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     await f.commit("add the parts");
     return expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: await folderFinding(f, "src", "src/part0.ts"),
     });
   }
@@ -98,10 +99,72 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(changes.every((change) => change.afterHash !== null)).toBe(true);
   });
 
-  it("names a folder with more changes than that", async () => {
-    const { changes, gaps } = await manyChanges(257);
+  it("lists a folder with more changes than that (ADR-1134)", async () => {
+    const { changes, directories, gaps } = await manyChanges(257);
+    expect(gaps).toEqual([]);
+    expect(changes).toHaveLength(16);
+    expect(directories).toMatchObject([
+      { examined: 257, omitted: 0, nextCursor: null, listing: { unread: 241 } },
+    ]);
+    expect(directories[0]!.listing!.lines).toEqual(["src/ (directly in it): 257 added"]);
+  });
+
+  it("reads the changes the document speaks of first, however deep they are (ADR-1134)", async () => {
+    const f = await documented();
+    const deep = "src/one/two/three";
+    for (let index = 0; index < 300; index += 1)
+      await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
+    for (const name of ["history-reader", "sharedIndex", "index", "plain"])
+      await f.write(`${deep}/${name}.ts`, "export const stalledAfter = 90;\n");
+    await f.commit("add the parts");
+    const finding = await folderFinding(f, "src", "src/part0.ts");
+    const read = async (documentText: string) => {
+      const { changes } = await expandFreshnessPathChanges({
+        ...{ repositoryRoot: f.root, finding, documentText, folders: "listed_named" },
+      });
+      return changes.map(({ path }) => path.replace(`${deep}/`, ""));
+    };
+    expect(await read("The history reader waits, and so does the shared index.")).toEqual([
+      "history-reader.ts",
+      "sharedIndex.ts",
+    ]);
+    // One plain word is no name of a file, its name with the ending is.
+    expect(await read("A plain sentence about an index.")).toEqual([]);
+    expect(await read("See `plain.ts`.")).toEqual(["plain.ts"]);
+    // One whose change is too large to read is named, never passed over.
+    await f.write(`${deep}/plain.ts`, `export const text = "${"x".repeat(9_000)}";\n`);
+    await f.commit("make one large");
+    finding.currentRevision = (await f.git(["rev-parse", "HEAD"])).trim();
+    const { directories } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "See `plain.ts`." },
+    });
+    expect(directories[0]!.listing!.notRead).toEqual([`${deep}/plain.ts`]);
+    // The question asked again after an answer that lacked it carries it whole.
+    const again = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "See `plain.ts`." },
+      lacked: `The change of \`${deep}/plain.ts\` was not supplied.`,
+    });
+    expect(again.changes[0]!.path).toBe(`${deep}/plain.ts`);
+    expect(again.directories[0]!.listing!.notRead).toBeUndefined();
+  });
+
+  it("lists a folder whose changes are larger than one question carries (ADR-1134)", async () => {
+    const f = await documented();
+    for (const name of ["one/a", "one/b", "two/c"])
+      await f.write(`src/${name}.ts`, `export const text = "${"x".repeat(30_000)}";\n`);
+    await f.commit("add large files");
+    const { changes, directories, gaps } = await expandFreshnessPathChanges({
+      repositoryRoot: f.root,
+      documentText: "",
+      finding: await folderFinding(f, "src", "src/one/a.ts"),
+    });
+    expect(gaps).toEqual([]);
+    // None of the large ones fits beside the list.
     expect(changes).toEqual([]);
-    expect(gaps).toEqual([{ reason: "too_many_changed_paths", path: "src" }]);
+    expect(directories[0]!.listing).toEqual({
+      unread: 3,
+      lines: ["src/one/: new folder, 2 added", "src/two/: new folder, 1 added"],
+    });
   });
 
   it("reads the policy below .lervo and leaves the store's records out", async () => {
@@ -115,6 +178,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     const read = async (verifiedRevision: string | null) =>
       expandFreshnessPathChanges({
         repositoryRoot: f.root,
+        documentText: "",
         finding: { ...finding, verifiedRevision, currentRevision: await head() },
       });
 
@@ -141,6 +205,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     await f.commit("move the settings");
     const { changes, gaps } = await expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: await folderFinding(f, "src", "src/runtime.ts"),
     });
     expect(changes.map((change) => change.path)).toEqual(["src/runtime.ts"]);
@@ -157,7 +222,16 @@ describe("the changes of a folder (ADR-1070)", () => {
     for (let index = 0; index < 40; index += 1)
       await f.write(`src/part${index}.ts`, `${lines(index).join("\n")}\n`);
     await f.commit("add the parts");
-    const finding = await folderFinding(f, "src", "src/part0.ts");
+    // Forty changed files, not one folder: a folder this large is told by a list (ADR-1134).
+    const one = await findingOf(f, "src", "src/part0.ts");
+    const [change] = one.connectedPathChanges;
+    const finding = {
+      ...one,
+      connectedPathChanges: Array.from({ length: 40 }, (_, index) => ({
+        ...change!,
+        path: `src/part${index}.ts`,
+      })),
+    };
     const { bundle } = await buildFreshnessEvidenceBundle({
       repositoryRoot: f.root,
       finding,
@@ -317,6 +391,7 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     expect(await reasonFor(unknownRevision)).toBe("dependencies_unreadable");
     const { gaps } = await expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: { ...finding, currentRevision: unknownRevision },
     });
     expect(gaps.map((gap) => gap.reason)).toEqual(["changed_path_unreadable"]);

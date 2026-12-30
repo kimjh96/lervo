@@ -20,6 +20,9 @@ import { freshnessDiffPieces } from "./freshness-diff-pieces.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "./freshness-generation.js";
 
+/** The parts of a request one part of a split document may take, the largest first. */
+const DOCUMENT_PART_DIVISORS = [2, 4, 8] as const;
+
 /** One connected path's entries in a bundle and the evidence paths they cite. */
 interface PathUnit {
   changed: FreshnessEvidenceBundleV1["changedPaths"];
@@ -64,6 +67,7 @@ function pageOf(
   const paths = new Set([
     ...bundle.relatedDocuments.map((document) => document.path),
     ...(bundle.removedNames ?? []).map((item) => item.heldIn),
+    ...bundle.directories.flatMap(({ path, listing }) => (listing === undefined ? [] : [path])),
     ...units.flatMap((unit) => [...unit.evidencePaths]),
   ]);
   const changedPaths = units.flatMap((unit) => unit.changed);
@@ -172,8 +176,8 @@ interface DocumentPage {
  * every path. Parts that cannot carry every path are joined while their window stays within the
  * document's share of a request and no path that fit beside them whole would be cut, and go with
  * their paths over pages, as ADR-0754 splits them; a path over a page beside them alone goes in
- * pieces of its diff (ADR-0790). Null when one part
- * with one row of a path's diff is over the bound, or the window has one part.
+ * pieces of its diff (ADR-0790). Null when one part of at most `partBytes` bytes with one row of a
+ * path's diff is over the bound, or the window has one part.
  *
  * Null as well for a bundle with unresolved references: `references_resolve` passes an edit only
  * when no reference is left in the whole document, and a page that does not carry every referenced
@@ -183,11 +187,10 @@ function documentPages(
   bundle: FreshnessEvidenceBundleV1,
   units: readonly PathUnit[],
   bound: number,
+  partBytes: number,
 ): FreshnessEvidenceBundleV1[] | null {
   if (bundle.unresolvedReferences.length > 0) return null;
-  // ADR-0751: the document's share of a request is half of it.
-  const share = Math.floor(bound / 2);
-  const parts = freshnessDocumentParts(bundle.document, share);
+  const parts = freshnessDocumentParts(bundle.document, partBytes);
   if (parts === null || parts.parts.length < 2) return null;
   const most = parts.parts.length * mostPages(units);
   const widest = { number: most, count: most };
@@ -201,7 +204,7 @@ function documentPages(
    */
   const joins = (held: FreshnessDocumentLine[], part: readonly FreshnessDocumentLine[]) => {
     const lines = [...held, ...part];
-    if (Buffer.byteLength(freshnessDocumentPartWindow(parts, lines).text, "utf8") > share)
+    if (Buffer.byteLength(freshnessDocumentPartWindow(parts, lines).text, "utf8") > partBytes)
       return false;
     return units.every(
       (unit) => !fits({ lines: held, units: [unit] }) || fits({ lines, units: [unit] }),
@@ -271,7 +274,8 @@ function documentPageOf(
 /**
  * The requests `bundle` is asked over within `bound` request bytes: the bundle itself when it
  * fits, else pages filled in path order, else pages of the document window's parts. Null when no
- * split fits.
+ * split fits. ADR-1134: parts of the document's share of a request (ADR-0751) are tried first, and
+ * smaller ones when what every page repeats leaves no room for those.
  */
 export function freshnessRequestPages(
   bundle: FreshnessEvidenceBundleV1,
@@ -279,7 +283,13 @@ export function freshnessRequestPages(
 ): FreshnessEvidenceBundleV1[] | null {
   if (freshnessGenerationRequestBytes(bundle) <= bound) return [bundle];
   const units = pathUnits(bundle);
-  return pathPages(bundle, units, bound) ?? documentPages(bundle, units, bound);
+  const whole = pathPages(bundle, units, bound);
+  if (whole !== null) return whole;
+  for (const divisor of DOCUMENT_PART_DIVISORS) {
+    const pages = documentPages(bundle, units, bound, Math.floor(bound / divisor));
+    if (pages !== null) return pages;
+  }
+  return null;
 }
 
 /**

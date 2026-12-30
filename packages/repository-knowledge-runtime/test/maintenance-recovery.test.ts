@@ -99,9 +99,9 @@ it("expands a changed directory into hash-bound child evidence", async () => {
   expect(await f.providerCalls()).toEqual([]);
 });
 
-it("keeps evidence for a large file and rejects binary and symlink data", async () => {
+it("keeps evidence for a large file", async () => {
   const f = await setup();
-  const finding = await history(f, true);
+  const finding = await history(f);
   await f.write(
     "src/runtime.ts",
     Array.from({ length: 3_000 }, (_, i) => `export const count${i} = ${i};`).join("\n"),
@@ -116,12 +116,17 @@ it("keeps evidence for a large file and rejects binary and symlink data", async 
   expect(first.bundle.evidenceTruncated).toBe(true);
   expect(first.evidence).toHaveLength(1);
   expect(first.bundle.changedPaths[0]!.excerpts).toHaveLength(40);
+});
+
+it("takes no binary and no symlink data from a changed directory", async () => {
+  const f = await setup();
+  const finding = await history(f, true);
   await f.write("src/binary.bin", "binary\0data");
   await symlink("runtime.ts", `${f.root}/src/link.ts`);
   await f.commit("unsupported source objects");
   const next = await buildFreshnessEvidenceBundle({
     repositoryRoot: f.root,
-    finding: { ...current, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() },
+    finding: { ...finding, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() },
     content: Buffer.from(await f.read(finding.documentPath)),
   });
   expect(next.bundle.coverage.status).toBe("unavailable");

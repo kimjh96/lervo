@@ -88,6 +88,10 @@ export const documentFreshnessGenerationInstruction = [
   "When untrustedSourceData.regeneration is present, an earlier candidate for this document failed: an independent reviewer disagreed with the listed hunks, or with the answer that no change is needed when an item lists no replacement, for the listed reasons, or the earlier answer could not determine the value. Address every listed reason from the evidence, and never repeat a rejected replacement unchanged. An item without a replacement says why the answer that no change is needed was not accepted. Edit for it only what the evidence itself shows to be wrong. That the evidence does not show something is no ground for an edit: answer no_change_needed again, and say in the explanation what the evidence shows, when nothing supplied contradicts the document.",
 ].join(" ");
 
+/** ADR-1134: added to the instruction only when a changed folder is told by a list. */
+export const documentFreshnessListingInstruction =
+  "An entry of untrustedSourceData.directories with a listing is a changed folder with too many changed files to supply: listing.lines counts them by subfolder, and only the changedPaths below it are whole. Judge what the document says of the folder against both, cite the folder's own evidence item for what the list shows, and never guess what a change that the list only counts holds. listing.notRead names changed files the document seems to speak of whose changes are not supplied: when a statement of the document gives a value, a condition, or a behavior that such a file holds and its change may have made false, answer needs_owner_input and name the file in the explanation. That the file is still there is shown by its name in the list, and settles a statement that only says where something is.";
+
 export interface DocumentFreshnessProposedHunk {
   before: string;
   after: string;

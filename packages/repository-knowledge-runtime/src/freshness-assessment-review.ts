@@ -42,9 +42,20 @@ const PROMPT =
 const PAGE_PROMPT =
   "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or one part of one changed path's diff, named by its diffPart, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
 
-/** The review's system prompt for `page`: the page sentence only on a page of a split request. */
+/**
+ * ADR-1134: told only of a folder that a list tells of, so what the list leaves out is not read as
+ * missing evidence, and what it shows is.
+ */
+const LISTING_PROMPT =
+  "An entry of untrustedSourceData.directories with a listing is a changed folder with too many changed files to supply: listing.lines counts them by subfolder, the changedPaths below the folder are whole, and listing.unread files are told by the list alone. Judge every statement the document makes about the folder against the list and those changes. Disagree when either shows a statement to be wrong. Disagree as well when a statement gives a value, a condition, or a behavior that a file in listing.notRead holds, because its change is not supplied; a statement that only says where something is holds while the file is named there. That other unread changes are not supplied is by itself no ground to disagree.";
+
+/** The review's system prompt for `page`: each further sentence only when it applies. */
 export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1): string {
-  return page.page === undefined ? PROMPT : `${PROMPT} ${PAGE_PROMPT}`;
+  return [
+    PROMPT,
+    ...(page.page === undefined ? [] : [PAGE_PROMPT]),
+    ...(page.directories.some(({ listing }) => listing !== undefined) ? [LISTING_PROMPT] : []),
+  ].join(" ");
 }
 
 /** The reviewer's verdict and its reason, which a disagreement hands to the next question. */

@@ -149,6 +149,9 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
               ]
             : []),
         ]),
+    ...(status.listedFolderAnswers
+      ? [messageText("freshness.status.listed", { count: status.listedFolderAnswers })]
+      : []),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),
     ...unjudgedNameLines(status.unjudgedNames),
