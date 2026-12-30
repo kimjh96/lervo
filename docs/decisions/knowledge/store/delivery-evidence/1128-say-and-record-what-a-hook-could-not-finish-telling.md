@@ -35,7 +35,7 @@ Tests met the same limits. With the limits set to 0, 62 of 137 tests in nine fil
 ## Limits
 
 - A change of work may be told twice: an answer that went out without it gives back all that was read since, also what another call told meanwhile.
-- A hook that no context server answers ends with its answer. What it was still taking back then stays marked told, and nothing records it. This was so before.
+- A hook that no context server answers ends with its answer. What it was still taking back then stays marked told, and nothing records it. This was so before. The same holds for a hook process that is killed between its claim and its answer.
 - A session that runs across the upgrade has no place for its repository yet, so it is told once more what changed since its launch.
 - A record that stays unreadable has its line in every tool call until somebody repairs it.
 - The look at a turn's end is recorded and not said, because it runs after the answer.

@@ -134,6 +134,10 @@ export const claimWorkTold = (
     waitMs,
   );
 
+/** The earlier of two places; none is the earliest, since the session then reads from its launch. */
+const earlierPlace = (left: number | undefined, right: number | undefined): number | undefined =>
+  left === undefined || right === undefined ? undefined : Math.min(left, right);
+
 /**
  * Gives back what `claimWorkTold` took for an answer that went out without it. What another call
  * took after it is given back with it: told twice, never lost.
@@ -150,8 +154,7 @@ export const returnWorkTold = (
       const kept = toldAt(file, place);
       const back: WorkTold = {
         key: kept.key === now.key ? before.key : kept.key,
-        seen:
-          before.seen === undefined ? undefined : Math.min(before.seen, kept.seen ?? before.seen),
+        seen: earlierPlace(before.seen, kept.seen),
       };
       return { file: withTold(file, place, back), result: undefined };
     },

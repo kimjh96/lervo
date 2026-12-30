@@ -192,7 +192,7 @@ describe("the pre-tool hook's line of changed work", () => {
   }
 
   /** Haru's session runs the turn for the work Yuna gave it; each tool call runs its hook. */
-  async function haruRunning() {
+  async function haruRunning(preparedAt = now) {
     const state = await mkdtemp(resolve(tmpdir(), "lervo-work-change-state-"));
     directories.push(state);
     process.env.LERVO_USER_STATE_DIRECTORY = state;
@@ -208,7 +208,7 @@ describe("the pre-tool hook's line of changed work", () => {
       argumentDigest: `sha256:${"0".repeat(64)}`,
       settingsDigest: null,
       mcpConfigDigest: null,
-      preparedAt: now,
+      preparedAt,
       agentId: haru.agentId,
     });
     await change(checkout, (ledger) =>
@@ -417,6 +417,25 @@ describe("the pre-tool hook's line of changed work", () => {
     await rm(inTheWay, { recursive: true });
     const next = await toolCall();
     expect(next).toContain(CALL);
+    expect(next).toContain("Check the notes");
+  });
+
+  // Orin on #3046: the second one put the place back past what the first one had given back.
+  it("loses no change when a session's first two answers both go out without it", async () => {
+    const { checkout, toolCall } = await haruRunning("2026-12-03T03:00:00.000Z");
+    // A tool call would make it, and would also be the session's first read.
+    await mkdir(resolve(checkout, ".lervo/state"), { recursive: true });
+    await answerSide(checkout);
+    const first = (await linesWithin(checkout, 10_000))!;
+    expect(first.text).toContain(side);
+    await answerSide(checkout, other, "Check the notes");
+    const second = (await linesWithin(checkout, 10_000))!;
+    expect(second.text).toContain("Check the notes");
+    expect(second.text).not.toContain(side);
+    await first.withheld(1_000);
+    await second.withheld(1_000);
+    const next = await toolCall();
+    expect(next).toContain(side);
     expect(next).toContain("Check the notes");
   });
 
