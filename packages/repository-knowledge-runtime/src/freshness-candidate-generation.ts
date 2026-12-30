@@ -101,6 +101,9 @@ async function proposedFreshnessCandidate(
     root,
     finding: entry.finding,
     evidence: bundle.evidence,
+    listed: bundle.directories.flatMap(({ path, listing }) =>
+      listing === undefined ? [] : [path],
+    ),
   });
   if (captured.witness !== null)
     for (const request of [bundle, ...pages]) request.dependencyWitness = captured.witness;

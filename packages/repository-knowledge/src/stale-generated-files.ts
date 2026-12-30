@@ -17,12 +17,15 @@ export async function staleGeneratedOperations(
   previous: Pick<RecordedGenerations, "structuralPaths" | "structuralManifestPaths" | "hashes">,
   stays: (path: string) => boolean,
 ): Promise<KnowledgeFileOperation[]> {
-  const stale = [
+  const stale = new Set([
     ...[...previous.structuralPaths].filter((path) => !stays(path)),
-    ...[...previous.structuralManifestPaths].filter((path) => path !== structuralManifestPath),
-  ];
+    ...previous.structuralManifestPaths,
+  ]);
+  stale.delete(structuralManifestPath);
   const operations = await Promise.all(
-    stale.map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
+    [...stale].map((path) =>
+      inspectDeleteOperation({ root, path, previousHashes: previous.hashes }),
+    ),
   );
   return operations.filter((operation) => operation !== null);
 }

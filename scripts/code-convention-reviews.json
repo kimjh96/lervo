@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:c8706b72c91cf5b622f1d7d6161b7db2d8be5e14f43a8b4bd52fcf0a738457a1",
+      "contentHash": "sha256:1dd9253fee0521f24e83b70d3077c2ac365cdbc29a43babcf0a95f4d881b0c33",
       "responsibility": "Structural knowledge plan",
       "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6c15309976b52ad3d16bb0a33fb0d9c531520f9ced66442de3b262772f0d078a",
+      "contentHash": "sha256:82e2f6863af3fc246145b2d6095d413a05683f2636ea1d33164275e7eafd603c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

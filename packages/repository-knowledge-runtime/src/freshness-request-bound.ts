@@ -3,6 +3,7 @@
 // left, and a request still over the bound is never sent. Evidence cut to fit is rebuilt whole and
 // split by changed path when every path's whole evidence fits a page (ADR-0754), and a request the
 // document keeps over the bound is split by the document's sections (ADR-0780).
+import { freshnessDependenciesFit } from "./freshness-dependencies.js";
 import {
   buildFreshnessEvidenceBundle,
   type FreshnessEvidenceBundleV1,
@@ -75,15 +76,44 @@ export async function buildBoundedFreshnessBundle(
  * the bound cut the evidence of a finding with no unresolved reference, or when the bounded
  * request is still over the bound (ADR-0780); `estimatedTokens` is then the largest page's.
  * Otherwise the bounded bundle is its own only request, and the caller judges it as ADR-0751 does.
+ * ADR-1134: when the files of the changed folders are too many to bind, the folders are listed, and
+ * a list that needs more than one request goes only with the changes of the files the document speaks of.
  */
 export async function buildFreshnessRequests(
   input: Parameters<typeof buildBoundedFreshnessBundle>[0],
-): Promise<BuiltBundle & { estimatedTokens: number; pages: FreshnessEvidenceBundleV1[] }> {
-  const { whole, ...bounded } = await buildBoundedFreshnessBundle(input);
+): Promise<FreshnessRequests> {
+  let built = await buildBoundedFreshnessBundle(input);
+  if (
+    built.whole.bundle.directories.some(({ listing }) => listing === undefined) &&
+    !freshnessDependenciesFit(input.finding, built.whole.bundle.evidence)
+  )
+    built = await buildBoundedFreshnessBundle({ ...input, folders: "listed" });
+  const requests = requestsOf(built, input.maximumTokens);
+  if (
+    (requests.pages.length === 1 && requests.estimatedTokens <= input.maximumTokens) ||
+    !built.whole.bundle.directories.some(({ listing }) => listing !== undefined)
+  )
+    return requests;
+  return requestsOf(
+    await buildBoundedFreshnessBundle({ ...input, folders: "listed_named" }),
+    input.maximumTokens,
+  );
+}
+
+type FreshnessRequests = BuiltBundle & {
+  estimatedTokens: number;
+  pages: FreshnessEvidenceBundleV1[];
+};
+
+/** The whole bundle over its pages, or the bounded bundle as its own only request. */
+function requestsOf(
+  { whole, ...bounded }: Awaited<ReturnType<typeof buildBoundedFreshnessBundle>>,
+  maximumTokens: number,
+): FreshnessRequests {
   const cut = bounded.bundle.evidenceTruncated && bounded.bundle.unresolvedReferences.length === 0;
   const pages =
-    (cut || bounded.estimatedTokens > input.maximumTokens) && !whole.bundle.evidenceTruncated
-      ? freshnessRequestPages(whole.bundle, freshnessRequestBytesBound(input.maximumTokens))
+    (cut || bounded.estimatedTokens > maximumTokens) && !whole.bundle.evidenceTruncated
+      ? freshnessRequestPages(whole.bundle, freshnessRequestBytesBound(maximumTokens))
       : null;
   if (pages === null) return { ...bounded, pages: [bounded.bundle] };
   return {

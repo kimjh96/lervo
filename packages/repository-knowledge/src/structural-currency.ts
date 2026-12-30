@@ -1,6 +1,6 @@
 // Whether a repository's structural knowledge is what a plan would leave, for an inspection that
 // asks only that. After an edit the answer follows from a few reads, so no output is made.
-import type { Dirent } from "node:fs";
+import { accessSync, constants, type Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
 
@@ -164,17 +164,20 @@ const STATE_PLACE = /^\/(?:[\w-]{1,64}\/){0,4}[\w-]{1,64}\.(?:json|yaml)$/u;
 
 /**
  * Whether every place below the folder of Lervo's own state holds what a plan may replace: a
- * readable file under a file's name, and a folder under any other. Nothing below `known` is asked.
+ * readable file under a file's name, and a folder that can be entered under any other. The files
+ * below `known` are not asked.
  */
 async function holdsOnlyFiles(folder: string, known: string | null): Promise<boolean> {
-  if (folder === known) return true;
   let entries: Dirent[];
   try {
     entries = await readdir(folder, { withFileTypes: true });
   } catch (error) {
     return absent(error);
   }
+  // An empty folder can be listed and yet refuse the look at a file that a plan writes there.
+  if (!enterable(folder)) return false;
   const folders = entries.filter((entry) => !STATE_FILE.test(entry.name));
+  if (folder === known) return folders.every(({ name }) => enterable(join(folder, name)));
   if (
     !entries.every((entry) =>
       STATE_FILE.test(entry.name)
@@ -187,6 +190,15 @@ async function holdsOnlyFiles(folder: string, known: string | null): Promise<boo
     folders.map(({ name }) => holdsOnlyFiles(join(folder, name), known)),
   );
   return below.every(Boolean);
+}
+
+function enterable(folder: string): boolean {
+  try {
+    accessSync(folder, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function stats(path: string) {

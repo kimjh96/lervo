@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_32b218b827adcf4b95c64afe"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rebuild the generated knowledge of a checkout in the background when its files changed, so it no longer stays stale until an upgrade."

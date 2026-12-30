@@ -25,6 +25,7 @@ import {
   scanConfiguredRepositoryKnowledge,
   type RepositorySupplementalSource,
 } from "../src/index.js";
+import { sha256 } from "../src/integrity.js";
 import { desiredOutputs } from "../src/structural-outputs.js";
 
 vi.mock("../src/structural-outputs.js", async (importOriginal) => {
@@ -348,6 +349,21 @@ it("refuses a file of Lervo's own that cannot be read", async () => {
   expect((await inspected(unwritten, [], lock)).answer).toEqual(refusal("EACCES"));
 });
 
+it("asks the plan where an empty folder of the state cannot be entered", async () => {
+  const root = await applied();
+  await edited(root);
+  const state = resolve(root, dirname(INVENTORY));
+  for (const registry of ["structural/bundles", "structural/concepts"]) {
+    const [shard] = await readdir(resolve(state, registry));
+    const folder = resolve(state, registry, shard!);
+    for (const name of await readdir(folder)) await rm(resolve(folder, name));
+    expect(await inspected(root), registry).toEqual(waits);
+    await chmod(folder, 0o400);
+    expect((await inspected(root)).answer, registry).toEqual(refusal("EACCES"));
+    await chmod(folder, 0o755);
+  }
+});
+
 it("waits for no writer of a pipe that stands in a file's place", async () => {
   const root = await applied();
   await edited(root);
@@ -383,6 +399,21 @@ it("looks at what an earlier generation wrote and this one does not", async () =
   expect(await inspected(root)).toEqual(waits);
   await write(root, "docs/knowledge", "A file where the pages were.\n");
   expect((await inspected(root)).answer).toEqual(refusal("ENOTDIR"));
+});
+
+it("looks at what a write that never ended records", async () => {
+  const root = await applied();
+  await edited(root);
+  await write(root, "docs/old.md", "# Old\n");
+  const written = { path: "docs/old.md", hashes: [sha256("# Old\n")] };
+  await write(
+    root,
+    ".lervo/state/knowledge/apply-1-Ab12Cd/writes.json",
+    `${JSON.stringify({ schemaVersion: 1, files: [written] })}\n`,
+  );
+  expect(await inspected(root)).toEqual(waits);
+  const lock = () => chmod(resolve(root, "docs/old.md"), 0);
+  expect((await inspected(root, [], lock)).answer).toEqual(refusal("EACCES"));
 });
 
 it("refuses a recorded path that leaves the repository or cannot be looked at", async () => {

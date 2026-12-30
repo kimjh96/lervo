@@ -263,10 +263,11 @@ async function buildKnowledgeMigrationPlan(input: {
     },
   ];
   const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
-  const staleOperations = await staleGeneratedOperations(root, previous, (path) =>
-    desiredPaths.has(path),
-  );
   const derivedStateOperations = await legacyKnowledgeProjectionDeleteOperations(root);
+  const derivedStatePaths = new Set(derivedStateOperations.map(({ path }) => path));
+  const staleOperations = (
+    await staleGeneratedOperations(root, previous, (path) => desiredPaths.has(path))
+  ).filter(({ path }) => !derivedStatePaths.has(path));
   const blockers = layout.blockers;
   const operations = [
     ...(await Promise.all(
