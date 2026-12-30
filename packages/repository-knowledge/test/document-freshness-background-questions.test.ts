@@ -88,6 +88,9 @@ describe("ADR-1137 an agent answers what the background asks", () => {
       { ...queued, documentPath: "docs/decisions/0001-one.md" },
       { ...queued, documentPath: "docs/specs/gone.md" },
     );
+    // The record is there, so it is left out for being one.
+    await mkdir(resolve(repo.view, "docs/decisions"), { recursive: true });
+    await writeFile(resolve(repo.view, "docs/decisions/0001-one.md"), "# One\n");
     expect(await repo.list(hour(2))).toEqual([[DOCUMENT, `path:${RUNTIME}`]]);
     await writeFile(resolve(repo.view, DOCUMENT), "# Runtime\n\nWritten again.\n");
     expect(await repo.list(hour(2))).toEqual([]);
