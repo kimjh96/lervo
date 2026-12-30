@@ -2,6 +2,7 @@
 // goes to the work link, and the turns the records ask for ride the answer.
 import {
   reportsAnswerEnds,
+  reportsRetold,
   reportsBackground,
   reportsTurnEnds,
   reportsUptakes,
@@ -238,9 +239,10 @@ export class CoreLinkWork {
     // A watch may run for ever, so it never keeps a turn from having ended.
     const tasks = said?.filter(({ kind }) => kind !== "monitor").length ?? null;
     const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
+    const retold = reportsRetold(decoder) ? decoder.takeRetold() : [];
     // Read before the output is passed on, which ends the turn and queues its own steps.
     const place = this.link.placeOf(sessionId);
-    const turns = this.link.output(sessionId, events, ends, tasks, answers, uptakes);
+    const turns = this.link.output(sessionId, events, ends, tasks, answers, uptakes, retold);
     if (ends.length > 0 || tasks === 0) return { sessionId, turns, place };
     this.track(
       turns.then(
