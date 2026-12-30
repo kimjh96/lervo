@@ -28,7 +28,11 @@ import type {
 import { RepositoryKnowledgeError } from "./types.js";
 import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import type { DocumentDerivations } from "./document-derivations.js";
-import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
+import {
+  heldTextFactsReader,
+  type DocumentTextFactsReader,
+  type PreparedScanWithFacts,
+} from "./document-text-facts.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -707,17 +711,16 @@ async function inspectDeleteOperation(input: {
   }
 }
 
-export async function createKnowledgeMigrationPlan(input: {
-  repositoryRoot: string;
-  mode?: "migrate" | "refresh";
-  repairMode?: KnowledgeMigrationPlan["repairMode"];
-  reconciliationMode?: KnowledgeMigrationPlan["reconciliation"]["strategy"];
-  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
-  derivations?: DocumentDerivations | undefined;
-  /** The facts of a prepared scan's documents; needed where the scan left their text unread. */
-  documentFacts?: DocumentTextFactsReader | undefined;
-}): Promise<KnowledgeMigrationPlan> {
+export async function createKnowledgeMigrationPlan(
+  input: {
+    repositoryRoot: string;
+    mode?: "migrate" | "refresh";
+    repairMode?: KnowledgeMigrationPlan["repairMode"];
+    reconciliationMode?: KnowledgeMigrationPlan["reconciliation"]["strategy"];
+    supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+    derivations?: DocumentDerivations | undefined;
+  } & PreparedScanWithFacts,
+): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   const { manifest, policy, scan, previous } = await configuredRepositoryKnowledgeScan(root, {
     ...(input.supplementalSources === undefined
@@ -904,7 +907,8 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   /** ADR-0713: held concept files the recompile leaves untouched and its manifest re-records. */
   heldOutputPaths?: ReadonlySet<string>;
   derivations?: DocumentDerivations | undefined;
-  documentFacts?: DocumentTextFactsReader | undefined;
+  /** Where the facts of texts the scan left unread are; undefined says that it holds every text. */
+  documentFacts: DocumentTextFactsReader | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });

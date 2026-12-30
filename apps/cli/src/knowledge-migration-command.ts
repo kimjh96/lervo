@@ -228,6 +228,7 @@ export async function runKnowledgeMigration(input: {
         values["integration-head"] === true ? "integration_head_incremental" : "full",
       supplementalSources,
       preparedScan,
+      documentFacts: undefined,
     });
     const structuralCurrent = plan.operations.every(
       (operation) => operation.action === "unchanged",
@@ -238,6 +239,7 @@ export async function runKnowledgeMigration(input: {
         provider: "claude",
         supplementalSources,
         preparedScan,
+        documentFacts: undefined,
       });
       if (bridge.status !== "current") return await runInstructionBridge(stage);
     }

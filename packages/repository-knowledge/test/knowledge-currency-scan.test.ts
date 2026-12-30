@@ -37,7 +37,12 @@ it("reads the repository again only for the closing check, also while a bridge i
   await writeFile(resolve(root, "AGENTS.md"), "# Agent instructions\n\nCanonical policy.\n");
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_currency_scan" }));
   const { scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
-  const input = { repositoryRoot: root, provider: "claude", preparedScan: scan } as const;
+  const input = {
+    repositoryRoot: root,
+    provider: "claude",
+    preparedScan: scan,
+    documentFacts: undefined,
+  } as const;
   // The pending bridge writes CLAUDE.md, so its plan has to check the document layout.
   const bridge = await createKnowledgeInstructionBridgePlan(input);
   expect(bridge.operations.map((operation) => operation.action)).toContain("create");

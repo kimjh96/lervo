@@ -11,7 +11,7 @@ import {
   type KnowledgeMaterializationCheckpoint,
 } from "./durable-apply.js";
 import type { DocumentDerivations } from "./document-derivations.js";
-import type { DocumentTextFactsReader } from "./document-text-facts.js";
+import type { PreparedScanWithFacts } from "./document-text-facts.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
@@ -34,12 +34,12 @@ import {
   readOptionalBridgeFile,
   safeBridgeStructuralOperations,
   type KnowledgeInstructionBridgePlan,
+  type BridgeCanonical,
 } from "./instruction-bridge-plan.js";
 import { upsertRepositoryKnowledgeScanSource } from "./scanner.js";
 import { loadStoredConcepts } from "./store-reader.js";
 import {
   RepositoryKnowledgeError,
-  type RepositoryKnowledgePreparedScanOptions,
   type KnowledgeFileOperation,
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgeScan,
@@ -146,44 +146,14 @@ function bridgeTargetSource(
   return { ...source, content, contentHash };
 }
 
-export async function createKnowledgeInstructionBridgePlan(input: {
-  repositoryRoot: string;
-  provider: InstructionBridgeProvider;
-  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
-  derivations?: DocumentDerivations | undefined;
-  /** The facts of a prepared scan's documents; needed where the scan left their text unread. */
-  documentFacts?: DocumentTextFactsReader | undefined;
-}): Promise<KnowledgeInstructionBridgePlan> {
-  const root = resolve(input.repositoryRoot);
-  const profile = instructionBridgeProfile(input.provider);
-  const [{ policy, scan }, storedConcepts] = await Promise.all([
-    scanCompleteConfiguredRepositoryKnowledge(root, {
-      ...(input.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: input.supplementalSources }),
-      ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
-    }),
-    loadStoredConcepts(root),
-  ]);
-  const canonical = await readBridgeCanonical({ root, scan, profile, policy });
-  const targetSource = bridgeTargetSource(scan, profile.targetPath);
-  // The bridge reads no concept: a held one, its target's included, binds only its digest part,
-  // and the recompile leaves its file alone (ADR-0713).
-  const held = await heldConceptRegistryItems(root, storedConcepts);
-  if (targetSource === undefined) {
-    if (await gitIgnoresBridgeTarget(root, profile.targetPath))
-      return planForIgnoredBridgeTarget({ root, policy, scan, storedConcepts, profile, canonical });
-    const existing = await readOptionalBridgeFile(
-      resolve(root, profile.targetPath),
-      policy.limits.maxFileBytes,
-    );
-    if (existing !== null)
-      throw new RepositoryKnowledgeError(
-        "knowledge_reconciliation_conflict",
-        "The provider instruction target does not match the scan.",
-      );
-  }
+/** The provider file as the bridge leaves it, within the size a scan admits. */
+function plannedBridgeTarget(input: {
+  profile: InstructionBridgeProfile;
+  canonical: BridgeCanonical;
+  targetSource: ReturnType<typeof bridgeTargetSource>;
+  maximumBytes: number;
+}) {
+  const { profile, canonical, targetSource, maximumBytes } = input;
   let target;
   try {
     target = createInstructionBridgeTarget({
@@ -213,12 +183,66 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     }
     throw error;
   }
-  if (Buffer.byteLength(target.content) > policy.limits.maxFileBytes) {
+  if (Buffer.byteLength(target.content) > maximumBytes) {
     throw new RepositoryKnowledgeError(
       "knowledge_source_limit_exceeded",
       "The instruction bridge output exceeds the file-size limit.",
     );
   }
+  return target;
+}
+
+export async function createKnowledgeInstructionBridgePlan(
+  input: {
+    repositoryRoot: string;
+    provider: InstructionBridgeProvider;
+    supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+    derivations?: DocumentDerivations | undefined;
+  } & PreparedScanWithFacts,
+): Promise<KnowledgeInstructionBridgePlan> {
+  const root = resolve(input.repositoryRoot);
+  const profile = instructionBridgeProfile(input.provider);
+  const [{ policy, scan }, storedConcepts] = await Promise.all([
+    scanCompleteConfiguredRepositoryKnowledge(root, {
+      ...(input.supplementalSources === undefined
+        ? {}
+        : { supplementalSources: input.supplementalSources }),
+      ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
+    }),
+    loadStoredConcepts(root),
+  ]);
+  const canonical = await readBridgeCanonical({ root, scan, profile, policy });
+  const targetSource = bridgeTargetSource(scan, profile.targetPath);
+  // The bridge reads no concept: a held one, its target's included, binds only its digest part,
+  // and the recompile leaves its file alone (ADR-0713).
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  if (targetSource === undefined) {
+    if (await gitIgnoresBridgeTarget(root, profile.targetPath))
+      return planForIgnoredBridgeTarget({
+        root,
+        policy,
+        scan,
+        documentFacts: input.documentFacts,
+        storedConcepts,
+        profile,
+        canonical,
+      });
+    const existing = await readOptionalBridgeFile(
+      resolve(root, profile.targetPath),
+      policy.limits.maxFileBytes,
+    );
+    if (existing !== null)
+      throw new RepositoryKnowledgeError(
+        "knowledge_reconciliation_conflict",
+        "The provider instruction target does not match the scan.",
+      );
+  }
+  const target = plannedBridgeTarget({
+    profile,
+    canonical,
+    targetSource,
+    maximumBytes: policy.limits.maxFileBytes,
+  });
   const targetAfterHash = sha256(target.content);
   const virtualScan = upsertRepositoryKnowledgeScanSource({
     scan,

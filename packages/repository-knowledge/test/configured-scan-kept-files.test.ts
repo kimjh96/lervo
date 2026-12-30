@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -6,6 +7,7 @@ import { applyInitPlan, createInitPlan, defaultDecisionTaxonomy } from "@lervo/p
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
+  applyKnowledgeInstructionBridgePlan,
   createDocumentMoveLineage,
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
@@ -93,7 +95,7 @@ async function answers(
   derivations?: DocumentDerivations,
 ) {
   const facts = documentFacts === undefined ? {} : { documentFacts };
-  const input = { repositoryRoot, preparedScan, ...facts, derivations };
+  const input = { repositoryRoot, preparedScan, documentFacts, derivations };
   return {
     bootstrap: await createKnowledgeInstructionBootstrapPlan({ repositoryRoot, preparedScan }),
     layout: await createRepositoryLayoutMigrationPlan(input),
@@ -172,6 +174,64 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   await same();
 });
 
+/** What the plans and the lint say from kept readings, which must be what a whole scan gives. */
+async function keptAnswers(root: string) {
+  // The second scan leaves the text of an unchanged document unread.
+  await scanConfiguredKeepingFiles(root);
+  const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+  expect(scan.sources.some(({ contentRetention }) => contentRetention === "deferred")).toBe(true);
+  const value = await answers(root, scan, documentFacts, documentDerivations());
+  const whole = await scanConfiguredRepositoryKnowledge(root);
+  expect(value).toEqual(await answers(root, whole.scan));
+  return value;
+}
+
+/** A repository whose Claude bridge is recorded and whose entrypoint links a decision. */
+async function bridgedRepository(): Promise<string> {
+  const root = await repository();
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  await writeFile(resolve(root, ".gitignore"), ".lervo/state/\n");
+  await writeFile(
+    resolve(root, "AGENTS.md"),
+    "# Agents\n\nRead [the choice](docs/adr/0003-choose.md) first.\n",
+  );
+  const plan = await createKnowledgeInstructionBridgePlan({
+    repositoryRoot: root,
+    provider: "claude",
+  });
+  await applyKnowledgeInstructionBridgePlan({
+    plan,
+    now: new Date(),
+    recordApplied: () => undefined,
+    approvedOperationId: plan.operationId,
+    approvedHash: plan.approvalHash,
+  });
+  vi.setSystemTime(Date.now() + 60_000);
+  return root;
+}
+
+it("rebinds a recorded bridge from kept readings when a move rewrites the entrypoint", async () => {
+  const root = await bridgedRepository();
+  await mkdir(resolve(root, "docs/adr"), { recursive: true });
+  await writeFile(
+    resolve(root, "docs/adr/0003-choose.md"),
+    "---\nlervo:\n  decision:\n    route: development\n---\n\n# ADR-0003: Choose\n",
+  );
+  const { layout, bridge } = await keptAnswers(root);
+  expect(layout.moves.map(({ fromPath }) => fromPath)).toContain("docs/adr/0003-choose.md");
+  expect(layout.operations.map(({ path }) => path)).toContain(bridge.bridgeRecordPath);
+});
+
+it("takes back a recorded bridge from kept readings once Git ignores its target", async () => {
+  const root = await bridgedRepository();
+  await writeFile(resolve(root, ".gitignore"), ".lervo/state/\nCLAUDE.md\n");
+  const { bridge } = await keptAnswers(root);
+  expect(bridge.target.classification).toBe("git_ignored");
+  expect(bridge.operations).toContainEqual(
+    expect.objectContaining({ path: bridge.bridgeRecordPath, action: "delete" }),
+  );
+});
+
 it("holds a decision below the decision root whose text may move it", async () => {
   const root = await repository();
   const routed = (title: string) =>
@@ -228,7 +288,11 @@ it("refuses a plan whose answer would follow from a text the scan left unread", 
   await scanConfiguredKeepingFiles(root);
   const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
   await expect(
-    createKnowledgeMigrationPlan({ repositoryRoot: root, preparedScan: scan }),
+    createKnowledgeMigrationPlan({
+      repositoryRoot: root,
+      preparedScan: scan,
+      documentFacts: undefined,
+    }),
   ).rejects.toThrow("and its facts were not given");
   const unread = {
     ...scan,

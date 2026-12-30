@@ -73,7 +73,7 @@ export async function inspectStructuralLifecycle(input: {
   preparedScan: InspectionScan | undefined;
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
-  const { documentFacts } = input;
+  const prepared = { preparedScan: input.preparedScan, documentFacts: input.documentFacts };
   const derivations = documentDerivations();
   const issues: LifecycleIssue[] = [];
   let instructionBootstrapStatus:
@@ -107,8 +107,7 @@ export async function inspectStructuralLifecycle(input: {
       layout = await createRepositoryLayoutMigrationPlan({
         repositoryRoot: input.root,
         supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
-        documentFacts,
+        ...prepared,
         derivations,
       });
     } catch (error) {
@@ -142,8 +141,7 @@ export async function inspectStructuralLifecycle(input: {
         repositoryRoot: input.root,
         mode: "migrate",
         supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
-        documentFacts,
+        ...prepared,
         derivations,
       });
       structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
@@ -170,8 +168,7 @@ export async function inspectStructuralLifecycle(input: {
         repositoryRoot: input.root,
         provider: "claude",
         supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
-        documentFacts,
+        ...prepared,
         derivations,
       });
       if (bridge.status !== "current") {

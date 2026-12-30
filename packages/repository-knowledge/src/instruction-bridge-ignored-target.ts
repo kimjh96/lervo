@@ -4,6 +4,7 @@
 import { createKnowledgeMigrationPlanForScan } from "./compiler.js";
 import { heldConceptFiles, heldConceptRegistryItems } from "./concept-registry-holds.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
+import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { gitIgnoreObservation } from "./git-ignored-status.js";
 import {
   bridgeConceptChanges,
@@ -73,6 +74,7 @@ export async function planForIgnoredBridgeTarget(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  documentFacts: DocumentTextFactsReader | undefined;
   storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>;
   profile: InstructionBridgeProfile;
   canonical: BridgeCanonical;
@@ -87,6 +89,7 @@ export async function planForIgnoredBridgeTarget(input: {
           await createKnowledgeMigrationPlanForScan({
             repositoryRoot: root,
             scan,
+            documentFacts: input.documentFacts,
             mode: "refresh",
             heldOutputPaths: heldConceptFiles(await heldConceptRegistryItems(root, storedConcepts)),
           }),

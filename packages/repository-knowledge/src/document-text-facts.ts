@@ -12,7 +12,11 @@ import { referenceCheckedEntrypoint, userOwnedProse } from "./entrypoint-prose.j
 import { historicalTextMarker, type HistoricalDocumentMarker } from "./historical-documents.js";
 import { userRegionHash } from "./document-user-region.js";
 import { sha256 } from "./integrity.js";
-import type { RepositorySource } from "./types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 /**
  * Everything a lint and the structural plan ask of one document's text (ADR-1081, ADR-1107). Each fact is a pure function of the
@@ -39,6 +43,19 @@ export interface DocumentTextFacts {
 
 /** The facts of an included document whose text the scan admitted; null for any other source. */
 export type DocumentTextFactsReader = (source: RepositorySource) => DocumentTextFacts | null;
+
+/**
+ * The scan a caller already took, for a plan that reads documents. Such a scan may leave texts
+ * unread, so whoever hands one on says where their facts are, or that it holds every text
+ * (`undefined`). One without the other does not type-check: a forgotten reader would otherwise show
+ * only once a plan asks for a text that is not there.
+ */
+export type PreparedScanWithFacts =
+  | { preparedScan?: undefined; documentFacts?: undefined }
+  | {
+      preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity> | undefined;
+      documentFacts: DocumentTextFactsReader | undefined;
+    };
 
 const BYTE_ORDER_MARK = "\uFEFF";
 const BYTE_ORDER_MARK_BYTES = Buffer.byteLength(BYTE_ORDER_MARK);

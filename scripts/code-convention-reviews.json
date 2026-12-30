@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:7c05f9359d466055dc39e38aa2dccea304b6711b108f2e89db5502212a4b9215",
+      "contentHash": "sha256:cecc389ababe51e3c4ad44bca7072638afff9089a6854f00130765d034f5feca",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical grouping, desired outputs, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included. A scan keeps its caller's unit type (ADR-1058).",
       "disposition": "cohesive"
@@ -158,21 +158,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:c5940cf7166c81adce0f05de7d5c32eabf5635f341ad59c04ad071ac48119f8c",
+      "contentHash": "sha256:1ea1579a841a918642cc603cd93f2c9d348929a235ff4c61a0870eb060a5bdda",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:4ff40cb3e65a0ba1b31eaf1b8dec4103bdf10792ff8fe8195c35ff298c3fe011",
+      "contentHash": "sha256:e56be7850232647455031069971caee3f9ea6d63f77d76581515e67f4e7282d2",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:9cc4231c7d983e4bf7bfaa2a96e420155933f663e83eaeb3dd07021e08373449",
+      "contentHash": "sha256:7d071219c4e9324c0565543cd7aed58edd144e77b62a5f7be47b149afd255e10",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:4a215dc8200c278fc640027e28c490882ec46181a2efdad4102624f78c1a583d",
+      "contentHash": "sha256:e0304f44c0fe7336c1335a4981fb738758b4451a72fcca1894207d4fe4ad2162",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

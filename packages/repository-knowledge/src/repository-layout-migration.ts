@@ -15,7 +15,7 @@ import {
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import type { DocumentDerivations } from "./document-derivations.js";
-import type { DocumentTextFactsReader } from "./document-text-facts.js";
+import type { DocumentTextFactsReader, PreparedScanWithFacts } from "./document-text-facts.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { planDecisionTaxonomyRefresh } from "./decision-taxonomy-refresh.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
@@ -59,7 +59,6 @@ import {
   type KnowledgeFileOperation,
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgePolicy,
-  type RepositoryKnowledgePreparedScanOptions,
   type RepositoryKnowledgeScan,
   type RepositoryKnowledgeScanOptions,
   type RepositorySourceUnitIdentity,
@@ -200,17 +199,16 @@ async function planRepositoryLayoutCandidateOutcomes(input: {
   return { classified, blockers, capacity, executableCandidates, deferredDocuments };
 }
 
-export async function createRepositoryLayoutMigrationPlan(input: {
-  repositoryRoot: string;
-  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
-  documentRouteContext?: DocumentRouteResolutionContext;
-  /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
-  conceptCache?: ConceptSidecarCache;
-  derivations?: DocumentDerivations | undefined;
-  /** The facts of a prepared scan's documents; needed where the scan left their text unread. */
-  documentFacts?: DocumentTextFactsReader | undefined;
-}): Promise<RepositoryLayoutMigrationPlan> {
+export async function createRepositoryLayoutMigrationPlan(
+  input: {
+    repositoryRoot: string;
+    supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+    documentRouteContext?: DocumentRouteResolutionContext;
+    /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
+    conceptCache?: ConceptSidecarCache;
+    derivations?: DocumentDerivations | undefined;
+  } & PreparedScanWithFacts,
+): Promise<RepositoryLayoutMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   const { taxonomySource, policy, scan, storedConcepts, heldConcepts, generatedPaths, taxonomy } =
     await loadRepositoryLayoutInputs(root, input);
@@ -284,7 +282,8 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
-    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
+    preparedScan: input.preparedScan,
+    documentFacts: input.documentFacts,
     referenceChanges,
     managedAgentRouteOperation,
   });
