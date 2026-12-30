@@ -51,6 +51,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "context.outdatedWorktreeHooksPointer": { count: 2 },
   "freshness.review.disagreed": { reason: "The limit is 2 now." },
   "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
+  "freshness.status.narrowed": { count: 2 },
   "health.brokenLinks": { broken: 1, backlinks: 2 },
   "health.unlinked": {
     open: 9,

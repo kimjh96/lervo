@@ -99,6 +99,10 @@
     "defaultMessage": "reviewer disagreed with {hunk}: {reason}",
     "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept one replacement. hunk is the replacement's identifier, reason the reviewer's own sentence."
   },
+  "freshness.status.narrowed": {
+    "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
+    "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
+  },
   "health.brokenLinks": {
     "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
     "description": "One line of the health section: links in documents that lead nowhere, and amended decisions that do not name the amending one. broken and backlinks are counts."

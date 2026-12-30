@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f8f93249b8a67ac2aa232f70"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo asks about every waiting reason to doubt a document in one question, so an older reason no longer hides behind a newer or an answered one."

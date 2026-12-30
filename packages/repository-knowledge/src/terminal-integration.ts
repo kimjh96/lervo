@@ -40,6 +40,7 @@ export type {
 export {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
+  HOST_LAUNCHER_FILE,
   RUNTIME_PATH as TERMINAL_HOOK_RUNTIME_PATH,
   PROVIDERS,
   isTerminalIntegrationProvider,
@@ -51,9 +52,8 @@ export {
   rulePartOfCommand,
   terminalHookEventsRunning,
   providerHookSettingsFiles,
-  terminalHookCommand,
-  terminalHookWindowsCommand,
 } from "./terminal-integration-provider.js";
+export { terminalHookCommand, terminalHookWindowsCommand } from "./terminal-hook-commands.js";
 export {
   type ClaimHandler,
   type ClaimHandlerBlocker,

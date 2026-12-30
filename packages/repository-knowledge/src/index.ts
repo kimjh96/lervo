@@ -230,7 +230,10 @@ export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
-export { scanConfiguredKeepingFiles } from "./configured-scan-kept-files.js";
+export {
+  scanConfiguredKeepingFiles,
+  snapshotConfiguredKeepingFiles,
+} from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,
@@ -260,6 +263,7 @@ export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
 export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
+  answeredQuestions,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -364,6 +368,7 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
+export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -408,6 +413,13 @@ export {
   type UnlinkedRoute,
 } from "./document-unlinked-backlog-store.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export {
+  documentText,
+  namingDocuments,
+  type DocumentText,
+  type NamingDocument,
+  type NamingDocuments,
+} from "./document-place.js";
 export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
