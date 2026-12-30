@@ -56,6 +56,36 @@ Limits:
 - The effect of the names at the start is computed from the replayed summaries, not from new runs.
 - The two binding and comparison readings are a model's judgment. For the same summaries the count of major items moved between 3 and 11.
 
+## The first installed day
+
+0.111.0 was installed on 2026-12-29 at 04:46:39Z. The 24 hours after it are set beside the 24 hours before it, over all agents' sessions of this host. Sizes are estimated from the text.
+
+| Measure                                         | Before           | After             |
+| ----------------------------------------------- | ---------------- | ----------------- |
+| Compactions, sessions                           | 1,030, 43        | 513, 34           |
+| Median context when a compaction began, tokens  | 169,075          | 368,256           |
+| Median summary, tokens                          | 22,592           | 17,998            |
+| Mean time of a compaction, seconds              | 164              | 152               |
+| Slope for each compaction, tokens (95%)         | -32 (-146 to 74) | +641 (529 to 775) |
+| Share of the day's cost that the summaries take | 23.0%            | 11.5%             |
+
+- **Summaries still grow.** The slope covers sessions with at least three compactions, 33 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. So growth slows and does not end. Without the user's messages it is still +593.
+- **What grows is the state of open work.** The index grew by 452 tokens for each compaction in the first third and by 58 in the last. The text on requests and lines without a record grew on.
+- **It costs little.** What the summaries took beyond each session's first of the day is 3.95% of the day's cost.
+- **Limits.** The provider's compaction limit rose in the same days, so contexts were larger and compactions rarer. How much of the fall in cost comes from this decision cannot be told. The work of the two days differs too.
+
+**What binds is lost less often, so the decision stays.** In 12 sessions, the items that bound the agent in one summary were looked for in the third summary after it, for the last four summaries before the installation and the last four of the installed day. A model listed and judged them, once each.
+
+| Items missing three compactions later, or left as a name only | Before    | After    |
+| ------------------------------------------------------------- | --------- | -------- |
+| Words of the user or of a colleague that still guide work     | 9 of 87   | 1 of 92  |
+| Promises and waits                                            | 14 of 166 | 5 of 191 |
+| Prohibitions and limits                                       | 6 of 198  | 0 of 193 |
+
+The one missing sentence after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions. The share of facts used later that the summary and the start held together is not measured for this day yet (`pli_e4c356a56bc71315c6968a48`).
+
+No further structure is built on this day's numbers. The second installed day is measured the same way under `pli_a2d17da6c189613cf1173ace`, also by how much work lies between two compactions. A fix starts again when the last third still grows in sessions with at least 20 compactions and the growth takes more than 5% of the day.
+
 ## Rejected alternatives
 
 - **Drop what is done.** It held 12.8 points fewer of the facts than the real summaries, because IDs and paths of finished work are used again.

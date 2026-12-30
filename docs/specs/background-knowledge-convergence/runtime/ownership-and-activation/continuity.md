@@ -55,7 +55,7 @@ An adopted policy has authority `{ "kind": "owner_instruction", "reference": "AD
 
 ## Reconciliation
 
-A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock. It never runs while its own resident's cycle works: one that is due then runs when the cycle has ended, and one another process's lock keeps out tries again later. The resident's own state is no input of it ([ADR-1115](../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). Steps:
+A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock. It never runs while its own resident's cycle works: one that is due then runs when the cycle has ended, and one another process's lock keeps out tries again later. The resident's own state is no input of it ([ADR-1115](../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). `packages/repository-knowledge-runtime/src/resident-continuity-turns.ts` runs these turns, one at a time. Steps:
 
 1. Derive the owner-host configuration from the candidate Hub coordinates (below).
 2. Read peer host records through the Hub when the checkout is in Hub mode.
@@ -71,7 +71,7 @@ Under [ADR-0470](../../../../decisions/operations/services/0470-admit-every-know
 
 ## One renewal writer
 
-[ADR-0478](../../../../decisions/coordination/sync/0478-renew-each-delegation-with-one-writer.md) lets exactly one host write each renewal. The writer is the host the ownership fence grants commits: the Hub lease holder, the standalone owner, or a host without owner-host configuration. Every other host is a follower:
+[ADR-0478](../../../../decisions/coordination/sync/0478-renew-each-delegation-with-one-writer.md) lets exactly one host write each renewal. The writer is the host the ownership fence grants commits: the Hub lease holder, the standalone owner, or a host without owner-host configuration. `packages/repository-knowledge-runtime/src/delegation-writer.ts` decides whether this host is the writer. Its look at `HEAD` ends after 10 seconds, so a slow Git cannot hold the turn. Every other host is a follower:
 
 | Writer role        | When                                              | What it does with a due delegation                                                      |
 | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------- |
