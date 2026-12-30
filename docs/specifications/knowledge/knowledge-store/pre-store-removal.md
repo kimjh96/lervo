@@ -1,11 +1,15 @@
 # Pre-store knowledge code removal
 
-> Historical: This page is the removal map of [ADR-0708](../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md). The code it lists as removed is gone; [the migration](migration.md) describes the one-way move that stays.
-
 Status: `active`
-As of: 2026-12-04
+As of: 2026-12-30
 
 This page is the removal map of [ADR-0708](../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md): each pre-store path, its callers, whether [the migration](migration.md) uses it, and how each removal step is verified. Paths are under `packages/repository-knowledge-runtime/src` unless named otherwise.
+
+As of 2026-12-30, steps 1 to 3 of ADR-0708 are done and steps 4 and 5 are open:
+
+- **Done:** the local base alignment (step 1); the end of Lervo's own commits, item 4 below, except the two routes its table leaves to step 4 (step 2); and the removal of publication and of the restore watch's repair, item 1 and the first part of item 3 (step 3).
+- **Open, step 4:** the rule-file readers and writers and the gates of item 2, and the rest of `owner-rule-restore.ts` in item 3. The code is still there; for example, `apps/cli/src/knowledge-gate-command.ts` still runs the rule-deletion gate.
+- **Open, step 5:** `lervo knowledge store restore`, item 5.
 
 ## What is removed
 
