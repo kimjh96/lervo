@@ -1,7 +1,7 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-12-25
+As of: 2026-12-31
 
 Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
@@ -13,7 +13,7 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 
 - **A writer exits right after committing.** Prevented: the ping is written synchronously before `transact` returns. → `change-channel.test.ts` (a child pings and calls `process.exit(0)`; a child commits through a real `SQLiteEventStore`).
 - **A rolled-back transaction.** Prevented: only a commit pings. → `event-store-change-ping.test.ts` counts the FIFO bytes.
-- **A stopped, slow or full subscriber.** Prevented and visible: writes are non-blocking, EAGAIN means pings wait, others are unaffected, and the stall shows within 30 seconds from the commit-time ring, a row of the event database that each writer fills in the transaction it times (`packages/event-store-sqlite/src/change-channel-commit-times.ts`). A subscriber writes the head it saw at most once in 10 seconds (`packages/event-store-sqlite/src/change-channel-listener.ts`), so one that saw a commit at once is written well before. → `change-channel.test.ts` (a `SIGSTOP`ped subscriber; an unobserved commit; two racing writer processes).
+- **A stopped, slow or full subscriber.** Prevented and visible: writes are non-blocking, EAGAIN means pings wait, others are unaffected, and the stall shows within 30 seconds from the commit-time ring, as [Telling a stalled subscriber](#telling-a-stalled-subscriber) says. → `change-channel.test.ts` (a `SIGSTOP`ped subscriber; an unobserved commit; two racing writer processes).
 - **A crashed subscriber's FIFO.** Recovered: with no reader on this kernel the open fails with ENXIO, and the writer removes the FIFO, its records and its temporary files through a tombstone. → `change-channel.test.ts` (a `SIGKILL`ed child).
 - **Another host, a previous boot, a clock step, a host-name change or an unknown identity.** Recovered or visible: removal needs ENXIO or a free lock from this host's key; a live FIFO with a stepped boot key stays; another key is reported, kept and still pinged. → `change-channel.test.ts`, `process-identity.test.ts`.
 - **A commit that races the subscription.** Prevented: the sources are armed before the first token read. → `change-token-watch.test.ts`.
@@ -29,6 +29,15 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 - **History rewritten after a reader verified it.** Prevented at use: the store rejects a row whose hash or neighbour links changed wherever it is read, readers act only on verified copies, and publication and Hub batches re-prove their exact range. → `event-store.test.ts`, `workstream-revision-reader.test.ts`, `delivery-verification.test.ts`, `worker.test.ts`, `workstream-replication.test.ts`.
 - **Windows.** Prevented: the same guarantees over ping files and exclusive locks, with no pipe to impersonate a writer. A watch that cannot be armed raises `event_channel_unavailable`. → `change-channel.test.ts` in the Windows job.
 - **An idle host.** Prevented: there is no token read, store call, database open or timer. → `resident-idle-wait.test.ts` (12 simulated hours).
+
+## Telling a stalled subscriber
+
+Inspection, given the store and outside Node start or stop, reports `event_channel_subscriber_stalled` when a subscriber has not seen an event that was committed over 30 seconds ago. It compares two records:
+
+- **When each recent commit was made** is a ring of the last 64 commits: each one's sequence range, and the writer's clock just before the commit. It is one row of the event database (`store_meta`), and the transaction it times writes it, so racing writers take turns and a commit that fails takes its entry back. An event without an entry is timed by the next later commit, never sooner. → `event-store-change-ping.test.ts`, `change-channel.test.ts` (two racing writer processes). `packages/event-store-sqlite/src/change-channel-commit-times.ts` holds it.
+- **The head each subscriber last saw** is in the subscriber's own record. It is written when it changes, at most once in 10 seconds, a third of the 30, so a subscriber that saw a commit at once is written well before it could be called stalled. → `change-channel.test.ts`. `packages/event-store-sqlite/src/change-channel-listener.ts` holds the interval.
+
+Neither is written more often than the check needs. On macOS each changed file wakes the file event service, and after enough wakes that service frees nothing any more until it restarts (`pli_c5218330`). Before, the ring was a file replaced at every commit, and the head was written up to once a second.
 
 ## Deadlines and push (step 2)
 
