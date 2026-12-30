@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_14815d5a4301e077eb2551f2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An older statement of a dormant owner rule wakes it without the sentences a later rule replaced, and a rule that was replaced and then retired returns only for words newer than both."

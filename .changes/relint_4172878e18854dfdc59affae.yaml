@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4172878e18854dfdc59affae"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo no longer denies a tool call for a promise that has a work record: the check of a promise reads the agent's records of every conversation, and a promise whose agent was brought a record since is asked again before the call is denied"

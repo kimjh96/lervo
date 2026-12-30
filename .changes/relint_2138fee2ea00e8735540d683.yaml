@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2138fee2ea00e8735540d683"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Build output that closing a worktree carried out shares the 10 GiB bound on output tools can make again, instead of staying for 30 days without a bound"
