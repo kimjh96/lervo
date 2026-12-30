@@ -27,11 +27,7 @@ export async function preparePracticeCapture(
   context: InstructionCaptureContext,
   capture: QueuedInstructionCapture,
 ): Promise<PracticeCaptureAttachment | null> {
-  if (
-    capture.source !== "terminal_prompt" ||
-    (context.providerQuantum !== undefined && context.providerQuantum.remaining <= 0)
-  )
-    return null;
+  if (capture.source !== "terminal_prompt") return null;
   const root = context.storage.paths.repositoryRoot;
   const state = await readPracticeState(root);
   if (!state.works.length) return null;
