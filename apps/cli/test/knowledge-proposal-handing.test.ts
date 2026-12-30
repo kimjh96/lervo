@@ -76,6 +76,23 @@ async function shown(...input: Parameters<typeof gate>): Promise<string[]> {
   return answer.proposalIds;
 }
 
+/** Runs `lervo knowledge proposal` as the first agent's session does. */
+async function settle(root: string, args: string[]) {
+  const errors: string[] = [];
+  const code = await runKnowledgeProposal(
+    args,
+    {
+      cwd: root,
+      stdin: async () => "",
+      stdout: () => undefined,
+      stderr: (line) => errors.push(line),
+    },
+    { ...process.env, CLAUDE_CODE_SESSION_ID: first.session },
+    AGED,
+  );
+  expect({ code, errors }).toEqual({ code: 0, errors: [] });
+}
+
 async function agedCheckout(count: number) {
   const made = await checkoutWithProposal(PROPOSED, documents(count));
   for (const { session, id } of [first, second, third]) await launchAgent(session, id);
@@ -163,23 +180,8 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
   it("hands neither what was applied nor another batch to the agent that finished one", async () => {
     const { root } = await agedCheckout(MAXIMUM_HANDED_PROPOSALS + 2);
     const batch = await shown(root, first);
-    const run = async (args: string[]) => {
-      const errors: string[] = [];
-      const code = await runKnowledgeProposal(
-        args,
-        {
-          cwd: root,
-          stdin: async () => "",
-          stdout: () => undefined,
-          stderr: (line) => errors.push(line),
-        },
-        { ...process.env, CLAUDE_CODE_SESSION_ID: first.session },
-        AGED,
-      );
-      expect({ code, errors }).toEqual({ code: 0, errors: [] });
-    };
-    for (const id of batch.slice(1)) await run(["apply", id]);
-    await run(["decline", batch[0]!, "--reason", "incorrect"]);
+    for (const id of batch.slice(1)) await settle(root, ["apply", id]);
+    await settle(root, ["decline", batch[0]!, "--reason", "incorrect"]);
     // The agent that finished is not given the next one in the same day: committing what it
     // applied would otherwise bring batch after batch into its own work.
     expect(await shown(root, first)).toEqual([]);
@@ -188,6 +190,16 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
     // What was applied waits for its pull request, also after the hold.
     const past = await shown(root, third, later(HOLD_MS));
     expect(past.toSorted()).toEqual(next.toSorted());
+  });
+
+  it("remembers a batch none of which is pending any more", async () => {
+    const { root } = await agedCheckout(2 * MAXIMUM_HANDED_PROPOSALS + 1);
+    for (const id of await shown(root, first))
+      await settle(root, ["decline", id, "--reason", "incorrect"]);
+    // Another agent's batch rewrites the state, and one proposal is still free.
+    expect(await shown(root, second)).toHaveLength(MAXIMUM_HANDED_PROPOSALS);
+    expect(await shown(root, first)).toEqual([]);
+    expect(await shown(root, third)).toHaveLength(1);
   });
 
   it("does not count what no answer showed, and hands it on within minutes", async () => {
