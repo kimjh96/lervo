@@ -10,7 +10,7 @@ import { fixture, now, body, keptByLervo, skillLine } from "./terminal-native-sk
 it("the Stop keeps no transcript content; the resident records one installed Claude invocation with path and hash", async () => {
   const f = await fixture();
   await appendFile(f.transcriptPath, skillLine("eli5"));
-  const stop = await f.stop();
+  const stop = (await f.stop())!;
   expect(await singleOpenTerminalTurn(f.root, now)).toBeNull();
   const kept = await keptByLervo(f.root);
   expect(kept).toContain(stop.eventId);

@@ -174,7 +174,7 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
 describe("a Stop after a notification came inside the turn (pli_d3935de6)", () => {
   const notification = "<task-notification><status>completed</status></task-notification>";
 
-  async function turnWithNotification(gives: boolean) {
+  async function turnWithNotification(gives: boolean, notified = true) {
     const { root, juno, orin } = await repository(22);
     const name = (await teamAgents(root)).find(({ agentId }) => agentId === orin)!.displayName;
     const claude = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-claude-config-")));
@@ -202,9 +202,10 @@ describe("a Stop after a notification came inside the turn (pli_d3935de6)", () =
     const said = { id: "msg_1", content: [{ type: "text", text: `@${name}, please review it.` }] };
     lines += `${JSON.stringify({ type: "assistant", message: said })}\n`;
     await writeFile(transcript, lines);
-    await hook({ hook_event_name: "UserPromptSubmit", prompt: notification });
-    const stop = (words: string) =>
-      hook({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: words });
+    if (notified) await hook({ hook_event_name: "UserPromptSubmit", prompt: notification });
+    const stop = (words: string, again = false) =>
+      hook({ hook_event_name: "Stop", stop_hook_active: again, last_assistant_message: words });
+    const give = () => reviewGiven(root, juno, orin);
     const prompt = (words: string) => hook({ hook_event_name: "UserPromptSubmit", prompt: words });
     /** Runs `act` and leaves the marker it removed, as a Stop cut off before its records does. */
     const markerKept = async <T>(act: () => Promise<T>): Promise<T> => {
@@ -215,7 +216,7 @@ describe("a Stop after a notification came inside the turn (pli_d3935de6)", () =
       await markTurnStopped(root, digest, new Date().toISOString());
       return result;
     };
-    return { name, orin, stop, prompt, markerKept };
+    return { name, orin, stop, prompt, give, markerKept };
   }
 
   it("counts the work given and the next step named before it", async () => {
@@ -233,6 +234,26 @@ describe("a Stop after a notification came inside the turn (pli_d3935de6)", () =
   it("starts a new turn at the prompt after a Stop whose marker stayed", async () => {
     const { stop, prompt, name, markerKept } = await turnWithNotification(true);
     expect(await markerKept(() => stop(`@${name} has the review.`))).toBeNull();
+    await prompt("What is next?");
+    expect((await stop("Nothing."))?.reason).toContain("named no next step");
+  }, 60_000);
+
+  // pli_eaab4a96: the first Stop records the turn and removes its marker, but the turn goes on.
+  it("counts work given after a Stop held the turn, once a notification came inside it", async () => {
+    const { name, stop, give, prompt } = await turnWithNotification(false, false);
+    expect((await stop(`@${name}, please review it.`))?.decision).toBe("block");
+    await give();
+    await prompt(notification);
+    expect(await stop(`@${name} has the review.`)).toBeNull();
+    await prompt("What is next?");
+    expect((await stop("Nothing."))?.reason).toContain("named no next step");
+  }, 60_000);
+
+  it("starts a new turn at the prompt after a held turn ended", async () => {
+    const { name, stop, give, prompt } = await turnWithNotification(false, false);
+    expect((await stop(`@${name}, please review it.`))?.decision).toBe("block");
+    await give();
+    expect(await stop("Given.", true)).toBeNull();
     await prompt("What is next?");
     expect((await stop("Nothing."))?.reason).toContain("named no next step");
   }, 60_000);

@@ -4,17 +4,16 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
-  carriedTurnStart,
   closeTerminalTurn,
   expiredOpenTerminalTurns,
   removeOpenTerminalTurn,
   openTerminalTurn,
-  openTurnJudgmentOffset,
   markTurnStopped,
   singleOpenTerminalTurn,
   turnBeganAt,
   type OpenTerminalTurn,
 } from "../src/terminal-open-turns.js";
+import { carriedTurnStart, openTurnJudgmentOffset } from "../src/terminal-turn-start.js";
 import { recordStoppedTurn, turnHasStopped } from "../src/terminal-stopped-turns.js";
 
 type ReadCarried = [Parameters<typeof carriedTurnStart>[0], Parameters<typeof carriedTurnStart>[1]];
@@ -124,7 +123,7 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
     prefixBytes: Math.min(offset, 4096),
     prefixDigest: `sha256:${"d".repeat(64)}`,
   });
-  const carried = (...input: ReadCarried) => carriedTurnStart(...input, false).judgeFrom;
+  const carried = (...input: ReadCarried) => carriedTurnStart(...input, false, null).judgeFrom;
   const open = { ...marker("a"), transcript: at(100) };
   expect(carried(open, at(900))).toEqual(at(100));
   // A chain of queued prompts keeps the first start.
@@ -148,15 +147,21 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(carried(first, null)).toBeUndefined();
   // The time the first of them opened goes with that start, and never without it.
   const opened = open.openedAt;
-  expect(carriedTurnStart(open, at(900), false)).toEqual({
+  expect(carriedTurnStart(open, at(900), false, null)).toEqual({
     judgeFrom: at(100),
     turnOpenedAt: opened,
   });
   const queued = { ...open, openedAt: "2030-01-01T00:00:00.000Z", turnOpenedAt: opened };
-  expect(carriedTurnStart(queued, at(900), false).turnOpenedAt).toBe(opened);
-  expect(carriedTurnStart(open, null, false)).toEqual({});
+  expect(carriedTurnStart(queued, at(900), false, null).turnOpenedAt).toBe(opened);
+  expect(carriedTurnStart(open, null, false, null)).toEqual({});
   // A turn whose Stop came is over, even when its marker stayed.
-  expect(carriedTurnStart(open, at(900), true)).toEqual({ judgeFrom: at(100) });
+  expect(carriedTurnStart(open, at(900), true, null)).toEqual({ judgeFrom: at(100) });
+  // One its first Stop held goes on, whether or not that Stop removed its marker yet (pli_eaab4a96).
+  expect(carriedTurnStart(null, at(900), false, opened)).toEqual({ turnOpenedAt: opened });
+  expect(carriedTurnStart(open, at(900), true, opened)).toEqual({
+    judgeFrom: at(100),
+    turnOpenedAt: opened,
+  });
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
