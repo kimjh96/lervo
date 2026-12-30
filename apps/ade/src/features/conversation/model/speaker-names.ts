@@ -7,6 +7,24 @@ import { showsNothing } from "./opening";
 import { useRoomStore } from "./room-store";
 import { useConversationStore } from "./store";
 
+/**
+ * How long a conversation waits for its names, and how to wait: longer than the second and a half
+ * that the latest list took in the owner's log, and no longer than an opening may take. Rows
+ * without names are worth more than an empty conversation while the core does not answer.
+ */
+export interface NamesWait {
+  readonly withinMs: number;
+  readonly after: (ms: number, run: () => void) => () => void;
+}
+
+const NAMES_WAIT: NamesWait = {
+  withinMs: 2_000,
+  after: (ms, run) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
+};
+
 /** Whether the conversation can name a speaker: agents joined it, or a message crossed into it. */
 function namesSpeakers(): boolean {
   const { members, opening } = useRoomStore.getState();
@@ -25,11 +43,11 @@ function decided(projectId: string): boolean {
 }
 
 /**
- * Counts the agent list of `projectId` among what the conversation opens with, until it answers or
- * the conversation turns out to name no one. One that shows its rows already goes on showing them.
- * Returns how to stop, as when the conversation closes.
+ * Counts the agent list of `projectId` among what the conversation opens with, until it answers,
+ * the conversation turns out to name no one, or the wait is over. One that shows its rows already
+ * goes on showing them. Returns how to stop, as when the conversation closes.
  */
-export function openWithNames(projectId: string): () => void {
+export function openWithNames(projectId: string, wait: NamesWait = NAMES_WAIT): () => void {
   if (decided(projectId) || !showsNothing(useConversationStore.getState())) return () => undefined;
   const watching: (() => void)[] = [];
   const stop = (): void => {
@@ -44,6 +62,7 @@ export function openWithNames(projectId: string): () => void {
     useAgentStore.subscribe(look),
     useConversationStore.subscribe(look),
     useRoomStore.subscribe(look),
+    wait.after(wait.withinMs, stop),
   );
   return stop;
 }

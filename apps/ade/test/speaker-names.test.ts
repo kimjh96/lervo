@@ -70,6 +70,24 @@ describe("the names a conversation opens with", () => {
     expect(stillOpens()).toBe(false);
   });
 
+  // A core that did not answer left the conversation empty for minutes (Orin, pli_fae9f1d0).
+  it("shows the rows without names once the wait is over", () => {
+    const waits: { ms: number; run: () => void }[] = [];
+    let left = 0;
+    const after = (ms: number, run: () => void) => {
+      waits.push({ ms, run });
+      return () => (left += 1);
+    };
+    openWithNames(PROJECT, { withinMs: 2_000, after });
+    joins();
+    leadReads(reply);
+    expect(stillOpens()).toBe(true);
+    expect(waits.map(({ ms }) => ms)).toEqual([2_000]);
+    waits[0]?.run();
+    expect(stillOpens()).toBe(false);
+    expect(left).toBe(1);
+  });
+
   it("waits for them when a message crossed into it", () => {
     openWithNames(PROJECT);
     leadReads(crossed, reply);

@@ -1,7 +1,8 @@
 import type { ClientMessage, ConversationItem, HostMessage } from "@lervo/session-host-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
+import { withLivePage } from "../src/features/conversation/model/live-page";
 import { laneOf } from "../src/features/conversation/model/questions";
 import { RecentWindows } from "../src/features/conversation/model/recent";
 import {
@@ -42,6 +43,8 @@ async function scriptedHost(
     lateStored?: boolean;
     /** Whether that index was never synced, so a range that asks for a `synced` one is refused. */
     unsynced?: boolean;
+    /** What that index holds. */
+    saved?: readonly ConversationItem[];
     /** What `ses_old`'s live page holds once `session.open` started that same session again. */
     resumes?: readonly ConversationItem[];
     heldElsewhere?: boolean;
@@ -102,7 +105,10 @@ async function scriptedHost(
         answer({ kind: "session.status", sessionId: "ses_new", sequence: 2, status: "working" });
       }
       const { resumes } = options;
-      const resumed = resumes !== undefined && sent.some(({ kind }) => kind === "session.open");
+      const resumed =
+        resumes !== undefined &&
+        options.heldElsewhere !== true &&
+        sent.some(({ kind }) => kind === "session.open");
       if (
         message.kind === "session.attach" &&
         !resumed &&
@@ -136,7 +142,7 @@ async function scriptedHost(
                 kind: "conversation.page",
                 requestId: message.requestId,
                 sessionId: message.sessionId,
-                items: [item(1, "Stored")],
+                items: [...(options.saved ?? [item(1, "Stored")])],
                 hasEarlier: false,
                 hasLater: false,
                 stored: true,
@@ -301,6 +307,81 @@ describe("the conversation controller", () => {
   it("shows the live page alone when it does not reach the last saved row", async () => {
     const { shown } = await openStopped({ stored: true, resumes: [item(7, "Much later")] });
     expect(shown.at(-1)).toEqual({ items: ["i7"], arrived: [] });
+  });
+
+  // IDs are places in the index, so a message put in between gives every later ID to another one,
+  // and the last saved ID still stands in the page (Orin, pli_fae9f1d0).
+  describe("a live page with a message the saved rows lacked", () => {
+    const placed = (from: number, ...texts: string[]) =>
+      texts.map((text, at) => item(from + at, text));
+    const saved = placed(0, "a", "b", "c", "d");
+    const resumes = placed(1, "b", "missed", "c", "d", "e");
+    const texts = () =>
+      useConversationStore.getState().window.items.map((row) => ("text" in row ? row.text : ""));
+    const stopped = { workspaceId: "wsp_1", sessionId: "ses_old", running: false } as const;
+    const controllerOf = (client: SessionHostClient, holds: boolean) =>
+      new ConversationController(
+        client,
+        { ...stopped, pagesNameSequence: () => false, holdsUnsynced: () => holds },
+        () => undefined,
+        new RecentWindows(),
+      );
+    const answered = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("takes their place when an older session host showed them", async () => {
+      const host = await scriptedHost({ stored: true, unsynced: true, saved, resumes });
+      const controller = controllerOf(host.client, false);
+      await controller.open();
+      await answered();
+      expect(texts()).toEqual(["b", "missed", "c", "d", "e"]);
+      controller.close();
+    });
+
+    it("takes their place when a failed open showed them", async () => {
+      const options = { stored: true, unsynced: true, heldElsewhere: true, saved, resumes };
+      const host = await scriptedHost(options);
+      const controller = controllerOf(host.client, true);
+      await controller.open();
+      await vi.waitFor(() => expect(texts()).toEqual(["a", "b", "c", "d"]));
+      options.heldElsewhere = false;
+      // News of the session opens it again.
+      host.emit({
+        kind: "conversation.appended",
+        sessionId: "ses_old",
+        sequence: 9,
+        items: [item(5, "e")],
+      });
+      await vi.waitFor(() => expect(useConversationStore.getState().error).toBeNull());
+      expect(texts()).toEqual(["b", "missed", "c", "d", "e"]);
+      controller.close();
+    });
+
+    it("takes their place when they came late and the attach repeated a growing reply", async () => {
+      const window = {
+        items: [...placed(0, "a", "b"), item(4, "Hel", "streaming")],
+        hasEarlier: false,
+        hasLater: false,
+      };
+      const page = {
+        kind: "conversation.page" as const,
+        requestId: "req_live",
+        sessionId: "ses_old",
+        items: [...placed(0, "a", "b", "c", "d"), item(4, "Hello", "streaming")],
+        hasEarlier: false,
+        hasLater: false,
+      };
+      const landed = withLivePage(window, page, "saved", true).window;
+      expect(landed.items).toEqual(page.items);
+    });
+  });
+
+  it("keeps the saved rows when only the last one grew since", async () => {
+    const { shown } = await openStopped({
+      stored: true,
+      saved: [item(0, "Before"), item(1, "Hel", "streaming")],
+      resumes: [item(1, "Hello"), item(2, "Next")],
+    });
+    expect(shown.at(-1)).toEqual({ items: ["i0", "i1", "i2"], arrived: ["i2"] });
   });
 
   // An index never brought to its transcript lacked rows between those it held.
