@@ -17,7 +17,7 @@ The first wait that holds, in this order:
 
 ## Rule 2
 
-A turn end on a record that waits for an `approval`, for a `landing`, or, for its worker, for a `record`, is not judged by rule 2. The record stays with its holder, and `again` does not change. A record that waits for nothing is judged as before. A merge hold is not a record: the release merge window ([ADR-0725](../../../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 3) holds merges. The record that merges runs `lervo work wait --for <release record>`.
+A turn end on a record that waits for an `approval`, for a `landing`, or, for its worker, for a `record`, is not judged by rule 2. The record stays with its holder, and `again` does not change. A record that waits for nothing is judged as before. No release holds other merges since [ADR-0788](../../../decisions/operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) dropped the merge window. A record that must merge after a release runs `lervo work wait --for <release record>`.
 
 ## What a holder was shown
 
@@ -25,7 +25,7 @@ A turn end on a record that waits for an `approval`, for a `landing`, or, for it
 
 ## Landing
 
-At each look, the core asks Git which commits of open results the default branch holds: `merge-base --is-ancestor` against `refs/heads/main` and `refs/remotes/origin/main` (`onDefaultBranch` in `work-landed.ts`). It runs no fetch, so a merge made on the forge is seen after some fetch. A commit Git cannot read is not on it.
+At each look, the core asks Git which commits of open results the default branch holds: `merge-base --is-ancestor` against `refs/heads/main` and `refs/remotes/origin/main` (`onDefaultBranch` in `work-default-branch.ts`). It runs no fetch, so a merge made on the forge is seen after some fetch. A commit Git cannot read is not on it.
 
 - **The owner holds the result**, its commit is on the default branch, and its reviews approve it: the result closes with cause `landed`, and whoever waits for it is called.
 - **An agent holds it**, and was last shown it with the `landing` wait at this revision: the agent is called once, with cause `ready`. It judges the done-when itself and takes the result or sends it back.

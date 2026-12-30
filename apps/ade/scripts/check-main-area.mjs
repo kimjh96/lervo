@@ -35,6 +35,7 @@ import { mountedRowsChecks } from "./mounted-rows-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
 import { MEASURING_LIMIT_MS } from "./page-settle.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
+import { sharedCardChecks } from "./shared-card-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 import { workingLineChecks } from "./working-line-checks.mjs";
@@ -283,6 +284,7 @@ const checks = Object.fromEntries([
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
     ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
     ...heldAnswerChecks(theme, (page) => show(page, ENDED, theme)),
+    ...sharedCardChecks(theme),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...workingLineChecks(theme, (page, ending) => show(page, ENDED, theme, ending)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),

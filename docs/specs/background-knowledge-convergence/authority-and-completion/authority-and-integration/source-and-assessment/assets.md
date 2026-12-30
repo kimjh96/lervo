@@ -10,7 +10,7 @@ Preview and apply bind both authority files in one durable journal. Every author
 
 ## Baseline dispositions and unresolved assets
 
-`unresolvedConvergenceAssets` revalidates the delegation against the baseline project, delegation hash, and provider before resolving asset declarations. It checks opaque baseline sources except those explicitly classified in `sourceDispositions` as `policy_excluded` or `sensitive_local`. This consumes baseline classification without authorizing new exclusions.
+`classifyConvergenceAssets` resolves the delegation's asset declarations. It checks opaque baseline sources except those explicitly classified in `sourceDispositions` as `policy_excluded` or `sensitive_local`. This consumes baseline classification without authorizing new exclusions.
 
 Sensitive source bytes remain unread. An explicit `sensitive_local` baseline disposition settles this asset gate without a content-hash asset declaration; it does not verify contents.
 
