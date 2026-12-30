@@ -18,6 +18,16 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(remedy).toContain("lastFailure");
   });
 
+  it("says that a damaged record of the residents leaves them unknown", () => {
+    const remedy = continuityRemediation({
+      code: "resident_health_unread",
+      severity: "attention",
+      detail: "SQLITE_NOTADB",
+    });
+    expect(remedy).toContain(".lervo/state/knowledge/resident-health.sqlite (SQLITE_NOTADB)");
+    expect(remedy).toContain("unknown, not no");
+  });
+
   it("names what ends a stop for a missing Lervo setup, which no retry ends (ADR-0987)", () => {
     const remedy = continuityRemediation({
       code: "resident_cycle_failed",
