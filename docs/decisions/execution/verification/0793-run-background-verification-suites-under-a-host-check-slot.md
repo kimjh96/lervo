@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0717](0717-cap-concurrent-heavy-checks-on-one-host.md) (the resident's suites now take a slot, and the slot store moves to `@lervo/node-work-admission`)
 Amended by: [ADR-0982](../../knowledge/maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a repository that waits past 20 minutes also ends a suite's wait for a slot)
+Amended by: [ADR-1151](../../knowledge/maintenance/cycle-observation/1151-judge-a-suite-that-failed-in-the-background-band-once-more-outside-it.md) (on macOS a suite that failed runs once more under the same slot, outside the background band)
 Related: [ADR-0675](../../knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0587](../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a suite's wait yields to a waiting upgrade), `pli_fb488c50`
 
 ## Context

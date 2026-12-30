@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_97dc2787deded315f9209a55"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A repository's checks that failed because the busy Mac gave them too little time run once more before background upkeep stops on them."
