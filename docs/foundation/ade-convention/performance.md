@@ -190,9 +190,9 @@ All figures are the kernel's peak for the web process in MB, from 2026-12-28, in
   | As it is                         | 208 to 247 | 237    | 0 of 6             |
   | Without the new view's arrival   | 196 to 225 | 207    | 2 of 6             |
   | Without the old view's departure | 205 to 230 | 218    | 0 of 6             |
-  | Without both                     | 168 to 208 | 192    | 5 of 6             |
+  | Without any motion               | 168 to 208 | 192    | 5 of 6             |
 
-  A second set of six of the unchanged code took 210 to 239, 224 at the median; both sets are among the table's 20 runs. Their medians lie 13 MB apart, so a difference of that size between two rows shows nothing.
+  A second set of six of the unchanged code took 210 to 239, 224 at the median; both sets are among the table's 20 runs. Their medians lie 13 MB apart, so a difference of that size between two rows shows nothing. The stylesheets that took the motions out were not kept, only the names of the cases, so these rows cannot be read again exactly.
 
 - **How long.** It stays above 200 MB for about one second, 1.2 in the highest run, and settles at 111 to 125 MB, inside the 200.
 - **Later windows, the same day.** The table's 20 runs opened the conversation and did nothing else. In the check's own scenes, which also open it during the launch, a growing reply peaked at 186, 205, and 209 MB in one set of the same code and 191, 210, and 239 in another, and a busy conversation at 207, 243, and 280. With the marks of work in progress on the compositor it was 209, 236, and 250, and 199, 241, and 255. So 3 of these 15 stayed at or under 200, and one, a busy conversation, went over 270. The gate reads the opening of the growing reply only, whose highest was 250.
@@ -208,7 +208,7 @@ The owner's own window, read once a minute with `footprint` while the owner used
 | ------- | ----------------- | ------ | --- | ------- | ------ |
 | 0.27.27 | 600 in 50 minutes | 341 MB | 422 | 620     | 259    |
 | 0.27.30 | 297 on 2026-12-28 | 343 MB | 398 | 603     | 151    |
-| 0.27.32 | 240 on 2026-12-29 | 406 MB | 588 | 668     | 289    |
+| 0.27.32 | 240 on 2026-12-29 | 406 MB | 551 | 668     | 289    |
 
 In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The two versions were used differently, so the table shows that the budget is missed, not which version is better. What the owner's heap holds is not known, because reading it stops the window (pli_145a766b).
 
@@ -223,7 +223,7 @@ What a conversation holds and what an arrival makes were read apart (pli_145a766
 - **Made by each arrival.** In a full window of 600, one arriving item allocated 945 and 939 KB, and 573 and 570 KB after the change of 2026-12-29 (Chromium's sampling profiler, two runs each, 60 arrivals a run). Whether a mounted row is drawn again was asked by listing every field of 25 rows, the room of all 600 rows was written out as text, and an index of the 600 was made to place one item. Now the fields are compared in place (`same-fields.ts`), a row's room is a number (`row-marks.ts`), and only the items that come are indexed (`window.ts`). What is left is mostly the passes that work out the timeline from the window (speakers, questions, notices, judgments), 10 to 40 KB each.
 - **Not shown.** The heap after 40 busy seconds and 24 at rest did not fall in the two pairs read: 118 and 133 MB before, 132 and 169 after. When WebKit collects decides those numbers.
 
-ADE 0.27.34 holds both changes. On 2026-12-30 the built conversation page of its release commit was read beside that of 0.27.33 in off-screen WebKit, four pairs in alternated order, at load 37 to 45:
+ADE 0.27.34 runs that highlight on the compositor. It does not hold the change to what an arrival makes, which is in no release yet, so the table below says nothing of it. On 2026-12-30 the built conversation page of its release commit was read beside that of 0.27.33 in off-screen WebKit, four pairs in alternated order, at load 37 to 45:
 
 | Page of                                  | 0.27.33       | 0.27.34       |
 | ---------------------------------------- | ------------- | ------------- |
@@ -232,4 +232,4 @@ ADE 0.27.34 holds both changes. On 2026-12-30 the built conversation page of its
 | Heap 30 seconds after the work           | 177 to 197 MB | 118 to 176 MB |
 | Highest heap while they write            | 199 to 207 MB | 191 to 222 MB |
 
-How far the owner's window falls with them is unknown until 0.27.34 has been read there over hours (pli_3afe0622, pli_6a803183).
+How far the owner's window falls with the highlight's change is unknown until 0.27.34 has been read there over hours (pli_3afe0622, pli_6a803183). What the change to arrivals does there is unknown until a release that holds it is read the same way.
