@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_070c13e4a30e13cb6edfe53a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep an ended owner rule over for older words, and bring it back when the owner states it again, though a version of its record cannot be read."

@@ -1,7 +1,7 @@
 // The host resident as its own process, as launchd starts it. In a test's process the runner keeps
 // the event loop alive, so only a child process shows a resident that ends itself (pli_bee2c03c).
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -139,6 +139,10 @@ it(
     if (current === null) await rm(coordinatePath);
     else await replace(coordinatePath, current);
     await whileRunning(resident, () => !heldAtOpen());
+    // This process is no `lervo` command, so its refresh fails; a prompt can read why (ADR-1126).
+    const refresh = resolve(root, ".lervo/state/repository-health-refresh.json");
+    const recorded = () => existsSync(refresh) && readFileSync(refresh, "utf8");
+    await whileRunning(resident, () => String(recorded()).includes("health_refresh_entry_unknown"));
     await stopsOnSignal(resident);
   },
   TEST_MILLISECONDS,

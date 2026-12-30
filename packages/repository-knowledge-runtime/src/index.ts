@@ -788,7 +788,7 @@ export {
 } from "./document-deferral-health.js";
 export { inspectDocumentRouteResolutionContext } from "./document-route-resolution-context.js";
 
-export { residentCycleFailure } from "./resident-cycle-failure.js";
+export { RESIDENT_FAILURE_CODE, residentCycleFailure } from "./resident-cycle-failure.js";
 
 export { createChangeReviewHost } from "./change-review-host.js";
 
@@ -1011,3 +1011,4 @@ export {
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";
+export { RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS } from "./resident-projection-fence.js";

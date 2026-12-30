@@ -41,7 +41,13 @@ export class PageReader {
     for (const heard of this.reads) heard.push(message);
   }
 
-  async read(sessionId: string, side: PageSide, anchor?: string): Promise<ConversationPageMessage> {
+  /** With `synced`, an index not brought to its transcript answers no page (`session_not_found`). */
+  async read(
+    sessionId: string,
+    side: PageSide,
+    anchor?: string,
+    synced = false,
+  ): Promise<ConversationPageMessage> {
     const heard: LiveMessage[] = [];
     this.reads.add(heard);
     try {
@@ -53,6 +59,7 @@ export class PageReader {
         limit: PAGE_ITEMS,
         ...(anchor === undefined ? {} : { anchorItemId: anchor }),
         ...(this.namesSequence() ? { withSequence: true } : {}),
+        ...(synced ? { synced } : {}),
       }));
       if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
       this.arriving();

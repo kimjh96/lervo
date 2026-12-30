@@ -1,4 +1,28 @@
 {
+  "agentInstruction.added": {
+    "defaultMessage": "Your {kind} for {agent} is kept on that agent, not as a rule for every agent",
+    "description": "Notice after the owner's words to one agent were kept as its instruction. kind is persona, focus, or habit; agent is its name."
+  },
+  "agentInstruction.notChanged.refused": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: {code}",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the write was refused. code is the fixed failure code."
+  },
+  "agentInstruction.notChanged.saidLater": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: {agent} holds words you said later",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the owner gave that instruction after saying them. agent is its name."
+  },
+  "agentInstruction.notChanged.unclear": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: which instruction, or how much of it, was not clear",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the check could not name one whole instruction they change."
+  },
+  "agentInstruction.replaced": {
+    "defaultMessage": "Your new {kind} for {agent} took the place of the one your words change",
+    "description": "Notice after the owner's words replaced one instruction an agent held. kind is persona, focus, or habit; agent is its name."
+  },
+  "agentInstruction.reviewer": {
+    "defaultMessage": "independent cross-check",
+    "description": "Who agreed to the change in a notice about an agent's instruction."
+  },
   "agentMemory.lessonFiles.reason": {
     "defaultMessage": "{marked, plural, one {1 lesson} other {{marked} lessons}} from a review or a check now name exact files: the files of a large change it held as folders, read from the commit it rests on, and the files its text gives as where a check failed; {kept} keep only their folders, because Git no longer holds the commit or it does not cover them. Store version {version} changed only that field",
     "description": "Why Lervo wrote a store version that adds exact files to lessons a review or a check left. kept counts the lessons it could not do this for."
@@ -14,6 +38,30 @@
   "attention.canonicalReview.next": {
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
+  },
+  "attention.hookDelivery.actor": {
+    "defaultMessage": "provider hook",
+    "description": "Who acts on that line: the hook Lervo runs at an agent's next tool call."
+  },
+  "attention.hookDelivery.instruction": {
+    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {The next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the broken rules, and `lervo work list` the agent''s work.}}",
+    "description": "What the attention report says of the messages Lervo's hooks could not finish giving an agent in the last day. causes lists what was to be told and why it was not, with a count each. untold counts those no later hook tells."
+  },
+  "attention.hookDelivery.next": {
+    "defaultMessage": "{untold, plural, =0 {None: the next hook looks again} other {Read what no answer told with `lervo knowledge rules violations` and `lervo work list`}}",
+    "description": "Next step of that line. untold as above."
+  },
+  "attention.hookDelivery.summary": {
+    "defaultMessage": "{count} unfinished · {causes} · counted from {countedFrom}",
+    "description": "That line in one row. causes as above."
+  },
+  "attention.hookDelivery.summaryUnknown": {
+    "defaultMessage": "how many is unknown · the record cannot be read",
+    "description": "The row when the file that counts them cannot be read."
+  },
+  "attention.hookDelivery.unreadable": {
+    "defaultMessage": "Lervo could not read {path}, so how many deliveries its hooks left unfinished is unknown. The next one a hook leaves starts the file over.",
+    "description": "The same line when the file that counts them cannot be read."
   },
   "attention.linkedWorktreeHooks.instruction": {
     "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether the hooks of one need a repair is unknown.} other {{interrupted, plural, =0 {} one {A write of Lervo was cut off in one linked worktree, and its hooks are stale or blocked, so its sessions can miss the owner''s rules. } other {A write of Lervo was cut off in {interrupted} linked worktrees, and their hooks are stale or blocked, so their sessions can miss the owner''s rules. }}{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hooks of one linked worktree, or whether a write was cut off there. } other {Lervo could not read the hooks of {unreadable} linked worktrees, or whether a write was cut off there. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
@@ -45,26 +93,26 @@
   },
   "attention.stoppedPreparation.detail": {
     "defaultMessage": "{cache} · {cause} · last tried at {at}",
-    "description": "One cache a stopped knowledge query or lint could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+    "description": "One cache that a stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
   },
   "attention.stoppedPreparation.directoryUnsafeNext": {
-    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
     "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
   },
   "attention.stoppedPreparation.oversizeNext": {
-    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, each query and lint prepares again what this cache would hold",
+    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, whatever uses this cache prepares again what it would hold",
     "description": "Next step when a preparation cache is over the size Lervo keeps."
   },
   "attention.stoppedPreparation.unreadDetail": {
     "defaultMessage": "{path} · {reason}",
-    "description": "A record of a stopped query or lint, or the folder of such records, that does not read. path is absolute, reason a fixed code."
+    "description": "A record of a cache that was not stored, or the folder of such records, that does not read. path is absolute, reason a fixed code."
   },
   "attention.stoppedPreparation.unreadNext": {
-    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, what stopped queries and lints could not store is unknown",
-    "description": "Next step when a record of a stopped query or lint does not read."
+    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, which caches could not be stored is unknown",
+    "description": "Next step when a record of a cache that was not stored does not read."
   },
   "attention.stoppedPreparation.writeFailedNext": {
-    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
     "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
@@ -99,9 +147,73 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "continuity.residentHealthDamaged.remediation": {
+    "defaultMessage": "Lervo could not read {path} ({cause}): the file is damaged, so whether a knowledge resident runs for this checkout is unknown, not no. Reading it again fails the same way. Move it, with any file beside it whose name starts with the same name, out of the folder; the resident makes a new one at its next write.",
+    "description": "What to do when the record of the background knowledge process is damaged. path is a file relative to the repository, cause SQLite's name for the failure."
+  },
   "continuity.residentHealthUnread.remediation": {
     "defaultMessage": "Lervo could not read {path} ({cause}), so whether a knowledge resident runs for this checkout is unknown, not no. The next report reads it again; if it fails again, look at the file its code is about.",
     "description": "What to do when the record of the background knowledge process does not read. path is a file relative to the repository, cause the failure's fixed code."
+  },
+  "freshness.background.confirmed": {
+    "defaultMessage": "Confirmed {path} still holds for what the background asked: {reasons}",
+    "description": "Line of `lervo knowledge freshness confirm --background` for one question. reasons lists what the document names and what became of it."
+  },
+  "freshness.background.differs": {
+    "defaultMessage": "this checkout holds something else at {paths}",
+    "description": "Line below a question of `lervo knowledge freshness suspects --background`: the document or paths it names differ between the checkout and the folder the background reads. paths lists them."
+  },
+  "freshness.background.differsUnknown": {
+    "defaultMessage": "Lervo could not compare it with this checkout",
+    "description": "Stands in place of freshness.background.differs when the checkout could not be read."
+  },
+  "freshness.background.idRequired": {
+    "defaultMessage": "Freshness confirm --background takes the question IDs that suspects --background prints, one or more.",
+    "description": "A wrong command line of `lervo knowledge freshness confirm --background`."
+  },
+  "freshness.background.noView": {
+    "defaultMessage": "This project has no knowledge store view, so the background asks from the same suspicions as this checkout. Run the command without --background.",
+    "description": "Failure of the same two commands, after the code freshness_no_background_view."
+  },
+  "freshness.background.none": {
+    "defaultMessage": "The background asks about no living document.",
+    "description": "Output of `lervo knowledge freshness suspects --background` when nothing is open."
+  },
+  "freshness.background.notAsked": {
+    "defaultMessage": "freshness_not_asked: {question} is no open question, so nothing was recorded for it. It was answered, or what it asks about changed since it was listed: list the questions again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a question ID that is not open. {question} is the ID."
+  },
+  "freshness.background.notFor": {
+    "defaultMessage": "Freshness {action} takes no --background. It goes with suspects and confirm.",
+    "description": "A wrong command line: `--background` beside an action of `lervo knowledge freshness` that has no such form. {action} is the action's name."
+  },
+  "freshness.background.notKept": {
+    "defaultMessage": "freshness_answer_not_kept: Lervo could not keep the answer about {path}, so the background asks again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a question whose answer the store did not hold after it was written. {path} is the document."
+  },
+  "freshness.background.place": {
+    "defaultMessage": "The background asks about these documents as they are in {root}. Read the document and what it names there, then answer with lervo knowledge freshness confirm --background and the question IDs.",
+    "description": "First line of `lervo knowledge freshness suspects --background`. {root} is a folder."
+  },
+  "freshness.background.stillAsked": {
+    "defaultMessage": "{path}: {count, plural, one {1 reason names} other {{count} reasons name}} no path, so no confirmation answers it and the background asks again.",
+    "description": "Follows the confirmation line when some reasons, such as a command removed from the CLI, cannot be answered this way."
+  },
+  "freshness.background.subject": {
+    "defaultMessage": "a change on the main branch",
+    "description": "Stands for the change in a reason such as \"names src/a.ts, which a change on the main branch changes\", in the lines of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.takesNoPath": {
+    "defaultMessage": "Freshness suspects --background takes no document path.",
+    "description": "A wrong command line of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.unreadable": {
+    "defaultMessage": "Lervo could not read what the background asks, so it is unknown which documents wait. Nothing was recorded.",
+    "description": "Failure of `lervo knowledge freshness suspects --background` and of `confirm --background`, after the code freshness_suspicions_unreadable."
+  },
+  "freshness.background.unreadableDocument": {
+    "defaultMessage": "freshness_document_unreadable: Lervo could not read this document there, so the question has no ID and cannot be answered yet.",
+    "description": "Line below a question of `lervo knowledge freshness suspects --background` whose document is there and cannot be read."
   },
   "freshness.check.notRecorded": {
     "defaultMessage": "document check: no maintenance turn of this repository is recorded yet, so when it last ran is unknown",
@@ -135,9 +247,33 @@
     "defaultMessage": "Lervo health: Find unproven in 7d ({turns, select, counted {{selectedTurns, select, uncounted {unknown} other {{selectedTurns}}}/{turnCount} turns selected governing documents, {cited, select, uncounted {unknown} other {{cited}}} cited{citedUnknown, plural, =0 {} other {, unknown for {citedUnknown} turns}}; } other {}}{injection, select, known {last injection {injectedAgo} ago} other {last recorded injection unknown}}; {references} managed references{reach, select, shorter {; turn checks counted only for the last {countedFor}} other {}}{named, plural, =0 {} other {; {noQuery}/{named} turns changed canon-named paths without a query{queryUnknown, plural, =0 {} other {, {queryUnknown} unknown}}}}{selected, plural, =0 {} other {; {missed}/{governed} turns missed the canon they selected{missedUnknown, plural, =0 {} other {, {missedUnknown} unknown}}}}{unjudged, plural, =0 {} other {; code_paths_unjudged: {unjudged} turns, because a document layout or knowledge policy did not read}}{untold, plural, =0 {} other {; {untold} turns with changes Lervo could not read}}{codePaths, plural, =0 {} other {; {namedPaths, select, uncounted {unknown} other {{namedPaths}}}/{codePaths} changed code paths named by canon}}{replay, select, run {; replay of {replayCases} past changes: recall {recall, select, uncounted {unknown} other {{recall}%}}, precision {precision, select, uncounted {unknown} other {{precision}%}}} other {}}); context preparer.",
     "description": "One line of the health section: no proof in seven days that knowledge search was used. countedFor and injectedAgo are durations such as 2d; selectedTurns, cited, namedPaths, recall and precision are numbers, or uncounted when Lervo has no count; recall and precision are whole percentages."
   },
+  "health.refresh": {
+    "defaultMessage": "Lervo health: {code}: health is not refreshed, because {state, select, resident_not_running {the resident does not run} resident_unread {Lervo could not read whether the resident runs} failed {the last refresh failed {ago} ago} unfinished {the refresh asked for {ago} ago has not ended} slow {the last refresh ended {took} after it was asked for} not_asked {none was asked for since {ago} ago} other {no record says why}}; resident.",
+    "description": "One line of the health section when the repository's health is older than 20 minutes or missing. ago and took are durations such as 42m; code is the fixed code of the failure or of the state."
+  },
   "health.unlinked": {
     "defaultMessage": "Lervo health: no other document links {open, plural, one {{open} canonical document} other {{open} canonical documents}}{alone, plural, =0 {} one { ({alone} more stands alone for a stated reason)} other { ({alone} more stand alone for a stated reason)}}; {asked, select, batch {{itemId} holds {held}, the others wait for the next batch} record {the owner''s delegate gets up to {limit} a day} turn_end {turns that change a file here are asked about up to {limit} a day} nobody {nobody is asked yet} other {who is asked is unknown}}{cause, select, none {} failed { (last look failed: {code})} other { ({code})}}.",
     "description": "One line of the health section: documents that no other document leads to, and who is asked to link, retire, or explain them. open and alone are counts, held is how many the open work record itemId still asks about, limit is a daily bound, and code is a fixed reason code."
+  },
+  "hookDelivery.missUnrecorded": {
+    "defaultMessage": "hook_delivery_miss_unrecorded ({reason}): Lervo could not record what this hook left untold ({deliveries}).",
+    "description": "Error line of a hook that could not even keep the count of what it left untold. deliveries lists each with its cause."
+  },
+  "hookDelivery.unfinished.repositoryHooks": {
+    "defaultMessage": "{code}: Lervo could not read whether this checkout runs its repository''s own hooks, so it let this push without them run.",
+    "description": "As above, for a push that skips Git's hooks."
+  },
+  "hookDelivery.unfinished.sendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that your words broke. The next tool call looks again.",
+    "description": "Told an agent beside a tool call's result. code names what was not finished and why."
+  },
+  "hookDelivery.unfinished.workChange": {
+    "defaultMessage": "{code}: Lervo could not finish looking for changes of your work. {cause, select, deadline {The next tool call goes on from there. While reading all of it takes several calls, this line may come only once.} other {The next tool call looks again.}}",
+    "description": "As above, for changes others made to the agent's work records. cause is deadline when the time ran out, as it does while a new process reads a long history over many calls; the line then comes once."
+  },
+  "hookDelivery.unfinished.writtenSendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that this checkout''s commits broke. The next tool call looks again.",
+    "description": "As above, for the text the agent committed."
   },
   "hookTimes.band.none": {
     "defaultMessage": "{band}: none answered",
@@ -320,16 +456,28 @@
     "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."
   },
   "preparation.stoppedUnrecorded": {
-    "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
+    "description": "Process warning. A stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
-    "defaultMessage": "Lervo could not remove {record}, which says that a stopped preparation left a cache unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
+    "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
+  },
+  "turn.heldUnended": {
+    "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnread": {
+    "defaultMessage": "held_turn_unread: Lervo could not read whether this prompt came inside a turn that a Stop hook held ({failure}). Work that turn did before this prompt does not count for its end.",
+    "description": "In the prompt hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnrecorded": {
+    "defaultMessage": "held_turn_not_recorded: Lervo could not record that it held this turn ({failure}). If a notification comes before the turn ends, work done before it may not count.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
   },
   "turn.stoppedUnread": {
     "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",
@@ -414,6 +562,46 @@
   "unlinked.webUnread": {
     "defaultMessage": "Lervo could not look at this checkout''s links ({failure}).",
     "description": "The links of the checkout could not be read. failure is the error's own text."
+  },
+  "turnLines.governance": {
+    "defaultMessage": "the last turn's document check, which nothing shows again",
+    "description": "Part of turnLines.leftOut: the line that names documents the agent's last turn did not read or change."
+  },
+  "turnLines.learned": {
+    "defaultMessage": "what Lervo learned, which comes with a later prompt",
+    "description": "Part of turnLines.leftOut: the line on rules and lessons Lervo learned."
+  },
+  "turnLines.leftOut": {
+    "defaultMessage": "Lervo left lines out of this prompt for space, on: {items}.",
+    "description": "Last line of a prompt's Lervo context. items is a list of the turnLines messages, joined by semicolons."
+  },
+  "turnLines.pointer": {
+    "defaultMessage": "documents this prompt names (`lervo knowledge query`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.repeat": {
+    "defaultMessage": "owner rules you broke more than once today (`lervo knowledge rules violations`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.summary": {
+    "defaultMessage": "documents your last turn moved into or out of the summary set (`lervo knowledge freshness status` lists the set, not the change)",
+    "description": "Part of turnLines.leftOut. The summary set is Lervo's list of the documents most linked to. The command is literal."
+  },
+  "turnLines.suspect": {
+    "defaultMessage": "documents your last turn may have made outdated (`lervo knowledge freshness suspects`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.turnEnd": {
+    "defaultMessage": "that Lervo could not read what your last turn left open (`lervo knowledge freshness suspects`)",
+    "description": "Part of turnLines.leftOut: the line saying that the stored turn ends could not be read. The command is literal."
+  },
+  "turnLines.unlinked": {
+    "defaultMessage": "documents your last turn left without a link (`lervo knowledge unlinked`)",
+    "description": "Part of turnLines.leftOut: the line that names documents no other document links to. The command is literal."
+  },
+  "turnLines.work": {
+    "defaultMessage": "your work records (`lervo work list`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

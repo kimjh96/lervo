@@ -94,15 +94,16 @@ const NOTHING_SHOWN = {
 
 /**
  * The text a provider's notice is answered with before the rules (ADR-1112): the session's owner
- * rules where its prompts carry them, and what only its newest ended turn holds. The turn the notice
- * opens ends as the newest one, so a line left for the next prompt would never be told. Every other
- * line that is told once waits there until it is shown.
+ * rules where its prompts carry them, and what only its newest ended turn holds, or that it could not
+ * be read. The turn the notice opens ends as the newest one, and its end sets a damaged store aside,
+ * so a line left for the next prompt would never be told. Every other line that is told once waits
+ * there until it is shown.
  */
 function noticeContext(
-  { governance, unlinkedDocuments, summaryChange }: PreparedTerminalPromptContext,
+  { governance, unlinkedDocuments, turnEndUnread, summaryChange }: PreparedTerminalPromptContext,
   knowledge: string | null,
 ): string {
-  return [knowledge, governance?.line, unlinkedDocuments?.line, summaryChange]
+  return [knowledge, governance?.line, unlinkedDocuments?.line, turnEndUnread, summaryChange]
     .filter((text) => typeof text === "string")
     .join("\n\n");
 }

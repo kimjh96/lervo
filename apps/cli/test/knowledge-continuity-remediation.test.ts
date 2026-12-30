@@ -19,13 +19,18 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
   });
 
   it("says that a damaged record of the residents leaves them unknown", () => {
-    const remedy = continuityRemediation({
-      code: "resident_health_unread",
-      severity: "attention",
-      detail: "SQLITE_NOTADB",
-    });
-    expect(remedy).toContain(".lervo/state/knowledge/resident-health.sqlite (SQLITE_NOTADB)");
-    expect(remedy).toContain("unknown, not no");
+    const remedy = (detail: string) =>
+      continuityRemediation({ code: "resident_health_unread", severity: "attention", detail });
+    for (const damaged of ["SQLITE_NOTADB", "SQLITE_CORRUPT"]) {
+      expect(remedy(damaged)).toContain(
+        `.lervo/state/knowledge/resident-health.sqlite (${damaged})`,
+      );
+      expect(remedy(damaged)).toContain("unknown, not no");
+      expect(remedy(damaged)).toContain("Move it, with any file beside it");
+    }
+    // A read that may succeed the next time never asks for the file to be moved.
+    expect(remedy("SQLITE_BUSY")).toContain("The next report reads it again");
+    expect(remedy("SQLITE_BUSY")).not.toContain("Move it");
   });
 
   it("names what ends a stop for a missing Lervo setup, which no retry ends (ADR-0987)", () => {

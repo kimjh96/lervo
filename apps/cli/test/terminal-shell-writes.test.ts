@@ -125,6 +125,28 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     );
   });
 
+  it("runs a program Lervo does not read as any other call, with what a look finds as context (ADR-1136)", async () => {
+    look.changed = ["web/a.ts"];
+    const inFolder = { ...edit, scope: { ...edit.scope, paths: ["web/**"] } };
+    const program = (rule: KnowledgeRuleProfile, now: Date) =>
+      readShellWrites({
+        executionRoot: "/repo",
+        calls: [possible] as never,
+        triggers: [possible],
+        session: waiting,
+        rules: { rules: [rule] },
+        now,
+      });
+    // Not before the interval, and not for a rule that names only some paths.
+    expect((await program(edit, after(9_999))).written).toBeNull();
+    expect((await program(inFolder, after(10_000))).written).toBeNull();
+    expect(look.looks).toBe(0);
+    expect((await program(edit, after(10_000))).written).toEqual({
+      kind: "written",
+      paths: ["web/a.ts"],
+    });
+  });
+
   it("does not look before the interval, or while no rule for editing is awaited", async () => {
     expect((await at([read], waiting, after(9_999))).written).toBeNull();
     await at([read], { ...waiting, delivered: held }, after(60_000));
@@ -524,93 +546,5 @@ describe("a commit in another checkout (ADR-0936)", () => {
       directories: ["/side"],
     });
     expect(next.after(left, given).committedElsewhere).toBeUndefined();
-  });
-});
-
-describe("a program that may commit what earlier commands wrote (ADR-1067)", () => {
-  /** A rule for editing one folder, held as the ID a read named it by. */
-  const inFolder: KnowledgeRuleProfile = {
-    ...edit,
-    ruleId: `rule_${"f".repeat(24)}`,
-    contentHash: `sha256:${"f".repeat(64)}`,
-    scope: { ...edit.scope, paths: ["web/**"] },
-  };
-  const next = (
-    trigger: KnowledgeDeliveryTrigger,
-    session: TerminalKnowledgeSession,
-    now: Date,
-    call: object = trigger,
-  ) =>
-    readShellWrites({
-      executionRoot: "/repo",
-      calls: [call] as never,
-      triggers: [trigger],
-      session,
-      rules: { rules: [edit, inFolder] },
-      now,
-    });
-  const named = { ...waiting, delivered: held };
-
-  it("is looked at at once and held, though only a rule for some paths is awaited", async () => {
-    look.changed = ["web/a.ts"];
-    const writes = await next(possible, named, after(1));
-    expect(look.looks).toBe(1);
-    expect(writes.written).toEqual({ kind: "written", paths: ["web/a.ts"], held: true });
-    // Held, it ran nothing: the same writes are looked at when it is repeated.
-    const kept = writes.after(named, { denied: true, writtenRulesLeft: true, remembers: false });
-    expect(kept.unprovenWrites).toEqual(named.unprovenWrites);
-  });
-
-  it("does not look for a read then, nor for a program once every rule for editing is held", async () => {
-    look.changed = ["web/a.ts"];
-    expect((await next(read, named, after(20_000))).written).toBeNull();
-    const all = { ...named, delivered: { ...held, [inFolder.ruleId]: inFolder.contentHash } };
-    expect((await next(possible, all, after(20_000))).written).toBeNull();
-    expect(look.looks).toBe(0);
-  });
-
-  it("leaves a read unheld for the files a look finds", async () => {
-    look.changed = ["web/a.ts"];
-    expect((await next(read, waiting, after(10_000))).written).toEqual({
-      kind: "written",
-      paths: ["web/a.ts"],
-    });
-  });
-
-  it("is held for what no look could see, and looks again only at the interval", async () => {
-    look.changed = null;
-    const failed = await next(possible, named, after(1));
-    expect(failed.written).toEqual({ kind: "written", paths: [], unseen: true, held: true });
-    const left = failed.after(named, given);
-    expect(left.unprovenWrites?.lookedAt).toBe(after(1).toISOString());
-    expect((await next(possible, left, after(2))).written).toEqual(failed.written);
-    expect(look.looks).toBe(1);
-    await next(possible, left, after(10_001));
-    expect(look.looks).toBe(2);
-  });
-
-  it("is held after an emptying for the files the session wrote before it", async () => {
-    const { unprovenWrites: _none, ...proven } = named;
-    const emptied = emptiedKnowledgeSession({ ...proven, writtenPaths: ["web/a.ts"] }, start);
-    expect((await next(possible, emptied, after(1))).written).toEqual({
-      kind: "written",
-      paths: ["web/a.ts"],
-      held: true,
-    });
-  });
-
-  it("is looked for in each other checkout it ran in, at the next call", async () => {
-    look.others = { "/side": [] };
-    const call = { ...possible, directories: ["/side", "/another-project"] };
-    const ran = await next(possible, EMPTY_TERMINAL_KNOWLEDGE_SESSION, start, call);
-    const denied = { ...given, denied: true };
-    expect(ran.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, denied).committedElsewhere).toBeUndefined();
-    const left = ran.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given);
-    expect(left.committedElsewhere).toEqual({ since: start.toISOString(), directories: ["/side"] });
-    look.elsewhere = { files: [{ path: "web/b.ts", at: 1 }], unseen: [] };
-    expect((await next(possible, left, after(1))).written).toMatchObject({
-      paths: ["web/b.ts"],
-      held: true,
-    });
   });
 });

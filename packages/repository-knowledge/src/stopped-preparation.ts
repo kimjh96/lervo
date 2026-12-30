@@ -15,8 +15,8 @@ import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js
 /**
  * What stopped preparations could not store (ADR-0838, item 4). A preparation that ends reports it
  * in its result; one that a deadline or a failure stops has no result, and a hook's snapshot has
- * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches' own and not in it, because theirs may be what is
- * broken.
+ * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches'
+ * own and not in it, because theirs may be what is broken.
  *
  * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
  * is never written over, and is removed only by a try later than its name says, so whatever order
@@ -41,7 +41,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "document-facts": true,
 };
 
-/** One cache that the last preparation to try could not store before it was stopped. */
+/** One cache that the last preparation to try could not store, and had no result to name it in. */
 export interface StoppedPreparationRecord {
   /** When that preparation last tried to store it. */
   at: string;
@@ -59,6 +59,13 @@ type RecordFailure =
   | { code: "preparation_cache_directory_unsafe" }
   | { code: "preparation_cache_write_failed"; reason: string };
 
+/**
+ * Where a preparation that ends says what it could not store: in a record here, or in its result
+ * alone. Only a command whose output names it to whoever ran it says "result". Every other caller
+ * drops that part of a result, as a hook, the resident, and knowledge maintenance do.
+ */
+export type UnstoredPreparationReport = "result" | "record";
+
 /** What a process warning says when the records do not say what is true. */
 const WARNING_TYPE = "LervoPreparationWarning";
 /** What the warnings are given when the code alone says why. */
@@ -66,12 +73,17 @@ const NO_REASON = "none";
 
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
- * failed to store is recorded, and the stop is thrown as it was; when it ends, its result names
- * them. Either way each cache it tried tells how that cache is now, so the records of earlier tries
- * go. It says nothing of a cache it did not try, nor of what came after its own try.
+ * failed to store is recorded, and the stop is thrown as it was; when it ends, they are recorded too
+ * unless `unstoredTo` says that its result is shown. Either way each cache it tried tells how
+ * that cache is now, so the records of earlier tries go. It says nothing of a cache it did not try,
+ * nor of what came after its own try.
  */
 export async function settlingStoppedPreparation<T>(
-  input: { root: string; store: Pick<PreparationCacheStore, "tried"> },
+  input: {
+    root: string;
+    store: Pick<PreparationCacheStore, "tried">;
+    unstoredTo?: UnstoredPreparationReport | undefined;
+  },
   prepare: () => Promise<T>,
 ): Promise<T> {
   const { root, store } = input;
@@ -79,15 +91,14 @@ export async function settlingStoppedPreparation<T>(
     await recordUnstoredPreparation(input);
     throw error;
   });
-  await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
+  if (input.unstoredTo === "result")
+    await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
+  else await recordUnstoredPreparation(input);
   return prepared;
 }
 
-/**
- * Records each cache that `store` tried and failed to store, for a preparation that has no result
- * to name it in: one that was stopped, or one whose caller has nobody to tell, as a hook.
- */
-export async function recordUnstoredPreparation(input: {
+/** Records each cache that `store` tried and failed to store. */
+async function recordUnstoredPreparation(input: {
   root: string;
   store: Pick<PreparationCacheStore, "tried">;
 }): Promise<void> {
@@ -177,7 +188,7 @@ function warnOf(failure: RecordFailure, text: (reason: string) => string): void 
 }
 
 /**
- * The last failure that stopped preparations left of each cache. Only a folder that is not there
+ * The last recorded failure to store each cache. Only a folder that is not there
  * means that none left anything.
  */
 export async function readStoppedPreparationRecords(

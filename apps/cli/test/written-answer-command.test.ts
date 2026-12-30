@@ -12,6 +12,7 @@ import {
   unansweredBreaksAtStop,
   writtenSendBackWithinHook,
 } from "../src/written-send-back-delivery.js";
+import { toldBy } from "./hook-delivery-fixture.js";
 import { storeCommandIo } from "./knowledge-store-command-fixture.js";
 import { git } from "./knowledge-store-fixture.js";
 import {
@@ -33,7 +34,9 @@ beforeEach(() => vi.mocked(holdingRecords).mockReset());
 /** A checkout whose agent was told of its break, and whose turn is at its first end. */
 async function told() {
   const { root, checkout } = await broken();
-  expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).not.toBeNull();
+  expect(
+    await toldBy(writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)),
+  ).not.toBeNull();
   const [item] = (await readWrittenRecord(root, root))!.breaks;
   const answer = async (...args: string[]) => {
     const io = storeCommandIo(root);

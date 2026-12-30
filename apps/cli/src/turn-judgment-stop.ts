@@ -29,7 +29,7 @@ import {
   violatedRuleIds,
   violationPlace,
 } from "./turn-judgment-hold.js";
-import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
+import { openTurnJudgmentOffset } from "./terminal-turn-start.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import {

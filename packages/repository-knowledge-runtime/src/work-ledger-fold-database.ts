@@ -9,6 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   isSqliteLockContention,
   openSqliteDatabase,
+  SQLITE_UNUSABLE_FILE_RESULTS,
   sqliteResultName,
 } from "@lervo/sqlite-connection";
 
@@ -81,7 +82,7 @@ export function openFoldDatabase(
   if (!(opened instanceof Error)) return placed(opened, join(directory, file));
   if (isSqliteLockContention(opened)) return { refused: refused("busy") };
   const code = failureCode(opened);
-  if (readOnly || (code !== "SQLITE_NOTADB" && code !== "SQLITE_CORRUPT"))
+  if (readOnly || !SQLITE_UNUSABLE_FILE_RESULTS.has(code))
     return { refused: refused("unwritable", { code }) };
   // A projection that does not read is folded again from the store's events (invariant 4).
   for (const suffix of FOLD_FILE_PARTS) rmSync(join(directory, file + suffix), { force: true });

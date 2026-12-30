@@ -9,12 +9,14 @@ import {
 } from "./resident-log-conditions.js";
 import { stampedTextLine, type ResidentLogStamp } from "./resident-log-stamp.js";
 
-/** What the host itself does for its residents, beside each resident's own steps. */
-export type HostResidentFailureSubject = ResidentFailureSubject | "resident_start" | "host_scan";
+/** What a host or its command does for the residents, beside each resident's own steps. */
+export type HostResidentFailureSubject =
+  ResidentFailureSubject | "health_refresh_record" | "resident_start" | "host_scan";
 
 const SUBJECT_TEXT: Record<HostResidentFailureSubject, string> = {
   convergence: "Knowledge convergence failed",
   health_refresh: "Repository health refresh failed",
+  health_refresh_record: "Record of the repository health refresh failed",
   resident_state: "Record of the resident's state failed",
   continuity: "Convergence continuity failed",
   ownership: "Check of the convergence owner failed",

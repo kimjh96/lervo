@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (the attention report, the audit view), [ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (the prompt line of a repeat), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Visible)
+Amended by: [ADR-1133](../delivery-evidence/1133-check-a-suspected-break-in-the-turn-it-stands-in.md)
 Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [how often a confirmed turn violation is wrong](../../../../evidence/quality/owner-rule-turn-judge-error.md)
 
 ## Context
@@ -11,7 +12,7 @@ A turn judgment and its independent check are both answers of a model, and Lervo
 
 Of 64 confirmations of four rules, two from each of two projects, read again with their whole turn, 16 were no violation and 3 could not be told. Two changes of the judgment's text were then measured on the same turns, against a bar fixed first. Neither met it.
 
-A second sample then took suspected breaks of the rules in force, without `6521fb1a`, whose scope is being clarified, and without Lervo's promise requirement. 29 rules brought a case. Of 65 confirmations, under 20 rules, 42 were no violation and 1 could not be told. Its numbers replaced the first sample's in what Lervo shows.
+A second sample then took suspected breaks of the rules in force, without `6521fb1a`, whose scope is being clarified, and without Lervo's promise requirement. 29 rules brought a case. Of 65 confirmations, under 20 rules, 42 were no violation and 1 could not be told. Its numbers replaced the first sample's in what Lervo shows, until those of the check of ADR-1133 replaced them on 2026-12-30.
 
 The two samples disagree on `1bc7d2d1`, a frequent rule that both hold from the same project. The first read 16 of 19 confirmations as breaks, the second none of 15. The samples and the way they were read both differ, so which of the two made the difference is not known.
 

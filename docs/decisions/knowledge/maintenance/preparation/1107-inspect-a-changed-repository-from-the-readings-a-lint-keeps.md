@@ -5,7 +5,7 @@ Decision date: 2026-12-29
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (which commands use the kept caches)
 Amends: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (who keeps the facts, and a scan handed in with them)
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (an inspection that plans without applying passes the cache of file readings too)
-Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (a snapshot that completes records what it could not store)
+Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (a snapshot, and an inspection in the background, record what they could not store also when they complete)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the structural plans take unit identities too)
 Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (the background recording keeps its readings)
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
@@ -50,7 +50,7 @@ Three do not, because they have almost nothing to gain:
 
 ### Failure meaning
 
-A cache that could not be stored is named once, code first. A command names it on its error output, and the resident in its log, with the time and the repository (`apps/cli/src/resident-projection-command.ts`). A snapshot has nobody to tell, because a hook's output belongs to the provider. So it leaves the record of [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4, also when it completes, and `lervo application attention` shows it until a later try stores the cache. The result and its exit code do not change, and the next run prepares that cache again. A cache that cannot be read counts as absent.
+A cache that could not be stored is named once, code first. A command names it on its error output. A snapshot has nobody to tell, because a hook's output belongs to the provider, and nobody asked for the inspection that the resident records. So both leave the record of [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4, also when they complete, and `lervo application attention` shows it until a later try stores the cache, or a command that tries it completes and names it in its output. Until `pli_6b64b62b` a completed background inspection removed the records that a hook had left, though nothing was stored, and only the resident's log said so (found by Orin's review). The log still names each one, with the time and the repository (`apps/cli/src/resident-projection-command.ts`). It alone names a relation web that was not stored and histories that moved while they were read, because neither is a failed write of a cache that a record can name. The result and its exit code do not change, and the next run prepares that cache again. A cache that cannot be read counts as absent.
 
 ## Measurements
 
@@ -87,7 +87,16 @@ The snapshot IDs were equal after all five. The first run, with nothing kept yet
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
-These are builds in a checkout. The times of an installed release are unknown.
+These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
+
+`lervo terminal status` was compared in two installed releases on 2026-12-30: 0.111.4, without the kept readings, and 0.111.5, with them. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
+
+| Installed release | Wall time, median | Range          | CPU time, median | Range          |
+| ----------------- | ----------------: | -------------- | ---------------: | -------------- |
+| 0.111.4           |            44.6 s | 30.7 to 49.4 s |           20.7 s | 19.7 to 21.1 s |
+| 0.111.5           |            10.2 s | 7.6 to 32.8 s  |            6.4 s | 6.1 to 13.6 s  |
+
+The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could not store the Git histories, because the Git directory changed while it read them, and the second prepared them again. The answers were equal after four of the eight edits and differed only in `activation` and `runtimeActivation` after the other four. The target of 1 s for a frequent command is still missed.
 
 ## What still follows the size of the repository
 
@@ -109,5 +118,7 @@ The last two need plans that keep what they decided of one file. `pli_047485cc` 
 - `apps/cli/test/terminal-status-kept-readings.test.ts`: the inspection finds the same with and without kept readings, a second inspection asks Git for no document's authors, the recording in the background finds what a whole inspection finds after edits of code and of a document, and each cache that could not be stored is named once.
 - `apps/cli/test/terminal-declaration-kept-readings.test.ts`: a declaration through the real hooks stores its readings, and one that cannot names each cache once and finds the same.
 - `apps/cli/test/terminal-knowledge-snapshot.test.ts`, `apps/cli/test/resident-projection-prefetch.test.ts`, and `apps/cli/test/resident-projection-command.test.ts`: the snapshot from kept readings is that of a whole scan and keeps its own, the resident records the lifecycle from kept readings (`apps/cli/src/resident-projection-prefetch.ts`), and its log names what could not be kept.
-- `packages/repository-knowledge/test/stopped-preparation.test.ts`: a snapshot that completes or fails records a cache it could not store, and a later one that stores it removes the record.
+- `packages/repository-knowledge/test/stopped-preparation.test.ts`: a snapshot that completes or fails, and an inspection scan that nobody asked for, record a cache they could not store, and a later one that stores it removes the record.
+- `apps/cli/test/terminal-knowledge-lifecycle-steps.test.ts`: the inspection names an instruction bootstrap that has something to do, and a lint that is partial or not valid.
+- `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: attention shows each cache and Git history that a background recording could not store, until a later recording stores it or a command names it.
 - Ten faults were planted one at a time where the readings, the facts, and the web are handed over and named. The first run caught seven. The other three only made the inspection slower or silent, so `terminal-status-kept-readings.test.ts` now checks what each step is handed and that a web that was not stored is named. With that each of the ten is caught.

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7deae5a5d3bd1e30cdd82972"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health is refreshed at a higher priority that still yields to your own work, a prompt that finds it old names the cause, and events of several types are read faster"

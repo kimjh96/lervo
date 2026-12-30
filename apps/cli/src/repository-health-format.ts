@@ -220,6 +220,15 @@ function unknownLines(
   };
 }
 
+/** Why health is old or missing (ADR-1126), beside the measures that are unknown for it. */
+function refreshLine(health: RepositoryHealthProjectionV1, now: Date): string[] {
+  const refresh = health.refresh;
+  if (refresh === undefined) return [];
+  const ago = duration(refresh.since === null ? null : now.getTime() - Date.parse(refresh.since));
+  const took = duration(refresh.tookMilliseconds);
+  return [messageText("health.refresh", { state: refresh.state, code: refresh.code, ago, took })];
+}
+
 /**
  * Rendering is pure. A healthy repository costs no bytes. Each gap is one line naming the actor
  * that handles it; nothing is owner work (ADR-0561): held changes collapse into one Lervo debt
@@ -300,6 +309,7 @@ export function formatRepositoryHealth(
     if (unlinked !== null) lines.push(unlinked);
   }
   if (m.find.status === "gap" && m.find.value !== null) lines.push(findLine(m.find.value, now));
+  lines.push(...refreshLine(projection, now));
   const unknown = unknownLines(m);
   if (unknown !== null) lines.push(unknown.whole);
   const tag = ` [age ${age}]`;

@@ -4,6 +4,7 @@ import type {
 } from "@lervo/application-contract";
 import { OWNER_RULE_JUDGMENT_ERROR_SUMMARY } from "@lervo/repository-knowledge";
 
+import { hookDeliverySummary } from "./hook-delivery-attention.js";
 import { linkedWorktreeHookSummary } from "./linked-worktree-hook-attention.js";
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
@@ -96,6 +97,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.count} missed · ${Object.entries(item.reasons)
       .map(([reason, count]) => `${reason} ${count}`)
       .join(", ")} · since ${item.firstAt}`,
+  hook_delivery_unfinished: hookDeliverySummary,
   session_block_large: sessionBlockSummary,
   session_block_unsupported: sessionBlockSummary,
   session_block_unchecked: sessionBlockSummary,

@@ -100,7 +100,6 @@ export function shellStatementCalls(
 ): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   const possible = new Set<string>();
-  const ranIn = new Set<string>();
   const written = new Set<string>();
   let unread = false;
   const readStatement = (statement: Words, words: readonly string[], directory: string) => {
@@ -117,8 +116,6 @@ export function shellStatementCalls(
       return;
     }
     unread = true;
-    const runsIn = shellActionDirectory(words, directory);
-    if (runsIn !== null && runsIn !== workingDirectory) ranIn.add(runsIn);
     const named = namedPaths(statement, directory);
     // A statement that names nothing may still write where a `cd` took it.
     if (named.length === 0 && directory !== workingDirectory) named.push(directory);
@@ -142,8 +139,7 @@ export function shellStatementCalls(
     else if (words.length > 0) readStatement(statement, words, directory);
     directories.leave(statement);
   }
-  const elsewhere = ranIn.size === 0 ? {} : { directories: [...ranIn] };
-  if (unread) calls.push({ kind: "write", paths: [...possible], possible: true, ...elsewhere });
+  if (unread) calls.push({ kind: "write", paths: [...possible], possible: true });
   if (written.size > 0) calls.push({ kind: "write", paths: [...written] });
   return calls;
 }

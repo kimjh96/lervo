@@ -1,7 +1,7 @@
 // ADR-0728: every prompt answer and every covered tool answer ends with the owner rules placed in
 // `every_reply` (ADR-0729), after all other Lervo context; the second `PreToolUse` group prints
 // only those rules. ADR-0822: a prompt answer carries them in full, a tool answer by title.
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +29,7 @@ import { DisabledTerminalStageObservation } from "../src/terminal-stage-observat
 import { recordTurnGovernance } from "../src/turn-governance.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
 import { storeGoverningIndex } from "./governing-index-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 import { deliveries, selectWriter } from "./knowledge-delivery-fixture.js";
 import { ruleId } from "./knowledge-store-fixture.js";
 
@@ -198,12 +199,12 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await say("Go on.")).not.toContain("Lervo check:");
   });
 
-  it("tells the summary change of the session's last turn with a notice, whose own turn leaves a newer set (ADR-1112)", async () => {
+  /** A session whose turns end one after the other, each leaving what it found. */
+  async function endingTurns() {
     const root = await everyReplyCheckout(roots, [ruleId]);
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
     await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    const line = "Lervo: README.md leaves the summary set (3 areas, needs 4).";
-    const ended = (digit: string, at: number, summaryNotice?: string) =>
+    const ended = (digit: string, at: number, summaryNotice?: string, checkout = root) =>
       updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
         ...sets,
         {
@@ -218,18 +219,85 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
           documents: [],
           truncatedCount: 0,
           sessionDigest: sha256("session-1"),
-          checkoutDigest: sha256(root),
+          checkoutDigest: sha256(checkout),
           checkedCommits: [],
           ...(summaryNotice === undefined ? {} : { summaryNotice }),
         },
       ]);
     const prompt = (text: string) =>
       hook(root, [], { hook_event_name: "UserPromptSubmit", prompt: text });
+    return { root, ended, prompt };
+  }
+
+  it("tells the summary change of the session's last turn with a notice, whose own turn leaves a newer set (ADR-1112)", async () => {
+    const { ended, prompt } = await endingTurns();
+    const line = "Lervo: README.md leaves the summary set (3 areas, needs 4).";
     await ended("1", Date.now() - 60_000, line);
     expect(await prompt("What changed?")).toContain(line);
     expect(await prompt(NOTICE)).toContain(line);
     await ended("2", Date.now());
     expect(await prompt("Go on.")).not.toContain(line);
+  });
+
+  it.each([200, 800, 1200])(
+    "shows the summary changes of two checkouts, %i characters each, or says that it left them out",
+    async (size) => {
+      const { root, ended, prompt } = await endingTurns();
+      const at = Date.now() - 60_000;
+      const changes = ["1", "2"].map((digit) =>
+        `Lervo: docs/${digit}.md leaves the summary set (3 areas, needs 4). `.padEnd(size, digit),
+      );
+      await ended("1", at, changes[0]);
+      await ended("2", at, changes[1], `${root}-other`);
+      const told = await prompt("What changed?");
+      const shown = changes.filter((change) => told!.includes(change)).length;
+      if (size === 200) expect(shown).toBe(2);
+      if (size === 1200) expect(shown).toBeLessThan(2);
+      const leftOut = told!.split("\n").filter((line) => line.startsWith("Lervo left lines out"));
+      expect(leftOut.some((line) => line.includes("`lervo knowledge freshness status`"))).toBe(
+        shown < 2,
+      );
+    },
+  );
+
+  // The turn this prompt opens replaces the check as it ends, so a check left out is never told.
+  it("tells the last turn's document check and names what waits, however long the other lines are", async () => {
+    const { root, ended, prompt } = await endingTurns();
+    const code = "apps/cli/src/upgrade.ts";
+    const canon = Array.from(
+      { length: 5 },
+      (_, index) => `docs/decisions/000${index}-${"upgrade-".repeat(20)}.md`,
+    );
+    await storeGoverningIndex(root, Object.fromEntries(canon.map((path) => [path, [code]])));
+    await recordTurnGovernance({
+      root,
+      session: terminalProviderSessionDigest("claude", "session-1"),
+      turnKey: "evt_ended",
+      changes: { told: [{ checkout: root, paths: [code] }], untold: [] },
+      selectedPaths: canon,
+      steps: { status: "observed", steps: [], unjudged: [] },
+      query: "ran",
+      at: new Date().toISOString(),
+    });
+    await ended("1", Date.now() - 60_000, "Lervo: a summary change. ".repeat(130));
+    const told = (await prompt("What changed?"))!;
+    for (const path of canon) expect(told).toContain(path);
+    expect(told).toContain("Lervo left lines out");
+    expect(told).toContain("`lervo knowledge freshness status`");
+  });
+
+  it("says with a notice that a damaged store could not be read, which the notice's own turn sets aside", async () => {
+    const { root, ended, prompt } = await endingTurns();
+    await ended("1", Date.now() - 60_000);
+    await writeFile(
+      join(root, ".lervo/state/knowledge/freshness-suspicions/sets.json"),
+      "{ damaged",
+    );
+    const unread = "freshness_turn_delta_unread";
+    expect(await prompt(NOTICE)).toContain(unread);
+    expect(await prompt("What is left?")).toContain(unread);
+    await ended("2", Date.now());
+    expect(await prompt("Go on.")).not.toContain(unread);
   });
 
   it("records each prompt and tool answer's ending with its form and what the call does (ADR-0853)", async () => {
@@ -307,11 +375,14 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await say("Go on.")).not.toContain("Reply in two sentences.");
   });
 
-  it("reads a prompt's rules until the hook's deadline, and makes a ready answer wait 1.5 s at most", async () => {
+  it("reads a prompt's rules until the hook's deadline, and makes a ready answer wait its limit at most", async () => {
     const root = await everyReplyCheckout(roots, [ruleId]);
+    limitedTo({ everyReplyEnding: 50 });
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
     const slow = {
       storeDirectory: async (evidenceRoot: string) => {
-        await new Promise((done) => setTimeout(done, 1_800));
+        await held;
         return knowledgeStoreDirectoryOf(evidenceRoot);
       },
       openStore: openKnowledgeStoreStorage,
@@ -323,11 +394,12 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
         hook: "prompt",
         form: "full",
         now: new Date(),
-        deadline: performance.now() + 15_000,
+        deadline: performance.now() + 60_000,
       },
       slow,
     );
     expect(await everyReplyEndingInTime(reading)).toBeNull();
+    release();
     expect((await reading)?.text).toBe(ENDING);
   });
 

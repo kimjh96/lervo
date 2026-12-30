@@ -16,6 +16,6 @@ A linked worktree of a registered repository never reads or writes its own cache
 
 Unsafe paths, oversized bytes, and persistence failures leave the freshly scanned identity available. A racing producer can lose its disposable temporary file without changing the computed result. These safeguards govern this knowledge-snapshot cache, not every repository snapshot or search cache.
 
-Revision disagreement prevents publication, but the function still returns the scan's snapshot ID. This guard does not independently prove that every returned scan came from an unchanged repository. The cache stores coordinates, not source bodies, and is not a lifecycle-current receipt.
+Revision disagreement prevents publication, but the function still returns the scan's snapshot ID. This guard does not independently prove that every returned scan came from an unchanged repository. It compares revisions only: when files change while the scan reads them and are put back before the confirming snapshot, the identity of the bytes in between is cached under the revision. Forced to happen, this left a wrong identity in 6 of 30 runs, before and after ADR-1107 alike; how often it happens in use is unknown, and `pli_9c1ea048e4c10e645da07a66` holds it. The cache stores coordinates, not source bodies, and is not a lifecycle-current receipt.
 
 These safeguards reflect the supplied runtime implementation specification. This documentation reconciliation does not independently verify implementation bytes, successful cache publication, installed latency, or background lifecycle completion.

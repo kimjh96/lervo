@@ -174,6 +174,12 @@ export const conversationRangeMessageSchema = {
      * that asks receives it.
      */
     withSequence: { type: "boolean" },
+    /**
+     * True for a client that takes a stored page only from an index its session host has brought to
+     * the provider's transcript. Any other index can lack what that transcript holds, so the session
+     * host answers `session_not_found` for it, as for a session that left none.
+     */
+    synced: { type: "boolean" },
   },
 } as const;
 

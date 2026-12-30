@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -8,7 +8,12 @@ import {
   type ConvergenceContinuityPolicyBody,
 } from "../src/continuity-policy.js";
 import { DEFAULT_CONTINUITY_CEILINGS } from "../src/default-continuity-policy.js";
-import { RESIDENT_HEALTH_PATH, residentHealthFailure } from "../src/resident-health.js";
+import {
+  inspectKnowledgeResidentHealth,
+  recordKnowledgeResidentHealth,
+  RESIDENT_HEALTH_PATH,
+  residentHealthFailure,
+} from "../src/resident-health.js";
 
 let root: string;
 let policyPath: string;
@@ -58,6 +63,18 @@ it("tells a damaged record of the residents from an absent one", async () => {
   expect(await residentFindings()).toEqual([
     { code: "resident_health_unread", severity: "attention", detail: "SQLITE_NOTADB" },
   ]);
+});
+
+it("reads again once a damaged record is moved away and a resident writes", async () => {
+  const health = resolve(root, RESIDENT_HEALTH_PATH);
+  await mkdir(dirname(health), { recursive: true, mode: 0o700 });
+  await writeFile(health, "not a database at all ".repeat(400), { mode: 0o600 });
+  const write = () =>
+    recordKnowledgeResidentHealth({ repositoryRoot: root, workerId: "w", state: "idle" });
+  await expect(write()).rejects.toThrow();
+  await rename(health, resolve(root, "damaged.sqlite"));
+  await write();
+  expect((await inspectKnowledgeResidentHealth(root)).state).toBe("idle");
 });
 
 it("names a failed read by a code alone, never by its words or a path", () => {

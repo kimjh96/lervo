@@ -14,10 +14,10 @@ describe("how often a confirmed violation is wrong (ADR-0924)", () => {
 
   it("says the rule at hand is unmeasured and names the sample with every outcome", () => {
     expect(OWNER_RULE_JUDGMENT_ERROR_TEXT).toBe(
-      "A confirmation can be wrong; how often for this rule is unknown. In a sample of 20 owner rules from 2 projects, 42 of 65 confirmations read again did not break the rule and 1 could not be told.",
+      "A confirmation can be wrong; how often for this rule is unknown. In a sample of 16 owner rules from 2 projects, checked over whole turns, 35 of 78 confirmations read again did not break the rule and 1 could not be told.",
     );
     expect(OWNER_RULE_JUDGMENT_ERROR_SUMMARY).toBe(
-      "how often wrong for this rule unknown; in a sample of 20 rules, 42 of 65 wrong, 1 undecided",
+      "how often wrong for this rule unknown; in a sample of 16 rules, 35 of 78 wrong, 1 undecided",
     );
   });
 });

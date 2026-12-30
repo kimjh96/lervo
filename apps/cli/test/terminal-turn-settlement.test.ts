@@ -17,7 +17,8 @@ import { promisify } from "node:util";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { openTurnJudgmentOffset, type OpenTerminalTurn } from "../src/terminal-open-turns.js";
+import type { OpenTerminalTurn } from "../src/terminal-open-turns.js";
+import { openTurnJudgmentOffset } from "../src/terminal-turn-start.js";
 import {
   listTerminalTurnSettlements,
   rewriteTerminalTurnSettlement,

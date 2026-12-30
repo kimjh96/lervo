@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0595](../0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md) (where the refresh runs; when it is due does not change), [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (whose slot the lifecycle inspection runs in)
+Amended by: [ADR-1126](1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md) (the scheduling of the process, and what a prompt reads when health is old)
 Related: [ADR-0894](0894-wait-for-git-without-holding-the-other-repositories.md), [ADR-0601](../0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), [ADR-0892](../../../foundation/0892-run-a-time-limited-process-through-one-owner.md), `pli_cbf3746d`, `pli_6f743315`
 
 ## Context

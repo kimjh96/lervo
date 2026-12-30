@@ -6,6 +6,7 @@ import {
   RESIDENT_HEALTH_READ_FAILED,
   type ContinuityFinding,
 } from "@lervo/repository-knowledge-runtime";
+import { SQLITE_UNUSABLE_FILE_RESULTS } from "@lervo/sqlite-connection";
 
 import { eventWriterBlocker } from "./event-writer-activation-blockers.js";
 import { TARGET_EVENT_SCHEMA_VERSION } from "./event-writer-target.js";
@@ -143,11 +144,15 @@ export function continuityRemediation(finding: ContinuityFinding): string {
       return `Continuity was last reconciled more than two hours ago, so the resident for this checkout is not running. ${residentHost(finding.detail, "Run lervo knowledge convergence doctor again after the host resident's next scan.")}`;
     case "resident_not_running":
       return `No knowledge resident heartbeat exists for this checkout. ${residentHost(finding.detail, "Start its Node, or run lervo upgrade to install the host resident service.")}`;
-    case "resident_health_unread":
-      return messageText("continuity.residentHealthUnread.remediation", {
-        cause: finding.detail ?? RESIDENT_HEALTH_READ_FAILED,
-        path: RESIDENT_HEALTH_PATH,
-      });
+    case "resident_health_unread": {
+      const cause = finding.detail ?? RESIDENT_HEALTH_READ_FAILED;
+      return messageText(
+        SQLITE_UNUSABLE_FILE_RESULTS.has(cause)
+          ? "continuity.residentHealthDamaged.remediation"
+          : "continuity.residentHealthUnread.remediation",
+        { cause, path: RESIDENT_HEALTH_PATH },
+      );
+    }
     case "resident_cycle_failed":
       if (finding.detail === KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED)
         return `Background knowledge has no Lervo setup to run with (${KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED}): the branch it starts from does not hold .lervo/knowledge/policy.yaml, and this checkout has no uncommitted one it may read. If another branch holds it, merge that branch into the default branch, or pull when origin's default branch already has it. If Git ignores .lervo/, stop ignoring it. If the file is gone, run lervo init. The next cycle then starts by itself.`;

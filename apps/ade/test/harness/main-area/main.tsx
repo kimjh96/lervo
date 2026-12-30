@@ -64,6 +64,7 @@ import {
   showHeldAnswer,
 } from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
+import { lateParts } from "./late-parts";
 import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
@@ -356,6 +357,7 @@ const takeMoves = (): ViewMove[] => moves.splice(0);
 const takeJumps = (): JumpShown[] => jumps.splice(0);
 
 const page = {
+  ...lateParts,
   landPage,
   readBack,
   readWhole,

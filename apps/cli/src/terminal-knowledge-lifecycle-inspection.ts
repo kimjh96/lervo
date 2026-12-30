@@ -2,6 +2,7 @@ import {
   assertNoKnowledgeMaterializationTransaction,
   type KnowledgeMaterializationSettlement,
   type RepositorySupplementalSource,
+  type UnstoredPreparationReport,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
@@ -35,6 +36,8 @@ interface TerminalRepositoryKnowledgeInput {
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
+  /** "result" for a command whose `keepReadings` names what could not be stored in its output. */
+  unstoredTo?: UnstoredPreparationReport | undefined;
 }
 
 /**
@@ -71,7 +74,8 @@ type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_reco
  * it away from every command. It reads no execution events, as the resident's own currency
  * inspection does not, because collecting them walks the whole event log; a gate that needs them
  * still inspects for itself. It keeps its readings, in a held repository too: like this record,
- * they are rebuildable state of the resident's own (ADR-1107).
+ * they are rebuildable state of the resident's own (ADR-1107). Nobody asked for it, so a cache it
+ * could not store is recorded for attention as a hook's is (ADR-0838).
  */
 export async function recordRepositoryKnowledgeLifecycle(
   root: string,

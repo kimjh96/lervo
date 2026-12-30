@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_100bf807c150c2877226f2c3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The session host contract lets a client ask for a stored conversation page only when its index was brought up to the provider's transcript"

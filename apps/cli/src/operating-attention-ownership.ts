@@ -101,6 +101,7 @@ export function attributeOperatingAttention(
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
     case "repository_rule_set_missed":
+    case "hook_delivery_unfinished":
     case "linked_worktree_hooks_outdated":
       ({ actor, waitingSince, recommendation } = hookStep(item));
       break;

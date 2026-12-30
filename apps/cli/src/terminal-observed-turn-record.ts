@@ -17,6 +17,7 @@ import type {
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
 import type { OpenTerminalTurn } from "./terminal-open-turns.js";
+import type { observedTerminalReferences } from "./terminal-output-references.js";
 import {
   writableTurnKnowledgeLink,
   type TurnKnowledgeLink,
@@ -34,6 +35,8 @@ export interface StoppedTerminalTurn {
   hookInput: ParsedTerminalHookInput;
   lifecycle: TerminalLifecycleInspection;
   workspaceCheckpointEventId: string | null;
+  /** The prepared context of the turn this `Stop` ends, found when it was called. */
+  contextEventId: string;
   occurredAt: string;
   /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
   environment: NodeJS.ProcessEnv;
@@ -66,6 +69,32 @@ export function turnKnowledgeEvidence(
       writer,
     ),
   };
+}
+
+/** The `terminal.reference.observed` draft of one source the closing turn's reply refers to. */
+export function observedReferenceDraft(turn: {
+  input: StoppedTerminalTurn;
+  projectId: string;
+  contextEventId: string;
+  eventId: string;
+  reference: ReturnType<typeof observedTerminalReferences>[number];
+}) {
+  const { coordinates, provider, occurredAt } = turn.input;
+  return terminalEventDraft({
+    eventId: turn.eventId,
+    projectId: turn.projectId,
+    coordinates,
+    provider,
+    type: "terminal.reference.observed",
+    occurredAt,
+    payload: {
+      observationId: newTerminalIdentifier("tobs"),
+      contextEventId: turn.contextEventId,
+      ...turn.reference,
+      providerSessionDigest: coordinates.providerSessionDigest,
+      providerTurnDigest: coordinates.providerTurnDigest,
+    },
+  });
 }
 
 /**
