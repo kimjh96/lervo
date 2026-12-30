@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -55,6 +55,10 @@ it.each<[string, (root: string) => () => void]>([
   ["a document put back", (root) => rewritten(root, "guide.md", () => "# Other\n")],
   ["a file written again as it was", (root) => rewritten(root, "guide.md", (text) => text)],
   [
+    "a file that the revision leaves out, put back",
+    (root) => rewritten(root, ".vercel/notes.md", () => "# Other\n"),
+  ],
+  [
     "a document that came and went",
     (root) => {
       writeFileSync(resolve(root, "extra.md"), "# Extra\n");
@@ -95,8 +99,6 @@ it("tells the resident that a file was written during its recording, put back or
 
 it("records an inspection that read a file the revision leaves out", async () => {
   const root = await inspectedRepository();
-  mkdirSync(resolve(root, ".vercel"));
-  writeFileSync(resolve(root, ".vercel/notes.md"), "# Notes\n");
   const repository = await captureTerminalRepositorySnapshot(root);
   expect(Object.keys(repository.files)).not.toContain(".vercel/notes.md");
   const { scan } = await inspectionScan({ root, supplementalSources: [] });
@@ -110,8 +112,6 @@ it("records an inspection that read a file the revision leaves out", async () =>
 it("does not call a file changed that it could not look at", async () => {
   const root = await inspectedRepository();
   const folder = resolve(root, ".vercel");
-  mkdirSync(folder);
-  writeFileSync(resolve(folder, "notes.md"), "# Notes\n");
   const { revision } = await captureTerminalRepositorySnapshot(root);
   try {
     const close = () => chmodSync(folder, 0o000);
@@ -126,6 +126,9 @@ async function inspectedRepository(): Promise<string> {
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_lifecycle_put_back" }));
   await writeFile(resolve(root, "guide.md"), "# Guide\n");
+  // A scan reads this folder and a capture leaves it out.
+  await mkdir(resolve(root, ".vercel"));
+  await writeFile(resolve(root, ".vercel/notes.md"), "# Notes\n");
   return root;
 }
 

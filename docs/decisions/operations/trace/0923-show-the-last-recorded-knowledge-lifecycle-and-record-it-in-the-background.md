@@ -36,7 +36,13 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - An unreadable or invalid entry counts as none recorded.
 - Coordinates that cannot be read match no entry, so the entry is shown as `earlier`.
 - A failed background recording keeps the earlier entry and its time on display. The resident tries again after an hour.
-- A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. That includes a file that was put back before the recording ended: the revision is then the same at both ends, but a step may have read the other bytes. The captures at both ends therefore also compare `writes`, which differs after any write to a file of the revision, and a file the scan read that is in neither capture must still be there. The same holds for the inspection of a command, which answers but records nothing. Two changes stay unseen: a folder that was moved away and back, because its files were not written, and a file that came and went and that only a step read, not the scan. The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
+- A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. That includes a file that was put back before the recording ended: the revision is then the same at both ends, but a step may have read the other bytes. The captures at both ends therefore also compare `writes`, which differs after any write to a file of the revision, and the commit HEAD names, because some findings read the history. A file that the scan read and the revision leaves out must still hold the bytes the scan read. The same holds for the inspection of a command, which answers but records nothing. These changes stay unseen when they are undone before the recording ends:
+  - A folder that the scan could not enter for a moment, because it was moved away or held a `.git`. No file in it was written.
+  - A HEAD that moved away and back.
+  - A write, or a file that came and went, that only a step read and not the scan, outside the files of the revision.
+
+  The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
+
 - A recorded time in the future tells no age, so the repository's entry counts as due. The attempt limits above still apply.
 - A materialization transaction in progress still makes the lifecycle `unavailable`.
 

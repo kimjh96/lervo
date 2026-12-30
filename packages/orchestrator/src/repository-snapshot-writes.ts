@@ -1,4 +1,4 @@
-// Whether anybody wrote a file of a revision between two captures of one checkout.
+// Whether anybody wrote a file of a revision, or moved HEAD, between two captures of one checkout.
 import { createHash } from "node:crypto";
 
 import type { RepositorySnapshot } from "./repository-snapshot.js";
@@ -10,6 +10,8 @@ export interface CapturedRepositorySnapshot extends RepositorySnapshot {
    * included. It names the files' stat identities, so it compares captures of one checkout only.
    */
   writes: string;
+  /** The commit HEAD named; null without one. */
+  head: string | null;
 }
 
 /** A path without an identity is no file or link, and has no bytes to write. */
@@ -21,10 +23,17 @@ export function writesDigest(
   return `sha256:${createHash("sha256").update(JSON.stringify(written)).digest("hex")}`;
 }
 
-/** Whether both captures saw the same revision, and nobody wrote a file of it between them. */
-export function sameRepositoryWrites(
+/**
+ * Whether both captures saw the same revision at the same commit, and nobody wrote a file of it
+ * between them. A HEAD that moved away and back in between is not seen.
+ */
+export function sameRepositoryMoment(
   before: CapturedRepositorySnapshot,
   after: CapturedRepositorySnapshot,
 ): boolean {
-  return before.revision === after.revision && before.writes === after.writes;
+  return (
+    before.revision === after.revision &&
+    before.head === after.head &&
+    before.writes === after.writes
+  );
 }

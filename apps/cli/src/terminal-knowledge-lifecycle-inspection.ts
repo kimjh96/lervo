@@ -1,8 +1,9 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
   assertNoKnowledgeMaterializationTransaction,
+  sha256,
   type KnowledgeMaterializationSettlement,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
@@ -11,7 +12,7 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 
 import {
   RepositorySnapshotError,
-  sameRepositoryWrites,
+  sameRepositoryMoment,
   type CapturedRepositorySnapshot,
 } from "@lervo/orchestrator";
 
@@ -117,7 +118,8 @@ const MOVED_WHILE_CAPTURED: ReadonlySet<RepositorySnapshotError["fault"]> = new 
 
 /**
  * Whether an inspection read the files of its revision and no others. A file that was changed and
- * put back leaves the revision as it was, so the captures must also agree that nobody wrote one.
+ * put back leaves the revision as it was, so the captures must also agree that nobody wrote one,
+ * and on HEAD, whose history some findings read.
  * A file that came and went is in neither capture, so the scan is asked for those it read.
  */
 async function readOnlyTheRevision(
@@ -129,13 +131,13 @@ async function readOnlyTheRevision(
 ): Promise<KnowledgeLifecycleRecording> {
   const now = await present(root);
   if (typeof now === "string") return now;
-  if (!sameRepositoryWrites(repository, now)) return "repository_changed";
+  if (!sameRepositoryMoment(repository, now)) return "repository_changed";
   const others = (scan?.sources ?? []).filter(
     ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
   );
-  // The capture leaves out paths that a scan may read, so only a file that is gone tells.
-  const looks = await Promise.all(others.map(({ path }) => lookedAt(resolve(root, path))));
-  if (looks.includes("gone")) return "repository_changed";
+  // The capture leaves out paths that a scan may read, so these files are looked at themselves.
+  const looks = await Promise.all(others.map((source) => lookedAt(root, source)));
+  if (looks.includes("moved")) return "repository_changed";
   return looks.includes("unseen") ? "not_recorded" : "recorded";
 }
 
@@ -153,13 +155,23 @@ export async function inspectTerminalRepositoryKnowledge(
   return (await inspectAndRecord(input)).entry;
 }
 
-/** `unseen` when the look itself failed, which says nothing of the file. */
-function lookedAt(path: string): Promise<"there" | "gone" | "unseen"> {
-  return lstat(path).then(
-    () => "there",
-    (error: NodeJS.ErrnoException) =>
-      error.code === "ENOENT" || error.code === "ENOTDIR" ? "gone" : "unseen",
-  );
+/**
+ * Whether a file still holds what the scan read of it. Without a hash only its path and size, or
+ * that it is no text, decided it. `unseen` when the look itself failed, which says nothing.
+ */
+async function lookedAt(
+  root: string,
+  { path, contentHash }: InspectionScan["sources"][number],
+): Promise<"same" | "moved" | "unseen"> {
+  const file = resolve(root, path);
+  try {
+    if (contentHash === null) await lstat(file);
+    else if (sha256(await readFile(file)) !== contentHash) return "moved";
+    return "same";
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR" ? "moved" : "unseen";
+  }
 }
 
 /** One inspection, and what became of its record: `recorded` when the entry is on disk. */

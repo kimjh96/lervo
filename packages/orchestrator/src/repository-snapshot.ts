@@ -384,7 +384,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     });
   checkDeadline();
   return {
-    snapshot: { ...named(files, nextEntries), ...coordinates },
+    snapshot: { ...named(files, nextEntries), ...coordinates, head: head ?? null },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };
 }
