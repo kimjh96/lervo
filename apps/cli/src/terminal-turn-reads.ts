@@ -19,7 +19,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { TerminalTurnLoadedUnknownReason } from "@lervo/schemas";
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { partsNaming, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   readTurnTranscriptChunks,
   type TranscriptPosition,
@@ -29,16 +29,29 @@ import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { shownSources } from "./terminal-turn-shown-text.js";
 
 /**
+ * A call showed a part of a source that names a changed path, from the line that names it, or may
+ * have shown it cut short or inside other text (ADR-1132). It is no read of the source.
+ */
+export interface PartReadStep {
+  readonly kind: "part_read" | "possible_part_read";
+  /** The source, absolute. */
+  readonly source: string;
+  /** The changed path the part names, repository-relative. */
+  readonly names: string;
+}
+
+/**
  * One call of the turn: the absolute paths whose text it showed the model, whose text it may have
- * shown only inside other text or cut short, that it is proven to have written, or that it may have written
- * without proof; or a call that may have written any path.
+ * shown only inside other text or cut short, that it is proven to have written, or that it may have
+ * written without proof; a call that may have written any path; or one that showed a source's part.
  */
 export type TurnFileStep =
   | {
       readonly kind: "read" | "possible_read" | "write" | "unproven_write";
       readonly paths: readonly string[];
     }
-  | { readonly kind: "unbounded_write" };
+  | { readonly kind: "unbounded_write" }
+  | PartReadStep;
 
 export type TurnFileSteps =
   | {
@@ -46,7 +59,8 @@ export type TurnFileSteps =
       readonly steps: readonly TurnFileStep[];
       /**
        * The absolute paths of the given sources whose text could not be read, or has no line long
-       * enough to count: only a file tool's read shows such a source was read.
+       * enough to count, in all or in the part that names a changed path: what calls returned
+       * cannot show that such a source, or that part, was not read.
        */
       readonly unjudged: readonly string[];
     }
@@ -55,7 +69,8 @@ export type TurnFileSteps =
 /**
  * The turn's file steps from `start` to `end` of its transcript. `start` is null when neither the
  * turn nor where it starts is proven, and the steps are then unknown. `sources` are the absolute
- * paths of the selected sources whose shown text counts as a read.
+ * paths of the selected sources whose shown text counts as a read. `changed` are the paths the turn
+ * changed: a source's part that names one is looked for apart, and is no read of the source.
  */
 export async function turnFileSteps(input: {
   provider: TerminalIntegrationProvider;
@@ -63,6 +78,7 @@ export async function turnFileSteps(input: {
   end: TranscriptPosition | null;
   workingDirectory: string;
   sources: readonly string[];
+  changed: readonly string[];
 }): Promise<TurnFileSteps> {
   const reading = knowledgeReading(input.provider);
   const next = reading?.turnToolResultReader?.();
@@ -73,9 +89,21 @@ export async function turnFileSteps(input: {
   const texts = await Promise.all(
     [...new Set(input.sources)].map(async (path) => ({ path, text: await sourceText(path) })),
   );
-  const shown = shownSources(
-    texts.flatMap(({ path, text }) => (text === null ? [] : [{ path, text }])),
-  );
+  // A part stands under a key of its own, so its lines never count for its source. Both are looked
+  // for in one pass over what the calls returned.
+  const parts = new Map<string, Omit<PartReadStep, "kind">>();
+  const looked = texts.flatMap(({ path, text }) => {
+    if (text === null) return [];
+    const named = input.changed.flatMap((names) =>
+      partsNaming(text, names).map((part) => {
+        const key = `${path}\n${parts.size}`;
+        parts.set(key, { source: path, names });
+        return { path: key, text: part };
+      }),
+    );
+    return [{ path, text }, ...named];
+  });
+  const shown = shownSources(looked);
   const unreadable = texts.flatMap(({ path, text }) => (text === null ? [path] : []));
   const steps: TurnFileStep[] = [];
   const read = await readTurnTranscriptChunks(
@@ -94,16 +122,38 @@ export async function turnFileSteps(input: {
             steps.push({ kind: "unproven_write", paths: call.paths });
           else if (call.kind === "write" && result.error === false)
             steps.push({ kind: "write", paths: call.paths });
-        const sourcesShown = shown.shownIn(result.output);
-        if (sourcesShown.shown.length > 0) steps.push({ kind: "read", paths: sourcesShown.shown });
-        if (sourcesShown.possible.length > 0)
-          steps.push({ kind: "possible_read", paths: sourcesShown.possible });
+        const found = shown.shownIn(result.output);
+        steps.push(
+          ...shownSteps(found.shown, "read", "part_read", parts),
+          ...shownSteps(found.possible, "possible_read", "possible_part_read", parts),
+        );
       }
     },
   );
   if (read === null) return { status: "unknown", reason: "transcript_unreadable" };
   if (!read.whole) return { status: "unknown", reason: "transcript_truncated" };
-  return { status: "observed", steps, unjudged: [...unreadable, ...shown.unjudged].sort() };
+  const unjudged = new Set([
+    ...unreadable,
+    ...shown.unjudged.map((key) => parts.get(key)?.source ?? key),
+  ]);
+  return { status: "observed", steps, unjudged: [...unjudged].sort() };
+}
+
+/** The steps of what one result showed: its sources together, then each part apart. */
+function shownSteps(
+  keys: readonly string[],
+  whole: "read" | "possible_read",
+  part: PartReadStep["kind"],
+  parts: ReadonlyMap<string, Omit<PartReadStep, "kind">>,
+): TurnFileStep[] {
+  const paths = keys.filter((key) => !parts.has(key));
+  return [
+    ...(paths.length === 0 ? [] : [{ kind: whole, paths }]),
+    ...keys.flatMap((key) => {
+      const found = parts.get(key);
+      return found === undefined ? [] : [{ kind: part, ...found }];
+    }),
+  ];
 }
 
 /** A source's text, or null when it cannot be read, such as a file the turn removed. */

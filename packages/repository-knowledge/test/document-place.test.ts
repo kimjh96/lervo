@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { documentText, namingDocuments } from "../src/index.js";
+import { documentText, namingDocuments, partsNaming } from "../src/index.js";
 
 const FILE = "apps/cli/src/a.ts";
 const placeIn = (content: string) =>
@@ -101,4 +101,10 @@ it("counts lines once and finds each file's own line in one text", () => {
   const text = documentText(`${files[0]}\n\n${files[1]}\r\n${files[2]}`);
   const lines = files.map((file) => namingDocuments(file, ["a.md"], () => text, 1).first[0]!.place);
   expect(lines.map((place) => place?.line)).toEqual([1, 3, 4]);
+});
+
+it("gives every part that names the file, from the line that names it", () => {
+  const text = `Start.\nNow \`${FILE}\` owns\nit.\n\n- ${FILE}x\n- ${FILE}\n- other\n`;
+  expect(partsNaming(text, FILE)).toEqual([`Now \`${FILE}\` owns\nit.`, `- ${FILE}`]);
+  expect(partsNaming("Nothing.\n", FILE)).toEqual([]);
 });

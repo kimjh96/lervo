@@ -85,19 +85,24 @@ function lineAt(content: string, offset: number): TextLine {
   };
 }
 
+/** One line that writes a path, and where in the line the path stands. */
+interface NamingLine extends TextLine {
+  name: RegExpExecArray;
+}
+
 /**
- * The first line that writes `path`, and where in the line. Only lines that hold the path's
- * characters are looked at, so a long document costs one search and not a match for every line.
+ * The lines that write `path`, in order. Only lines that hold the path's characters are looked at,
+ * so a long document costs one search and not a match for every line.
  */
-function namingLine(content: string, path: string): (TextLine & { name: RegExpExecArray }) | null {
+function* namingLines(content: string, path: string): Generator<NamingLine> {
   const names = naming(path);
-  for (let from = content.indexOf(path); from !== -1;) {
+  let from = content.indexOf(path);
+  while (from !== -1) {
     const line = lineAt(content, from);
     const name = names.exec(content.slice(line.start, line.end));
-    if (name !== null) return { ...line, name };
+    if (name !== null) yield { ...line, name };
     from = content.indexOf(path, line.end);
   }
-  return null;
 }
 
 /** The part's text before the line, back to where the part begins or to more than is shown. */
@@ -150,8 +155,8 @@ function wordsAround(before: string, name: string, after: string): string {
 
 /** Where the document first names `path`, or null when it does not write it. */
 function placeNaming({ content, lineOf }: DocumentText, path: string): DocumentPlace | null {
-  const line = namingLine(content, path);
-  if (line === null) return null;
+  const [line] = namingLines(content, path);
+  if (line === undefined) return null;
   const { name } = line;
   const text = content.slice(line.start, line.end);
   const before = `${textBefore(content, line)}${text.slice(0, name.index)}`;
@@ -164,6 +169,17 @@ function placeNaming({ content, lineOf }: DocumentText, path: string): DocumentP
       onOneLine(after).trimEnd(),
     ),
   };
+}
+
+/**
+ * What a reader of `content` sees where it speaks of `path`: every line that writes the path, with
+ * the lines of its part that follow, to where the part ends or to more than a place's words hold.
+ */
+export function partsNaming(content: string, path: string): string[] {
+  return Array.from(
+    namingLines(content, path),
+    (line) => `${content.slice(line.start, line.end)}${textAfter(content, line)}`,
+  );
 }
 
 /**

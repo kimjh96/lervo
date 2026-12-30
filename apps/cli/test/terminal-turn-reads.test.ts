@@ -1,5 +1,5 @@
 // ADR-0852, section 5, as ADR-0874 amends it: what a closing turn read and wrote, in order.
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -90,6 +90,7 @@ describe("the turn's file steps at Stop", () => {
       end,
       workingDirectory: checkout,
       sources: [],
+      changed: [],
     });
     expect(steps).toEqual({
       status: "observed",
@@ -131,6 +132,7 @@ describe("the turn's file steps at Stop", () => {
       end,
       workingDirectory: checkout,
       sources: [],
+      changed: [],
     });
     expect(steps).toEqual({ status: "observed", unjudged: [], steps: [] });
     expect(turnLoaded(steps, selected, checkout)).toEqual({
@@ -185,6 +187,7 @@ describe("the turn's file steps at Stop", () => {
       end,
       workingDirectory: checkout,
       sources: [],
+      changed: [],
     });
     expect(steps).toEqual({ status: "observed", unjudged: [], steps: [] });
     expect(turnLoaded(steps, selected, checkout)).toMatchObject({ documentIds: [], readCount: 0 });
@@ -217,6 +220,7 @@ describe("the turn's file steps at Stop", () => {
         end,
         workingDirectory: "/work/repo",
         sources: [],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -265,6 +269,7 @@ describe("the turn's file steps at Stop", () => {
         end,
         workingDirectory: "/work/repo",
         sources: [],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -303,6 +308,7 @@ describe("the turn's file steps at Stop", () => {
         end,
         workingDirectory: "/work/repo",
         sources: [],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -326,6 +332,7 @@ describe("the turn's file steps at Stop", () => {
         end,
         workingDirectory: "/work/repo",
         sources: [],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -362,6 +369,7 @@ describe("the turn's file steps at Stop", () => {
           end,
           workingDirectory: "/work/repo",
           sources: [],
+          changed: [],
         }),
         command,
       ).toEqual({
@@ -380,6 +388,7 @@ describe("the turn's file steps at Stop", () => {
       end,
       workingDirectory: "/w",
       sources: [],
+      changed: [],
     });
     expect(turnLoaded(steps, selected, "/w")).toEqual({
       origin: "agent_read",
@@ -398,6 +407,7 @@ describe("the turn's file steps at Stop", () => {
         end,
         workingDirectory: root,
         sources: [],
+        changed: [],
         ...input,
       });
     expect(await steps({ start: null })).toEqual({
@@ -438,7 +448,14 @@ describe("the turn's file steps at Stop", () => {
       ].join(""),
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/w",
+        sources: [],
+        changed: [],
+      }),
     ).toEqual({
       status: "observed",
       unjudged: [],
@@ -461,7 +478,14 @@ describe("the turn's file steps at Stop", () => {
       ),
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/w",
+        sources: [],
+        changed: [],
+      }),
     ).toEqual({
       status: "observed",
       unjudged: [],
@@ -477,7 +501,14 @@ describe("the turn's file steps at Stop", () => {
       `${called("msg_1", "Read", { file_path: "/w/docs/release.md" })}${long}`,
     );
     expect(
-      await turnFileSteps({ provider: "claude", start, end, workingDirectory: "/w", sources: [] }),
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: "/w",
+        sources: [],
+        changed: [],
+      }),
     ).toEqual({ status: "unknown", reason: "transcript_truncated" });
   });
 });
@@ -536,6 +567,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
       end,
       workingDirectory: repo.root,
       sources: [repo.storage],
+      changed: [],
     });
     expect(steps).toEqual({
       status: "observed",
@@ -550,6 +582,68 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
       documentIds: ["doc_storage"],
       readCount: 1,
     });
+  });
+
+  it("tells a source's part that names a changed path apart from the source (ADR-1132)", async () => {
+    const repo = await checkout();
+    const changed = "apps/cli/src/store.ts";
+    const other = "apps/cli/src/lease.ts";
+    const row = `| \`${changed}\` | Opens the store for its one writer and closes it again. |`;
+    await writeFile(
+      repo.storage,
+      [storageText, "", row, `| \`${other}\` | Names the holder of the writer lease. |`].join("\n"),
+    );
+    const seen = async (content: string) => {
+      const { start, end } = await transcript(
+        "",
+        called("msg_1", "Bash", { command: "grep -n store.ts docs/storage.md" }, { content }),
+      );
+      const steps = await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: repo.root,
+        sources: [repo.storage],
+        changed: [changed],
+      });
+      expect(
+        turnLoaded(steps, [{ path: "docs/storage.md", documentId: "doc_storage" }], repo.root),
+      ).toMatchObject({ documentIds: [], readCount: 0 });
+      return steps;
+    };
+    const place = { source: repo.storage, names: changed };
+    expect(await seen(`7:${row}`)).toEqual({
+      status: "observed",
+      steps: [{ kind: "part_read", ...place }],
+      unjudged: [],
+    });
+    // Cut short: the rest of the row never came back.
+    expect(await seen(`7:${row.slice(0, 60)}`)).toMatchObject({
+      steps: [{ kind: "possible_part_read", ...place }],
+    });
+    // A later part that names the path is one too.
+    await writeFile(
+      repo.storage,
+      `${await readFile(repo.storage, "utf8")}\n\nOnly ${changed} may.`,
+    );
+    expect(await seen(`10:Only ${changed} may.`)).toMatchObject({
+      steps: [{ kind: "part_read", ...place }],
+    });
+    // Another file's row, or the path alone, is not the part.
+    expect(await seen(`8:| \`${other}\` | Names the holder of the writer lease. |`)).toMatchObject({
+      steps: [],
+    });
+    expect(await seen(`docs/storage.md names ${changed}`)).toMatchObject({ steps: [] });
+  });
+
+  it("keeps a source unjudged when its part is too short to be told from other text", async () => {
+    const repo = await checkout();
+    await writeFile(repo.storage, `${storageText}\n\n- \`src/a.ts\`\n`);
+    const { start, end } = await transcript("", called("msg_1", "Bash", { command: "ls" }));
+    const input = { provider: "claude" as const, start, end, workingDirectory: repo.root };
+    expect(
+      await turnFileSteps({ ...input, sources: [repo.storage], changed: ["src/a.ts"] }),
+    ).toEqual({ status: "observed", steps: [], unjudged: [repo.storage] });
   });
 
   it("keeps a source shown only inside other text apart from a read, and out of loaded", async () => {
@@ -579,6 +673,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
       end,
       workingDirectory: repo.root,
       sources: [leasePath],
+      changed: [],
     });
     expect(steps).toEqual({
       status: "observed",
@@ -614,6 +709,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
         end,
         workingDirectory: repo.root,
         sources: [storagePath],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -642,6 +738,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
         end,
         workingDirectory: repo.root,
         sources: [repo.storage],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -667,6 +764,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
         end,
         workingDirectory: repo.root,
         sources: [repo.storage, repo.short, repo.gone, repo.storage],
+        changed: [],
       }),
     ).toEqual({
       status: "observed",
@@ -697,6 +795,7 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
       end,
       workingDirectory: repo.root,
       sources: [repo.storage],
+      changed: [],
     });
     expect(steps).toMatchObject({ status: "observed", unjudged: [] });
     expect(steps.status === "observed" && steps.steps.at(-1)).toEqual({

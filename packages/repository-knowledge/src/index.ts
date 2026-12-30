@@ -386,6 +386,7 @@ export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-l
 export {
   documentText,
   namingDocuments,
+  partsNaming,
   type DocumentText,
   type NamingDocument,
   type NamingDocuments,
