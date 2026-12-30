@@ -19,7 +19,11 @@ import { standalonePeerHosts } from "./convergence-owner-history.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { decideDelegationRenewal } from "./delegation-continuity-decision.js";
-import { inspectKnowledgeResidentHealth, type KnowledgeResidentHealth } from "./resident-health.js";
+import {
+  inspectKnowledgeResidentHealth,
+  residentHealthFailure,
+  type KnowledgeResidentHealth,
+} from "./resident-health.js";
 import { observeResidentHost, type ResidentHostObservation } from "./resident-host-observation.js";
 import { readResidentCycleState, type ResidentCycleFailure } from "./resident-cycle-state.js";
 
@@ -70,15 +74,16 @@ export async function inspectConvergenceContinuity(input: {
   } catch {
     delegation = { state: "invalid" };
   }
-  const [state, fence, resident, residentHost, residentCycle] = await Promise.all([
+  const [state, fence, health, residentHost, residentCycle] = await Promise.all([
     readConvergenceContinuityState(root),
     readConvergenceOwnerFence(root),
-    inspectKnowledgeResidentHealth(root, new Date(now)).catch(() => null),
+    readResidentHealth(root, new Date(now)),
     input.residentHost !== undefined
       ? Promise.resolve(input.residentHost)
       : observeResidentHost(root, new Date(now)).catch(() => null),
     readResidentCycleState(root),
   ]);
+  const { resident } = health;
   const policyActive = policy.status === "loaded" && policy.policy.state === "active";
   // ADR-0939: a revoked policy stops the host's residents, so an absent one is no gap.
   const policyRevoked = policy.status === "loaded" && policy.policy.state === "revoked";
@@ -114,6 +119,7 @@ export async function inspectConvergenceContinuity(input: {
       stateObservedAt: state?.observedAt ?? null,
       stateDueAt: state?.nextReconcileAt ?? null,
       residentRunning: resident === null ? null : resident.status !== "not_running",
+      residentHealthFailure: health.failure,
       hookRuntime: input.hookRuntime ?? "unknown",
       replicaDiverged: input.replicaDiverged ?? false,
       residentHold: resident?.status === "degraded" ? resident.reason : null,
@@ -131,6 +137,20 @@ export async function inspectConvergenceContinuity(input: {
     lastFailure: residentCycle?.lastFailure ?? null,
     findings,
   };
+}
+
+/** The resident's health, or the code its record failed to read with. */
+async function readResidentHealth(
+  root: string,
+  now: Date,
+): Promise<
+  { resident: KnowledgeResidentHealth; failure: null } | { resident: null; failure: string }
+> {
+  try {
+    return { resident: await inspectKnowledgeResidentHealth(root, now), failure: null };
+  } catch (error) {
+    return { resident: null, failure: residentHealthFailure(error) };
+  }
 }
 
 /**

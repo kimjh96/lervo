@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:a60ec3154d74a7cc25469ffdba5fcb32a6011a169821d7b5747fa3e8ab774dcb",
+      "contentHash": "sha256:931986c8a01141622fc346cb7db12aa02aa1cc6e013476d8af2e77ad9aa3418e",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -151,7 +151,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:0a177085500ad81e3e48c6ff24b0232545f72fabe9b4a440ca3140c464d10407",
+      "contentHash": "sha256:af047c2980f38fe03ec7b229a2facd10a2803b71fd46a86975714295f457c7ef",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan and its text facts (ADR-1058, ADR-1081).",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:9ef4fd4750926f4b73886f44cead006b1a9d0592702a7428fe2949b6a5617ba6",
+      "contentHash": "sha256:8d8b5856f521f474e656521855df88e62fac9ee1914a8a59f47203bef3a227c1",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts.",
       "disposition": "cohesive"
     },
     {

@@ -13,7 +13,6 @@ import {
   type DocumentNormalizationCandidate,
   type RepositoryDocumentNormalizationCompiler,
 } from "../src/index.js";
-import { legacySnapshotIdOfParts } from "../src/legacy-snapshot-ids.js";
 import * as snapshotIds from "../src/scan-snapshot-ids.js";
 
 const roots: string[] = [];
@@ -109,8 +108,8 @@ it("reads a selected source that is no longer pending as stale, not invalid (ADR
   ).rejects.toMatchObject({ code: "knowledge_compile_failed" });
 });
 
-it("plans a candidate of snapshot scheme 1 until a source moves", async () => {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-normalization-legacy-snapshot-"));
+it("plans a candidate until a source moves, and one that names another snapshot never", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-normalization-moved-snapshot-"));
   roots.push(root);
   await applyInitPlan(
     await createInitPlan({
@@ -121,30 +120,30 @@ it("plans a candidate of snapshot scheme 1 until a source moves", async () => {
   );
   await mkdir(resolve(root, "docs/operations"), { recursive: true });
   await writeFile(resolve(root, "docs/operations/alpha.md"), "# Alpha\n\nOriginal.\n");
-  // A candidate as the code before scheme 2 made it: its scan names itself with the old formula.
-  const { scanSnapshotIds } = snapshotIds;
-  const ids = vi.spyOn(snapshotIds, "scanSnapshotIds").mockImplementation((scan) => ({
-    ...scanSnapshotIds(scan),
-    snapshotId: legacySnapshotIdOfParts(
-      scan.sources.map(snapshotIds.snapshotSourceJson),
-      scan.units.map(({ unitVersionId }) => unitVersionId),
-    ),
-  }));
-  const candidate = await compileConfiguredDocumentNormalizationCandidate({
-    repositoryRoot: root,
-    compiler: normalizer,
-    signal: new AbortController().signal,
-  });
-  ids.mockRestore();
-  const plan = () =>
+  const compile = () =>
+    compileConfiguredDocumentNormalizationCandidate({
+      repositoryRoot: root,
+      compiler: normalizer,
+      signal: new AbortController().signal,
+    });
+  const plan = (candidate: DocumentNormalizationCandidate) =>
     createDocumentNormalizationPlan({
       repositoryRoot: root,
       candidate,
       now: new Date("2026-09-04T00:00:00.000Z"),
     });
-  const current = await plan();
-  expect(current.sourceSnapshotId).not.toBe(candidate.sourceSnapshotId);
-  expect(current.blockers).toEqual([]);
+  const { scanSnapshotIds } = snapshotIds;
+  // As a candidate of the older id scheme does: nothing moved, and its id is not the one of now.
+  const ids = vi.spyOn(snapshotIds, "scanSnapshotIds").mockImplementation((scan) => ({
+    ...scanSnapshotIds(scan),
+    snapshotId: `ksnap_${"0".repeat(24)}`,
+  }));
+  const another = await compile();
+  ids.mockRestore();
+  expect((await plan(another)).blockers).toMatchObject([{ code: "candidate_stale" }]);
+
+  const candidate = await compile();
+  expect((await plan(candidate)).blockers).toEqual([]);
   await writeFile(resolve(root, "clock.ts"), "export const clock = 1;\n");
-  expect((await plan()).blockers).toMatchObject([{ code: "candidate_stale" }]);
+  expect((await plan(candidate)).blockers).toMatchObject([{ code: "candidate_stale" }]);
 });
