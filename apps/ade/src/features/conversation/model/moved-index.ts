@@ -3,7 +3,7 @@
 // transcript puts the missing items in where they belong, which gives every later ID to another
 // message. Joining such an index to the window by ID showed messages twice and left others out
 // (pli_17557521).
-import type { ConversationPageMessage } from "@lervo/session-host-contract";
+import { type ConversationPageMessage, RANGE_INVALID } from "@lervo/session-host-contract";
 
 import { failureCode } from "../../../ports";
 import { shownItem } from "./delivered";
@@ -11,9 +11,6 @@ import type { ReadPage } from "./history-reads";
 import { inSavedRows, isSameItem, rowIn, rowOf, type WindowItem } from "./row-names";
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { applyLatest, type ConversationWindow, emptyWindow, PAGE_ITEMS, settled } from "./window";
-
-/** What the session host answers for an anchor its index does not hold. */
-const NO_SUCH_ITEM = "range_invalid";
 
 /**
  * Whether the window's items are still where `newest`, the session's newest page, says they are;
@@ -48,7 +45,7 @@ async function pageFrom(
   try {
     return await read(side, anchor);
   } catch (failure) {
-    if (failureCode(failure) === NO_SUCH_ITEM) return undefined;
+    if (failureCode(failure) === RANGE_INVALID) return undefined;
     throw failure;
   }
 }

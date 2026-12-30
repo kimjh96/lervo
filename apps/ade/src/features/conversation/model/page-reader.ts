@@ -2,11 +2,12 @@
 // at one sequence and sends it later, so a change can reach the interface before the page yet be
 // missing from it. The page names its sequence (`throughSequence`), which tells those changes from
 // the ones it already holds.
-import type {
-  ConversationAppendedMessage,
-  ConversationDeltaMessage,
-  ConversationItem,
-  ConversationPageMessage,
+import {
+  type ConversationAppendedMessage,
+  type ConversationDeltaMessage,
+  type ConversationItem,
+  type ConversationPageMessage,
+  RANGE_INVALID,
 } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
@@ -61,7 +62,7 @@ export class PageReader {
         ...(this.namesSequence() ? { withSequence: true } : {}),
         ...(synced ? { synced } : {}),
       }));
-      if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
+      if (answer.kind !== "conversation.page") throw new RequestFailure(RANGE_INVALID);
       this.arriving();
       return caughtUp(answer, heard);
     } finally {
