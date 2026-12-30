@@ -531,6 +531,46 @@
     "defaultMessage": "Lervo could not look at this checkout''s links ({failure}).",
     "description": "The links of the checkout could not be read. failure is the error's own text."
   },
+  "turnLines.governance": {
+    "defaultMessage": "the last turn's document check, which nothing shows again",
+    "description": "Part of turnLines.leftOut: the line that names documents the agent's last turn did not read or change."
+  },
+  "turnLines.learned": {
+    "defaultMessage": "what Lervo learned, which comes with a later prompt",
+    "description": "Part of turnLines.leftOut: the line on rules and lessons Lervo learned."
+  },
+  "turnLines.leftOut": {
+    "defaultMessage": "Lervo left lines out of this prompt for space, on: {items}.",
+    "description": "Last line of a prompt's Lervo context. items is a list of the turnLines messages, joined by semicolons."
+  },
+  "turnLines.pointer": {
+    "defaultMessage": "documents this prompt names (`lervo knowledge query`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.repeat": {
+    "defaultMessage": "owner rules you broke more than once today (`lervo knowledge rules violations`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.summary": {
+    "defaultMessage": "documents your last turn moved into or out of the summary set (`lervo knowledge freshness status` lists the set, not the change)",
+    "description": "Part of turnLines.leftOut. The summary set is Lervo's list of the documents most linked to. The command is literal."
+  },
+  "turnLines.suspect": {
+    "defaultMessage": "documents your last turn may have made outdated (`lervo knowledge freshness suspects`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "turnLines.turnEnd": {
+    "defaultMessage": "that Lervo could not read what your last turn left open (`lervo knowledge freshness suspects`)",
+    "description": "Part of turnLines.leftOut: the line saying that the stored turn ends could not be read. The command is literal."
+  },
+  "turnLines.unlinked": {
+    "defaultMessage": "documents your last turn left without a link (`lervo knowledge unlinked`)",
+    "description": "Part of turnLines.leftOut: the line that names documents no other document links to. The command is literal."
+  },
+  "turnLines.work": {
+    "defaultMessage": "your work records (`lervo work list`)",
+    "description": "Part of turnLines.leftOut. The command is literal."
+  },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
     "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."
