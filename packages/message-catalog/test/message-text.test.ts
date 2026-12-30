@@ -90,6 +90,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.check.unreadable": {},
   "freshness.review.disagreed": { reason: "The limit is 2 now." },
   "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
+  "freshness.status.listed": { count: 2 },
   "freshness.status.narrowed": { count: 2 },
   "health.refresh": {
     state: "failed",
@@ -153,6 +154,14 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "hookTimes.stages.beside.heading": {},
   "instructionCapture.contentWait": { count: 2, causes: "EACCES" },
   "instructionCapture.contentWait.step": {},
+  "knowledgeBundle.failed": {
+    code: "knowledge_plan_stale",
+    detail: "a file changed since the plan",
+    known: "true",
+    repository: "/repositories/example",
+  },
+  "knowledgeBundle.held": { code: "knowledge_plan_blocked", repository: "/repositories/example" },
+  "knowledgeBundle.rebuilt": { files: 26, repository: "/repositories/example" },
   "knowledgeCycleSlot.summary": {
     holder: "named",
     repository: "/r",

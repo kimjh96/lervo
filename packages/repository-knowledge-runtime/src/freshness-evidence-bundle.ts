@@ -2,6 +2,7 @@ import {
   canonicalJson,
   compileFoundFreshnessEvidence,
   documentFreshnessGenerationInstruction,
+  documentFreshnessListingInstruction,
   documentFreshnessWritingContract,
   freshnessEvidenceFileAllowed,
   freshnessReferenceMissing,
@@ -23,17 +24,15 @@ import {
 import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
+  type FreshnessFolders,
 } from "./freshness-directory-evidence.js";
+import { freshnessListingText } from "./freshness-directory-listing.js";
 import { freshnessFindingDocument } from "./freshness-document-anchors.js";
 import type { FreshnessDocumentSection } from "./freshness-document-window.js";
-import { freshnessBlob, freshnessDeletedPath, freshnessExcerpt } from "./freshness-git-evidence.js";
+import { freshnessBlob } from "./freshness-git-evidence.js";
+import { deletedPathEvidence } from "./freshness-deleted-path-evidence.js";
 import { freshnessNameRemoval, type FreshnessNameRemoval } from "./freshness-name-removal.js";
 import { freshnessRelatedDocuments } from "./freshness-related-documents.js";
-import {
-  FRESHNESS_MAXIMUM_REPLACEMENTS,
-  freshnessBasenameReplacements,
-  freshnessSymbolReplacements,
-} from "./freshness-replacement-search.js";
 
 /**
  * The provider's only input (ADR-0463): the stale document, bounded evidence for every changed or
@@ -134,6 +133,14 @@ function foundRenames(
   return { ...expanded, changes };
 }
 
+/** The changes behind the finding, read with what the document and an earlier answer say. */
+const observedChanges = (input: Parameters<typeof buildFreshnessEvidenceBundle>[0]) =>
+  expandFreshnessPathChanges({
+    ...input,
+    documentText: input.content.toString("utf8"),
+    lacked: (input.regeneration?.items ?? []).map(({ reason }) => reason).join("\n"),
+  });
+
 /** The symbols the document attaches to each reference target. */
 function symbolsByTarget(finding: DocumentFreshnessFindingV1): Map<string, string[]> {
   const symbols = new Map<string, string[]>();
@@ -186,6 +193,8 @@ export async function buildFreshnessEvidenceBundle(input: {
   finding: DocumentFreshnessFindingV1;
   content: Buffer;
   cursor?: string;
+  /** ADR-1134: defaults to folders told whole when one question carries them. */
+  folders?: FreshnessFolders;
   regeneration?: FreshnessRegenerationEvidence;
   /** Defaults to 80 KiB, and more for more than 20 changed paths and removed names. */
   maximumEvidenceBytes?: number;
@@ -197,7 +206,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   const blob = (path: string, revision = finding.currentRevision) =>
     freshnessBlob(root, revision, path);
   const isFound = compileFoundFreshnessEvidence(await loadRepositoryKnowledgePolicy(root));
-  const expanded = foundRenames(await expandFreshnessPathChanges(input), isFound);
+  const expanded = foundRenames(await observedChanges(input), isFound);
   let evidenceBytes = 0;
   let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.gaps.length > 0;
   const statedNames = finding.removedNames ?? [];
@@ -224,12 +233,23 @@ export async function buildFreshnessEvidenceBundle(input: {
     });
     return true;
   };
+  // ADR-1134: a list is evidence of its folder, so an answer can cite what it shows.
+  for (const { path, listing } of expanded.directories)
+    if (listing !== undefined) {
+      const text = freshnessListingText(path, listing);
+      addEvidence(path, sha256(text), text, Number.POSITIVE_INFINITY);
+    }
   const changedPaths: FreshnessEvidenceBundleV1["changedPaths"] = [];
   const deletedPaths: FreshnessEvidenceBundleV1["deletedPaths"] = [];
   const replacementPaths = new Set<string>();
+  // ADR-1134: a list already says where the files of its folder went, so no document is asked for.
+  const listed = expanded.directories.flatMap(({ path, listing }) =>
+    listing === undefined ? [] : [`${path}/`],
+  );
   const targetSymbols = symbolsByTarget(finding);
   for (const change of expanded.changes) {
     const pathShare = share(needs.shift()!);
+    const isListed = listed.some((folder) => change.path.startsWith(folder));
     const current = change.renamedTo ?? change.path;
     const currentBytes = change.disposition === "deleted" ? null : await blob(current);
     if (
@@ -247,7 +267,7 @@ export async function buildFreshnessEvidenceBundle(input: {
       if (text.truncated) truncated = true;
       let { diff, excerpts } = text;
       if (currentBytes !== null) {
-        if (change.renamedTo !== null) replacementPaths.add(change.renamedTo);
+        if (change.renamedTo !== null && !isListed) replacementPaths.add(change.renamedTo);
         if (
           !addEvidence(
             current,
@@ -263,44 +283,15 @@ export async function buildFreshnessEvidenceBundle(input: {
       changedPaths.push({ ...change, diff, excerpts });
       if (change.disposition !== "renamed") continue;
     }
-    const { deletedIn, lastRevision, hash } = await freshnessDeletedPath(
-      root,
-      change.path,
-      finding.verifiedRevision,
-    );
-    addEvidence(
-      change.path,
-      hash,
-      `${change.path} no longer exists at ${finding.currentRevision}${deletedIn === "" ? "" : `; deleted in ${deletedIn}`}.`,
-      Math.max(pathShare, share(EVIDENCE_BYTES_PER_PATH)),
-    );
-    const replacements: FreshnessEvidenceBundleV1["deletedPaths"][number]["replacements"] = [];
-    const symbols = targetSymbols.get(change.path) ?? [];
-    // Each replacement carries a bounded excerpt of its current bytes, the text factual tokens
-    // are matched against, around the symbols the document attached to the deleted path.
-    const pushReplacement = async (path: string, reason: string) => {
-      if (replacements.some((item) => item.path === path)) return;
-      const bytes = await blob(path);
-      if (bytes === null) return;
-      const hash = sha256(bytes);
-      const excerpt = freshnessExcerpt(bytes.toString("utf8"), symbols).join("\n");
+    const deleted = await deletedPathEvidence({
+      ...{ root, finding, change, isFound, addEvidence },
+      symbols: targetSymbols.get(change.path) ?? [],
+      ownBytes: () => Math.max(pathShare, share(EVIDENCE_BYTES_PER_PATH)),
       // A replacement takes nothing that the paths not yet read need.
-      if (addEvidence(path, hash, `${path}\n${excerpt}`, share(EVIDENCE_BYTES_PER_PATH))) {
-        replacements.push({ path, hash, reason, excerpt });
-        replacementPaths.add(path);
-      }
-    };
-    if (change.renamedTo !== null) await pushReplacement(change.renamedTo, "git_rename");
-    for (const hit of await freshnessSymbolReplacements(root, symbols, isFound))
-      await pushReplacement(hit.path, "symbol_definition");
-    for (const path of await freshnessBasenameReplacements(root, change.path, isFound))
-      await pushReplacement(path, "same_basename");
-    deletedPaths.push({
-      path: change.path,
-      lastRevision,
-      deletedInCommit: deletedIn === "" ? null : deletedIn,
-      replacements: replacements.slice(0, FRESHNESS_MAXIMUM_REPLACEMENTS),
+      replacementBytes: () => share(EVIDENCE_BYTES_PER_PATH),
     });
+    deletedPaths.push(deleted.entry);
+    if (!isListed) for (const path of deleted.replacementPaths) replacementPaths.add(path);
   }
   const covered = new Set([...evidence.values()].map((item) => item.path));
   const withoutEvidence = {
@@ -358,7 +349,9 @@ export async function buildFreshnessEvidenceBundle(input: {
     directories: expanded.directories,
     coverage: bundleCoverage(finding.documentPath, expanded, items, withoutEvidence),
     writingContract: documentFreshnessWritingContract(),
-    instructions: documentFreshnessGenerationInstruction,
+    instructions: expanded.directories.some(({ listing }) => listing !== undefined)
+      ? `${documentFreshnessGenerationInstruction} ${documentFreshnessListingInstruction}`
+      : documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
   };
   return { bundle, evidence: items };
