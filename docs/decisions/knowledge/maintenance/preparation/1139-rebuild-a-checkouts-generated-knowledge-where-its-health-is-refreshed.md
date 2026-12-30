@@ -34,7 +34,11 @@ The plan for the bundle does not depend on the layout plan. It was `ready` in bo
 
 While it is held or failed, health keeps saying `materialization_stale`.
 
-The process can be killed between two files. Each file is swapped whole, so some are new and some old. The next look plans from what is there and ends the work.
+### A write that is killed
+
+The resident ends this process with `SIGKILL` when it stops or is upgraded (`apps/cli/src/resident-projection-process.ts`), so a write can end between two files. Each file is swapped whole, so some are new and some old. The generation manifest is one of them. After such a kill it can be missing, or name other bytes than a page holds, and a plan that trusted it alone took Lervo's own page for a person's edit and held the bundle for good.
+
+So every structural write first records, in its own folder, which bytes it reads and writes are Lervo's. A plan trusts that record as it trusts a manifest, and the next look ends the work. A page that a person edited is in neither. The next write that succeeds deletes the folders of writes whose process ended, unless one holds other bytes. [Bounded publication lifecycle](../../../../specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/publication-lifecycle.md#a-write-that-was-killed) has the details.
 
 ## Rejected alternatives
 
@@ -42,6 +46,8 @@ The process can be killed between two files. Each file is swapped whole, so some
 - **Rebuild it from the upkeep cycle.** The cycle works in the view, and its steps wait for one another. This work belongs to the checkout and needs neither.
 - **Stop reporting it.** `lervo knowledge lint` and the readers of the bundle would still see old files.
 - **Copy the view's bundle.** The view holds proposals and stored items that the checkout does not.
+
+- **Swap the manifest last.** The old manifest then still names the old pages, but not the new ones. When a document changes again before the next look, a new page is neither recorded nor wanted, and the bundle is held as before.
 
 ## Consequences
 
@@ -57,12 +63,13 @@ The process can be killed between two files. Each file is swapped whole, so some
 
 - **Time in the slot.** The rebuild of the `lervo` copy took 214 seconds at that load. The snapshot scan and lifecycle recording of the other repositories wait for a later refresh meanwhile.
 - **Memory.** The measuring process held 170 MB after the rebuild of the `argo` copy and 452 MB after that of `lervo`. What it adds to the installed process is not measured.
-- **A killed rebuild leaves two folders.** `.lervo/state/knowledge/apply-*` can hold a file that someone saved during the write, so nothing deletes it. The undo copy of ADR-0933 stays for its 30 days. The largest bundle measured is 13 MB, in `lervo`, and a folder holds at most what the write replaced and wrote. No checkout under `~/Lervo` had such a folder on 2026-12-30. The installed day counts them, because background rebuilds can be killed more often than commands.
+- **A killed rebuild leaves two folders.** Its `.lervo/state/knowledge/apply-*` stays until the next write that succeeds, and longer only when it holds bytes that are not Lervo's. The undo copy of ADR-0933 stays for its 30 days. The largest bundle measured is 13 MB, in `lervo`, and a folder holds at most what the write replaced and wrote. No checkout under `~/Lervo` had such a folder on 2026-12-30. The installed day counts them.
 - **A page that a person edited keeps the whole bundle stale** until someone runs the command, which keeps a copy of the edit.
 
 ## Verification
 
 - `apps/cli/test/checkout-bundle-refresh.test.ts` runs in a real repository: a changed document is followed with nothing for Git and no copy left; a half-written state ends as the whole one; an edited page and a tracked page each keep every file; the owner's hold, a blocked plan, and a failure change nothing.
 - `apps/cli/test/resident-projection-prefetch.test.ts`: the hour, the revision, the retries, the order before the lifecycle, and one checkout at a time.
-- Eight real rebuilds of a scratch repository with 60 documents were killed 0 to 600 ms after their first write. The next look ended the work each time, and the one after it found the bundle current. Each kill left one `apply-*` folder.
+- `packages/repository-knowledge/test/unfinished-structural-writes.test.ts` stops a write before each of its moves, with files to create, update, and delete. The next write ends as an unbroken one does, also when the documents changed again and that write was stopped too.
+- Real rebuilds of a scratch repository with 12 documents, caused by one new document, were ended with `SIGKILL` before each of their 17 moves and once after the last. The next look ended the work 18 of 18 times, the one after it found the bundle current, the pages equal those of an unbroken rebuild, and no `apply-*` folder was left. With another document added after the kill and a second kill half way, it did so 17 of 17 times.
 - After install: `axli` and `argo` rebuilt once, `materialization_stale` gone from their health, and over one day the lines of the log, the CPU of the refresh process, and the `apply-*` folders (`pli_258bfe50`).
