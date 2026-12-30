@@ -9,6 +9,13 @@ import { mergeEveryReplyHandler, preToolCommand } from "./terminal-every-reply-h
 import { isRulePartCommand, mergeRulePartHandlers } from "./terminal-rule-part-handler.js";
 import { removeObservationHandler } from "./terminal-observation-handler.js";
 import {
+  CLI_TERMINAL_HOOK,
+  lervoTerminalProvider,
+  runsTerminalHook,
+  terminalHookCommand,
+  terminalHookWindowsCommand,
+} from "./terminal-hook-commands.js";
+import {
   FORMAT,
   terminalIntegrationEvents,
   RUNTIME_PATH,
@@ -21,14 +28,6 @@ export function configurationPath(
   provider: TerminalIntegrationProvider,
 ): TerminalIntegrationTarget["path"] {
   return provider === "codex" ? ".codex/hooks.json" : ".claude/settings.json";
-}
-
-export function terminalHookCommand(provider: TerminalIntegrationProvider): string {
-  return `node "$(git rev-parse --show-toplevel)/${RUNTIME_PATH}" --provider ${provider} --contract 2`;
-}
-
-export function terminalHookWindowsCommand(provider: TerminalIntegrationProvider): string {
-  return `powershell.exe -NoProfile -NonInteractive -Command "$root = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 2 }; & node (Join-Path $root '${RUNTIME_PATH}') --provider ${provider} --contract 2"`;
 }
 
 function hookEntry(provider: TerminalIntegrationProvider): Record<string, unknown> {
@@ -56,30 +55,6 @@ export function codexHooksDisabled(content: string): boolean {
     if (section === "features" && /^hooks\s*=\s*false\s*$/iu.test(line)) return true;
   }
   return false;
-}
-
-function lervoTerminalProvider(command: string): TerminalIntegrationProvider | null {
-  if (!(CLI_TERMINAL_HOOK.test(command) || command.includes(RUNTIME_PATH))) return null;
-  if (/--provider\s+codex\b/u.test(command)) return "codex";
-  if (/--provider\s+claude\b/u.test(command)) return "claude";
-  return null;
-}
-
-/** The CLI's own terminal hook in a command, which needs no launcher in the repository. */
-const CLI_TERMINAL_HOOK = /\blervo\s+terminal\s+hook\b/u;
-
-/**
- * Whether `command` runs Lervo's terminal hook for `provider`: through the CLI, or through the
- * repository's launcher while `launcher` says that it is present.
- */
-export function runsTerminalHook(
-  command: string,
-  provider: TerminalIntegrationProvider,
-  launcher: boolean,
-): boolean {
-  return (
-    lervoTerminalProvider(command) === provider && (launcher || CLI_TERMINAL_HOOK.test(command))
-  );
 }
 
 /** A target Lervo leaves as it is, with the reason as its blocker. */
@@ -371,7 +346,7 @@ export function installedRuleParts(
     if (handler.event !== SESSION_START_EVENT || !selectedSources(handler.matcher).includes(source))
       continue;
     for (const command of handler.commands) {
-      const part = lervoTerminalProvider(command) === provider ? rulePartOfCommand(command) : null;
+      const part = runsTerminalHook(command, provider, true) ? rulePartOfCommand(command) : null;
       if (part !== null) parts.add(part);
     }
   }

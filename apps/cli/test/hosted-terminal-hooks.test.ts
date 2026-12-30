@@ -7,6 +7,7 @@ import { createCodexHostedSessionAdapter } from "@lervo/adapter-codex";
 import { hostedSessionHooksProblem } from "@lervo/adapter-contract";
 import {
   type AddedTerminalHandler,
+  installedRuleParts,
   missingTerminalHandlers,
   PROVIDERS,
   REPOSITORY_RULE_PART_HANDLERS,
@@ -91,7 +92,13 @@ const EVERY_EVENT = ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop"];
 /** A user home without Claude settings, and no host launcher, unless a test says otherwise. */
 async function plan(
   worktree: string,
-  options: { home?: string; launcher?: string; platform?: NodeJS.Platform; claims?: boolean } = {},
+  options: {
+    home?: string;
+    launcher?: string;
+    platform?: NodeJS.Platform;
+    claims?: boolean;
+    started?: string;
+  } = {},
 ) {
   const home = options.home ?? (await folder({}));
   return hostedTerminalHooks(claude, worktree, {
@@ -100,6 +107,7 @@ async function plan(
     launcher: options.launcher ?? join(home, "missing-launcher.mjs"),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.claims === undefined ? {} : { claims: options.claims }),
+    ...(options.started === undefined ? {} : { started: options.started }),
   });
 }
 
@@ -170,6 +178,33 @@ describe("the terminal hooks a hosted session adds", () => {
     );
     expect(run.toSorted()).toEqual(EVERY_HANDLER.toSorted());
   });
+
+  it.each(["cli", "launcher"] as const)(
+    "finds nothing left to add to a session that started with it all, through the %s",
+    async (via) => {
+      const olderSettings = settings(EVERY_EVENT, projectCommand, older);
+      const worktrees = [
+        await folder({ [launcher]: "// launcher\n", ".claude/settings.json": olderSettings }),
+        await folder({}),
+      ];
+      const options = via === "launcher" ? { launcher: await hostLauncher() } : {};
+      for (const worktree of worktrees) {
+        const planned = await plan(worktree, options);
+        if (planned === undefined) throw new Error("no plan");
+        expect(planned.via).toBe(via);
+        const started = claudeSessionSettings("lervo hosted-hook", planned);
+        expect(await plan(worktree, { ...options, started })).toBeUndefined();
+        // Its own handlers count among the rule parts of a start, whichever program runs them.
+        expect(installedRuleParts("claude", [olderSettings, started], "compact")).toBe(
+          EVERY_PART.length,
+        );
+        // One that started before this release added them still lacks them.
+        const before = claudeSessionSettings("lervo hosted-hook");
+        const left = await plan(worktree, { ...options, started: before });
+        expect(names(left?.handlers)).toEqual(names(planned.handlers));
+      }
+    },
+  );
 
   it("gives an intent the environment and handlers its launch carries", async () => {
     const worktree = await folder({

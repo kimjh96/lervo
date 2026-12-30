@@ -7,8 +7,13 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import {
+  defaultRepositoryRegistryPath,
+  resolveRegisteredRepository,
+} from "@lervo/repository-registry";
+
 import { CommandFailure } from "./command-error-output.js";
-import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
 import { isRegisteredWorktree } from "./registered-worktree.js";
 import { workspacePathFor } from "./workspace-start.js";
 import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
@@ -65,6 +70,17 @@ export async function worktreeOfRecord(
   const made = workspacePathFor(repositoryRoot, record.branch);
   if (await isRegisteredWorktree(repositoryRoot, made)) return made;
   return worktreeIn(await listing(), repositoryRoot, record.branch);
+}
+
+/** The worktree of the session `sessionId`, by its latest launch record; null when none names it. */
+export async function worktreeOfSession(sessionId: string): Promise<string | null> {
+  const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
+  if (record === null) return null;
+  const repository = await resolveRegisteredRepository({
+    registryPath: defaultRepositoryRegistryPath(),
+    projectId: record.projectId,
+  });
+  return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
 }
 
 /**
