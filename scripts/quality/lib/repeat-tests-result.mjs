@@ -1,9 +1,18 @@
 // What the repetitions of a request came to: read from Vitest's own JSON report of each, and written
-// for the agent that asked (ADR-1142).
+// for the agent that asked in the words of `repeat-tests-text.mjs` (ADR-1142).
+import {
+  countsText,
+  cutText,
+  noTestRanText,
+  reasonText,
+  repetitionText,
+  spansText,
+  vitestEndedText,
+} from "./repeat-tests-text.mjs";
 
 const MESSAGE_CHARACTERS = 2_000;
 const cut = (text) =>
-  text.length <= MESSAGE_CHARACTERS ? text : `${text.slice(0, MESSAGE_CHARACTERS)}\n[cut]`;
+  text.length <= MESSAGE_CHARACTERS ? text : `${text.slice(0, MESSAGE_CHARACTERS)}\n${cutText}`;
 
 const ran = ({ assertionResults }) =>
   assertionResults.filter(({ status }) => status === "passed" || status === "failed").length;
@@ -29,12 +38,12 @@ export function readRepetition({ files, exitCode, report, tail, seconds }) {
   });
   const tests = results.reduce((sum, result) => sum + ran(result), 0);
   if (reasons.length > 0) return { outcome: "failed", seconds, tests, reasons };
-  const ended = cut(`Vitest ended with ${exitCode}.\n${tail}`);
+  const ended = cut(vitestEndedText(exitCode, tail));
   const idle = files.filter(
     (file) => !results.some((result) => result.name.endsWith(`/${file}`) && ran(result) > 0),
   );
   if (idle.length > 0) {
-    const message = exitCode === 0 ? "No test of this file ran." : ended;
+    const message = exitCode === 0 ? noTestRanText : ended;
     const unproven = idle.map((file) => ({ file, test: null, message }));
     return { outcome: "unproven", seconds, tests, reasons: unproven };
   }
@@ -64,25 +73,32 @@ export function groupReasons(repetitions) {
 /** The result as text. What did not run is said, never counted as passed. */
 export function describeResult({ base, asked, repetitions, stopped }) {
   const count = (named) => repetitions.filter(({ outcome }) => outcome === named).length;
-  const unproven = count("unproven");
-  const rest = asked - repetitions.length;
+  const ran = repetitions.length;
   const seconds = repetitions.map((repetition) => repetition.seconds);
   const lines = [
-    `${asked} asked, ${repetitions.length} ran: ${count("passed")} passed, ${count("failed")} failed${unproven > 0 ? `, ${unproven} proved nothing` : ""}${rest > 0 ? `; ${rest} did not run (${stopped ?? "unknown"})` : ""}. On ${base}.`,
+    countsText({
+      base,
+      asked,
+      ran,
+      passed: count("passed"),
+      failed: count("failed"),
+      unproven: count("unproven"),
+      stopped,
+    }),
   ];
   if (seconds.length > 0)
     lines.push(
-      `Each took ${Math.min(...seconds)} to ${Math.max(...seconds)} s, with ${Math.min(...repetitions.map(({ tests }) => tests))} test(s) or more.`,
+      spansText({
+        shortest: Math.min(...seconds),
+        longest: Math.max(...seconds),
+        tests: Math.min(...repetitions.map(({ tests }) => tests)),
+      }),
     );
   repetitions.forEach(({ outcome, seconds: took }, at) =>
-    lines.push(`  ${at + 1}: ${outcome}, ${took} s`),
+    lines.push(repetitionText(at + 1, outcome, took)),
   );
-  for (const { outcome, file, test, message, repetitions: at } of groupReasons(repetitions))
-    lines.push(
-      "",
-      `${outcome === "failed" ? "Failed" : "Did not run"} in ${at.length} of ${repetitions.length} (${at.join(", ")}): ${[file, test].filter((part) => part !== null).join(" > ") || "no test named"}`,
-      message,
-    );
+  for (const { message, ...reason } of groupReasons(repetitions))
+    lines.push("", reasonText({ ...reason, ran }), message);
   return lines.join("\n");
 }
 

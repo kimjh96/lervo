@@ -19,6 +19,7 @@ import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { packPatch, readChange } from "./lib/repeat-tests-change.mjs";
 import { refusalOf } from "./lib/repeat-tests-contract.mjs";
 import { askRepetition, orNoResult } from "./lib/repeat-tests-request.mjs";
+import { leftOutText, noPushedCommitText, withinNotANumberText } from "./lib/repeat-tests-text.mjs";
 
 /** How long a request waits for its turn unless `--within` says otherwise. */
 const DEFAULT_WITHIN_MINUTES = 240;
@@ -46,13 +47,11 @@ async function main() {
   const withinMs = Number(values.within) * 60_000;
   const refusal = Number.isFinite(withinMs)
     ? refusalOf({ files, times, exists: (file) => existsSync(join(root, file)) })
-    : "within_not_a_number: name minutes";
+    : withinNotANumberText;
   if (refusal !== null) return { exitCode: 2, text: refusal };
   const change = readChange({ git, files });
-  if (change === null)
-    return { exitCode: 2, text: "no_pushed_commit: run `git fetch origin` first" };
-  if (change.left.length > 0)
-    log(`not sent, because Git does not track them: ${change.left.join(", ")}`);
+  if (change === null) return { exitCode: 2, text: noPushedCommitText };
+  if (change.left.length > 0) log(leftOutText(change.left));
   const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
   const directory = mkdtempSync(join(tmpdir(), "lervo-repeat-tests-"));
   try {

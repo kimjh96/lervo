@@ -8,6 +8,7 @@ import {
   RECENT_RUNS_READ,
   REPEAT_WORKFLOW,
 } from "./repeat-tests-contract.mjs";
+import { checksWaitText, loginBudgetText, othersRunText } from "./repeat-tests-text.mjs";
 
 /**
  * A repetition starts while at most this many checks wait. Replayed over a full day (2026-12-28),
@@ -70,18 +71,17 @@ export async function readTurn({ api, repository }) {
     return {
       ready: false,
       recent: [],
-      reason: `the login of gh has ${budget.remaining} calls left until ${new Date(budget.reset * 1000).toISOString()}`,
+      reason: loginBudgetText(budget.remaining, new Date(budget.reset * 1000)),
     };
   const runs = await repeatRuns({ api, repository });
   const recent = recentWaits(runs);
   const others = runs.filter(({ status }) => status !== "completed").length;
-  if (others > 0)
-    return { ready: false, recent, reason: `${others} other repetition(s) run or wait` };
+  if (others > 0) return { ready: false, recent, reason: othersRunText(others) };
   const waiting = await waitingChecks({ api, repository });
   if (waiting <= MAXIMUM_WAITING_CHECKS) return { ready: true, recent };
   return {
     ready: false,
     recent,
-    reason: `more than ${MAXIMUM_WAITING_CHECKS} checks wait for a runner`,
+    reason: checksWaitText(MAXIMUM_WAITING_CHECKS),
   };
 }

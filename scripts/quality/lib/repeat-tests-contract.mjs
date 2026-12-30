@@ -1,5 +1,12 @@
 // What a request to repeat tests on CI holds, shared by the command that asks and the job that runs
 // it (ADR-1142).
+import {
+  noTestFileText,
+  notATestFileText,
+  testFileMissingText,
+  timesOutOfRangeText,
+  tooManyFilesText,
+} from "./repeat-tests-text.mjs";
 
 /** The workflow that runs a request, by its file name. */
 export const REPEAT_WORKFLOW = "repeat-tests.yml";
@@ -28,14 +35,13 @@ export const isTestFile = (path) => TEST_FILE.test(path) && !path.split("/").inc
 
 /** Why `files`, of which `exists` tells whether one is there, and `times` cannot be run, or null. */
 export function refusalOf({ files, times, exists }) {
-  if (files.length === 0) return "no_test_file: name at least one test file";
-  if (files.length > MAXIMUM_FILES)
-    return `too_many_files: ${files.length}, at most ${MAXIMUM_FILES}`;
+  if (files.length === 0) return noTestFileText;
+  if (files.length > MAXIMUM_FILES) return tooManyFilesText(files.length, MAXIMUM_FILES);
   const wrong = files.find((file) => !isTestFile(file));
-  if (wrong !== undefined) return `not_a_test_file: ${wrong}`;
+  if (wrong !== undefined) return notATestFileText(wrong);
   const missing = files.find((file) => !exists(file));
-  if (missing !== undefined) return `test_file_missing: ${missing}`;
+  if (missing !== undefined) return testFileMissingText(missing);
   if (!Number.isSafeInteger(times) || times < 1 || times > MAXIMUM_TIMES)
-    return `times_out_of_range: name 1 to ${MAXIMUM_TIMES} times`;
+    return timesOutOfRangeText(MAXIMUM_TIMES);
   return null;
 }

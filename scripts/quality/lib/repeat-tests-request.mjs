@@ -9,6 +9,16 @@ import {
   RESULT_FILE,
 } from "./repeat-tests-contract.mjs";
 import { describeResult, exitCodeOf } from "./repeat-tests-result.mjs";
+import {
+  askedText,
+  changeTooLargeText,
+  noResultText,
+  notStartedText,
+  resultMissingText,
+  runNotSeenText,
+  startedText,
+  waitingText,
+} from "./repeat-tests-text.mjs";
 import { readTurn, repeatRuns, runTitle } from "./repeat-tests-turn.mjs";
 
 const TURN_PAUSE_MS = 120_000;
@@ -32,11 +42,7 @@ async function waitForTurn({ api, repository, withinMs, log, now, sleep }) {
     if (ready) return waited;
     if (waited >= withinMs) return null;
     if (reason !== said.reason || now() - said.at >= SAY_AGAIN_MS) {
-      const before =
-        recent.length === 0
-          ? "how long it takes is unknown"
-          : `the last ${recent.length} waited ${recent.join(", ")} min`;
-      log(`waiting for ${minutes(waited)} min: ${reason}; ${before}`);
+      log(waitingText(minutes(waited), reason, recent));
       said = { reason, at: now() };
     }
     await sleep(Math.min(TURN_PAUSE_MS, withinMs - waited));
@@ -52,7 +58,7 @@ async function completedRun({ api, repository, title, log, now, sleep }) {
       ({ display_title: name }) => name === title,
     );
     if (run === undefined && now() - asked > APPEARS_WITHIN_MS) return null;
-    if (run !== undefined && !shown) log(`started: ${run.html_url}`);
+    if (run !== undefined && !shown) log(startedText(run.html_url));
     shown ||= run !== undefined;
     if (run?.status === "completed") return run;
     await sleep(RUN_PAUSE_MS);
@@ -64,7 +70,7 @@ export async function orNoResult(ask) {
   try {
     return await ask();
   } catch (error) {
-    return { exitCode: 2, text: `repeat_no_result: ${String(error.message).split("\n")[0]}` };
+    return { exitCode: 2, text: noResultText(String(error.message).split("\n")[0]) };
   }
 }
 
@@ -86,14 +92,14 @@ export async function askRepetition({
   if (patch.length > MAXIMUM_PATCH_CHARACTERS)
     return {
       exitCode: 2,
-      text: `change_too_large: ${patch.length} characters packed, at most ${MAXIMUM_PATCH_CHARACTERS}. Push the branch, so that only what differs from it goes along.`,
+      text: changeTooLargeText(patch.length, MAXIMUM_PATCH_CHARACTERS),
     };
   const clock = { log, now, sleep };
   const waited = await waitForTurn({ api, repository, withinMs, ...clock });
   if (waited === null)
     return {
       exitCode: 2,
-      text: `repeat_not_started: no turn in ${minutes(withinMs)} min; nothing ran`,
+      text: notStartedText(minutes(withinMs)),
     };
   const title = runTitle(id, waited);
   await api(`repos/${repository}/actions/workflows/${REPEAT_WORKFLOW}/dispatches`, {
@@ -110,17 +116,20 @@ export async function askRepetition({
       },
     },
   });
-  log(`asked for ${times} repetition(s) of ${files.length} file(s) after ${minutes(waited)} min`);
+  log(askedText(times, files.length, minutes(waited)));
   const run = await completedRun({ api, repository, title, ...clock });
-  if (run === null)
-    return { exitCode: 2, text: "repeat_run_not_seen: GitHub shows no run for the request" };
+  if (run === null) return { exitCode: 2, text: runNotSeenText };
   let result;
   try {
     result = JSON.parse(readFileSync(join(download(run.id, RESULT_ARTIFACT), RESULT_FILE), "utf8"));
   } catch (error) {
     return {
       exitCode: 2,
-      text: `repeat_result_missing: the run ended as ${run.conclusion}, see ${run.html_url} (${error.message})`,
+      text: resultMissingText({
+        conclusion: run.conclusion,
+        url: run.html_url,
+        cause: error.message,
+      }),
     };
   }
   return { exitCode: exitCodeOf(result), text: describeResult(result) };
