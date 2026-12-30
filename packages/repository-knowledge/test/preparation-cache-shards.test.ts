@@ -146,6 +146,10 @@ describe("a keyed preparation projection", () => {
     await unchanged.write([["source-units", projection(300)]]);
     expect(await shardInodes(path)).toEqual(inodes);
 
+    // Null says that what is stored is all there is; without a record of a failure it is no write.
+    await unchanged.write([["source-units", null]]);
+    expect(await shardInodes(path)).toEqual(inodes);
+
     const moved = new PreparationCacheStore(path, Date.now);
     const loaded = (await moved.read("source-units"))!;
     await moved.write([

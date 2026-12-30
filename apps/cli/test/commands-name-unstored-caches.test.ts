@@ -11,9 +11,9 @@ import { afterEach, expect, it } from "vitest";
 import { runCli } from "../src/main.js";
 import { readStoppedPreparationAttention } from "../src/stopped-preparation-attention.js";
 
-// ADR-0838 item 4: an issue leaves when a command names the cache to whoever ran it. A command that
-// says it names one and does not would hide the failure. `terminal declare` runs behind the hooks
-// and is covered in `terminal-declaration-kept-readings.test.ts`.
+// ADR-0838 item 4: a command names the cache to whoever ran it, and the issue stays, because the
+// cache is still not stored. `terminal declare` runs behind the hooks and is covered in
+// `terminal-declaration-kept-readings.test.ts`.
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -28,7 +28,7 @@ it.each([
   ["knowledge", "query", "value"],
   ["terminal", "status"],
 ])(
-  "takes a hook's issue away with %s %s only because its output names the cache",
+  "names each cache that %s %s could not store, and keeps the issue",
   async (...args) => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-names-unstored-"));
     roots.push(root);
@@ -50,7 +50,7 @@ it.each([
     await runCli(args, io);
     for (const cache of ["file-reads", "source-units"])
       expect(output.join("")).toContain(`could not store the ${cache} preparation cache`);
-    expect(await shown(root)).toEqual([]);
+    expect(await shown(root)).toEqual(expect.arrayContaining(["file-reads", "source-units"]));
   },
   120_000,
 );

@@ -72,7 +72,7 @@ const assistant = (id: string, text: string) =>
     message: { id, model: "m", content: [{ type: "text", text }] },
   });
 
-it("finishes a turn with two suspects through the governed call in one cycle of one quantum while a turn runs (ADR-0745)", async () => {
+it("finishes a turn with two suspects through the governed call in one cycle while a turn runs (ADR-0745)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-governed-"));
   roots.push(root);
   const path = resolve(root, "session.jsonl");
@@ -101,7 +101,6 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
     ],
     { now, waitMs: 1_000 },
   );
-  const quantum = { remaining: 1 };
   const result = await runOwnerRuleTurnRejudgeCycle(
     {
       storage: {
@@ -111,7 +110,6 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
       provider: "claude",
       signal: new AbortController().signal,
       liveWorkPending: async () => true,
-      providerQuantum: quantum,
       now: () => now,
     },
     {
@@ -132,8 +130,6 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
     "owner_rule_turn_rejudge",
     "owner_rule_turn_rejudge",
   ]);
-  // The cycle's quantum is left for the rest of its work.
-  expect(quantum.remaining).toBe(1);
   expect((await readTurnJudgments(root, now))[0]).toMatchObject({
     status: "judged",
     violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
@@ -179,7 +175,6 @@ it("asks the check of a promise on the strong tier, and the judgment on the call
       provider: "claude",
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
-      providerQuantum: { remaining: 1 },
       now: () => now,
     },
     { rules: async () => [], instructions: async () => [], openWork: () => [] },
@@ -228,7 +223,6 @@ it("stops judging a turn again after three judgment calls whose checks were held
     provider: "claude" as const,
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
-    providerQuantum: { remaining: 1 },
     now: () => now,
   };
   const options = {

@@ -9,13 +9,12 @@ import {
   sweepAbandonedTemporaries,
   writeFailureReason,
 } from "./preparation-cache-file.js";
-import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 /**
- * What stopped preparations could not store (ADR-0838, item 4). A preparation that ends reports it
- * in its result; one that a deadline or a failure stops has no result, and a hook's snapshot has
- * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches'
+ * What stopped preparations could not store (ADR-0838, item 4). Every preparation leaves one
+ * file per cache here, whether it ends or is stopped. The result of one that ends names the cache
+ * too, but whoever asked may never see it, and a cache that was named is still not stored. The folder is beside the caches'
  * own and not in it, because theirs may be what is broken.
  *
  * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
@@ -41,7 +40,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "document-facts": true,
 };
 
-/** One cache that the last preparation to try could not store, and had no result to name it in. */
+/** One cache that the last preparation to try could not store. */
 export interface StoppedPreparationRecord {
   /** When that preparation last tried to store it. */
   at: string;
@@ -54,17 +53,21 @@ export interface StoppedPreparationRecords {
   unread: { path: string; reason: string }[];
 }
 
+/** One write of a cache: when it ended, and why it failed, or null when the cache was stored. */
+export interface PreparationCacheTry {
+  at: number;
+  unstored: UnwrittenPreparationCache | null;
+}
+
+/** The last write of each cache that a preparation tried to write. */
+interface PreparationCacheTries {
+  tried(): ReadonlyMap<PreparationCacheName, PreparationCacheTry>;
+}
+
 /** Why a record could not be written or removed. */
 type RecordFailure =
   | { code: "preparation_cache_directory_unsafe" }
   | { code: "preparation_cache_write_failed"; reason: string };
-
-/**
- * Where a preparation that ends says what it could not store: in a record here, or in its result
- * alone. Only a command whose output names it to whoever ran it says "result". Every other caller
- * drops that part of a result, as a hook, the resident, and knowledge maintenance do.
- */
-export type UnstoredPreparationReport = "result" | "record";
 
 /** What a process warning says when the records do not say what is true. */
 const WARNING_TYPE = "LervoPreparationWarning";
@@ -72,35 +75,25 @@ const WARNING_TYPE = "LervoPreparationWarning";
 const NO_REASON = "none";
 
 /**
- * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
- * failed to store is recorded, and the stop is thrown as it was; when it ends, they are recorded too
- * unless `unstoredTo` says that its result is shown. Either way each cache it tried tells how
- * that cache is now, so the records of earlier tries go. It says nothing of a cache it did not try,
- * nor of what came after its own try.
+ * Runs one preparation and settles what `store` could not store. Whether it ends or is stopped, each
+ * cache it failed to store is recorded, and the records of earlier tries of each cache it stored
+ * or recorded go. It says nothing of a cache it did not try, nor of what came after its own try.
  */
 export async function settlingStoppedPreparation<T>(
-  input: {
-    root: string;
-    store: Pick<PreparationCacheStore, "tried">;
-    unstoredTo?: UnstoredPreparationReport | undefined;
-  },
+  input: { root: string; store: PreparationCacheTries },
   prepare: () => Promise<T>,
 ): Promise<T> {
-  const { root, store } = input;
-  const prepared = await prepare().catch(async (error: unknown) => {
+  try {
+    return await prepare();
+  } finally {
     await recordUnstoredPreparation(input);
-    throw error;
-  });
-  if (input.unstoredTo === "result")
-    await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
-  else await recordUnstoredPreparation(input);
-  return prepared;
+  }
 }
 
 /** Records each cache that `store` tried and failed to store. */
 async function recordUnstoredPreparation(input: {
   root: string;
-  store: Pick<PreparationCacheStore, "tried">;
+  store: PreparationCacheTries;
 }): Promise<void> {
   const told = new Map<PreparationCacheName, number>();
   for (const [cache, { at, unstored }] of input.store.tried())
@@ -165,6 +158,20 @@ async function forgetEarlier(
     // Without a folder, or with something else in its place, no record is there to remove.
     if (!["ENOENT", "ENOTDIR"].includes(writeFailureReason(error)))
       warn(folder, writeFailure(error));
+  }
+}
+
+/**
+ * The caches that have a record. None where the folder is a link or does not read: whoever settles
+ * after this looks again, and warns.
+ */
+export async function recordedCaches(root: string): Promise<ReadonlySet<PreparationCacheName>> {
+  const folder = resolve(root, directoryParts.join("/"));
+  try {
+    if ((await lstat(folder)).isSymbolicLink()) return new Set();
+    return new Set((await readdir(folder)).flatMap((file) => recordNamed(file)?.cache ?? []));
+  } catch {
+    return new Set();
   }
 }
 

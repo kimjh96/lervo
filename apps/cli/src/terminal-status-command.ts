@@ -39,7 +39,7 @@ export async function runTerminalStatusCommand(args: string[], io: CliIo): Promi
       foregroundKnowledgeMaterializationSettlement({ repositoryRoot: root, io }),
       roots.executionRoot,
       undefined,
-      { keepReadings: unstoredPreparationCacheReport(io, "status"), unstoredTo: "result" },
+      { keepReadings: unstoredPreparationCacheReport(io, "status") },
     );
     const skillUsage = await readTerminalSkillUsage(root);
     io.stdout(

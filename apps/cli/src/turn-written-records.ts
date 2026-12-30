@@ -1,5 +1,5 @@
 // ADR-0877: a hook's read of the work records its session's agent wrote in a stretch of the
-// transcript, from the store of the checkout the session works in.
+// transcript, from the repository's own store: a linked worktree keeps no work records.
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   agentWrittenRecords,

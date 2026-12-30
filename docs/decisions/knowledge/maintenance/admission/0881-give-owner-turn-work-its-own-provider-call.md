@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (owner-turn work and convergence share the turn's call)
 Amended by: [ADR-0951](../../store/agent-memory/0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (the check of agent memory against owner rules does not spend the call of owner-turn work), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three calls while the shared one is left), [ADR-1025](../../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (the reserved freshness preparation may make eight)
+Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (each part of the owner-turn work makes the calls its own bound allows)
 Related: [ADR-0755](0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [ADR-0810](0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md), [ADR-0871](../../repository/canonicalization/scope/0871-let-normalization-debt-reach-its-own-stages-without-canonical-assessment.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_1d310a0f`
 
 ## Context

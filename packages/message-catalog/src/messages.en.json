@@ -93,10 +93,10 @@
   },
   "attention.stoppedPreparation.detail": {
     "defaultMessage": "{cache} · {cause} · last tried at {at}",
-    "description": "One cache that a stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+    "description": "One cache that the last knowledge preparation to try it, as a query, a lint, or a hook's snapshot, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
   },
   "attention.stoppedPreparation.directoryUnsafeNext": {
-    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache",
     "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
   },
   "attention.stoppedPreparation.oversizeNext": {
@@ -112,7 +112,7 @@
     "description": "Next step when a record of a cache that was not stored does not read."
   },
   "attention.stoppedPreparation.writeFailedNext": {
-    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache",
     "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
@@ -453,7 +453,7 @@
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "description": "Process warning. A knowledge preparation, as a query, a lint, an inspection, or a hook's knowledge snapshot, could not store a cache, and the record of that could not be written either. It is given whether the preparation completed or was stopped. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",

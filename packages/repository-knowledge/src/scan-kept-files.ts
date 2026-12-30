@@ -40,9 +40,10 @@ export async function scanKeepingFileCaches(
     observations,
     sourceUnitCache,
   ).catch(async (error: unknown) => {
+    // A scan that learned nothing before it stopped does not know that what is stored is enough.
     await store.write([
-      ["file-reads", fileReadCache.abandonedSnapshot()],
-      ["source-units", sourceUnitCache.abandonedSnapshot()],
+      ["file-reads", fileReadCache.abandonedSnapshot() ?? undefined],
+      ["source-units", sourceUnitCache.abandonedSnapshot() ?? undefined],
     ]);
     throw error;
   });
