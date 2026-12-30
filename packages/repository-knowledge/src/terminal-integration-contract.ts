@@ -145,4 +145,7 @@ export function terminalIntegrationEvents(
 }
 export const CONTRACT_ID = "lervo_terminal_hooks_v2" as const;
 export const RUNTIME_PATH = ".lervo/generated/terminal-hooks/runtime-v2.mjs" as const;
+
+/** The file name of the host's own launcher, in its runtime store: what a hosted session's file runs. */
+export const HOST_LAUNCHER_FILE = "launcher.mjs";
 export const RUNTIME_MANIFEST_PATH = ".lervo/generated/terminal-hooks/runtime-v2.json" as const;
