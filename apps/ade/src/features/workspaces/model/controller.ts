@@ -23,6 +23,7 @@ import {
 } from "./decisions";
 import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
+import type { Workspace } from "./types";
 
 /** Formats a notification from the catalog. */
 export type NotificationText = (
@@ -72,7 +73,7 @@ export async function reloadWorkspaces(
   const next = workspaces.workspaces;
   // Workspaces new since the kept lists appeared while the app was closed, so none arrives.
   const arrived = arrivals(store.loaded ? store.workspaces : null, next);
-  cache?.save({ workspaces: next, repositories: repositories.repositories });
+  cache?.save({ workspaces: next.map(withoutWaits), repositories: repositories.repositories });
   useWorkspaceStore.setState({
     workspaces: next,
     repositories: repositories.repositories,
@@ -93,6 +94,15 @@ export async function reloadWorkspaces(
     useWorkspaceStore.setState((state) => ({ arrived: withoutArrivals(state.arrived, done) })),
   );
 }
+
+/**
+ * A conversation as the next launch may show it before the core answers: what an agent waited for
+ * or ran when the app closed may be over by then, so the kept list says nothing of it.
+ */
+const withoutWaits = (workspace: Workspace): Workspace =>
+  workspace.sessions === undefined
+    ? workspace
+    : { ...workspace, sessions: workspace.sessions.map(({ waits: _over, ...rest }) => rest) };
 
 /**
  * Keeps the workspace store current. On each connection it loads the lists and watches every

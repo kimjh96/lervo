@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
+import { waitSentence } from "../../workspaces";
 import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
 import type { LinePause, LineWords } from "../model/line-content";
 import type { RoomPause } from "../model/room-pause";
@@ -64,9 +65,12 @@ export const toolMessages: Readonly<
 
 /**
  * The status line's words in the reader's language (Lervo ADE rooms, "The working line"): names
- * joined as the language joins a list, and each clause's state.
+ * joined as the language joins a list, and each clause's state. `now` says which waits are due.
  */
-export function lineWords(intl: Pick<IntlShape, "formatMessage" | "locale">): LineWords {
+export function lineWords(
+  intl: Pick<IntlShape, "formatMessage" | "formatTime" | "locale">,
+  now: number,
+): LineWords {
   const join = new Intl.ListFormat(intl.locale, { type: "conjunction", style: "long" });
   return {
     list: (names) => join.format(names),
@@ -77,8 +81,9 @@ export function lineWords(intl: Pick<IntlShape, "formatMessage" | "locale">): Li
     working: intl.formatMessage(statusMessages.working),
     workingCount: (count) => intl.formatMessage(statusMessages.workingCount, { count }),
     retrying: intl.formatMessage(statusMessages.retrying),
-    inBackground: intl.formatMessage(statusMessages.inBackground),
-    backgroundCount: (count) => intl.formatMessage(statusMessages.backgroundCount, { count }),
+    waiting: (wait) => waitSentence(intl, wait, now),
+    moreWaiting: (count) => intl.formatMessage(statusMessages.moreWaiting, { count }),
+    waitingCount: (count) => intl.formatMessage(statusMessages.waitingCount, { count }),
   };
 }
 
@@ -91,8 +96,8 @@ const statusMessages = {
   working: { id: "conversation.status.working" },
   workingCount: { id: "conversation.status.workingCount" },
   retrying: { id: "conversation.status.retrying" },
-  inBackground: { id: "conversation.status.inBackground" },
-  backgroundCount: { id: "conversation.status.backgroundCount" },
+  moreWaiting: { id: "conversation.status.moreWaiting" },
+  waitingCount: { id: "conversation.status.waitingCount" },
 } as const satisfies Readonly<Record<string, MessageDescriptor>>;
 
 /**

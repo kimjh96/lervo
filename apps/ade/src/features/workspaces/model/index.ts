@@ -5,16 +5,18 @@
 export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
+export { isRunning, needsOwner, runsTurn, sessionsOf, visibleStatus } from "./decisions";
 export {
+  dueAt,
   finishedSubConversations,
-  isRunning,
-  runsInBackground,
-  runsTurn,
-  sessionsOf,
-  turnsRunning,
-  visibleStatus,
-  workspaceStatus,
-} from "./decisions";
+  type LiveSessions,
+  type RunningTask,
+  agentsARestartStops,
+  tasksOf,
+  waitsOf,
+  type WorkState,
+  workState,
+} from "./session-work";
 export { type KeptSentence, keptNotice, useKeptChanges } from "./kept-changes";
 export { restoreKeptChanges, restoreRetryable } from "./restore-changes";
 export { unreadNotice, useLeftFolders } from "./left-folders";

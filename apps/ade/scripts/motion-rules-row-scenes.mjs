@@ -156,19 +156,8 @@ export const ROW_SCENES = [
     rules: [3, 4],
   },
   {
-    // Ada goes on in the background while Ben still works, so Ben comes first: Ada leaves her
-    // place and arrives after Ben, and Ben slides into the front instead of swapping with her in
-    // one frame (pli_171c0b9e). Ben's letter is the mark of color 3.
-    name: "mark-order",
-    events: [[0, 1]],
-    until: 400,
-    reading: { elements: { ben: '[data-color="3"]' } },
-    probes: ["ben.x"],
-    rules: [4],
-  },
-  {
-    // Audit 11: a second agent joins the working line's opened list, and the divider between the
-    // lead and the rest comes with it; the list grows instead of jumping.
+    // Audit 11: a second agent joins the working line's opened list; the list grows instead of
+    // jumping.
     name: "agent-list",
     events: [[0, 1]],
     until: 400,
@@ -178,7 +167,7 @@ export const ROW_SCENES = [
     rules: [4],
   },
   {
-    // Audit 11: the agent leaves, and the divider with it; the list shrinks instead of jumping.
+    // Audit 11: the agent leaves; the list shrinks instead of jumping.
     name: "agent-list",
     label: "agent-list-leave",
     start: 1,

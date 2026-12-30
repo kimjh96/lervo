@@ -570,6 +570,7 @@ export * from "./work-record-turns.js";
 export * from "./work-record-owner-acts.js";
 export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
+export { heldHandedWaits, type HeldHandedWait } from "./work-record-waits-shown.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
 export {

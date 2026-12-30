@@ -22,8 +22,7 @@ export class ClaudeSessionSignals {
   }
 
   observe(line: Line): void {
-    if (line.type === "system" && line.subtype === "background_tasks_changed")
-      this.background.report(line.tasks);
+    this.background.observe(line);
     this.activity.observe(line);
     this.turnEnds.observe(line);
     this.answerEnds.observe(line);

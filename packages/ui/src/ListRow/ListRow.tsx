@@ -19,7 +19,9 @@ export function ListRow(props: {
   /** Set on a row that shows or hides a list below it, such as the project switcher. */
   expanded?: boolean;
   /** The row's accessible name when the label alone does not say what it does. */
-  accessibleName?: string;
+  accessibleName?: string | undefined;
+  /** The whole of a label that may be cut, shown while the pointer rests on the row. */
+  tooltip?: string | undefined;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onDoubleClick?: () => void;
   onContextMenu?: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -52,6 +54,7 @@ export function ListRow(props: {
       aria-current={props.current ? "page" : undefined}
       aria-expanded={props.expanded}
       aria-label={props.accessibleName}
+      title={props.tooltip}
       onClick={props.onClick}
       onDoubleClick={props.onDoubleClick}
       onContextMenu={props.onContextMenu}

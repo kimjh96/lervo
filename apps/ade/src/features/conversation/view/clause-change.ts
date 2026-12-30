@@ -24,7 +24,10 @@ export interface After {
   readonly to: 0 | 1;
 }
 
-/** One clause's place while the sentence changes. */
+/**
+ * One place while the sentence changes. It is one clause's, or, where no clause stays, the first
+ * clause's of the sentence that goes and then of the one that comes.
+ */
 export interface Place {
   readonly key: string;
   /** Every words the place has held in this change, in the order they came; none leaves before it ends. */
@@ -80,6 +83,41 @@ export function orderOf(old: readonly string[], next: readonly string[]): string
   return result;
 }
 
+/**
+ * The place each clause of `next` goes to, by the place's key: the one it stood in, or one of its
+ * own. Where no clause stays, nothing is left that the rest could slide beside, so the first takes
+ * the first place that does not close, and its words cross those there where they are.
+ */
+function placesFor(
+  places: readonly Pick<Place, "key" | "layers" | "target">[],
+  next: readonly Item[],
+) {
+  const held = new Map<string, string>();
+  const taken = new Set<string>();
+  const give = (item: Item, place: Pick<Place, "key"> | undefined) => {
+    if (place === undefined || held.has(item.key) || taken.has(place.key)) return;
+    held.set(item.key, place.key);
+    taken.add(place.key);
+  };
+  for (const item of next)
+    give(
+      item,
+      places.find((place) => place.key === item.key),
+    );
+  for (const item of next)
+    give(
+      item,
+      places.find((place) => place.layers.some((layer) => layer.item.key === item.key)),
+    );
+  const [first] = next;
+  if (held.size === 0 && first !== undefined)
+    give(
+      first,
+      places.find((place) => place.target !== null),
+    );
+  return next.map((item) => ({ item, key: held.get(item.key) ?? item.key }));
+}
+
 /** Whether a clause stands after `key` in `items`, so a separator follows it there. */
 const followed = (items: readonly Item[], key: string) => {
   const at = items.findIndex((item) => item.key === key);
@@ -94,28 +132,15 @@ const followed = (items: readonly Item[], key: string) => {
  * and after, fades where it stood only before, and comes where it stands only after (rule 6).
  */
 export function crossingOf(old: readonly Item[], next: readonly Item[]): Phase {
-  const places = orderOf(
-    old.map((item) => item.key),
-    next.map((item) => item.key),
-  ).map((key): Place => {
-    const was = old.find((item) => item.key === key);
-    const target = next.find((item) => item.key === key) ?? null;
-    const layers: Layer[] = [];
-    if (was !== undefined) layers.push({ item: was, mounts: 1 });
-    if (target !== null && (was === undefined || !alike(was, target)))
-      layers.push({ item: target, mounts: 0 });
-    const before = followed(old, key);
-    const after = followed(next, key);
-    return {
-      key,
-      layers,
-      target,
-      after: before || after ? { mounts: before ? 1 : 0, to: after ? 1 : 0 } : null,
-      opens: was === undefined,
-      arrived: was === undefined,
-    };
-  });
-  return { kind: "crossing", places, next };
+  const still = old.map((item): Place => ({
+    key: item.key,
+    layers: [{ item, mounts: 1 }],
+    target: item,
+    after: followed(old, item.key) ? { mounts: 1, to: 1 } : null,
+    opens: false,
+    arrived: false,
+  }));
+  return retarget(still, next);
 }
 
 /**
@@ -124,16 +149,17 @@ export function crossingOf(old: readonly Item[], next: readonly Item[]): Phase {
  * holds, and a clause new to the change opens empty (rule 1).
  */
 export function retarget(places: readonly Place[], next: readonly Item[]): Phase {
+  const goes = placesFor(places, next);
   const result = orderOf(
     places.map((place) => place.key),
-    next.map((item) => item.key),
+    goes.map(({ key }) => key),
   ).map((key): Place => {
     const place = places.find((each) => each.key === key);
-    const target = next.find((item) => item.key === key) ?? null;
+    const target = goes.find((each) => each.key === key)?.item ?? null;
     const layers = [...(place?.layers ?? [])];
     if (target !== null && !layers.some((layer) => alike(layer.item, target)))
       layers.push({ item: target, mounts: 0 });
-    const after = followed(next, key);
+    const after = target !== null && followed(next, target.key);
     return {
       key,
       layers,
@@ -156,11 +182,11 @@ export function retarget(places: readonly Place[], next: readonly Item[]): Phase
  * faded before it turns toward them, since words that come back from nearly gone would blink.
  */
 export const returning = (places: readonly Place[], next: readonly Item[]) =>
-  places.flatMap((place) => {
-    const target = next.find((item) => item.key === place.key);
-    if (target === undefined || (place.target !== null && alike(place.target, target))) return [];
-    const layer = place.layers.find((each) => alike(each.item, target));
-    return layer === undefined ? [] : [{ key: place.key, item: layer.item }];
+  placesFor(places, next).flatMap(({ item, key }) => {
+    const place = places.find((each) => each.key === key);
+    if (place === undefined || (place.target !== null && alike(place.target, item))) return [];
+    const layer = place.layers.find((each) => alike(each.item, item));
+    return layer === undefined ? [] : [{ key, item: layer.item }];
   });
 
 /** A place that closes with nothing shown after it needs no clipping, since nothing slides in. */

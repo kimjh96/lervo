@@ -7,7 +7,7 @@ import {
   RequestFailure,
   type SessionHost,
 } from "../../../ports";
-import { finishedSubConversations } from "./decisions";
+import { finishedSubConversations } from "./session-work";
 import { retireWorkspace } from "./removal-on-demand";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
@@ -49,9 +49,7 @@ export function useClosesFinishedSubConversations(ports: {
 }): void {
   const tried = useRef(new Map<string, number>());
   const finished = useWorkspaceStore((store) =>
-    finishedSubConversations(store.workspaces, store.statuses, store.selected)
-      .map(endingOf)
-      .join(","),
+    finishedSubConversations(store.workspaces, store, store.selected).map(endingOf).join(","),
   );
   useEffect(() => {
     const close = (ending: string) => {

@@ -139,6 +139,7 @@ class RoomLook implements PartedLook {
   private async listed(): Promise<Part[]> {
     const roots = await this.room.ports.roots();
     this.room.cutOffs.among(roots);
+    this.room.ports.rootsListed?.(roots);
     this.resting.look(this.cause);
     await this.room.deliveries.memory.begin(roots);
     return roots.flatMap((root): Part[] => {
@@ -221,6 +222,7 @@ class RoomLook implements PartedLook {
     const head = this.resting.headOf(root);
     const ledger = await this.read(root);
     if (ledger === null) return [];
+    this.room.ports.recordsRead?.(root, ledger);
     const nextAt = nextRecordTimeOf(ledger, since);
     this.sooner(nextAt);
     const due = await this.room.deliveries.due(

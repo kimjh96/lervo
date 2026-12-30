@@ -26,7 +26,7 @@
 }
 
 /* One list for everyone on the line, on the shared popover's glass (ADE craft rules, 1 and
-   14). Who works comes first, then whose work runs on. A long list scrolls within the window. It
+   14). A long list scrolls within the window. It
    is a menu's width where the line has room, and never wider than the place the popover gives it
    within the line, since a minimum width would win over that limit. */
 .opened {

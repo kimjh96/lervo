@@ -9,6 +9,29 @@ import { identifierSchema } from "./primitives.js";
 /** How many agents one conversation holds: those it started with and those who joined. */
 export const MAXIMUM_ROOM_AGENTS = 16;
 
+/** The most waits a session names, the earliest deadline first. */
+export const MAXIMUM_SESSION_WAITS = 32;
+
+/**
+ * A wait the session's agent handed Lervo in this conversation (`lervo work wait`, ADR-0730), while
+ * it holds. A `run` is a command Lervo runs for the agent, so the agent's work runs; a `time` and
+ * a `landed`, a commit the default branch is to hold, run nothing.
+ */
+export const sessionWaitSchema = {
+  title: "SessionWait",
+  type: "object",
+  required: ["itemId", "title", "on", "since", "until"],
+  properties: {
+    /** The work record that waits, and its title, which says what for. */
+    itemId: identifierSchema,
+    title: { type: "string", maxLength: 1024 },
+    on: { enum: ["run", "time", "landed"] },
+    /** When it began, and when it ends at the latest. */
+    since: { type: "string", minLength: 1, maxLength: 64 },
+    until: { type: "string", minLength: 1, maxLength: 64 },
+  },
+} as const;
+
 /** One participant's session in a conversation. */
 export const roomSessionSchema = {
   title: "RoomSession",
@@ -19,6 +42,8 @@ export const roomSessionSchema = {
     sessionId: identifierSchema,
     /** `write` for the lead, `read` for an agent that joined. */
     access: { enum: ["write", "read"] },
+    /** What its agent handed Lervo and still waits for. Absent for none, or from an older core. */
+    waits: { type: "array", maxItems: MAXIMUM_SESSION_WAITS, items: sessionWaitSchema },
   },
 } as const;
 
@@ -84,6 +109,7 @@ export const roomAnswersResultSchema = {
   },
 } as const;
 
+export type SessionWait = FromSchema<typeof sessionWaitSchema>;
 export type RoomSession = FromSchema<typeof roomSessionSchema>;
 export type RoomJoinResult = FromSchema<typeof roomJoinResultSchema>;
 export type RoomRouteResult = FromSchema<typeof roomRouteResultSchema>;
