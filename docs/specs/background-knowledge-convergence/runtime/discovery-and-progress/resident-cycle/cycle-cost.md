@@ -61,7 +61,7 @@ While a cycle runs, the first two levels of the scope it is in are also the step
 
 Git processes count only in the innermost scope. Wall, CPU and busy time are inclusive: a scope's time also contains its nested scopes.
 
-The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
+The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. It also holds the wait of an admitted cycle for its own resident's continuity turn, at most 60 seconds, which has no scope ([ADR-1115](../../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 
