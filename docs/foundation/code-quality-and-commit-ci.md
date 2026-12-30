@@ -86,6 +86,20 @@ Vitest's `forks` pool ends its workers with a signal. A run that is killed, or w
 - **A run removes the folders its workers used.** The `test-run-directory.mjs` global setup makes one `lervo-test-run-<process number>-*` folder in the temporary directory. The private state folders of every worker are inside it, and the run removes it when it ends. So is the folder where Vitest's main process keeps the modules it transforms. The setup moves it there, because Vitest otherwise names it at random beside the run's folder, and a killed run leaves it for good (`pli_0eaea94f`). A worker cannot remove its own folders, because the pool ends it with a signal. A killed run removes nothing, so the next run first removes the folder of every run whose process is gone. A folder that cannot be removed is named in the run's output. Until 2026-12-25 each worker made three folders beside each other and nothing removed them: 23,589 were left on the installed Mac after two days (`pli_cb038849`).
 - **What a test leaves ends with its run.** The setup file makes the run's folder the temporary directory of each worker, so what a test puts in `tmpdir()` is inside it. A test that fails or is stopped before its own cleanup leaves nothing after the run, and no test needs removal code for that. `cargo test` through `apps/ade/scripts/with-shared-target.mjs` gets such a folder from `scripts/quality/lib/test-run-directory.mjs` too, as `apps/ade/test/shared-target.test.ts` checks, since the ADE's Rust tests name theirs in `std::env::temp_dir()`. A bare `cargo test`, or one inside `sh -c`, does not. If the wrapper is killed while its `cargo test` goes on, the next run removes the folder those tests still use. On 2026-12-25 seven Vitest files left about 66 folders in the temporary directory and now leave none; the `lervo-core-link` tests left 38 and now leave none (`pli_b3f210b7`).
 
+## Repeat tests
+
+Run a changed test file once, or a group once, on the Mac. To run the same files again and again, for a flaky failure or a planted fault, use CI ([ADR-1142](../decisions/operations/services/test-reuse/1142-repeat-tests-on-ci-only-while-few-checks-wait.md)):
+
+```sh
+lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs <test file>... --times <n>
+```
+
+- **What it runs.** The checkout as it is now, with changes that are not committed, up to 20 files and 200 times. Nothing is pushed. To see tests fail on a planted fault, plant it, start the command, and take it back once the output says `asked for`. It names the untracked files it does not send. The run and its inputs are public.
+- **What it answers.** How many repetitions passed and failed, and for each failure the test, its message, and the repetitions it came in. It ends with 0 when all passed, 1 when one failed, and 2 when some did not run. The tests get 10 minutes in all; the rest is said as not run.
+- **When it starts.** Only while no other repetition runs and at most 10 checks wait for a runner. Until then it says what it waits for and how long the newest requests waited. `--within <minutes>` ends the wait earlier than after four hours.
+- **`--build`** builds the workspace first, for a test that reads `dist`. That takes about three minutes more.
+- **Where it is.** `.github/workflows/repeat-tests.yml` is the job, `scripts/quality/lib/repeat-tests-contract.mjs` holds the limits, and `scripts/quality/lib/repeat-tests-change.mjs` reads the difference it sends.
+
 ## Files a run writes
 
 macOS keeps each new file in the memory of its file event service, `fseventsd`. After a long uptime the service frees none of them, and it reached 8.5 GB on 2026-12-30 (`pli_75ac40ee`). The defect is Apple's, but tests write most of the new files on a Mac that agents work on. A run therefore does not write again what an earlier run wrote.
