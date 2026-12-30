@@ -18,6 +18,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "agentInstruction.added": { kind: "focus", agent: "Noel" },
   "agentInstruction.notChanged.refused": { agent: "Noel", code: "c" },
   "agentInstruction.notChanged.saidLater": { agent: "Noel" },
+  "agentInstruction.notChanged.takenAway": { agent: "Noel" },
   "agentInstruction.notChanged.unclear": { agent: "Noel" },
   "agentInstruction.replaced": { kind: "focus", agent: "Noel" },
   "agentInstruction.reviewer": {},
