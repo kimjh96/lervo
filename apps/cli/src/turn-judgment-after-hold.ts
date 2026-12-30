@@ -281,7 +281,7 @@ async function judgeAfterHold(
         rules: judged,
       },
       input.provider,
-      input.executionRoot,
+      input,
       ports,
       ask,
     );
