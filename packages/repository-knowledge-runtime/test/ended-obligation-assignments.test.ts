@@ -4,6 +4,8 @@ import { expect, it, vi } from "vitest";
 import {
   cancelAssignment,
   claimAssignment,
+  CONVERSATION_TASK_TYPE,
+  createAssignment,
   createAssignmentCancellationPlan,
   createConvergenceAssignment,
   listAssignments,
@@ -194,15 +196,26 @@ it("leaves and reports an assignment while the workforce lock is held, then canc
     await f.stage(ENDED, "normalization_apply", "one");
     await f.stage(ENDED, "assessment", "two");
     const [first] = await listAssignments(f.root);
+    const closedConversation = await createAssignment({
+      repositoryRoot: f.root,
+      taskType: CONVERSATION_TASK_TYPE,
+      roleId: "developer",
+      acceptanceCriteria: ["The conversation's change passes."],
+      verificationSuiteIds: ["knowledge.fixture"],
+      expectedPaths: [],
+    });
+    await f.end(closedConversation.assignmentId);
+    const before = f.cancelled();
     const release = await f.lockWorkforce();
     expect(await compactConvergenceWorkforce(f.storage)).toBe(0);
-    // Both need the one lock, so the second is not tried and costs no second wait.
+    // All need the one lock, so neither the second nor the closed conversation's is tried, and
+    // they cost no second wait.
     expect(await readLeftAssignments(f.root)).toEqual(busy(first!.assignmentId));
-    expect(f.cancelled()).toEqual([]);
+    expect(f.cancelled()).toEqual(before);
 
     await release();
     await compactConvergenceWorkforce(f.storage);
-    expect(f.cancelled()).toHaveLength(2);
+    expect(f.cancelled()).toHaveLength(before.length + 2);
     expect(await readLeftAssignments(f.root)).toBeNull();
   } finally {
     await f.cleanup();

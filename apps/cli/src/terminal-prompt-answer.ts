@@ -327,3 +327,7 @@ export function failedPromptAnswer(
   const none = { knowledge: null, memory: null, waiting: [], bootstrapNotice: null };
   return fitPromptAnswer({ ...none, base: degraded, ending }, answerLimitOf(provider)).text;
 }
+
+/** How a prompt's hook hands its context to the provider. */
+export const promptAnswer = (additionalContext: string) =>
+  `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;

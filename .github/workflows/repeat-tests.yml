@@ -1,0 +1,108 @@
+name: Repeat tests
+run-name: ${{ inputs.title }}
+
+# Runs test files of an agent's checkout again and again, so that the owner's Mac does not
+# (ADR-1142). `scripts/quality/repeat-tests.mjs` starts it when few checks wait for a runner, and
+# reads its result. It decides nothing about a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: The request's name, by which its command finds the run
+        type: string
+        required: true
+      base:
+        description: Commit the checkout's difference is against
+        type: string
+        required: true
+      patch:
+        description: The difference, as gzip in base64; empty for none
+        type: string
+        required: false
+      files:
+        description: Test files, as a JSON list
+        type: string
+        required: true
+      times:
+        description: How many times to run them
+        type: string
+        required: true
+      build:
+        description: Build the workspace first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One at a time, and a request that waits is not dropped for a newer one: each takes one of the 20
+# runners that checks and landings use.
+concurrency:
+  group: repeat-tests
+  queue: max
+  cancel-in-progress: false
+
+env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
+jobs:
+  repeat:
+    name: Repeat tests
+    # The kind of computer the tests were repeated on before.
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      # The scripts are main's, since the checkout under test can be older than they are.
+      - name: Check out the scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: scripts/quality
+          persist-credentials: false
+      - name: Keep the scripts beside the checkout
+        run: cp -R scripts/quality "${RUNNER_TEMP}/repeat-tests"
+      - name: Check out the commit under test
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Apply the difference
+        env:
+          REQUEST_PATCH: ${{ inputs.patch }}
+        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" apply
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Configure Git identity for repository fixtures
+        run: |
+          git config --global user.name "Lervo CI"
+          git config --global user.email "ci@lervo.invalid"
+          git config --global init.defaultBranch main
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the workspace
+        if: inputs.build
+        run: pnpm build
+      - name: Repeat the tests
+        env:
+          REQUEST_BASE: ${{ inputs.base }}
+          REQUEST_FILES: ${{ inputs.files }}
+          REQUEST_TIMES: ${{ inputs.times }}
+          RESULT_DIRECTORY: ${{ runner.temp }}/repeat-tests-result
+        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" run
+      - name: Publish the result
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: repeat-tests-result
+          path: ${{ runner.temp }}/repeat-tests-result
+          if-no-files-found: error
+          retention-days: 3

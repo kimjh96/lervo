@@ -1,9 +1,7 @@
 // What a session's or subagent's start says when a part of it could not be brought. A start never
 // blocks its session, so each part fails apart; a part that failed is named with its code and the
 // command that reads it, and the session never takes its absence for "there was none".
-import type { TerminalHookFailureReason } from "@lervo/schemas";
-
-import { terminalHookFailureReason } from "./terminal-hook-budget.js";
+import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
 import { NoEnclosingRepositoryError } from "./terminal-repository-root.js";
 
 const READ_RULES =
@@ -35,16 +33,24 @@ const PARTS = {
 
 export type TerminalStartPart = keyof typeof PARTS;
 
-/** A part of a start that could not be brought, under the closed reason it failed for. */
+/**
+ * A part of a start that could not be brought, under the closed reason it failed for, or under the
+ * failure's own code when that reason names nothing.
+ */
 export interface TerminalStartFailure {
   readonly part: TerminalStartPart;
-  readonly code: TerminalHookFailureReason;
+  readonly code: string;
 }
 
 export const terminalStartFailure = (
   part: TerminalStartPart,
   error: unknown,
-): TerminalStartFailure => ({ part, code: terminalHookFailureReason(error) });
+): TerminalStartFailure => {
+  const { failureReason, failureCause } = terminalHookFailureRecord(error);
+  const code =
+    failureReason === "unexpected_error" ? (failureCause?.code ?? failureReason) : failureReason;
+  return { part, code };
+};
 
 /**
  * The failure of the look for the session's repository; null when the directory is in none, where a

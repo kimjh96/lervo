@@ -45,7 +45,7 @@ it("fails for a linked worktree Git did not answer for, from any subdirectory", 
   await mkdir(resolve(worktree, "src"));
   await breakGit();
   await expect(claimCheckoutRoots(resolve(worktree, "src"))).rejects.toMatchObject({
-    code: "checkout_unreadable",
+    code: "coordination_git_unanswered",
   });
 });
 

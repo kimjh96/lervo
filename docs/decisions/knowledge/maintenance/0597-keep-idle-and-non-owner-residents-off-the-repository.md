@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-20
 Amends: [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md) (the projection key, refresh failures, and shared wake moments), [ADR-0486](../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (which hosts observe the repository), [ADR-0467](../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) and [ADR-0518](../../operations/storage/0518-retire-settled-convergence-checkouts-on-every-host.md) (the duties a non-owner keeps)
 Amended by: [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md) (resident outcome records stay out of the fence), [ADR-0599](0599-read-health-history-incrementally-and-fence-non-owners-without-git.md) (the projection key's event head, the heartbeat, and the non-owner fence), [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md) (the retention gate and the non-owner wake), [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md) (the watched poll interval)
+Amended by: [ADR-1143](preparation/1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md) (what the skill usage cursor holds, and from where its reads start)
 Amended by: [ADR-0605](../repository/source-intake/0605-queue-knowledge-jobs-only-on-the-host-that-runs-them.md), [ADR-1149](../store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md) (owner-turn work runs in every cycle of a non-owner)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0554](../../execution/verification/0554-bound-what-a-reader-retains-never-history-length.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
@@ -120,9 +121,9 @@ The owner still scans the repository several times in each full cycle. A per-cyc
 - **`packages/repository-knowledge-runtime/test/cas-retention.test.ts`:** with nothing eligible, the same head skips the inventory; it rechecks after 6 hours, and a new head ends the skip at once.
 - **`packages/repository-knowledge-runtime/test/terminal-skill-usage-state.test.ts`:**
   - unchanged inputs read nothing;
-  - a new event reads only from the window anchor;
-  - a forced rebuild starts at the same anchor;
-  - a foreign anchor reads from zero.
+  - a new event is read alone (ADR-1143);
+  - a forced refresh counts no event twice;
+  - a foreign cursor reads from zero.
 - **Wake offsets:**
   - `resident-wake-offset.test.ts`: the offset is stable, bounded and spread, and the day wake moves by it;
   - `source-fingerprint.test.ts`: the day key rolls over at the offset.

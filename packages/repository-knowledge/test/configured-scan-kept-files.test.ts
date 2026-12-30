@@ -11,9 +11,11 @@ import {
   createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
   inspectConfiguredDocumentNormalization,
+  inspectDurableInstructionCatalog,
   lintRepositoryKnowledge,
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
+  scanInstructionsKeepingFiles,
   snapshotConfiguredKeepingFiles,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
@@ -162,6 +164,29 @@ it("reads no unchanged file for a snapshot ID, documents included", async () => 
   expect(await read()).toEqual([]);
   await writeFile(resolve(root, "docs/guide.md"), "# Guide\n\nSee `src/gone.ts`.\n");
   expect(await read()).toEqual(["docs/guide.md"]);
+});
+
+it("names the instructions a whole scan names and reads no other unchanged file", async () => {
+  const root = await repository();
+  const instruction = "docs/instructions/commits.md";
+  await mkdir(dirname(resolve(root, instruction)), { recursive: true });
+  await writeFile(resolve(root, instruction), "# Commits\n\nKeep each commit small.\n");
+  const read = async () => {
+    vi.mocked(readRepositoryFile).mockClear();
+    const kept = inspectDurableInstructionCatalog(await scanInstructionsKeepingFiles(root));
+    const paths = vi.mocked(readRepositoryFile).mock.calls.map(([, source]) => source.path);
+    const whole = inspectDurableInstructionCatalog(await scanConfiguredRepositoryKnowledge(root));
+    expect(kept).toEqual(whole);
+    expect([...kept.fullTexts!.keys()]).toEqual(["AGENTS.md", instruction]);
+    return paths.sort();
+  };
+  vi.setSystemTime(Date.now() + 60_000);
+  await read();
+  expect(await read()).toEqual(["AGENTS.md", instruction]);
+  await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
+  expect(await read()).toEqual(["AGENTS.md", instruction, "src/main.ts"]);
+  await writeFile(resolve(root, instruction), "# Commits\n\nName the reason in each commit.\n");
+  expect(await read()).toEqual(["AGENTS.md", instruction]);
 });
 
 it("tells whether the bytes a snapshot ID names are still there", async () => {

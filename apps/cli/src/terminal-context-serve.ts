@@ -260,6 +260,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       for (let owed = lanes.owedTimes(); owed > 0; owed -= 1) times.untimed();
       // The exit waits for no write still in flight, the overrun hook's own count included.
       times.writeBeforeExit();
+      stats.writeBeforeExit();
       exitAfterOverrun(1, reason, kind, running);
     },
     runLimitMs: terminalContextRunLimitMs,

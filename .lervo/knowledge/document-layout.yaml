@@ -317,6 +317,10 @@ routes:
     path: execution/applications/agent-status
     priority: 58
     description: "How the ADE decides and shows what an agent does now: works, waits, or needs the owner."
+  - id: execution.applications.conversation-view
+    path: execution/applications/conversation-view
+    priority: 58
+    description: "How the ADE shows a conversation's messages: which stand in full, which fold behind a line, and when a message gets its row."
   - id: execution.applications
     path: execution/applications
     priority: 57
