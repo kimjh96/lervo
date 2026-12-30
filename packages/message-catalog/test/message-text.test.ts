@@ -63,6 +63,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.unreadConvergenceSource.next": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "continuity.residentHealthDamaged.remediation": { path: "p", cause: "c" },
+  "continuity.residentHealthUnread.remediation": { path: "p", cause: "c" },
   "freshness.background.confirmed": { path: "a.md", reasons: "r" },
   "freshness.background.differs": { paths: "a.md" },
   "freshness.background.differsUnknown": {},

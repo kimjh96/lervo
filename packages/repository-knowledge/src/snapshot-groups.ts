@@ -1,8 +1,8 @@
 import { sha256, stableId } from "./integrity.js";
 
 /**
- * How a snapshot id is made from what it covers. An id of scheme 1 is one hash over every source
- * and unit; `legacy-snapshot-ids.ts` still reads those.
+ * How a snapshot id is made from what it covers. An id of scheme 1 was one hash over every source
+ * and unit; a record that names one is not current.
  */
 export const SNAPSHOT_ID_SCHEME = 2;
 /** Every snapshot id begins with this, whatever its scheme. */

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -101,7 +101,7 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   const root = await repository();
   const same = async () => {
     const whole = await scanConfiguredRepositoryKnowledge(root);
-    expect(await snapshotConfiguredKeepingFiles(root)).toBe(whole.scan.snapshotId);
+    expect((await snapshotConfiguredKeepingFiles(root)).snapshotId).toBe(whole.scan.snapshotId);
     const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
     expect([scan.snapshotId, scan.contentSnapshotId]).toEqual([
       whole.scan.snapshotId,
@@ -187,6 +187,37 @@ it("names the instructions a whole scan names and reads no other unchanged file"
   expect(await read()).toEqual(["AGENTS.md", instruction, "src/main.ts"]);
   await writeFile(resolve(root, instruction), "# Commits\n\nName the reason in each commit.\n");
   expect(await read()).toEqual(["AGENTS.md", instruction]);
+});
+
+it("tells whether the bytes a snapshot ID names are still there", async () => {
+  const root = await repository();
+  const main = resolve(root, "src/main.ts");
+  const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+  const first = await snapshotConfiguredKeepingFiles(root);
+  expect(await first.stillHolds()).toBe(true);
+
+  // Read while another content stood there, which is put back before anyone looks again.
+  await writeFile(main, "export const between = 1;\n");
+  const between = await snapshotConfiguredKeepingFiles(root);
+  await writeFile(main, files["src/main.ts"]);
+  expect(await between.stillHolds()).toBe(false);
+  expect((await snapshotConfiguredKeepingFiles(root)).snapshotId).toBe(first.snapshotId);
+
+  const kept = await readFile(policy, "utf8");
+  await writeFile(policy, kept.replace(/^exclude:$/mu, 'exclude:\n  - "docs/**"'));
+  const excluding = await snapshotConfiguredKeepingFiles(root);
+  expect(excluding.snapshotId).not.toBe(first.snapshotId);
+  await writeFile(policy, kept);
+  expect(await excluding.stillHolds()).toBe(false);
+
+  const readable = await snapshotConfiguredKeepingFiles(root);
+  await writeFile(policy, "exclude: [\n");
+  expect(await readable.stillHolds()).toBe(false);
+  await writeFile(policy, kept);
+
+  const before = await snapshotConfiguredKeepingFiles(root);
+  await writeFile(resolve(root, "src/added.ts"), "export const added = 1;\n");
+  expect(await before.stillHolds()).toBe(false);
 });
 
 it("reads and parses only the code file that changed", async () => {
