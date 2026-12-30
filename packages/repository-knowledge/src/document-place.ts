@@ -62,6 +62,10 @@ const MAXIMUM_PLACE_CHARACTERS = 160;
 const KEPT_AFTER_PATH_CHARACTERS = 60;
 /** A line that begins a part of its own: a heading, a list item, or a table row. */
 const PART_START = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |\|)/u;
+/** A line that is a part by itself, whatever stands beside it. */
+const ALONE = /^\s*(?:#{1,6} |\|)/u;
+const HEADING = /^\s*#{1,6} /u;
+const PART_OF_TABLE = /^\s*\|/u;
 const PART_MARK = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |\| *)/u;
 const SENTENCE_END = /[.!?][)\]"'*_`]*\s+/gu;
 
@@ -85,43 +89,51 @@ function lineAt(content: string, offset: number): TextLine {
   };
 }
 
-/**
- * The first line that writes `path`, and where in the line. Only lines that hold the path's
- * characters are looked at, so a long document costs one search and not a match for every line.
- */
-function namingLine(content: string, path: string): (TextLine & { name: RegExpExecArray }) | null {
-  const names = naming(path);
-  for (let from = content.indexOf(path); from !== -1;) {
-    const line = lineAt(content, from);
-    const name = names.exec(content.slice(line.start, line.end));
-    if (name !== null) return { ...line, name };
-    from = content.indexOf(path, line.end);
-  }
-  return null;
+/** One line that writes a path, and where in the line the path stands. */
+interface NamingLine extends TextLine {
+  name: RegExpExecArray;
 }
 
-/** The part's text before the line, back to where the part begins or to more than is shown. */
-function textBefore(content: string, line: TextLine): string {
-  let start = line.start;
-  while (start > 0 && line.start - start <= MAXIMUM_PLACE_CHARACTERS) {
+/**
+ * The lines that write `path`, in order. Only lines that hold the path's characters are looked at,
+ * so a long document costs one search and not a match for every line.
+ */
+function* namingLines(content: string, path: string): Generator<NamingLine> {
+  const names = naming(path);
+  let from = content.indexOf(path);
+  while (from !== -1) {
+    const line = lineAt(content, from);
+    const name = names.exec(content.slice(line.start, line.end));
+    if (name !== null) yield { ...line, name };
+    from = content.indexOf(path, line.end);
+  }
+}
+
+/** Whether the line at `start` is a part by itself: a heading or a table row. */
+const standsAlone = (content: string, start: number): boolean =>
+  ALONE.test(content.slice(start, lineAt(content, start).end));
+
+/**
+ * Where the part that holds `line` begins and ends: its paragraph, list item, or table row. It is
+ * looked for no farther than `bound` characters on each side of the line.
+ */
+function partAround(content: string, line: TextLine, bound = Number.POSITIVE_INFINITY): TextLine {
+  if (standsAlone(content, line.start)) return line;
+  let { start, end } = line;
+  while (start > 0 && line.start - start <= bound) {
     if (PART_START.test(content.slice(start, lineAt(content, start).end))) break;
     const previous = lineAt(content, start - 1);
     if (content.slice(previous.start, previous.end).trim() === "") break;
+    if (standsAlone(content, previous.start)) break;
     start = previous.start;
   }
-  return content.slice(start, line.start);
-}
-
-/** The part's text after the line, to where the part ends or to more than is shown. */
-function textAfter(content: string, line: TextLine): string {
-  let end = line.end;
-  while (end < content.length && end - line.end <= MAXIMUM_PLACE_CHARACTERS) {
+  while (end < content.length && end - line.end <= bound) {
     const next = lineAt(content, end + 1);
     const text = content.slice(next.start, next.end);
     if (text.trim() === "" || PART_START.test(text)) break;
     end = next.end;
   }
-  return content.slice(line.end, end);
+  return { start, end };
 }
 
 const onOneLine = (text: string): string => text.replace(/\s+/gu, " ");
@@ -150,12 +162,13 @@ function wordsAround(before: string, name: string, after: string): string {
 
 /** Where the document first names `path`, or null when it does not write it. */
 function placeNaming({ content, lineOf }: DocumentText, path: string): DocumentPlace | null {
-  const line = namingLine(content, path);
-  if (line === null) return null;
+  const [line] = namingLines(content, path);
+  if (line === undefined) return null;
   const { name } = line;
   const text = content.slice(line.start, line.end);
-  const before = `${textBefore(content, line)}${text.slice(0, name.index)}`;
-  const after = `${text.slice(name.index + name[0].length)}${textAfter(content, line)}`;
+  const part = partAround(content, line, MAXIMUM_PLACE_CHARACTERS);
+  const before = `${content.slice(part.start, line.start)}${text.slice(0, name.index)}`;
+  const after = `${text.slice(name.index + name[0].length)}${content.slice(line.end, part.end)}`;
   return {
     line: lineOf(line.start),
     words: wordsAround(
@@ -164,6 +177,42 @@ function placeNaming({ content, lineOf }: DocumentText, path: string): DocumentP
       onOneLine(after).trimEnd(),
     ),
   };
+}
+
+/** A part of a document that writes a path. */
+export interface NamingPart {
+  /** The whole paragraph, list item, or table row. */
+  text: string;
+  /** The line of it that writes the path, which a search for the path prints alone. */
+  line: string;
+  /**
+   * Whether the part itself says something. A heading, a part that ends with a colon, and one that
+   * only lists paths or links do not: what is said of the path stands in other parts.
+   */
+  says: boolean;
+}
+
+/** Links and code spans, which name things and say nothing of them. */
+const NAMES = /\[[^\]]*\]\([^)]*\)|`[^`]*`/gu;
+
+function saysSomething(part: string, path: string): boolean {
+  if (HEADING.test(part) || /:[*_\s]*$/u.test(part)) return false;
+  // What a table row's other cells name, it says of the path.
+  const said = PART_OF_TABLE.test(part) ? part : part.replace(NAMES, "");
+  return /\p{L}/u.test(said.replaceAll(path, ""));
+}
+
+/** The parts of `content` that write `path`, one for each line that does. */
+export function partsNaming(content: string, path: string): NamingPart[] {
+  return Array.from(namingLines(content, path), (line) => {
+    const part = partAround(content, line);
+    const text = content.slice(part.start, part.end);
+    return {
+      text,
+      line: content.slice(line.start, line.end),
+      says: saysSomething(text, path),
+    };
+  });
 }
 
 /**

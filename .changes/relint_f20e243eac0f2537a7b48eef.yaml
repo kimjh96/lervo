@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f20e243eac0f2537a7b48eef"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge a turn by the documents that name the file it changed, and count the part that names it as read"
