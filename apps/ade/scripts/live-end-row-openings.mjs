@@ -49,13 +49,16 @@ export const holdArrival = (page, calls) =>
       const early = newest() !== before;
       const [call, ...given] = last;
       globalThis.__mainArea[call](...given);
-      while (newest() === before) await frame();
+      await globalThis.__until(() => newest() !== before, "the arriving row");
       const arrived = [...document.querySelectorAll(rows)].filter(
         (row) => Number(row.dataset.index) > Number(before.dataset.index),
       );
       const moves = arrived.flatMap((row) => row.getAnimations());
       // A motion waits paused for the frame that first shows it, and one paused before is let run.
-      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      await globalThis.__until(
+        () => moves.every(({ startTime }) => startTime !== null),
+        "the start of the row's entrance",
+      );
       for (const move of moves) move.pause();
       const held = [];
       for (const part of parts) {
@@ -137,10 +140,13 @@ const tallerWhileOpening = (page, calls) =>
         );
       const last = newest();
       arrive("growing", 10_000);
-      while (newest() === last) await frame();
+      await globalThis.__until(() => newest() !== last, "the arriving row");
       const row = newest();
       const moves = row.getAnimations();
-      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      await globalThis.__until(
+        () => moves.every(({ startTime }) => startTime !== null),
+        "the start of the row's entrance",
+      );
       for (const move of moves) move.pause();
       const at = (part) => {
         for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;

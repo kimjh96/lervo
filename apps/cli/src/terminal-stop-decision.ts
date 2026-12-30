@@ -37,10 +37,10 @@ import type { CliIo } from "./types.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 import { keepHeldTurn } from "./terminal-held-turns.js";
-import { heldTurnUnended } from "./terminal-stopped-turn-notices.js";
+import { afterHoldUnjudged, heldTurnUnended } from "./terminal-stopped-turn-notices.js";
 import { hookCalledAt } from "./terminal-hook-called-at.js";
 import { markTurnStopped, turnBeganAt } from "./terminal-open-turns.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { resolveTerminalRoots, terminalRootsWithin } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
@@ -263,10 +263,9 @@ export async function answerReenteredStop(
       : parkedTurnJudgment(openTurnJudgmentAsk, (openAsk) =>
           judgmentAtReenteredStop(input, provider, io, startedAt, openAsk),
         )
-  ).then(
-    () => null,
-    () => null,
-  );
+  )
+    .catch((error: unknown) => io.stderr(`${afterHoldUnjudged(error)}\n`))
+    .then(() => null);
   await answerStop(io, io.answer === undefined ? judged : Promise.resolve(null));
   return 0;
 }
@@ -343,7 +342,7 @@ async function judgmentAtReenteredStop(
   startedAt: number,
   openAsk: OpenTurnJudgmentAsk,
 ): Promise<void> {
-  const roots = await resolveTerminalRoots(io.cwd).catch(() => null);
+  const roots = await terminalRootsWithin(io.cwd);
   if (roots === null) return;
   await turnJudgmentAtReenteredStop(
     {
