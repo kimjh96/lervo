@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:1dd9253fee0521f24e83b70d3077c2ac365cdbc29a43babcf0a95f4d881b0c33",
+      "contentHash": "sha256:092ec5aff07f418ae84fd3ea11bdbcd7bbfa06f912d35690534af7b06e8d82c5",
       "responsibility": "Structural knowledge plan",
       "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"

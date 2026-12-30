@@ -4,6 +4,7 @@ import { join, posix, resolve } from "node:path";
 import { replaceFile } from "@lervo/filesystem-durability";
 import { lervoRelativePaths } from "@lervo/project";
 
+import { allInOrder } from "./all-in-order.js";
 import { fileHash } from "./file-placement.js";
 import { materializationOwnerAlive } from "./materialization-owner.js";
 import type { KnowledgeMigrationOperation } from "./types.js";
@@ -111,7 +112,7 @@ async function writeFolders(root: string): Promise<{ folder: string; pid: number
  * other file, so after a kill it can be gone, or name other bytes than a page holds.
  */
 export async function unfinishedStructuralWrites(root: string): Promise<StructuralWriteFile[]> {
-  const records = await Promise.all(
+  const records = await allInOrder(
     (await writeFolders(root)).map(({ folder }) => readRecord(folder)),
   );
   return records.flatMap((record) => (typeof record === "string" ? [] : record));

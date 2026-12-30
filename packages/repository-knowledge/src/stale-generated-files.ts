@@ -2,6 +2,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { allInOrder } from "./all-in-order.js";
 import { sha256 } from "./integrity.js";
 import type { RecordedGenerations } from "./recorded-generations.js";
 import { structuralManifestPath } from "./structural-projection.js";
@@ -22,7 +23,7 @@ export async function staleGeneratedOperations(
     ...previous.structuralManifestPaths,
   ]);
   stale.delete(structuralManifestPath);
-  const operations = await Promise.all(
+  const operations = await allInOrder(
     [...stale].map((path) =>
       inspectDeleteOperation({ root, path, previousHashes: previous.hashes }),
     ),

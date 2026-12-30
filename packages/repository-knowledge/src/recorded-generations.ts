@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
+import { allInOrder } from "./all-in-order.js";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { fileHash } from "./file-placement.js";
 import { sha256 } from "./integrity.js";
@@ -47,7 +48,7 @@ const manifestDirectories = [
 export function generationManifestPaths(
   root: string,
 ): Promise<Array<{ directory: (typeof manifestDirectories)[number]; paths: string[] }>> {
-  return Promise.all(
+  return allInOrder(
     manifestDirectories.map(async (directory) => ({
       directory,
       paths: await listKnowledgeArtifactPaths({

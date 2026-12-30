@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { lervoRelativePaths } from "@lervo/project";
 
+import { allInOrder } from "./all-in-order.js";
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
 import { LOOK } from "./generated-header-file.js";
 import { sha256 } from "./integrity.js";
@@ -137,11 +138,11 @@ export async function legacyKnowledgeProjectionDeleteOperations(
     ".lervo/state/knowledge/impacts",
   ];
   const paths = (
-    await Promise.all(
+    await allInOrder(
       directories.map((directory) =>
         listKnowledgeArtifactPaths({ root, directory, extension: "json", maximumFiles: 20_000 }),
       ),
     )
   ).flat();
-  return Promise.all(paths.map((path) => deleteOperation(root, path)));
+  return allInOrder(paths.map((path) => deleteOperation(root, path)));
 }

@@ -32,7 +32,7 @@ After an edit, the snapshot ID at the head of `inventory.json` differs from the 
 - Each place the plan writes to is free or holds what it may replace: a page that begins with the Lervo header, or a regular file of Lervo's own state that opens for reading. A link is not followed, a pipe is not waited for, and each folder of that state can be entered.
 - README.md and AGENTS.md are the repository's own, or absent.
 
-Where one of the other steps does not show, the whole plan is made and asked. The short way therefore gives one answer of its own, "ready and not current"; every other answer and every refusal is the plan's. `lervo terminal status` names the same issue codes as before.
+Where one of the other steps does not show, the whole plan is made and asked. When several files stop a step, the refusal names the one that stands first in its list, not the one whose look ended first (`packages/repository-knowledge/src/all-in-order.ts`), so the plan and the short way name the same one. The short way gives one answer of its own, "ready and not current"; every other answer and every refusal is the plan's. `lervo terminal status` names the same issue codes as before.
 
 ### The concept registry is read once and kept
 
@@ -89,6 +89,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 ## Verification
 
 - `packages/repository-knowledge/test/structural-currency.test.ts` compares each answer with the whole plan's, and says whether that plan was made for it: before the first write, after one, after edits, additions, removals, and moves, with a person's file, a link, or a folder in the place of a page, of each state file, and of a concept, with a pipe in the place of a page and of the inventory, with each file of Lervo's own unreadable, with an empty folder of the state that cannot be entered, with the record of a write that never ended, with a moved publication root, with a recorded path that is stale, outside the repository, or below a file, with an entrypoint that is absent or generated, and for each refusal.
+- `packages/repository-knowledge/test/all-in-order.test.ts`: of several failures the first in the list is thrown, whichever ended first.
 - `packages/repository-knowledge/test/concept-registry-reading.test.ts`: only a written file is opened again, one with the same size and time included; a held, a racy, and a changing file are not kept; the registry digest is that of a full reading.
 - `packages/repository-knowledge/test/configured-scan-kept-files.test.ts`: all three plans and the lint give the same answer with what the scan hands on as without it, and a folder's answer is that of each path in it.
 - `packages/repository-knowledge/test/generated-header-file.test.ts`, `packages/repository-knowledge/test/structural-navigation.test.ts`, and `packages/documents/test/document-layout.test.ts`: what counts as a generated page, links equal to resolved paths, and findings equal with and without operations.

@@ -69,10 +69,8 @@ const applied = async (): Promise<string> => {
 
 const edited = (root: string) => write(root, "src/main.ts", "export const answer = 43;\n");
 
-/** Concepts are read side by side, so which of them a refusal names is not the same each time. */
-const CONCEPT = /[a-f0-9]{2}\/concept_[a-f0-9]{24}/gu;
 const outcome = <T>(value: Promise<T>) =>
-  value.catch((error: Error) => ({ refused: error.message.replace(CONCEPT, "a concept") }));
+  value.catch((error: Error) => ({ refused: error.message }));
 
 /**
  * The inspection's answer, which has to be the whole plan's, and whether that plan was made for it.

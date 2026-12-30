@@ -4,6 +4,7 @@ import { relative, resolve, sep } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
 
+import { allInOrder } from "./all-in-order.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
@@ -270,7 +271,7 @@ async function buildKnowledgeMigrationPlan(input: {
   ).filter(({ path }) => !derivedStatePaths.has(path));
   const blockers = layout.blockers;
   const operations = [
-    ...(await Promise.all(
+    ...(await allInOrder(
       allOutputs.map((output) =>
         inspectOperation({
           root,
@@ -338,7 +339,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
-  const [manifest, policy, previous] = await Promise.all([
+  const [manifest, policy, previous] = await allInOrder([
     loadProjectManifest(root),
     loadRepositoryKnowledgePolicy(root),
     recordedGenerations(root),
