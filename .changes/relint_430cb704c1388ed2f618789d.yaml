@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_430cb704c1388ed2f618789d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo no longer reads every installed capability package, old versions included, each time it looks at the team when no agent names one. A turn's end and an agent's claim of a file wait less."

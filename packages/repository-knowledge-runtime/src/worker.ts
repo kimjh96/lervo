@@ -228,13 +228,12 @@ async function runKnowledgeWorkerCycle(
     return { status: "busy", reason: "repository_owner_hold" };
   const owner = input.owner === undefined ? null : await input.owner();
   const contexts = cycleContexts(input);
+  // Each part of the owner-turn work bounds its own calls, and none spends a call of the steps after
+  // it (ADR-1140).
   const ownerTurnInput = {
     ...contexts.callContext,
     onUnkept: (step: string, why: string) =>
       void Object.assign((kept.ownerTurnsUnkept ??= {}), { [step]: why }),
-    // ADR-0881: owner-turn work nearly always has a call to make, so it holds a quantum of its own
-    // and cannot spend the one convergence needs.
-    providerQuantum: { remaining: contexts.callsPerTurn },
   };
   const retainArtifacts = () =>
     fullCycleRetentionSlice(

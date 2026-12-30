@@ -95,6 +95,7 @@ export async function givesWorkThere(
       root: repositoryRoot,
       ledger,
       from: work.from,
+      title: work.title,
       agentId: caller.agent.agentId,
       near: [parentId, turnItem].filter((nearId) => nearId !== null),
       now: work.now,

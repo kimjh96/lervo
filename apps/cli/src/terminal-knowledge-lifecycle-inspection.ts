@@ -2,7 +2,6 @@ import {
   assertNoKnowledgeMaterializationTransaction,
   type KnowledgeMaterializationSettlement,
   type RepositorySupplementalSource,
-  type UnstoredPreparationReport,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
@@ -36,8 +35,6 @@ interface TerminalRepositoryKnowledgeInput {
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
-  /** "result" for a command whose `keepReadings` names what could not be stored in its output. */
-  unstoredTo?: UnstoredPreparationReport | undefined;
 }
 
 /**

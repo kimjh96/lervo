@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-1140](../maintenance/admission/1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (the worker turn has no call that its owner-turn work shares, so no call of this decision stands outside one)
 Amends: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md) (what a placement call is), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (rules with no profile are placed by the resident), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a rule text's first enforcement proposal and check skip the share's spacing and record no share grant), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Placed by the resident)
 
 ## Context

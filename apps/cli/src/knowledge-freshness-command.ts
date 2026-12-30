@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openProjectStorage } from "@lervo/project-storage";
+import { messageText } from "@lervo/message-catalog";
 import {
   documentFreshnessPolicy,
   loadRepositoryKnowledgePolicy,
@@ -22,6 +23,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { runFreshnessBackgroundAction } from "./knowledge-freshness-background-command.js";
 import { runFreshnessSuspicionAction } from "./knowledge-freshness-suspicion-command.js";
 import {
   formatDocumentFreshnessCandidate,
@@ -37,7 +39,8 @@ type Action = (typeof actions)[number];
 /**
  * `lervo knowledge freshness status|review|revert|acknowledge` (ADR-0463). Lervo applies every
  * cross-checked change itself (ADR-0561), so the owner inspects and undoes; nothing asks to approve.
- * `suspects` and `confirm` (ADR-0716) list and settle the living documents a change made suspect.
+ * `suspects` and `confirm` (ADR-0716) list and settle the living documents a change made suspect;
+ * with `--background` (ADR-1137), those the resident asks about.
  */
 export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<number> {
   let json = false;
@@ -57,9 +60,13 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
       options: {
         root: { type: "string" },
         json: { type: "boolean" },
+        background: { type: "boolean" },
       },
     });
     json = parsed.values.json === true;
+    const background = parsed.values.background === true;
+    if (background && action !== "suspects" && action !== "confirm")
+      throw new CommandUsageError(messageText("freshness.background.notFor", { action }));
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     const now = new Date();
     const write = (value: unknown, text: string) =>
@@ -71,8 +78,10 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
       write(status, formatDocumentFreshnessStatus(status));
       return 0;
     }
-    if (action === "suspects" || action === "confirm")
-      return await runFreshnessSuspicionAction(action, parsed.positionals, root, now, write);
+    if (action === "suspects" || action === "confirm") {
+      const run = background ? runFreshnessBackgroundAction : runFreshnessSuspicionAction;
+      return await run(action, parsed.positionals, root, now, write);
+    }
     if (action === "review" && parsed.positionals.length === 0) {
       const candidates = await listDocumentFreshnessReview(root, now);
       write({ schemaVersion: 1, candidates }, formatDocumentFreshnessReview(candidates));

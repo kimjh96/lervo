@@ -2,7 +2,7 @@
 // what the owner's words mean, whether the check agrees, and how it judges two rules.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -102,7 +102,7 @@ export async function storeCaptureFixture(
   await plan(answers);
   /** Runs before each call of the cycle, as another writer can. */
   let beforeCall = async (): Promise<void> => {};
-  const cycle = () =>
+  const cycle = (now = new Date()) =>
     runInstructionCaptureCycle({
       storage: base.storage,
       provider: "claude",
@@ -113,7 +113,7 @@ export async function storeCaptureFixture(
         await beforeCall();
         return false;
       },
-      now: () => new Date(),
+      now: () => now,
     });
   return {
     ...base,
@@ -121,6 +121,17 @@ export async function storeCaptureFixture(
     /** Replaces what the provider answers for each owner turn. */
     plan,
     onEachCall: (run: () => Promise<void>) => void (beforeCall = run),
+    /** Runs a shell line inside each call for `task`: it was sent and has no answer yet. */
+    async insideCall(task: string, line: string): Promise<void> {
+      const provider = resolve(providerDirectory, "answers.mjs");
+      await rename(executable, provider);
+      const asked = `case "$*" in *--version*) request= ;; *) request=$(cat) ;; esac`;
+      const run = `case "$request" in *'"task":"${task}"'*) ${line} ;; esac`;
+      const answer = `printf '%s' "$request" | "${provider}" "$@"`;
+      await writeFile(executable, ["#!/bin/sh", asked, run, answer, ""].join("\n"), {
+        mode: 0o700,
+      });
+    },
     sameWordsAnswer: (value: unknown) =>
       writeFile(resolve(providerDirectory, "same-words-plan.json"), JSON.stringify(value)),
     conflictAnswer: (value: unknown) =>

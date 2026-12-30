@@ -27,7 +27,22 @@ export interface AgentInstruction {
   text: string;
   source: AgentInstructionSource;
   addedAt: string;
+  /**
+   * The owner-turn capture that wrote it, by which a later try finds what an earlier one wrote
+   * before it was cut off. Absent when a command wrote it.
+   */
+  captureId?: string;
+  /**
+   * The one this took the place of, written in the same step, so its text is never lost. Only the
+   * last one is kept, and no session is given it.
+   */
+  replaced?: ReplacedAgentInstruction;
 }
+
+export type ReplacedAgentInstruction = Pick<
+  AgentInstruction,
+  "instructionId" | "text" | "source" | "addedAt"
+>;
 
 export interface WorkforceAgent {
   schemaVersion: 1;

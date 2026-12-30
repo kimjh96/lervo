@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
+Amended by: [ADR-1140](../maintenance/admission/1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (the worker turn has no call that its owner-turn work shares, so no call of this decision stands outside one)
 Amends: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (the foreground share's spacing), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a captured rule's wait), [background convergence admission](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md)
 Amended by: [ADR-0769](0769-place-an-owner-rules-enforcement-outside-the-foreground-share.md)
 Related: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)

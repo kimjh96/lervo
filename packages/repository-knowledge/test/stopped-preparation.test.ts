@@ -1,4 +1,14 @@
-import { appendFile, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -29,7 +39,9 @@ import type { PreparationCacheName } from "../src/types.js";
 const STOPPED_PREPARATION_DIRECTORY = ".lervo/state/knowledge/stopped-preparation";
 
 const roots: string[] = [];
+const refusing = new Set<string>();
 afterEach(async () => {
+  await accept();
   vi.useRealTimers();
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -63,12 +75,28 @@ async function block(root: string, cache: PreparationCacheName) {
 const unblock = (root: string, cache: PreparationCacheName) =>
   rm(resolve(root, preparationCachePath(cache)), { recursive: true });
 
+/** Makes a folder refuse new files, as one without the right to write does. */
+async function refuse(folder: string) {
+  refusing.add(folder);
+  await chmod(folder, 0o500);
+}
+
+/** Lets every folder that refused take files again. */
+async function accept() {
+  for (const folder of refusing) await chmod(folder, 0o700);
+  refusing.clear();
+}
+
+/** Edits every code file, seen past the files' racy window. */
+async function editCode(root: string, name: string) {
+  for (const path of CODE) await appendFile(resolve(root, path), `export const ${name} = 2;\n`);
+  vi.setSystemTime(Date.now() + 60_000);
+}
+
 /** Moves the clock on, so what is tried next is a later try. */
 const later = () => vi.setSystemTime(Date.now() + 1_000);
 
-/** A query whose caller names what it could not store, as `lervo knowledge query` does. */
-const complete = (root: string) =>
-  RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, unstoredTo: "result" });
+const complete = (root: string) => RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
 
 /** Stops a query as a deadline does while it reads its third file. */
 async function stopWhileReading(root: string) {
@@ -241,7 +269,80 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 
-  it("is named by the result of a query that began before the stop and completes after it", async () => {
+  it("is forgotten by a query that finds the cache empty and can store it again", async () => {
+    const root = await repository();
+    await complete(root);
+    await editCode(root, "more");
+    await stopWhileReading(root);
+    later();
+    // This one empties what the stopped patch left, so the cache is there and holds nothing.
+    await complete(root);
+    await editCode(root, "again");
+    await refuse(dirname(resolve(root, preparationCachePath("patch-readings"))));
+    await stopWhileReading(root);
+    await accept();
+    expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
+    later();
+    await complete(root);
+    expect(await recorded(root)).toEqual([]);
+  });
+
+  it.each([
+    ["a lint", (root: string) => lintRepositoryKnowledge(root, { preparationCache: "reuse" })],
+    ["an inspection", (root: string) => scanConfiguredKeepingFiles(root)],
+  ] as const)(
+    "is forgotten by %s after the edit it could not keep was taken back",
+    async (_name, prepare) => {
+      const run = async (root: string) => (await prepare(root)).unstoredPreparationCaches ?? [];
+      const root = await repository();
+      await run(root);
+      const before = await readFile(resolve(root, "README.md"), "utf8");
+      await appendFile(resolve(root, "README.md"), "\nMore words.\n");
+      vi.setSystemTime(Date.now() + 60_000);
+      const shards = (["file-reads", "source-units", "document-facts"] as const).map((cache) =>
+        resolve(root, preparationCachePath(cache).replace(/\.cache$/u, ".shards")),
+      );
+      for (const folder of shards) await refuse(folder);
+      await run(root);
+      const failed = ["document-facts", "file-reads", "source-units"].map((cache) => [
+        cache,
+        FAILED,
+      ]);
+      expect((await recorded(root)).sort()).toEqual(failed);
+      // Taken back while the folders still refuse a write: it is tried, named, and recorded anew.
+      await writeFile(resolve(root, "README.md"), before);
+      vi.setSystemTime(Date.now() + 60_000);
+      const last = new Date().toISOString();
+      expect((await run(root)).map(({ cache }) => cache).sort()).toEqual(
+        failed.map(([cache]) => cache),
+      );
+      const { records } = await readStoppedPreparationRecords(root);
+      expect(new Set(records.map(({ at }) => at))).toEqual(new Set([last]));
+      await accept();
+      later();
+      expect(await run(root)).toEqual([]);
+      expect(await recorded(root)).toEqual([]);
+    },
+  );
+
+  it("stays when a scan stops before it learns whether what is stored is enough", async () => {
+    const root = await repository();
+    await scanConfiguredKeepingFiles(root);
+    await editCode(root, "more");
+    await refuse(resolve(root, preparationCachePath("file-reads").replace(/cache$/u, "shards")));
+    await scanConfiguredKeepingFiles(root);
+    await accept();
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    later();
+    const reads = vi
+      .spyOn(fileSource, "readRepositoryFile")
+      .mockRejectedValue(new Error("the scan stopped"));
+    await expect(scanConfiguredKeepingFiles(root)).rejects.toThrow("the scan stopped");
+    reads.mockRestore();
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+  });
+
+  it("is recorded anew by a query that began before the stop and fails to store the cache after it", async () => {
     const root = await repository();
     await complete(root);
     for (const path of CODE) await appendFile(resolve(root, path), "export const more = 2;\n");
@@ -251,11 +352,15 @@ describe("what a stopped preparation could not store", () => {
     await stopWhileReading(root);
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
     later();
+    const last = new Date().toISOString();
     const result = (await long.release()).query({ query: "umberstop" });
     expect(result.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "patch-readings", code: FAILED }),
     ]);
-    expect(await recorded(root)).toEqual([]);
+    const { records } = await readStoppedPreparationRecords(root);
+    expect(records.map(({ at, unstored }) => [at, unstored.cache])).toEqual([
+      [last, "patch-readings"],
+    ]);
   });
 
   it("stays when a query that stored the cache before the stop ends after it", async () => {
@@ -314,14 +419,20 @@ describe("what a stopped preparation could not store", () => {
       ["patch-readings", FAILED],
     ]);
     later();
-    const lint = await lintRepositoryKnowledge(root, {
-      preparationCache: "reuse",
-      unstoredTo: "result",
-    });
+    const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(lint.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "file-reads", code: FAILED }),
       expect.objectContaining({ cache: "document-facts", code: FAILED }),
     ]);
+    expect(await recorded(root)).toEqual([
+      ["document-facts", FAILED],
+      ["file-reads", FAILED],
+      ["patch-readings", FAILED],
+    ]);
+    later();
+    await unblock(root, "file-reads");
+    await unblock(root, "document-facts");
+    await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
   });
 
@@ -343,42 +454,41 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([]);
   });
 
-  it.each<[string, (root: string, unstoredTo?: "result") => Promise<{ cache: string }[]>]>([
+  it.each<[string, (root: string) => Promise<{ cache: string }[]>]>([
     [
       "query",
-      async (repositoryRoot, unstoredTo) => {
-        const named = unstoredTo === undefined ? {} : { unstoredTo };
-        const index = await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot, ...named });
-        return index.query({ query: "umberstop" }).unstoredPreparationCaches;
-      },
+      async (root) =>
+        (await complete(root)).query({ query: "umberstop" }).unstoredPreparationCaches,
     ],
     [
       "lint",
-      async (root, unstoredTo) => {
-        const named = unstoredTo === undefined ? {} : { unstoredTo };
-        const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse", ...named });
-        return lint.unstoredPreparationCaches ?? [];
-      },
+      async (root) =>
+        (await lintRepositoryKnowledge(root, { preparationCache: "reuse" }))
+          .unstoredPreparationCaches ?? [],
     ],
     [
       "inspection's scan",
-      async (root, unstoredTo) =>
-        (await scanConfiguredKeepingFiles(root, { unstoredTo })).unstoredPreparationCaches,
+      async (root) => (await scanConfiguredKeepingFiles(root)).unstoredPreparationCaches,
     ],
-  ])("is recorded by a completed %s unless its caller names it", async (_name, run) => {
-    for (const [unstoredTo, records] of [
-      [undefined, [["file-reads", FAILED]]],
-      ["result", []],
-    ] as const) {
+  ])(
+    "is recorded by a completed %s too, until a later try stores the cache",
+    async (_name, run) => {
       const root = await repository();
       await block(root, "file-reads");
       await snapshotConfiguredKeepingFiles(root);
-      expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
       later();
-      expect((await run(root, unstoredTo)).map(({ cache }) => cache)).toEqual(["file-reads"]);
-      expect(await recorded(root)).toEqual(records);
-    }
-  });
+      const last = new Date().toISOString();
+      expect((await run(root)).map(({ cache }) => cache)).toEqual(["file-reads"]);
+      const { records } = await readStoppedPreparationRecords(root);
+      expect(records.map(({ at, unstored }) => [at, unstored.cache])).toEqual([
+        [last, "file-reads"],
+      ]);
+      later();
+      await unblock(root, "file-reads");
+      await snapshotConfiguredKeepingFiles(root);
+      expect(await recorded(root)).toEqual([]);
+    },
+  );
 
   it("is recorded when a query is stopped while it stores its caches", async () => {
     const root = await repository();
@@ -395,7 +505,6 @@ describe("what a stopped preparation could not store", () => {
       RepositoryKnowledgeQueryIndex.prepare({
         repositoryRoot: root,
         signal: controller.signal,
-        unstoredTo: "result",
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
     writes.mockRestore();
@@ -513,7 +622,6 @@ describe("the records of stopped preparations", () => {
         {
           root,
           store: { tried: () => new Map([["ranker", { at, unstored }]]) },
-          unstoredTo: "result",
         },
         prepare,
       );
