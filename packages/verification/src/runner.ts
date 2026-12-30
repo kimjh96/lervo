@@ -117,6 +117,7 @@ export async function runVerificationSuite(
       now: () => validClock(now),
       environment,
       runnerVariables: options.runnerVariables ?? {},
+      ...(options.startedAs === undefined ? {} : { startedAs: options.startedAs }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     const stdoutArtifact = await storeVerificationBytes(input.artifactStore, raw.stdout);

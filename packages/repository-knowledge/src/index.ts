@@ -232,6 +232,7 @@ export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
 export {
   scanConfiguredKeepingFiles,
+  scanInstructionsKeepingFiles,
   snapshotConfiguredKeepingFiles,
 } from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
