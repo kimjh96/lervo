@@ -1980,6 +1980,50 @@
             "write",
             "read"
           ]
+        },
+        "waits": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/SessionWait"
+          }
+        }
+      }
+    },
+    "SessionWait": {
+      "title": "SessionWait",
+      "type": "object",
+      "required": [
+        "itemId",
+        "title",
+        "on",
+        "since",
+        "until"
+      ],
+      "properties": {
+        "itemId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "on": {
+          "enum": [
+            "run",
+            "time",
+            "landed"
+          ]
+        },
+        "since": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
         }
       }
     },

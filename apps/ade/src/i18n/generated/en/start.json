@@ -21,40 +21,6 @@
       "value": "Hire a Product Owner"
     }
   ],
-  "agents.inBackground": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 1,
-              "value": "names"
-            },
-            {
-              "type": 0,
-              "value": " has work in the background"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 1,
-              "value": "names"
-            },
-            {
-              "type": 0,
-              "value": " have work in the background"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
   "agents.label": [
     {
       "type": 0,
@@ -135,10 +101,42 @@
       "value": "role"
     }
   ],
-  "agents.status.inBackground": [
+  "agents.wait.label": [
+    {
+      "type": 1,
+      "value": "name"
+    },
     {
       "type": 0,
-      "value": "In background"
+      "value": ", "
+    },
+    {
+      "type": 1,
+      "value": "role"
+    },
+    {
+      "type": 0,
+      "value": ". "
+    },
+    {
+      "type": 1,
+      "value": "wait"
+    }
+  ],
+  "agents.wait.merge": [
+    {
+      "type": 0,
+      "value": "For a merge"
+    }
+  ],
+  "agents.wait.until": [
+    {
+      "type": 0,
+      "value": "Until "
+    },
+    {
+      "type": 1,
+      "value": "time"
     }
   ],
   "agents.working": [
@@ -350,6 +348,56 @@
     {
       "type": 1,
       "value": "number"
+    }
+  ],
+  "conversation.status.waitingMerge": [
+    {
+      "type": 0,
+      "value": "Waiting for a merge until "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
+  "conversation.status.waitingUntil": [
+    {
+      "type": 0,
+      "value": "Waiting until "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
+  "conversation.wait.due": [
+    {
+      "type": 0,
+      "value": "Due at "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
+  "conversation.wait.merge": [
+    {
+      "type": 0,
+      "value": "For a merge, until "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
+  "conversation.wait.until": [
+    {
+      "type": 0,
+      "value": "Until "
+    },
+    {
+      "type": 1,
+      "value": "time"
     }
   ],
   "images.viewer.close": [

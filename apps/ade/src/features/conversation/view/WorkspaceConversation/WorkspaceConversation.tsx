@@ -133,15 +133,7 @@ export function WorkspaceConversation(props: {
 
   const draftKey = workspaceId === null ? undefined : replyDraftKey(workspaceId);
   const lead = useLeadActivity({ sessionId, stopping, holding });
-  const people = useConversationLine({
-    sessionId,
-    leadAgentId: useWorkspaceStore(
-      (store) =>
-        store.workspaces.find((candidate) => candidate.workspaceId === workspaceId)?.agentId ??
-        null,
-    ),
-  });
-  const line = people.lineAgents(lead);
+  const line = useConversationLine({ workspaceId, sessionId, lead });
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const answers = useBothKnow("answers", "decoder.questions");
@@ -164,7 +156,6 @@ export function WorkspaceConversation(props: {
       <ConversationPane
         source={source}
         line={line}
-        background={people.background}
         paused={room.pause}
         draftKey={draftKey}
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}

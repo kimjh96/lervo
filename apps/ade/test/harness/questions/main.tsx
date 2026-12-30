@@ -94,10 +94,13 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
     agentId,
     name,
     lead,
-    needsYou: true,
+    state: "needsYou",
     retrying: false,
     activity: words,
     startedAtMs: null,
+    tasks: [],
+    unconfirmed: false,
+    waits: [],
   };
 }
 
@@ -214,7 +217,7 @@ function settle(how: "answer" | "withdraw"): void {
       ? [
           {
             ...needs("agt_yuna", "Yuna", true),
-            needsYou: false,
+            state: "working",
             activity: "Writing a reply",
           },
           needs("agt_sena", "Sena", false),

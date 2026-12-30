@@ -68,6 +68,7 @@ describe('the times "Jump to latest" showed', () => {
         live: true,
         up: false,
         turnedUp: false,
+        turnedDown: false,
         written: 0,
         read: 0,
         fromEnd: 66,
@@ -88,7 +89,7 @@ describe('the times "Jump to latest" showed', () => {
       [{ atMs: 0, topBefore: 9000, top: 8970 }, gone],
       [
         { atMs: 16, topBefore: 8970, top: 8900, live: false },
-        { ...away, left: { up: true, turnedUp: true } },
+        { ...away, left: { up: true, turnedUp: true, turnedDown: false } },
       ],
       [{ atMs: 516, topBefore: 8900, top: 8000, live: false }, away],
       [{ atMs: 1016, topBefore: 8000, top: 9000, live: false }, gone],
@@ -120,7 +121,7 @@ describe('the times "Jump to latest" showed', () => {
       [{}, gone],
       [
         { atMs: 16, ...row, written: 66, inputAgoMs: 8 },
-        { ...away, left: { up: false, turnedUp: false } },
+        { ...away, left: { up: false, turnedUp: false, turnedDown: false } },
       ],
       [{ atMs: 200, top: 9066, end: 9066 }, gone],
     ]);
@@ -128,7 +129,7 @@ describe('the times "Jump to latest" showed', () => {
       [{}, gone],
       [
         { atMs: 16, top: 8934 },
-        { ...away, left: { up: true, turnedUp: true } },
+        { ...away, left: { up: true, turnedUp: true, turnedDown: false } },
       ],
       [{ atMs: 200 }, gone],
     ]);
@@ -142,7 +143,7 @@ describe('the times "Jump to latest" showed', () => {
       [raised, { ...gone, atEnd: false }],
       [
         { atMs: 16, ...raised, rowsAfter: 1, listChange: 66, end: 9066 },
-        { ...away, left: { up: false, turnedUp: false } },
+        { ...away, left: { up: false, turnedUp: false, turnedDown: false } },
       ],
       [{ atMs: 200, top: 9066, end: 9066 }, gone],
     ]);

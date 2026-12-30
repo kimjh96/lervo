@@ -7,6 +7,7 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { cutSentenceChecks } from "./layout-cut-sentence.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 
 /** The page's window: every check starts at this size. */
@@ -16,9 +17,9 @@ export const WIDE = 1600;
 const ROW = '[data-working-line] [role="status"] + div';
 /** The control over the line that opens everyone on it, there while the line says less. */
 const PRESS = "[data-working-line] button[aria-controls]";
-/** A part of the opened list: who works, and whose work runs on. */
+/** The opened list, named for a screen reader. */
 const LIST = '[role="region"]';
-/** The opened list, which the window's body draws: the surface the press controls. */
+/** The surface around it, which the window's body draws: the surface the press controls. */
 const OPENED = `[id]:has(${LIST})`;
 /** The longest the line takes to show what changed: the hold, the dwell, and both halves. */
 const SETTLE_MS = 2000;
@@ -95,9 +96,9 @@ const lineChecks = {
       const full = await words(page);
       await resize(page, NARROW);
       const short = await words(page);
-      assert.notEqual(short, full, `with ${background} in the background it shortens`);
+      assert.notEqual(short, full, `with ${background} out of a turn it shortens`);
       await resize(page, WIDE);
-      assert.equal(await words(page), full, `with ${background} in the background it lengthens`);
+      assert.equal(await words(page), full, `with ${background} out of a turn it lengthens`);
     }
   },
 
@@ -199,7 +200,6 @@ const lineChecks = {
     await listBecomes(page, true);
     await page.waitForTimeout(SETTLE_MS / 4);
     const starts = await page.evaluate((selector) => {
-      const [agents, background] = document.querySelectorAll(selector);
       // The first text read in a row, so a mark's initial before it does not count.
       const textStart = (row) => {
         const walker = document.createTreeWalker(row, globalThis.NodeFilter.SHOW_TEXT);
@@ -212,11 +212,11 @@ const lineChecks = {
         }
         return Number.NaN;
       };
-      // Every row but the heading, which labels the list from its inset.
-      const rows = (list) => [...list.querySelectorAll("p:not([id])")].map(textStart);
-      return { agents: rows(agents), background: rows(background) };
+      return [...document.querySelectorAll(`${selector} p`)].map(textStart);
     }, LIST);
-    const columns = new Set([...starts.agents, ...starts.background].map(Math.round));
+    // Two agents in a turn, then two whose command runs under each.
+    assert.equal(starts.length, 6, "the list shows every agent and command");
+    const columns = new Set(starts.map(Math.round));
     assert.equal(columns.size, 1, `the rows start at ${[...columns].join(", ")} px`);
     await page.keyboard.press("Escape");
     await listBecomes(page, false);
@@ -225,7 +225,7 @@ const lineChecks = {
   "a clause that arrives opens its place instead of jumping in": async (page) => {
     await resize(page, WIDE);
     await show(page, { agents: 0 });
-    await show(page, { agents: 1 });
+    await show(page, { agents: 1, waiting: 1 });
     await words(page);
     const widths = page.evaluate(
       (row) =>
@@ -243,8 +243,8 @@ const lineChecks = {
         }),
       ROW,
     );
-    // Work left running in the background adds its clause after the lead's.
-    await show(page, { agents: 1, background: 2 });
+    // An agent at work adds its clause after the one that needs the owner.
+    await show(page, { agents: 2, waiting: 1 });
     const opening = await widths;
     assert.ok(
       opening[0] < opening.at(-1) / 4,
@@ -271,51 +271,10 @@ const lineChecks = {
   },
 };
 
-/**
- * Whether every word of the sentence sits in a box that ends what overflows it in an ellipsis:
- * the nearest box around each text that lays out as a block clips it and draws "…". A fading layer
- * that lays out as its own inline box would cut the words mid-word instead.
- */
-const sentenceEllipsis = (page) =>
-  page.evaluate((selector) => {
-    const row = document.querySelector(selector);
-    const sentence = [...row.querySelectorAll('[class*="sentence"]')].find(
-      (part) => part.closest('[aria-hidden="true"]') === null,
-    );
-    if (sentence === undefined) return { overflows: false, ellipsis: true };
-    const walker = document.createTreeWalker(sentence, globalThis.NodeFilter.SHOW_TEXT);
-    let ellipsis = true;
-    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
-      if (text.textContent.trim() === "") continue;
-      let box = text.parentElement;
-      while (box !== sentence && getComputedStyle(box).display.startsWith("inline"))
-        box = box.parentElement;
-      const style = getComputedStyle(box);
-      if (style.textOverflow !== "ellipsis" || style.overflowX !== "hidden") ellipsis = false;
-    }
-    return { overflows: sentence.scrollWidth > sentence.clientWidth, ellipsis };
-  }, ROW);
-
-lineChecks["the sentence ends in an ellipsis where even its shortest form does not fit"] = async (
-  page,
-) => {
-  let overflowed = 0;
-  for (let width = 220; width >= 100; width -= 20) {
-    await resize(page, width);
-    await show(page, { agents: 0 });
-    await show(page, { agents: 3, background: 3, command: "A long command" });
-    await words(page);
-    const { overflows, ellipsis } = await sentenceEllipsis(page);
-    if (!overflows) continue;
-    overflowed += 1;
-    assert.ok(ellipsis, `at ${width} px the words are cut without an ellipsis`);
-  }
-  assert.ok(overflowed > 0, "no width made the sentence overflow");
-};
-
 /** Every check of the working line, by name. */
 export const workingLineChecks = {
   ...lineChecks,
+  ...cutSentenceChecks({ resize, show, words, settle, ROW, SETTLE_MS }),
   ...listWidthChecks({
     resize,
     show,

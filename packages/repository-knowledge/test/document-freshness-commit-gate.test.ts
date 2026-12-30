@@ -16,7 +16,7 @@ import {
   documentFreshnessKind,
 } from "../src/document-freshness-kind.js";
 import { documentFreshnessNotice } from "../src/document-freshness-notice.js";
-import { suspicionSettled } from "../src/document-freshness-queued-findings.js";
+import { openSuspicions, raisedRevisions } from "../src/document-freshness-joined-suspicion.js";
 import {
   openDocumentFreshnessSuspicions,
   queuedDocumentFreshnessSuspicions,
@@ -439,7 +439,7 @@ describe("ADR-0716 queue settlement edges", () => {
   });
 
   it("keeps a suspicion open when neither a revision nor a settled hash gives the earlier bytes", async () => {
-    const [queued] = queuedDocumentFreshnessSuspicions(
+    const suspicions = queuedDocumentFreshnessSuspicions(
       [
         set("3", "resident", "2026-12-01T00:00:00.000Z", {
           settlement: "queued",
@@ -450,13 +450,14 @@ describe("ADR-0716 queue settlement edges", () => {
       new Date("2026-12-04T00:00:00.000Z"),
     );
     expect(
-      await suspicionSettled({
-        root: tmpdir(),
-        suspicion: queued!,
-        documentHash: `sha256:${"d".repeat(64)}`,
-        assessments: [],
+      openSuspicions({
+        suspicions,
+        revisions: await raisedRevisions(tmpdir(), suspicions),
+        document: { documentHash: `sha256:${"d".repeat(64)}`, blobNames: [] },
+        answered: [],
       }),
-    ).toBe(false);
+    ).toEqual(suspicions);
+    expect(suspicions).toHaveLength(1);
   });
 
   it("keeps the set of every writer that gets the lock, and refuses the others for the lock", async () => {

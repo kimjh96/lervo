@@ -51,7 +51,7 @@ async function keepAnswers(
   );
 }
 
-/** The queued suspicions the agents did not answer, one per document, and how that was decided. */
+/** The queued suspicions the agents did not answer, and how that was decided. */
 export async function unansweredSuspicions(input: {
   root: string;
   head: string;

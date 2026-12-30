@@ -14,9 +14,12 @@ import {
   lintRepositoryKnowledge,
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
+  snapshotConfiguredKeepingFiles,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
 } from "../src/index.js";
+import { extractDocumentReferences } from "../src/document-references.js";
+import type { DocumentTextFactsReader } from "../src/document-text-facts.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
@@ -24,6 +27,10 @@ import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
 vi.mock("../src/scanner-file-source.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/scanner-file-source.js")>();
   return { ...original, readRepositoryFile: vi.fn(original.readRepositoryFile) };
+});
+vi.mock("../src/document-references.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/document-references.js")>();
+  return { ...original, extractDocumentReferences: vi.fn(original.extractDocumentReferences) };
 });
 vi.mock("../src/repository-source-units.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/repository-source-units.js")>();
@@ -70,28 +77,38 @@ async function repository(): Promise<string> {
 async function answers(
   repositoryRoot: string,
   preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  documentFacts?: DocumentTextFactsReader,
 ) {
   const input = { repositoryRoot, preparedScan };
+  const facts = documentFacts === undefined ? {} : { documentFacts };
   return {
     bootstrap: await createKnowledgeInstructionBootstrapPlan(input),
     layout: await createRepositoryLayoutMigrationPlan(input),
     structural: await createKnowledgeMigrationPlan({ ...input, mode: "migrate" }),
     bridge: await createKnowledgeInstructionBridgePlan({ ...input, provider: "claude" }),
-    normalization: await inspectConfiguredDocumentNormalization(input),
-    lint: await lintRepositoryKnowledge(repositoryRoot, { preparedScan }),
+    normalization: await inspectConfiguredDocumentNormalization({ ...input, ...facts }),
+    lint: await lintRepositoryKnowledge(repositoryRoot, {
+      preparedScan,
+      ...facts,
+      relationWeb: documentFacts === undefined ? "read" : "refresh",
+    }),
   };
 }
 
 it("gives every plan and the lint what a scan that reads every file gives", async () => {
   const root = await repository();
   const same = async () => {
-    const { scan } = await scanConfiguredKeepingFiles(root);
     const whole = await scanConfiguredRepositoryKnowledge(root);
+    expect(await snapshotConfiguredKeepingFiles(root)).toEqual({
+      snapshotId: whole.scan.snapshotId,
+      unstoredPreparationCaches: [],
+    });
+    const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
     expect([scan.snapshotId, scan.contentSnapshotId]).toEqual([
       whole.scan.snapshotId,
       whole.scan.contentSnapshotId,
     ]);
-    expect(await answers(root, scan)).toEqual(await answers(root, whole.scan));
+    expect(await answers(root, scan, documentFacts)).toEqual(await answers(root, whole.scan));
     return scan;
   };
   await same();
@@ -119,6 +136,35 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   await same();
   await rm(resolve(root, "src/other.ts"));
   await same();
+});
+
+it("takes the references of a document only when it changed", async () => {
+  const root = await repository();
+  const inspected = async () => {
+    vi.mocked(extractDocumentReferences).mockClear();
+    const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+    await answers(root, scan, documentFacts);
+    const paths = vi.mocked(extractDocumentReferences).mock.calls.map(([{ path }]) => path);
+    return [...new Set(paths)].sort();
+  };
+  expect(await inspected()).toContain("test/readme.md");
+  await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
+  expect(await inspected()).toEqual([]);
+  await writeFile(resolve(root, "docs/guide.md"), "# Guide\n\nSee `src/gone.ts`.\n");
+  expect(await inspected()).toEqual(["docs/guide.md"]);
+});
+
+it("reads no unchanged file for a snapshot ID, documents included", async () => {
+  const root = await repository();
+  await snapshotConfiguredKeepingFiles(root);
+  const read = async () => {
+    vi.mocked(readRepositoryFile).mockClear();
+    await snapshotConfiguredKeepingFiles(root);
+    return vi.mocked(readRepositoryFile).mock.calls.map(([, source]) => source.path);
+  };
+  expect(await read()).toEqual([]);
+  await writeFile(resolve(root, "docs/guide.md"), "# Guide\n\nSee `src/gone.ts`.\n");
+  expect(await read()).toEqual(["docs/guide.md"]);
 });
 
 it("reads and parses only the code file that changed", async () => {
@@ -150,6 +196,7 @@ it("names a cache it could not store and still scans", async () => {
   const { scan, unstoredPreparationCaches } = await scanConfiguredKeepingFiles(root);
   expect(scan.sources.some(({ path }) => path === "src/main.ts")).toBe(true);
   expect(unstoredPreparationCaches.map(({ cache }) => cache).sort()).toEqual([
+    "document-facts",
     "file-reads",
     "source-units",
   ]);

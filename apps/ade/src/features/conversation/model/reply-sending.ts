@@ -3,7 +3,7 @@
 
 import type { SentImage } from "@lervo/session-host-contract";
 
-import { RequestFailure, type SessionHost } from "../../../ports";
+import { type PreparedImage, RequestFailure, type SessionHost } from "../../../ports";
 import { newMessageNumber } from "./message-number";
 
 /** What became of a reply the card still held when the app ended, as the session host says. */
@@ -29,6 +29,22 @@ export interface HandingOver {
   readonly to: (agentIds: readonly string[]) => void;
   /** An agent took it. */
   readonly took: (agentId: string) => void;
+}
+
+/** Answers what became of a message; undefined until the session host and the core can. */
+export type Check = ((messageId: string) => Promise<ReplyOutcome>) | undefined;
+
+/** How the open conversation sends a reply and asks after one. */
+export interface Carrier {
+  readonly send: (
+    text: string,
+    images: readonly PreparedImage[],
+    numbering: MessageNumbering | undefined,
+    handing: HandingOver,
+  ) => Promise<void>;
+  readonly check: Check;
+  /** `check` without a word on the working line, for what may never have been sent. */
+  readonly look?: Check;
 }
 
 /** What a reply on its way waits for, as the working line says it. */
