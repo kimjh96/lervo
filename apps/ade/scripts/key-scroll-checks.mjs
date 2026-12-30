@@ -2,7 +2,8 @@
 // or during the key's own: as the earlier rows of an opened conversation land, as a message arrives
 // at the live end, and as another agent's first message has the rows above name their speakers.
 // WebKit ends a key's scroll at any such write, and the key was lost.
-/* global document, addEventListener -- handed to the page */
+// A wheel that follows a key keeps the rows above measured ahead of it.
+/* global document, addEventListener, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { endOf } from "./live-end-full-window.mjs";
@@ -30,6 +31,22 @@ const STOPS_DRAWING_AT_PX = 100;
 const DRAWS_AGAIN_AFTER_MS = SCROLLED_MS + 300;
 /** Most of the page a Page Up scrolls, which is a little less than the view. */
 const MOST_OF_VIEW = 0.5;
+
+/** Enough rows that a wheel turned for `WHEELED_MS` does not reach the first. */
+const WHEELED_PAST = 300;
+const WHEEL_PX = 24;
+const WHEELS_EVERY_MS = 12;
+const WHEELED_MS = 1_500;
+/** A turn by which the list is long told of the wheel's scroll. */
+const MID_WHEEL = 25;
+/** Past a key's scroll: before, WebKit itself draws what is left of it over a wheel, by a turn. */
+const KEY_OVER_MS = 400;
+/** Within this the rows above a settled view are all measured, four a frame. */
+const MEASURED_MS = 1_500;
+/** Long past any scroll of the key, whose list then rests. */
+const LONG_AFTER_MS = 1_000;
+/** More than rounding moves a row between two frames. */
+const MOVED_PX = 2;
 
 const focusList = (page) =>
   page.locator('[role="log"]').evaluate((log) => log.focus({ preventScroll: true }));
@@ -97,6 +114,65 @@ const pageUpLeaves = async (page, theme) => {
   );
 };
 
+/** Notes the frames from `after` ms on in which a row in view went up, against a wheel that turns up. */
+const watchRowsAgainstWheel = (page, after) =>
+  page.evaluate(
+    ([from, least]) => {
+      const log = document.querySelector('[role="log"]');
+      const against = (globalThis.__against = []);
+      const start = performance.now();
+      let was = new Map();
+      const read = () => {
+        const { top } = log.getBoundingClientRect();
+        const now = new Map();
+        for (const row of log.querySelectorAll("[data-index]"))
+          now.set(row, row.getBoundingClientRect().top - top);
+        const at = performance.now() - start;
+        let most = 0;
+        for (const [row, place] of now)
+          if (was.has(row) && place > 0 && place < log.clientHeight)
+            most = Math.max(most, was.get(row) - place);
+        if (at >= from && most > least) against.push(Math.round(most));
+        was = now;
+        requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    },
+    [after, MOVED_PX],
+  );
+
+/** Presses Page Up, then turns the wheel up `later` ms after it. Another agent joins at its `joinsAt`th turn. */
+const wheelAfterKey = (theme, later, joinsAt) => async (page) => {
+  await page.evaluate(
+    ([count, shown]) => globalThis.__mainArea.show(count, shown),
+    [WHEELED_PAST, theme],
+  );
+  await page.evaluate(() => globalThis.__mainArea.nameAgents());
+  await settle(page);
+  // Until no row above waits to be measured: only then does nobody ask whether the key's scroll runs.
+  await page.waitForTimeout(MEASURED_MS);
+  const box = await page.locator('[role="log"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await focusList(page);
+  await page.keyboard.press("PageUp");
+  await page.waitForTimeout(later);
+  await watchRowsAgainstWheel(page, Math.max(0, KEY_OVER_MS - later));
+  const end = Date.now() + WHEELED_MS;
+  for (let turn = 0; Date.now() < end; turn += 1) {
+    if (turn === joinsAt)
+      await page.evaluate((at) => globalThis.__mainArea.join(at), WHEELED_PAST - 1.5);
+    await page.mouse.wheel(0, -WHEEL_PX);
+    await page.waitForTimeout(WHEELS_EVERY_MS);
+  }
+  const { above } = await endOf(page);
+  assert.ok(
+    above > box.height,
+    `${theme}: the key and the wheel left the view only ${above} px above the end`,
+  );
+  const against = await page.evaluate(() => globalThis.__against);
+  assert.deepEqual(against, [], `${theme}: rows in view went against the wheel, by these px`);
+};
+
 /** Each check by its name. */
 export const keyScrollChecks = (theme) => [
   [
@@ -157,5 +233,13 @@ export const keyScrollChecks = (theme) => [
       await page.evaluate((at) => globalThis.__mainArea.join(at), JOINS_AT);
       await pageUpLeaves(page, theme);
     },
+  ],
+  [
+    `a wheel right after Page Up moves the rows its own way as another agent joins, in ${theme}`,
+    wheelAfterKey(theme, 0, 0),
+  ],
+  [
+    `a wheel long after Page Up moves the rows its own way as another agent joins, in ${theme}`,
+    wheelAfterKey(theme, LONG_AFTER_MS, MID_WHEEL),
   ],
 ];

@@ -11,7 +11,15 @@ export interface KeyScroll {
   readonly awaited: () => boolean;
   /** Whether a key's scroll may still be to come, or runs: a write of the list would end it. */
   readonly runs: () => boolean;
+  /** Notes a wheel, which takes the scroll over: a write as a distance leaves its scroll running. */
+  readonly wheeled: () => void;
 }
+
+/**
+ * How long a key's scroll runs at most, from the key on. WebKit takes 210 to 240 ms for Page Up and
+ * for Home over 300 rows alike. The list's own writes tell scrolls too, so by them it would not end.
+ */
+const KEY_SCROLL_MS = 300;
 
 /**
  * The page hears a key a frame or more before the scroll it asks for, and any write of the list in
@@ -22,16 +30,18 @@ export interface KeyScroll {
  * So the list does not rest from a key on until its scroll had the time to be told, from when on the
  * virtualizer knows of it. `onOver` is called once that time is over.
  *
- * The scroll it asks for runs on for several frames after that, and `isScrolling` tells for how long.
- * What the list can leave for later waits that long too (`runs`): as the rows above were measured
- * again, four a frame, each frame's write ended Page Up within 50 px (pli_a4383d3d).
- *
- * A wheel needs none of it: a write as a distance leaves its scroll running (`distanceScroll`).
+ * The scroll it asks for runs on for several frames after that. What the list can leave for later
+ * waits that long too (`runs`): as the rows above were measured again, four a frame, each frame's
+ * write ended Page Up within 50 px (pli_a4383d3d). A wheel ends that wait, or it would show the rows
+ * above before their heights are known. It needs none of its own (`distanceScroll`).
  */
-export function keyScroll(onOver: () => void, isScrolling: () => boolean): KeyScroll {
+export function keyScroll(onOver: () => void): KeyScroll {
   let last: object | null = null;
-  /** Whether a key asked for a scroll that has not been seen over. */
-  let asked = false;
+  let running: ReturnType<typeof setTimeout> | undefined;
+  const over = () => {
+    clearTimeout(running);
+    running = undefined;
+  };
   const awaited = () => last !== null;
   return {
     asks: (list, deltaY) => {
@@ -39,7 +49,8 @@ export function keyScroll(onOver: () => void, isScrolling: () => boolean): KeySc
       if (deltaY < 0 ? list.scrollTop <= 0 : list.scrollTop >= end) return;
       const key = {};
       last = key;
-      asked = true;
+      over();
+      running = setTimeout(over, KEY_SCROLL_MS);
       afterFrames(FRAMES_TOLD, () => {
         if (last !== key) return;
         last = null;
@@ -47,10 +58,8 @@ export function keyScroll(onOver: () => void, isScrolling: () => boolean): KeySc
       });
     },
     awaited,
-    runs: () => {
-      asked &&= awaited() || isScrolling();
-      return asked;
-    },
+    runs: () => running !== undefined,
+    wheeled: over,
   };
 }
 
@@ -61,12 +70,9 @@ export function keyScroll(onOver: () => void, isScrolling: () => boolean): KeySc
 export function useKeyScroll(virtualizer: Virtualizer<HTMLDivElement, Element>): KeyScroll {
   const [, setOver] = useState(0);
   const [keyed] = useState(() =>
-    keyScroll(
-      () => {
-        if (!virtualizer.isScrolling) setOver((over) => over + 1);
-      },
-      () => virtualizer.isScrolling,
-    ),
+    keyScroll(() => {
+      if (!virtualizer.isScrolling) setOver((over) => over + 1);
+    }),
   );
   return keyed;
 }
