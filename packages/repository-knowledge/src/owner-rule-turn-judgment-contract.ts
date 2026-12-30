@@ -53,7 +53,10 @@ export interface OwnerRuleTurnEvidence {
    * The agent's open work records at the turn's end, as `lervo work list` shows them: what it holds
    * and what it gave out, each with its done-when cut to 300 characters (ADR-0747). One marked
    * `elsewhere` is of another conversation of the agent. An agent can hold hundreds of those, so
-   * only the check of a promise reads them, never the judgment (ADR-1118).
+   * only the check of a promise reads them, never the judgment (ADR-1118). One marked `others` too
+   * is held and given out by other agents alone, which that check reads where the message names it.
+   * `changedAt` is when the record last changed, by which the check takes the newest (ADR-1131); no
+   * call is shown it.
    */
   openWork: {
     itemId: string;
@@ -61,6 +64,8 @@ export interface OwnerRuleTurnEvidence {
     doneWhen?: string;
     state: string;
     elsewhere?: true;
+    others?: true;
+    changedAt?: string;
   }[];
   /**
    * The work records the agent wrote in this turn, in the order it wrote them, each title and
@@ -173,7 +178,10 @@ export function ownerRuleTurnJudgmentRequest(input: {
       actionsNotShown: evidence.actionsNotShown,
       earlierTurnNotRead: evidence.earlierTurnNotRead,
       records: evidence.records.map((record, position) => ({ position, ...record })),
-      openWork: evidence.openWork.filter((record) => record.elsewhere !== true),
+      openWork: evidence.openWork.flatMap(
+        ({ elsewhere, others: _others, changedAt: _changedAt, ...record }) =>
+          elsewhere === true ? [] : [record],
+      ),
       ...(evidence.turnRunning === true ? { turnRunning: true } : {}),
     },
   };
