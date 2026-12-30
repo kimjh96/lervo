@@ -9,8 +9,11 @@ import { materializationOwnerAlive } from "./materialization-owner.js";
 import type { KnowledgeMigrationOperation } from "./types.js";
 
 /** The folder of one write names its process, so a later write knows whether it still runs. */
-const WRITE_FOLDER = /^apply-(?<pid>[1-9][0-9]*)-[^-]+$/u;
-const RECORD_NAME = "writes.json";
+const WRITE_FOLDER_PREFIX = "apply-";
+const WRITE_FOLDER = new RegExp(`^${WRITE_FOLDER_PREFIX}(?<pid>[1-9][0-9]*)-[^-]+$`, "u");
+/** Exported for the package's tests, which leave such a record as a killed write does. */
+export const WRITE_RECORD_NAME = "writes.json";
+export const WRITE_RECORD_VERSION = 1;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
 /** One file of a generation being written, with the hashes of the bytes in it that are Lervo's own. */
@@ -19,11 +22,16 @@ export interface StructuralWriteFile {
   hashes: string[];
 }
 
+/** What the folder name of a write by `pid` begins with. */
+export function writeFolderPrefix(pid: number): string {
+  return `${WRITE_FOLDER_PREFIX}${pid}-`;
+}
+
 /** Makes the folder one write stages its files in and moves the replaced ones to. */
 export async function createStructuralWriteFolder(root: string): Promise<string> {
   const parent = resolve(root, lervoRelativePaths.knowledgeState);
   await mkdir(parent, { recursive: true });
-  return mkdtemp(join(parent, `apply-${process.pid}-`));
+  return mkdtemp(join(parent, writeFolderPrefix(process.pid)));
 }
 
 /**
@@ -48,8 +56,8 @@ export async function recordStructuralWrite(
     };
   });
   await replaceFile(
-    resolve(folder, RECORD_NAME),
-    `${JSON.stringify({ schemaVersion: 1, files })}\n`,
+    resolve(folder, WRITE_RECORD_NAME),
+    `${JSON.stringify({ schemaVersion: WRITE_RECORD_VERSION, files })}\n`,
   );
 }
 
@@ -73,14 +81,14 @@ type WriteRecord = StructuralWriteFile[] | "none" | "unreadable";
 async function readRecord(folder: string): Promise<WriteRecord> {
   let text: string;
   try {
-    text = await readFile(resolve(folder, RECORD_NAME), "utf8");
+    text = await readFile(resolve(folder, WRITE_RECORD_NAME), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "none";
     throw error;
   }
   try {
     const record = JSON.parse(text) as { schemaVersion?: unknown; files?: unknown } | null;
-    return record?.schemaVersion === 1 &&
+    return record?.schemaVersion === WRITE_RECORD_VERSION &&
       Array.isArray(record.files) &&
       record.files.every(isWriteFile)
       ? record.files
@@ -123,7 +131,7 @@ async function holdsOnlyLervoBytes(folder: string): Promise<boolean> {
   const entries = await readdir(folder, { recursive: true, withFileTypes: true });
   for (const entry of entries) {
     const file = join(entry.parentPath, entry.name);
-    if (entry.isDirectory() || file === resolve(folder, RECORD_NAME)) continue;
+    if (entry.isDirectory() || file === resolve(folder, WRITE_RECORD_NAME)) continue;
     if (!known.has(await fileHash(file))) return false;
   }
   return true;
