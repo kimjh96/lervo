@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { fileHash } from "./file-placement.js";
 import { sha256 } from "./integrity.js";
 import { repositoryOwnedEntrypoints } from "./recorded-entrypoints.js";
 import {
@@ -13,6 +14,7 @@ import {
   structuralManifestDirectory,
   structuralManifestPath,
 } from "./structural-projection.js";
+import { unfinishedStructuralWrites } from "./unfinished-structural-writes.js";
 
 export interface GeneratedOutputRecord {
   path: string;
@@ -32,7 +34,10 @@ export interface GenerationManifest {
   outputs: GeneratedOutputRecord[];
 }
 
-/** What the manifests in this checkout record as Lervo's output: the only grant of write ownership. */
+/**
+ * What this checkout records as Lervo's output: its manifests, and the writes that never ended.
+ * Nothing else grants write ownership.
+ */
 export async function recordedGenerations(root: string): Promise<{
   paths: Set<string>;
   structuralPaths: Set<string>;
@@ -118,6 +123,14 @@ export async function recordedGenerations(root: string): Promise<{
         // Invalid old manifests are diagnosed by lint; they never grant write ownership.
       }
     }
+  }
+  for (const { path, hashes: written } of await unfinishedStructuralWrites(root)) {
+    const values = new Set([...(hashes.get(path) ?? []), ...written]);
+    hashes.set(path, values);
+    // Without these bytes the path is free again, for a person's file too.
+    if (!values.has((await fileHash(resolve(root, path))) ?? "")) continue;
+    paths.add(path);
+    structuralPaths.add(path);
   }
   for (const path of await repositoryOwnedEntrypoints(root, hashes)) {
     paths.delete(path);

@@ -12,6 +12,7 @@ import {
   createPrivateSqliteFile,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  OWNER_ONLY_DIRECTORY_MODE,
   restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "@lervo/sqlite-connection";
@@ -94,7 +95,7 @@ function openDatabase(path: string): DatabaseSync {
 
 export function openPathHistoryStore(root: string): PathHistoryStore {
   const path = resolve(root, DATABASE_PATH);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(path), { recursive: true, mode: OWNER_ONLY_DIRECTORY_MODE });
   let database: DatabaseSync;
   try {
     database = openDatabase(path);

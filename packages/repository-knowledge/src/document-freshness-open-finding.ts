@@ -9,9 +9,6 @@ import { documentFreshnessFindingAnswered } from "./document-freshness-assessmen
 import type {
   DocumentFreshnessFindingSource,
   DocumentFreshnessFindingV1,
-  DocumentFreshnessPublicationGroup,
-  DocumentFreshnessReference,
-  DocumentFreshnessRemovedName,
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
 import {
@@ -19,6 +16,7 @@ import {
   openSuspicions,
   type RaisedRevisions,
 } from "./document-freshness-joined-suspicion.js";
+import type { ObservedDocument } from "./document-freshness-observed-documents.js";
 import { connectedPathChanges, suspicionNamedObjects } from "./document-freshness-path-changes.js";
 import { suspicionInput } from "./document-freshness-queued-findings.js";
 import type { ReferenceTargetHistory } from "./document-freshness-reference-history.js";
@@ -28,16 +26,6 @@ import {
   freshnessReferenceMissing,
   markNeverTrackedReferences,
 } from "./document-freshness-references.js";
-
-/** What an observation keeps of a document it read. */
-export interface ObservedDocument {
-  path: string;
-  documentHash: string;
-  blobNames: string[];
-  publicationGroup: DocumentFreshnessPublicationGroup;
-  references: DocumentFreshnessReference[];
-  removedNames: DocumentFreshnessRemovedName[];
-}
 
 /** ADR-1152: whether the document names an absent path that history has not decided yet. */
 function waitsForHistory(document: ObservedDocument, history: ReferenceTargetHistory): boolean {

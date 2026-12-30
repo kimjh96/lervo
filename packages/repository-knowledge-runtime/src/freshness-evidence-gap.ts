@@ -7,6 +7,8 @@ export type FreshnessEvidenceGapReason =
   | "document_not_readable"
   /** A changed path is private, sensitive, or a store record, so its change is never sent. */
   | "changed_path_not_readable"
+  /** A changed path has bytes that are no text, or none that fit, so nothing tells its change. */
+  | "changed_path_without_evidence"
   /** More changed paths than one witness binds. */
   | "too_many_changed_paths"
   /** A changed directory has no verified revision to list its changes from. */

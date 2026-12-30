@@ -23,7 +23,7 @@ The cause is the cost of the question. It walks the whole history each time: 13,
 6. **A rewritten history is read anew.** When the kept commit is not an ancestor of the current one, or Git holds it no more, what was kept says nothing about this history.
 7. **A question reads only what it names.** The paths stand in a database under their names, so a check looks up the absent paths that documents name and adds the paths of the new commits. It never reads the kept paths as a whole, and their number has no bound of its own.
 
-`packages/repository-knowledge/src/document-path-history.ts` owns the reading, `packages/repository-knowledge/src/document-path-history-store.ts` what is kept, `packages/repository-knowledge/src/document-freshness-reference-history.ts` what it says of a target, and `packages/repository-knowledge/src/document-freshness-open-finding.ts` which documents wait.
+`packages/repository-knowledge/src/document-path-history.ts` owns the reading, `packages/repository-knowledge/src/document-path-history-store.ts` what is kept, `packages/repository-knowledge/src/document-freshness-reference-history.ts` what it says of a target, `packages/repository-knowledge/src/document-freshness-open-finding.ts` which documents wait, and `packages/repository-knowledge-runtime/src/freshness-cycle-observation.ts` whether the stage runs again for them.
 
 ## States, privacy, and failure meaning
 

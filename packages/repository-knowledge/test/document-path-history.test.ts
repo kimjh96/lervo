@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { OWNER_ONLY_FILE_MODE } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { referenceTargetHistory } from "../src/document-freshness-reference-history.js";
@@ -200,7 +201,7 @@ describe("reading which paths history held", () => {
     await writeFile(resolve(r.root, KEPT), "no database at all".repeat(100));
     expect((await r.ask(["0/file.ts", NEVER])).never).toEqual([NEVER]);
     expect(r.kept()).toMatchObject({ commit: r.head(), paths: ["0/file.ts", "1/file.ts"] });
-    expect((await stat(resolve(r.root, KEPT))).mode & 0o777).toBe(0o600);
+    expect((await stat(resolve(r.root, KEPT))).mode & 0o777).toBe(OWNER_ONLY_FILE_MODE);
   });
 
   it("adds nothing behind another process that moved the kept history on", async () => {
