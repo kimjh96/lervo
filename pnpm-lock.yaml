@@ -541,6 +541,10 @@ importers:
       '@lervo/work-controller':
         specifier: workspace:*
         version: link:../work-controller
+    devDependencies:
+      '@lervo/prepared-folder':
+        specifier: workspace:*
+        version: link:../prepared-folder
 
   packages/application-contract:
     dependencies:
