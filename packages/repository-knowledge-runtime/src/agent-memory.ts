@@ -3,6 +3,7 @@
 export {
   AgentMemoryError,
   readAgentMemory,
+  readAgentMemoryItems,
   recordAgentMemory,
   type AgentMemoryErrorCode,
   type AgentMemoryEvidenceCheck,
