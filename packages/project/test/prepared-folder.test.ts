@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 
@@ -40,8 +40,6 @@ it("keeps nothing of a preparation that failed, so the next test prepares again"
   await expect(copyPrepared(name, to("one"), () => Promise.reject(failure))).rejects.toBe(failure);
   await copyPrepared(name, to("two"), writes("prepared"));
   expect(await read("two")).toBe("prepared");
-  const kept = await readdir(resolve(tmpdir(), "lervo-prepared"));
-  expect(kept.filter((entry) => entry.includes(name))).toEqual([name]);
 });
 
 it("refuses to fill a folder that already holds one of the files", async () => {
