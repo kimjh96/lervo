@@ -10,6 +10,7 @@ import {
   type RepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
+import { scannedBytesCheck } from "./scanned-bytes.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import type {
   RepositoryKnowledgeScan,
@@ -106,19 +107,20 @@ export function repositoryScanInputsDigest(input: RepositoryKnowledgeScanInput):
 
 async function reusable(
   previous: Promise<FingerprintedScan> | undefined,
+  publicationRoot: string,
   observations: RepositoryScanObservations,
   signal: AbortSignal | undefined,
 ): Promise<FingerprintedScan | null> {
   const entry = await previous?.catch(() => null);
   const fingerprint = entry?.fingerprint ?? null;
   if (entry === undefined || entry === null || fingerprint === null) return null;
-  let hashes: Map<string, string | null> | undefined;
-  const contentHashOf = (path: string): string | null => {
-    hashes ??= new Map(entry.scan.sources.map((source) => [source.path, source.contentHash]));
-    return hashes.get(path) ?? null;
-  };
   const holds = await withProcessCostScope("scan_reuse_check", () =>
-    repositoryScanFingerprintHolds(fingerprint, contentHashOf, observations, signal),
+    repositoryScanFingerprintHolds(
+      fingerprint,
+      scannedBytesCheck(entry.scan.sources, publicationRoot),
+      observations,
+      signal,
+    ),
   );
   return holds ? entry : null;
 }
@@ -140,7 +142,12 @@ export async function reuseRepositoryKnowledgeScan(
   const root = resolve(input.repositoryRoot);
   let previous = scope.get(key)?.scan;
   const pending = (async (): Promise<FingerprintedScan> => {
-    const entry = await reusable(previous, observations, input.signal);
+    const entry = await reusable(
+      previous,
+      input.policy.publicationRoot,
+      observations,
+      input.signal,
+    );
     if (entry !== null) return entry;
     // A kept scan that no longer holds means the repository changed under every kept scan of it,
     // so they are all released before the replacement is read instead of doubling memory.

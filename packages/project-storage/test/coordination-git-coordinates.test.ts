@@ -47,10 +47,12 @@ async function linkedWorktree() {
   return { main, worktree, gitDirectory };
 }
 
-/** Runs `operation` with a PATH that cannot reach Git, so any Git observation fails. */
-async function withoutGit<T>(operation: () => Promise<T>): Promise<T> {
+/** Runs `operation` with a Git that refuses to answer, which the checkout's files never overrule. */
+async function whileGitRefuses<T>(operation: () => Promise<T>): Promise<T> {
   const path = process.env.PATH;
-  process.env.PATH = await temporaryDirectory();
+  const directory = await temporaryDirectory();
+  await writeFile(resolve(directory, "git"), "#!/bin/sh\nexit 128\n", { mode: 0o755 });
+  process.env.PATH = directory;
   try {
     return await operation();
   } finally {
@@ -58,18 +60,18 @@ async function withoutGit<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Asserts that the coordinates come back without Git, so no Git process ran. */
+/** Asserts that the coordinates come back while Git refuses, so Git was not asked. */
 async function reuses(root: string, expected: unknown, discovery?: GitDiscovery) {
-  await withoutGit(() =>
+  await whileGitRefuses(() =>
     expect(gitCoordinates(root, discovery === undefined ? {} : { discovery })).resolves.toEqual(
       expected,
     ),
   );
 }
 
-/** Asserts that Git is asked: without Git on PATH, which repository the root is in is unknown. */
+/** Asserts that Git is asked: while it refuses, which repository the root is in is unknown. */
 async function asksGit(root: string, discovery?: GitDiscovery) {
-  await withoutGit(() =>
+  await whileGitRefuses(() =>
     expect(
       gitCoordinates(root, discovery === undefined ? {} : { discovery }),
     ).rejects.toMatchObject({ code: "coordination_git_unanswered" }),

@@ -58,10 +58,12 @@ import { loadEarlier } from "./earlier-pages";
 import { growJoined, joinReplying, RowReads, rowsTaken, useDrawCount } from "./grown-text";
 import {
   answerIsHeld,
+  beginsAfterHold,
   heldPageLands,
   saysAfterHold,
   showAfterHold,
   showHeldAnswer,
+  writesAfterHold,
 } from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { lateParts } from "./late-parts";
@@ -372,7 +374,9 @@ const page = {
   followRoomAnew,
   leadAnswers,
   showHeldAnswer,
+  writesAfterHold,
   answerIsHeld,
+  beginsAfterHold,
   heldPageLands,
   showAfterHold,
   saysAfterHold,

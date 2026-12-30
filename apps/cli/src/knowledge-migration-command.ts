@@ -4,19 +4,15 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { lstat } from "node:fs/promises";
 import {
-  applyKnowledgeMigrationPlan,
   createKnowledgeInstructionBridgePlan,
   type RepositoryKnowledgeScan,
   type RepositoryLayoutMigrationPlan,
   createKnowledgeMigrationPlan,
-  lintRepositoryKnowledge,
   inspectConfiguredDocumentNormalization,
   scanConfiguredRepositoryKnowledge,
   serializableTerminalIntegrationPlan,
-  type KnowledgeMaterializationReceipt,
 } from "@lervo/repository-knowledge";
-import { openProjectStorage } from "@lervo/project-storage";
-import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
+import { generatedEffectLine } from "./generated-effect.js";
 import { assertNoOwnerHold } from "./working-tree-effect.js";
 import { planKnowledgeMigrationRouting } from "./knowledge-migration-routing.js";
 import { migrationDeferralOutput } from "./knowledge-migration-deferrals.js";
@@ -33,7 +29,10 @@ import type { CliIo, CliServices } from "./types.js";
 import { runInstructionBridge } from "./instruction-bridge-command.js";
 import { migrateUsage } from "./knowledge-migration-usage.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
-import { recordStructuralMaterialization } from "./structural-materialization-event.js";
+import {
+  applyStructuralMaterialization,
+  type AppliedStructuralPlan,
+} from "./structural-materialization.js";
 import {
   formatKnowledgeMigrationBlockers,
   formatKnowledgeMigrationPlan,
@@ -49,11 +48,6 @@ import {
   formatTerminalIntegrationPlan,
   terminalIntegrationAppliedOutput,
 } from "./terminal-integration-format.js";
-import {
-  expectedInstructionBridgeTransitions,
-  structuralKnowledgeLintCodes,
-  validateKnowledgeStage,
-} from "./knowledge-stage-lint.js";
 
 /** Refuses to apply a terminal integration plan that is blocked or is not the one asked for. */
 function assertTerminalPlanApplies(
@@ -73,10 +67,7 @@ function assertTerminalPlanApplies(
 }
 
 /** What an applied materialization reports, its undo included, as text or JSON. */
-function materializedOutput(
-  applied: Awaited<ReturnType<typeof applyGeneratedEffect<KnowledgeMaterializationReceipt>>>,
-  json: boolean,
-): string {
+function materializedOutput(applied: AppliedStructuralPlan, json: boolean): string {
   const { receipt, effect, undo } = applied;
   return json
     ? `${JSON.stringify({ ...receipt, notice: { effect, undo } }, null, 2)}\n`
@@ -334,44 +325,7 @@ export async function runKnowledgeMigration(input: {
         },
       );
     preparedScan = undefined;
-    const baselineValidation = await lintRepositoryKnowledge(plan.repositoryRoot, {
-      supplementalSources,
-    });
-    const storage = await openProjectStorage(plan.repositoryRoot);
-    let applied;
-    try {
-      // ADR-0708: generated knowledge outputs stay in the working tree for whoever ran the command.
-      applied = await applyGeneratedEffect({
-        repositoryRoot: plan.repositoryRoot,
-        plan,
-        notice: {
-          effect: "knowledge_migration",
-          planId: plan.planId,
-          reason: "refreshed the generated repository knowledge outputs",
-        },
-        apply: (onWritesKept) =>
-          applyKnowledgeMigrationPlan(
-            plan,
-            new Date(),
-            async (applied) => {
-              const observedValidation = await lintRepositoryKnowledge(plan.repositoryRoot, {
-                supplementalSources,
-              });
-              const validation = validateKnowledgeStage({
-                stage: "structural materialization",
-                before: baselineValidation,
-                after: observedValidation,
-                ownedErrorCodes: structuralKnowledgeLintCodes,
-                expectedTransitionCodes: expectedInstructionBridgeTransitions(plan.operations),
-              });
-              await recordStructuralMaterialization({ storage, plan, applied, validation });
-            },
-            { supplementalSources, onWritesKept },
-          ),
-      });
-    } finally {
-      await storage.close();
-    }
+    const applied = await applyStructuralMaterialization({ plan, supplementalSources });
     io.stdout(materializedOutput(applied, values.json === true));
     return 0;
   } catch (error) {

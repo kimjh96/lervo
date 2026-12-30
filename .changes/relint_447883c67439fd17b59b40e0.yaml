@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_447883c67439fd17b59b40e0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A record of a failed knowledge cache write that a clock ahead of time left no longer makes every lint and query store that cache again."
