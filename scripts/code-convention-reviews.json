@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:5bb476b1bb66eb162c79fef50e56ff8ec7f81f4bf222ded869cb15344d9028f7",
+      "contentHash": "sha256:5068af57c4a07ef6e3714350d309a755dde500415e976e3ea5df68f975f658f4",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -88,9 +88,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:107d136859f53043e235f4618e2c158aabeb9bdf3345e1c8b9a93a10f8669e1c",
+      "contentHash": "sha256:931986c8a01141622fc346cb7db12aa02aa1cc6e013476d8af2e77ad9aa3418e",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
     },
     {
@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:9ef4fd4750926f4b73886f44cead006b1a9d0592702a7428fe2949b6a5617ba6",
+      "contentHash": "sha256:436d02e8a03286b53e9b29785c9656b7a569876fc0e6dd3b1a915ef6ef718c9d",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"

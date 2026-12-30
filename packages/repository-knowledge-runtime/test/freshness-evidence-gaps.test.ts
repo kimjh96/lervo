@@ -19,7 +19,7 @@ import {
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
-import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";

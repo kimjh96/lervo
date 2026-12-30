@@ -12,7 +12,10 @@ import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
-import { recordUnstoredPreparation, settlingStoppedPreparation } from "./stopped-preparation.js";
+import {
+  settlingStoppedPreparation,
+  type UnstoredPreparationReport,
+} from "./stopped-preparation.js";
 import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
   RepositoryKnowledgeScan,
@@ -61,10 +64,14 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
  * own there, so one edit costs the reading and the parse of one file (ADR-1058). The plans still
  * read every document's text; what a lint asks of one comes from the kept facts (ADR-1081).
+ * `unstoredTo` is "result" for a command that names what was not stored (ADR-0838).
  */
 export async function scanConfiguredKeepingFiles(
   repositoryRoot: string,
-  options: ConfiguredScanOptions = {},
+  {
+    unstoredTo,
+    ...options
+  }: ConfiguredScanOptions & { unstoredTo?: UnstoredPreparationReport | undefined } = {},
 ): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
@@ -73,7 +80,7 @@ export async function scanConfiguredKeepingFiles(
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, options);
   const store = new PreparationCacheStore(root, Date.now);
-  return settlingStoppedPreparation({ root, store }, async () => {
+  return settlingStoppedPreparation({ root, store, unstoredTo }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
     const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
       input,
@@ -101,7 +108,7 @@ export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Pr
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
-  try {
+  return settlingStoppedPreparation({ root, store }, async () => {
     const { scan } = await scanKeepingFileCaches(
       input,
       store,
@@ -109,7 +116,5 @@ export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Pr
       () => false,
     );
     return scan.snapshotId;
-  } finally {
-    await recordUnstoredPreparation({ root, store });
-  }
+  });
 }

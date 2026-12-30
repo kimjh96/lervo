@@ -19,6 +19,7 @@ import {
   RECORD,
   text,
 } from "./decision-status-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 /** Puts a `git` first on the path that runs `script`; the returned function takes it away. */
 async function withGit(root: string, script: string): Promise<() => void> {
@@ -77,6 +78,7 @@ describe("a decision left proposed, before a push or a merge (ADR-0995)", () => 
 
   it("says that it ran out of time, apart from a failure", async () => {
     const { root } = await checkout();
+    limitedTo({ decisionStatus: 500 });
     await withGit(root, "exec sleep 3");
     const words = await before(root, "git push");
     expect(words).toMatch(/^\[decision_status_timeout\]/u);
@@ -87,8 +89,13 @@ describe("a decision left proposed, before a push or a merge (ADR-0995)", () => 
     const { root, git } = await checkout();
     const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
     // Only the comparison is slow, so the push still learns which commits it is about.
-    const restore = await withGit(root, `case "$*" in *diff*) sleep 3;; esac\nexec ${real} "$@"`);
+    const restore = await withGit(
+      root,
+      `case "$*" in *diff*) exec sleep 60;; esac\nexec ${real} "$@"`,
+    );
+    const ample = limitedTo({ decisionStatus: 5_000 });
     expect(await before(root, "git push")).toContain("This turn's end checks it again.");
+    ample();
     expect(await kept(root)).toEqual([`${git("rev-parse", "HEAD")}.json`]);
     restore();
     git("switch", "-q", "main");

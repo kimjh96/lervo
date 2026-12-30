@@ -21,12 +21,16 @@ import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 
 const OBSERVED_PAGE = 200;
 
-/** Whether a `terminal.turn.observed` after `context` already cites it, as a Stop's would. */
+/**
+ * Whether a `terminal.turn.observed` after `context` already cites it, as a Stop's would; one read
+ * before through `readSeq` looks only at what was recorded since.
+ */
 export function terminalTurnAlreadyObserved(
   storage: Pick<ProjectStorage, "events">,
   context: EventEnvelope,
+  readSeq = context.seq,
 ): boolean {
-  let afterSeq = context.seq;
+  let afterSeq = readSeq;
   for (;;) {
     const page = storage.events.list({
       types: ["terminal.turn.observed"],

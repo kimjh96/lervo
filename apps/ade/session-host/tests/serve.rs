@@ -1698,6 +1698,28 @@ async fn answers_a_stopped_sessions_ranges_from_the_index_it_left() {
     };
     assert_eq!(texts(&earlier.items), ["agent:first"]);
 
+    // An index never brought to its transcript answers no client that asks for a synced one: the
+    // session's start would put rows between those of this page (pli_064d5f30).
+    let synced = json!({"kind": "conversation.range", "requestId": "req_synced", "sessionId": "ses_stopped", "direction": "before", "limit": 2, "synced": true});
+    client.send(synced.clone()).await;
+    let HostMessage::RequestFailedMessage(failed) = client.next_message().await else {
+        panic!("expected request.failed")
+    };
+    assert_eq!(
+        serde_json::to_value(failed.code).unwrap(),
+        json!("session_not_found")
+    );
+    let mark = layout
+        .indexes
+        .join("ses_stopped")
+        .join("resume.ses_stopped");
+    std::fs::write(mark, json!({"after": "m1", "kept": 3}).to_string()).unwrap();
+    client.send(synced).await;
+    let HostMessage::ConversationPageMessage(page) = client.next_message().await else {
+        panic!("expected conversation.page")
+    };
+    assert_eq!(texts(&page.items), ["agent:second", "agent:third"]);
+
     // A session that left no index answers as before, and reading creates none.
     client
         .send(json!({"kind": "conversation.range", "requestId": "req_3", "sessionId": "ses_never", "direction": "before", "limit": 2}))

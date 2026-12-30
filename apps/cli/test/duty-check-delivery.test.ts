@@ -4,12 +4,13 @@ import { resolve } from "node:path";
 import { sha256 } from "@lervo/repository-knowledge";
 import { dutyCheckStore } from "@lervo/repository-knowledge-runtime";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { dutyCheckAfterAnswer, dutyCheckRequest } from "../src/duty-check-delivery.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeDuties } from "../src/knowledge-duties-command.js";
 import { openTerminalTurn } from "../src/terminal-open-turns.js";
+import { clockOfTheTest, limitedTo } from "./hook-delivery-fixture.js";
 import {
   afterFixtureCommit,
   commitFile,
@@ -22,26 +23,6 @@ import {
   tool,
 } from "./knowledge-delivery-fixture.js";
 
-/**
- * What a test adds to the time the record may take. A busy host can need more than the real budget,
- * so only the test of that budget runs with it.
- */
-const AMPLE_MS = 60_000;
-const budget = vi.hoisted(() => ({ addedMs: 0 }));
-vi.mock("../src/terminal-hook-budget.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/terminal-hook-budget.js")>();
-  const withinTerminalDeadline: typeof real.withinTerminalDeadline = (deadlineMs, name, ...rest) =>
-    real.withinTerminalDeadline(
-      name === "duty_check" ? deadlineMs + budget.addedMs : deadlineMs,
-      name,
-      ...rest,
-    );
-  return { ...real, withinTerminalDeadline };
-});
-beforeEach(() => {
-  budget.addedMs = AMPLE_MS;
-});
-
 const SESSION = "session-1";
 const AGENT = `agt_${"d".repeat(24)}`;
 /** A turn the trial `trial-1` puts in each arm. */
@@ -51,8 +32,6 @@ const TITLES: Record<string, string> = {
   [commitRule]: "Follow the commit convention",
 };
 const STATE = ".lervo/state/knowledge/duty-check";
-/** Longer than the 300 ms the record may add to a hook. */
-const PAST_BUDGET_MS = 400;
 
 interface Setting {
   arm?: keyof typeof TURNS | null;
@@ -153,7 +132,7 @@ describe("the pre-tool hook during a duty check trial (ADR-0974)", () => {
     await afterFixtureCommit();
     expect((await call("Bash", { command })).denied).toBe(false);
     await commitFile(root, "apps/n.ts", "x");
-    const answer = await call("Bash", { command: "ls" });
+    const answer = await call("Bash", { command: "git status" });
     expect(answer.denied).toBe(false);
     expect(answer.text).toContain("Split CLI modules by responsibility.");
     expect(answer.text).toContain(asked(pathRule));
@@ -239,16 +218,22 @@ describe("the request beside an answer", () => {
   it("goes out only when the whole of it fits", async () => {
     const { root, read } = await agentSession();
     const { length } = dutyCheckRequest(entry);
-    expect(await ask(root, length - 1)).toBeNull();
+    expect(await ask(root, length - 1)).toEqual({ status: "nothing" });
     expect((await read()).turns).toMatchObject([{ places: [], noRoom: 1 }]);
-    expect(await ask(root, length)).toBe(dutyCheckRequest(entry));
+    expect(await ask(root, length)).toEqual({ status: "told", told: dutyCheckRequest(entry) });
   });
 
-  it("stays out when another process holds the record", async () => {
+  const unfinished = (cause: string) => ({
+    status: "unfinished",
+    unfinished: { delivery: "duty_check", cause, kind: null },
+  });
+
+  it("stays out when another process holds the record, and says so", async () => {
+    limitedTo({ recordLock: 200 });
     const { root, read } = await agentSession();
     await withSqliteFileLock(
       resolve(root, `${STATE}.lock`),
-      async () => expect(await ask(root, 10_000)).toBeNull(),
+      async () => expect(await ask(root, 10_000)).toEqual(unfinished("lock")),
       { waitMs: 1_000 },
     );
     expect((await read()).turns).toEqual([]);
@@ -257,7 +242,6 @@ describe("the request beside an answer", () => {
   it.each(["ask", "control"] as const)(
     "takes the place back in the %s arm when its record ends past the budget",
     async (arm) => {
-      budget.addedMs = 0;
       const { root, read } = await agentSession({ arm });
       const { updateTurn } = dutyCheckStore;
       let placed = -1;
@@ -266,11 +250,13 @@ describe("the request beside an answer", () => {
       ) => {
         const result = await updateTurn(...args);
         placed = (await read()).turns[0]!.places.length;
-        await new Promise((resume) => setTimeout(resume, PAST_BUDGET_MS));
+        vi.advanceTimersByTime(300);
         return result;
       }) as typeof updateTurn);
+      limitedTo({ dutyCheck: 300 });
+      clockOfTheTest();
       try {
-        expect(await ask(root, 10_000)).toBeNull();
+        expect(await ask(root, 10_000)).toEqual(unfinished("deadline"));
         await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2), { timeout: 5_000 });
         await slow.mock.results[1]!.value;
       } finally {

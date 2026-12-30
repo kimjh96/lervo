@@ -24,7 +24,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
-import { workChangeBeforeTool } from "../src/terminal-work-change.js";
+import { workChangeBeforeTool, type WorkChangeLines } from "../src/terminal-work-change.js";
 import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { questionEnded } from "../src/work-answer-words.js";
 import { readWorkAttention } from "../src/work-attention.js";
@@ -360,6 +360,11 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
   });
 
   /** The asker's pre-tool hook, told into its own file. */
+  /** What the asker reads: the lines, kept as told once their answer is out. */
+  const readByAsker = async (lines: WorkChangeLines | null) => {
+    await lines?.shown();
+    return lines?.text ?? null;
+  };
   const askerHook = async (root: string, agentId: string) => {
     const told = resolve(await mkdtemp(resolve(tmpdir(), "lervo-told-")), "told.json");
     return () =>
@@ -370,7 +375,7 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
         agent: { agentId, conversationId: CONVERSATION },
         toldPath: told,
         now: new Date(),
-      }).then((lines) => lines?.text ?? null);
+      }).then(readByAsker);
   };
   const probing = (probe: NonNullable<typeof keeping.probe>) => {
     keeping.probe = probe;
@@ -397,7 +402,7 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
         agent: { agentId: at.mira, conversationId: CONVERSATION },
         toldPath: told,
         now: new Date(),
-      }).then((lines) => lines?.text ?? null);
+      }).then(readByAsker);
     const line = await hook();
     expect(line).toContain(work);
     expect(line).toContain(said);

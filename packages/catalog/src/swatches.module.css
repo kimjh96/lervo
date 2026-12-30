@@ -1,0 +1,23 @@
+/* Samples side by side, each a filled chip over the name of its value. */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+}
+
+.swatch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-family-mono);
+  font-size: var(--type-caption-size);
+}
+
+.chip {
+  width: var(--space-48);
+  height: var(--space-48);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+}

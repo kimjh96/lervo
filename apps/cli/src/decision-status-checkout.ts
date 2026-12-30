@@ -23,16 +23,11 @@ import {
   type UnreadableStatusCheck,
 } from "./decision-status-unfinished.js";
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { enclosingRepositoryRoot } from "./terminal-repository-root.js";
 import { branchPushesSince, type BranchPushes, type PushedHead } from "./work-pushed-marker.js";
 
-/** What one push or merge may spend on it. */
-const DECISION_STATUS_MS = 500;
-/** What keeping an unfinished check may take, its commits included. */
-const KEEP_UNFINISHED_MS = 1_000;
-/** What each later try may take, at a Stop or in the command. */
-const LATER_STATUS_MS = 5_000;
 /** How many a checkout keeps. One that can never be made would otherwise stay for every push. */
 const UNFINISHED_STATUS_CHECKS_KEPT = 20;
 
@@ -95,7 +90,7 @@ async function keptText(
 ): Promise<string> {
   try {
     const dropped = await withinTerminalDeadline(
-      performance.now() + KEEP_UNFINISHED_MS,
+      performance.now() + TERMINAL_HOOK_LIMITS.decisionStatusKeep,
       "decision_status",
       async () => {
         const named = range ?? (await checkoutRange(root).catch(() => null));
@@ -113,14 +108,14 @@ async function keptText(
 async function leftProposedText(directory: string, now: Date): Promise<string | null> {
   // How far the check came, so that what it did not finish can be kept.
   const found: { root: string | null; range: CheckoutRange | null } = { root: null, range: null };
-  const checked = await finishedWithin(DECISION_STATUS_MS, async () => {
+  const checked = await finishedWithin(TERMINAL_HOOK_LIMITS.decisionStatus, async () => {
     const root = await enclosingRepositoryRoot(directory);
     // Outside a Lervo repository nothing is checked.
     if (root === null) return null;
     found.root = root;
     const range = await checkoutRange(root);
     found.range = range;
-    const text = await rangeText(root, range, DECISION_STATUS_MS);
+    const text = await rangeText(root, range, TERMINAL_HOOK_LIMITS.decisionStatus);
     await endUnfinishedStatusCheck(root, range);
     return text;
   });
@@ -166,11 +161,11 @@ async function checkedLater(
   later: LaterStatusCheck,
   recordsAt?: string,
 ): Promise<string | null> {
-  const checked = await finishedWithin(LATER_STATUS_MS, async () =>
+  const checked = await finishedWithin(TERMINAL_HOOK_LIMITS.decisionStatusLater, async () =>
     rangeText(
       root,
       later.range ?? (await checkoutRangeBefore(root, new Date(later.at))),
-      LATER_STATUS_MS,
+      TERMINAL_HOOK_LIMITS.decisionStatusLater,
       recordsAt,
     ),
   );
@@ -191,7 +186,9 @@ async function droppedUnreadable(unreadable: UnreadableStatusCheck): Promise<str
 /** One check's words, or why it could not be made, so that no other check is lost with it. */
 const orFailure = (check: Promise<string | null>) =>
   check.catch((error: unknown) =>
-    decisionStatusText.unanswered(statusFailure(error, LATER_STATUS_MS, false)),
+    decisionStatusText.unanswered(
+      statusFailure(error, TERMINAL_HOOK_LIMITS.decisionStatusLater, false),
+    ),
   );
 
 /**
@@ -264,6 +261,8 @@ async function laterStatusChecks(
     if (root === null) return null;
     return joined(await Promise.all((await started(root)).map(orFailure)));
   } catch (error) {
-    return decisionStatusText.unanswered(statusFailure(error, LATER_STATUS_MS, false));
+    return decisionStatusText.unanswered(
+      statusFailure(error, TERMINAL_HOOK_LIMITS.decisionStatusLater, false),
+    );
   }
 }

@@ -1,7 +1,11 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { rowRoom, rowRooms } from "../src/features/conversation/view/conversation-list/row-marks";
+import {
+  rowMarks,
+  rowRoom,
+  rowRooms,
+} from "../src/features/conversation/view/conversation-list/row-marks";
 
 const NONE: ReadonlySet<string> = new Set();
 const message = (
@@ -33,6 +37,40 @@ describe("rowRoom", () => {
     const before = rowRoom(items, 2, NONE, NONE);
     const landed = [...items.slice(0, 2), message("aside", "user_message"), ...items.slice(2)];
     expect(rowRoom(landed, 3, NONE, NONE)).not.toBe(before);
+  });
+});
+
+describe("a row's room", () => {
+  // `turns_waiting` goes once it is over, which a row marks; `work_begun` does not.
+  const KINDS: Readonly<Record<ConversationItem["kind"], readonly string[]>> = {
+    user_message: [""],
+    agent_message: [""],
+    tool_activity: [""],
+    question: [""],
+    peer_message: [""],
+    lervo_notice: ["turns_waiting", "work_begun"],
+  };
+  const each = Object.entries(KINDS).flatMap(([kind, codes]) =>
+    codes.map((code) => ({ kind, code })),
+  );
+  const item = (itemId: string, of: (typeof each)[number]) =>
+    ({ ...of, itemId, createdAtMs: 0, state: "complete" }) as ConversationItem;
+
+  it("is another one for every mix of kinds, marks, and speaker line", () => {
+    const mixes = new Set<string>();
+    const rooms = new Set<number>();
+    for (const before of [undefined, ...each])
+      for (const own of each)
+        for (const over of [NONE, new Set(["row"])])
+          for (const changes of [NONE, new Set(["row"])]) {
+            const items = [...(before ? [item("before", before)] : []), item("row", own)];
+            const at = items.length - 1;
+            mixes.add(JSON.stringify([rowMarks(items, at, over), changes.has("row")]));
+            rooms.add(rowRoom(items, at, over, changes));
+          }
+    // Nothing or one of 6 kinds before, 7 rows, over or not, and named or not.
+    expect(mixes.size).toBe(7 * 7 * 2 * 2);
+    expect(rooms.size).toBe(mixes.size);
   });
 });
 

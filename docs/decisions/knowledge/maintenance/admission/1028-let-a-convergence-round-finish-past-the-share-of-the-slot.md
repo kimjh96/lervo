@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (after 10 minutes no further step starts, a convergence stage included)
 Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (as ADR-0982 amended it)
+Amended by: [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (the first step of a turn does not ask for the share)
 Related: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), `pli_518bab04`
 
 ## Context

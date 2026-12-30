@@ -7,6 +7,7 @@ import {
   type RepositorySourceUnitIdentity,
   type RepositorySupplementalSource,
   type UnstoredPreparationCache,
+  type UnstoredPreparationReport,
 } from "@lervo/repository-knowledge";
 
 /** The one scan an inspection judges by; its steps read no more of a unit than its identity. */
@@ -24,6 +25,8 @@ interface InspectionReadings {
   supplementalSources: RepositorySupplementalSource[];
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
+  /** "result" for a command that names what could not be stored; else attention shows it. */
+  unstoredTo?: UnstoredPreparationReport | undefined;
 }
 
 /** The scan every step takes, and with kept readings what its documents came to (ADR-1081). */
@@ -33,10 +36,10 @@ interface InspectionScanReading {
 }
 
 export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
-  const { root, supplementalSources, keepReadings } = input;
+  const { root, supplementalSources, keepReadings, unstoredTo } = input;
   if (keepReadings === undefined)
     return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
-  const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
+  const kept = await scanConfiguredKeepingFiles(root, { supplementalSources, unstoredTo });
   keepReadings(kept.unstoredPreparationCaches);
   return { scan: kept.scan, documentFacts: kept.documentFacts };
 }
@@ -47,11 +50,11 @@ export async function inspectionScan(input: InspectionReadings): Promise<Inspect
  * would drop the others'.
  */
 export async function inspectionHistory<T>(
-  { root, keepReadings }: InspectionReadings,
+  { root, keepReadings, unstoredTo }: InspectionReadings,
   run: (stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"]) => Promise<T>,
 ): Promise<T> {
   if (keepReadings === undefined) return run(undefined);
-  const { value, unstoredHistories } = await withKeptGitHistory(root, run);
+  const { value, unstoredHistories } = await withKeptGitHistory(root, run, unstoredTo);
   keepReadings(unstoredHistories);
   return value;
 }

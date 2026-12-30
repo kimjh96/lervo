@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { turnGit, unlessGitFails } from "../src/terminal-turn-git.js";
 import { reviewedLinesNow, toldLinesNow } from "../src/written-branch-lines.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 import { git, write } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
@@ -303,6 +304,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
       git(at, "reflog", "expire", "--expire=now", "refs/heads/feat");
     });
     expect(presence).toBe("gone");
+    limitedTo({ writtenBranchGit: 400, writtenHeadGit: 200 });
     const waited = resolve(root, ".git/waited");
     await replaceGit(root, word, (real) => `sleep 2; : > '${waited}'; ${real}`);
     expect(await standing(root, item)).toBe("not_looked");
@@ -312,6 +314,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
   it("is not waited for past the time the look has, also where the line still stands", async () => {
     const { root, item, presence } = await after(() => undefined);
     expect(presence).toBe("present");
+    limitedTo({ writtenBranchGit: 400, writtenHeadGit: 200 });
     await replaceGit(root, "cat-file", (real) => `sleep 2; ${real}`);
     expect(await standing(root, item)).toBe("not_looked");
   });
@@ -351,7 +354,11 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     ["was rebuilt after a soft reset", squash],
     [
       "has steps Git does not give in time",
-      (root) => replaceGit(root, "reflog", (real) => `sleep 1; ${real}`),
+      (root) => {
+        // Long enough for the steps that Git does give.
+        limitedTo({ writtenBranchGit: 3_000, writtenHeadGit: 3_000 });
+        return replaceGit(root, "reflog", (real) => `sleep 6; ${real}`);
+      },
     ],
   ])(
     "is not said to stand by the tip of the branch checked out, which %s",

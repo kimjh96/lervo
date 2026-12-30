@@ -3,9 +3,11 @@
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { snapshotConfiguredKeepingFiles } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
+import { readStoppedPreparationAttention } from "../src/stopped-preparation-attention.js";
 import {
   removeTerminalHookRepositories,
   terminalEvents,
@@ -73,9 +75,13 @@ it("keeps its readings, and names on the error output each one it could not stor
 
   await rm(resolve(root, preparation), { recursive: true });
   await writeFile(resolve(root, preparation), "not a directory\n");
+  await snapshotConfiguredKeepingFiles(root);
+  expect(await readStoppedPreparationAttention([root])).not.toEqual([]);
   const unstored = await declare("export const second = 2;\n");
   expect(unstored.issues).toEqual(kept.issues);
   for (const cache of caches)
     expect(unstored.stderr.split(`the ${cache} preparation cache`).length - 1).toBe(1);
   expect(unstored.stderr).toContain("The next declaration prepares it again.");
+  // It named them, so the issue that a hook's snapshot left goes (ADR-0838).
+  expect(await readStoppedPreparationAttention([root])).toEqual([]);
 }, 120_000);
