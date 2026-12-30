@@ -70,9 +70,9 @@ Limits:
 | Share of the day's cost that the summaries take | 23.0%            | 11.5%             |
 
 - **Summaries still grow.** The slope covers sessions with at least three compactions, 33 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. So growth slows and does not end. Without the user's messages it is still +593.
-- **What grows is the state of open work.** The index grew by 452 tokens for each compaction in the first third and by 58 in the last. The text on requests and lines without a record grew on.
+- **Which part grows is known, and why is not.** The index grew by 452 tokens for each compaction in the first third, by 46 in the second, and by 58 in the last. The rest, without the user's messages, grew by 368, 386, and 222. Sorted by line, lines that name an open work record grew by 163 tokens for each compaction, lines that name only ended ones by 28, and lines without a record's number by 281. What those last lines are about was not read.
 - **It costs little.** What the summaries took beyond each session's first of the day is 3.95% of the day's cost.
-- **Limits.** The provider's compaction limit rose in the same days, so contexts were larger and compactions rarer. How much of the fall in cost comes from this decision cannot be told. The work of the two days differs too.
+- **Limits.** Lervo stopped setting a compaction window of 200,000 tokens in CLI 0.108.1, installed on 2026-12-28 ([ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md)), and sessions that kept the old window compacted under it until 2026-12-29T03:20Z. Of the 1,030 compactions of the day before, 895 began below 200,000 tokens, and none of the 513 after. So the rarer compactions come from that change first, and the other rows compare sessions of two windows, as the table of what binds may. How much of the fall in cost comes from this decision cannot be told. The work of the two days differs too.
 
 **What binds is lost less often, so the decision stays.** In 12 sessions, the items that bound the agent in one summary were looked for in the third summary after it, for the last four summaries before the installation and the last four of the installed day. A model listed and judged them, once each.
 
