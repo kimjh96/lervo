@@ -42,7 +42,9 @@ async function acquireHostLock(path: string): Promise<() => void> {
     return await acquireSqliteFileLock(path, { waitMs: 0 });
   } catch (error) {
     if (isSqliteLockContention(error))
-      throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
+      throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable", {
+        cause: error,
+      });
     throw error;
   }
 }

@@ -4,6 +4,10 @@ import { dirname, resolve } from "node:path";
 
 import { PRIVATE_DIRECTORY_INVALID } from "./private-directory.js";
 
+const OWNER_ONLY_FILE_MODE = 0o600;
+const OWNER_ONLY_DIRECTORY_MODE = 0o700;
+const PERMISSION_BITS = 0o777;
+
 /**
  * Owner-only JSON files for ADR-0469 continuity state. Writes are atomic (temporary file plus
  * rename) with mode 0600 inside 0700 directories; symbolic links are refused at every level the
@@ -12,7 +16,7 @@ import { PRIVATE_DIRECTORY_INVALID } from "./private-directory.js";
  * written is one directory of the repository.
  */
 export async function ensurePrivateDirectory(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await mkdir(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY_MODE });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw Object.assign(new Error("A private state directory is invalid."), {
@@ -39,7 +43,7 @@ async function isPrivateFileOf(path: string, content: string): Promise<boolean> 
     const stat = await lstat(path);
     return (
       stat.isFile() &&
-      (stat.mode & 0o777) === 0o600 &&
+      (stat.mode & PERMISSION_BITS) === OWNER_ONLY_FILE_MODE &&
       stat.size === Buffer.byteLength(content) &&
       (await readFile(path, "utf8")) === content
     );
@@ -56,8 +60,8 @@ export async function writePrivateTextFile(path: string, content: string): Promi
   await ensurePrivateDirectory(directory);
   const temporary = resolve(directory, `.${randomUUID()}.tmp`);
   try {
-    await writeFile(temporary, content, { mode: 0o600, flag: "wx" });
-    await chmod(temporary, 0o600);
+    await writeFile(temporary, content, { mode: OWNER_ONLY_FILE_MODE, flag: "wx" });
+    await chmod(temporary, OWNER_ONLY_FILE_MODE);
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
@@ -79,7 +83,10 @@ export async function createPrivateJsonFile(
   const target = resolve(path);
   await ensurePrivateDirectory(dirname(target));
   try {
-    await writeFile(draftPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    await writeFile(draftPath, `${JSON.stringify(value, null, 2)}\n`, {
+      mode: OWNER_ONLY_FILE_MODE,
+      flag: "wx",
+    });
     await link(draftPath, target);
     return true;
   } catch (error) {

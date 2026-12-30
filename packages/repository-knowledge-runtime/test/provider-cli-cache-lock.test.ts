@@ -60,7 +60,7 @@ it("gives callers of one process their turns, also after one that failed", async
   );
 });
 
-it("makes no journal once its file has a page", async () => {
+it("makes no journal while it is held", async () => {
   const directory = await cacheDirectory();
   const journal = resolve(directory, "cache-lock.sqlite-journal");
   const journals: boolean[] = [];
@@ -68,5 +68,5 @@ it("makes no journal once its file has a page", async () => {
     await withProviderCliCacheLock(directory, async () => {
       journals.push(existsSync(journal));
     });
-  expect(journals).toEqual([true, false, false]);
+  expect(journals).toEqual([false, false, false]);
 });
