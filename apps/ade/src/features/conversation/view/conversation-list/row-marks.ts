@@ -6,7 +6,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { goesWhenOver } from "../../model/notices-over";
 import { followedKind, showsNothing } from "../../model/shown-items";
 
-/** The data attributes `Conversation.module.css` spaces a row by. */
+/** The data attributes `ConversationRow.module.css` spaces a row by. */
 export interface RowMarks {
   readonly "data-kind": ConversationItem["kind"];
   readonly "data-silent": "true" | undefined;

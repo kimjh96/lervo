@@ -1,0 +1,12 @@
+/* A heading that holds an editable name, as an agent's profile does: the name takes its type, and
+   the heading centers it in one title line. */
+.nameHeading {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--type-title-size) * var(--type-title-line-height));
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--type-title-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-title-line-height);
+}
