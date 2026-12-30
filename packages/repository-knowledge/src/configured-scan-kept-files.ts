@@ -3,6 +3,11 @@ import { resolve } from "node:path";
 import { loadProjectManifest, type DecisionTaxonomy } from "@lervo/project";
 
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
+import {
+  KeptConceptFiles,
+  readConceptRegistry,
+  type ConceptRegistryReading,
+} from "./concept-registry-reading.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { documentPath } from "./document-layout-snapshot.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
@@ -10,7 +15,7 @@ import { assertNoKnowledgeMaterializationTransaction } from "./materialization-o
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
-import { layoutReadsText } from "./repository-layout-source-classification.js";
+import { layoutTextReader } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
@@ -29,12 +34,15 @@ import type {
  * asks any other file reads it itself, and only when a document moves
  * (`repository-layout-references.ts`). Without a readable layout every document's text is held.
  */
-function readByPlans(path: string, taxonomy: DecisionTaxonomy | null): boolean {
-  return (
+function readByPlans(taxonomy: DecisionTaxonomy | null): (path: string) => boolean {
+  const placedByText =
+    taxonomy === null
+      ? (path: string): boolean => documentPath.test(path)
+      : layoutTextReader(taxonomy);
+  return (path) =>
     repositorySourceKindForPath(path) === "instruction" ||
     repositoryAgentArtifactForPath(path) !== undefined ||
-    (taxonomy === null ? documentPath.test(path) : layoutReadsText(path, taxonomy))
-  );
+    placedByText(path);
 }
 
 type ConfiguredScanOptions = Pick<RepositoryKnowledgeScanOptions, "supplementalSources">;
@@ -70,6 +78,10 @@ export async function scanConfiguredKeepingFiles(
 ): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
+  /** Absent when the registry cannot be read as a whole; each plan then reads it and says why. */
+  preparedConcepts: ConceptRegistryReading | undefined;
+  /** The paths Lervo's generations record, which the scan leaves out. */
+  generatedPaths: ReadonlySet<string>;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
   const root = resolve(repositoryRoot);
@@ -80,17 +92,25 @@ export async function scanConfiguredKeepingFiles(
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
+    const readByAPlan = readByPlans(taxonomy);
     const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
       input,
       store,
       new RepositoryScanObservations(Date.now),
-      (path, contentHash) => readByPlans(path, taxonomy) || kept.needsText(path, contentHash),
+      (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
     );
     const { factsOf, snapshot } = kept.settle(scan.sources);
-    const unstoredFacts = await store.write([["document-facts", snapshot]]);
+    const conceptFiles = new KeptConceptFiles(await store.read("concept-files"), root, Date.now);
+    const preparedConcepts = await readConceptRegistry(root, conceptFiles).catch(() => undefined);
+    const unstoredFacts = await store.write([
+      ["document-facts", snapshot],
+      ["concept-files", preparedConcepts === undefined ? undefined : conceptFiles.snapshot()],
+    ]);
     return {
       scan,
       documentFacts: factsOf,
+      preparedConcepts,
+      generatedPaths: input.generatedPaths,
       unstoredPreparationCaches: [...unstoredScanCaches, ...unstoredFacts],
     };
   });

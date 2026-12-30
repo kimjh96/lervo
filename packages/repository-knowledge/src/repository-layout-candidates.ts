@@ -24,7 +24,7 @@ import { sha256 } from "./integrity.js";
 import {
   classifyRepositoryLayoutSource,
   includedRepositorySource,
-  layoutReadsText,
+  layoutTextReader,
   repairableDecisionRoute,
   type RepositoryLayoutCandidate,
   type RepositoryLayoutSourceOutcome,
@@ -175,9 +175,10 @@ export async function classifyRepositoryLayoutCandidates(input: {
   documentRouteContext?: DocumentRouteResolutionContext;
 }): Promise<RepositoryLayoutCandidates> {
   const { root, scan, taxonomy } = input;
+  const readsText = layoutTextReader(taxonomy);
   const included = scan.sources.flatMap((source) => {
     // A text left unread that decides a placement would pass as a file nobody has to place.
-    if (source.contentRetention === "deferred" && layoutReadsText(source.path, taxonomy))
+    if (source.contentRetention === "deferred" && readsText(source.path))
       throw new TypeError(`The scan left ${source.path} unread, and its place follows its text.`);
     const item = includedRepositorySource(source);
     return item === null ? [] : [item];
@@ -255,7 +256,7 @@ export async function classifyRepositoryLayoutCandidates(input: {
       item.basis === "semantic_provider" ? [item.semanticClassification.classificationId] : [],
     ),
   ]);
-  const packages = workspacePackageRoots(scan.sources);
+  const packages = deferred.length === 0 ? [] : workspacePackageRoots(scan.sources);
   return {
     candidates,
     blockers,

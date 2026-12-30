@@ -16,6 +16,7 @@ import {
 } from "./concept-registry-holds.js";
 import type { DocumentDerivations } from "./document-derivations.js";
 import type { DocumentTextFactsReader, PreparedScanWithFacts } from "./document-text-facts.js";
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { planDecisionTaxonomyRefresh } from "./decision-taxonomy-refresh.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
@@ -90,8 +91,8 @@ async function loadRepositoryLayoutInputs(root: string, input: RepositoryLayoutP
         : { supplementalSources: input.supplementalSources }),
       ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
     }),
-    loadStoredConcepts(root, input.conceptCache),
-    recordedGeneratedKnowledgePaths(root),
+    input.preparedConcepts?.concepts ?? loadStoredConcepts(root, input.conceptCache),
+    input.generatedPaths ?? recordedGeneratedKnowledgePaths(root),
     loadDecisionTaxonomy(root),
   ]);
   const heldConcepts = await heldConceptRegistryItems(root, storedConcepts);
@@ -206,6 +207,10 @@ export async function createRepositoryLayoutMigrationPlan(
     documentRouteContext?: DocumentRouteResolutionContext;
     /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
     conceptCache?: ConceptSidecarCache;
+    /** The concept registry as the caller just read it; without it the plan reads every file. */
+    preparedConcepts?: ConceptRegistryReading | undefined;
+    /** The paths Lervo's generations record, as the caller just read them; else they are read. */
+    generatedPaths?: ReadonlySet<string> | undefined;
     derivations?: DocumentDerivations | undefined;
   } & PreparedScanWithFacts,
 ): Promise<RepositoryLayoutMigrationPlan> {
@@ -241,7 +246,9 @@ export async function createRepositoryLayoutMigrationPlan(
     rulesInStore: policy.knowledge?.authority === "store",
     entrypointPresent: await repositoryPathExists(resolve(root, INSTRUCTION_ENTRYPOINT_PATH)),
   });
-  const registryDigest = (await conceptRegistryDigest(root, storedConcepts)).digest;
+  const registryDigest = (
+    await conceptRegistryDigest(root, storedConcepts, input.preparedConcepts?.contentHashes)
+  ).digest;
   const { virtualScan, moves, lineageOperations, moveOperations } =
     planRepositoryLayoutDocumentMoves({
       scan,

@@ -28,7 +28,11 @@ import {
 import { extractDocumentReferences } from "../src/document-references.js";
 import type { DocumentTextFactsReader } from "../src/document-text-facts.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
-import { layoutReadsText } from "../src/repository-layout-source-classification.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
+import {
+  layoutReadsText,
+  layoutTextReader,
+} from "../src/repository-layout-source-classification.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
 
@@ -93,14 +97,22 @@ async function answers(
   preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   documentFacts?: DocumentTextFactsReader,
   derivations?: DocumentDerivations,
+  recorded: Pick<
+    Partial<Awaited<ReturnType<typeof scanConfiguredKeepingFiles>>>,
+    "preparedConcepts" | "generatedPaths"
+  > = {},
 ) {
   const facts = documentFacts === undefined ? {} : { documentFacts };
   const input = { repositoryRoot, preparedScan, documentFacts, derivations };
   return {
     bootstrap: await createKnowledgeInstructionBootstrapPlan({ repositoryRoot, preparedScan }),
-    layout: await createRepositoryLayoutMigrationPlan(input),
+    layout: await createRepositoryLayoutMigrationPlan({ ...input, ...recorded }),
     structural: await createKnowledgeMigrationPlan({ ...input, mode: "migrate" }),
-    bridge: await createKnowledgeInstructionBridgePlan({ ...input, provider: "claude" }),
+    bridge: await createKnowledgeInstructionBridgePlan({
+      ...input,
+      preparedConcepts: recorded.preparedConcepts,
+      provider: "claude",
+    }),
     normalization: await inspectConfiguredDocumentNormalization({
       repositoryRoot,
       preparedScan,
@@ -109,6 +121,7 @@ async function answers(
     lint: await lintRepositoryKnowledge(repositoryRoot, {
       preparedScan,
       ...facts,
+      preparedConcepts: recorded.preparedConcepts,
       relationWeb: documentFacts === undefined ? "read" : "refresh",
     }),
   };
@@ -119,12 +132,12 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   const same = async () => {
     const whole = await scanConfiguredRepositoryKnowledge(root);
     expect(await snapshotConfiguredKeepingFiles(root)).toBe(whole.scan.snapshotId);
-    const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+    const { scan, documentFacts, ...recorded } = await scanConfiguredKeepingFiles(root);
     expect([scan.snapshotId, scan.contentSnapshotId]).toEqual([
       whole.scan.snapshotId,
       whole.scan.contentSnapshotId,
     ]);
-    const value = await answers(root, scan, documentFacts, documentDerivations());
+    const value = await answers(root, scan, documentFacts, documentDerivations(), recorded);
     expect(value).toEqual(await answers(root, whole.scan));
     return { sources: scan.sources, layout: value.layout };
   };
@@ -178,9 +191,9 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
 async function keptAnswers(root: string) {
   // The second scan leaves the text of an unchanged document unread.
   await scanConfiguredKeepingFiles(root);
-  const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+  const { scan, documentFacts, ...recorded } = await scanConfiguredKeepingFiles(root);
   expect(scan.sources.some(({ contentRetention }) => contentRetention === "deferred")).toBe(true);
-  const value = await answers(root, scan, documentFacts, documentDerivations());
+  const value = await answers(root, scan, documentFacts, documentDerivations(), recorded);
   const whole = await scanConfiguredRepositoryKnowledge(root);
   expect(value).toEqual(await answers(root, whole.scan));
   return value;
@@ -283,6 +296,26 @@ it("asks for the text of a decision in a legacy root that a document tree holds"
   expect(layoutReadsText(`${legacyRoot}/notes.md`, taxonomy)).toBe(false);
 });
 
+it("asks for a text by its folder as by its own path", () => {
+  const taxonomies = [
+    defaultDecisionTaxonomy,
+    { ...defaultDecisionTaxonomy, legacyRoots: ["docs/adr", "docs/specs/decisions", "adr"] },
+  ];
+  const folders = [
+    ...["", "docs/", "docs/adr/", "docs/adr/old/", "adr/", "docs/specs/", "docs/specs/decisions/"],
+    ...["docs/decisions/", "docs/decisions/foundation/", "docs/decisions/development/", "notes/"],
+    ...["packages/a/README/", "packages/a/", ".claude/rules/", "a/.claude/skills/b/", ".github/"],
+    ...["docs/product/", "docs/roadmap/", "docs/evidence/", "docs/instructions/", ".claude/"],
+  ];
+  const names = ["0001-choose.md", "note.md", "README.md", "AGENTS.md", "CHANGELOG.md", "main.ts"];
+  for (const taxonomy of taxonomies)
+    for (const order of [names, names.toReversed()]) {
+      const readsText = layoutTextReader(taxonomy);
+      for (const path of folders.flatMap((folder) => order.map((name) => `${folder}${name}`)))
+        expect([path, readsText(path)]).toEqual([path, layoutReadsText(path, taxonomy)]);
+    }
+});
+
 it("refuses a plan whose answer would follow from a text the scan left unread", async () => {
   const root = await repository();
   await scanConfiguredKeepingFiles(root);
@@ -375,6 +408,27 @@ it("reads and parses only the code file that changed", async () => {
   expect(await work()).toEqual({ read: [], parsed: 0 });
   await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
   expect(await work()).toEqual({ read: ["src/main.ts"], parsed: 1 });
+});
+
+it("keeps the concept files that it read for the next scan", async () => {
+  const root = await repository();
+  const conceptId = `concept_${"a".repeat(24)}`;
+  const path = `.lervo/state/knowledge/current/structural/concepts/aa/${conceptId}.yaml`;
+  await mkdir(dirname(resolve(root, path)), { recursive: true });
+  const fields = ["schemaVersion: 1", `conceptId: ${conceptId}`, "title: Kept", "path: docs/a.md"];
+  const concept = [...fields, "ownership: user", "sourceUnitVersionIds: []", ""].join("\n");
+  await writeFile(resolve(root, path), concept);
+  const written = Date.now();
+  // Late enough after the write for the file's stamp to vouch for its bytes.
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => written + 60_000);
+  try {
+    const { preparedConcepts } = await scanConfiguredKeepingFiles(root);
+    expect(preparedConcepts?.concepts.map(({ file }) => file)).toEqual([path]);
+  } finally {
+    clock.mockRestore();
+  }
+  const kept = await new PreparationCacheStore(root, Date.now).read("concept-files");
+  expect(kept?.entries.map(([, value]) => (value as { file: string }).file)).toEqual([path]);
 });
 
 it("names a cache it could not store and still scans", async () => {

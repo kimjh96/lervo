@@ -6,8 +6,8 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
-  createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
+  inspectStructuralKnowledge,
   lintRepositoryKnowledge,
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
@@ -24,8 +24,8 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
     ...actual,
     createKnowledgeInstructionBootstrapPlan: vi.fn(actual.createKnowledgeInstructionBootstrapPlan),
     createKnowledgeInstructionBridgePlan: vi.fn(actual.createKnowledgeInstructionBridgePlan),
-    createKnowledgeMigrationPlan: vi.fn(actual.createKnowledgeMigrationPlan),
     createRepositoryLayoutMigrationPlan: vi.fn(actual.createRepositoryLayoutMigrationPlan),
+    inspectStructuralKnowledge: vi.fn(actual.inspectStructuralKnowledge),
     lintRepositoryKnowledge: vi.fn(actual.lintRepositoryKnowledge),
   };
 });
@@ -88,10 +88,9 @@ it("names a failed bootstrap plan once, by its failure and by no status", async 
 it("gives the facts and one set of derivations to each plan that reads documents", async () => {
   const root = await repository();
   const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
-  const structural = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
   const plans = [
     vi.mocked(createRepositoryLayoutMigrationPlan),
-    vi.mocked(createKnowledgeMigrationPlan),
+    vi.mocked(inspectStructuralKnowledge),
     vi.mocked(createKnowledgeInstructionBridgePlan),
   ];
   for (const plan of plans) plan.mockClear();
@@ -100,13 +99,17 @@ it("gives the facts and one set of derivations to each plan that reads documents
     ...layout,
     status: "current",
   });
-  vi.mocked(createKnowledgeMigrationPlan).mockResolvedValueOnce({ ...structural, operations: [] });
+  vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status: "ready", current: true });
   const documentFacts = () => null;
+  const preparedConcepts = { concepts: [], contentHashes: new Map<string, string>() };
+  const generatedPaths = new Set<string>();
   await inspectStructuralLifecycle({
     root,
     supplementalSources: [],
     preparedScan: undefined,
     documentFacts,
+    preparedConcepts,
+    generatedPaths,
   });
   const given = plans.map(({ mock }) => mock.calls.map(([input]) => input));
   expect(given.map((calls) => calls.length)).toEqual([1, 1, 1]);
@@ -115,6 +118,10 @@ it("gives the facts and one set of derivations to each plan that reads documents
     documentFacts,
     documentFacts,
   ]);
+  // The registry is read once, for every step that reads it.
+  expect(given[0]![0]).toMatchObject({ preparedConcepts, generatedPaths });
+  expect(given[1]![0]).toMatchObject({ preparedConcepts });
+  expect(given[2]![0]).toMatchObject({ preparedConcepts });
   const [derivations] = given.flat().map((input) => input.derivations);
   expect(derivations).toBeDefined();
   for (const input of given.flat()) expect(input.derivations).toBe(derivations);
@@ -128,5 +135,27 @@ it("fails the lint of a repository that is partly read, or read whole and not va
   for (const problem of [{ coverage: "partial" as const }, { valid: false }]) {
     lint.mockResolvedValueOnce({ ...passing, ...problem });
     expect(await validationCodes(root)).toEqual(["repository_knowledge_lint_failed"]);
+  }
+});
+
+it("names the status of structural knowledge that is not current, and asks no bridge then", async () => {
+  const root = await repository();
+  const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+  const bridge = vi.mocked(createKnowledgeInstructionBridgePlan);
+  for (const status of ["ready", "blocked"] as const) {
+    bridge.mockClear();
+    vi.mocked(createRepositoryLayoutMigrationPlan).mockResolvedValueOnce({
+      ...layout,
+      status: "current",
+    });
+    vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status, current: false });
+    const { issues } = await inspectStructuralLifecycle({
+      root,
+      supplementalSources: [],
+      preparedScan: undefined,
+      documentFacts: undefined,
+    });
+    expect(issues.map(({ code }) => code)).toEqual([`repository_knowledge_${status}`]);
+    expect(bridge).not.toHaveBeenCalled();
   }
 });

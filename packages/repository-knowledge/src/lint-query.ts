@@ -43,6 +43,7 @@ import {
   readSafePublication,
   safePublicationPath,
 } from "./repository-publication-files.js";
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { lintStoredKnowledge } from "./stored-knowledge-lint.js";
 import { inspectGroupedDecisionPaths } from "./decision-layout.js";
 import {
@@ -468,6 +469,8 @@ export type RepositoryKnowledgeLintOptions = {
   stalenessGit?: DocumentStalenessGitPort;
   /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
   documentFacts?: DocumentTextFactsReader;
+  /** The concept registry as the caller just read it; without it the lint reads every file. */
+  preparedConcepts?: ConceptRegistryReading | undefined;
   /** Where the relation web comes from; by default a lint that keeps its readings refreshes it. */
   relationWeb?: LintRelationWeb;
 } & RepositoryKnowledgeScanOptions &
@@ -628,6 +631,7 @@ async function lintRepositoryOnce(
     scan,
     materialized: currentManifest !== undefined,
     issues,
+    preparedConcepts: options.preparedConcepts,
   });
   return {
     schemaVersion: 1,

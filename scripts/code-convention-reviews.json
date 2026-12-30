@@ -137,9 +137,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:cecc389ababe51e3c4ad44bca7072638afff9089a6854f00130765d034f5feca",
-      "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical grouping, desired outputs, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included. A scan keeps its caller's unit type (ADR-1058).",
+      "contentHash": "sha256:fc05e64a0f8d7bc5909b18ec8b6a7cf612395b97cf1a1e0729ec4588216d2742",
+      "responsibility": "Structural knowledge plan",
+      "rationale": "Plan creation, recorded-output comparison, and the state of a run are phases of one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, and earlier generations have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
     },
     {
@@ -186,9 +186,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:e0304f44c0fe7336c1335a4981fb738758b4451a72fcca1894207d4fe4ad2162",
+      "contentHash": "sha256:147b13d90c1a7cc445cc950bccf007042d7efe24a971af347a18e0bd0a5e4174",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
+      "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are in concept-registry-holds (ADR-0713), and reading it in concept-registry-reading (ADR-1150). No independent policy or persistence is added.",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:9ef4fd4750926f4b73886f44cead006b1a9d0592702a7428fe2949b6a5617ba6",
+      "contentHash": "sha256:a11baa9869cd5c4f1532a5757b3d1d2ebe77fd2825567fe02a8f0ef269acdc24",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
     },
     {
@@ -214,9 +214,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:b197f1b4d9c05d3a80d07a5e294710d7167bfb72583040e9d217b6927439c033",
+      "contentHash": "sha256:71d7b734b4b7674df5083e1ab7b5fcb30e66d4ae9dda8281035a0ce0f2318102",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

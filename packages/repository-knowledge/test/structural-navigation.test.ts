@@ -1,7 +1,9 @@
+import { relative, resolve, sep } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { repositoryPublicationMessages } from "../src/publication-language.js";
-import { categoryPublications } from "../src/structural-navigation.js";
+import { categoryPublications, markdownLink } from "../src/structural-navigation.js";
 import type { RepositorySource } from "../src/types.js";
 
 const messages = repositoryPublicationMessages("en");
@@ -79,4 +81,25 @@ describe("category publications", () => {
     const maxBytes = Buffer.byteLength(first!.content);
     expect(() => publish({ count: 2, maxEntries: 1, maxBytes })).toThrow(refusal("page-002"));
   });
+});
+
+it("links a page to every path as resolving both does", () => {
+  const paths = [
+    ...["index.md", "docs/knowledge/index.md", "docs/knowledge/guides/page-001.md", "docs/a b.md"],
+    ...[
+      "docs/\ud55c\uae00.md",
+      "docs/knowledge",
+      "docs",
+      "docsy/a.md",
+      ".github/x#1.md",
+      "a/.../b.md",
+    ],
+    ...["docs/../a.md", "./a.md", "docs//a.md", "../a.md", "a/.", "a/..", "/a.md", "docs/", ""],
+  ];
+  for (const page of paths)
+    for (const target of paths) {
+      const resolved = relative(resolve("/repository", page, ".."), resolve("/repository", target));
+      const link = resolved.split(sep).map(encodeURIComponent).join("/");
+      expect([page, target, markdownLink(page, target)]).toEqual([page, target, link]);
+    }
 });

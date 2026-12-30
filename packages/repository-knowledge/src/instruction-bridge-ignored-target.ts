@@ -19,7 +19,7 @@ import {
   type InstructionBridgeProfile,
 } from "./instruction-bridge-record.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import type { loadStoredConcepts } from "./store-reader.js";
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -75,11 +75,11 @@ export async function planForIgnoredBridgeTarget(input: {
   policy: RepositoryKnowledgePolicy;
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader | undefined;
-  storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>;
+  registry: ConceptRegistryReading;
   profile: InstructionBridgeProfile;
   canonical: BridgeCanonical;
 }): Promise<KnowledgeInstructionBridgePlan> {
-  const { root, policy, scan, storedConcepts, profile, canonical } = input;
+  const { root, policy, scan, registry, profile, canonical } = input;
   const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
   const removal = await recordRemoval(root, bridgeRecordPath, bridgeId);
   const structuralOperations =
@@ -91,11 +91,13 @@ export async function planForIgnoredBridgeTarget(input: {
             scan,
             documentFacts: input.documentFacts,
             mode: "refresh",
-            heldOutputPaths: heldConceptFiles(await heldConceptRegistryItems(root, storedConcepts)),
+            heldOutputPaths: heldConceptFiles(
+              await heldConceptRegistryItems(root, registry.concepts),
+            ),
           }),
         );
   const operations = removal === null ? [] : [...structuralOperations, removal];
-  const concepts = await bridgeConceptChanges(root, storedConcepts, structuralOperations);
+  const concepts = await bridgeConceptChanges(root, registry, structuralOperations);
   const operationId = stableId("kinstop", {
     projectId: scan.projectId,
     profile,

@@ -26,10 +26,13 @@ interface InspectionReadings {
   keepReadings?: KeepReadings | undefined;
 }
 
-/** The scan every step takes, and with kept readings what its documents came to (ADR-1081). */
+/** The scan every step takes, and with kept readings what its documents came to (ADR-1081) and
+ * the concept registry they all ask (ADR-1107). */
 interface InspectionScanReading {
   scan: InspectionScan;
   documentFacts?: NonNullable<RepositoryKnowledgeLintOptions["documentFacts"]>;
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
+  generatedPaths?: ReadonlySet<string>;
 }
 
 export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
@@ -38,7 +41,8 @@ export async function inspectionScan(input: InspectionReadings): Promise<Inspect
     return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
   const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
   keepReadings(kept.unstoredPreparationCaches);
-  return { scan: kept.scan, documentFacts: kept.documentFacts };
+  const { scan, documentFacts, preparedConcepts, generatedPaths } = kept;
+  return { scan, documentFacts, preparedConcepts, generatedPaths };
 }
 
 /**

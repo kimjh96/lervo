@@ -4,12 +4,12 @@
 import {
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
-  createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
   documentDerivations,
   documentDriftAttentionIssues,
   documentNormalizationProcedure,
   inspectConfiguredDocumentNormalization,
+  inspectStructuralKnowledge,
   lintRepositoryKnowledge,
   RepositoryKnowledgeError,
   type RepositoryKnowledgeLintOptions,
@@ -72,6 +72,10 @@ export async function inspectStructuralLifecycle(input: {
   supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
+  /** The concept registry, read once for every step that asks it. */
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
+  /** The paths Lervo's generations record, read with the scan. */
+  generatedPaths?: ReadonlySet<string> | undefined;
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
   const prepared = { preparedScan: input.preparedScan, documentFacts: input.documentFacts };
   const derivations = documentDerivations();
@@ -108,6 +112,8 @@ export async function inspectStructuralLifecycle(input: {
         repositoryRoot: input.root,
         supplementalSources: input.supplementalSources,
         ...prepared,
+        preparedConcepts: input.preparedConcepts,
+        generatedPaths: input.generatedPaths,
         derivations,
       });
     } catch (error) {
@@ -137,14 +143,14 @@ export async function inspectStructuralLifecycle(input: {
   let structuralCurrent = false;
   if (layout?.status === "current") {
     try {
-      const structural = await createKnowledgeMigrationPlan({
+      const structural = await inspectStructuralKnowledge({
         repositoryRoot: input.root,
-        mode: "migrate",
         supplementalSources: input.supplementalSources,
         ...prepared,
+        preparedConcepts: input.preparedConcepts,
         derivations,
       });
-      structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
+      structuralCurrent = structural.current;
       if (!structuralCurrent) {
         issues.push({
           code: `repository_knowledge_${structural.status}`,
@@ -169,6 +175,7 @@ export async function inspectStructuralLifecycle(input: {
         provider: "claude",
         supplementalSources: input.supplementalSources,
         ...prepared,
+        preparedConcepts: input.preparedConcepts,
         derivations,
       });
       if (bridge.status !== "current") {
@@ -197,6 +204,8 @@ export async function inspectValidationLifecycle(input: {
   preparedScan: InspectionScan | undefined;
   stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
+  /** The concept registry, read once for every step that asks it. */
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
   keepReadings: KeepReadings | undefined;
 }): Promise<TerminalKnowledgeLifecycleCacheEntry> {
   const lintIssues: LifecycleIssue[] = [];
@@ -223,6 +232,7 @@ export async function inspectValidationLifecycle(input: {
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
       ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),
       ...documentFacts,
+      preparedConcepts: input.preparedConcepts,
       relationWeb: input.keepReadings === undefined ? "read" : "refresh",
     });
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);

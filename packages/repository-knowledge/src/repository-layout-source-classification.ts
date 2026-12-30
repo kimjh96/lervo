@@ -98,6 +98,28 @@ export function layoutReadsText(path: string, taxonomy: DecisionTaxonomy): boole
   );
 }
 
+/** Any name a document may have; one that is no document or an entrypoint asks for its text less. */
+const ANY_DOCUMENT = "any.md";
+
+/**
+ * `layoutReadsText` for one caller that asks it of a whole repository. In every folder but a
+ * decision root the folder decides it, so a folder that places its documents is judged once.
+ */
+export function layoutTextReader(taxonomy: DecisionTaxonomy): (path: string) => boolean {
+  const byName = new Set([taxonomy.decisionRoot, ...taxonomy.legacyRoots]);
+  const placing = new Map<string, boolean>();
+  return (path) => {
+    const folder = path.slice(0, path.lastIndexOf("/") + 1);
+    let placed = placing.get(folder);
+    if (placed === undefined) {
+      placed =
+        !byName.has(folder.slice(0, -1)) && !layoutReadsText(`${folder}${ANY_DOCUMENT}`, taxonomy);
+      placing.set(folder, placed);
+    }
+    return !placed && layoutReadsText(path, taxonomy);
+  };
+}
+
 export function includedRepositorySource(
   source: RepositorySource,
 ): IncludedRepositorySource | null {

@@ -37,7 +37,7 @@ import {
   type BridgeCanonical,
 } from "./instruction-bridge-plan.js";
 import { upsertRepositoryKnowledgeScanSource } from "./scanner.js";
-import { loadStoredConcepts } from "./store-reader.js";
+import { unkeptConceptRegistry, type ConceptRegistryReading } from "./concept-registry-reading.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -192,30 +192,34 @@ function plannedBridgeTarget(input: {
   return target;
 }
 
+type InstructionBridgeRequest = {
+  repositoryRoot: string;
+  provider: InstructionBridgeProvider;
+  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  derivations?: DocumentDerivations | undefined;
+  /** The concept registry as the caller just read it; without it the plan reads every file. */
+  preparedConcepts?: ConceptRegistryReading | undefined;
+} & PreparedScanWithFacts;
+
 export async function createKnowledgeInstructionBridgePlan(
-  input: {
-    repositoryRoot: string;
-    provider: InstructionBridgeProvider;
-    supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-    derivations?: DocumentDerivations | undefined;
-  } & PreparedScanWithFacts,
+  input: InstructionBridgeRequest,
 ): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);
   const profile = instructionBridgeProfile(input.provider);
-  const [{ policy, scan }, storedConcepts] = await Promise.all([
+  const [{ policy, scan }, registry] = await Promise.all([
     scanCompleteConfiguredRepositoryKnowledge(root, {
       ...(input.supplementalSources === undefined
         ? {}
         : { supplementalSources: input.supplementalSources }),
       ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
     }),
-    loadStoredConcepts(root),
+    input.preparedConcepts ?? unkeptConceptRegistry(root),
   ]);
   const canonical = await readBridgeCanonical({ root, scan, profile, policy });
   const targetSource = bridgeTargetSource(scan, profile.targetPath);
   // The bridge reads no concept: a held one, its target's included, binds only its digest part,
   // and the recompile leaves its file alone (ADR-0713).
-  const held = await heldConceptRegistryItems(root, storedConcepts);
+  const held = await heldConceptRegistryItems(root, registry.concepts);
   if (targetSource === undefined) {
     if (await gitIgnoresBridgeTarget(root, profile.targetPath))
       return planForIgnoredBridgeTarget({
@@ -223,7 +227,7 @@ export async function createKnowledgeInstructionBridgePlan(
         policy,
         scan,
         documentFacts: input.documentFacts,
-        storedConcepts,
+        registry,
         profile,
         canonical,
       });
@@ -290,7 +294,7 @@ export async function createKnowledgeInstructionBridgePlan(
     ...(targetOperation === null ? [] : [targetOperation]),
   ];
   const { registryDigest, afterRegistryDigest, createdConceptIds, updatedConceptIds } =
-    await bridgeConceptChanges(root, storedConcepts, structuralOperations);
+    await bridgeConceptChanges(root, registry, structuralOperations);
   const operationId = stableId("kinstop", {
     projectId: scan.projectId,
     profile,

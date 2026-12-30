@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
+Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (what the plans of an inspection do after an edit)
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (which commands use the kept caches)
 Amends: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (who keeps the facts, and a scan handed in with them)
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (an inspection that plans without applying passes the cache of file readings too)
@@ -105,7 +106,7 @@ The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could 
 ## What still follows the size of the repository
 
 - The walk looks at every file. Only that finds an edit that nobody announced.
-- Known defect, not accepted: the three plans still do work for every file, so their cost grows with the repository. They took 1.0 s of CPU time together at 2,308 documents (measured above). The structural plan and the bridge put each source in a group, write its line of a page, and compare the files they came to with the ones on disk; the layout plan looks at every path. `pli_a5403572` holds the work that makes them do only what an edit changed. Pages, collisions, and capacity depend on all documents, so it also needs a test that a patched plan equals a whole one.
+- The plans no longer follow it beyond a few microseconds for each document. [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) says how, and what is left.
 
 ## Alternatives
 

@@ -189,7 +189,17 @@ export class StoredDocumentFacts {
   } {
     const readHeld = heldTextFactsReader();
     const entries = new Map<string, PackedFacts>();
-    const facts = new Map<string, DocumentTextFacts>();
+    // Every plan asks of each source the scan holds, so those are found without a key of text.
+    const facts = new Map<RepositorySource, DocumentTextFacts>();
+    /** For a source that a plan made anew: the same path and bytes have the same facts. */
+    let byKey: Map<string, DocumentTextFacts> | undefined;
+    const sameDocument = (source: RepositorySource): DocumentTextFacts | undefined => {
+      if (source.contentHash === null) return undefined;
+      byKey ??= new Map(
+        [...facts].map(([known, value]) => [entryKey(known.path, known.contentHash!), value]),
+      );
+      return byKey.get(entryKey(source.path, source.contentHash));
+    };
     let learned = false;
     for (const source of sources) {
       if (!admittedDocument(source)) continue;
@@ -203,14 +213,14 @@ export class StoredDocumentFacts {
         learned = true;
       }
       entries.set(key, packed);
-      facts.set(key, unpackFacts(packed));
+      facts.set(source, unpackFacts(packed));
     }
     const unchanged = this.intact && !learned && entries.size === this.loaded.size;
     return {
       factsOf: (source) =>
         source.contentHash === null
           ? null
-          : (facts.get(entryKey(source.path, source.contentHash)) ?? readHeld(source)),
+          : (facts.get(source) ?? sameDocument(source) ?? readHeld(source)),
       snapshot: unchanged
         ? null
         : {

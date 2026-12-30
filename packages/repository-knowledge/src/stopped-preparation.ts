@@ -38,6 +38,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "author-histories": true,
   "document-revisions": true,
   "document-facts": true,
+  "concept-files": true,
 };
 
 /** One cache that the last preparation to try could not store. */
