@@ -36,6 +36,21 @@ describe("the lines of a turn within their budget", () => {
     expect(last).not.toContain("summary set");
   });
 
+  // Nothing shows these two again once the turn has ended, so the lines a command shows wait.
+  it("gives room first to what only this prompt can hold, in its own place", () => {
+    const pointers = [line("pointer", 60), line("pointer", 900)];
+    const [governance, turnEnd] = [line("governance", 500), line("turnEnd", 200)];
+    const lines = [...pointers, governance, turnEnd];
+    const roomy = fitTurnLines("Context.", lines, 1000);
+    expect(roomy.shown).toEqual([pointers[0], governance, turnEnd]);
+    expect(roomy.text.indexOf(pointers[0]!.text)).toBeLessThan(roomy.text.indexOf(governance.text));
+    expect(roomy.text).toContain("`lervo knowledge query`");
+    const { text, shown } = fitTurnLines("Context. ".repeat(200), lines, 1000);
+    expect(shown).toEqual([governance, turnEnd]);
+    expect(text).toContain("Lervo context truncated");
+    expect(bytes(text)).toBeLessThanOrEqual(1000);
+  });
+
   // Every size, so no boundary drops a line without naming it or passes the budget.
   it("tells of every line that is not there, at every budget", () => {
     const lines = [line("unlinked", 120), line("turnEnd", 150), line("summary", 90)];

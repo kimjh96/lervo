@@ -38,7 +38,14 @@ const LEFT_OUT = {
   work: "turnLines.work",
 } as const satisfies Record<TurnLineKind, string>;
 
-function leftOutLine(kinds: ReadonlySet<TurnLineKind>): string {
+/**
+ * The lines only this prompt can hold: the turn it opens replaces the document check, and sets a
+ * damaged store aside, as it ends. No command shows either, so they take their room first.
+ */
+const ONLY_HERE: ReadonlySet<TurnLineKind> = new Set(["governance", "turnEnd"]);
+
+function leftOutLine(lines: readonly TurnLine[]): string {
+  const kinds = new Set(lines.map((line) => line.kind));
   return messageText("turnLines.leftOut", {
     items: TURN_LINE_KINDS.filter((kind) => kinds.has(kind))
       .map((kind) => messageText(LEFT_OUT[kind], {}))
@@ -46,36 +53,41 @@ function leftOutLine(kinds: ReadonlySet<TurnLineKind>): string {
   });
 }
 
+/** The shown lines in the order given, then the one that names what the others were about. */
+function addedText(lines: readonly TurnLine[], shown: ReadonlySet<TurnLine>): string {
+  const left = lines.filter((line) => !shown.has(line));
+  const texts = lines.filter((line) => shown.has(line)).map((line) => line.text);
+  if (left.length > 0) texts.push(leftOutLine(left));
+  return texts.length === 0 ? "" : `${SEPARATOR}${texts.join("\n")}`;
+}
+
 /**
- * The lines that go after `context` within `maximumBytes`: each whole, in order. One that does not
- * fit is left out and the next is still tried, and the last line then names what was left out. A
- * line is added only where there is still room to name every line not added yet, so that last line
- * always fits. A context that leaves no room even for it is cut to make some, and says so itself.
+ * The lines that go after `context` within `maximumBytes`, each whole. One that does not fit is left
+ * out and the next is still tried, and the last line then names what was left out. A line is added
+ * only where there is still room to name every line not added yet, so that last line always fits. The
+ * context is cut, and says so itself, when it leaves no room for the lines only this prompt can hold
+ * or for the last one.
  */
 export function fitTurnLines(
   context: string,
   lines: readonly TurnLine[],
   maximumBytes: number,
 ): { readonly text: string; readonly shown: readonly TurnLine[] } {
-  const joined = (texts: readonly string[]) =>
-    texts.length === 0 ? context : `${context}${SEPARATOR}${texts.join("\n")}`;
-  const fits = (texts: readonly string[]) => Buffer.byteLength(joined(texts)) <= maximumBytes;
-  const all = lines.map((line) => line.text);
-  if (fits(all)) return { text: joined(all), shown: lines };
-  const left = new Set<TurnLineKind>();
-  const notShown = (from: number) =>
-    leftOutLine(new Set([...left, ...lines.slice(from).map((line) => line.kind)]));
-  const reserved = notShown(0);
-  if (!fits([reserved])) {
-    const room = maximumBytes - Buffer.byteLength(`${SEPARATOR}${reserved}`);
-    return { text: `${capContextBytes(context, room)}${SEPARATOR}${reserved}`, shown: [] };
-  }
-  const shown: TurnLine[] = [];
-  for (const [index, line] of lines.entries())
-    if (fits([...shown.map((item) => item.text), line.text, notShown(index + 1)])) shown.push(line);
-    else left.add(line.kind);
+  let base = "";
+  let shown: ReadonlySet<TurnLine> = new Set();
+  const addWhatFits = (candidates: readonly TurnLine[]) => {
+    for (const line of candidates) {
+      const more = new Set([...shown, line]);
+      if (Buffer.byteLength(`${base}${addedText(lines, more)}`) <= maximumBytes) shown = more;
+    }
+  };
+  if (Buffer.byteLength(`${context}${addedText(lines, new Set(lines))}`) <= maximumBytes)
+    return { text: `${context}${addedText(lines, new Set(lines))}`, shown: lines };
+  addWhatFits(lines.filter((line) => ONLY_HERE.has(line.kind)));
+  base = capContextBytes(context, maximumBytes - Buffer.byteLength(addedText(lines, shown)));
+  addWhatFits(lines.filter((line) => !ONLY_HERE.has(line.kind)));
   return {
-    text: joined([...shown.map((item) => item.text), leftOutLine(left)]),
-    shown,
+    text: `${base}${addedText(lines, shown)}`,
+    shown: lines.filter((line) => shown.has(line)),
   };
 }

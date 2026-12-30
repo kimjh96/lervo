@@ -259,6 +259,32 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     },
   );
 
+  // The turn this prompt opens replaces the check as it ends, so a check left out is never told.
+  it("tells the last turn's document check and names what waits, however long the other lines are", async () => {
+    const { root, ended, prompt } = await endingTurns();
+    const code = "apps/cli/src/upgrade.ts";
+    const canon = Array.from(
+      { length: 5 },
+      (_, index) => `docs/decisions/000${index}-${"upgrade-".repeat(20)}.md`,
+    );
+    await storeGoverningIndex(root, Object.fromEntries(canon.map((path) => [path, [code]])));
+    await recordTurnGovernance({
+      root,
+      session: terminalProviderSessionDigest("claude", "session-1"),
+      turnKey: "evt_ended",
+      changes: { told: [{ checkout: root, paths: [code] }], untold: [] },
+      selectedPaths: canon,
+      steps: { status: "observed", steps: [], unjudged: [] },
+      query: "ran",
+      at: new Date().toISOString(),
+    });
+    await ended("1", Date.now() - 60_000, "Lervo: a summary change. ".repeat(130));
+    const told = (await prompt("What changed?"))!;
+    for (const path of canon) expect(told).toContain(path);
+    expect(told).toContain("Lervo left lines out");
+    expect(told).toContain("`lervo knowledge freshness status`");
+  });
+
   it("says with a notice that a damaged store could not be read, which the notice's own turn sets aside", async () => {
     const { root, ended, prompt } = await endingTurns();
     await ended("1", Date.now() - 60_000);
