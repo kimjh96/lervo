@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -325,6 +326,33 @@ describe("what a stopped preparation could not store", () => {
     },
   );
 
+  it("is forgotten by a lint that stores the cache after the clock was set back", async () => {
+    const root = await repository();
+    const lint = () => lintRepositoryKnowledge(root, { preparationCache: "reuse" });
+    await lint();
+    const now = Date.now();
+    const manifest = resolve(root, preparationCachePath("source-units"));
+    const shards = manifest.replace(/\.cache$/u, ".shards");
+    await appendFile(resolve(root, "README.md"), "\nMore words.\n");
+    vi.setSystemTime(now + 86_400_000);
+    await refuse(shards);
+    await lint();
+    expect(await recorded(root)).toEqual([["source-units", FAILED]]);
+    vi.setSystemTime(now + 60_000);
+    // While the cause is there, the failure that is recorded is the one of this clock.
+    await lint();
+    const { records } = await readStoppedPreparationRecords(root);
+    expect(records.map(({ at }) => Date.parse(at))).toEqual([now + 60_000]);
+    await accept();
+    later();
+    await lint();
+    expect(await recorded(root)).toEqual([]);
+    const { ino } = await stat(manifest);
+    later();
+    await lint();
+    expect((await stat(manifest)).ino).toBe(ino);
+  });
+
   it("stays when a scan stops before it learns whether what is stored is enough", async () => {
     const root = await repository();
     await scanConfiguredKeepingFiles(root);
@@ -621,7 +649,7 @@ describe("the records of stopped preparations", () => {
       settlingStoppedPreparation(
         {
           root,
-          store: { tried: () => new Map([["ranker", { at, unstored }]]) },
+          store: { now: Date.now, tried: () => new Map([["ranker", { at, unstored }]]) },
         },
         prepare,
       );
@@ -638,6 +666,40 @@ describe("the records of stopped preparations", () => {
       const { records } = await readStoppedPreparationRecords(root);
       expect(records.map((record) => Date.parse(record.at))).toEqual([at + 2]);
     }
+  });
+
+  it("of a time still to come go with any later try of their cache, and of no other", async () => {
+    const root = await repository();
+    const now = Date.now();
+    const settle = (cache: PreparationCacheName, at: number, reason: string | null) =>
+      settlingStoppedPreparation(
+        {
+          root,
+          store: {
+            now: () => now,
+            tried: () =>
+              new Map([
+                [cache, { at, unstored: reason === null ? null : { cache, code: FAILED, reason } }],
+              ]),
+          },
+        },
+        () => Promise.resolve(),
+      );
+    const left = async () =>
+      (await readStoppedPreparationRecords(root)).records.map(({ at, unstored }) => [
+        unstored.cache,
+        Date.parse(at) - now,
+      ]);
+    await settle("ranker", now + 9_000, "ENOSPC");
+    await settle("corpus", now, null);
+    expect(await left()).toEqual([["ranker", 9_000]]);
+    await settle("ranker", now - 1, "EACCES");
+    expect(await left()).toEqual([["ranker", -1]]);
+    await settle("ranker", now + 9_000, "ENOSPC");
+    // One that ended at this very time may be a later try, so it stays.
+    await settle("ranker", now, "EACCES");
+    await settle("ranker", now - 1, null);
+    expect(await left()).toEqual([["ranker", 0]]);
   });
 
   it("name each file that does not read, with why", async () => {

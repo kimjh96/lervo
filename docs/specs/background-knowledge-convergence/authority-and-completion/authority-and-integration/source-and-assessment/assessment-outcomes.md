@@ -30,4 +30,4 @@ Later baselines remove settled source bytes from semantic assessment, recording 
 
 [ADR-0447](../../../../../decisions/knowledge/repository/canonicalization/0447-close-historical-backlog-by-owner-acceptance.md) lets the owner close exact historical obligations in `.lervo/knowledge/history-acceptance.json`. Acceptance claims no semantic coverage. Later changes to the same paths receive ordinary assessment.
 
-Baselines also omit exact bytes produced by reviewed Lervo effects: integrated canonical drafts and current reviewed normalization rewrites. A later manual edit returns those bytes to assessment.
+Baselines also omit exact bytes produced by reviewed Lervo effects: integrated canonical drafts and current reviewed normalization rewrites. A later manual edit returns those bytes to assessment while Git shows it as a current change or a change event records it. A committed edit that left no change event is not assessed; normalization still regenerates the document ([ADR-0871](../../../../../decisions/knowledge/repository/canonicalization/scope/0871-let-normalization-debt-reach-its-own-stages-without-canonical-assessment.md)).

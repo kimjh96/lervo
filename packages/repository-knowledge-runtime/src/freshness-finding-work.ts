@@ -17,6 +17,7 @@ import { generateFreshnessCandidate } from "./freshness-candidate-generation.js"
 import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
+import type { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
 import { freshnessSpendRecord } from "./freshness-spend-record.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 import { freshnessSlots, freshnessTurnTokens, recordFreshnessTurn } from "./freshness-turns.js";
@@ -48,6 +49,8 @@ const FRESHNESS_PAGES_ACROSS_DAYS = "lervo.document-freshness.pages-across-days.
 const FRESHNESS_EVIDENCE_GAPS = "lervo.document-freshness.evidence-gaps.v1";
 /** ADR-1119: a finding whose diff was over the old bound of one path is admitted once more. */
 const FRESHNESS_WHOLE_DIFFS = "lervo.document-freshness.whole-diffs.v1";
+/** ADR-1134: a folder with too many changed files is told by a list, so its finding opens again. */
+const FRESHNESS_LISTED_FOLDERS = "lervo.document-freshness.listed-folders.v1";
 /** Gaps one recovery record keeps; the receipt's artifact holds the same ones. */
 const MAXIMUM_RECORDED_GAPS = 16;
 
@@ -69,6 +72,7 @@ export function freshnessRecoveryKey(
       FRESHNESS_PAGES_ACROSS_DAYS,
       FRESHNESS_EVIDENCE_GAPS,
       FRESHNESS_WHOLE_DIFFS,
+      FRESHNESS_LISTED_FOLDERS,
       ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
       // What a reason names without a path change is evidence too (ADR-1117).
       ...(entry.finding.namedObjects === undefined
@@ -133,6 +137,15 @@ async function recordEvidenceDeferral(input: {
   return record;
 }
 
+/** The states of a candidate whose checks passed. */
+const VERIFIED_STATES: ReadonlySet<DocumentFreshnessCandidateV1["state"]> = new Set([
+  "verified",
+  "verified_pending_cross_check",
+  "suggested",
+  "applied",
+  "partially_applied",
+]);
+
 type GenerationRequest = Parameters<typeof generateFreshnessCandidate>[0];
 type FinishedGeneration = Exclude<
   Awaited<ReturnType<typeof generateFreshnessCandidate>>,
@@ -196,6 +209,8 @@ export async function processFreshnessFindings(input: {
   admitted: PrioritizedDocumentFreshnessFinding[];
   /** Findings only the per-cycle count left out, in order. */
   standby?: readonly PrioritizedDocumentFreshnessFinding[];
+  /** The question to ask in place of one whose evidence was just given up (ADR-1134). */
+  narrower?: ReturnType<typeof narrowerFreshnessQuestions>["after"];
   candidates: DocumentFreshnessCandidateV1[];
   contents: Map<string, Buffer>;
   ownershipOf(path: string): DocumentFreshnessOwnership;
@@ -276,6 +291,12 @@ export async function processFreshnessFindings(input: {
       const spent = spend.settle();
       tokensObserved += spent;
       const evidence = recovery[workKey];
+      const smaller =
+        evidence?.nextCursor === null ? await input.narrower?.(entry, recovery) : undefined;
+      if (smaller != null) {
+        slots.goOnWith(smaller);
+        continue;
+      }
       // Evidence with a cursor goes on in the next cycle, and one failed read is tried once more.
       if (evidence !== undefined && evidenceRecoveryExhausted(evidence))
         recordFreshnessTurn(state, entry.finding.documentPath, now);
@@ -306,15 +327,7 @@ export async function processFreshnessFindings(input: {
     recordFreshnessTurn(state, entry.finding.documentPath, now);
     candidateCount += 1;
     state.budget.attempts += 1;
-    if (
-      [
-        "verified",
-        "verified_pending_cross_check",
-        "suggested",
-        "applied",
-        "partially_applied",
-      ].includes(outcome.candidate.state)
-    ) {
+    if (VERIFIED_STATES.has(outcome.candidate.state)) {
       verifiedCount += 1;
       state.budget.verified += 1;
     }
