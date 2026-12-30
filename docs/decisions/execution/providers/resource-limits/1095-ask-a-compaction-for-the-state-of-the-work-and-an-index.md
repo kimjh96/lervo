@@ -58,7 +58,7 @@ Limits:
 
 ## Installed day
 
-Over its first 24 hours this text held 64.4% of the facts used (58.6 to 68.6), in 479 compactions, all past 250,000 tokens. Without an instruction, compactions of that size held 55.3% (41.5 to 65.0, 28 compactions). [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the whole table and its limits. Beside 12-28 as a whole it held 8.8 points fewer (-15.6 to -1.4), which read by itself meets the condition below for taking the text back. The text stays, because nearly all compactions of 12-28 were of the smaller size, and within the larger size it held no fewer. Binding words of the user are not part of this count. The growth by number of compactions is measured apart, over a second day (`pli_a2d17da6`).
+Over its first 24 hours this text held 64.4% of the facts used (58.6 to 68.6), in 479 compactions, all past 250,000 tokens. Without an instruction, compactions of that size held 55.3% (41.5 to 65.0, 28 compactions). [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the whole table and its limits. Beside 12-28 as a whole it held 8.8 points fewer (-15.7 to -1.3), which read by itself meets the condition below for taking the text back. The text stays, because nearly all compactions of 12-28 were of the smaller size, and within the larger size it held no fewer. Binding words of the user are not part of this count. The growth by number of compactions is measured apart, over a second day (`pli_a2d17da6`).
 
 ## Rejected alternatives
 
