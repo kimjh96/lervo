@@ -115,6 +115,16 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
+/** The files with the revision that names their bytes, and what names the writes to them. */
+function named(
+  files: Readonly<Record<string, string>>,
+  entries: ReadonlyMap<string, CachedSnapshotEntry>,
+): Pick<CapturedRepositorySnapshot, "revision" | "files" | "writes"> {
+  const paths = Object.keys(files).sort();
+  const revision = sha256(JSON.stringify(paths.map((path) => [path, files[path]])));
+  return { revision, files, writes: writesDigest(paths, entries) };
+}
+
 /**
  * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
  * every file (`cold`).
@@ -373,16 +383,8 @@ export async function captureRepositorySnapshotWithCache(input: {
       fault: "git_head_changed",
     });
   checkDeadline();
-  const canonicalEntries = Object.keys(files)
-    .sort()
-    .map((path) => [path, files[path]]);
   return {
-    snapshot: {
-      revision: sha256(JSON.stringify(canonicalEntries)),
-      files,
-      ...coordinates,
-      writes: writesDigest(Object.keys(files).sort(), nextEntries),
-    },
+    snapshot: { ...named(files, nextEntries), ...coordinates },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };
 }
