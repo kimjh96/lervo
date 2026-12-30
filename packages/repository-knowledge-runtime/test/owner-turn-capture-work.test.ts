@@ -13,7 +13,7 @@ import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js"
 import type { KnowledgeRuleEnforcementCycleResult } from "../src/knowledge-rule-enforcement-cycle.js";
 import { runKnowledgeRuleScopeCycle } from "../src/knowledge-rule-scope-cycle.js";
 import { readOwnerTurnStepFailures } from "../src/owner-turn-step-failures.js";
-import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
+import { ownerTurnWork, runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 
 /**
@@ -216,6 +216,17 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     });
     // The next cycle counts its own.
     expect((await runOwnerTurnCaptureWork(input)).deferredCalls).toEqual({});
+  });
+
+  it("says that a part did not do its work when it failed and when it could not do any", async () => {
+    const { parts } = ownerTurnWork(input);
+    expect(await parts.rule_scope()).toBe(true);
+    vi.mocked(runKnowledgeRuleScopeCycle)
+      .mockResolvedValueOnce({ status: "unavailable" })
+      .mockRejectedValueOnce(new Error("no such record"));
+    expect(await parts.rule_scope()).toBe(false);
+    expect(await parts.rule_scope()).toBe(false);
+    expect(await parts.rule_scope()).toBe(true);
   });
 
   it("still derives scopes when the apply fails, and when no apply is given", async () => {

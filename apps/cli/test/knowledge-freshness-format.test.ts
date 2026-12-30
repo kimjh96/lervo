@@ -24,6 +24,37 @@ const status = (suspicionQueue: DocumentFreshnessStatusReport["suspicionQueue"])
     summary: { staleCount: 0, awaitingReviewCount: 0 },
   }) as unknown as DocumentFreshnessStatusReport;
 
+describe("the document check's turn in freshness status", () => {
+  const line = (check: DocumentFreshnessStatusReport["check"]) =>
+    formatDocumentFreshnessStatus({ ...status(undefined), ...(check && { check }) })
+      .split("\n")
+      .find((text) => text.startsWith("document check:"));
+  const lastRanAt = "2026-12-29T05:51:38.201Z";
+  const waitingSince = "2026-12-29T07:14:00.000Z";
+
+  it.each([
+    [{ lastRanAt, waitingSince: null }, `last ran ${lastRanAt}`],
+    [
+      { lastRanAt, waitingSince },
+      `last ran ${lastRanAt} · waiting for its turn since ${waitingSince}`,
+    ],
+    [
+      { lastRanAt: null, waitingSince },
+      `no run is recorded yet · waiting for its turn since ${waitingSince}`,
+    ],
+  ])("says when it last ran and since when it waits: %o", (check, said) => {
+    expect(line({ status: "read", ...check })).toBe(`document check: ${said}`);
+  });
+
+  it("says unknown when no turn is recorded or the record does not read", () => {
+    expect(line({ status: "not_recorded" })).toContain("unknown");
+    expect(line({ status: "unreadable" })).toMatch(
+      /^document check: maintenance_schedule_unreadable · .*unknown/u,
+    );
+    expect(line(undefined)).toBeUndefined();
+  });
+});
+
 describe("ADR-0716 suspicion queue in freshness status", () => {
   it("says what the queue dropped, could not check, and how the resident check went", () => {
     const text = formatDocumentFreshnessStatus(
