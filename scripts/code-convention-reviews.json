@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6c15309976b52ad3d16bb0a33fb0d9c531520f9ced66442de3b262772f0d078a",
+      "contentHash": "sha256:82e2f6863af3fc246145b2d6095d413a05683f2636ea1d33164275e7eafd603c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
