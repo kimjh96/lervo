@@ -9,7 +9,6 @@ import {
   documentsUnjudgedForTheirNames,
   type DocumentsUnjudgedForTheirNames,
   loadRepositoryKnowledgePolicy,
-  readDocumentFreshnessAssessments,
   sha256,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
@@ -104,11 +103,10 @@ export async function inspectDocumentFreshnessStatus(
   const knowledgePolicy = await loadRepositoryKnowledgePolicy(root);
   const policy = documentFreshnessPolicy(knowledgePolicy);
   const state = await knowledgeStoreViewInspectionRoot(root);
-  const [candidates, holds, cycle, assessments] = await Promise.all([
+  const [candidates, holds, cycle] = await Promise.all([
     listFreshnessCandidates(state),
     listFreshnessHolds(state),
     readFreshnessCycleState(state),
-    readDocumentFreshnessAssessments(state),
   ]);
   const open = candidates
     .filter(documentFreshnessHeld)
@@ -134,8 +132,11 @@ export async function inspectDocumentFreshnessStatus(
         ]),
       ),
     },
-    listedFolderAnswers: assessments.filter(
-      ({ assessment }) => assessment.dependency.listed !== undefined,
+    listedFolderAnswers: candidates.filter(
+      (candidate) =>
+        candidate.state === "verified" &&
+        candidate.assessmentReceiptHash !== undefined &&
+        candidate.dependencyWitness?.listed !== undefined,
     ).length,
     counts: {
       byState: tally(candidates.map((candidate) => candidate.state)),
