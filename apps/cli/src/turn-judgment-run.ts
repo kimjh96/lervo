@@ -36,7 +36,7 @@ async function writtenIn(
   job: TurnJudgmentJob,
   reading: KnowledgeDeliveryReading | null,
   transcript: TurnTranscript | null,
-  root: string,
+  evidenceRoot: string,
   ports: Pick<TurnJudgmentStopPorts, "writtenRecords">,
 ): Promise<TurnWrittenRecord[] | null> {
   const { agentId, session } = job.entry;
@@ -45,7 +45,7 @@ async function writtenIn(
   if (agentId === null || conversationId === null || job.rules.length === 0) return [];
   return ports
     .writtenRecords({
-      root,
+      root: evidenceRoot,
       agent: { agentId, conversationId },
       reading,
       path: job.range.path,
@@ -60,7 +60,7 @@ async function writtenIn(
 export async function judgeTurnRange(
   job: TurnJudgmentJob,
   provider: string,
-  executionRoot: string,
+  roots: { evidenceRoot: string; executionRoot: string },
   ports: Pick<TurnJudgmentStopPorts, "reading" | "transcript" | "writtenRecords">,
   ask: OwnerRuleTurnAsk,
 ): Promise<TurnRangeJudgment> {
@@ -85,7 +85,7 @@ export async function judgeTurnRange(
       end: null,
       basis: "turn",
     };
-  const records = await writtenIn(job, reading, transcript, executionRoot, ports);
+  const records = await writtenIn(job, reading, transcript, roots.evidenceRoot, ports);
   // ADR-0877: nor is a turn judged as if it wrote no records because they could not be read.
   if (records === null)
     return {
@@ -97,7 +97,7 @@ export async function judgeTurnRange(
     reading,
     transcript,
     lastMessage: job.lastMessage,
-    executionRoot,
+    executionRoot: roots.executionRoot,
     openWork: job.openWork,
     records,
   });

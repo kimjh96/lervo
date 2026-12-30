@@ -686,6 +686,19 @@ describe("repository agent workforce", () => {
     expect(inventoryReads.count).toBe(1);
   });
 
+  it("reads no installed package for a team that names none", async () => {
+    const root = await repository();
+    await installCapability(root, "tools/research");
+    await registerAgent({ repositoryRoot: root, roleId: "researcher", provider: "codex" });
+    // A package that cannot be read concerns only an agent that names one.
+    await mkdir(resolve(root, ".lervo/capabilities/packages/tools%2Fbroken@1.0.0"));
+    inventoryReads.count = 0;
+    const [alone] = await listAgents(root, { readOnly: true });
+    expect(alone).toMatchObject({ capabilityPackages: [] });
+    expect(alone).not.toHaveProperty("roleResolution");
+    expect(inventoryReads.count).toBe(0);
+  });
+
   it("reads no agents where no coordination home exists, and creates none", async () => {
     const root = await repository();
     expect(await inspectRepositoryCoordinationHome(root)).toBeNull();

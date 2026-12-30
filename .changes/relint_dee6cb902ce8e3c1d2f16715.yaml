@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dee6cb902ce8e3c1d2f16715"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the cost of the judgment at a turn's end the same however many work records are open, and search an agent's older records before a promise is said to have none."

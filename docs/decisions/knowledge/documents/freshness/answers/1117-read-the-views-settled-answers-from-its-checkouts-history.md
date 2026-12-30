@@ -42,7 +42,7 @@ It wins over the values of ADR-1064, because it covers every question. The value
 ## Alternatives rejected
 
 - **Record the event in the view too.** One act would have two records, and a rebuilt view would lose its own.
-- **Ask a smaller first question.** It would have made each repeated question cheaper and kept asking it.
+- **Ask a smaller first question.** It would have made each repeated question cheaper and kept asking it. Measured on 2026-12-30 with a first question that asks only whether four documents still hold: it missed 1 of the 23 stale documents that the full question found, and passed 34 of 34 clean ones after two readings. Settling one document would still cost about 13,700 tokens, over the 10,000 set before the calls, because 9 of 32 went on to the full question. Without repeats the full question costs about 16,700 tokens in `axli` and 13,000 in `argo`. The 28 stale cases were labeled by one reader, and only Claude at low effort was asked.
 - **Trust the kept file without its event.** ADR-0494 binds an answer to a receipt that cannot be edited by hand.
 
 ## Limits

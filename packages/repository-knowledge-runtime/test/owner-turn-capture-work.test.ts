@@ -202,7 +202,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       throw new Error("the store could not be read");
     });
     vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (context) => {
-      context.noteDeferredCall?.("agent_memory_canon_check", "knowledge_turn_quantum_spent");
+      context.noteDeferredCall?.("agent_memory_canon_check", "knowledge_provider_paused");
       context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
       context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
       return { status: "idle" };
@@ -211,7 +211,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect(result.ruleScope).toEqual({ status: "unavailable" });
     expect(result.deferredCalls).toEqual({
       owner_rule_scope: { knowledge_foreground_yield: 1 },
-      agent_memory_canon_check: { knowledge_turn_quantum_spent: 1 },
+      agent_memory_canon_check: { knowledge_provider_paused: 1 },
       agent_memory_rise: { knowledge_capacity_unavailable: 2 },
     });
     // The next cycle counts its own.
