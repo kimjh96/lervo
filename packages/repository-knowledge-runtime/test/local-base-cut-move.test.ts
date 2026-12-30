@@ -53,7 +53,7 @@ async function behind(): Promise<Scene & { target: string }> {
 /** Runs one cycle whose Git gets `signal` when it comes to write `path` in the checkout itself. */
 async function cutCycle(checkout: string, signal: "TERM" | "KILL", path = CUT_AT) {
   const attributes = join(checkout, ".git/info/attributes");
-  const cut = `case "$PWD" in *lervo-base-alignment-*) cat;; *) kill -${signal} $PPID; sleep 1;; esac`;
+  const cut = `if [ . -ef '${checkout}' ]; then kill -${signal} $PPID; sleep 1; else cat; fi`;
   git(checkout, ["config", "filter.cut.smudge", cut]);
   await writeFile(attributes, `${path} filter=cut\n`);
   await expect(alignAndRecordLocalBase(checkout, now())).rejects.toThrow();
