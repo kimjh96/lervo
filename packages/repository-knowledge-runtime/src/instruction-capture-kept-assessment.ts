@@ -1,5 +1,5 @@
 // ADR-0755: an owner turn's assessment, kept while the cross-check that follows it waits. The
-// cross-check runs outside the share and the turn's quantum, so it waits only for a provider pause
+// cross-check runs outside the share, so it waits only for a provider pause
 // or a call in flight; without the kept assessment, the next cycle would assess the owner turn
 // again and spend another call doing so.
 import { readdir, rm } from "node:fs/promises";
@@ -105,7 +105,7 @@ export async function pruneKeptCaptureAssessments(root: string): Promise<void> {
 /**
  * Why the cross-check of a kept assessment would be deferred now, before the cycle reads the
  * catalog to settle it, or null when it may run. The cross-check is admitted outside the share
- * and the turn's quantum (ADR-0755), so only a pause or a call already in flight holds it: one at
+ * (ADR-0755), so only a pause or a call already in flight holds it: one at
  * a time while a turn runs, the host's two otherwise.
  */
 async function crossCheckWait(

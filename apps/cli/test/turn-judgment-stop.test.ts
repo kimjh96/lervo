@@ -65,18 +65,37 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     const { root, ports, input } = await setUp({
       lines: [assistant("m1", "맡겼어요.")],
       ask: recordJudge,
-      writtenRecords: async ({ agent, lines, starts }) => {
-        read.push([agent, lines.length, starts]);
+      writtenRecords: async ({ root: from, agent, lines, starts }) => {
+        read.push([from, agent, lines.length, starts]);
         return [{ title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 0 }];
       },
     });
-    expect(await turnJudgmentAtStop(input, ports)).toContain(
+    const linkedWorktree = { ...input, executionRoot: resolve(root, "worktree") };
+    expect(await turnJudgmentAtStop(linkedWorktree, ports)).toContain(
       'In your written work record 1 of this turn: "Rust 결과물만 줄어요"',
     );
-    expect(read).toEqual([[{ agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
+    // The repository's records, not those of the worktree the session works in.
+    expect(read).toEqual([[root, { agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
     expect((await record(root))[0]).toMatchObject({
       violations: [{ kind: "record", index: 0, quote: "Rust 결과물만 줄어요" }],
     });
+  });
+
+  it("judges the repository's records written after the hold too, from a linked worktree (ADR-0877)", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const linkedWorktree = { ...input, executionRoot: resolve(root, "worktree") };
+    await turnJudgmentAtStop(linkedWorktree, ports);
+    closeMarker();
+    transcript.lines.push(assistant("m2", "변경 내용을 확인했어요."));
+    const read: string[] = [];
+    ports.writtenRecords = async ({ root: from }) => {
+      read.push(from);
+      return [];
+    };
+    await turnJudgmentAtReenteredStop(linkedWorktree, ports);
+    expect(new Set(read)).toEqual(new Set([root]));
   });
 
   it("leaves a turn unchecked, without a call, when its written records cannot be read", async () => {

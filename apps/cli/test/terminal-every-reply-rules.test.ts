@@ -204,7 +204,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     const root = await everyReplyCheckout(roots, [ruleId]);
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
     await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
-    const ended = (digit: string, at: number, summaryNotice?: string) =>
+    const ended = (digit: string, at: number, summaryNotice?: string, checkout = root) =>
       updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
         ...sets,
         {
@@ -219,7 +219,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
           documents: [],
           truncatedCount: 0,
           sessionDigest: sha256("session-1"),
-          checkoutDigest: sha256(root),
+          checkoutDigest: sha256(checkout),
           checkedCommits: [],
           ...(summaryNotice === undefined ? {} : { summaryNotice }),
         },
@@ -237,6 +237,53 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await prompt(NOTICE)).toContain(line);
     await ended("2", Date.now());
     expect(await prompt("Go on.")).not.toContain(line);
+  });
+
+  it.each([200, 800, 1200])(
+    "shows the summary changes of two checkouts, %i characters each, or says that it left them out",
+    async (size) => {
+      const { root, ended, prompt } = await endingTurns();
+      const at = Date.now() - 60_000;
+      const changes = ["1", "2"].map((digit) =>
+        `Lervo: docs/${digit}.md leaves the summary set (3 areas, needs 4). `.padEnd(size, digit),
+      );
+      await ended("1", at, changes[0]);
+      await ended("2", at, changes[1], `${root}-other`);
+      const told = await prompt("What changed?");
+      const shown = changes.filter((change) => told!.includes(change)).length;
+      if (size === 200) expect(shown).toBe(2);
+      if (size === 1200) expect(shown).toBeLessThan(2);
+      const leftOut = told!.split("\n").filter((line) => line.startsWith("Lervo left lines out"));
+      expect(leftOut.some((line) => line.includes("`lervo knowledge freshness status`"))).toBe(
+        shown < 2,
+      );
+    },
+  );
+
+  // The turn this prompt opens replaces the check as it ends, so a check left out is never told.
+  it("tells the last turn's document check and names what waits, however long the other lines are", async () => {
+    const { root, ended, prompt } = await endingTurns();
+    const code = "apps/cli/src/upgrade.ts";
+    const canon = Array.from(
+      { length: 5 },
+      (_, index) => `docs/decisions/000${index}-${"upgrade-".repeat(20)}.md`,
+    );
+    await storeGoverningIndex(root, Object.fromEntries(canon.map((path) => [path, [code]])));
+    await recordTurnGovernance({
+      root,
+      session: terminalProviderSessionDigest("claude", "session-1"),
+      turnKey: "evt_ended",
+      changes: { told: [{ checkout: root, paths: [code] }], untold: [] },
+      selectedPaths: canon,
+      steps: { status: "observed", steps: [], unjudged: [] },
+      query: "ran",
+      at: new Date().toISOString(),
+    });
+    await ended("1", Date.now() - 60_000, "Lervo: a summary change. ".repeat(130));
+    const told = (await prompt("What changed?"))!;
+    for (const path of canon) expect(told).toContain(path);
+    expect(told).toContain("Lervo left lines out");
+    expect(told).toContain("`lervo knowledge freshness status`");
   });
 
   it("says with a notice that a damaged store could not be read, which the notice's own turn sets aside", async () => {

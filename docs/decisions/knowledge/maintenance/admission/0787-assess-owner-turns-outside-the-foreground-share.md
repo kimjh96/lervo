@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (the worker turn has no call that its owner-turn work shares, so no call of this decision stands outside one)
 Amends: [ADR-0755](0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md) (which calls take the `owner_turns` share)
 Amended by: [ADR-0973](../../store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (a check of agents' memory in flight does not defer an assessment)
 Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (a comparison of decision records in flight does not defer an assessment)

@@ -10,7 +10,10 @@ import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessSummaryNotice } from "./document-freshness-summary-notice.js";
-import type { DocumentFreshnessSuspicionSetV1 } from "./document-freshness-suspicion-queue.js";
+import {
+  documentFreshnessEntryAnswered,
+  type DocumentFreshnessSuspicionSetV1,
+} from "./document-freshness-suspicion-queue.js";
 import { readDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
 import type { DocumentFreshnessCommitStart } from "./document-freshness-commit-misses.js";
 import {
@@ -79,7 +82,8 @@ export const TURN_END_SUBJECT = "this turn";
 
 /**
  * Documents an agent confirmed during this turn at their current bytes. A confirmation settles the
- * change it answered; a later turn's change asks again, and only pointer edges quiet an edge.
+ * change it answered; a later turn's change asks again, and only pointer edges quiet an edge. An
+ * answer to the background's question says nothing about the turn's change (ADR-1137).
  */
 function confirmedThisTurn(
   root: string,
@@ -91,6 +95,7 @@ function confirmedThisTurn(
     for (const document of set.documents)
       if (
         document.settlement?.settlement === "confirmed" &&
+        !documentFreshnessEntryAnswered(document) &&
         Date.parse(document.settlement.occurredAt) >= turnStartedAt.getTime() &&
         document.settlement.documentHash ===
           documentFreshnessCurrentHash(root, document.documentPath)

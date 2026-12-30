@@ -34,8 +34,9 @@ export interface KnowledgeWorkerCycleInput {
   signal?: AbortSignal;
   maximumStages?: number;
   /**
-   * The provider calls owner-turn work may make in one turn, and the calls everything after it
-   * shares (ADR-0881). Residents pass one; explicit one-shot workers retain their stage ceiling.
+   * The provider calls the steps outside the owner-turn work share in one turn (ADR-0881); each part
+   * of that work has a bound of its own (ADR-1140). Residents pass one; explicit one-shot workers
+   * retain their stage ceiling.
    */
   maximumProviderCallsPerTurn?: number;
   /**

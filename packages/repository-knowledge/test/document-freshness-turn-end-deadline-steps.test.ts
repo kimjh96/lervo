@@ -42,6 +42,9 @@ vi.mock("../src/document-freshness-suspicion-store.js", async (original) => {
         documents: [
           {
             documentPath: "docs/guide.md",
+            reasons: [
+              { reason: "path_changed", target: "path:src/runtime.ts", line: 3, via: null },
+            ],
             settlement: {
               settlement: "confirmed",
               occurredAt: steps.confirmedAt,
