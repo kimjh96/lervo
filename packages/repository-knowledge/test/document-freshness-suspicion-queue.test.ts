@@ -98,16 +98,30 @@ describe("ADR-0716 suspicion queue", () => {
     ).toEqual(["docs/a.md", "docs/c.md"]);
   });
 
-  it("queues a turn end's entry no second Stop settled once its grace passes", () => {
+  it("queues a turn end's entry no second Stop settled once its grace passes, before the older ones", () => {
     const older = set("41", "2026-12-01T00:00:00.000Z", [
       document("docs/a.md", settled("queued", "2026-12-01T00:00:00.000Z")),
     ]);
     const abandoned = set("42", "2026-12-03T11:00:00.000Z", [document("docs/a.md", null)]);
     expect(
       queuedDocumentFreshnessSuspicions([older, abandoned], now).map((item) => item.suspicionSetId),
-    ).toEqual([abandoned.suspicionSetId]);
+    ).toEqual([abandoned.suspicionSetId, older.suspicionSetId]);
     const open = set("43", "2026-12-04T11:00:00.000Z", [document("docs/a.md", null)]);
     expect(queuedDocumentFreshnessSuspicions([older, open], now)).toEqual([]);
+  });
+
+  it("reads every one that waits, newest first, up to the entry that settles the document", () => {
+    const at = (day: number) => `2026-12-0${day}T00:00:00.000Z`;
+    const queued = (id: string, day: number) =>
+      set(id, at(day), [document("docs/a.md", settled("queued", at(day)))]);
+    const settling = set("52", at(2), [document("docs/a.md", settled("updated", at(2)))]);
+    const beside = queued("53", 2);
+    const sets = [queued("51", 1), settling, beside, queued("54", 3), queued("55", 4)];
+    expect(
+      queuedDocumentFreshnessSuspicions(sets, now).map((item) =>
+        Number(item.suspicionSetId.slice(-2)),
+      ),
+    ).toEqual([55, 54, 53]);
   });
 
   it("lets the newest set naming a document decide it", () => {

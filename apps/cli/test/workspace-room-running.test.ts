@@ -326,6 +326,29 @@ describe("room.join for a session that runs on outdated settings (ADR-1076)", ()
     // A session without a file started from no settings.
     expect(await hostedSessionSettingsOutdated("claude", IDLE)).toBe(false);
   });
+
+  it("renews one that started before a release added a hook handler (ADR-1099)", async () => {
+    const { root, workspaceId, agentId, working } = await twoSessions();
+    const join = { workspaceId, agentId, runningSessionIds: [working], carriesContinues: true };
+    const path = resolve(hostedSessionSettingsDirectory(), `${working}.json`);
+    const written = JSON.parse(await readFile(path, "utf8")) as { hooks: Record<string, unknown> };
+    const { PostToolBatch: _batch, ...earlier } = written.hooks;
+    const lacking = JSON.stringify({ ...written, hooks: earlier });
+    await writeFile(path, lacking);
+    expect(await hostedSessionSettingsOutdated("claude", working)).toBe(true);
+    // A join that only names it does not hide what its provider lacks.
+    await joinRoom({ ...join, instruction: "And on a 429 without the header?" });
+    expect(await readFile(path, "utf8")).toBe(lacking);
+
+    const { launch } = await joinRoom({ ...join, renewsSessionId: working });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(written);
+    expect(await hostedSessionSettingsOutdated("claude", working)).toBe(false);
+    // Without its worktree nobody can tell, and the opening reports that with this code.
+    await git(root, "worktree", "remove", "--force", launch.workingDirectory);
+    await expect(hostedSessionSettingsOutdated("claude", working)).rejects.toMatchObject({
+      code: "session_worktree_unknown",
+    });
+  });
 });
 
 /** What the resident core knows of the agent's sessions: the one that worked last, or none. */

@@ -1,9 +1,3 @@
-import { promisify } from "node:util";
-
-import { execFile } from "@lervo/bounded-process";
-
-import { documentFreshnessQuestionAnswers } from "./document-freshness-assessment.js";
-import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
@@ -18,14 +12,11 @@ import {
   type DocumentFreshnessAnswerReading,
 } from "./document-freshness-unanswered.js";
 import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
-import { sha256 } from "./integrity.js";
 
 /**
- * ADR-0716 section 5: which queued suspicions are still open for the freshness stage, and what
- * each one names. Settlement by update reads Git; everything else is a function of the queue.
+ * ADR-0716 section 5: which queued suspicions wait for the freshness stage, and what each one
+ * names. `document-freshness-joined-suspicion.ts` decides which of them are still open.
  */
-const execute = promisify(execFile);
-const MAXIMUM_TEXT_BYTES = 1024 * 1024;
 
 type QueuedReason = QueuedDocumentFreshnessSuspicion["document"]["reasons"][number];
 
@@ -73,6 +64,10 @@ export function suspicionNamedPaths(
   );
 }
 
+/** Every path a queued suspicion's reasons name, whether its change is evidence or not. */
+export const suspicionPaths = (queued: QueuedDocumentFreshnessSuspicion): string[] =>
+  sortedPaths(queued.document.reasons.flatMap((reason) => [pathTarget(reason), reason.via]));
+
 /** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
 export interface DocumentFreshnessQueueHealth {
   /** This cycle's resident check of commits no turn end checked. */
@@ -103,7 +98,8 @@ export interface DocumentFreshnessQueueHealth {
 
 /** The queue as the freshness stage reads it, with its health. */
 export interface DocumentFreshnessQueueReading {
-  queued: Map<string, QueuedDocumentFreshnessSuspicion>;
+  /** Every suspicion that waits, by document and newest first (ADR-1125). */
+  queued: Map<string, QueuedDocumentFreshnessSuspicion[]>;
   health: DocumentFreshnessQueueHealth;
 }
 
@@ -143,10 +139,13 @@ export async function queuedLivingSuspicions(input: {
     own: store.sets,
     agents: agentStore === null ? [] : agentStore.unreadable === null ? agentStore.sets : null,
   });
-  const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
+  const queued = new Map<string, QueuedDocumentFreshnessSuspicion[]>();
   for (const item of unanswered.queued)
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
-      queued.set(item.document.documentPath, item);
+      queued.set(item.document.documentPath, [
+        ...(queued.get(item.document.documentPath) ?? []),
+        item,
+      ]);
   const kept = unchecked.unreadable === null ? unchecked.changes : null;
   return {
     queued,
@@ -167,50 +166,6 @@ export async function queuedLivingSuspicions(input: {
       answers: unanswered.answers,
     },
   };
-}
-
-/** `sha256` of a document's bytes at a revision, or null when Git cannot read them there. */
-async function blobHash(root: string, revision: string, path: string): Promise<string | null> {
-  try {
-    const { stdout } = await execute(
-      "git",
-      ["--no-optional-locks", "-C", root, "cat-file", "blob", `${revision}:${path}`],
-      { encoding: "buffer", maxBuffer: MAXIMUM_TEXT_BYTES, timeout: 60_000, windowsHide: true },
-    );
-    return sha256(stdout);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * ADR-0716: a queued suspicion is settled when the document was updated after the change that
- * raised it (its bytes differ from those at the change's revision, or from the settled hash), or
- * when a verified no-change assessment of the current bytes answered it (ADR-1117). When neither
- * the revision nor a settled hash gives the earlier bytes, the suspicion stays open.
- */
-export async function suspicionSettled(input: {
-  root: string;
-  suspicion: QueuedDocumentFreshnessSuspicion;
-  documentHash: string;
-  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
-}): Promise<boolean> {
-  const { suspicion, documentHash } = input;
-  const path = suspicion.document.documentPath;
-  const raisedOn =
-    (suspicion.headRevision === null
-      ? null
-      : await blobHash(input.root, suspicion.headRevision, path)) ??
-    suspicion.document.settlement?.documentHash ??
-    null;
-  if (raisedOn !== null && raisedOn !== documentHash) return true;
-  const raised = { raisedAt: suspicion.occurredAt, reasons: suspicion.document.reasons };
-  return input.assessments.some(
-    ({ assessment }) =>
-      assessment.documentPath === path &&
-      assessment.documentHash === documentHash &&
-      documentFreshnessQuestionAnswers(assessment.dependency.question, raised),
-  );
 }
 
 export function suspicionInput(
