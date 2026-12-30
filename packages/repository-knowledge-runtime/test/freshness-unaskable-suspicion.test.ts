@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { observeDocumentFreshnessFindings } from "@lervo/repository-knowledge";
 
-import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 

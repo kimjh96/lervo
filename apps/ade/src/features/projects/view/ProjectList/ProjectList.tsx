@@ -20,7 +20,8 @@ import { type ProjectMenuContext, showProjectMenu } from "../project-menu";
 import { useAddProject } from "../add-project";
 import { ProjectMark } from "../ProjectMark";
 import { RenameField } from "../RenameField";
-import styles from "../ProjectSwitcher/ProjectSwitcher.module.css";
+import signs from "../row-signs.module.css";
+import styles from "./ProjectList.module.css";
 import { ProjectRow } from "../ProjectRow";
 
 /**
@@ -83,7 +84,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
                     leading={<ProjectMark project={project} size="sm" />}
                     label={projectName(project)}
                     trailing={
-                      <span className={styles.trailing}>
+                      <span className={signs.trailing}>
                         <Presence as="span">
                           {needing.has(project.projectId) ? (
                             <StatusDot

@@ -118,14 +118,3 @@ export function nextFreshnessDebt(
       : {}),
   });
 }
-
-/** The hold that still pauses new generation, or null. */
-export function activeZeroSuccessHold(
-  cycle: FreshnessCycleState,
-  now: Date,
-): { since: string; until: string } | null {
-  const hold = cycle.zeroSuccessHold;
-  return hold === undefined || hold === null || Date.parse(hold.until) <= now.getTime()
-    ? null
-    : { since: hold.since, until: hold.until };
-}

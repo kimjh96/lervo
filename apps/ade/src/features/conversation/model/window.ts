@@ -63,15 +63,14 @@ function replaceKnown(
   items: readonly ConversationItem[],
   incoming: readonly ConversationItem[],
 ): { items: ConversationItem[]; fresh: ConversationItem[] } {
-  const index = new Map(items.map((item, position) => [item.itemId, position]));
-  const next = [...items];
-  const fresh: ConversationItem[] = [];
-  for (const item of incoming.map(shownItem)) {
-    const position = index.get(item.itemId);
-    if (position === undefined) fresh.push(item);
-    else next[position] = item;
-  }
-  return { items: next, fresh };
+  // By the few that come, not by all the window holds: an index of those was made for each arrival.
+  const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
+  const next = items.map((item) => {
+    const newer = fresh.get(item.itemId);
+    fresh.delete(item.itemId);
+    return newer ?? item;
+  });
+  return { items: next, fresh: [...fresh.values()] };
 }
 
 /**

@@ -7,6 +7,7 @@ const ports = vi.hoisted(() => ({
   inspect: vi.fn(),
   read: vi.fn(),
   slot: vi.fn(),
+  steps: vi.fn(),
   manifest: vi.fn(),
 }));
 vi.mock("@lervo/project-storage", async (original) => ({
@@ -22,6 +23,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
   inspectAutonomousKnowledgeStatus: ports.inspect,
   readAutonomousKnowledgeStatus: ports.read,
   readFullCycleSlot: ports.slot,
+  maintenanceStepsStatus: ports.steps,
 }));
 afterEach(() => vi.resetAllMocks());
 
@@ -85,6 +87,11 @@ it("serves metadata status without opening canonical event storage or calling au
   };
   ports.read.mockResolvedValue(observed);
   ports.slot.mockResolvedValue({ status: "free" });
+  const maintenanceSteps = {
+    status: "read",
+    steps: [{ step: "freshness", lastRanAt: null, waitingSince: "2026-12-29T07:53:40.000Z" }],
+  };
+  ports.steps.mockResolvedValue(maintenanceSteps);
   const output: string[] = [];
   expect(
     await runKnowledgeConvergenceCommand(["status", "--json"], {
@@ -95,7 +102,11 @@ it("serves metadata status without opening canonical event storage or calling au
       },
     }),
   ).toBe(0);
-  expect(JSON.parse(output[0]!)).toEqual({ ...observed, hostCycleSlot: { status: "free" } });
+  expect(JSON.parse(output[0]!)).toEqual({
+    ...observed,
+    maintenanceSteps,
+    hostCycleSlot: { status: "free" },
+  });
   expect(ports.read).toHaveBeenCalledOnce();
   expect(ports.open).not.toHaveBeenCalled();
   expect(ports.inspect).not.toHaveBeenCalled();

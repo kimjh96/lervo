@@ -22,7 +22,7 @@ import {
 import { nextFreshnessDebt } from "../src/freshness-debt-state.js";
 import { applyVerifiedFreshness } from "../src/freshness-auto-apply.js";
 import { recoverFreshnessCandidates } from "../src/freshness-candidate-recovery.js";
-import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";

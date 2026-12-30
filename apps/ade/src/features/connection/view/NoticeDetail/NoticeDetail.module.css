@@ -1,0 +1,23 @@
+/* What a line leaves out opens under it, aligned with its sentence. */
+.detail {
+  margin: 0 0 var(--space-6);
+  padding-inline: calc(var(--space-6) + var(--size-dot-attention) + var(--space-6)) var(--space-8);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  /* A code such as "(session_host_unavailable)" breaks inside the narrowest sidebar. */
+  overflow-wrap: anywhere;
+}
+
+/* A command in a detail, such as `lervo knowledge store export`: the mono face, at the detail's
+   size, wrapping inside the 160px sidebar like the rest of the detail. */
+.command {
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* An option of a command, which a line never ends inside. */
+.option {
+  white-space: nowrap;
+}

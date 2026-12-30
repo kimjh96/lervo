@@ -91,6 +91,18 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "freshness.check.notRecorded": {
+    "defaultMessage": "document check: no maintenance turn of this repository is recorded yet, so when it last ran is unknown",
+    "description": "A line of `lervo knowledge freshness status`: no turn has kept the times of its steps yet, as right after an upgrade."
+  },
+  "freshness.check.turn": {
+    "defaultMessage": "document check: {ran, select, recorded {last ran {lastRanAt}} other {no run is recorded yet}}{turn, select, waiting { · waiting for its turn since {waitingSince}} other {}}",
+    "description": "A line of `lervo knowledge freshness status`: when a maintenance turn last checked the documents, and since when that check waits because turns ended before it. Both times are ISO instants in UTC."
+  },
+  "freshness.check.unreadable": {
+    "defaultMessage": "document check: maintenance_schedule_unreadable · Lervo could not read which steps of its maintenance turns ran, so when the check last ran is unknown · the next turn writes the record again",
+    "description": "The same line when the record of the turns cannot be read. The code comes first."
+  },
   "freshness.review.disagreed": {
     "defaultMessage": "reviewer disagreed: {reason}",
     "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept the answer that a document needs no change. reason is the reviewer's own sentence."
