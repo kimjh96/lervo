@@ -27,9 +27,9 @@ const roomWaits = ({ opening, naming }: Pick<Room, "opening" | "naming">): boole
 
 /**
  * Whether the conversation still opens: its lead's rows, those of the agents that had joined it
- * when it opened, or the names of who speaks in it are not read yet. Until then it shows none of them, so its first paint is final
- * (ADE motion, rule 5), and what a session says meanwhile is part of what opens, not an arrival. An
- * open that failed shows that at once.
+ * when it opened, or the names of who speaks in it are not read yet. Until then it shows none of
+ * them, so its first paint is final (ADE motion, rule 5), and what a session says meanwhile is part
+ * of what opens, not an arrival. An open that failed shows that at once.
  */
 export function stillOpens(): boolean {
   return opens(useConversationStore.getState(), roomWaits(useRoomStore.getState()));

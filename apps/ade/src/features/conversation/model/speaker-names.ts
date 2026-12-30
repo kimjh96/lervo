@@ -2,7 +2,7 @@
 // the project's list of agents names its agent, and that list can arrive after the conversation's
 // pages. The lines then came in all at once and carried every row above them up by their height, in
 // one frame, a second after the conversation showed (pli_064d5f30).
-import { useAgentStore } from "../../agents/model";
+import { listSettled, useAgentStore } from "../../agents/model";
 import { showsNothing } from "./opening";
 import { useRoomStore } from "./room-store";
 import { useConversationStore } from "./store";
@@ -16,8 +16,9 @@ function namesSpeakers(): boolean {
 
 /** Whether the names no longer hold the conversation back. */
 function decided(projectId: string): boolean {
-  // The list names its project once the core answered for it, or failed to a first time.
-  if (useAgentStore.getState().projectId === projectId) return true;
+  // A list that fails is asked again, and its names count until the last try failed too.
+  const list = useAgentStore.getState();
+  if (list.projectId === projectId && listSettled(list)) return true;
   const conversation = useConversationStore.getState();
   if (conversation.error !== null) return true;
   return !showsNothing(conversation) && !namesSpeakers();

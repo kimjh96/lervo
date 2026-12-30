@@ -36,8 +36,9 @@ const leadReads = (...items: ConversationItem[]) =>
     window: { items, hasEarlier: false, hasLater: false },
   });
 const joins = () => useRoomStore.setState({ members: { [MEMBER.sessionId]: MEMBER } });
-/** Answers for `projectId`, as the first answer or the first failure of its list does. */
-const answers = (projectId: string) => useAgentStore.setState({ projectId });
+/** Shows the list of `projectId`, as its answer does. */
+const answers = (projectId: string) =>
+  useAgentStore.setState({ projectId, loaded: true, failure: null });
 
 beforeEach(() => {
   useConversationStore.setState(useConversationStore.getInitialState());
@@ -56,6 +57,16 @@ describe("the names a conversation opens with", () => {
     useAgentStore.setState({ asks: 7 });
     expect(stillOpens()).toBe(true);
     answers(PROJECT);
+    expect(stillOpens()).toBe(false);
+  });
+
+  it("waits while a failed list is asked again, and no longer than its last try", () => {
+    openWithNames(PROJECT);
+    joins();
+    leadReads(reply);
+    useAgentStore.setState({ projectId: PROJECT, loaded: false, failure: null });
+    expect(stillOpens()).toBe(true);
+    useAgentStore.setState({ failure: "core_unreachable" });
     expect(stillOpens()).toBe(false);
   });
 
