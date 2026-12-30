@@ -1,7 +1,8 @@
 // When a request to repeat tests may take a runner. GitHub gives queued jobs no priority, and a macOS
 // job gets its runner before the Linux jobs that wait, so the request itself holds back (ADR-1142).
-import { allPages } from "./ci-github-rest.mjs";
+import { allPages, readCoreBudget } from "./ci-github-rest.mjs";
 import {
+  LOGIN_CALLS_KEPT,
   OTHER_RUNNER_KINDS,
   RECENT_REQUESTS,
   RECENT_RUNS_READ,
@@ -59,10 +60,18 @@ export const recentWaits = (runs, count = RECENT_REQUESTS) =>
     .map(([, minutes]) => Number(minutes));
 
 /**
- * Whether a request may start: `ready`, or the `reason` it waits for. The other repetitions are read
- * first, since that takes one call.
+ * Whether a request may start: `ready`, or the `reason` it waits for. The calls the login has left
+ * are read first, which costs none, and then the other repetitions, which takes one. A budget that
+ * cannot be read holds nothing back.
  */
 export async function readTurn({ api, repository }) {
+  const budget = await readCoreBudget(api);
+  if (budget !== null && budget.remaining < LOGIN_CALLS_KEPT)
+    return {
+      ready: false,
+      recent: [],
+      reason: `the login of gh has ${budget.remaining} calls left until ${new Date(budget.reset * 1000).toISOString()}`,
+    };
   const runs = await repeatRuns({ api, repository });
   const recent = recentWaits(runs);
   const others = runs.filter(({ status }) => status !== "completed").length;

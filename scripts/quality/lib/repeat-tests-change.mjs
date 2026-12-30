@@ -14,7 +14,7 @@ export const unpackPatch = (packed) =>
   packed === "" ? Buffer.alloc(0) : gunzipSync(Buffer.from(packed, "base64"));
 
 /**
- * Reads the checkout with `git(args, { env })`, which answers standard output as a buffer. `files`
+ * Reads the checkout with `git(args, { env, input })`, which answers standard output as a buffer. `files`
  * go along even when Git does not track them yet; `left` names the other untracked files, which do
  * not. The checkout's own index stays as it is.
  */
@@ -30,10 +30,27 @@ export function readChange({ git, files }) {
     const env = { GIT_INDEX_FILE: join(directory, "index") };
     git(["read-tree", "HEAD"], { env });
     git(["add", "--update"], { env });
+    const staged = [
+      "diff-index",
+      "--cached",
+      "--name-only",
+      "--no-renames",
+      "--diff-filter=A",
+      "-z",
+    ];
+    // What the checkout's own index adds is tracked, though this one does not know it yet.
+    git(["update-index", "--add", "--remove", "-z", "--stdin"], {
+      env,
+      input: git([...staged, "HEAD"]),
+    });
     git(["add", "--", ...files], { env });
     return {
       base,
-      patch: git(["diff", "--cached", "--binary", "--full-index", "--no-ext-diff", base], { env }),
+      // The plumbing command, since `git diff` follows the user's prefix and color settings.
+      patch: git(
+        ["diff-index", "--cached", "--patch", "--binary", "--full-index", "--no-ext-diff", base],
+        { env },
+      ),
       left: lines(text(["ls-files", "--others", "--exclude-standard"], { env })),
     };
   } finally {

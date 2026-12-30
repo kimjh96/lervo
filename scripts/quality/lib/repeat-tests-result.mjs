@@ -5,13 +5,18 @@ const MESSAGE_CHARACTERS = 2_000;
 const cut = (text) =>
   text.length <= MESSAGE_CHARACTERS ? text : `${text.slice(0, MESSAGE_CHARACTERS)}\n[cut]`;
 
+const ran = ({ assertionResults }) =>
+  assertionResults.filter(({ status }) => status === "passed" || status === "failed").length;
+
 /**
- * One repetition's outcome from its exit code, Vitest's `report` (null when it wrote none) and the
- * end of its output. A repetition passes only when Vitest ended with 0 and names a test that ran.
+ * One repetition's outcome from the test `files` asked for, Vitest's exit code and `report` (null
+ * when it wrote none), and the end of its output: `passed` only when Vitest ended with 0 and each
+ * file ran a test, `failed` when a test or a file failed, and `unproven` when nothing failed and some
+ * file ran no test. `reasons` says what failed, or what did not run.
  */
-export function readRepetition({ exitCode, report, tail, seconds }) {
-  const files = report?.testResults ?? [];
-  const failures = files.flatMap(({ name, status, message, assertionResults }) => {
+export function readRepetition({ files, exitCode, report, tail, seconds }) {
+  const results = report?.testResults ?? [];
+  const reasons = results.flatMap(({ name, status, message, assertionResults }) => {
     const failed = assertionResults
       .filter((test) => test.status === "failed")
       .map((test) => ({
@@ -22,25 +27,33 @@ export function readRepetition({ exitCode, report, tail, seconds }) {
     if (failed.length > 0 || status !== "failed") return failed;
     return [{ file: name, test: null, message: cut(message ?? "") }];
   });
-  const ran = files
-    .flatMap(({ assertionResults }) => assertionResults)
-    .filter(({ status }) => status === "passed" || status === "failed").length;
-  if (exitCode === 0 && failures.length === 0 && ran > 0)
-    return { outcome: "passed", seconds, tests: ran, failures: [] };
-  if (failures.length === 0) {
-    const why = exitCode === 0 ? "No test ran." : `Vitest ended with ${exitCode}.`;
-    failures.push({ file: null, test: null, message: cut(`${why}\n${tail}`) });
+  const tests = results.reduce((sum, result) => sum + ran(result), 0);
+  if (reasons.length > 0) return { outcome: "failed", seconds, tests, reasons };
+  const ended = cut(`Vitest ended with ${exitCode}.\n${tail}`);
+  const idle = files.filter(
+    (file) => !results.some((result) => result.name.endsWith(`/${file}`) && ran(result) > 0),
+  );
+  if (idle.length > 0) {
+    const message = exitCode === 0 ? "No test of this file ran." : ended;
+    const unproven = idle.map((file) => ({ file, test: null, message }));
+    return { outcome: "unproven", seconds, tests, reasons: unproven };
   }
-  return { outcome: "failed", seconds, tests: ran, failures };
+  if (exitCode === 0) return { outcome: "passed", seconds, tests, reasons };
+  return {
+    outcome: "failed",
+    seconds,
+    tests,
+    reasons: [{ file: null, test: null, message: ended }],
+  };
 }
 
-/** The failures of all repetitions, each once with the repetitions it came in, most frequent first. */
-export function groupFailures(repetitions) {
+/** The reasons of all repetitions, each once with the repetitions it came in, most frequent first. */
+export function groupReasons(repetitions) {
   const groups = new Map();
-  repetitions.forEach(({ failures }, at) => {
-    for (const { file, test, message } of failures) {
-      const key = JSON.stringify([file, test]);
-      const group = groups.get(key) ?? { file, test, message, repetitions: [] };
+  repetitions.forEach(({ outcome, reasons }, at) => {
+    for (const { file, test, message } of reasons) {
+      const key = JSON.stringify([outcome, file, test]);
+      const group = groups.get(key) ?? { outcome, file, test, message, repetitions: [] };
       group.repetitions.push(at + 1);
       groups.set(key, group);
     }
@@ -50,11 +63,12 @@ export function groupFailures(repetitions) {
 
 /** The result as text. What did not run is said, never counted as passed. */
 export function describeResult({ base, asked, repetitions, stopped }) {
-  const passed = repetitions.filter(({ outcome }) => outcome === "passed").length;
+  const count = (named) => repetitions.filter(({ outcome }) => outcome === named).length;
+  const unproven = count("unproven");
   const rest = asked - repetitions.length;
   const seconds = repetitions.map((repetition) => repetition.seconds);
   const lines = [
-    `${asked} asked, ${repetitions.length} ran: ${passed} passed, ${repetitions.length - passed} failed${rest > 0 ? `; ${rest} did not run (${stopped ?? "unknown"})` : ""}. On ${base}.`,
+    `${asked} asked, ${repetitions.length} ran: ${count("passed")} passed, ${count("failed")} failed${unproven > 0 ? `, ${unproven} proved nothing` : ""}${rest > 0 ? `; ${rest} did not run (${stopped ?? "unknown"})` : ""}. On ${base}.`,
   ];
   if (seconds.length > 0)
     lines.push(
@@ -63,17 +77,18 @@ export function describeResult({ base, asked, repetitions, stopped }) {
   repetitions.forEach(({ outcome, seconds: took }, at) =>
     lines.push(`  ${at + 1}: ${outcome}, ${took} s`),
   );
-  for (const { file, test, message, repetitions: at } of groupFailures(repetitions))
+  for (const { outcome, file, test, message, repetitions: at } of groupReasons(repetitions))
     lines.push(
       "",
-      `Failed in ${at.length} of ${repetitions.length} (${at.join(", ")}): ${[file, test].filter((part) => part !== null).join(" > ") || "no test named"}`,
+      `${outcome === "failed" ? "Failed" : "Did not run"} in ${at.length} of ${repetitions.length} (${at.join(", ")}): ${[file, test].filter((part) => part !== null).join(" > ") || "no test named"}`,
       message,
     );
   return lines.join("\n");
 }
 
-/** 0 when every repetition asked for ran and passed, 1 when one failed, 2 when some did not run. */
+/** 0 when every repetition asked for passed, 1 when one failed, and 2 when some proved nothing. */
 export function exitCodeOf({ asked, repetitions }) {
   if (repetitions.some(({ outcome }) => outcome === "failed")) return 1;
-  return repetitions.length === asked ? 0 : 2;
+  const passed = repetitions.filter(({ outcome }) => outcome === "passed").length;
+  return passed === asked ? 0 : 2;
 }

@@ -12,31 +12,31 @@ CI could run them, but its runners are full. The account may use 20 at once. Of 
 
 The day was replayed with repetitions of 10 minutes added, one at a time. The model gives jobs a runner in the order they came:
 
-| Repetitions a day, and when one may start | Passed Code quality run, median | Wait of a repetition, median |
-| ----------------------------------------- | ------------------------------- | ---------------------------- |
-| None                                      | 40.5 min                        |                              |
-| 100, always                               | 51.4 min                        | 6 min                        |
-| 100, while at most 10 checks wait         | 46.8 min                        | 216 min                      |
-| 100, while none waits                     | 42.0 min                        | 742 min                      |
-| 40, while at most 10 checks wait          | 44.3 min                        | 19 min                       |
+| Repetitions a day, and when one may start | Passed Code quality run, median | Wait of a repetition, median | Not started within 4 hours |
+| ----------------------------------------- | ------------------------------- | ---------------------------- | -------------------------- |
+| None                                      | 40.5 min                        |                              |                            |
+| 100, always                               | 51.4 min                        | 6 min                        | 0 of 99                    |
+| 100, while at most 10 checks wait         | 46.8 min                        | 175 min                      | 25 of 99                   |
+| 100, while none waits                     | 42.0 min                        | 221 min                      | 51 of 99                   |
+| 40, while at most 10 checks wait          | 44.3 min                        | 19 min                       | 0 of 40                    |
 
 ## Decision
 
-1. **`scripts/quality/repeat-tests.mjs` repeats named test files on CI.** It sends the checkout as it is: the newest pushed commit and the difference to the files now. The difference is an input of the run and is never pushed, so a planted fault needs no commit. The answer gives each repetition's outcome, and each failure's test, message, and the repetitions it came in.
-2. **The request holds back, since GitHub cannot.** It starts only while no other repetition runs and at most 10 Linux jobs wait for a runner. It looks every two minutes, says why it waits, and names how long the newest requests waited. After four hours, or `--within`, it ends as `repeat_not_started`.
+1. **`scripts/quality/repeat-tests.mjs` repeats named test files on CI.** It sends the checkout as it is: the newest pushed commit and the difference to the files now. The difference is an input of the run and is never pushed, so a planted fault needs no commit. The answer gives each repetition's outcome, and each failure's test, message, and the repetitions it came in. A repetition passes only when every named file ran a test; a file that ran none, such as one that needs an environment variable, is named, and the command ends with 2. So does every end without a result.
+2. **The request holds back, since GitHub cannot.** It starts only while no other repetition runs and at most 10 Linux jobs wait for a runner. It looks every two minutes, says why it waits, and names how long the newest requests waited. After four hours, or `--within`, it ends as `repeat_not_started`. While the login of `gh` has fewer than 2,000 calls left in its hour, it waits without spending one.
 3. **One at a time, for at most 10 minutes of tests.** The workflow's concurrency group holds this even when two requests start together, and drops none. What the limit cuts off is said as not run, and the command then ends with 2, not 0.
 4. **It runs on macOS,** the system the repetitions ran on before, so a failure that depends on it can still appear.
 5. **Nothing stops a repetition on the Mac.** One run of a changed file and one run of a group stay there. The guide says when to use CI.
 
-Not taken: starting always, for the 11 minutes it adds to a check; starting only when nothing waits, because nobody would wait 12 hours; a self-hosted runner, which would be this Mac again.
+Not taken: starting always, for the 11 minutes it adds to a check; starting only when nothing waits, because half of 100 would not start within four hours; a self-hosted runner, which would be this Mac again.
 
 ## Consequences
 
-- **A check can wait longer.** The model says 4 to 6 minutes on a full day, and it is a model. The work record compares a day before and after.
-- **On a full day a repetition can wait for hours.** Its agent knows that from the output and can run it as a Lervo wait.
+- **A check can wait longer.** The model says 4 to 6 minutes on a full day, and it is a model. The work record compares a day before and after. When the median passed Code quality run is more than 7 minutes longer than on the day before, beside a similar number of runs, the limit goes from 10 waiting checks to 0.
+- **On a full day a repetition can wait for hours, and with 100 a day one in four would not start.** Its agent knows that from the output and can run it as a Lervo wait.
 - **A request that ends early leaves its run.** It holds the runner for 25 minutes at most.
 - **The order between requests is not kept.** Whichever looks first after the last one ended starts.
-- **API calls.** A look took 11 calls while 38 jobs waited, so a waiting request spends about 330 an hour of the 5,000 of the login of `gh`. While another repetition runs, a look takes one.
+- **API calls.** A look took 11 calls while 38 jobs waited, so a waiting request spends about 330 an hour of the 5,000 of the login of `gh`, which landings and all agents share. Fifteen requests at once would spend them all, so each stops looking below 2,000 and says so. While another repetition runs, a look takes one.
 - **The runs and their inputs are public,** as the repository is. Untracked files other than the named tests are not sent, and the command names them.
 - **Failures that need Linux are not looked for.** No request for that is recorded yet.
 - **Rollback.** Delete the workflow and the command. Nothing else reads them.
@@ -45,5 +45,5 @@ Not taken: starting always, for the 11 minutes it adds to a check; starting only
 
 - `scripts/quality/test/repeat-tests-change.test.mjs`: commits not pushed, a planted fault, and a new test file arrive in another checkout; the asking checkout stays as it was.
 - `scripts/quality/test/repeat-tests-request.test.mjs`: the turn, the words while waiting, each way to end without a result, and the workflow against the command.
-- `scripts/quality/test/repeat-tests-result.test.mjs`: a repetition that proves nothing does not pass, and the time limit.
+- `scripts/quality/test/repeat-tests-result.test.mjs`: a repetition that proves nothing does not pass, also when only one of its files ran no test, and the time limit.
 - [Run 52764314502](https://github.com/kimjh96/lervo/actions/runs/52764314502), 2026-12-30: the job once on GitHub, started from a throwaway branch with a planted fault in the difference. It waited 5.7 minutes for its runner and took 1.1 minutes for 8 repetitions; 5 passed and 3 failed, with the test and its message. The command itself starts a run only once the workflow is on `main`.

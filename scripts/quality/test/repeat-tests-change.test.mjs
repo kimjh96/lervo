@@ -13,8 +13,8 @@ describe("the checkout a request to repeat tests is about (ADR-1142)", () => {
   let checkout;
   const gitIn =
     (cwd) =>
-    (args, { env = {} } = {}) =>
-      execFileSync("git", args, { cwd, env: { ...process.env, ...env } });
+    (args, { env = {}, ...options } = {}) =>
+      execFileSync("git", args, { cwd, env: { ...process.env, ...env }, ...options });
   const write = (name, text) => writeFileSync(join(checkout, name), text);
   let git;
 
@@ -41,6 +41,13 @@ describe("the checkout a request to repeat tests is about (ADR-1142)", () => {
     write("source.ts", "planted\n");
     write("new.test.ts", "new test\n");
     write("note.txt", "a private note\n");
+    write("staged.ts", "staged\n");
+    write("gone.ts", "staged and removed\n");
+    git(["add", "staged.ts", "gone.ts"]);
+    rmSync(join(checkout, "gone.ts"));
+    // Settings a person may have, which change what `git diff` prints.
+    git(["config", "diff.noprefix", "true"]);
+    git(["config", "color.ui", "always"]);
     const before = git(["status", "--porcelain"]).toString();
     const { base, patch, left } = readChange({ git, files: ["a.test.ts", "new.test.ts"] });
     assert.equal(base, pushed);
@@ -55,7 +62,9 @@ describe("the checkout a request to repeat tests is about (ADR-1142)", () => {
     });
     assert.equal(readFileSync(join(other, "source.ts"), "utf8"), "planted\n");
     assert.equal(readFileSync(join(other, "new.test.ts"), "utf8"), "new test\n");
+    assert.equal(readFileSync(join(other, "staged.ts"), "utf8"), "staged\n");
     assert.throws(() => readFileSync(join(other, "note.txt")));
+    assert.throws(() => readFileSync(join(other, "gone.ts")));
   });
 
   it("sends no difference for a checkout that is what was pushed", () => {

@@ -7,15 +7,21 @@ import { repeat } from "../lib/repeat-tests-loop.mjs";
 import {
   describeResult,
   exitCodeOf,
-  groupFailures,
+  groupReasons,
   readRepetition,
 } from "../lib/repeat-tests-result.mjs";
 
 const test = (fullName, status, ...failureMessages) => ({ fullName, status, failureMessages });
 const report = (...assertionResults) => ({
-  testResults: [{ name: "a.test.ts", status: "passed", message: "", assertionResults }],
+  testResults: [{ name: "/job/a.test.ts", status: "passed", message: "", assertionResults }],
 });
-const ended = (exitCode, given, tail = "") => ({ exitCode, report: given, tail, seconds: 3 });
+const ended = (exitCode, given, tail = "") => ({
+  files: ["a.test.ts"],
+  exitCode,
+  report: given,
+  tail,
+  seconds: 3,
+});
 const passed = ended(0, report(test("keeps", "passed")));
 const failed = ended(1, report(test("keeps", "passed"), test("breaks", "failed", "expected 1")));
 
@@ -26,47 +32,66 @@ describe("the result of repeated tests (ADR-1142)", () => {
       outcome: "failed",
       seconds: 3,
       tests: 2,
-      failures: [{ file: "a.test.ts", test: "breaks", message: "expected 1" }],
+      reasons: [{ file: "/job/a.test.ts", test: "breaks", message: "expected 1" }],
     });
   });
 
   it("never passes a repetition that proves nothing", () => {
-    // A name that matches no file, a file whose import fails, a crash without a report, and an
-    // unhandled error beside passing tests.
-    const empty = readRepetition(ended(0, report(test("later", "skipped"))));
-    assert.equal(empty.outcome, "failed");
-    assert.match(empty.failures[0].message, /No test ran/u);
-    const suite = {
-      name: "b.test.ts",
-      status: "failed",
-      message: "cannot import",
-      assertionResults: [],
-    };
-    assert.deepEqual(readRepetition(ended(1, { testResults: [suite] })).failures, [
-      { file: "b.test.ts", test: null, message: "cannot import" },
-    ]);
-    assert.match(readRepetition(ended(null, null, "killed")).failures[0].message, /killed/u);
-    assert.equal(
-      readRepetition(ended(1, report(test("keeps", "passed")), "Unhandled")).outcome,
-      "failed",
+    const reads = (...given) => readRepetition(ended(...given));
+    const suite = { name: "/job/b.test.ts", status: "failed", message: "cannot import" };
+    const unread = reads(1, { testResults: [{ ...suite, assertionResults: [] }] });
+    assert.deepEqual(
+      [unread.outcome, unread.reasons],
+      ["failed", [{ file: "/job/b.test.ts", test: null, message: "cannot import" }]],
     );
+    // An unhandled error beside passing tests.
+    assert.equal(reads(1, report(test("keeps", "passed")), "Unhandled").outcome, "failed");
+    // Only skipped tests, a name that matches no file, and a crash without a report.
+    for (const given of [
+      [0, report(test("later", "skipped"))],
+      [1, { testResults: [] }, "No test files found"],
+      [null, null, "killed"],
+    ]) {
+      const { outcome, reasons } = reads(...given);
+      assert.deepEqual([outcome, reasons[0].file], ["unproven", "a.test.ts"]);
+      assert.ok(reasons[0].message.includes(given[2] ?? "No test of this file ran"));
+    }
+  });
+
+  it("does not pass when one of several files ran no test, and names it", async () => {
+    const files = ["a.test.ts", "live.test.ts", "absent.test.ts"];
+    const live = {
+      name: "/job/live.test.ts",
+      status: "passed",
+      message: "",
+      assertionResults: [test("needs a login", "skipped")],
+    };
+    const { testResults } = report(test("keeps", "passed"));
+    const runOnce = async () => ended(0, { testResults: [...testResults, live] });
+    const result = await repeat({ files, times: 1, limitMs: 100, now: () => 0, runOnce });
+    const text = describeResult({ base: "abc", asked: 1, ...result });
+    assert.match(text, /1 asked, 1 ran: 0 passed, 0 failed, 1 proved nothing/u);
+    assert.match(text, /Did not run in 1 of 1 \(1\): live\.test\.ts/u);
+    assert.match(text, /Did not run in 1 of 1 \(1\): absent\.test\.ts/u);
+    assert.equal(exitCodeOf({ asked: 1, ...result }), 2);
   });
 
   it("names each failure once with the repetitions it came in", async () => {
     const outcomes = [passed, failed, passed, failed];
     const result = await repeat({
+      files: ["a.test.ts"],
       times: 4,
       limitMs: 100,
       now: () => 0,
       runOnce: async (number) => outcomes[number - 1],
     });
     assert.deepEqual(
-      groupFailures(result.repetitions).map(({ repetitions }) => repetitions),
+      groupReasons(result.repetitions).map(({ repetitions }) => repetitions),
       [[2, 4]],
     );
     const text = describeResult({ base: "abc", asked: 4, ...result });
     assert.match(text, /4 asked, 4 ran: 2 passed, 2 failed\. On abc/u);
-    assert.match(text, /Failed in 2 of 4 \(2, 4\): a\.test\.ts > breaks\nexpected 1/u);
+    assert.match(text, /Failed in 2 of 4 \(2, 4\): \/job\/a\.test\.ts > breaks\nexpected 1/u);
     assert.equal(exitCodeOf({ asked: 4, ...result }), 1);
   });
 
@@ -74,6 +99,7 @@ describe("the result of repeated tests (ADR-1142)", () => {
     let clock = 0;
     const limits = [];
     const result = await repeat({
+      files: ["a.test.ts"],
       times: 5,
       limitMs: 100,
       now: () => clock,
@@ -95,16 +121,19 @@ describe("the result of repeated tests (ADR-1142)", () => {
 
   it("refuses what the job could not run", () => {
     const file = "packages/core/test/a.test.ts";
-    assert.equal(refusalOf({ files: [file, "scripts/quality/test/b.test.mjs"], times: 1 }), null);
-    assert.match(refusalOf({ files: [], times: 1 }), /^no_test_file/u);
+    const refuses = (files, times) =>
+      refusalOf({ files, times, exists: (name) => !name.includes("nope") });
+    assert.equal(refuses([file, "scripts/quality/test/b.test.mjs"], 1), null);
+    assert.match(refuses([], 1), /^no_test_file/u);
     for (const wrong of [
       "packages/core/src/a.ts",
       "--config=x.test.ts",
       "apps/../../x.test.ts",
       "/tmp/a.test.ts",
     ])
-      assert.match(refusalOf({ files: [wrong], times: 1 }), /^not_a_test_file/u);
+      assert.match(refuses([wrong], 1), /^not_a_test_file/u);
     for (const times of [0, 1.5, Number.NaN, MAXIMUM_TIMES + 1])
-      assert.match(refusalOf({ files: [file], times }), /^times_out_of_range/u);
+      assert.match(refuses([file], times), /^times_out_of_range/u);
+    assert.match(refuses(["scripts/quality/test/nope.test.mjs"], 1), /^test_file_missing/u);
   });
 });

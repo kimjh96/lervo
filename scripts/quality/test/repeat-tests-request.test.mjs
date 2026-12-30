@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, it } from "vitest";
 import { parse } from "yaml";
 
 import {
+  LOGIN_CALLS_KEPT,
   MAXIMUM_PATCH_CHARACTERS,
   REPEAT_LIMIT_MS,
   REPEAT_WORKFLOW,
   RESULT_ARTIFACT,
   RESULT_FILE,
 } from "../lib/repeat-tests-contract.mjs";
-import { askRepetition } from "../lib/repeat-tests-request.mjs";
+import { askRepetition, orNoResult } from "../lib/repeat-tests-request.mjs";
 import { MAXIMUM_WAITING_CHECKS, readTurn, runTitle } from "../lib/repeat-tests-turn.mjs";
 
 const repository = "owner/name";
@@ -24,6 +25,7 @@ const job = (status, label = "ubuntu-latest") => ({ status, labels: [label] });
 function github({ repeats = [], runs = [] }) {
   const state = { repeats, runs, calls: [], dispatched: [] };
   state.api = async (path, { method = "GET", body } = {}) => {
+    if (path === "rate_limit") return { resources: { core: state.core } };
     state.calls.push(path);
     if (method === "POST") {
       state.dispatched.push(body);
@@ -59,7 +61,7 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
     times: 2,
     build: false,
   };
-  const repetition = { outcome: "passed", seconds: 1, tests: 1, failures: [] };
+  const repetition = { outcome: "passed", seconds: 1, tests: 1, reasons: [] };
 
   function ask(state, { result, onSleep = () => {}, ...given } = {}) {
     let clock = 0;
@@ -99,6 +101,31 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
     const state = github({ repeats: [{ status: "in_progress", display_title: "Repeat tests x" }] });
     assert.match((await readTurn({ api: state.api, repository })).reason, /1 other repetition/u);
     assert.equal(state.calls.length, 1);
+  });
+
+  it("spends no call while the login has few left, and starts once it has them again", async () => {
+    const state = github({});
+    state.core = { remaining: LOGIN_CALLS_KEPT - 1, reset: 60 };
+    const outcome = await ask(state, {
+      result: { base: "abc", asked: 2, repetitions: [repetition, repetition], stopped: null },
+      onSleep: (clock) => {
+        if (clock < 4 * MINUTE) assert.equal(state.calls.length, 0);
+        else state.core = { remaining: LOGIN_CALLS_KEPT, reset: 60 };
+      },
+    });
+    assert.equal(outcome.exitCode, 0);
+    assert.match(outcome.said[0], /has 1999 calls left until 1970-01-01T00:01:00/u);
+  });
+
+  it("ends with 2 and one line when GitHub refuses or anything else breaks", async () => {
+    const refused = async () => {
+      throw new Error("github_call_failed: HTTP 403 GET runs\n    at a stack");
+    };
+    const outcome = await orNoResult(() => ask({ api: refused }));
+    assert.deepEqual(outcome, {
+      exitCode: 2,
+      text: "repeat_no_result: github_call_failed: HTTP 403 GET runs",
+    });
   });
 
   it("waits its turn, says why and how long earlier requests waited, and gives the result", async () => {

@@ -6,10 +6,11 @@
 // The files go as they are now, changes that are not committed too. The request waits until few checks
 // wait for a runner, and says for what it waits. Run it as a Lervo wait:
 // `lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs ...`.
-// It ends with 0 when every repetition passed, 1 when one failed, and 2 when some did not run.
+// It ends with 0 when every repetition passed, 1 when one failed, and 2 when some proved nothing or
+// no result came.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -17,7 +18,7 @@ import { parseArgs } from "node:util";
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { packPatch, readChange } from "./lib/repeat-tests-change.mjs";
 import { refusalOf } from "./lib/repeat-tests-contract.mjs";
-import { askRepetition } from "./lib/repeat-tests-request.mjs";
+import { askRepetition, orNoResult } from "./lib/repeat-tests-request.mjs";
 
 /** How long a request waits for its turn unless `--within` says otherwise. */
 const DEFAULT_WITHIN_MINUTES = 240;
@@ -27,7 +28,8 @@ const root = resolve(import.meta.dirname, "../..");
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
 const run = (program, args, options = {}) =>
   execFileSync(program, args, { cwd: root, maxBuffer: DIFF_BYTES, ...options });
-const git = (args, { env = {} } = {}) => run("git", args, { env: { ...process.env, ...env } });
+const git = (args, { env = {}, ...options } = {}) =>
+  run("git", args, { env: { ...process.env, ...env }, ...options });
 const gh = (...args) => run("gh", args, { encoding: "utf8" }).trim();
 
 async function main() {
@@ -43,7 +45,7 @@ async function main() {
   const times = Number(values.times);
   const withinMs = Number(values.within) * 60_000;
   const refusal = Number.isFinite(withinMs)
-    ? refusalOf({ files, times })
+    ? refusalOf({ files, times, exists: (file) => existsSync(join(root, file)) })
     : "within_not_a_number: name minutes";
   if (refusal !== null) return { exitCode: 2, text: refusal };
   const change = readChange({ git, files });
@@ -77,6 +79,6 @@ async function main() {
   }
 }
 
-const { exitCode, text } = await main();
+const { exitCode, text } = await orNoResult(main);
 process.stdout.write(`${text}\n`);
 process.exitCode = exitCode;

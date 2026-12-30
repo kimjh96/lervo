@@ -59,6 +59,15 @@ async function completedRun({ api, repository, title, log, now, sleep }) {
   }
 }
 
+/** What `ask` answers, or the exit code 2 and its error in one line: an error is no test's failure. */
+export async function orNoResult(ask) {
+  try {
+    return await ask();
+  } catch (error) {
+    return { exitCode: 2, text: `repeat_no_result: ${String(error.message).split("\n")[0]}` };
+  }
+}
+
 /**
  * Asks for `request` and answers the text and exit code to end with. `download` puts an artifact of a
  * run in a folder and answers that folder.

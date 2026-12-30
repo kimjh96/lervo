@@ -4,7 +4,7 @@
 //
 //   node repeat-tests-run.mjs apply|run     (REQUEST_BASE, REQUEST_PATCH, REQUEST_FILES, REQUEST_TIMES)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +17,7 @@ import { runVitest } from "./lib/repeat-tests-vitest.mjs";
 function request() {
   const files = JSON.parse(process.env.REQUEST_FILES);
   const times = Number(process.env.REQUEST_TIMES);
-  const refusal = refusalOf({ files, times });
+  const refusal = refusalOf({ files, times, exists: existsSync });
   if (refusal !== null) throw new Error(refusal);
   return { files, times };
 }
@@ -31,6 +31,7 @@ async function run() {
   const { files, times } = request();
   const directory = mkdtempSync(join(tmpdir(), "repeat-tests-"));
   const ended = await repeat({
+    files,
     times,
     limitMs: REPEAT_LIMIT_MS,
     runOnce: (number, limitMs) =>
