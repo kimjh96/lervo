@@ -267,15 +267,15 @@ export async function listedDirectoryChange(input: {
   const maximumBytes = input.onlyNamed ? MAXIMUM_NAMED_BYTES : MAXIMUM_NEAR_BYTES;
   let bytes = 0;
   let lackedBytes = 0;
-  const isLacked = (file: { path: string; renamedTo: string | null }) =>
+  const missedBefore = (file: { path: string; renamedTo: string | null }) =>
     input.lacked.includes(file.renamedTo ?? file.path);
   const nearest = nearestFirst(isSpokenOf, files);
-  const lacked = nearest.filter(isLacked);
+  const lacked = nearest.filter(missedBefore);
   // What was lacked needs the room that files of no name in the document would take.
   const onlyNamed = input.onlyNamed || lacked.length > 0;
   const candidates = [
     ...lacked,
-    ...nearest.filter((file) => !isLacked(file) && (!onlyNamed || isSpokenOf(file))),
+    ...nearest.filter((file) => !missedBefore(file) && (!onlyNamed || isSpokenOf(file))),
   ].slice(0, NEAR_CANDIDATES);
   for (const change of await input.changesOf(candidates)) {
     if (near.length >= Math.min(MAXIMUM_NEAR_FILES, input.room)) break;
@@ -291,7 +291,7 @@ export async function listedDirectoryChange(input: {
       // What replaced a path that is gone is read beside it.
       (gone || change.disposition === "renamed" ? EVIDENCE_BYTES_PER_PATH : 0);
     // Whole changes beside a question of several requests would multiply them.
-    if (isLacked(change) && !input.onlyNamed) {
+    if (missedBefore(change) && !input.onlyNamed) {
       if (lackedBytes + need > MAXIMUM_JOINED_CHANGE_BYTES) continue;
       lackedBytes += need;
     } else {
