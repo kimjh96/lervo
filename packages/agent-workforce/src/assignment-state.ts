@@ -15,6 +15,9 @@ import { workforceLimits } from "./limits.js";
 /** The file in the workforce folder whose lock serializes assignment changes (ADR-0986). */
 export const WORKFORCE_LOCK_FILE = "scheduler.lock";
 
+/** The name of a stored assignment's file. */
+export const ASSIGNMENT_FILE = /^asn_[a-f0-9]{24}\.json$/u;
+
 /** Assignment states that end its work; a record in one grants nothing and only keeps history. */
 export const TERMINAL_ASSIGNMENT_STATUSES: ReadonlySet<AssignmentStatus> = new Set([
   "completed",
@@ -113,9 +116,7 @@ export async function listRawAssignmentStates(root: string): Promise<RawAssignme
   const directory = resolve(current.base, "assignments");
   let names: string[];
   try {
-    names = (await readdir(directory))
-      .filter((name) => /^asn_[a-f0-9]{24}\.json$/u.test(name))
-      .sort();
+    names = (await readdir(directory)).filter((name) => ASSIGNMENT_FILE.test(name)).sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
@@ -172,7 +173,7 @@ export async function listAssignments(
     if (options.readOnly === true && (error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const names = listed.filter((name) => /^asn_[a-f0-9]{24}\.json$/u.test(name)).sort();
+  const names = listed.filter((name) => ASSIGNMENT_FILE.test(name)).sort();
   if (names.length > workforceLimits.maximumAssignments)
     fail("workforce_state_invalid", "The assignment limit was exceeded.");
   // Every assignment in one listing is checked against the same read of the role sources.

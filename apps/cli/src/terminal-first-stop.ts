@@ -26,6 +26,8 @@ import type { CliIo } from "./types.js";
 /** Whether a served hook already delivered its answer (ADR-0636), and a `Stop`'s whole block. */
 export interface ServedAnswer {
   answered: boolean;
+  /** The first `Stop`'s check of the turn's changes, once it began (ADR-0981). */
+  reconciliation?: Promise<string | null>;
   /** The `Stop`'s block once its turn judgment decided its hold; a served answer waits for it. */
   finalBlock?: Promise<string | null>;
 }
@@ -104,9 +106,9 @@ export async function answerFirstStop({
           ),
         );
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
-  const claims = await timing.measure("stop_reconciliation", () =>
-    reconcileStop(input, provider, io, startedAt, false),
-  );
+  const reconciliation = reconcileStop(input, provider, io, startedAt, false);
+  served.reconciliation = reconciliation;
+  const claims = await timing.measure("stop_reconciliation", () => reconciliation);
   const expectation = await timing.measure("turn_expectation", () =>
     preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId, calledAt),
   );

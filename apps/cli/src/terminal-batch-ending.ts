@@ -65,9 +65,10 @@ export function callEndings(
   provider: TerminalIntegrationProvider,
   workingDirectory: string,
   now: Date,
+  say: (line: string) => void,
 ): Record<"ending" | "recordedEnding", ReturnType<typeof everyReplyEndingAt>> {
   const recordedEnding = withProcessCostScope("every_reply_rules", () =>
-    everyReplyEndingAt(workingDirectory, "pre_tool", now),
+    everyReplyEndingAt(workingDirectory, "pre_tool", now, say),
   );
   const ending = batchEndsWithTitles(input, provider).then((batch) =>
     batch ? null : recordedEnding,

@@ -26,7 +26,9 @@ export function parkedTurnJudgment<T>(
       readsEnded();
     }
   });
-  abandonTerminalWork(Promise.race([reading, judgment]), name);
+  // Only when the reads end: a judgment that fails is its caller's to answer, and outside a server
+  // nobody else would hear of it.
+  abandonTerminalWork(Promise.race([reading, Promise.allSettled([judgment])]), name);
   parkTerminalWork(judgment, name);
   return judgment;
 }
