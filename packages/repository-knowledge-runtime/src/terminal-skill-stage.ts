@@ -8,7 +8,7 @@ import {
   TERMINAL_SKILL_EVENT_SCHEMA_VERSION,
 } from "./terminal-skill-events.js";
 import { retainPrivateTerminalSkillTurn } from "./terminal-skill-private.js";
-import { installedTerminalSkills } from "./terminal-installed-skills.js";
+import { installedTerminalSkillCatalogs } from "./terminal-installed-skills.js";
 import {
   queuedTerminalSkillTurns,
   removeTerminalSkillTurn,
@@ -57,8 +57,9 @@ export async function runTerminalSkillObservationCycle(input: {
   const root = storage.paths.repositoryRoot;
   const queue = await queuedTerminalSkillTurns(root, now);
   // Each part is a cost scope under `terminal_skills`, so a slow cycle names its part.
+  const catalogs = installedTerminalSkillCatalogs(root);
   const currentCatalog = await withProcessCostScope("catalog", () =>
-    installedTerminalSkills(root).catch(() => null),
+    catalogs.current().catch(() => null),
   );
   let assessedCount = 0;
   for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
@@ -84,7 +85,7 @@ export async function runTerminalSkillObservationCycle(input: {
       turn.repositoryRevision === null
         ? null
         : await withProcessCostScope("catalog", () =>
-            installedTerminalSkills(root, turn.repositoryRevision!).catch(() => null),
+            catalogs.at(turn.repositoryRevision!).catch(() => null),
           );
     const transcript = await withProcessCostScope("transcript", () =>
       readVerifiedTerminalTranscript(turn),

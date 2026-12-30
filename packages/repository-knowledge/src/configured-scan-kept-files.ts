@@ -5,6 +5,7 @@ import { loadProjectManifest } from "@lervo/project";
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
 import { documentPath } from "./document-layout-snapshot.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
+import { isInstructionCatalogPath } from "./durable-instruction-catalog.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
@@ -15,6 +16,7 @@ import { RepositoryScanObservations } from "./scan-observations.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
+  RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
   RepositoryKnowledgeScanOptions,
   RepositorySourceUnitIdentity,
@@ -92,12 +94,16 @@ export async function scanConfiguredKeepingFiles(
 }
 
 /**
- * The snapshot ID that the configured scan of a repository has, from the same caches. An ID names
- * bytes by their hashes, so no unchanged file is read, documents included (ADR-1107). Hooks and the
- * resident ask for it with nobody to tell, so only the record of a cache that was not stored says
- * so (ADR-0838).
+ * The configured scan from the same caches, for a caller that has nobody to tell of a cache that
+ * was not stored: only the record of it says so (ADR-0838).
  */
-export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<string> {
+async function scanConfiguredUnattended(
+  repositoryRoot: string,
+  needsText: (path: string) => boolean,
+): Promise<{
+  policy: RepositoryKnowledgePolicy;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+}> {
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
@@ -106,8 +112,23 @@ export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Pr
       input,
       store,
       new RepositoryScanObservations(Date.now),
-      () => false,
+      needsText,
     );
-    return scan.snapshotId;
+    return { policy: input.policy, scan };
   });
+}
+
+/**
+ * The snapshot ID that the configured scan of a repository has. An ID names bytes by their hashes,
+ * so no unchanged file is read, documents included (ADR-1107).
+ */
+export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<string> {
+  return (await scanConfiguredUnattended(repositoryRoot, () => false)).scan.snapshotId;
+}
+
+/** The configured scan with the texts an instruction catalog names, and no other unchanged text. */
+export function scanInstructionsKeepingFiles(
+  repositoryRoot: string,
+): ReturnType<typeof scanConfiguredUnattended> {
+  return scanConfiguredUnattended(repositoryRoot, isInstructionCatalogPath);
 }

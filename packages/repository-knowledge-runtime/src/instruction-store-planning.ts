@@ -11,7 +11,7 @@ import {
   knowledgeRulePartsNote,
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
-  scanConfiguredRepositoryKnowledge,
+  scanInstructionsKeepingFiles,
   type DurableInstructionCatalogInspection,
   type KnowledgeRuleHeldKept,
   type KnowledgeStoreLedger,
@@ -225,7 +225,7 @@ export async function inspectStoreAwareInstructionCatalog(
   repositoryRoot: string,
   prepared?: { policy: RepositoryKnowledgePolicy; scan: RepositoryKnowledgeScan },
 ): Promise<DurableInstructionCatalogInspection> {
-  const scanned = prepared ?? (await scanConfiguredRepositoryKnowledge(repositoryRoot));
+  const scanned = prepared ?? (await scanInstructionsKeepingFiles(repositoryRoot));
   const store = await readStoreInstructionPlanning(repositoryRoot);
   return inspectDurableInstructionCatalog({
     ...scanned,
