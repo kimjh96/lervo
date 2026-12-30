@@ -35,7 +35,10 @@ export interface AgentMemoryRecall {
   unreadable: number;
   /** Such versions of items whose agent neither the store's owners nor a text this recall read names. */
   unowned: number;
-  /** Replaced versions past `RECALL_REPLACED_LIMIT`, which the next recall opens. */
+  /**
+   * Replaced versions past `RECALL_REPLACED_LIMIT`, which the next recall opens, and texts past the
+   * newest ones of a common word, when one of them could have been among the results.
+   */
   unsearched: number;
 }
 
@@ -106,14 +109,14 @@ async function openFound(
   const texts = new Map<string, AgentMemoryEntry | null>();
   for (;;) {
     const unreadable = [...texts.values()].filter((entry) => entry === null).length;
-    const { found, unsearched } = findAgentMemory(storage, asked, limit + unreadable);
+    const { found, unsearched, passedOver } = findAgentMemory(storage, asked, limit + unreadable);
     const unopened = found.map((item) => item.contentHash).filter((hash) => !texts.has(hash));
     if (unopened.length === 0) {
       const results = found.flatMap(({ itemId, contentHash, version, current, score }) => {
         const entry = texts.get(contentHash) ?? null;
         return entry === null ? [] : [{ itemId, contentHash, version, current, entry, score }];
       });
-      return { results, unreadable, unsearched };
+      return { results, unreadable, unsearched, passedOver };
     }
     const opened = await readAgentMemoryTexts(storage, unopened);
     for (const hash of unopened) texts.set(hash, opened.get(hash) ?? null);
@@ -121,7 +124,7 @@ async function openFound(
 }
 
 /** What the rows answer: `unsearched` counts every version with a text no recall looked at. */
-type AgentMemoryFound = Omit<AgentMemoryRecall, "unowned">;
+type AgentMemoryFound = Omit<AgentMemoryRecall, "unowned"> & { passedOver: number };
 
 export async function recallAgentMemory(
   storage: KnowledgeStoreStorage,
@@ -140,7 +143,7 @@ export async function recallAgentMemory(
       results: found.results,
       unreadable: unreadable + found.unreadable,
       unowned,
-      unsearched: Math.max(past, found.unsearched - unread),
+      unsearched: Math.max(past, found.unsearched - unread) + found.passedOver,
     };
   }
 }

@@ -294,23 +294,27 @@ function stillTheirs(
 
 /**
  * The first `count` texts of `agentId` that hold any of `words`, by how many of them and then the
- * newest first, of one conversation when it is named; and how many versions with a text no recall
- * looked at, which these texts cannot be from.
+ * newest first, of one conversation when it is named. With them, how many versions have a text no
+ * recall looked at, which these texts cannot be from, and how many texts of a word were passed over.
  */
 export function findAgentMemory(
   storage: KnowledgeStoreStorage,
   asked: { agentId: string; words: readonly Uint8Array[]; conversationId: string | null },
   count: number,
-): { found: FoundAgentMemory[]; unsearched: number } {
+): { found: FoundAgentMemory[]; unsearched: number; passedOver: number } {
   const { agentId, words, conversationId } = asked;
   return withRows(storage, (database) => {
     const found: FoundAgentMemory[] = [];
-    for (const text of findAgentTexts(database, agentId, words)) {
-      if (found.length === count) break;
+    const { texts, passedOver } = findAgentTexts(database, agentId, words);
+    let last: Parameters<typeof passedOver>[0] = null;
+    for (const { text: number, score, ...text } of texts) {
       if (conversationId !== null && text.conversationId !== conversationId) continue;
       const item = itemNow(database, text.itemId);
-      if (stillTheirs(database, agentId, text, item))
-        found.push({ ...text, current: item?.contentHash === text.contentHash });
+      if (!stillTheirs(database, agentId, text, item)) continue;
+      found.push({ ...text, score, current: item?.contentHash === text.contentHash });
+      if (found.length < count) continue;
+      last = { version: text.version, text: number, score };
+      break;
     }
     const [waiting] = all<{ count: number }>(
       database,
@@ -318,7 +322,7 @@ export function findAgentMemory(
       agentId,
       UNKNOWN_OWNER,
     );
-    return { found, unsearched: waiting?.count ?? 0 };
+    return { found, unsearched: waiting?.count ?? 0, passedOver: passedOver(last) };
   });
 }
 
@@ -355,6 +359,10 @@ export function keepSearchedAgentMemory(
       return kept?.owner === agentId;
     });
     const written = theirs.filter(({ entry }) => entry.agentId === agentId);
+    // Of one version, the item whose ID is first gets the greater number, and so is found first.
+    written.sort(
+      (left, right) => left.version - right.version || (left.itemId < right.itemId ? 1 : -1),
+    );
     addAgentTexts(database, agentId, written);
     for (const { itemId, version } of theirs) draft.searched(itemId, version);
   });

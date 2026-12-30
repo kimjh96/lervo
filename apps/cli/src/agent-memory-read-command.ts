@@ -49,7 +49,7 @@ const READ_UNRECORDED = {
 const RECALL_INCOMPLETE = {
   code: "agent_memory_recall_incomplete",
   text: ({ unreadable, unowned, unsearched }: Omit<AgentMemoryRecall, "results">) =>
-    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older replaced texts are past the limit of one recall.`,
+    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older texts are past the limit of one recall.`,
 } as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}

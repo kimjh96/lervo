@@ -68,9 +68,12 @@ const FORM = [
     UNIQUE (agent, content_hash))`,
   `CREATE TABLE words (
     number INTEGER PRIMARY KEY, agent TEXT NOT NULL, word BLOB NOT NULL, next BLOB NOT NULL,
-    texts TEXT NOT NULL, held TEXT NOT NULL, UNIQUE (agent, word))`,
+    count INTEGER NOT NULL, newest_version INTEGER NOT NULL, newest_text INTEGER NOT NULL,
+    held TEXT NOT NULL, UNIQUE (agent, word))`,
   `CREATE TABLE found (
-    word INTEGER NOT NULL, text INTEGER NOT NULL, PRIMARY KEY (word, text)) WITHOUT ROWID`,
+    word INTEGER NOT NULL, version INTEGER NOT NULL, text INTEGER NOT NULL,
+    next_version INTEGER NOT NULL, next_text INTEGER NOT NULL,
+    PRIMARY KEY (word, version, text)) WITHOUT ROWID`,
 ] as const;
 
 /** Runs `run` in one transaction that `begin` starts, and undoes it when `run` fails. */
