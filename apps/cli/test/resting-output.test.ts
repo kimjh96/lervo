@@ -1,49 +1,86 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  boundRestingOutput,
-  type OutputPlace,
-  type RestingOutputPort,
-} from "../src/resting-output.js";
+import { boundRestingOutput, type RestingOutputPort } from "../src/resting-output.js";
 import { RestingOutputPasses } from "../src/resting-output-passes.js";
 
 const LIMITS = { boundBytes: 100, restMs: 10 };
 const NOW = 1000;
 
 interface Held {
+  /** When the worktree itself was last used. */
   usedAt?: number;
+  /** When the output itself was last used, as its top shows, and as a look inside shows. */
   written?: number;
+  inside?: number;
+  kind?: "installed" | "built";
+  /** Where links of the worktree lead. */
+  leadsTo?: string[];
   outputs: Record<string, number>;
 }
 
-/** Places by name, each with the bytes of its marked directories. */
+/** Worktrees by name, each with the bytes of its marked directories. */
 function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = {}) {
   const cleared: string[] = [];
+  const looked: string[] = [];
   const port: RestingOutputPort = {
     places: async () => ({
-      places: Object.entries(held).map(([worktree, { usedAt = 0 }]) => ({
+      places: Object.keys(held).map((worktree) => ({
         worktree,
         worktrees: [worktree],
-        usedAt,
+        repositoryRoot: "/r",
+        usedAt: 0,
       })),
+      beside: [],
       unread: 0,
     }),
     processes: async () => () => false,
-    look: async ({ worktree }: OutputPlace) => ({
-      usedAt: held[worktree]!.written ?? 0,
-      marked: Object.keys(held[worktree]!.outputs).map((path) => ({ worktree, path })),
-    }),
-    measure: async ({ worktree, path }) => held[worktree]!.outputs[path]!,
+    look: async (_, worktree) => {
+      const { usedAt = 0, written = 0, kind = "built", leadsTo = [], outputs } = held[worktree]!;
+      const worktreeUse = { directory: worktree, at: usedAt };
+      const found = Object.keys(outputs).map((path) => ({
+        worktree,
+        path,
+        kind,
+        uses: [
+          kind === "installed" ? worktreeUse : { directory: `${worktree}/${path}`, at: written },
+        ],
+        worktreeUse,
+      }));
+      return { outputs: found, use: worktreeUse, leadsTo };
+    },
+    lookAtLinks: async () => ({ use: { directory: "beside", at: 0 }, leadsTo: [] }),
+    lookAgain: async (_, { uses }) => uses,
+    contents: async ({ worktree, path }) => {
+      looked.push(`${worktree}/${path}`);
+      const { inside = 0, outputs } = held[worktree]!;
+      return { bytes: outputs[path]!, changedAt: inside };
+    },
     clear: async ({ worktree, path }) => {
       cleared.push(`${worktree}/${path}`);
     },
     now: () => NOW,
     ...changes,
   };
-  return { port, cleared };
+  return { port, cleared, looked };
+}
+
+/** One directory at rest, whose second look and later answers `second` gives. */
+function changing(second: Partial<RestingOutputPort>) {
+  const made = host({ a: { outputs: { x: 500 } } });
+  const { contents, processes } = made.port;
+  let judged = false;
+  made.port.contents = async (output) => {
+    if (judged) return (second.contents ?? contents)(output);
+    judged = true;
+    return contents(output);
+  };
+  made.port.processes = () => ((judged && second.processes) || processes)();
+  if (second.lookAgain !== undefined) made.port.lookAgain = second.lookAgain;
+  return made;
 }
 
 const NONE = { cleared: 0, inUse: 0, recent: 0, unread: 0, failed: 0, restsAt: null };
+const unreadable = () => Promise.reject(new Error("unreadable"));
 
 describe("bounding what tools can make again in resting places (ADR-0888)", () => {
   it("clears nothing within the bound", async () => {
@@ -52,10 +89,10 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     expect(cleared).toEqual([]);
   });
 
-  it("clears the longest at rest first, its largest directory first, and stops at the bound", async () => {
+  it("clears the longest at rest first, the largest of those first, and stops at the bound", async () => {
     const { port, cleared } = host({
-      newer: { usedAt: 50, outputs: { x: 90 } },
-      older: { usedAt: 20, outputs: { small: 5, large: 60, middle: 10 } },
+      newer: { written: 50, outputs: { x: 90 } },
+      older: { inside: 20, outputs: { small: 5, large: 60, middle: 10 } },
     });
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
@@ -66,45 +103,145 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     expect(cleared).toEqual(["older/large", "older/middle"]);
   });
 
-  it("neither counts nor clears a place in use or used within the rest time", async () => {
-    const { port, cleared } = host(
+  it("clears output of a worktree somebody works in last, and the largest there first", async () => {
+    const held = {
+      working: { usedAt: 5, written: 1, outputs: { small: 60, large: 200, middle: 90 } },
+      recent: { usedAt: NOW - 1, written: 2, outputs: { x: 80 } },
+      resting: { written: 40, outputs: { x: 70 } },
+    };
+    const processes = async () => (directory: string) => directory === "working";
+    const { port, cleared } = host(held, { processes });
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({
+      ...NONE,
+      before: 500,
+      after: 60,
+      cleared: 4,
+    });
+    expect(cleared).toEqual(["resting/x", "working/large", "working/middle", "recent/x"]);
+  });
+
+  it("keeps what was installed in a worktree that is in use, and judges built output alone", async () => {
+    const { port, cleared, looked } = host(
       {
-        working: { outputs: { x: 500 } },
-        prepared: { usedAt: NOW - 5, outputs: { x: 500 } },
-        written: { written: NOW - 5, outputs: { x: 500 } },
+        working: { kind: "installed", outputs: { x: 500 } },
+        prepared: { kind: "installed", usedAt: NOW - 5, outputs: { x: 500 } },
+        running: { outputs: { x: 500 } },
+        written: { written: NOW - 4, outputs: { x: 500 } },
+        deep: { inside: NOW - 3, outputs: { x: 500 } },
+        // Files installed yesterday into a worktree at rest say nothing.
+        idle: { kind: "installed", inside: NOW - 1, outputs: { x: 400 } },
       },
-      { processes: async () => (worktree) => worktree === "working" },
+      { processes: async () => (directory) => ["working", "running/x"].includes(directory) },
     );
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
-      before: 0,
+      before: 400,
       after: 0,
-      inUse: 1,
-      recent: 2,
+      cleared: 1,
+      inUse: 2,
+      recent: 3,
       restsAt: NOW - 5 + LIMITS.restMs,
     });
+    expect(cleared).toEqual(["idle/x"]);
+    // Only what may rest is walked through: twice for the one that went.
+    expect(looked).toEqual(["deep/x", "idle/x", "idle/x"]);
+  });
+
+  it("takes the use of every worktree that links to what was installed for its use", async () => {
+    const shared = (usedAt = 0) => ({ kind: "installed" as const, usedAt, outputs: { x: 500 } });
+    const { port, cleared } = host(
+      {
+        "/recent": shared(),
+        "/working": shared(),
+        "/inside": shared(),
+        "/around": shared(),
+        "/idle": shared(1),
+        "/xy": { kind: "installed", usedAt: 2, outputs: { xx: 500 } },
+        "/built": { written: 1, outputs: { x: 500 } },
+        "/a": { usedAt: NOW - 5, leadsTo: ["/recent/x", "/built/x"], outputs: {} },
+        "/b": { leadsTo: ["/working/x"], outputs: {} },
+        "/c": { usedAt: NOW - 1, leadsTo: ["/inside/x/bin", "/around", "/xy/x"], outputs: {} },
+        "/d": { usedAt: 3, leadsTo: ["/idle/x"], outputs: {} },
+      },
+      { processes: async () => (directory) => directory === "/b" },
+    );
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({
+      ...NONE,
+      before: 1500,
+      after: 0,
+      cleared: 3,
+      inUse: 1,
+      recent: 3,
+      restsAt: NOW - 5 + LIMITS.restMs,
+    });
+    expect(cleared).toEqual(["/built/x", "/xy/xx", "/idle/x"]);
+  });
+
+  it("asks the worktrees outside every place for their links too", async () => {
+    const { port, cleared } = host(
+      { "/a": { kind: "installed", outputs: { x: 500 } } },
+      {
+        lookAtLinks: async (worktree) => ({
+          use: { directory: worktree, at: NOW - 1 },
+          leadsTo: ["/a/x"],
+        }),
+      },
+    );
+    const { places } = port;
+    port.places = async () => ({
+      ...(await places()),
+      beside: [{ worktree: "/own", repositoryRoot: "/r" }],
+    });
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ before: 0, recent: 1 });
+    // Where its links lead is unknown then, and only what was built can go.
+    port.lookAtLinks = unreadable;
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ before: 0, unread: 2 });
     expect(cleared).toEqual([]);
   });
 
+  it("keeps what was installed in a repository while one of its worktrees does not read", async () => {
+    const { port, cleared } = host({
+      installed: { kind: "installed", outputs: { x: 500 } },
+      built: { outputs: { x: 400 } },
+      unreadable: { outputs: {} },
+    });
+    const { look } = { ...port };
+    port.look = async (place, worktree) =>
+      worktree === "unreadable" ? unreadable() : look(place, worktree);
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ unread: 2, cleared: 1 });
+    expect(cleared).toEqual(["built/x"]);
+  });
+
   it.each([
-    ["what prepared it", { a: { usedAt: NOW - 3 }, b: { usedAt: NOW - 8 } }, NOW - 8],
-    ["what was written in it", { a: { written: NOW - 3 }, b: { written: NOW - 8 } }, NOW - 8],
-    ["now, for a time ahead of the clock", { a: { usedAt: NOW + 1_000_000 } }, NOW],
-  ])("says when the first recent place can have rested, by %s", async (_, held, usedAt) => {
-    const { port } = host(
-      Object.fromEntries(
-        Object.entries(held).map(([name, use]) => [name, { ...use, outputs: {} }]),
-      ),
-    );
+    ["the worktree's use", { kind: "installed" as const, usedAt: NOW - 8 }, NOW - 8],
+    ["what was written at its top", { written: NOW - 8 }, NOW - 8],
+    ["what changed deep in it", { inside: NOW - 8 }, NOW - 8],
+    ["now, for a time ahead of the clock", { written: NOW + 1_000_000 }, NOW],
+  ])("says when the first recent directory can have rested, by %s", async (_, use, usedAt) => {
+    const { port } = host({
+      later: { written: NOW + 5, outputs: { x: 1 } },
+      a: { ...use, outputs: { x: 1 } },
+    });
     expect((await boundRestingOutput(port, LIMITS)).restsAt).toBe(usedAt + LIMITS.restMs);
   });
 
-  it("stops in a place where a process starts to work before the next directory goes", async () => {
+  it("neither counts nor clears what may hold more than a tool can make again", async () => {
+    const { port, cleared } = host({ a: { outputs: { x: 500 } } }, { contents: async () => null });
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({ ...NONE, before: 0, after: 0 });
+    expect(cleared).toEqual([]);
+  });
+
+  it("stops at a directory a process started to use since", async () => {
     let readings = 0;
     const { port, cleared } = host(
-      { a: { usedAt: 1, outputs: { x: 300, y: 200 } } },
-      // The first reading finds the places, the second precedes the first directory.
-      { processes: async () => () => ++readings > 2 },
+      { a: { outputs: { x: 300, y: 200 } } },
+      // The first reading finds the directories, the second precedes the first that goes.
+      {
+        processes: async () => {
+          const reading = ++readings;
+          return () => reading > 2;
+        },
+      },
     );
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
@@ -116,78 +253,40 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     expect(cleared).toEqual(["a/x"]);
   });
 
-  it("clears nothing of a place something wrote in, or whose processes do not read, since", async () => {
-    let looks = 0;
-    const wrote = host(
-      { a: { outputs: { x: 500 } } },
-      { look: async () => ({ usedAt: looks++, marked: [{ worktree: "a", path: "x" }] }) },
-    );
-    expect((await boundRestingOutput(wrote.port, LIMITS)).inUse).toBe(1);
-    let readings = 0;
-    const blind = host(
-      { a: { outputs: { x: 500 } } },
-      {
-        processes: async () => {
-          if (readings++ > 0) throw new Error("the process table does not read");
-          return () => false;
-        },
-      },
-    );
-    expect((await boundRestingOutput(blind.port, LIMITS)).inUse).toBe(1);
-    expect([...wrote.cleared, ...blind.cleared]).toEqual([]);
-  });
-
-  it("keeps a directory whose mark was gone when it was looked at again", async () => {
-    let looks = 0;
-    const { port, cleared } = host(
-      { a: { outputs: { unmarked: 300, marked: 200 } } },
-      {
-        look: async () => ({
-          usedAt: 0,
-          marked: (looks++ === 0 ? ["unmarked", "marked"] : ["marked"]).map((path) => ({
-            worktree: "a",
-            path,
-          })),
-        }),
-      },
-    );
+  it.each([
+    ["changed deep inside", { contents: async () => ({ bytes: 500, changedAt: 1 }) }, { inUse: 1 }],
+    ["was used since", { lookAgain: async () => [{ directory: "a/x", at: 1 }] }, { inUse: 1 }],
+    ["lost its mark", { lookAgain: async () => null }, { failed: 1 }],
+    ["may hold more now", { contents: async () => null }, { failed: 1 }],
+    ["is in a worktree that no longer reads", { lookAgain: unreadable }, { unread: 1 }],
+    ["no longer reads itself", { contents: unreadable }, { unread: 1 }],
+    ["cannot be told from one in use", { processes: unreadable }, { unread: 1 }],
+  ])("keeps a directory that %s, and says so", async (_, second, count) => {
+    const { port, cleared } = changing(second);
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
+      ...count,
       before: 500,
-      after: 300,
-      cleared: 1,
-      failed: 1,
+      after: "inUse" in count ? 0 : 500,
     });
-    expect(cleared).toEqual(["a/marked"]);
+    expect(cleared).toEqual([]);
   });
 
   it("clears nothing when the process table does not read at all", async () => {
-    const { port } = host(
-      { a: { outputs: { x: 500 } } },
-      { processes: () => Promise.reject(new Error("unreadable")) },
-    );
+    const { port } = host({ a: { outputs: { x: 500 } } }, { processes: unreadable });
     await expect(boundRestingOutput(port, LIMITS)).rejects.toThrow("unreadable");
   });
 
   it("goes past what does not read or go, and counts it", async () => {
-    const { port, cleared } = host(
-      {
-        unreadable: { outputs: { x: 500 } },
-        stuck: { usedAt: 1, outputs: { x: 200 } },
-        goes: { usedAt: 2, outputs: { x: 150 } },
-      },
-      {
-        measure: async ({ worktree }) => {
-          if (worktree === "unreadable") throw new Error("gone");
-          return worktree === "stuck" ? 200 : 150;
-        },
-      },
-    );
-    const clear = port.clear.bind(port);
-    port.clear = async (output) => {
-      if (output.worktree === "stuck") throw new Error("read-only");
-      await clear(output);
-    };
+    const { port, cleared } = host({
+      unreadable: { outputs: { x: 500 } },
+      stuck: { written: 1, outputs: { x: 200 } },
+      goes: { written: 2, outputs: { x: 150 } },
+    });
+    const { look, clear } = { ...port };
+    port.look = async (place, worktree) =>
+      worktree === "unreadable" ? unreadable() : look(place, worktree);
+    port.clear = async (output) => (output.worktree === "stuck" ? unreadable() : clear(output));
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
       before: 350,
