@@ -1,9 +1,8 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 
+import { ATTENTION_COMMAND } from "./attention-inspect-commands.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { sessionBlockStep } from "./session-block-attention.js";
-
-const ATTENTION = "lervo application attention --json";
 
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
@@ -39,7 +38,7 @@ export function ownerStep(
       consequence: "owner_host_file",
       waitingSince: null,
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
-      inspectCommand: ATTENTION,
+      inspectCommand: ATTENTION_COMMAND,
     };
   if (item.kind === "knowledge_save_kept")
     return {
@@ -48,7 +47,7 @@ export function ownerStep(
       consequence: "owner_repository_file",
       waitingSince: item.since,
       recommendation: `Compare ${item.path} with ${item.savedPath}, keep what you need, then delete the kept file`,
-      inspectCommand: ATTENTION,
+      inspectCommand: ATTENTION_COMMAND,
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
   if (item.kind === "agent_memory_unattributed")
@@ -58,7 +57,7 @@ export function ownerStep(
           consequence: "owner_host_file",
           waitingSince: item.since,
           recommendation: "Make the hosted launch records readable again",
-          inspectCommand: ATTENTION,
+          inspectCommand: ATTENTION_COMMAND,
         }
       : {
           // Recovered: nothing brings the lost memory back, so the item only tells what was lost.
@@ -66,7 +65,7 @@ export function ownerStep(
           consequence: null,
           waitingSince: item.recoveredAt,
           recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
-          inspectCommand: ATTENTION,
+          inspectCommand: ATTENTION_COMMAND,
         };
   return item.kind === "git_index_lock_stale"
     ? {
@@ -82,6 +81,6 @@ export function ownerStep(
         consequence: "owner_process",
         waitingSince: item.since,
         recommendation: `Restart ${CLI_RESIDENT_LABEL[item.resident]} (pid ${item.processId}) when you choose`,
-        inspectCommand: ATTENTION,
+        inspectCommand: ATTENTION_COMMAND,
       };
 }

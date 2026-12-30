@@ -107,6 +107,14 @@
     "defaultMessage": "Run {command} and commit the files it changes",
     "description": "Next step for the agent working in a checkout whose hooks are out of date. {command} is a shell command."
   },
+  "attention.unreadConvergenceSource.instruction": {
+    "defaultMessage": "Lervo could not read {source, select, stage_holds {which knowledge convergence stages wait for a conversation''s files} other {whether background knowledge work can go on in this repository}} ({cause}), so that is unknown, not none. It never blocks work, and the next report reads it again.",
+    "description": "Explains the attention item for a part of the background knowledge report that could not be read. source is the part; cause is the failure's fixed code."
+  },
+  "attention.unreadConvergenceSource.next": {
+    "defaultMessage": "Run {command} to read it again; if it fails again, look at what its code names",
+    "description": "Next step for an agent when a part of the background knowledge report could not be read. {command} is a shell command."
+  },
   "context.outdatedWorktreeHooks": {
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. Run `{command}` and commit the files it changes{count, plural, one {.} other {; `lervo application attention --json` names the others.}}",
     "description": "One line in an agent session's context about linked Git worktrees with an old hook or hooks a cut-off write left. {command} updates the first one."
