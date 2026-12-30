@@ -29,11 +29,11 @@ import {
   preparedRepositorySnapshot,
   writePreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import {
-  carriedJudgeFrom,
-  openTerminalTurn,
-  sessionOpenTerminalTurn,
-} from "./terminal-open-turns.js";
+import { openTerminalTurn, sessionOpenTerminalTurn } from "./terminal-open-turns.js";
+import { carriedTurnStart } from "./terminal-turn-start.js";
+import { heldTurnUnread, stoppedTurnUnread } from "./terminal-stopped-turn-notices.js";
+import { takeHeldTurn } from "./terminal-held-turns.js";
+import { turnHasStopped } from "./terminal-stopped-turns.js";
 import {
   requestOpenTerminalTurnSettlement,
   settledTerminalTurnEventId,
@@ -98,6 +98,8 @@ export async function recordPreparedTerminalContext(input: {
   storage?: ProjectStorage;
   transcript?: TranscriptPosition | null;
   transcriptAbsent?: string | null;
+  /** Where what could not be read is said; the prompt is recorded all the same. */
+  stderr?: (message: string) => void;
   /** The raw session ID, which names the session's cached-base turn file; it is never recorded. */
   providerSessionId?: string;
 }): Promise<string> {
@@ -185,13 +187,16 @@ export async function recordPreparedTerminalContext(input: {
       () => 0,
     );
     // Read before settlement removes it: a marker no Stop closed was never judged (ADR-0744).
-    const judgeFrom = carriedJudgeFrom(
-      await sessionOpenTerminalTurn(
-        input.root,
-        input.coordinates.providerSessionDigest,
-        new Date(input.occurredAt),
-      ).catch(() => null),
+    const previous = await sessionOpenTerminalTurn(
+      input.root,
+      input.coordinates.providerSessionDigest,
+      new Date(input.occurredAt),
+    ).catch(() => null);
+    const turnStart = carriedTurnStart(
+      previous,
       input.transcript,
+      previous !== null && (await stoppedBefore(input, previous.contextEventId)),
+      await heldTurnOpenedAt(input),
     );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
@@ -218,7 +223,7 @@ export async function recordPreparedTerminalContext(input: {
       contextEventId: result.event.eventId,
       openedAt: input.occurredAt,
       transcript: input.transcript ?? null,
-      ...(judgeFrom === undefined ? {} : { judgeFrom }),
+      ...turnStart,
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
       ...promptKnowledgeMark(input.context.knowledgeSeqAtPrompt, input.providerSessionId),
@@ -227,6 +232,37 @@ export async function recordPreparedTerminalContext(input: {
   } finally {
     if (input.storage === undefined) await storage.close();
   }
+}
+
+/**
+ * Whether the first `Stop` of the turn before this prompt came. When that cannot be read, the prompt
+ * starts a turn of its own, as it did before this was recorded, and the error output says so.
+ */
+function stoppedBefore(
+  input: Parameters<typeof recordPreparedTerminalContext>[0],
+  contextEventId: string,
+): Promise<boolean> {
+  return turnHasStopped(input.root, contextEventId).catch((error: unknown) => {
+    input.stderr?.(`${stoppedTurnUnread(error)}\n`);
+    return true;
+  });
+}
+
+/**
+ * When the turn this prompt came inside of opened, if its first `Stop` held it and it has not ended.
+ * When that cannot be read, the prompt starts a turn of its own, and the error output says so.
+ */
+function heldTurnOpenedAt(
+  input: Parameters<typeof recordPreparedTerminalContext>[0],
+): Promise<string | null> {
+  return takeHeldTurn(
+    input.root,
+    input.coordinates.providerSessionDigest,
+    new Date(input.occurredAt),
+  ).catch((error: unknown) => {
+    input.stderr?.(`${heldTurnUnread(error)}\n`);
+    return null;
+  });
 }
 
 /** Whether a cached-base prompt of this session ended its open turn, now recorded (ADR-0669). */
@@ -251,10 +287,12 @@ export async function preparedTerminalTurnExpectation(
   coordinates: UnmanagedTerminalCoordinates,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
+  /** When the turn's `Stop` was called; a prompt recorded since is the next turn's. */
+  stoppedAt: Date,
 ): Promise<PreparedTerminalTurnExpectation | null> {
   const storage = await openProjectStorage(root);
   try {
-    const context = findLatestPreparedContext(storage.events, coordinates, provider);
+    const context = findLatestPreparedContext(storage.events, coordinates, provider, stoppedAt);
     if (context === null) return null;
     // ADR-0645: a turn the launcher answered from the cached base prepared nothing, so the
     // session's latest context is an earlier turn's. Its own Stop observed it; or, when the owner

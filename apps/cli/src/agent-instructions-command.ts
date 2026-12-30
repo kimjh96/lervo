@@ -1,4 +1,4 @@
-// `lervo agent instructions add|list|retire` (pli_713c2e93): the owner's instructions for one
+// `lervo agent instructions add|list|replace|retire` (pli_713c2e93): the owner's instructions for one
 // agent, such as its persona, its focus, and its habits. Each is only ever the owner's own words,
 // which `agent-instruction-owner-words.ts` checks. The agent's room block carries them, and its
 // role's defaults for the kinds the owner gave none of (pli_052e709f), so each of its sessions gets
@@ -12,7 +12,9 @@ import {
   agentRoleDefaults,
   listAgents,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
+  replaceAgentInstruction,
   retireAgentInstruction,
+  type AgentInstruction,
   type AgentInstructionKind,
   type EffectiveAgentInstruction,
   type WorkforceAgent,
@@ -21,8 +23,10 @@ import {
 import {
   defaultInstructionPorts,
   ownersWords,
+  type InstructionChangeRequest,
   type InstructionPorts,
 } from "./agent-instruction-owner-words.js";
+import { ADD_USAGE, REPLACE_USAGE, replacedText, RETIRE_USAGE } from "./agent-instruction-text.js";
 import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -34,6 +38,7 @@ export type { InstructionPorts } from "./agent-instruction-owner-words.js";
 export const agentInstructionsUsage = [
   "  lervo agent instructions add --agent <agent-id> --kind <persona|focus|habit> (--owner-words <sentence>... --provider <codex|claude> | --text <instruction>) --revision <n> --write [--root <path>] [--json]",
   "  lervo agent instructions list --agent <agent-id> [--root <path>] [--json]",
+  "  lervo agent instructions replace --agent <agent-id> --instruction <id> (--owner-words <sentence>... --provider <codex|claude> | --text <instruction>) --revision <n> --write [--root <path>] [--json]",
   "  lervo agent instructions retire --agent <agent-id> --instruction <id> [--owner-words <sentence>... --provider <codex|claude>] --revision <n> --write [--root <path>] [--json]",
 ].join("\n");
 
@@ -107,9 +112,12 @@ function list(
           instructions.length === 0
             ? `${agent.displayName} has no instructions from the owner.`
             : null,
-          ...instructions.map(
-            (item) => `${item.instructionId} (${item.kind}, ${item.source.via}): ${item.text}`,
-          ),
+          ...instructions.flatMap((item) => [
+            `${item.instructionId} (${item.kind}, ${item.source.via}): ${item.text}`,
+            ...(item.replaced === undefined
+              ? []
+              : [`  ${replacedText({ kind: item.kind, ...item.replaced })}`]),
+          ]),
           ...roleDefaults.map((item) => `role default (${item.kind}): ${item.text}`),
           `${cost.bytes} of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes, about ${cost.tokens} tokens at each session start and compaction.`,
         ]
@@ -135,32 +143,48 @@ interface ChangeContext {
   ports: InstructionPorts;
 }
 
-async function retire(context: ChangeContext): Promise<number> {
-  const { values, agent } = context;
-  if (values.instruction === undefined || values.text !== undefined || values.kind !== undefined)
-    throw new CommandUsageError(
-      "Agent instructions retire requires --instruction and no --text or --kind.",
-    );
+/** The instruction `--instruction` names, or a refusal when the agent does not hold it. */
+function heldInstruction({ agent, values }: ChangeContext): AgentInstruction {
   const held = agent.instructions?.find((item) => item.instructionId === values.instruction);
   if (held === undefined)
     throw new CommandFailure(
       "agent_instruction_not_found",
       `${agent.displayName} holds no instruction ${values.instruction}. Nothing changed.`,
     );
-  // Retiring is the owner's decision too, about this instruction of this agent.
-  await ownersWords(
-    context.root,
-    {
-      operation: "remove",
-      agent,
-      kind: held.kind,
-      text: held.text,
-      instructionId: held.instructionId,
-    },
-    context.quotes,
-    context.provider,
-    context.ports,
+  return held;
+}
+
+/** Quoted, the owner's words are the instruction; stated at a terminal, the text is. */
+const instructionText = ({ values, quotes }: ChangeContext): string =>
+  (values.text ?? quotes.join("\n")).replace(/\r\n?/gu, "\n").trim();
+
+const statesText = ({ values, quotes }: ChangeContext): boolean =>
+  (values.text !== undefined) !== quotes.length > 0;
+
+const ownerSource = (context: ChangeContext, change: InstructionChangeRequest) =>
+  ownersWords(context.root, change, context.quotes, context.provider, context.ports);
+
+/** `replaced` is the instruction this one took the place of. */
+function given(context: ChangeContext, after: WorkforceAgent, replaced?: AgentInstruction): number {
+  const cost = instructionCost(after.instructions ?? []);
+  context.io.stdout(
+    context.values.json
+      ? `${JSON.stringify(replaced === undefined ? after : { ...after, replaced }, null, 2)}\n`
+      : `${[
+          `${after.displayName} has the instruction; its sessions get it at their next start or compaction (${cost.bytes} of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes, about ${cost.tokens} tokens).`,
+          ...(replaced === undefined ? [] : [replacedText(replaced)]),
+        ].join("\n")}\n`,
   );
+  return 0;
+}
+
+async function retire(context: ChangeContext): Promise<number> {
+  const { values, agent } = context;
+  if (values.instruction === undefined || values.text !== undefined || values.kind !== undefined)
+    throw new CommandUsageError(RETIRE_USAGE);
+  const held = heldInstruction(context);
+  // Retiring is the owner's decision too, about this instruction of this agent.
+  await ownerSource(context, { operation: "remove", agent, kind: held.kind, held });
   const after = await mutateWorkforceState(context.root, (recordEvent) =>
     retireAgentInstruction({ ...context.common, instructionId: held.instructionId, recordEvent }),
   );
@@ -172,38 +196,55 @@ async function retire(context: ChangeContext): Promise<number> {
   return 0;
 }
 
+/**
+ * The owner's words in the place of an instruction the agent holds (pli_bcd19156): one check of
+ * both texts and one write, so a change never leaves the old text beside the new one.
+ */
+async function replace(context: ChangeContext): Promise<number> {
+  const { values, agent } = context;
+  if (values.instruction === undefined || values.kind !== undefined || !statesText(context))
+    throw new CommandUsageError(REPLACE_USAGE);
+  const held = heldInstruction(context);
+  const text = instructionText(context);
+  const source = await ownerSource(context, {
+    operation: "replace",
+    agent,
+    kind: held.kind,
+    text,
+    held,
+  });
+  const after = await mutateWorkforceState(context.root, (recordEvent) =>
+    replaceAgentInstruction({
+      ...context.common,
+      instructionId: held.instructionId,
+      text,
+      source,
+      recordEvent,
+    }),
+  );
+  return given(context, after, held);
+}
+
 async function add(context: ChangeContext): Promise<number> {
-  const { values, quotes, agent } = context;
+  const { values, agent } = context;
   const kind = values.kind as AgentInstructionKind | undefined;
   if (
     kind === undefined ||
     !KINDS.includes(kind) ||
     values.instruction !== undefined ||
-    (values.text !== undefined) === quotes.length > 0
+    !statesText(context)
   )
-    throw new CommandUsageError(
-      "Agent instructions add requires --kind persona, focus, or habit, and either --owner-words or --text.",
-    );
-  // Quoted, the owner's words are the instruction; stated at a terminal, the text is.
-  const text = (values.text ?? quotes.join("\n")).replace(/\r\n?/gu, "\n").trim();
-  const source = await ownersWords(
-    context.root,
-    { operation: "add", agent, kind, text },
-    quotes,
-    context.provider,
-    context.ports,
-  );
+    throw new CommandUsageError(ADD_USAGE);
+  const text = instructionText(context);
+  const source = await ownerSource(context, { operation: "add", agent, kind, text });
   const after = await mutateWorkforceState(context.root, (recordEvent) =>
     addAgentInstruction({ ...context.common, kind, text, source, recordEvent }),
   );
-  const cost = instructionCost(after.instructions ?? []);
-  context.io.stdout(
-    values.json
-      ? `${JSON.stringify(after, null, 2)}\n`
-      : `${after.displayName} has the instruction; its sessions get it at their next start or compaction (${cost.bytes} of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes, about ${cost.tokens} tokens).\n`,
-  );
-  return 0;
+  return given(context, after);
 }
+
+const CHANGES = { add, replace, retire } as const;
+const isChange = (action: string): action is keyof typeof CHANGES => Object.hasOwn(CHANGES, action);
 
 export async function runAgentInstructionsCommand(
   args: string[],
@@ -215,7 +256,7 @@ export async function runAgentInstructionsCommand(
   // worktree reads them there, as instruction intake does (pli_d0c5d4ec).
   const root = (await resolveCommandRoots(resolve(io.cwd, values.root ?? "."))).evidenceRoot;
   const action = positionals.join(" ");
-  if (values.agent === undefined || !["add", "list", "retire"].includes(action))
+  if (values.agent === undefined || !(action === "list" || isChange(action)))
     throw new CommandUsageError("The agent instructions action is invalid.");
   if (values.provider !== undefined && values.provider !== "codex" && values.provider !== "claude")
     throw new CommandUsageError("Agent instructions accept --provider codex or --provider claude.");
@@ -229,7 +270,7 @@ export async function runAgentInstructionsCommand(
     );
   if (!values.write || values.revision === undefined || !/^\d+$/u.test(values.revision))
     throw new CommandUsageError(
-      "Agent instructions add and retire require the agent, revision, and --write.",
+      "Agent instructions add, replace, and retire require the agent, revision, and --write.",
     );
   const actorAgentId = commandActor();
   const context: ChangeContext = {
@@ -247,5 +288,5 @@ export async function runAgentInstructionsCommand(
     io,
     ports,
   };
-  return action === "retire" ? retire(context) : add(context);
+  return CHANGES[action](context);
 }

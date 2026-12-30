@@ -36,6 +36,17 @@ const DISCOVERY_NEUTRAL_GIT_VARIABLES = new Set([
   "GIT_COMMITTER_DATE",
 ]);
 
+/**
+ * The discovery that names what Git does here. With none of the variables `path` removes, both find
+ * the repository from the root's files, so they share one remembered answer: a command that asked in
+ * both ways ran the same Git process twice (pli_c5bdf349).
+ */
+export function effectiveDiscovery(discovery: GitDiscovery): GitDiscovery {
+  return [...PATH_DISCOVERY_REMOVED].some((name) => process.env[name] !== undefined)
+    ? discovery
+    : "path";
+}
+
 /** The environment Git runs with; undefined keeps the process environment. */
 export function discoveryEnvironment(discovery: GitDiscovery): NodeJS.ProcessEnv | undefined {
   if (discovery === "environment") return undefined;
@@ -49,7 +60,15 @@ export interface CheckoutInputs {
   readonly key: string;
   readonly gitDirectory: string;
   readonly commonDirectory: string;
+  /**
+   * The top level these files alone settle: that of a linked worktree with no configuration of its
+   * own. Null where configuration may move it, so only Git can say.
+   */
+  readonly topLevel: string | null;
 }
+
+/** What stands for the identity of a configuration file that is not there. */
+const ABSENT = "absent";
 
 /** Exact identity of a configuration file Git may read; absence is a distinct valid state. */
 async function configurationIdentity(path: string): Promise<string | null> {
@@ -57,7 +76,7 @@ async function configurationIdentity(path: string): Promise<string | null> {
     const info = await lstat(path, { bigint: true });
     return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : null;
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? ABSENT : null;
   }
 }
 
@@ -129,7 +148,7 @@ async function plainCheckoutInputs(
 ): Promise<CheckoutInputs | null> {
   const gitDirectory = resolve(realRoot, ".git");
   if (
-    (await configurationIdentity(resolve(gitDirectory, "commondir"))) !== "absent" ||
+    (await configurationIdentity(resolve(gitDirectory, "commondir"))) !== ABSENT ||
     !(await acceptedGitDirectory(gitDirectory, gitDirectory))
   )
     return null;
@@ -142,6 +161,7 @@ async function plainCheckoutInputs(
     key: JSON.stringify(["plain", realRoot, configuration]),
     gitDirectory,
     commonDirectory: gitDirectory,
+    topLevel: null,
   };
 }
 
@@ -190,6 +210,7 @@ async function linkedWorktreeInputs(
     ]),
     gitDirectory,
     commonDirectory,
+    topLevel: configuration[1] === ABSENT ? realRoot : null,
   };
 }
 

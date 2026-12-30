@@ -219,7 +219,7 @@ async function restoreOnce(
       return "store_moved" as const;
     // The convergence view served store authority only. Under the worker lock no turn uses it;
     // a busy lock leaves it for the worker, which retires it on its next repository turn.
-    await withRepositoryKnowledgeWorkerLock(context.repositoryRoot, () =>
+    await withRepositoryKnowledgeWorkerLock(context.repositoryRoot, "store_view_retirement", () =>
       retireKnowledgeStoreView(context.repositoryRoot),
     ).catch(() => undefined);
     return restored(

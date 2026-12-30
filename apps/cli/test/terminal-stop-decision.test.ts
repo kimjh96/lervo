@@ -8,6 +8,11 @@ import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
+import {
+  markTurnStopped,
+  openTerminalTurn,
+  sessionOpenTerminalTurn,
+} from "../src/terminal-open-turns.js";
 import { HELD_MESSAGE_SHOWN } from "../src/terminal-stop-decision.js";
 import { teamAgents } from "../src/workspace-participants.js";
 import {
@@ -22,6 +27,43 @@ import {
 } from "./agent-session-fixture.js";
 
 useSessionFixture();
+
+/** Gives `to` a review from `from`'s session, naming it as that turn's next step, as `--next` does. */
+async function reviewGiven(root: string, from: string, to: string): Promise<void> {
+  const storage = await openProjectStorage(root);
+  try {
+    const at = new Date().toISOString();
+    const by = { kind: "agent" as const, agentId: from, workspaceId: CONVERSATION };
+    const itemId = `pli_${"e".repeat(24)}`;
+    const move = moveWork(
+      storage,
+      (ledger) =>
+        withNextSteps(
+          assignWork(ledger, {
+            itemId,
+            by,
+            to: { ...by, agentId: to },
+            parentId: null,
+            title: "README review",
+            doneWhen: "reviewed",
+            after: [],
+            now: at,
+          }),
+          ledger,
+          {
+            agent: by,
+            next: [itemId],
+            itemId: null,
+            providerSessionDigest: sha256(`claude\0${sessionOf(from)}`),
+          },
+        ),
+      { now: at },
+    );
+    expect(move.ok).toBe(true);
+  } finally {
+    await storage.close();
+  }
+}
 
 describe("a Stop (ADR-0700)", () => {
   it("ends the turn of an agent that holds open commitments, every time, and changes none", async () => {
@@ -81,40 +123,7 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
     expect(await stop(true)).toBeNull();
 
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Give it to Orin." });
-    const storage = await openProjectStorage(root);
-    try {
-      const at = new Date().toISOString();
-      const by = { kind: "agent" as const, agentId: juno, workspaceId: CONVERSATION };
-      const itemId = `pli_${"e".repeat(24)}`;
-      // The move names its next step, as `--next` does (pli_a0cabb24): the review comes back.
-      const move = moveWork(
-        storage,
-        (ledger) =>
-          withNextSteps(
-            assignWork(ledger, {
-              itemId,
-              by,
-              to: { ...by, agentId: orin },
-              parentId: null,
-              title: "README review",
-              doneWhen: "reviewed",
-              after: [],
-              now: at,
-            }),
-            ledger,
-            {
-              agent: by,
-              next: [itemId],
-              itemId: null,
-              providerSessionDigest: sha256(`claude\0${sessionOf(juno)}`),
-            },
-          ),
-        { now: at },
-      );
-      expect(move.ok).toBe(true);
-    } finally {
-      await storage.close();
-    }
+    await reviewGiven(root, juno, orin);
     expect(await stop(false)).toBeNull();
   });
 });
@@ -157,5 +166,119 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
     });
     expect(first?.decision).toBe("block");
     expect(first?.reason).toContain(`name \`@${name}\` (${orin})`);
+  }, 60_000);
+});
+
+// pli_d3935de6: a background task's notification runs the prompt hook inside the turn. The turn
+// still began at its first prompt, for its words and for the work it gave.
+describe("a Stop after a notification came inside the turn (pli_d3935de6)", () => {
+  const notification = "<task-notification><status>completed</status></task-notification>";
+
+  async function turnWithNotification(gives: boolean, notified = true) {
+    const { root, juno, orin } = await repository(22);
+    const name = (await teamAgents(root)).find(({ agentId }) => agentId === orin)!.displayName;
+    const claude = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-claude-config-")));
+    onTestFinished(() => rm(claude, { recursive: true, force: true }));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
+    const transcript = resolve(claude, "projects/p/session.jsonl");
+    await mkdir(dirname(transcript), { recursive: true });
+    let lines = '{"type":"user"}\n';
+    await writeFile(transcript, lines);
+    const hook = async (input: object) => {
+      const session = io(
+        root,
+        JSON.stringify({ session_id: sessionOf(juno), transcript_path: transcript, ...input }),
+      );
+      const code = await runCli(
+        ["terminal", "hook", "--provider", "claude", "--contract", "2"],
+        session.value,
+      );
+      expect(code, session.stderr.join("")).toBe(0);
+      const text = session.stdout.join("");
+      return text === "" ? null : (JSON.parse(text) as { decision?: string; reason?: string });
+    };
+    await hook({ hook_event_name: "UserPromptSubmit", prompt: "Give it to Orin." });
+    if (gives) await reviewGiven(root, juno, orin);
+    const say = async (id: string, text: string) => {
+      const message = { id, content: [{ type: "text", text }] };
+      lines += `${JSON.stringify({ type: "assistant", message })}\n`;
+      await writeFile(transcript, lines);
+    };
+    await say("msg_1", `@${name}, please review it.`);
+    if (notified) await hook({ hook_event_name: "UserPromptSubmit", prompt: notification });
+    const stop = (words: string, again = false) =>
+      hook({ hook_event_name: "Stop", stop_hook_active: again, last_assistant_message: words });
+    const give = () => reviewGiven(root, juno, orin);
+    const prompt = (words: string) => hook({ hook_event_name: "UserPromptSubmit", prompt: words });
+    /** Runs `act` and leaves the marker it removed, as a Stop cut off before its records does. */
+    const markerKept = async <T>(act: () => Promise<T>): Promise<T> => {
+      const digest = sha256(`claude\0${sessionOf(juno)}`);
+      const marker = (await sessionOpenTerminalTurn(root, digest))!;
+      const result = await act();
+      await openTerminalTurn(root, marker);
+      await markTurnStopped(root, digest, new Date().toISOString());
+      return result;
+    };
+    return { name, orin, stop, prompt, give, markerKept, say };
+  }
+
+  it("counts the work given and the next step named before it", async () => {
+    const { name, stop } = await turnWithNotification(true);
+    expect(await stop(`@${name} has the review.`)).toBeNull();
+  }, 60_000);
+
+  it("still holds a name said before it that no work backs", async () => {
+    const { name, orin, stop } = await turnWithNotification(false);
+    const held = await stop("The command ended.");
+    expect(held?.decision).toBe("block");
+    expect(held?.reason).toContain(`name \`@${name}\` (${orin})`);
+  }, 60_000);
+
+  it("starts a new turn at the prompt after a Stop whose marker stayed", async () => {
+    const { stop, prompt, name, markerKept } = await turnWithNotification(true);
+    expect(await markerKept(() => stop(`@${name} has the review.`))).toBeNull();
+    await prompt("What is next?");
+    expect((await stop("Nothing."))?.reason).toContain("named no next step");
+  }, 60_000);
+
+  // pli_eaab4a96: the first Stop records the turn and removes its marker, but the turn goes on.
+  it("counts work given after a Stop held the turn, once a notification came inside it", async () => {
+    const { name, stop, give, prompt } = await turnWithNotification(false, false);
+    expect((await stop(`@${name}, please review it.`))?.decision).toBe("block");
+    await give();
+    await prompt(notification);
+    expect(await stop(`@${name} has the review.`)).toBeNull();
+    await prompt("What is next?");
+    expect((await stop("Nothing."))?.reason).toContain("named no next step");
+  }, 60_000);
+
+  // Bora, 150a7ac3cb: a notification's marker held the turn's start and stayed at the second Stop.
+  it.each([
+    ["right after it was held", false],
+    ["after a notification came inside it", true],
+  ])(
+    "starts a new turn at the prompt after a held turn ended %s",
+    async (_when, notified) => {
+      const { name, stop, give, prompt, say } = await turnWithNotification(false, false);
+      expect((await stop(`@${name}, please review it.`))?.decision).toBe("block");
+      await give();
+      if (notified) await prompt(notification);
+      await say("msg_2", "Given.");
+      expect(await stop("Given.", true)).toBeNull();
+      await prompt("What is next?");
+      expect((await stop("Nothing."))?.reason).toContain("named no next step");
+    },
+    60_000,
+  );
+
+  // Bora, 150a7ac3cb: the holding Stop answers before it removes its marker.
+  it("does not hold the words a Stop held once more, when its marker still stands", async () => {
+    const { name, stop, prompt, markerKept } = await turnWithNotification(false, false);
+    const held = await markerKept(() => stop(`@${name}, please review it.`));
+    expect(held?.reason).toContain(`name \`@${name}\``);
+    await prompt(notification);
+    const again = await stop("The task ended.");
+    expect(again?.reason).toContain("named no next step");
+    expect(again?.reason).not.toContain(`@${name}`);
   }, 60_000);
 });

@@ -32,6 +32,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actions: ["read apps/cli/src/a.ts", "push"],
   actionsCut: [],
   actionsNotShown: 0,
+  messagesRetold: 0,
   earlierTurnNotRead: false,
   records: [],
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
@@ -59,6 +60,15 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
       untrustedRules: [{ position: 0 }, { position: 1 }],
       untrustedTurn: { messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }] },
     });
+  });
+
+  it("tells the judge how many messages it is not shown, so a rule needing them is not judged", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, messagesRetold: 3 },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ messagesRetold: 3 });
+    expect(ownerRuleTurnJudgmentInstruction).toContain("messagesRetold");
   });
 
   it("tells the judge which actions were cut, so a rule needing their end is not judged on the rest", () => {

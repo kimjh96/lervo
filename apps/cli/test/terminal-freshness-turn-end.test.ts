@@ -12,6 +12,7 @@ import {
   refreshRelationWeb,
   RELATION_WEB_STATE_PATH,
   sha256,
+  UNLINKED_BACKLOG_PATH,
   WorkDeadlineExceededError,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,11 +28,12 @@ import {
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
 import { freshnessTurnChange } from "../src/terminal-freshness-turn-change.js";
+import { freshnessTurnDelta } from "../src/terminal-freshness-turn-delta.js";
 import {
   freshnessBlockAtStop,
   freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
-  freshnessTurnDeltaLines,
+  lookForUnlinkedAtReenteredStop,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
 import { runTerminalDeclareCommand } from "../src/terminal-declaration-command.js";
@@ -43,6 +45,10 @@ import {
   writePreparedRepositorySnapshot,
 } from "../src/terminal-prepared-snapshot.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+import { runServedTerminalHook } from "../src/terminal-context-served-hook.js";
+import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
+import { answerReenteredStop } from "../src/terminal-stop-decision.js";
 import { noteReachedCheckouts } from "../src/terminal-turn-reached-checkouts.js";
 import {
   checkedTurnEnds,
@@ -202,6 +208,11 @@ async function breakGit(root: string, cases: readonly string[], action: string):
   vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
 }
 
+/** No look for older unlinked documents fails in these scenes. */
+const unreported = (line: string): never => {
+  throw new Error(line);
+};
+
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -231,6 +242,199 @@ async function repository() {
   );
   return { root, git, write };
 }
+
+/** The second `Stop` of the session, as its hook answers it. */
+async function secondStop(root: string): Promise<string> {
+  const said: string[] = [];
+  const input = { event: "Stop" as const, providerSessionId: "session-1", providerTurnId: null };
+  const stderr = (message: string) => said.push(message);
+  const io = { cwd: root, stdout: () => undefined, stderr };
+  expect(
+    await answerReenteredStop({ ...input, stopHookActive: true }, "claude", io, performance.now()),
+  ).toBe(0);
+  return said.join("");
+}
+
+const promptInput = JSON.stringify({
+  hook_event_name: "UserPromptSubmit",
+  session_id: "session-1",
+  prompt: "Continue",
+});
+
+/** What the session's prompt hook prints. */
+async function promptAnswer(root: string, stderr: string[] = []): Promise<string> {
+  const out: string[] = [];
+  const code = await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2"],
+    {
+      cwd: root,
+      stdout: (message) => out.push(message),
+      stderr: (message) => stderr.push(message),
+      stdin: async () => promptInput,
+    },
+    { createTerminalStageObservation },
+  );
+  expect(code).toBe(0);
+  return out.join("");
+}
+
+describe("ADR-1088 unlinked documents at Stop", () => {
+  const start = async () => {
+    const repo = await repository();
+    const turn = {
+      workingDirectory: repo.root,
+      providerSessionId: "session-1",
+      ...(await startTurn(repo.root)),
+    };
+    const stop = () => freshnessBlockAtStop({ ...turn, now: new Date() }, unreported);
+    const stopAgainAndPrompt = async (executionRoot = repo.root) => {
+      const now = new Date();
+      await lookForUnlinkedAtReenteredStop({ ...turn, now });
+      await settleFreshnessAtReenteredStop({ ...turn, now });
+      const session = { root: repo.root, executionRoot, providerSessionId: "session-1", now };
+      return (await freshnessTurnDelta(session)).unlinked;
+    };
+    return { repo, turn, stop, stopAgainAndPrompt };
+  };
+  it("reports that older documents could not be asked about, and holds no turn for it", async () => {
+    const { repo, turn } = await start();
+    await repo.write("docs/specs/runtime.md", "# Runtime\n\nMore.\n");
+    await repo.write("docs/specs/README.md", "# Docs\n\n[Runtime](runtime.md)\n");
+    await repo.write(UNLINKED_BACKLOG_PATH, "{");
+    const said: string[] = [];
+    const block = await freshnessBlockAtStop({ ...turn, now: new Date() }, (line) =>
+      said.push(line),
+    );
+    expect(said).toEqual([expect.stringContaining("unlinked_backlog_not_asked: Lervo could not")]);
+    expect(block ?? "").not.toContain("unlinked");
+  });
+  it("asks the turn to link the document it wrote, and the next turn when it did not", async () => {
+    const { repo, stop, stopAgainAndPrompt } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    expect(await stop()).toContain("no other document links 1 document");
+    const elsewhere = `${repo.root}-elsewhere`;
+    roots.push(elsewhere);
+    repo.git("worktree", "add", "-q", "--detach", elsewhere);
+    expect((await stopAgainAndPrompt())?.line).toMatch(/\n {2}docs\/specs\/new\.md$/u);
+    expect((await stopAgainAndPrompt(await realpath(elsewhere)))?.line).toContain(
+      `\n  docs/specs/new.md (in ${await realpath(repo.root)})`,
+    );
+  });
+
+  it("is quiet in the next turn once the turn linked it", async () => {
+    const { repo, stop, stopAgainAndPrompt } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    expect(await stop()).toContain("\n  docs/specs/new.md");
+    await repo.write("docs/specs/README.md", "# Specs\n\n[New](new.md)\n");
+    expect(await stopAgainAndPrompt()).toBeNull();
+  });
+
+  it("tells the next turn of a document written after a first Stop that found no change", async () => {
+    const { repo, stop, stopAgainAndPrompt } = await start();
+    expect(await stop()).toBeNull();
+    await repo.write("docs/specs/new.md", "# New\n");
+    expect((await stopAgainAndPrompt())?.line).toContain("\n  docs/specs/new.md");
+  });
+
+  it("looks at the turn its hook ends, at the second Stop of the session", async () => {
+    const { repo, turn, stop } = await start();
+    await openSessionTurn(repo.root, "session-1", turn);
+    expect(await stop()).toBeNull();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await secondStop(repo.root);
+    // The next prompt tells it, and the one after it, with no change in between, does not.
+    expect(await promptAnswer(repo.root)).toContain("\\n  docs/specs/new.md");
+    expect(await promptAnswer(repo.root)).not.toContain("docs/specs/new.md");
+  });
+
+  it("says so when it cannot record that a prompt told of them, and tells them again", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const lock = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/store.lock");
+    await rm(lock, { force: true });
+    await mkdir(lock);
+    const said: string[] = [];
+    expect(await promptAnswer(repo.root, said)).toContain("\\n  docs/specs/new.md");
+    expect(said.join("")).toContain("prompt_mark_not_recorded (unlinked_documents, ");
+    expect(await promptAnswer(repo.root)).toContain("\\n  docs/specs/new.md");
+  });
+
+  it("says so in the host's log when a served prompt cannot record it", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const lock = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/store.lock");
+    await rm(lock, { force: true });
+    await mkdir(lock);
+    const late: string[] = [];
+    const answer = await runServedTerminalHook(
+      {
+        version: 1,
+        kind: "prompt",
+        runtime: `sha256:${"a".repeat(64)}`,
+        cwd: repo.root,
+        args: ["--provider", "claude", "--contract", "2"],
+        environment: { ...process.env } as never,
+        elapsed: 0,
+        input: promptInput,
+      },
+      () => true,
+      (_kind, message) => late.push(message),
+    );
+    expect(answer.stdout).toContain("\\n  docs/specs/new.md");
+    await answer.drain?.();
+    expect(answer.stderr).toBe("");
+    expect(late).toEqual([
+      expect.stringMatching(/^prompt_mark_not_recorded \(unlinked_documents, \w+\): /u),
+    ]);
+  });
+
+  it("records a second Stop whose turn cannot be read as unchecked", async () => {
+    const { repo } = await start();
+    const database = resolve(repo.root, ".lervo/data/events.sqlite");
+    await mkdir(dirname(database), { recursive: true });
+    await writeFile(database, "not a database\n");
+    expect(await secondStop(repo.root)).toBe("");
+    expect(handedMisses(repo.root)).toMatchObject([
+      { enforcementPoint: "turn_end", reasonCode: "store_unavailable", failedStep: "turn_context" },
+    ]);
+  });
+
+  it("says so when it cannot find the repository, and ends the turn", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-no-repository-"));
+    roots.push(directory);
+    expect(await secondStop(directory)).toContain("unlinked_look_not_recorded: Lervo could not");
+  });
+
+  it("tells the next turn that what the last one left open cannot be read", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const sets = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/sets.json");
+    await rm(sets);
+    await mkdir(sets);
+    const input = { root: repo.root, executionRoot: repo.root, providerSessionId: "session-1" };
+    expect(await freshnessTurnDelta({ ...input, now: new Date() })).toEqual({
+      summary: null,
+      lines: [],
+      unlinked: null,
+      unread: expect.stringContaining("freshness_turn_delta_unread: Lervo could not"),
+    });
+  });
+
+  it("says so when it can neither look nor record that, and ends the turn", async () => {
+    const { repo } = await start();
+    const database = resolve(repo.root, ".lervo/data/events.sqlite");
+    await mkdir(dirname(database), { recursive: true });
+    await writeFile(database, "not a database\n");
+    const store = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions");
+    await rm(store, { recursive: true, force: true });
+    await mkdir(dirname(store), { recursive: true });
+    await writeFile(store, "not a folder\n");
+    expect(await secondStop(repo.root)).toMatch(/^unlinked_look_not_recorded: Lervo could not/u);
+  });
+});
 
 describe("ADR-0716 turn change at Stop", () => {
   it("lists the commits the turn made and every path it wrote, but nothing a merge brought", async () => {
@@ -328,12 +532,15 @@ describe("ADR-0716 turn change at Stop", () => {
     expect(await confirm(confirmationTurn)).toMatchObject({ status: "confirmed" });
     expect(await declare()).toEqual({ documents: [], unchecked: null });
     expect(
-      await freshnessBlockAtStop({
-        workingDirectory: repo.root,
-        providerSessionId: "session-1",
-        ...turn,
-        now: new Date(),
-      }),
+      await freshnessBlockAtStop(
+        {
+          workingDirectory: repo.root,
+          providerSessionId: "session-1",
+          ...turn,
+          now: new Date(),
+        },
+        unreported,
+      ),
     ).toBeNull();
   });
 
@@ -360,12 +567,15 @@ describe("ADR-0716 turn change at Stop", () => {
       await freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() }),
     ).toEqual({ documents: [], unchecked: null });
     expect(
-      await freshnessBlockAtStop({
-        workingDirectory: repo.root,
-        providerSessionId: "session-2",
-        ...turn,
-        now: new Date(),
-      }),
+      await freshnessBlockAtStop(
+        {
+          workingDirectory: repo.root,
+          providerSessionId: "session-2",
+          ...turn,
+          now: new Date(),
+        },
+        unreported,
+      ),
     ).toBeNull();
   });
 
@@ -376,7 +586,9 @@ describe("ADR-0716 turn change at Stop", () => {
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "change the runtime");
     const stop = { workingDirectory: repo.root, providerSessionId: "session-1", now: new Date() };
-    expect(await freshnessBlockAtStop({ ...stop, ...turn })).toContain("docs/specs/runtime.md");
+    expect(await freshnessBlockAtStop({ ...stop, ...turn }, unreported)).toContain(
+      "docs/specs/runtime.md",
+    );
     await settleFreshnessAtReenteredStop(stop);
     const next = (providerSessionId: string) =>
       prepareTerminalPromptContext({
@@ -422,7 +634,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       moved,
       turn,
       stop,
-      block: () => freshnessBlockAtStop({ ...stop, ...turn }),
+      block: () => freshnessBlockAtStop({ ...stop, ...turn }, unreported),
       declare: () =>
         freshnessOpenAtDeclaration({ workingDirectory: moved, ...turn, now: new Date() }),
       writeMoved: (path: string, content: string) => writeFile(resolve(moved, path), content),
@@ -475,13 +687,15 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
         document: { settlement: { settlement: "unresolved" } },
       },
     ]);
-    const delta = (executionRoot: string) =>
-      freshnessTurnDeltaLines({
-        root: at.root,
-        executionRoot,
-        providerSessionId: "session-1",
-        now: new Date(),
-      });
+    const delta = async (executionRoot: string) =>
+      (
+        await freshnessTurnDelta({
+          root: at.root,
+          executionRoot,
+          providerSessionId: "session-1",
+          now: new Date(),
+        })
+      ).lines;
     expect((await delta(at.moved))[0]).toMatch(/confirm docs\/specs\/runtime\.md\.$/u);
     expect((await delta(at.root))[0]).toContain(
       `confirm docs/specs/runtime.md --root ${at.moved}.`,
@@ -547,7 +761,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       documents: [`docs/specs/runtime.md --root ${at.moved}`],
       unchecked: null,
     });
-    const block = await freshnessBlockAtStop({ ...back, ...at.turn });
+    const block = await freshnessBlockAtStop({ ...back, ...at.turn }, unreported);
     expect(block).toContain(`In ${at.moved}, where this turn also worked`);
     expect(block).toContain("docs/specs/runtime.md");
     expect(at.checked().map((check) => check.checkoutDigest)).toEqual([
@@ -575,7 +789,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     });
     await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
     const back = { ...at.stop, workingDirectory: at.root };
-    expect(await freshnessBlockAtStop({ ...back, ...at.turn })).toBeNull();
+    expect(await freshnessBlockAtStop({ ...back, ...at.turn }, unreported)).toBeNull();
     expect(at.misses()).toMatchObject([
       {
         reasonCode: "turn_authorship_unknown",
@@ -645,7 +859,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       ]);
       vi.unstubAllEnvs();
       await settleFreshnessAtReenteredStop(at.stop);
-      const lines = await freshnessTurnDeltaLines({
+      const { lines } = await freshnessTurnDelta({
         root: at.root,
         executionRoot: at.moved,
         providerSessionId: "session-1",
@@ -706,13 +920,15 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
     expect(await at.block()).toContain("docs/specs/runtime.md");
     at.git("worktree", "remove", "--force", at.moved);
-    const lines = () =>
-      freshnessTurnDeltaLines({
-        root: at.root,
-        executionRoot: at.root,
-        providerSessionId: "session-1",
-        now: new Date(),
-      });
+    const lines = async () =>
+      (
+        await freshnessTurnDelta({
+          root: at.root,
+          executionRoot: at.root,
+          providerSessionId: "session-1",
+          now: new Date(),
+        })
+      ).lines;
     // The main checkout's document still holds the bytes the turn left, so only its place tells.
     await settleFreshnessAtReenteredStop({ ...at.stop, workingDirectory: at.root });
     expect(await lines()).toEqual([]);
@@ -728,7 +944,10 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const at = await movedTurn();
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
     expect(
-      await freshnessBlockAtStop({ ...at.stop, ...at.turn, observationId: "tobs_nowhere0001" }),
+      await freshnessBlockAtStop(
+        { ...at.stop, ...at.turn, observationId: "tobs_nowhere0001" },
+        unreported,
+      ),
     ).toBeNull();
     expect(at.misses()).toMatchObject([
       { reasonCode: "store_unavailable", failedStep: "prepared_snapshot" },
@@ -771,12 +990,15 @@ describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
       return repo.git("rev-parse", "HEAD");
     };
     const stop = async () => {
-      await freshnessBlockAtStop({
-        workingDirectory: repo.root,
-        providerSessionId: "session-1",
-        ...turn,
-        now: new Date(),
-      });
+      await freshnessBlockAtStop(
+        {
+          workingDirectory: repo.root,
+          providerSessionId: "session-1",
+          ...turn,
+          now: new Date(),
+        },
+        unreported,
+      );
       return handedAtStop(repo.root);
     };
     return { ...repo, start: repo.git("rev-parse", "HEAD"), commit, stop };
@@ -897,12 +1119,15 @@ describe("the provider hook's misses at Stop, where no Lervo commit hook runs (p
       repo.git("commit", "-q", "-m", "change");
     };
     const stop = async () => {
-      await freshnessBlockAtStop({
-        workingDirectory: repo.root,
-        providerSessionId: "session-1",
-        ...turn,
-        now: new Date(),
-      });
+      await freshnessBlockAtStop(
+        {
+          workingDirectory: repo.root,
+          providerSessionId: "session-1",
+          ...turn,
+          now: new Date(),
+        },
+        unreported,
+      );
       // A miss that names no start is kept, whatever the turn end checked.
       return handedAtStop(repo.root).missedFrom;
     };
@@ -954,12 +1179,15 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
     });
     expect(await declare()).toEqual({ documents: [], unchecked: null });
     expect(
-      await freshnessBlockAtStop({
-        workingDirectory: repo.root,
-        providerSessionId: "session-cli",
-        ...turn,
-        now: new Date(),
-      }),
+      await freshnessBlockAtStop(
+        {
+          workingDirectory: repo.root,
+          providerSessionId: "session-cli",
+          ...turn,
+          now: new Date(),
+        },
+        unreported,
+      ),
     ).toBeNull();
   });
 

@@ -3,9 +3,10 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
-Amends: [ADR-0498](../0498-prepare-fresh-knowledge-reads-in-order.md) ("every preparation reads current bytes": a file whose stamp matches is not read again)
+Amends: [ADR-0498](../0498-prepare-fresh-knowledge-reads-in-order.md) ("every preparation reads current bytes": a file whose stamp matches is not read again), [ADR-0544](../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md) (nor read once to validate it)
 Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (a stopped preparation keeps the readings its scan finished)
-Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
+Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (an unchanged cache is written again where a record says that a write of it failed), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
+Amended by: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (the stored corpus holds each publication's search text)
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (a stopped patch of the kept corpus keeps none of its readings)
 
 ## Context
@@ -27,7 +28,7 @@ Each projection is a header and a list of `[key, value]` entries, where the key 
 | `concept-sidecars` | parser build                           | sidecar path and content hash    | decoded sidecar                                                            |
 | `ranker`           | adapter build and index segments build | hash of its source keys          | one inverted index segment (ADR-0988)                                      |
 
-A projection whose entries did not change returns nothing to store, so an unchanged repository writes no cache.
+A projection whose entries did not change returns nothing to store, so an unchanged repository writes no cache. The exception is a cache with a record of a failed write ([ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4).
 
 ### Shards
 

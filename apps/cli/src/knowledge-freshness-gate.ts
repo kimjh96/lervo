@@ -9,11 +9,15 @@ import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,
+  documentFreshnessUnreadMergeNotice,
+  DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED,
   DOCUMENT_FRESHNESS_COMMIT_GATE_MS,
+  type DocumentFreshnessMergeSides,
 } from "@lervo/repository-knowledge";
 
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 
@@ -27,8 +31,8 @@ const run = promisify(execFile);
  */
 export type CommitPathScope = "staged" | "working_tree";
 
-const COMMIT_PATHS_TIMEOUT_MS = 1_000;
 const COMMIT_PATHS_MAX_BUFFER = 8 * 1024 * 1024;
+const UNTRACKED_PATHS = ["ls-files", "--others", "--exclude-standard", "-z"];
 
 async function gitPaths(
   executionRoot: string,
@@ -47,7 +51,7 @@ async function gitPaths(
 export async function commitPaths(
   executionRoot: string,
   scope: CommitPathScope,
-  timeoutMs: number = COMMIT_PATHS_TIMEOUT_MS,
+  timeoutMs: number = TERMINAL_HOOK_LIMITS.commitPaths,
 ): Promise<string[]> {
   if (scope === "staged")
     return gitPaths(
@@ -57,9 +61,111 @@ export async function commitPaths(
     );
   const [tracked, untracked] = await Promise.all([
     gitPaths(executionRoot, ["diff", "HEAD", "--name-only", "-z", "--no-renames"], timeoutMs),
-    gitPaths(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"], timeoutMs),
+    gitPaths(executionRoot, UNTRACKED_PATHS, timeoutMs),
   ]);
   return [...new Set([...tracked, ...untracked])];
+}
+
+/** The commit a merge under way brings in, or null without one; Git that cannot tell throws. */
+async function mergedRevision(executionRoot: string, timeoutMs: number): Promise<string | null> {
+  try {
+    const { stdout } = await run("git", ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], {
+      cwd: executionRoot,
+      timeout: timeoutMs,
+    });
+    return stdout.trim();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 1) return null;
+    throw error;
+  }
+}
+
+/** The exit codes of `git merge-tree` this check tells apart. */
+const MERGE_TREE_EXIT = { conflicts: 1, unknownOption: 129 };
+
+/** Why Git did not say what it makes of a merge by itself. */
+type UnreadMerge = "merge_tree_timed_out" | "merge_tree_unsupported" | "merge_tree_failed";
+
+function unreadMerge(error: { code?: unknown; killed?: unknown }): UnreadMerge {
+  if (error.killed === true) return "merge_tree_timed_out";
+  // Git before 2.38 has no `--write-tree`.
+  if (error.code === MERGE_TREE_EXIT.unknownOption) return "merge_tree_unsupported";
+  return "merge_tree_failed";
+}
+
+/**
+ * What Git alone makes of merging `merged`, as the tree it would commit, conflict marks included,
+ * or why it did not say.
+ */
+async function gitsOwnMerge(
+  executionRoot: string,
+  merged: string,
+  timeoutMs: number,
+): Promise<{ tree: string } | { unread: UnreadMerge }> {
+  const args = ["merge-tree", "--write-tree", "--no-messages", "HEAD", merged];
+  const options = {
+    cwd: executionRoot,
+    timeout: timeoutMs,
+    maxBuffer: COMMIT_PATHS_MAX_BUFFER,
+  };
+  let stdout: string;
+  try {
+    ({ stdout } = await run("git", args, options));
+  } catch (error) {
+    const failure = error as { code?: unknown; killed?: unknown; stdout?: unknown };
+    // A merge with conflicts names its tree all the same.
+    if (failure.code !== MERGE_TREE_EXIT.conflicts || typeof failure.stdout !== "string")
+      return { unread: unreadMerge(failure) };
+    stdout = failure.stdout;
+  }
+  const tree = /^[0-9a-f]{40,64}(?=\n|$)/u.exec(stdout)?.[0];
+  return tree === undefined ? { unread: "merge_tree_failed" } : { tree };
+}
+
+/**
+ * The commit's paths, none left out, and how they divide between the sides of the merge it ends,
+ * undefined when it ends none. All of it is read within `timeoutMs`. When Git does not say what it
+ * merged by itself, no document counts as edited, so each is asked about, and `unread` says why.
+ */
+async function commitChange(
+  executionRoot: string,
+  scope: CommitPathScope,
+  listed: Promise<readonly string[]>,
+  timeoutMs: number,
+): Promise<{
+  paths: readonly string[];
+  merge?: DocumentFreshnessMergeSides;
+  unread?: UnreadMerge;
+}> {
+  const until = performance.now() + timeoutMs;
+  const [paths, merged] = await Promise.all([listed, mergedRevision(executionRoot, timeoutMs)]);
+  if (merged === null) return { paths };
+  const left = () => Math.max(1, Math.floor(until - performance.now()));
+  const cached = scope === "staged" ? ["--cached"] : [];
+  const since = (revision: string) =>
+    gitPaths(
+      executionRoot,
+      ["diff", ...cached, "--name-only", "-z", "--no-renames", revision],
+      left(),
+    );
+  const [sinceMerged, gitsOwn, untracked] = await Promise.all([
+    since(merged),
+    gitsOwnMerge(executionRoot, merged, left()).then(async (own) =>
+      "tree" in own ? { edited: await since(own.tree) } : own,
+    ),
+    scope === "staged" ? [] : gitPaths(executionRoot, UNTRACKED_PATHS, left()),
+  ]);
+  const writtenHere = [...new Set([...sinceMerged, ...untracked])];
+  const here = new Set(writtenHere);
+  return {
+    paths,
+    merge: {
+      broughtIn: paths.filter((path) => !here.has(path)),
+      writtenHere,
+      editedHere: "unread" in gitsOwn ? [] : [...gitsOwn.edited, ...untracked],
+    },
+    ...("unread" in gitsOwn ? { unread: gitsOwn.unread } : {}),
+  };
 }
 
 /**
@@ -101,7 +207,7 @@ export async function freshnessNoticeAtCommit(input: {
     const { evidenceRoot, executionRoot } = roots;
     const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
     // `execFile` refuses a timeout that is not a whole number, and `left()` rarely is one.
-    const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
+    const listing = Math.floor(Math.min(TERMINAL_HOOK_LIMITS.commitPaths, left()));
     // Only Git's own hook runs where the commit starts. Before a command, HEAD says nothing about
     // it: the command may switch branches first. A miss without a start is kept, never cleared.
     const readStart = async () => {
@@ -111,24 +217,33 @@ export async function freshnessNoticeAtCommit(input: {
         ? undefined
         : repositorySnapshotGitHead(executionRoot, performance.now() + listing);
     };
-    const [paths, startRevision] = await Promise.all([
+    const [change, startRevision] = await Promise.all([
       listing <= 0
         ? null
-        : (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
+        : commitChange(
+            executionRoot,
+            scope,
+            (input.listPaths ?? commitPaths)(executionRoot, scope, listing),
+            listing,
+          ).catch(() => null),
       readStart().catch(() => undefined),
     ]);
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,
-      stagedPaths: paths,
+      stagedPaths: change?.paths ?? null,
+      merge: change?.merge,
       startRevision,
       now: input.now,
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
       callerStep: listing <= 0 ? "before_check" : "staged_paths",
     });
-    if (checked.notice === null || scope === "staged" || checked.status === "unchecked")
-      return checked.notice;
-    return `Lervo checked every change this command may commit, staged or not.\n${checked.notice}`;
+    if (checked.notice === null || checked.status === "unchecked") return checked.notice;
+    return [
+      ...(scope === "staged" ? [] : [DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED]),
+      checked.notice,
+      ...(change?.unread === undefined ? [] : [documentFreshnessUnreadMergeNotice(change.unread)]),
+    ].join("\n");
   } catch {
     return documentFreshnessUncheckedNotice("this commit", "store_unavailable");
   }
@@ -146,9 +261,7 @@ export async function lervoCommitHookInstalled(workingDirectory: string): Promis
   }
 }
 
-/** The provider hook's own bound for the check, inside the knowledge hook's provider timeout. */
-const PROVIDER_HOOK_FRESHNESS_MS = 1500;
-/** Time kept back from that bound so a check past it records itself as unchecked before then. */
+/** Kept back from the check's limit, so a check past it records itself as unchecked before then. */
 const PROVIDER_HOOK_RECORD_MS = 250;
 
 /**
@@ -163,7 +276,7 @@ export async function freshnessContextBeforeCommit(input: {
 }): Promise<string | null> {
   if (!input.calls.some((call) => call.kind === "action" && call.action === "commit")) return null;
   if (await lervoCommitHookInstalled(input.workingDirectory)) return null;
-  const deadline = performance.now() + PROVIDER_HOOK_FRESHNESS_MS;
+  const deadline = performance.now() + TERMINAL_HOOK_LIMITS.commitFreshness;
   return withinTerminalDeadline(deadline, "commit_freshness", () =>
     freshnessNoticeAtCommit({
       ...input,

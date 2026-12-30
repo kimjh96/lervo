@@ -16,6 +16,7 @@ export * from "./unchecked-turn-attention.js";
 export * from "./capture-source-attention.js";
 export * from "./git-push-attention.js";
 export * from "./linked-worktree-hook-attention.js";
+export * from "./hook-delivery-attention.js";
 export * from "./repository-rule-set-attention.js";
 export * from "./session-block-attention.js";
 export * from "./every-reply-attention.js";

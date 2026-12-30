@@ -18,6 +18,8 @@ export interface OwnerRuleNextCallSendBacksV1 {
   undelivered: number;
   /** Not sent back, since the owner had ended the rule by then; in none of the counts above. */
   ruleEnded: number;
+  /** Not sent back, since a record opened after the judgment covers it; in none of the counts above. */
+  covered: number;
   /** Of all these, those only the line check found, so not in `count`. */
   foundOnlyByLineCheck: number;
 }
@@ -55,7 +57,10 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
    * not say for which one; not in `sentBack`, which is then a lower bound.
    */
   heldUnnamed: number;
-  /** Of `notKnown`, held turns whose correction no judgment will reach. */
+  /**
+   * Of `notKnown`, held turns whose correction no judgment will reach. One whose judgment did not
+   * finish but confirmed the rule broken again is in `brokenAgain` alone.
+   */
   correctionUnchecked: number;
   /** The part sent back at a tool call; null when its records could not be read, so unknown. */
   atNextCall: OwnerRuleNextCallSendBacksV1 | null;

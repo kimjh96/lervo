@@ -1,8 +1,10 @@
 // ADR-0852, section 5 through the real CLI: a query run is recorded whatever it came to, and the
 // turn's `Stop` says which selected sources the turn read itself, or why that is unknown.
+import { execFile } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
@@ -11,7 +13,9 @@ import { runCli } from "../src/main.js";
 import { unmanagedTerminalCoordinates } from "../src/terminal-event-coordinates.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
 import { recordObservedTerminalTurn } from "../src/terminal-stop-observation.js";
+import { readTurnGovernance } from "../src/turn-governance-record.js";
 import { documentIdForPath } from "@lervo/context";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 import {
   removeTerminalHookRepositories,
   terminalEvents,
@@ -40,7 +44,7 @@ async function claudeTranscript(): Promise<string> {
 }
 
 /** Claude Code's lines for a tool call of the assistant message `id` and the result it showed. */
-const called = (id: string, name: string, input: Record<string, unknown>) =>
+const called = (id: string, name: string, input: Record<string, unknown>, content = "1\tshown") =>
   [
     {
       type: "assistant",
@@ -48,11 +52,18 @@ const called = (id: string, name: string, input: Record<string, unknown>) =>
     },
     {
       type: "user",
-      message: { content: [{ type: "tool_result", tool_use_id: `tu_${id}`, content: "1\tshown" }] },
+      message: { content: [{ type: "tool_result", tool_use_id: `tu_${id}`, content }] },
     },
   ]
     .map((line) => `${JSON.stringify(line)}\n`)
     .join("");
+
+const git = promisify(execFile);
+async function commitAll(root: string): Promise<void> {
+  const identity = ["-c", "user.email=t@example.invalid", "-c", "user.name=T"];
+  await git("git", ["-C", root, "add", "-A"]);
+  await git("git", [...identity, "-C", root, "commit", "-qm", "rules", "--no-verify"]);
+}
 
 async function query(root: string, sentence: string) {
   const err: string[] = [];
@@ -127,6 +138,41 @@ it("records the selected sources a turn read through its read tool at writer sch
     documentIds: [...new Set(pointers.map((pointer) => documentIdForPath(pointer.path)))],
     readCount: new Set([...pointers.map((pointer) => pointer.path), "login.ts"]).size,
   });
+}, 60_000);
+
+it("tells the governance check that a turn opened the part that names the file it changed (ADR-1132)", async () => {
+  const LIMIT = "src/limit.ts";
+  const PART = `The password limit lives in \`${LIMIT}\` and nowhere else.`;
+  const judged = async (output: string) => {
+    const transcriptPath = await claudeTranscript();
+    const root = await terminalHookRepository(28);
+    // Lines before the part, so that showing the part alone shows no run of the source.
+    const others = ["first", "second", "third"].map((at) => `The ${at} rule speaks of others.`);
+    await appendFile(resolve(root, "AGENTS.md"), ["", ...others, "", PART, ""].join("\n"));
+    await mkdir(resolve(root, "src"));
+    await writeFile(resolve(root, LIMIT), "export const maximum = 64;\n");
+    await commitAll(root);
+    const turn = { ...session, transcript_path: transcriptPath };
+    await terminalHook(root, { hook_event_name: "UserPromptSubmit", ...turn, prompt: "Raise it." });
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", session.session_id);
+    await query(root, "How should agents use repository knowledge?");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", undefined);
+    await appendFile(
+      transcriptPath,
+      called("msg_g", "Bash", { command: `grep -n ${LIMIT} AGENTS.md` }, output),
+    );
+    await writeFile(resolve(root, LIMIT), "export const maximum = 128;\n");
+    // A query may refresh the index, so the names this turn is judged by are stored after it.
+    await storeGoverningIndex(root, { "AGENTS.md": [LIMIT] });
+    await terminalHook(root, {
+      hook_event_name: "Stop",
+      ...turn,
+      last_assistant_message: "Done.",
+    });
+    return (await readTurnGovernance(root))?.turns;
+  };
+  expect(await judged(`9:${PART}`)).toMatchObject([{ governingCount: 1, missedCount: 0 }]);
+  expect(await judged("AGENTS.md")).toMatchObject([{ governingCount: 1, missedCount: 1 }]);
 }, 60_000);
 
 it("names the reads unknown when the turn's start in a transcript is not known", async () => {
@@ -231,6 +277,7 @@ it("reads a turn's query runs only when the turn is proven its own", async () =>
         recursive: true,
         force: true,
       });
+    const [prepared] = await terminalEvents(root, ["terminal.context.prepared"]);
     const unchanged = sha256("unchanged repository");
     const hookInput = {
       event: "Stop" as const,
@@ -251,6 +298,7 @@ it("reads a turn's query runs only when the turn is proven its own", async () =>
           repositoryChange: { beforeRevision: unchanged, afterRevision: unchanged, changed: false },
         } as TerminalLifecycleInspection,
         workspaceCheckpointEventId: null,
+        contextEventId: prepared!.eventId,
         occurredAt: new Date().toISOString(),
         environment: {},
       })

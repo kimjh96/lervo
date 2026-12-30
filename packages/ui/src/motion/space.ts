@@ -43,10 +43,29 @@ export function spaceStep(previous: string, next: string): SpaceStep {
   return before.leaving.length > 0 && after.leaving.length === 0 ? "settle" : "none";
 }
 
-/** An element's size on an axis, as laid out now, including a running animation's value. */
+/** The edges beside an element's content on an axis, which a content box leaves out of its size. */
+const EDGES = {
+  block: ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"],
+  inline: ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"],
+} as const;
+
+/**
+ * An element's size on an axis, as laid out now, including a running animation's value, but not the
+ * scale it is drawn at. A space takes the laid-out size: read as drawn, a reply field in a view that
+ * still rose from 0.98 was 45.08 px instead of 46, and moved to its own height for nothing
+ * (pli_3802d98e). An element without a laid-out size of its own, such as one inside a line of text,
+ * has only the one it is drawn at.
+ */
 export function sizeOf(element: Element, axis: SpaceAxis): number {
   const box = element.getBoundingClientRect();
-  return axis === "block" ? box.height : box.width;
+  const drawn = axis === "block" ? box.height : box.width;
+  // An element that is not displayed still answers with the size its styles ask for.
+  if (drawn === 0) return 0;
+  const style = getComputedStyle(element);
+  const size = Number.parseFloat(axis === "block" ? style.height : style.width);
+  if (Number.isNaN(size)) return drawn;
+  if (style.boxSizing === "border-box") return size;
+  return EDGES[axis].reduce((sum, edge) => sum + (Number.parseFloat(style[edge]) || 0), size);
 }
 
 type Margins = readonly [number, number];
@@ -103,12 +122,12 @@ export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.
  * slides instead of jumping (ADE motion, "Space"). What overflows the moving space along its axis
  * is clipped only while it moves. `hold` keeps the last size until the caller cancels the
  * animation, as a place whose old content still lays out at its full size needs; otherwise the
- * element returns to its natural size when the motion ends. `grows` is for a space that opens: what
- * its content grows by meanwhile is added to the whole move at once, as it is added once the space
- * is open. An opening that kept its first target clipped a reply that grew in it, and showed all of
- * that growth, 132 px, in the frame it ended (pli_8f19fa2d). An element that opens or closes moves
- * its margins with its size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
- * the Web Animations API, or when the sizes match.
+ * element returns to its natural size when the motion ends. `grows` is for a space that opens and
+ * goes on to what its content grows to meanwhile, from the size on screen (`growsWith`). An element
+ * that opens or closes moves its margins with its size, so they never jump when it mounts or
+ * unmounts. `keeps` names what it holds along a line: each keeps the width it has now until the move
+ * ends, so words that shorten to their room are uncovered whole instead of being cut anew in every
+ * frame. Nothing moves under reduced motion, without the Web Animations API, or when the sizes match.
  */
 export function moveSpace(
   element: HTMLElement,
@@ -119,6 +138,7 @@ export function moveSpace(
     duration: number;
     hold: boolean;
     grows?: boolean;
+    keeps?: readonly HTMLElement[];
     margins?: { from: Margins; to: Margins };
   },
 ): Animation | null {
@@ -137,34 +157,58 @@ export function moveSpace(
   // Only the moving axis clips, so what paints outside the content across it, such as a working
   // mark's ring, stays whole while an inline place closes.
   const clipped = block ? "overflow-y" : "overflow-x";
+  const kept = move.keeps?.map((held) => [held, sizeOf(held, move.axis)] as const) ?? [];
   element.style.setProperty(clipped, "clip");
-  const frames = (grown: number) => [
-    frame(Math.max(0, move.from + grown), move.margins?.from),
-    frame(move.to + grown, move.margins?.to),
-  ];
-  const animation = startMotion(element, frames(0), {
+  for (const [held, size] of kept) held.style.setProperty("min-width", `${size}px`);
+  const ends = [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)];
+  const animation = startMotion(element, ends, {
     duration: move.duration,
     easing: motion.fadeEasing,
     fill: "forwards",
   });
   latestMove.set(element, animation);
-  if (move.grows === true)
-    onContentResize(element, animation, () => {
-      const effect = animation.effect as KeyframeEffect;
-      // Without its keyframes the element lays out at the size its content has now.
-      effect.setKeyframes([]);
-      effect.setKeyframes(frames(sizeOf(element, move.axis) - move.to));
-    });
+  if (move.grows === true) growsWith(element, animation, move, frame);
   // A cancelled move reports it later, after the move that replaced it has begun: only the
   // element's latest move ends the clipping, so the content never shows outside a space that
   // still moves, as a mark that came back did outside its row's working ring (2026-11-30).
   animation.addEventListener("cancel", () => {
-    if (latestMove.get(element) === animation) element.style.removeProperty(clipped);
+    if (latestMove.get(element) !== animation) return;
+    element.style.removeProperty(clipped);
+    for (const [held] of kept) held.style.removeProperty("min-width");
   });
   animation.addEventListener("finish", () => {
     if (!move.hold) animation.cancel();
   });
   return animation;
+}
+
+/**
+ * Takes an opening space on to what its content grows to while it opens: from the size on screen, over
+ * the time the opening has left, so it ends when it would have. An opening that kept its first target
+ * showed all of the growth in the frame it ended, 132 px (pli_8f19fa2d). One that added the growth to
+ * both its ends showed it all in the next frame instead, 55 px for a reply whose lines came in its
+ * first moments (pli_e47fb490).
+ */
+function growsWith(
+  element: HTMLElement,
+  animation: Animation,
+  move: { axis: SpaceAxis; to: number; duration: number; margins?: { to: Margins } },
+  frame: (size: number, margins: Margins | undefined) => Keyframe,
+): void {
+  let to = move.to;
+  onContentResize(element, animation, () => {
+    const effect = animation.effect as KeyframeEffect;
+    const running = effect.getKeyframes();
+    const stands = frame(sizeOf(element, move.axis), move.margins && marginsOf(element, move.axis));
+    // Without its keyframes the element lays out at the size its content has now.
+    effect.setKeyframes([]);
+    const natural = sizeOf(element, move.axis);
+    if (natural === to) return effect.setKeyframes(running);
+    to = natural;
+    // Offsets count along the move's own easing, so the way that is left goes on along the same curve.
+    const gone = effect.getComputedTiming().progress ?? 0;
+    effect.setKeyframes([stands, { ...stands, offset: gone }, frame(to, move.margins?.to)]);
+  });
 }
 
 /**
@@ -261,12 +305,24 @@ export function resizeMove(
   return { axis: "block", from, to, duration: motion.leaveMs, hold: false };
 }
 
+/** The height an element lays out at without its running move. */
+function heightWithout(element: Element, move: Animation): number {
+  const effect = move.effect as KeyframeEffect;
+  const frames = effect.getKeyframes();
+  effect.setKeyframes([]);
+  const height = sizeOf(element, "block");
+  effect.setKeyframes(frames as unknown as Keyframe[]);
+  return height;
+}
+
 /**
  * Moves an element's height when its own content changes it in place, like a disclosure, instead
  * of letting it jump (owner rule: space that comes or goes collapses and expands like a disclosure).
  * That includes a change in the middle of another motion, such as a count whose place opens and
  * pushes an action to a second row. A change in the middle of a move continues from the height on
- * screen. A change that comes with a new width, such as the window narrowing, takes effect at once,
+ * screen, and a render that leaves the height the move goes to leaves the move alone: begun again at
+ * each letter typed, a reply's new line took up to 1.4 s to get its space (Orin, pli_a9279f20). A
+ * change that comes with a new width, such as the window narrowing, takes effect at once,
  * and nothing moves under reduced motion (`moveSpace`). Returns the ref for the element.
  */
 export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
@@ -275,8 +331,11 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
   const animation = useRef<Animation | null>(null);
   // Moves from the last height to the one laid out now; `widened` takes it at once instead.
   const follow = useCallback((node: T, widened: boolean) => {
-    const running = onItsWay(animation.current);
-    const from = running ? sizeOf(node, "block") : (last.current?.height ?? null);
+    const running = onItsWay(animation.current) ? animation.current : null;
+    const goesTo = last.current?.height ?? null;
+    if (running !== null && !widened && resizeMove(goesTo, heightWithout(node, running)) === null)
+      return;
+    const from = running === null ? goesTo : sizeOf(node, "block");
     animation.current?.cancel();
     const to = sizeOf(node, "block");
     last.current = { width: sizeOf(node, "inline"), height: to };

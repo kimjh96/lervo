@@ -31,6 +31,8 @@ export interface CliIo {
    * handed is the one delivered, once it settles.
    */
   answer?: (stdout: string | Promise<string>) => void;
+  /** Whether the hook process that asked the context server still waits; its own always does. */
+  awaited?: () => boolean;
 }
 
 export interface CliServices {
@@ -66,5 +68,8 @@ export interface CliServices {
   /** Test seam: the ADR-0685 resident observation `lervo upgrade` reports. */
   observeCliResidents?: ObserveCliResidents | undefined;
 }
+
+/** What every command gets by default. `terminal` alone observes its stages, so it adds that one. */
+export type CommandServices = Omit<CliServices, "createTerminalStageObservation">;
 
 export type CliServiceOverrides = Partial<CliServices>;

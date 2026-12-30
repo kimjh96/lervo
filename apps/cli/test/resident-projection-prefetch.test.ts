@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ports = vi.hoisted(() => ({
   health: vi.fn(),
@@ -7,7 +7,9 @@ const ports = vi.hoisted(() => ({
   head: vi.fn(),
   recorded: vi.fn(),
   record: vi.fn(),
+  bundle: vi.fn(),
 }));
+vi.mock("../src/checkout-bundle-refresh.js", () => ({ refreshCheckoutBundle: ports.bundle }));
 vi.mock("../src/repository-health-prefetch.js", () => ({
   prefetchRepositoryHealth: ports.health,
 }));
@@ -25,7 +27,12 @@ vi.mock("@lervo/repository-knowledge-runtime", () => ({
   repositoryHeadIdentity: ports.head,
 }));
 
-import { prefetchResidentProjections } from "../src/resident-projection-prefetch.js";
+import { prefetchResidentProjections as prefetch } from "../src/resident-projection-prefetch.js";
+
+const keepReadings = vi.fn();
+const tellBundleRefresh = vi.fn();
+const prefetchResidentProjections = (checkout: string) =>
+  prefetch(checkout, null, keepReadings, tellBundleRefresh);
 
 let root = 0;
 let cache: string | null;
@@ -40,6 +47,8 @@ beforeEach(() => {
   });
   ports.recorded.mockReset().mockResolvedValue({ current: true, recordedAt: new Date() });
   ports.record.mockReset().mockResolvedValue("recorded");
+  ports.bundle.mockReset().mockResolvedValue({ status: "current" });
+  tellBundleRefresh.mockReset();
   ports.head.mockReset().mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null });
 });
 
@@ -49,7 +58,7 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   const checkout = `/fixture-${root}`;
   await prefetchResidentProjections(checkout);
   await settle();
-  expect(ports.snapshot).toHaveBeenCalledWith(checkout, "sha256:after-commit");
+  expect(ports.snapshot).toHaveBeenCalledExactlyOnceWith(checkout, "sha256:after-commit");
   // Nothing moved: no scan. An index rewrite alone (git status, git add) is no commit either.
   ports.head.mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null, index: ["9", "9"] });
   await prefetchResidentProjections(checkout);
@@ -132,7 +141,11 @@ it("records the lifecycle again once the recorded one is earlier and an hour old
   ports.recorded.mockResolvedValue(recordedAgo(HOUR + 60_000));
   await prefetchResidentProjections(`/fixture-${root}`);
   await settle();
-  expect(ports.record).toHaveBeenCalledExactlyOnceWith(`/fixture-${root}`, "sha256:after-commit");
+  expect(ports.record).toHaveBeenCalledExactlyOnceWith(
+    `/fixture-${root}`,
+    "sha256:after-commit",
+    keepReadings,
+  );
 });
 
 it("tries a checkout's lifecycle once an hour even when nothing was kept", async () => {
@@ -191,4 +204,81 @@ it("leaves the lifecycle for a later refresh while a snapshot scan runs", async 
   await prefetchResidentProjections(`/fixture-${root}`);
   expect(ports.record).toHaveBeenCalledTimes(1);
   await settle();
+});
+
+describe("the checkout's generated knowledge (ADR-1139)", () => {
+  const checkout = () => `/fixture-${root}`;
+  const moveTo = (revision: string) => {
+    cache = revision;
+    ports.health.mockResolvedValue({ revision, failure: null });
+  };
+  /** Refreshes after `minutes` more and answers how often the bundle was looked at so far. */
+  const looksAfter = async (minutes: number) => {
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    await prefetchResidentProjections(checkout());
+    await settle();
+    return ports.bundle.mock.calls.length;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    moveTo("sha256:first");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is looked at again only once the revision moved and an hour passed", async () => {
+    expect(await looksAfter(0)).toBe(1);
+    expect(await looksAfter(120)).toBe(1);
+    moveTo("sha256:second");
+    expect(await looksAfter(0)).toBe(2);
+    moveTo("sha256:third");
+    expect(await looksAfter(59)).toBe(2);
+    expect(await looksAfter(1)).toBe(3);
+    expect(ports.bundle).toHaveBeenCalledWith(checkout());
+    expect(tellBundleRefresh).not.toHaveBeenCalled();
+  });
+
+  it("is looked at every hour while a failure or the owner's hold keeps it back", async () => {
+    const failed = { status: "failed", code: "knowledge_plan_stale", detail: null };
+    const ownerHold = { status: "held", code: "repository_owner_hold" };
+    const blocked = { status: "held", code: "knowledge_plan_blocked" };
+    ports.bundle
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(ownerHold)
+      .mockResolvedValueOnce(blocked);
+    expect(await looksAfter(0)).toBe(1);
+    expect(await looksAfter(59)).toBe(1);
+    expect(await looksAfter(1)).toBe(2);
+    expect(await looksAfter(60)).toBe(3);
+    // Only a changed file can end what holds a plan back.
+    expect(await looksAfter(60)).toBe(3);
+    expect(tellBundleRefresh.mock.calls).toEqual(
+      [failed, ownerHold, blocked].map((refresh) => [checkout(), refresh]),
+    );
+  });
+
+  it("is not looked at when only the lifecycle has to be recorded again", async () => {
+    expect(await looksAfter(0)).toBe(1);
+    const recorded = ports.record.mock.calls.length;
+    ports.recorded.mockResolvedValue(recordedAgo(2 * HOUR));
+    expect(await looksAfter(120)).toBe(1);
+    expect(ports.record).toHaveBeenCalledTimes(recorded + 1);
+  });
+
+  it("is rebuilt before the lifecycle is recorded, in the one slot of every checkout", async () => {
+    let finish!: (refresh: unknown) => void;
+    ports.recorded.mockResolvedValue(null);
+    ports.bundle.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await prefetchResidentProjections(checkout());
+    await prefetchResidentProjections(`${checkout()}-other`);
+    expect([ports.bundle.mock.calls.length, ports.record.mock.calls.length]).toEqual([1, 0]);
+    finish({ status: "rebuilt", files: 26 });
+    await settle();
+    expect(ports.record).toHaveBeenCalledTimes(1);
+    expect(tellBundleRefresh).toHaveBeenCalledExactlyOnceWith(checkout(), {
+      status: "rebuilt",
+      files: 26,
+    });
+  });
 });

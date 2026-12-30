@@ -6,19 +6,32 @@ import {
   readdir,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  scanConfiguredRepositoryKnowledge,
+  snapshotConfiguredKeepingFiles,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { terminalKnowledgeSnapshotId } from "../src/terminal-knowledge-snapshot.js";
 import {
   captureTerminalRepositorySnapshot,
   withTerminalSnapshotDeadline,
 } from "../src/terminal-repository-snapshot.js";
+
+vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@lervo/repository-knowledge")>();
+  return {
+    ...original,
+    snapshotConfiguredKeepingFiles: vi.fn(original.snapshotConfiguredKeepingFiles),
+  };
+});
 
 const roots: string[] = [];
 const cachePath = ".lervo/state/cache/terminal-knowledge-snapshot.json";
@@ -51,6 +64,73 @@ describe("terminal knowledge snapshot persistence", () => {
     ).resolves.toMatch(/^ksnap_[a-f0-9]{24}$/u);
     expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
       repositoryRevision: revision,
+    });
+  });
+
+  it("caches from kept readings the identity a scan of every file has", async () => {
+    const { root, target } = await repository();
+    for (const content of ["export const first = 1;\n", "export const second = 2;\n"]) {
+      await writeFile(resolve(root, "main.ts"), content);
+      const { revision } = await captureTerminalRepositorySnapshot(root);
+      const whole = (await scanConfiguredRepositoryKnowledge(root)).scan.snapshotId;
+      expect(await terminalKnowledgeSnapshotId(root, revision)).toBe(whole);
+      await access(
+        resolve(root, ".lervo/state/knowledge/indexes/query-preparation/file-reads.cache"),
+      );
+      expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+        repositoryRevision: revision,
+        sourceSnapshotId: whole,
+      });
+    }
+  });
+
+  it("does not cache the identity of bytes that were put back during the scan", async () => {
+    const { root, target } = await repository();
+    const main = resolve(root, "main.ts");
+    await writeFile(main, "export const first = 1;\n");
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const whole = (await scanConfiguredRepositoryKnowledge(root)).scan.snapshotId;
+    const scan = vi.mocked(snapshotConfiguredKeepingFiles).getMockImplementation()!;
+    vi.mocked(snapshotConfiguredKeepingFiles).mockImplementationOnce(async (path) => {
+      await writeFile(main, "export const between = 2;\n");
+      const snapshot = await scan(path);
+      await writeFile(main, "export const first = 1;\n");
+      return snapshot;
+    });
+    expect(await terminalKnowledgeSnapshotId(root, revision)).not.toBe(whole);
+    await expect(access(target)).rejects.toThrow();
+
+    expect(await terminalKnowledgeSnapshotId(root, revision)).toBe(whole);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      repositoryRevision: revision,
+      sourceSnapshotId: whole,
+    });
+  });
+
+  it("caches an identity beside files whose bytes it does not name, however new they are", async () => {
+    const { root, target } = await repository();
+    const later = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const files = { "shot.png": "p", "big.txt": "a".repeat(1_100_000), "rows.dat": "1\x002" };
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(resolve(root, name), content);
+      if (name !== "shot.png") await utimes(resolve(root, name), later, later);
+    }
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const snapshotId = await terminalKnowledgeSnapshotId(root, revision);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      repositoryRevision: revision,
+      sourceSnapshotId: snapshotId,
+    });
+  });
+
+  it("caches the first identity of a checkout that has no Lervo state yet", async () => {
+    const { root, target } = await repository();
+    await rm(resolve(root, ".lervo/state"), { recursive: true, force: true });
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    await rm(resolve(root, ".lervo/state"), { recursive: true, force: true });
+    const snapshotId = await terminalKnowledgeSnapshotId(root, revision);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      sourceSnapshotId: snapshotId,
     });
   });
 

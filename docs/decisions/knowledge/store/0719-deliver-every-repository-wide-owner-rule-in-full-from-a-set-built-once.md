@@ -7,6 +7,7 @@ Amended by: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session
 Amended by: [ADR-0970](call-acts/0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (the start after an emptied context also prints the scoped rules for the files the turn wrote)
 Amended by: [ADR-1046](delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (a prompt whose hook failed or was not served ends with the rules for every reply)
 Amended by: [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md) (the set also holds each narrower rule that is judged in the agent's words)
+Amended by: [ADR-1096](call-acts/1096-give-a-start-enough-parts-for-every-rule-its-session-is-due.md) (eight part handlers)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [ADR-0677](../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context

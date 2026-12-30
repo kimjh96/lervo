@@ -21,9 +21,13 @@ import {
   createKnowledgeConvergenceOwnership,
 } from "./knowledge-convergence-ownership.js";
 import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
-import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
+import {
+  knowledgeWorkerFailureLine,
+  type HostResidentFailureSubject,
+} from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { recordedRefresh } from "./repository-health-refresh-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
 import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
@@ -33,6 +37,8 @@ import {
   stampedTextLine,
   type ResidentLogStamp,
 } from "./resident-log-stamp.js";
+import { slowProjectionLine } from "./slow-projection-line.js";
+import type { StartResidentProjections } from "./resident-projection-process.js";
 import { readCliPackageVersion } from "./version-command.js";
 import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
@@ -115,11 +121,12 @@ export async function runKnowledgeWorkerCommand(
   args: readonly string[],
   io: { cwd: string; stdout(message: string): void; stderr(message: string): void },
   /**
-   * The full CLI refreshes the core health projection each watch cycle. One-shot cycles
+   * The full CLI refreshes the core health projection each watch cycle, in a process of its own
+   * (pli_6f743315) that this command ends. One-shot cycles
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
   options: {
-    refreshHealth?: (root: string, movedAt: Date) => Promise<void>;
+    startProjections?: StartResidentProjections;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
     /** The host's load averages each failure line reads; `os.loadavg` by default. */
@@ -149,6 +156,17 @@ export async function runKnowledgeWorkerCommand(
       const activity = residentActivity();
       const conditions = () =>
         residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
+      const projections = options.startProjections?.((slow) =>
+        io.stderr(slowProjectionLine(slow, stamp(), conditions())),
+      );
+      const root = storage.paths.repositoryRoot;
+      const onFailure = (error: unknown, subject: HostResidentFailureSubject) =>
+        io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
+      const refresh =
+        projections &&
+        recordedRefresh(projections.refresh, (_root, error) =>
+          onFailure(error, "health_refresh_record"),
+        );
       const stop = startAutonomousKnowledgeWorker({
         activity,
         storage,
@@ -162,12 +180,9 @@ export async function runKnowledgeWorkerCommand(
             now: () => new Date(),
           }),
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-        ...(options.refreshHealth === undefined
+        ...(refresh === undefined
           ? {}
-          : {
-              refreshHealth: (movedAt) =>
-                options.refreshHealth!(storage.paths.repositoryRoot, movedAt),
-            }),
+          : { refreshHealth: (movedAt, ended) => refresh(root, movedAt, ended) }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onMemoryCheck: (result) =>
           io.stdout(
@@ -196,21 +211,13 @@ export async function runKnowledgeWorkerCommand(
               conditions: conditions(),
             }),
           ),
-        onFailure: (error, subject) =>
-          io.stderr(
-            knowledgeWorkerFailureLine(
-              error,
-              storage.paths.repositoryRoot,
-              stamp(),
-              conditions(),
-              subject,
-            ),
-          ),
+        onFailure,
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);
       } finally {
         await stop();
+        projections?.stop();
         await storage.close();
       }
       return 0;

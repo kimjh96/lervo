@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeWorkerLockHolder } from "@lervo/repository-knowledge-compiler";
 import type {
   KnowledgeConvergenceStatus,
   RepositoryKnowledgeJobOutcome,
@@ -17,6 +18,13 @@ export type KnowledgeCycleYieldReason =
   /** ADR-0982: another repository waited while this cycle's time with the slot was spent. */
   | "knowledge_cycle_yielded_to_waiting_repository";
 
+/** What kept a cycle off the repository although it had its turn; its work stays due. */
+export type KnowledgeCycleHeldOffReason =
+  /** Another worker or the resident's own turn held the worker lock; `heldBy` says which. */
+  | "knowledge_worker_lock_held"
+  /** Another running process was writing knowledge into the repository. */
+  | "knowledge_materialization_busy";
+
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
   storage: ProjectStorage;
@@ -26,8 +34,9 @@ export interface KnowledgeWorkerCycleInput {
   signal?: AbortSignal;
   maximumStages?: number;
   /**
-   * The provider calls owner-turn work may make in one turn, and the calls everything after it
-   * shares (ADR-0881). Residents pass one; explicit one-shot workers retain their stage ceiling.
+   * The provider calls the steps outside the owner-turn work share in one turn (ADR-0881); each part
+   * of that work has a bound of its own (ADR-1140). Residents pass one; explicit one-shot workers
+   * retain their stage ceiling.
    */
   maximumProviderCallsPerTurn?: number;
   /**
@@ -85,7 +94,9 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
-      reason?: KnowledgeCycleYieldReason | "repository_owner_hold";
+      reason: KnowledgeCycleYieldReason | KnowledgeCycleHeldOffReason | "repository_owner_hold";
+      /** Who held the worker lock; present only with `knowledge_worker_lock_held`. */
+      heldBy?: KnowledgeWorkerLockHolder;
       /** As in a processed cycle. */
       terminalSkillsUnkept?: string;
       /**
@@ -132,13 +143,15 @@ export type KnowledgeWorkerCycleOutcome =
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */
       freshness?: DocumentFreshnessCycleResult;
       /**
-       * Every third cycle's step before the other stages, which applies only in the store view;
-       * absent on the others and when it did not finish. It is kept apart from `freshness`: while a
+       * The reserved step of every third cycle, which applies only in the store view; absent on the
+       * others and when it did not finish. It is kept apart from `freshness`: while a
        * backlog held convergence open, each line said only `yielded`, although preparation had
        * checked the repository.
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;
+      /** As in a busy cycle: only when the preparation ended the turn between two of their parts. */
+      ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
       /**
        * Why this cycle could not keep how its skill observation ended, so no attention item shows it
        * (pli_eab4a2b1); absent when it was kept.
@@ -148,10 +161,10 @@ export type KnowledgeWorkerCycleOutcome =
 
 /**
  * What a cycle's earlier steps found, each written once its step finished. Every outcome after them
- * carries this, `ownerTurnsUnkept` only when it is busy; a cycle that a later stage fails has no
+ * carries this, `ownerTurnsUnkept` only without the whole result of that work; a cycle that a later stage fails has no
  * outcome, only its error.
  */
 export type KeptFindings = Omit<
   Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>,
-  "status" | "reason"
+  "status" | "reason" | "heldBy"
 >;

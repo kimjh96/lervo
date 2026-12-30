@@ -1,0 +1,54 @@
+/* The reply card and "Jump to latest" float over the conversation on glass (visual language,
+   "Floating controls"). Only the controls take pointer input; the gaps scroll the conversation. */
+.dock {
+  position: absolute;
+  z-index: var(--stack-dock);
+  inset-block-end: 0;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+/* While the person reads earlier turns, the conversation runs under the working line, so the
+   line fades out until the view is back at the live end; the sidebar's ring and the reply card's
+   stop button still show the work (2026-11-28). The line stays mounted while it hides, so its
+   opened list and its row's height hold; `Presence`, which unmounts what leaves, would lose both
+   (ADE motion, "Following the stream"). */
+.dock [data-working-line] {
+  transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.dock:not([data-live]) [data-working-line] {
+  opacity: 0;
+  transition-duration: var(--motion-duration-leave);
+}
+
+/* "Jump to latest" floats centered just above the dock. Its place is positioned, not the button:
+   the rise arrival moves the button's layer with a transform, and a transformed layer becomes the
+   box an absolutely placed button is laid out in, so the button started right of center and moved
+   back when the arrival ended (2026-11-28). */
+.dock > .jump {
+  /* It hangs from the dock, so it scales from its bottom edge (ADE motion, principle 13). */
+  --overlay-origin: bottom center;
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-8));
+  /* The room at both sides belongs to this place, whose width is known: a share taken from the
+     card's own width folded its line early and set it left of the button. */
+  inset-inline: var(--space-32);
+  /* A jump that could not show the newest page says why just above the button, which stays where it
+     is: the two hang from the bottom edge, so the card takes its room upward. */
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+  pointer-events: none;
+}
+
+.jump button {
+  pointer-events: auto;
+}

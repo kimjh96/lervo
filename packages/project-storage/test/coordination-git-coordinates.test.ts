@@ -47,10 +47,12 @@ async function linkedWorktree() {
   return { main, worktree, gitDirectory };
 }
 
-/** Runs `operation` with a PATH that cannot reach Git, so any Git observation fails. */
-async function withoutGit<T>(operation: () => Promise<T>): Promise<T> {
+/** Runs `operation` with a Git that refuses to answer, which the checkout's files never overrule. */
+async function whileGitRefuses<T>(operation: () => Promise<T>): Promise<T> {
   const path = process.env.PATH;
-  process.env.PATH = await temporaryDirectory();
+  const directory = await temporaryDirectory();
+  await writeFile(resolve(directory, "git"), "#!/bin/sh\nexit 128\n", { mode: 0o755 });
+  process.env.PATH = directory;
   try {
     return await operation();
   } finally {
@@ -58,19 +60,21 @@ async function withoutGit<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Asserts that the coordinates come back without Git, so no Git process ran. */
+/** Asserts that the coordinates come back while Git refuses, so Git was not asked. */
 async function reuses(root: string, expected: unknown, discovery?: GitDiscovery) {
-  await withoutGit(() =>
+  await whileGitRefuses(() =>
     expect(gitCoordinates(root, discovery === undefined ? {} : { discovery })).resolves.toEqual(
       expected,
     ),
   );
 }
 
-/** Asserts that Git is asked: without Git on PATH the root reads as outside Git. */
+/** Asserts that Git is asked: while it refuses, which repository the root is in is unknown. */
 async function asksGit(root: string, discovery?: GitDiscovery) {
-  await withoutGit(() =>
-    expect(gitCoordinates(root, discovery === undefined ? {} : { discovery })).resolves.toBeNull(),
+  await whileGitRefuses(() =>
+    expect(
+      gitCoordinates(root, discovery === undefined ? {} : { discovery }),
+    ).rejects.toMatchObject({ code: "coordination_git_unanswered" }),
   );
 }
 
@@ -123,7 +127,9 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
     const observed = await gitCoordinates(worktree);
     await writeFile(resolve(gitDirectory, "HEAD"), "not a reference\n");
     await asksGit(worktree);
-    await expect(gitCoordinates(worktree)).resolves.toBeNull();
+    await expect(gitCoordinates(worktree)).rejects.toMatchObject({
+      code: "coordination_git_unanswered",
+    });
     await writeFile(resolve(gitDirectory, "HEAD"), "ref: refs/heads/main\n");
     await expect(gitCoordinates(worktree)).resolves.toEqual(observed);
   });
@@ -138,6 +144,15 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
     expect(moved?.gitDirectory).toBe(other.gitDirectory);
     expect(moved?.commonDirectory).not.toBe(resolve(main, ".git"));
     await reuses(worktree, moved);
+  });
+
+  it("asks Git once for both discoveries when no variable tells them apart", async () => {
+    const { worktree } = await linkedWorktree();
+    const observed = await gitCoordinates(worktree, { discovery: "path" });
+    await reuses(worktree, observed, "environment");
+    const other = await linkedWorktree();
+    const fromEnvironment = await gitCoordinates(other.worktree);
+    await reuses(other.worktree, fromEnvironment, "path");
   });
 
   it("reuses path discovery while GIT_DIR is set, and environment discovery never", async () => {
@@ -165,6 +180,43 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
       delete process.env.GIT_CEILING_DIRECTORIES;
     }
   });
+
+  // Git reads each of these alone as well, and each moves another part of its answer.
+  it.each([
+    {
+      variable: "GIT_WORK_TREE",
+      value: (other: string) => other,
+      moved: (other: string) => ({ topLevel: other }),
+    },
+    {
+      variable: "GIT_COMMON_DIR",
+      value: (other: string) => resolve(other, ".git"),
+      moved: (other: string) => ({ commonDirectory: resolve(other, ".git") }),
+    },
+  ])(
+    "keeps the two discoveries apart when only $variable is set",
+    async ({ variable, value, moved }) => {
+      const { main, worktree, gitDirectory } = await linkedWorktree();
+      const other = await linkedWorktree();
+      const fromFiles = {
+        topLevel: worktree,
+        gitDirectory,
+        commonDirectory: resolve(main, ".git"),
+      };
+      process.env[variable] = value(other.main);
+      try {
+        await expect(gitCoordinates(worktree, { discovery: "path" })).resolves.toEqual(fromFiles);
+        await expect(gitCoordinates(worktree, { discovery: "environment" })).resolves.toEqual({
+          ...fromFiles,
+          ...moved(other.main),
+        });
+        await asksGit(worktree, "environment");
+        await reuses(worktree, fromFiles, "path");
+      } finally {
+        delete process.env[variable];
+      }
+    },
+  );
 
   it("remembers Git's answer only when it names the directories the inputs lead to", async () => {
     const { worktree } = await linkedWorktree();

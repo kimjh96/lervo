@@ -29,11 +29,6 @@ export type KnowledgeToolCall =
        * but none of its paths counts as written.
        */
       readonly possible?: true;
-      /**
-       * The absolute directories, other than the call's working directory, that such a program runs
-       * in, so what it wrote there can be looked for.
-       */
-      readonly directories?: readonly string[];
     }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
@@ -86,9 +81,18 @@ export interface KnowledgeTurnCall {
  * a hook, or another agent wrote are never entries. `line` is the position, in the lines read, of
  * the line the entry starts on, so a judgment can say where in the transcript a break was written
  * (ADR-0854); a message the provider wrote over several lines starts on its first.
+ *
+ * `retold` marks a message whose wording is the provider's: the person was shown it as the agent's,
+ * and it says what the agent said, but the transcript does not hold the agent's own words. It can
+ * tell whom a message named; it can never show how the agent speaks.
  */
 export type KnowledgeTurnEntry =
-  | { readonly kind: "text"; readonly text: string; readonly line: number }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly line: number;
+      readonly retold?: true;
+    }
   | {
       readonly kind: "tool";
       readonly toolName: string;
@@ -132,6 +136,11 @@ export interface KnowledgeDeliveryReading {
    * cut or moved to a file.
    */
   readonly contextCharacterLimit: number;
+  /**
+   * The longest hook answer the provider was seen to show the model whole, or null where no run has
+   * shown one. `contextCharacterLimit` is Lervo's own bound and may be lower.
+   */
+  readonly wholeAnswerCharacters: number | null;
   /** The tools the pre-tool hook sends, as the hook's matcher takes them, such as `Read|Bash`. */
   readonly knowledgeTools: string;
   /**
@@ -145,6 +154,18 @@ export interface KnowledgeDeliveryReading {
    * the summary. False for a provider that does not, or where no run has shown it.
    */
   readonly compactionTakesInstruction: boolean;
+  /**
+   * Whether the provider itself wrote all of `prompt`, to tell the agent that work it left running
+   * has ended: what a tool's result would have said, and nobody's words. Absent for a provider
+   * that sends no such prompt, or where no run has shown one.
+   */
+  providerNotice?(prompt: string): boolean;
+  /**
+   * The provider process whose hook has `environment`, or null when it names none. A clear keeps the
+   * process and changes the session's ID, while a provider that an agent starts is another process
+   * with the same inherited variables (ADR-1099). Absent for a provider that never tells.
+   */
+  sessionProcess?(environment: Readonly<Record<string, string | undefined>>): string | null;
   /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
@@ -202,7 +223,8 @@ export interface KnowledgeDeliveryReading {
   /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
-   * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot
+   * that does not read contributes nothing. A line that gives nothing when read alone gives nothing
+   * among others either, so a caller may leave it out and keep a long turn within memory. Absent for a provider whose transcript Lervo cannot
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
@@ -231,6 +253,11 @@ export interface KnowledgeDeliveryReading {
    * where a turn's prompt is: such a turn is judged on its last message alone.
    */
   turnPrompt?(transcriptLine: string): string | null;
+  /**
+   * The words of a line that `turnPrompt` names as a turn's prompt, without what is no text; null
+   * for any other line. A provider that has `turnPrompt` has it too.
+   */
+  turnPromptText?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /**

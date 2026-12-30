@@ -66,7 +66,7 @@ export function Presence(props: {
    * holds its button's: the place never opens or closes, so nothing beside it moves, and content
    * only fades in and out.
    */
-  held?: boolean;
+  held?: boolean | undefined;
   /**
    * Whether a change waits for the shown content's dwell (rule 2). It is false for a change the
    * person made, such as closing what they opened, and for a failure, which shows at once. A

@@ -5,20 +5,30 @@ import {
   canonicalJson,
   decideOwnerRuleTurn,
   ownerRuleTurnCheckInstruction,
+  ownerRuleTurnCheckInTurnInstruction,
+  ownerRuleTurnCheckInTurnRequest,
   ownerRuleTurnCheckRequest,
   ownerRuleTurnJudgmentInstruction,
   ownerRuleTurnJudgmentRequest,
   ownerRuleTurnSuspects,
   parseOwnerRuleTurnCheck,
+  parseOwnerRuleTurnCheckInTurn,
   parseOwnerRuleTurnJudgment,
+  parseTurnPromiseCheck,
+  parseTurnPromiseOlderWork,
   sha256,
   TURN_PROMISE_REQUIREMENT_ID,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
+  turnPromiseCheckWork,
+  turnPromiseOlderWork,
+  turnPromiseOlderWorkInstruction,
+  turnPromiseOlderWorkRequest,
   type OwnerRuleTurnAnswer,
   type OwnerRuleTurnEvidence,
   type OwnerRuleTurnRuleDecision,
   type OwnerRuleTurnSubject,
+  type OwnerRuleTurnSuspect,
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonUsage } from "@lervo/repository-knowledge-compiler";
 import type { ProviderJsonRequest } from "@lervo/schemas";
@@ -39,9 +49,14 @@ export type OwnerRuleTurnCallAnswer =
   | { status: "answered"; value: unknown; usage?: ProviderJsonUsage | null }
   | { status: "failed"; reason: "call_failed" | "timeout"; notCalled?: true };
 
-/** Runs one no-capability call in a fresh session, so the check never sees the judgment's. */
+/**
+ * Runs one no-capability call in a fresh session, so the check never sees the judgment's. `tier` is
+ * the provider's tier the question was measured on, where that is not the caller's own; a provider
+ * that names no such model answers on the caller's.
+ */
 export type OwnerRuleTurnAsk = (call: {
   stage: "judge" | "check";
+  tier?: "strong";
   systemPrompt: string;
   request: ProviderJsonRequest;
 }) => Promise<OwnerRuleTurnCallAnswer>;
@@ -51,12 +66,112 @@ export type OwnerRuleTurnJudgment =
       status: "judged";
       rules: OwnerRuleTurnRuleDecision[];
       violations: TurnJudgmentViolation[];
+      /**
+       * Every promise of the last message its check confirmed. `violations` names a rule once in a
+       * message, so it holds only the first of them.
+       */
+      promises: string[];
       /** Where the judged words are in the transcript; null when none was read (ADR-0854). */
       places: TurnEvidencePlaces | null;
     }
   | { status: "unchecked"; reason: TurnJudgmentUncheckedReason };
 
 const digest = (value: unknown) => sha256(canonicalJson(value));
+
+/** A check's verdict with the digest of its answer; null when it did not finish. */
+type CheckResult = { verdict: "violation" | "no_violation"; digest: string } | null;
+
+/** What `read` makes of a call's answer; null when it did not finish or broke its contract. */
+async function answered<T>(
+  asked: ReturnType<OwnerRuleTurnAsk>,
+  read: (value: unknown) => T,
+): Promise<T | null> {
+  const answer = await asked;
+  if (answer.status !== "answered") return null;
+  try {
+    return read(answer.value);
+  } catch {
+    return null;
+  }
+}
+
+function checked(
+  asked: ReturnType<OwnerRuleTurnAsk>,
+  verdictOf: (value: unknown) => "violation" | "no_violation",
+): Promise<CheckResult> {
+  return answered(asked, (value) => ({ verdict: verdictOf(value), digest: digest(value) }));
+}
+
+/**
+ * Whether `quote` of the last message promises work that none of `openWork` covers (ADR-0747). The
+ * check reads a bounded list, on the strong tier, where it was measured (ADR-1131). An agent with
+ * more records has the older ones searched first, on the caller's tier, and the check reads the
+ * ones that search names too (ADR-1138). A search that did not finish leaves the promise unchecked.
+ */
+export async function checkTurnPromise(
+  ask: OwnerRuleTurnAsk,
+  promise: Parameters<typeof turnPromiseCheckRequest>[0],
+): Promise<CheckResult> {
+  const { lastMessage, quote } = promise;
+  const olderWork = turnPromiseOlderWork(lastMessage, promise.openWork);
+  const candidates =
+    olderWork.length === 0
+      ? []
+      : await answered(
+          ask({
+            stage: "check",
+            systemPrompt: turnPromiseOlderWorkInstruction,
+            request: turnPromiseOlderWorkRequest({ lastMessage, quote, olderWork }),
+          }),
+          (value) => parseTurnPromiseOlderWork(value, olderWork),
+        );
+  if (candidates === null) return null;
+  const openWork = [...turnPromiseCheckWork(lastMessage, promise.openWork), ...candidates];
+  return checked(
+    ask({
+      stage: "check",
+      tier: "strong",
+      systemPrompt: turnPromiseCheckInstruction,
+      request: turnPromiseCheckRequest({ ...promise, openWork }),
+    }),
+    (value) => parseTurnPromiseCheck(value, openWork),
+  );
+}
+
+/**
+ * One suspected break's check. A turn that ended and was read whole is checked in that turn, on the
+ * strong tier, where it was measured (ADR-1133). Any other stretch is checked by the item alone:
+ * what the stretch leaves out would read as left undone.
+ */
+function checkSuspect(
+  ask: OwnerRuleTurnAsk,
+  rule: OwnerRuleTurnSubject,
+  suspect: OwnerRuleTurnSuspect,
+  evidence: OwnerRuleTurnEvidence,
+): Promise<CheckResult> {
+  const { kind, text, quote } = suspect;
+  const { asked } = evidence;
+  if (rule.ruleId === TURN_PROMISE_REQUIREMENT_ID)
+    return checkTurnPromise(ask, { lastMessage: text, quote, openWork: evidence.openWork });
+  if (asked === undefined || evidence.earlierTurnNotRead || evidence.turnRunning === true)
+    return checked(
+      ask({
+        stage: "check",
+        systemPrompt: ownerRuleTurnCheckInstruction,
+        request: ownerRuleTurnCheckRequest({ rule, kind, text }),
+      }),
+      parseOwnerRuleTurnCheck,
+    );
+  return checked(
+    ask({
+      stage: "check",
+      tier: "strong",
+      systemPrompt: ownerRuleTurnCheckInTurnInstruction,
+      request: ownerRuleTurnCheckInTurnRequest({ rule, kind, text, quote, asked, evidence }),
+    }),
+    parseOwnerRuleTurnCheckInTurn,
+  );
+}
 
 /**
  * Judges one turn against `rules`. A judgment call that fails or answers outside its contract
@@ -75,7 +190,8 @@ export async function judgeOwnerRuleTurn(input: {
 }): Promise<OwnerRuleTurnJudgment> {
   // A turn given no rules has nothing to judge, so no call is made for it.
   const places = input.evidence.places ?? null;
-  if (input.rules.length === 0) return { status: "judged", rules: [], violations: [], places };
+  if (input.rules.length === 0)
+    return { status: "judged", rules: [], violations: [], promises: [], places };
   const judged = await input.ask({
     stage: "judge",
     systemPrompt: ownerRuleTurnJudgmentInstruction,
@@ -90,34 +206,11 @@ export async function judgeOwnerRuleTurn(input: {
   }
   const judgmentDigest = digest(judged.value);
   const suspects = ownerRuleTurnSuspects({ rules: input.rules, evidence: input.evidence, answers });
-  const check = async (suspect: (typeof suspects)[number]) => {
-    const rule = input.rules[suspect.rule]!;
-    // A promise is checked against the records it may be covered by, so its check reads them too.
-    const answer = await input.ask(
-      rule.ruleId === TURN_PROMISE_REQUIREMENT_ID
-        ? {
-            stage: "check",
-            systemPrompt: turnPromiseCheckInstruction,
-            request: turnPromiseCheckRequest({
-              lastMessage: suspect.text,
-              quote: suspect.quote,
-              openWork: input.evidence.openWork,
-            }),
-          }
-        : {
-            stage: "check",
-            systemPrompt: ownerRuleTurnCheckInstruction,
-            request: ownerRuleTurnCheckRequest({ rule, kind: suspect.kind, text: suspect.text }),
-          },
-    );
-    if (answer.status !== "answered") return null;
-    try {
-      return { verdict: parseOwnerRuleTurnCheck(answer.value), digest: digest(answer.value) };
-    } catch {
-      return null;
-    }
-  };
-  const checks: Awaited<ReturnType<typeof check>>[] = [];
+  const isPromise = (suspect: (typeof suspects)[number]) =>
+    input.rules[suspect.rule]!.ruleId === TURN_PROMISE_REQUIREMENT_ID;
+  const check = (suspect: (typeof suspects)[number]) =>
+    checkSuspect(input.ask, input.rules[suspect.rule]!, suspect, input.evidence);
+  const checks: CheckResult[] = [];
   if (input.checks === "sequential")
     for (const suspect of suspects) checks.push(await check(suspect));
   else checks.push(...(await Promise.all(suspects.map(check))));
@@ -149,6 +242,9 @@ export async function judgeOwnerRuleTurn(input: {
           `${violation.ruleId}\0${violation.kind}\0${violation.index}\0${violation.quote}`,
         ) ?? "",
     })),
+    promises: suspects.flatMap((suspect, at) =>
+      isPromise(suspect) && checks[at]?.verdict === "violation" ? [suspect.quote] : [],
+    ),
     places,
   };
 }
@@ -210,8 +306,8 @@ export function judgedTurnEntry(
     result: confirmed.has(ruleId) ? ("violated" as const) : outcome,
   }));
   // Every judgment of a turn reads the same stretch, from the start to the end its entry records:
-  // a judgment reads the last TURN_TRANSCRIPT_BYTES before the end, so a position names the same
-  // message, action, or record in each only while the end stays the same.
+  // a judgment shows the newest actions before the end, so a position names the same message, action,
+  // or record in each only while the end stays the same.
   const violationKey = (violation: TurnJudgmentEntry["violations"][number]) =>
     `${violation.ruleId}\0${violation.kind}\0${violation.index}`;
   const kept = new Set(entry.violations.map(violationKey));

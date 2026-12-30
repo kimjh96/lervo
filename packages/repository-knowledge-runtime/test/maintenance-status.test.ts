@@ -12,7 +12,6 @@ import {
 } from "../src/maintenance-observation.js";
 import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
-import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
 import { packNormalizationDocuments } from "../src/normalization-packing.js";
 import {
   recordNormalizationReviewCost,
@@ -138,14 +137,6 @@ it("reports a non-owner's own observation as stale, never as the owner's live st
   expect(await readAutonomousKnowledgeStatus(storage, now)).toMatchObject({
     observation: { coverage: "stale", reason: "maintenance_owner_elsewhere" },
   });
-});
-
-it("reserves preparation after two turns across process-local scheduler instances", async () => {
-  const { root } = await setup();
-  expect(await reserveFreshnessPreparation(root)).toBe(false);
-  expect(await reserveFreshnessPreparation(root)).toBe(false);
-  expect(await reserveFreshnessPreparation(root)).toBe(true);
-  expect(await reserveFreshnessPreparation(root)).toBe(false);
 });
 
 it("packs smaller later documents and keeps a learned review limit across an unrelated HEAD", async () => {

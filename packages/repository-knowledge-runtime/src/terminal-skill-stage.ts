@@ -8,7 +8,7 @@ import {
   TERMINAL_SKILL_EVENT_SCHEMA_VERSION,
 } from "./terminal-skill-events.js";
 import { retainPrivateTerminalSkillTurn } from "./terminal-skill-private.js";
-import { installedTerminalSkills } from "./terminal-installed-skills.js";
+import { installedTerminalSkillCatalogs } from "./terminal-installed-skills.js";
 import {
   queuedTerminalSkillTurns,
   removeTerminalSkillTurn,
@@ -17,6 +17,7 @@ import {
 } from "./terminal-skill-queue.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
 import { transcriptSkillIdentifiers } from "./terminal-skill-transcript-adapters.js";
+import { transcriptNamesSkills } from "./terminal-skill-transcript-capability.js";
 import { observePracticeWork } from "./practice-observation.js";
 import { refreshTerminalSkillUsage } from "./terminal-skill-usage-state.js";
 import { withProcessCostScope } from "@lervo/repository-knowledge";
@@ -57,8 +58,13 @@ export async function runTerminalSkillObservationCycle(input: {
   const root = storage.paths.repositoryRoot;
   const queue = await queuedTerminalSkillTurns(root, now);
   // Each part is a cost scope under `terminal_skills`, so a slow cycle names its part.
-  const currentCatalog = await withProcessCostScope("catalog", () =>
-    installedTerminalSkills(root).catch(() => null),
+  const catalogs = installedTerminalSkillCatalogs(root);
+  // The queued turns do not need it, so its failure ends the step only after they are assessed.
+  const current = await withProcessCostScope("catalog", () =>
+    catalogs.current().then(
+      ({ skills }) => ({ skills }),
+      (error: unknown) => ({ error }),
+    ),
   );
   let assessedCount = 0;
   for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
@@ -84,7 +90,7 @@ export async function runTerminalSkillObservationCycle(input: {
       turn.repositoryRevision === null
         ? null
         : await withProcessCostScope("catalog", () =>
-            installedTerminalSkills(root, turn.repositoryRevision!).catch(() => null),
+            catalogs.at(turn.repositoryRevision!).catch(() => null),
           );
     const transcript = await withProcessCostScope("transcript", () =>
       readVerifiedTerminalTranscript(turn),
@@ -93,7 +99,7 @@ export async function runTerminalSkillObservationCycle(input: {
       observePracticeWork({ storage, turn, parent, transcript, now }),
     );
     const assessment =
-      catalog === null || turn.provider === "codex"
+      catalog === null || transcriptNamesSkills(turn.provider) === false
         ? { skillTelemetry: "unknown" as const, identifiers: [] }
         : transcript.status === "observed"
           ? {
@@ -134,11 +140,9 @@ export async function runTerminalSkillObservationCycle(input: {
     assessedCount++;
   }
   // Turns retained privately append no event, so they rebuild the projection explicitly.
-  if (currentCatalog !== null)
-    await withProcessCostScope("usage_refresh", () =>
-      refreshTerminalSkillUsage(storage, currentCatalog.skills, now, {
-        force: assessedCount > 0,
-      }),
-    );
+  if ("error" in current) throw current.error;
+  await withProcessCostScope("usage_refresh", () =>
+    refreshTerminalSkillUsage(storage, current.skills, now, { force: assessedCount > 0 }),
+  );
   return { assessedCount };
 }

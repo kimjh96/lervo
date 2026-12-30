@@ -46,3 +46,13 @@ Currency adapters retain one replaceable, owner-only private diagnostic with the
 Sources have stable IDs and content-bound versions. Adapters may emit bounded Markdown sections; structured-data keys; code declarations and members; CSS rules, named at-rules, and custom properties; Git `HEAD`; verification; privacy-valid events; and validated skill contracts.
 
 Parser failure rejects fine-grained extraction; otherwise, the file is the baseline unit.
+
+## Decisions
+
+- [ADR-0172: Bounded Parser-Grade YAML Source Units](../../../../decisions/knowledge/repository/0172-bounded-parser-grade-yaml-source-units.md)
+- [ADR-0173: Bounded Parser-Grade JSON Source Units](../../../../decisions/knowledge/repository/0173-bounded-parser-grade-json-source-units.md)
+- [ADR-0174: Bounded Parser-Grade JavaScript and TypeScript Symbol Units](../../../../decisions/knowledge/repository/0174-bounded-parser-grade-javascript-symbol-units.md)
+- [ADR-0175: Bounded Git HEAD Revision Source](../../../../decisions/knowledge/repository/0175-bounded-git-head-revision-source.md)
+- [ADR-0177: Bounded Execution Event Sources](../../../../decisions/execution/orchestration/0177-bounded-execution-event-sources.md)
+- [ADR-0178: Content-Bound Project Skill Contract Units](../../../../decisions/execution/orchestration/0178-content-bound-project-skill-contract-units.md)
+- [ADR-0179: Bounded Parser-Grade CSS Symbol Units](../../../../decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md)

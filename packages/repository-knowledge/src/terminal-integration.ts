@@ -40,6 +40,7 @@ export type {
 export {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
+  HOST_LAUNCHER_FILE,
   RUNTIME_PATH as TERMINAL_HOOK_RUNTIME_PATH,
   PROVIDERS,
   isTerminalIntegrationProvider,
@@ -51,9 +52,8 @@ export {
   rulePartOfCommand,
   terminalHookEventsRunning,
   providerHookSettingsFiles,
-  terminalHookCommand,
-  terminalHookWindowsCommand,
 } from "./terminal-integration-provider.js";
+export { terminalHookCommand, terminalHookWindowsCommand } from "./terminal-hook-commands.js";
 export {
   type ClaimHandler,
   type ClaimHandlerBlocker,
@@ -66,11 +66,21 @@ export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
 export {
   BATCH_HOOK_VARIABLE,
   EVERY_REPLY_HOOK_TOOLS,
-  everyReplyHandlerCovered,
   isEveryReplyCommand,
   mergeEveryReplyHandler,
 } from "./terminal-every-reply-handler.js";
-export { isRulePartCommand, RULE_PART_SOURCES } from "./terminal-rule-part-handler.js";
+export {
+  type AddedTerminalHandler,
+  BATCH_END_EVENT,
+  missingTerminalHandlers,
+  SESSION_HANDLER_VARIABLE,
+  terminalHandlerCovered,
+} from "./terminal-session-handlers.js";
+export {
+  isRulePartCommand,
+  RULE_PART_SOURCES,
+  rulePartOption,
+} from "./terminal-rule-part-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<
   TerminalIntegrationPlan,

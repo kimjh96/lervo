@@ -17,9 +17,15 @@ import {
   freshnessDependenciesCurrent,
   freshnessDependencyDrift,
 } from "../src/freshness-dependencies.js";
-import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
+import {
+  expandFreshnessPathChanges,
+  type FreshnessFolders,
+} from "../src/freshness-directory-evidence.js";
+import { freshnessListingText } from "../src/freshness-directory-listing.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
-import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
+import { freshnessDirectoryListing } from "../src/freshness-folder-counts.js";
+import { buildFreshnessRequests } from "../src/freshness-request-bound.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
@@ -85,6 +91,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     await f.commit("add the parts");
     return expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: await folderFinding(f, "src", "src/part0.ts"),
     });
   }
@@ -98,10 +105,298 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(changes.every((change) => change.afterHash !== null)).toBe(true);
   });
 
-  it("names a folder with more changes than that", async () => {
-    const { changes, gaps } = await manyChanges(257);
+  it("lists a folder with more changes than that (ADR-1134)", async () => {
+    const { changes, directories, gaps } = await manyChanges(257);
+    expect(gaps).toEqual([]);
+    expect(changes).toHaveLength(16);
+    expect(directories).toMatchObject([
+      { examined: 257, omitted: 0, nextCursor: null, listing: { unread: 241 } },
+    ]);
+    expect(directories[0]!.listing!.lines).toEqual(["src/ (directly in it): 257 added"]);
+  });
+
+  it("reads the changes the document speaks of first, however deep they are (ADR-1134)", async () => {
+    const f = await documented();
+    const deep = "src/one/two/three";
+    for (let index = 0; index < 300; index += 1)
+      await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
+    for (const name of ["history-reader", "sharedIndex", "index", "plain", "main", "../main"])
+      await f.write(`${deep}/${name}.ts`, "export const stalledAfter = 90;\n");
+    await f.commit("add the parts");
+    const finding = await folderFinding(f, "src", "src/part0.ts");
+    const read = async (documentText: string) => {
+      const { changes } = await expandFreshnessPathChanges({
+        ...{ repositoryRoot: f.root, finding, documentText, folders: "listed_named" },
+      });
+      return changes.map(({ path }) => path.replace(`${deep}/`, ""));
+    };
+    expect(await read("The history reader waits, and so does the shared index.")).toEqual([
+      "history-reader.ts",
+      "sharedIndex.ts",
+    ]);
+    // One plain word is no name of a file, its name with the ending is.
+    expect(await read("A plain sentence about an index.")).toEqual([]);
+    expect(await read("See `plain.ts`.")).toEqual(["plain.ts"]);
+    // A name that two files have points to neither.
+    expect(await read("See `main.ts`.")).toEqual([]);
+    // Beside the least deep files, which take the rest of the room.
+    const { changes: beside } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "The history reader waits." },
+    });
+    expect(beside).toHaveLength(16);
+    expect(beside[0]!.path).toBe(`${deep}/history-reader.ts`);
+    // One whose change is too large to read is named, never passed over.
+    await f.write(`${deep}/plain.ts`, `export const text = "${"x".repeat(9_000)}";\n`);
+    await f.commit("make one large");
+    finding.currentRevision = (await f.git(["rev-parse", "HEAD"])).trim();
+    const { directories } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "See `plain.ts`." },
+    });
+    expect(directories[0]!.listing!.named).toEqual([
+      { name: "plain.ts", files: [`added ${deep}/plain.ts (change not read)`] },
+    ]);
+    // The question asked again after an answer that lacked it carries it whole.
+    const again = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText: "See `plain.ts`." },
+      lacked: `The change of \`${deep}/plain.ts\` was not supplied.`,
+    });
+    expect(again.changes[0]!.path).toBe(`${deep}/plain.ts`);
+    expect(again.directories[0]!.listing!.named).toEqual([
+      { name: "plain.ts", files: [`added ${deep}/plain.ts`] },
+    ]);
+  });
+
+  /** The list of `src` after 300 of its files and `change`, for a document that says `documentText`. */
+  async function listedAfter(
+    f: FreshnessFixture,
+    before: () => Promise<void>,
+    change: () => Promise<void>,
+    documentText: string,
+    folders: FreshnessFolders = "listed_named",
+  ) {
+    const parts = async (value: number) => {
+      for (let index = 0; index < 300; index += 1)
+        await f.write(`src/part${index}.ts`, `export const part = ${value};\n`);
+    };
+    await parts(1);
+    await before();
+    await f.commit("before");
+    const verifiedRevision = (await f.git(["rev-parse", "HEAD"])).trim();
+    await parts(2);
+    await change();
+    await f.commit("after");
+    const finding = { ...(await folderFinding(f, "src", "src/part0.ts")), verifiedRevision };
+    const { changes, directories } = await expandFreshnessPathChanges({
+      ...{ repositoryRoot: f.root, finding, documentText, folders },
+    });
+    return { read: changes.map(({ path }) => path), listing: directories[0]!.listing! };
+  }
+  const move = (f: FreshnessFixture, names: readonly string[]) =>
+    f.git(["mv", ...names.map((name) => `src/core/${name}.ts`), "src/bulk/"]);
+
+  it("gives both places of the moved files the document speaks of (ADR-1134)", async () => {
+    const f = await documented();
+    const names = ["history-reader", "queue-writer", "room-opener", "turn-counter", "wait-clock"];
+    const text = (name: string) =>
+      Array.from({ length: 30 }, (_, line) => `export const v${line} = "${name}";\n`).join("");
+    const { read, listing } = await listedAfter(
+      f,
+      async () => {
+        await f.write("src/bulk/stays.ts", text("stays"));
+        for (const name of [...names, "other-part"])
+          await f.write(`src/core/${name}.ts`, text(name));
+      },
+      async () => {
+        await move(f, [...names, "other-part"]);
+        await f.write("src/bulk/wait-clock.ts", `${text("wait-clock")}// ${"x".repeat(200)}\n`);
+      },
+      names.map((name) => `\`${name}.ts\` is in the core folder.`).join("\n"),
+    );
+    // Only the one that changed as well has something the list does not tell.
+    expect(listing.named).toEqual(
+      names.map((name) => {
+        const places = `src/core/${name}.ts → src/bulk/${name}.ts`;
+        const files =
+          name === "wait-clock"
+            ? [`moved-and-changed ${places} (change not read)`]
+            : [`moved ${places}`];
+        return { name: `${name}.ts`, files };
+      }),
+    );
+    expect(read).toEqual([]);
+  });
+
+  it("names or counts every file the document speaks of (ADR-1134)", async () => {
+    const f = await documented();
+    const moving = Array.from({ length: 40 }, (_, index) => `moving-part-${index}-of-many`);
+    const changed = Array.from({ length: 30 }, (_, index) => `changed-part-${index}-x`);
+    const { listing } = await listedAfter(
+      f,
+      async () => {
+        await f.write("src/bulk/stays.ts", "export {};\n");
+        for (const name of moving)
+          await f.write(`src/core/${name}.ts`, `export const name = "${name.repeat(9)}";\n`);
+        for (const name of changed) await f.write(`src/core/${name}.ts`, "export {};\n");
+      },
+      async () => {
+        await move(f, moving);
+        for (const name of changed)
+          await f.write(`src/core/${name}.ts`, `export const text = "${"x".repeat(6_000)}";\n`);
+      },
+      [...moving, ...changed].map((name) => `See \`${name}.ts\`.`).join("\n"),
+    );
+    expect(listing.named!.length + listing.namedMore!).toBe(70);
+    // What a move settles comes before what stays undetermined without its change.
+    expect(listing.named![0]!.files[0]).toMatch(/^moved /u);
+    expect(listing.unchangedMore).toBeUndefined();
+    // The reviewer's excerpt of 6 KiB holds the whole list, however many subfolders it counts.
+    const text = freshnessListingText("src", { ...listing, lines: ["x".repeat(3 * 1024)] });
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(6 * 1024);
+    expect(text).toContain(`${listing.namedMore} more names in the document that changed files`);
+  });
+
+  it("lists a folder with very many subfolders by its largest changes (ADR-1134)", () => {
+    const files = Array.from({ length: 4_000 }, (_, at) => `src/part${at}/deep/a.ts`);
+    files.push(...["b", "c", "d"].map((name) => `src/part3999/deep/${name}.ts`));
+    const folders = new Set(files.flatMap((path) => [path.slice(0, -5), path.slice(0, -10)]));
+    const lines = freshnessDirectoryListing({
+      path: "src",
+      files: files.map((path) => ({ status: "M", path, renamedTo: null })),
+      ...{ before: folders, after: folders },
+    });
+    expect(lines).toContain("src/part3999/: 4 modified");
+    expect(Buffer.byteLength(lines.slice(0, -1).join("\n"))).toBeLessThanOrEqual(3 * 1024);
+    expect(lines.at(-1)).toBe(`and changes in ${4_001 - lines.length} more places below src/`);
+  });
+
+  it("ties a shared name to the file whose folder the document writes (ADR-1134)", async () => {
+    const f = await documented();
+    const places = ["src/deep/er/host/main.ts", "src/deep/er/core/main.ts"];
+    // Two files end in `parts/index.ts`, so it points to neither.
+    const alike = ["src/one/parts/index.ts", "src/two/parts/index.ts"];
+    const scene = async (value: string) => {
+      for (const place of [...places, ...alike])
+        await f.write(place, `export const waits = "${value}";\n`);
+    };
+    const { listing } = await listedAfter(
+      f,
+      () => scene("short"),
+      () => scene("x".repeat(9_000)),
+      "`host/main.ts` waits 60 seconds, unlike the other `main.ts` and `parts/index.ts`.",
+    );
+    // The one whose folder the document writes comes first.
+    expect(listing.named).toEqual([
+      { name: "main.ts", files: places.map((at) => `modified ${at} (change not read)`) },
+      { name: "index.ts", files: alike.map((at) => `modified ${at} (change not read)`) },
+    ]);
+  });
+
+  it("tells what became of each file it names, and says nothing of the others (ADR-1134)", async () => {
+    const f = await documented();
+    const { listing } = await listedAfter(
+      f,
+      async () => {
+        for (const name of ["list-keeper", "stays-one", "queue", "read-token", "stays-token"])
+          await f.write(`src/core/${name}.ts`, `export const name = "${name.repeat(9)}";\n`);
+        await f.write("src/core/wait-clock.ts", "export const waits = 60;\n");
+        // The same name where nothing changed.
+        await f.write("src/web/queue.ts", "export const web = 1;\n");
+        await f.write("src/bulk/stays.ts", "export {};\n");
+        for (const place of ["core", "bulk"]) await f.write(`src/${place}/alike-one.ts`, "\n");
+      },
+      async () => {
+        await move(f, ["list-keeper", "queue"]);
+        // Rewritten as it moved, so Git sees one file gone and another one new.
+        await f.write("src/bulk/list-keeper.ts", `export const text = "${"q".repeat(9_000)}";\n`);
+        // It may not be read under its old name, so it is only counted, and not called unchanged.
+        await f.git(["mv", "src/core/read-token.ts", "src/core/plain-reader.ts"]);
+        await f.remove("src/core/wait-clock.ts");
+      },
+      "In core: `list-keeper.ts`, `stays-one.ts`, `queue`, `alike-one.ts`, `wait-clock.ts`, `plain-reader.ts`, and `stays-token.ts`.",
+    );
+    const named = {
+      "list-keeper.ts": [
+        // "In core: `list-keeper.ts`" points to this one, so it comes first.
+        "gone from src/core/list-keeper.ts",
+        "added src/bulk/list-keeper.ts (change not read)",
+      ],
+      "wait-clock.ts": ["gone from src/core/wait-clock.ts"],
+      queue: ["moved src/core/queue.ts → src/bulk/queue.ts", "not changed src/web/queue.ts"],
+      "alike-one.ts": ["not changed src/bulk/alike-one.ts", "not changed src/core/alike-one.ts"],
+      "stays-one.ts": ["not changed src/core/stays-one.ts"],
+    };
+    expect(listing.named).toEqual(Object.entries(named).map(([name, files]) => ({ name, files })));
+    const text = freshnessListingText("src", listing);
+    for (const name of ["plain-reader", "stays-token"]) expect(text).not.toContain(name);
+    for (const [name, files] of Object.entries(named))
+      expect(text).toContain(`\n${name}: ${files.join(", ")}`);
+  });
+
+  it("tells a file once, and a deletion without the room of a change (ADR-1134)", async () => {
+    const f = await documented();
+    const gone = ["alarm-bell", "alarm-hand"];
+    const { listing } = await listedAfter(
+      f,
+      async () => {
+        for (const name of [...gone, "queue", "wait-clock"])
+          await f.write(`src/core/${name}.ts`, `export const name = "${name}";\n`);
+        await f.write("packages/desk/desk-lamp.ts", "export {};\n");
+      },
+      async () => {
+        for (const name of gone) await f.remove(`src/core/${name}.ts`);
+        for (const name of ["queue", "wait-clock"])
+          await f.write(`src/core/${name}.ts`, `export const name = "other ${name}";\n`);
+      },
+      "`alarm-bell.ts`, `alarm-hand.ts`, `queue`, `queue.ts`, `wait-clock.ts`, and `desk-lamp.ts`.",
+      "whole_when_they_fit",
+    );
+    // The changes of both files that stand are read. No file below the folder is a desk lamp.
+    expect(listing.named).toEqual([
+      ...gone.map((name) => ({ name: `${name}.ts`, files: [`gone from src/core/${name}.ts`] })),
+      { name: "queue.ts", files: ["modified src/core/queue.ts"] },
+      { name: "wait-clock.ts", files: ["modified src/core/wait-clock.ts"] },
+    ]);
+  });
+
+  it("lists a folder whose changes are larger than one question carries (ADR-1134)", async () => {
+    const f = await documented();
+    for (const name of ["one/a", "one/b", "two/c"])
+      await f.write(`src/${name}.ts`, `export const text = "${"x".repeat(30_000)}";\n`);
+    await f.commit("add large files");
+    const { changes, directories, gaps } = await expandFreshnessPathChanges({
+      repositoryRoot: f.root,
+      documentText: "",
+      finding: await folderFinding(f, "src", "src/one/a.ts"),
+    });
+    expect(gaps).toEqual([]);
+    // None of the large ones fits beside the list.
     expect(changes).toEqual([]);
-    expect(gaps).toEqual([{ reason: "too_many_changed_paths", path: "src" }]);
+    expect(directories[0]!.listing).toEqual({
+      unread: 3,
+      lines: ["src/one/: new folder, 2 added", "src/two/: new folder, 1 added"],
+    });
+  });
+
+  it.each([
+    ["goes with its nearest files while they fit one request", 0, 16],
+    ["goes with the named files alone when the rest would take several requests", 300, 1],
+  ])("the list %s (ADR-1134)", async (_, sentences, files) => {
+    const f = await documented({
+      says: `See \`part7.ts\`. ${"The part keeps its count. ".repeat(sentences)}`.trim(),
+    });
+    for (let index = 0; index < 300; index += 1)
+      await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
+    await f.commit("add the parts");
+    const { pages } = await buildFreshnessRequests({
+      repositoryRoot: f.root,
+      finding: await folderFinding(f, "src", "src/part0.ts"),
+      content: Buffer.from(await f.read(GUIDE)),
+      maximumTokens: 30_000,
+    });
+    expect(pages).toHaveLength(1);
+    const read = new Set(pages.flatMap((page) => page.changedPaths.map(({ path }) => path)));
+    expect(read).toContain("src/part7.ts");
+    expect(read.size).toBe(files);
   });
 
   it("reads the policy below .lervo and leaves the store's records out", async () => {
@@ -115,6 +410,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     const read = async (verifiedRevision: string | null) =>
       expandFreshnessPathChanges({
         repositoryRoot: f.root,
+        documentText: "",
         finding: { ...finding, verifiedRevision, currentRevision: await head() },
       });
 
@@ -141,6 +437,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     await f.commit("move the settings");
     const { changes, gaps } = await expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: await folderFinding(f, "src", "src/runtime.ts"),
     });
     expect(changes.map((change) => change.path)).toEqual(["src/runtime.ts"]);
@@ -157,7 +454,16 @@ describe("the changes of a folder (ADR-1070)", () => {
     for (let index = 0; index < 40; index += 1)
       await f.write(`src/part${index}.ts`, `${lines(index).join("\n")}\n`);
     await f.commit("add the parts");
-    const finding = await folderFinding(f, "src", "src/part0.ts");
+    // Forty changed files, not one folder: a folder this large is told by a list (ADR-1134).
+    const one = await findingOf(f, "src", "src/part0.ts");
+    const [change] = one.connectedPathChanges;
+    const finding = {
+      ...one,
+      connectedPathChanges: Array.from({ length: 40 }, (_, index) => ({
+        ...change!,
+        path: `src/part${index}.ts`,
+      })),
+    };
     const { bundle } = await buildFreshnessEvidenceBundle({
       repositoryRoot: f.root,
       finding,
@@ -240,7 +546,9 @@ describe("what a judgment is bound to (ADR-1070)", () => {
   });
 
   it("binds a changed file to its bytes although the document links it too", async () => {
-    const { f } = await linkedWitness("See [the runtime](../../src/runtime.ts).");
+    const f = await documented({ says: "See [the runtime](../../src/runtime.ts)." });
+    await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+    await f.commit("add a counter");
     const finding = await findingOf(f, "src/runtime.ts", null);
     expect(finding.connectedPathChanges.map((item) => item.path)).toEqual(["src/runtime.ts"]);
     expect(finding.references.map((item) => item.target)).toContain("src/runtime.ts");
@@ -315,6 +623,7 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     expect(await reasonFor(unknownRevision)).toBe("dependencies_unreadable");
     const { gaps } = await expandFreshnessPathChanges({
       repositoryRoot: f.root,
+      documentText: "",
       finding: { ...finding, currentRevision: unknownRevision },
     });
     expect(gaps.map((gap) => gap.reason)).toEqual(["changed_path_unreadable"]);
@@ -397,31 +706,36 @@ describe("files whose name says they may hold secrets (ADR-1070)", () => {
   });
 
   it.each([
-    ["a removed code name", false],
-    ["a relation suspicion", true],
-  ])("asks nothing about a document so named that %s raises", async (_cause, suspected) => {
-    const document = "docs/specs/api-token.md";
-    const kept = "export const keepThis = 1;\n";
-    const f = await documented({
-      files: {
-        "src/loader.ts": `export function loadServiceKey() {}\n${kept}`,
-        [document]: `# Service key\n\n${suspected ? "See `src/loader.ts`." : "Call `loadServiceKey` first."} ${SECRET}\n`,
-      },
-    });
-    await f.write("src/loader.ts", kept);
-    await f.commit("remove the loader");
-    if (suspected) await f.queueSuspicion(document, "src/loader.ts");
-    await f.plan({ [document]: { operation: "no_change_needed" } });
-    await f.cycle();
-    await f.cycle();
-    expect(await f.providerCalls()).toEqual([]);
-    const state = await readFreshnessCycleState(f.root);
-    expect(Object.values(state.evidenceRecovery ?? {}).flatMap((item) => item.gaps ?? [])).toEqual([
-      { reason: "document_not_readable", path: document },
-    ]);
-    const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
-    expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
-  });
+    ["a removed code name", false, "docs/specs/api-token.md"],
+    ["a relation suspicion", true, "docs/specs/api-token.md"],
+    ["a removed code name", false, "docs/specs/security.md"],
+    ["a relation suspicion", true, "docs/logs/format.md"],
+  ])(
+    "asks nothing when %s (queued: %s) raises %s, and names it",
+    async (_cause, suspected, document) => {
+      const kept = "export const keepThis = 1;\n";
+      const f = await documented({
+        files: {
+          "src/loader.ts": `export function loadServiceKey() {}\n${kept}`,
+          [document]: `# Service key\n\n${suspected ? "See `src/loader.ts`." : "Call `loadServiceKey` first."} ${SECRET}\n`,
+        },
+      });
+      await f.write("src/loader.ts", kept);
+      await f.commit("remove the loader");
+      if (suspected) await f.queueSuspicion(document, "src/loader.ts");
+      await f.plan({ [document]: { operation: "no_change_needed" } });
+      await f.cycle();
+      await f.cycle();
+      expect(await f.providerCalls()).toEqual([]);
+      const state = await readFreshnessCycleState(f.root);
+      expect(
+        Object.values(state.evidenceRecovery ?? {}).flatMap((item) => item.gaps ?? []),
+      ).toEqual([{ reason: "document_not_readable", path: document }]);
+      const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
+      expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
+      expect(status.unjudgedNames).toEqual({ status: "read", paths: [document] });
+    },
+  );
 
   it("sends the files of a folder that is only named like one", async () => {
     const f = await documented({

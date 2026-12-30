@@ -1,8 +1,7 @@
-// What a session's shell commands wrote, as its next tool calls learn it (ADR-0886, ADR-1067). Lervo cannot
-// tell from a command it does not model whether it writes, so what such a call may write holds
-// nothing. The session remembers that it may have written, a later call looks at the checkout, and
-// the rules for the files found then come. A commit looks first, so none is made before they
-// arrive; so does the next command Lervo does not model, since it may commit what is there.
+// What a session's shell commands wrote, as its next tool calls learn it (ADR-0886). Lervo cannot
+// tell from a command it does not model whether it writes, so such a call holds nothing. The
+// session remembers that it may have written, a later call looks at the checkout, and the rules
+// for the files found then come. A commit looks first, so none is made before they arrive.
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
@@ -21,9 +20,8 @@ import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { editRulesAwaited } from "./terminal-turn-rules.js";
 
 /**
- * How long a possible write waits before a read looks for what it wrote, and any call after a look
- * that failed. A look reads the whole work tree's state, so a run of quick reads shares one; a call
- * that commits never waits for it, and one that may commit waits only after a failed look.
+ * How long a possible write waits before a tool call looks for what it wrote. A look reads the
+ * whole work tree's state, so a run of quick reads shares one; a commit never waits for it.
  */
 const LOOK_INTERVAL_MS = 10_000;
 
@@ -34,6 +32,8 @@ export interface ShellWriteStep {
   rules: KnowledgeDeliveryTrigger;
   /** Selects the step's memory, or null when it brings none. */
   memory: KnowledgeDeliveryTrigger | null;
+  /** Set on a step the call did not name: what its commit would take. */
+  ofCommit?: true;
 }
 
 export interface ShellWrites {
@@ -45,15 +45,20 @@ export interface ShellWrites {
    * Selects the rules for those files, and when the context was emptied since, for the
    * files `filesLastWritten` names (ADR-0908, ADR-1054); null when there are none. While those
    * are due and the last look failed it says so with `unseen`, and without a known path it selects
-   * the rules for editing any file. `held` when this call may commit them.
+   * the rules for editing any file.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
+  /** Selects the memory on the files this look found; null when it found none. */
+  writtenMemory: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether a commit, of this call or an earlier one, took what Lervo could not look at. */
   uncheckedCommit: boolean;
-  /** The session after the answer: what it still has to look for. */
+  /**
+   * The session after the answer: what it still has to look for. `remembers` when the session has
+   * an agent, whose lessons a held answer leaves for the next call.
+   */
   after: (
     session: TerminalKnowledgeSession,
-    answer: { denied: boolean; writtenRulesLeft: boolean },
+    answer: { denied: boolean; writtenRulesLeft: boolean; remembers: boolean },
   ) => TerminalKnowledgeSession;
 }
 
@@ -67,7 +72,6 @@ const commits = (trigger: KnowledgeDeliveryTrigger) =>
 function looksNow(
   session: TerminalKnowledgeSession,
   rules: Pick<DeliverableKnowledgeRules, "rules">,
-  mayCommit: boolean,
   now: Date,
 ): boolean {
   const unproven = session.unprovenWrites;
@@ -76,25 +80,25 @@ function looksNow(
   const due = session.writtenRulesDue === true;
   if (due && unproven.lookedAt === undefined) return true;
   // What such a command wrote is already committed, so no later commit brings its rules.
-  if (unproven.committed === true && unproven.lookedAt === undefined) return true;
-  if (
-    !due &&
-    unproven.committed !== true &&
-    !editRulesAwaited(rules.rules, session.delivered, mayCommit)
-  )
-    return false;
-  if (mayCommit && unproven.lookedAt === undefined) return true;
+  // A held call showed the files without their lessons, and its rules may be all there were.
+  const owed = unproven.committed === true || unproven.lessonsDue === true;
+  if (owed && unproven.lookedAt === undefined) return true;
+  if (!due && !owed && !editRulesAwaited(rules.rules, session.delivered)) return false;
   return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
 }
 
-/** What a commit would take, as one write that holds it until the session has the rules. */
+/**
+ * What a commit would take, as one write that holds it until the session has the rules. It is the
+ * last call before the commit, so the lessons on those files come with it (ADR-1074).
+ */
 function commitStep(changed: readonly string[] | null): ShellWriteStep[] {
   if (changed !== null && changed.length === 0) return [];
   const write: Extract<KnowledgeDeliveryTrigger, { kind: "write" }> =
     changed === null
       ? { kind: "write", paths: [], possible: true }
       : { kind: "write", paths: changed };
-  return [{ call: write, rules: write, memory: null }];
+  const memory = changed === null ? null : { kind: "written" as const, paths: changed };
+  return [{ call: write, rules: write, memory, ofCommit: true }];
 }
 
 /** Where each trigger's commit runs; null for a trigger that is no commit. */
@@ -110,25 +114,6 @@ function commitPlaces(input: {
         ? commitPlace(input.executionRoot, call.directory)
         : null;
     }),
-  );
-}
-
-/**
- * Where the programs Lervo does not read run: the call's working directory, and each other one the
- * command takes them to.
- */
-function programPlaces(input: {
-  executionRoot: string;
-  calls: readonly TerminalKnowledgeCall[];
-}): Promise<CommitPlace[]> {
-  return Promise.all(
-    input.calls.flatMap((call) =>
-      call.kind === "write" && call.possible === true
-        ? [undefined, ...(call.directories ?? [])].map((directory) =>
-            commitPlace(input.executionRoot, directory),
-          )
-        : [],
-    ),
   );
 }
 
@@ -148,19 +133,20 @@ async function changedWhereCommitted(
 
 /**
  * The directories the next call looks in once this one ran: where it committed what it may have
- * written itself, where else a program Lervo does not read ran, and where nothing could be looked
- * at before it.
+ * written itself, and where nothing could be looked at before it.
  */
 function leftElsewhere(
   before: CommittedElsewhere | undefined,
-  committed: readonly (CommitPlace | null)[],
-  ran: readonly CommitPlace[],
+  places: readonly (CommitPlace | null)[],
+  mayWrite: boolean,
   now: Date,
 ): CommittedElsewhere | undefined {
-  // Where only a commit ran, its look before saw all it takes.
-  const unlooked = committed.filter((place) => place?.kind === "unknown" || ran.length > 0);
-  const added = [...unlooked, ...ran].flatMap((place) =>
-    place?.kind === "unknown" ? [place.directory] : place?.kind === "checkout" ? [place.root] : [],
+  const added = places.flatMap((place) =>
+    place?.kind === "unknown"
+      ? [place.directory]
+      : place?.kind === "checkout" && mayWrite
+        ? [place.root]
+        : [],
   );
   if (added.length === 0) return before;
   return {
@@ -187,8 +173,7 @@ function seenElsewhere(
 
 /**
  * Reads what the session's earlier commands wrote, when this call has to know, and turns the
- * call's triggers into the steps of its answer. A call that may write may also commit, so it is
- * held for what they wrote. It selects nothing for what it may write itself,
+ * call's triggers into the steps of its answer. A call that may write selects nothing for it,
  * unless the same command also commits: nothing could look between the two, so the rules for
  * editing hold it and the next call looks at what it committed. A commit is looked at in the
  * checkout it runs in (ADR-0936).
@@ -205,11 +190,10 @@ export async function readShellWrites(input: {
   const { session, now, triggers } = input;
   const unproven = session.unprovenWrites;
   const earlier = session.committedElsewhere;
-  const mayWrite = triggers.some(possibleWrite);
-  const [places, ran] = await Promise.all([commitPlaces(input), programPlaces(input)]);
+  const places = await commitPlaces(input);
   const committingHere = places.some((place) => place?.kind === "own");
   const governed = places.some((place) => place !== null && place.kind !== "ungoverned");
-  const looks = committingHere || looksNow(session, input.rules, mayWrite, now);
+  const looks = committingHere || looksNow(session, input.rules, now);
   const [{ changed, written }, changedElsewhere, elsewhere] = await Promise.all([
     looks
       ? lookAtCheckout(
@@ -226,7 +210,7 @@ export async function readShellWrites(input: {
   const found = [...(written ?? []), ...elsewhere.files];
   const due = session.writtenRulesDue === true;
   // A failed look stays the last one until the next, so rules that did not fit come in between.
-  const unseen = (due || mayWrite) && (failed || (!looks && unproven?.lookedAt !== undefined));
+  const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
   const ruled = [
     ...new Set([
       ...(due ? (filesLastWritten(session) ?? []) : []),
@@ -265,8 +249,11 @@ export async function readShellWrites(input: {
             paths: ruled,
             ...(unseen ? { unseen } : {}),
             ...(earlierTurn ? { earlierTurn } : {}),
-            ...(mayWrite ? { held: true as const } : {}),
           },
+    writtenMemory:
+      found.length === 0
+        ? null
+        : { kind: "written", paths: [...new Set(found.map(({ path }) => path))] },
     uncheckedCommit:
       (committingHere && changed === null) ||
       [...changedElsewhere.values()].includes(null) ||
@@ -279,12 +266,13 @@ export async function readShellWrites(input: {
         writtenRulesDue,
         ...others
       } = kept;
+      const mayWrite = triggers.some(possibleWrite);
       const remembered = answer.denied
         ? earlier
         : leftElsewhere(
             answer.writtenRulesLeft ? seenElsewhere(earlier, elsewhere.unseen) : undefined,
             places,
-            ran,
+            mayWrite,
             now,
           );
       const settled =
@@ -293,9 +281,13 @@ export async function readShellWrites(input: {
       const left =
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
           ? undefined
-          : failed
-            ? { ...unproven, lookedAt: now.toISOString() }
-            : unproven;
+          : {
+              ...unproven,
+              ...(failed ? { lookedAt: now.toISOString() } : {}),
+              ...(answer.denied && answer.remembers && found.length > 0
+                ? { lessonsDue: true as const }
+                : {}),
+            };
       // The rules stay due as long: the files a failed look missed may have rules of their own.
       const rest =
         writtenRulesDue === true && (left !== undefined || answer.writtenRulesLeft)

@@ -9,7 +9,7 @@ import {
   type LayerChange,
   type LayerShape,
 } from "./work-ledger-layers.js";
-import type { WorkLedger, WorkRecord, WorkWait } from "./work-record.js";
+import type { WorkLedger, WorkMessage, WorkRecord, WorkWait } from "./work-record.js";
 
 /** This module decides which maps and indexes a kept fold holds (WORK_LEDGER_FOLD_MODULES). */
 export const WORK_LEDGER_KEPT_MODULE: string = import.meta.url;
@@ -28,6 +28,9 @@ export const HELD_WAITS = "held";
 export const CHANGED_AT_LINK = "changedAt";
 /** The kept link from a record to the place of its last change in the store's order. */
 export const CHANGED_ORDER_LINK = "changedOrder";
+
+/** The kept link from one of the owner's messages to the record it changed. */
+export const MESSAGE_RECORD_LINK = "record";
 
 /** The kept index of the plan items still open: `candidate`, `open`, or `in_progress`. */
 export const OPEN_PLAN_ITEMS = "open";
@@ -64,6 +67,11 @@ export const CHANGED_ORDER_SHAPE: LayerShape<number> = {
   links: { [CHANGED_ORDER_LINK]: orderTarget },
 };
 
+export const MESSAGE_SHAPE: LayerShape<WorkMessage> = {
+  indexes: {},
+  links: { [MESSAGE_RECORD_LINK]: (message) => message.itemId },
+};
+
 export const PLAN_ITEM_SHAPE: LayerShape<PlanItem> = {
   indexes: { [OPEN_PLAN_ITEMS]: planItemOpen },
   links: {},
@@ -87,6 +95,7 @@ export const WORK_LEDGER_MAPS = [
   "answered",
   "problemsGiven",
   "deliveredFrom",
+  "handedFrom",
   "causes",
   "actedRevision",
   "askedRevision",
@@ -125,6 +134,7 @@ function shapeOf(name: WorkLedgerMapName): LayerShape<unknown> {
   if (name === "waits") return WAIT_SHAPE as LayerShape<unknown>;
   if (name === "changedAt") return CHANGED_AT_SHAPE as LayerShape<unknown>;
   if (name === "changedOrder") return CHANGED_ORDER_SHAPE as LayerShape<unknown>;
+  if (name === "messages") return MESSAGE_SHAPE as LayerShape<unknown>;
   if (name === "planItems") return PLAN_ITEM_SHAPE as LayerShape<unknown>;
   return plainShape();
 }

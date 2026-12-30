@@ -8,7 +8,6 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
-import { terminalHookFailureReason } from "../src/terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
@@ -24,6 +23,9 @@ import {
   sideCheckout,
   tool,
 } from "./knowledge-delivery-fixture.js";
+
+/** What Node calls the failure of a store whose file is no database. */
+const BROKEN_STORE_CODE = "ERR_SQLITE_ERROR";
 
 describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
   it("declares the same pre-tool tools in the installer and the adapter", () => {
@@ -149,18 +151,18 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
   it("brings the rules of what a turn wrote back at the first call after a compaction (ADR-0908)", async () => {
     const root = await repository(23);
     await sessionStart(root, "startup");
-    const look = () => tool(root, "Bash", { command: "ls" });
+    const status = () => tool(root, "Bash", { command: "git status" });
     await sessionStart(root, "compact");
     // A turn that wrote nothing gets none before a read that only looks.
-    expect(JSON.stringify(await look())).not.toContain("Split CLI modules");
+    expect(JSON.stringify(await status())).not.toContain("Split CLI modules");
     const edit = () => tool(root, "Edit", { file_path: resolve(root, "apps/a.ts") });
     expect((await edit()).hookSpecificOutput?.permissionDecision).toBe("deny");
     expect((await edit()).hookSpecificOutput?.permissionDecision).toBeUndefined();
     await sessionStart(root, "compact");
-    const back = await look();
+    const back = await status();
     expect(back.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
     expect(back.hookSpecificOutput?.permissionDecision).toBeUndefined();
-    expect(JSON.stringify(await look())).not.toContain("Split CLI modules");
+    expect(JSON.stringify(await status())).not.toContain("Split CLI modules");
   });
 
   it("keeps a compaction's reset when the store cannot open, and says the start could not deliver (pli_9928a4a4)", async () => {
@@ -175,8 +177,8 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     } finally {
       await putBack();
     }
-    expect(start).toMatch(
-      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`\./u,
+    expect(start).toContain(
+      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
@@ -220,9 +222,9 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     const [delivery, reset, ...rest] = (failure as AggregateError).errors as unknown[];
     expect(rest).toEqual([]);
     expect((reset as NodeJS.ErrnoException).code).toBe("EACCES");
-    expect((delivery as NodeJS.ErrnoException).code).not.toBe("EACCES");
+    expect((delivery as NodeJS.ErrnoException).code).toBe(BROKEN_STORE_CODE);
     expect(start).toContain(
-      `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(delivery)}).`,
+      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}).`,
     );
   });
 
@@ -263,6 +265,10 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(ran?.additionalContext ?? "").not.toContain("Run the touched tests.");
     await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
 
+    // A program Lervo does not read runs, though it may commit the file (ADR-1136).
+    const program = (await tool(root, "Bash", { command: "sh land.sh" })).hookSpecificOutput;
+    expect(program?.permissionDecision).not.toBe("deny");
+
     const reasons: string[] = [];
     let answer = (await tool(root, "Bash", { command: "git commit -am 'feat: x'" }))
       .hookSpecificOutput;
@@ -277,28 +283,6 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(reasons.join("\n")).toContain("Split CLI modules by responsibility.");
   });
 
-  it("holds a program that may commit until the rules for what earlier commands wrote arrive, and holds no read (ADR-1067)", async () => {
-    const root = await repository(23);
-    await sessionStart(root, "startup");
-    const run = async (command: string) =>
-      (await tool(root, "Bash", { command })).hookSpecificOutput;
-    expect((await run("python3 build.py"))?.permissionDecision).not.toBe("deny");
-    await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
-
-    const held = await run("sh land.sh");
-    expect(held?.permissionDecision).toBe("deny");
-    expect(held?.permissionDecisionReason).toContain("This call did not run");
-    expect(held?.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
-    expect((await run("sh land.sh"))?.permissionDecision).not.toBe("deny");
-
-    // The context is emptied: a read brings the rule back as context and runs.
-    await sessionStart(root, "compact");
-    const read = await run("ls");
-    expect(read?.permissionDecision).not.toBe("deny");
-    expect(read?.additionalContext).toContain("Split CLI modules by responsibility.");
-    expect((await run("sh land.sh"))?.permissionDecision).not.toBe("deny");
-  });
-
   it("brings the rules for a file one command wrote and committed with the next call (Nari, pli_962feadd)", async () => {
     const root = await repository(23);
     await sessionStart(root, "startup");
@@ -310,7 +294,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await both())?.permissionDecision).not.toBe("deny");
     await commitFile(root, "apps/n.ts", "x");
 
-    const next = (await tool(root, "Bash", { command: "ls" })).hookSpecificOutput;
+    const next = (await tool(root, "Bash", { command: "git status" })).hookSpecificOutput;
     expect(next?.permissionDecision).not.toBe("deny");
     expect(next?.additionalContext).toContain("apps/n.ts");
     expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
@@ -381,6 +365,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     const root = await repository();
     const prompt = () =>
       promptKnowledge({
+        characterLimit: async () => null,
         evidenceRoot: root,
         executionRoot: root,
         provider: "claude",

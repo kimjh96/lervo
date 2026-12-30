@@ -49,12 +49,3 @@
   justify-content: center;
   width: var(--size-mark-sm);
 }
-
-/* What Lervo did reads as a plain sentence in the regular weight, a step quieter than the
-   agent's tools; a command it names keeps the mono face. */
-.said {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

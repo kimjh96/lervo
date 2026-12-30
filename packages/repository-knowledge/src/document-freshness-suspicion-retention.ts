@@ -1,8 +1,10 @@
 import {
+  documentFreshnessEntryAnswered,
   documentFreshnessEntryDecides,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspectDocument,
 } from "./document-freshness-suspicion-queue.js";
+import { canonicalJson } from "./integrity.js";
 
 /** Bounded retention (ADR-0940): at most this many sets, and answered sets only for this long. */
 const MAXIMUM_SUSPICION_SETS = 512;
@@ -28,28 +30,51 @@ function open(document: DocumentFreshnessSuspectDocument): boolean {
   return settlement === undefined || settlement === "unresolved" || settlement === "queued";
 }
 
+/** What an entry asks about, apart from the line that names it. */
+const asked = (document: DocumentFreshnessSuspectDocument) =>
+  document.reasons
+    .filter((reason) => reason.answeredAt === undefined)
+    .map(({ reason, target, via }) => canonicalJson([reason, target, via]));
+
+/** The times newer sets hold for a document: each value is the newest set's. */
+interface NewerEntries {
+  /** A set names the document. */
+  named?: string;
+  /** An entry settles it, so the queue reads nothing older. */
+  settled?: string;
+  /** An open entry that decides it asks this too, by what is asked. */
+  asks: Map<string, string>;
+}
+
 /**
  * An entry is covered when neither reader of the queue looks at it any more: a newer set names its
- * document, and a newer one decides it if this entry could. Sets of one time cover nothing of each
+ * document, and, if this entry could decide it, a newer one settles it, or this one is open and
+ * newer open ones ask all that it asks (ADR-1125). A newer open entry covers no settled one: the
+ * queue reads on behind it, up to the entry that settles. Sets of one time cover nothing of each
  * other, as two checkouts of one turn do not.
  */
 function weigh(newestFirst: readonly DocumentFreshnessSuspicionSetV1[]): WeighedSet[] {
-  const named = new Map<string, string>();
-  const decided = new Map<string, string>();
+  const byDocument = new Map<string, NewerEntries>();
   return newestFirst.map((set) => {
-    const newer = (times: Map<string, string>, path: string) =>
-      (times.get(path) ?? "") > set.occurredAt;
-    const live = set.documents.filter(
-      (document) =>
-        !newer(
-          documentFreshnessEntryDecides(set, document) ? decided : named,
-          document.documentPath,
-        ),
-    );
+    const newer = (time: string | undefined) => (time ?? "") > set.occurredAt;
+    const live = set.documents.filter((document) => {
+      const entries = byDocument.get(document.documentPath);
+      if (entries === undefined) return true;
+      if (!documentFreshnessEntryDecides(set, document)) return !newer(entries.named);
+      if (newer(entries.settled)) return false;
+      return !open(document) || !asked(document).every((item) => newer(entries.asks.get(item)));
+    });
     for (const document of set.documents) {
-      if (!named.has(document.documentPath)) named.set(document.documentPath, set.occurredAt);
-      if (documentFreshnessEntryDecides(set, document) && !decided.has(document.documentPath))
-        decided.set(document.documentPath, set.occurredAt);
+      // It settles nothing else about its document (ADR-1137), so it covers nothing either.
+      if (documentFreshnessEntryAnswered(document)) continue;
+      const entries: NewerEntries = byDocument.get(document.documentPath) ?? { asks: new Map() };
+      byDocument.set(document.documentPath, entries);
+      entries.named ??= set.occurredAt;
+      if (!documentFreshnessEntryDecides(set, document)) continue;
+      if (!open(document)) entries.settled ??= set.occurredAt;
+      else
+        for (const item of asked(document))
+          if (!entries.asks.has(item)) entries.asks.set(item, set.occurredAt);
     }
     return { set, live };
   });

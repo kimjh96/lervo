@@ -10,15 +10,16 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
+  keptUncheckedProposals,
   offerDocumentProposals,
-  uncheckedProposalText,
   type ProposalOfferAnswer,
   type ProposalOfferPorts,
 } from "./knowledge-proposal-offer.js";
-import { updateProposalGateState, withUncheckedGate } from "./knowledge-proposal-state.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
+import { failureIdentity } from "./work-save-failures.js";
 
 /** What a hook adds for proposals, and what to call once it was really shown. */
 export interface ProposalContext {
@@ -31,9 +32,6 @@ const contextOf = (answer: ProposalOfferAnswer): ProposalContext => ({
   text: answer.status === "none" ? null : answer.text,
   shown: answer.status === "offered" ? () => answer.shown() : nothing,
 });
-
-/** How long the gate may take, at a commit's `PreToolUse` and at `Stop` alike. */
-export const PROPOSAL_GATE_MS = 3000;
 
 /** The gate within `deadline`; one that runs past it is unchecked, never passed. */
 export async function proposalGateWithin(
@@ -53,10 +51,8 @@ export async function proposalGateWithin(
     );
   } catch {
     const reason = "knowledge_proposal_check_timed_out";
-    await updateProposalGateState(input.evidenceRoot, (state) =>
-      withUncheckedGate(state, reason, input.now),
-    ).catch(() => undefined);
-    return { status: "unchecked", text: uncheckedProposalText(reason), reason };
+    const text = await keptUncheckedProposals(input.evidenceRoot, reason, input.now);
+    return { status: "unchecked", text, reason };
   }
 }
 
@@ -79,17 +75,18 @@ export async function proposalContextBeforeTool(input: {
       (call) => call.kind === "action" && call.action === "commit",
     );
   if (!unclassified && !commit) return { text: null, shown: nothing };
-  const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-  if (roots === null)
-    return { text: uncheckedProposalText("checkout_roots_unresolved"), shown: nothing };
-  if (unclassified) {
-    const reason = "tool_call_unclassified";
-    await updateProposalGateState(roots.evidenceRoot, (state) =>
-      withUncheckedGate(state, reason, input.now),
-    ).catch(() => undefined);
-    return { text: uncheckedProposalText(reason), shown: nothing };
+  const unchecked = async (evidenceRoot: string | null, reason: string) => ({
+    text: await keptUncheckedProposals(evidenceRoot, reason, input.now),
+    shown: nothing,
+  });
+  let roots: TerminalRoots;
+  try {
+    roots = await resolveTerminalRoots(input.workingDirectory);
+  } catch (error) {
+    return unchecked(null, failureIdentity(error).code ?? "checkout_roots_unresolved");
   }
-  const answer = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
+  if (unclassified) return unchecked(roots.evidenceRoot, "tool_call_unclassified");
+  const answer = await proposalGateWithin(performance.now() + TERMINAL_HOOK_LIMITS.proposals, {
     ...roots,
     provider: input.provider,
     providerSessionId: input.providerSessionId,
@@ -113,7 +110,7 @@ export async function proposalContextAtPrompt(input: {
 }): Promise<ProposalContext> {
   const { deadline, ...checked } = input;
   const answer = await proposalGateWithin(
-    Math.min(deadline, performance.now() + PROPOSAL_GATE_MS),
+    Math.min(deadline, performance.now() + TERMINAL_HOOK_LIMITS.proposals),
     checked,
   );
   return contextOf(answer);

@@ -1,7 +1,12 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
-import { runCycleIntake } from "./cycle-intake.js";
-import { runDocumentUpkeep } from "./document-upkeep.js";
+import { CYCLE_STEPS } from "./cycle-step-order.js";
+import {
+  cycleSteps,
+  ownerTurnFindings,
+  type CycleEnding,
+  type CycleFindings,
+} from "./cycle-steps.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
@@ -16,10 +21,8 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
-import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
-import { prepareDocumentFreshness } from "./freshness-preparation.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
-import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
+import { ownerTurnWork, runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { isUpgradePreemption, upgradePreemptionOf } from "./upgrade-preemption.js";
@@ -27,18 +30,13 @@ import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
 } from "./maintenance-observation.js";
-import { convergenceNoLongerOverdue, turnBeginsWithConvergence } from "./maintenance-schedule.js";
+import { beginMaintenanceTurn } from "./maintenance-schedule.js";
 import type {
   KeptFindings,
   KnowledgeCycleYieldReason,
   KnowledgeWorkerCycleInput,
   KnowledgeWorkerCycleOutcome,
 } from "./worker-cycle-contract.js";
-
-/** A live materialization owns the repository; the cycle yields like a held worker lock. */
-const MATERIALIZATION_BUSY = Symbol("materialization_busy");
-/** ADR-0574, ADR-0982: the cycle gave way between two steps, to an upgrade or another repository. */
-const YIELDED = Symbol("yielded");
 
 /** Whom the cycle gave way to; a caller that names nobody only ever gives way to an upgrade. */
 const yieldReasonOf = (input: KnowledgeWorkerCycleInput): KnowledgeCycleYieldReason =>
@@ -50,8 +48,8 @@ import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
-import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 import { observeTerminalSkillsUnlessUpgradeWaits } from "./terminal-skill-observation.js";
+import { runTurnSteps, type TurnEnd } from "./turn-steps.js";
 
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
@@ -74,9 +72,10 @@ export async function runAutonomousKnowledgeWorker(
       runKnowledgeWorkerCycle(input, kept),
     );
     if (outcome.status === "busy") return { ...outcome, ...kept };
-    // An outcome that is not busy carries the result of the owner-turn work, and these within it.
-    const { ownerTurnsUnkept: _carried, ...findings } = kept;
-    return { ...outcome, ...findings };
+    // A whole result of the owner-turn work carries these within it.
+    const { ownerTurnsUnkept, ...findings } = kept;
+    const carried = !("ownerTurns" in outcome) && ownerTurnsUnkept !== undefined;
+    return { ...outcome, ...findings, ...(carried ? { ownerTurnsUnkept } : {}) };
   } catch (error) {
     if (isUpgradePreemption(error)) return { ...yielded(input), ...kept };
     throw error;
@@ -93,20 +92,6 @@ async function convergenceStopReason(
   return (await materializationTransactionState(root)) === "recovery_required"
     ? "recovery_required"
     : "busy";
-}
-
-/** Whether preparation did the cycle's work: it spent the provider quantum or moved a candidate. */
-function preparationEndsCycle(
-  prepared: DocumentFreshnessCycleResult | null,
-  remainingCalls: number,
-): prepared is Extract<DocumentFreshnessCycleResult, { status: "completed" }> {
-  return (
-    prepared?.status === "completed" &&
-    (remainingCalls <= 0 ||
-      prepared.candidateCount > 0 ||
-      prepared.verifiedCount > 0 ||
-      prepared.deferred !== null)
-  );
 }
 
 /** The most stages one convergence turn runs when neither the caller nor the delegation says less. */
@@ -202,56 +187,15 @@ function providerCallContext(
   };
 }
 
-async function runKnowledgeWorkerCycle(
-  input: KnowledgeWorkerCycleInput,
-  kept: KeptFindings,
-): Promise<KnowledgeWorkerCycleOutcome> {
-  const root = input.storage.paths.repositoryRoot;
-  // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
-  // lost: queued owner turns and pending stages stay due until the owner releases the hold.
-  if ((await readRepositoryHold(root)) !== null)
-    return { status: "busy", reason: "repository_owner_hold" };
-  const owner = input.owner === undefined ? null : await input.owner();
-  // ADR-1053: the turn after one that never reached convergence begins with it. A host that
-  // converges nothing has only the one order, so it neither reads nor writes the schedule.
-  const convergenceFirst =
-    (owner === null || owner.role === "owner") && (await turnBeginsWithConvergence(root));
-  const observeTerminalSkills = () => observeTerminalSkillsUnlessUpgradeWaits(input, kept);
-  if (!convergenceFirst && !(await observeTerminalSkills())) return yielded(input);
+/** Everything one cycle's steps are given: its calls, its stops, and the contexts made of them. */
+function cycleContexts(input: KnowledgeWorkerCycleInput) {
   const signal = input.signal ?? new AbortController().signal;
-  const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
-  const boundaries = workerCycleBoundaries(input);
-  const { mustYield } = boundaries;
+  const liveWorkPending =
+    input.liveWorkPending ?? foregroundWorkPending(input.storage.paths.repositoryRoot);
   const callsPerTurn = input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER;
-  // ADR-0881: owner-turn work runs before convergence in every turn and nearly always has a call to
-  // make, so it holds a quantum of its own and cannot spend the one convergence needs.
-  const ownerTurnQuantum = { remaining: callsPerTurn };
   const providerQuantum = { remaining: callsPerTurn };
   const callContext = providerCallContext(input, signal, liveWorkPending);
-  const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
   const upgradePreemption = upgradePreemptionOf(input);
-  const ownerTurnWork = (applyOwnerStatedInstructions?: OwnerRuleApply) =>
-    withProcessCostScope("owner_turns", () =>
-      runOwnerTurnCaptureWork({
-        ...callContext,
-        applyOwnerStatedInstructions,
-        mustYield,
-        onUnkept: (step, why) => void ((kept.ownerTurnsUnkept ??= {})[step] = why),
-        providerQuantum: ownerTurnQuantum,
-      }),
-    );
-  // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
-  await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
-  if (owner !== null && owner.role !== "owner") {
-    return runNonOwnerCycle({
-      storage: input.storage,
-      owner,
-      captureOwnerTurns: ownerTurnWork,
-      observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
-      mustYield,
-      yieldReason: () => yieldReasonOf(input),
-    });
-  }
   const shared = {
     ...upgradePreemption,
     ...callContext,
@@ -261,89 +205,191 @@ async function runKnowledgeWorkerCycle(
   };
   const contextFor = (storage: ProjectStorage, calls: { remaining: number }) =>
     convergenceRuntimeContext({ ...shared, providerQuantum: calls }, storage);
-  const context = contextFor(input.storage, providerQuantum);
-  const freshnessContext = {
-    ...upgradePreemption,
-    ...callContext,
-    signal: context.signal,
-    liveWorkPending: context.liveWorkPending,
-    now: () => new Date(),
-    providerQuantum: context.providerQuantum!,
+  return {
+    signal,
+    liveWorkPending,
+    callsPerTurn,
+    providerQuantum,
+    callContext,
+    contextFor,
+    upgradePreemption,
+    boundaries: workerCycleBoundaries(input),
+    practiceContext: { ...callContext, providerQuantum, now: () => new Date() },
   };
-  const intake = () =>
-    runCycleIntake({
-      cycle: input,
-      ownerTurnWork,
-      practiceContext,
-      reviewContext: context,
+}
+
+async function runKnowledgeWorkerCycle(
+  input: KnowledgeWorkerCycleInput,
+  kept: KeptFindings,
+): Promise<KnowledgeWorkerCycleOutcome> {
+  // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
+  // lost: queued owner turns and pending stages stay due until the owner releases the hold.
+  if ((await readRepositoryHold(input.storage.paths.repositoryRoot)) !== null)
+    return { status: "busy", reason: "repository_owner_hold" };
+  const owner = input.owner === undefined ? null : await input.owner();
+  const contexts = cycleContexts(input);
+  // Each part of the owner-turn work bounds its own calls, and none spends a call of the steps after
+  // it (ADR-1140).
+  const ownerTurnInput = {
+    ...contexts.callContext,
+    onUnkept: (step: string, why: string) =>
+      void Object.assign((kept.ownerTurnsUnkept ??= {}), { [step]: why }),
+  };
+  const retainArtifacts = () =>
+    fullCycleRetentionSlice(
+      input,
+      contexts.liveWorkPending,
+      contexts.signal,
+      contexts.boundaries.at,
+    );
+  if (owner !== null && owner.role !== "owner") {
+    const { mustYield } = contexts.boundaries;
+    if (!(await observeTerminalSkillsUnlessUpgradeWaits(input, kept))) return yielded(input);
+    await retainArtifacts();
+    return runNonOwnerCycle({
+      storage: input.storage,
+      owner,
+      captureOwnerTurns: () =>
+        withProcessCostScope("owner_turns", () =>
+          runOwnerTurnCaptureWork({ ...ownerTurnInput, mustYield }),
+        ),
+      observePractice: () => runPracticeLearningCycle(contexts.practiceContext, "observe"),
       mustYield,
-      kept,
+      yieldReason: () => yieldReasonOf(input),
     });
+  }
+  return runConvergenceOwnerCycle({
+    input,
+    kept,
+    owner,
+    contexts,
+    retainArtifacts,
+    ownerTurns: ownerTurnWork({
+      ...ownerTurnInput,
+      applyOwnerStatedInstructions: input.applyOwnerStatedInstructions,
+    }),
+  });
+}
+
+/** How a turn that could not take the worker lock or its repository ends. */
+type KeptOut = Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>;
+
+/**
+ * The turn of the host that owns convergence. Its steps begin in the order the schedule gives, so
+ * the ones that earlier turns did not reach come first (`maintenance-schedule.ts`).
+ */
+async function runConvergenceOwnerCycle(given: {
+  input: KnowledgeWorkerCycleInput;
+  kept: KeptFindings;
+  owner: ConvergenceOwnerVerdict | null;
+  contexts: ReturnType<typeof cycleContexts>;
+  retainArtifacts: () => Promise<void>;
+  ownerTurns: ReturnType<typeof ownerTurnWork>;
+}): Promise<KnowledgeWorkerCycleOutcome> {
+  const { input, kept, owner, contexts, ownerTurns } = given;
+  const { boundaries, callContext, callsPerTurn, contextFor, providerQuantum } = contexts;
+  const root = input.storage.paths.repositoryRoot;
+  const context = contextFor(input.storage, providerQuantum);
   const record = (convergence: KnowledgeConvergenceStatus) =>
     recordConvergence(input.storage, owner, convergence);
-  const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
-    const transaction = await materializationTransactionState(root);
-    if (transaction === "busy") return MATERIALIZATION_BUSY;
-    if (transaction === "recovery_required")
-      return { outcomes: [], convergence: await record(convergenceRecoveryStatus(input.storage)) };
-    if (await mustYield()) return YIELDED;
-    if (!convergenceFirst) {
-      const freshnessCalls = input.maximumFreshnessPreparationCallsPerTurn ?? callsPerTurn;
-      const prepared = await prepareDocumentFreshness(freshnessContext, freshnessCalls, mustYield);
-      if (prepared !== null) kept.freshnessPreparation = prepared;
-      if (preparationEndsCycle(prepared, providerQuantum.remaining)) {
-        await convergenceNoLongerOverdue(root);
-        return {
-          outcomes: [],
-          ...(await lastKnownConvergence(input.storage, record)),
-          onlyPrepared: true as const,
-          freshness: prepared,
-        };
-      }
-      if (await mustYield()) return YIELDED;
-    }
-    await withProcessCostScope("retention", () => retainConvergenceState(input.storage));
-    const before = convergenceFirst ? null : await intake();
-    if (!convergenceFirst && before === null) return YIELDED;
-    if (await mustYield()) return YIELDED;
-    await convergenceNoLongerOverdue(root);
+  const findings: CycleFindings = { outcomes: [], convergence: null, freshness: null };
+  const converge = async () => {
     const delegation = await loadConvergenceDelegation(root);
-    let convergence: KnowledgeConvergenceStatus;
     try {
-      convergence = await withProcessCostScope("convergence", () =>
-        runConvergenceTurn({
-          cycle: input,
-          callContext,
-          contextFor,
-          shared: providerQuantum,
-          maximumCalls: input.maximumConvergenceCallsPerTurn ?? callsPerTurn,
-          maximumStages: stagesPerTurn(input.maximumStages, delegation),
-          boundaries,
-        }),
+      return await record(
+        await withProcessCostScope("convergence", () =>
+          runConvergenceTurn({
+            cycle: input,
+            callContext,
+            contextFor,
+            shared: providerQuantum,
+            maximumCalls: input.maximumConvergenceCallsPerTurn ?? callsPerTurn,
+            maximumStages: stagesPerTurn(input.maximumStages, delegation),
+            boundaries,
+          }),
+        ),
       );
     } catch (error) {
       // An upgrade abandoned the opening scan, so this turn looked at nothing.
       if (isUpgradePreemption(error)) Object.assign(kept, await observedConvergence(input.storage));
-      const stopped = await convergenceStopReason(error, root);
-      if (stopped === "busy") return MATERIALIZATION_BUSY;
-      const recovery = await record(convergenceRecoveryStatus(input.storage));
-      return { outcomes: [], convergence: recovery, ...before };
+      return convergenceStopReason(error, root);
     }
-    kept.convergence = await record(convergence);
-    const taken = before ?? (await intake());
-    if (taken === null) return YIELDED;
-    const freshness = await runDocumentUpkeep(freshnessContext, convergence, mustYield, kept);
-    if (freshness === null) return YIELDED;
-    return { ...taken, convergence, freshness };
+  };
+  const steps = cycleSteps({
+    cycle: input,
+    findings,
+    kept,
+    providerQuantum,
+    practiceContext: contexts.practiceContext,
+    reviewContext: context,
+    freshnessContext: {
+      ...contexts.upgradePreemption,
+      ...callContext,
+      signal: context.signal,
+      liveWorkPending: context.liveWorkPending,
+      now: () => new Date(),
+      providerQuantum,
+    },
+    ownerTurns,
+    mustYield: boundaries.mustYield,
+    observeTerminalSkills: () => observeTerminalSkillsUnlessUpgradeWaits(input, kept),
+    retainArtifacts: given.retainArtifacts,
+    retainState: () => retainConvergenceState(input.storage),
+    converge,
+    lastConvergence: async () => (await lastKnownConvergence(input.storage, record)).convergence,
   });
-  if (result.status === "busy") {
-    // The worker that holds the repository takes this turn, so a mark this one set goes with it.
-    if (!convergenceFirst) await convergenceNoLongerOverdue(root);
-    return { status: "busy" };
+  let keptOut: KeptOut | null = null;
+  const end = await runTurnSteps<CycleEnding>({
+    turn: await beginMaintenanceTurn(root, CYCLE_STEPS, () => new Date()),
+    steps,
+    // A spent share does not stop a turn's first step: a turn that begins none ends no wait.
+    mayNotBegin: (begunOne) => (begunOne ? boundaries.mustYield() : boundaries.mustEndRound()),
+    underLock: async (work) => {
+      const held = await withRepositoryKnowledgeWorkerLock(
+        root,
+        "knowledge_cycle",
+        async (): Promise<TurnEnd<CycleEnding>> => {
+          const transaction = await materializationTransactionState(root);
+          if (transaction === "busy")
+            return { status: "ended_by_step", ending: { why: "materialization_busy" } };
+          if (transaction === "recovery_required")
+            return { status: "ended_by_step", ending: { why: "recovery_required" } };
+          return work();
+        },
+      );
+      if (held.status === "processed") return held.result;
+      keptOut = { status: "busy", reason: "knowledge_worker_lock_held", heldBy: held.heldBy };
+      return { status: "gave_way" };
+    },
+  });
+  if (keptOut !== null) return keptOut;
+  if (end.status === "gave_way") return yielded(input);
+  const found = { outcomes: findings.outcomes, ...ownerTurnFindings(ownerTurns) };
+  if (end.status === "ended_by_step") {
+    const { ending } = end;
+    if (ending.why === "materialization_busy")
+      return { status: "busy", reason: "knowledge_materialization_busy" };
+    if (ending.why === "recovery_required")
+      return {
+        status: "processed",
+        ...found,
+        convergence: await record(convergenceRecoveryStatus(input.storage)),
+      };
+    return {
+      status: "processed",
+      ...found,
+      ...(findings.convergence === null
+        ? await lastKnownConvergence(input.storage, record)
+        : { convergence: findings.convergence }),
+      onlyPrepared: true,
+      freshness: ending.freshness,
+    };
   }
-  if (result.result === MATERIALIZATION_BUSY) return { status: "busy" };
-  if (result.result === YIELDED) return yielded(input);
-  if (convergenceFirst && ((await mustYield()) || !(await observeTerminalSkills())))
-    return yielded(input);
-  return { status: "processed", ...result.result };
+  return {
+    status: "processed",
+    ...found,
+    convergence:
+      findings.convergence ?? (await lastKnownConvergence(input.storage, record)).convergence,
+    ...(findings.freshness === null ? {} : { freshness: findings.freshness }),
+  };
 }

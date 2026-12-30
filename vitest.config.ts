@@ -66,6 +66,7 @@ export default defineConfig({
       "@lervo/interaction-sqlite": fromRoot("./packages/interaction-sqlite/src/index.ts"),
       "@lervo/knowledge-graph": fromRoot("./packages/knowledge-graph/src/index.ts"),
       "@lervo/bounded-process": fromRoot("./packages/bounded-process/src/index.ts"),
+      "@lervo/prepared-folder": fromRoot("./packages/prepared-folder/src/index.ts"),
       "@lervo/sqlite-connection": fromRoot("./packages/sqlite-connection/src/index.ts"),
       "@lervo/node-runtime": fromRoot("./apps/node-runtime/src/index.ts"),
       "@lervo/orchestrator": fromRoot("./packages/orchestrator/src/index.ts"),
@@ -117,6 +118,7 @@ export default defineConfig({
     globalSetup: [
       "./packages/schemas/scripts/generate-validators.mjs",
       "./scripts/quality/lib/test-run-directory.mjs",
+      "./scripts/quality/lib/test-kept-files.mjs",
     ],
     include: ["apps/**/*.test.ts", "packages/**/*.test.ts", "scripts/**/*.test.mjs"],
     // The ADR-0503 validators are self-contained generated ES modules; the full set is about
@@ -127,6 +129,7 @@ export default defineConfig({
       "./scripts/quality/lib/test-compile-cache.mjs",
       "./scripts/quality/lib/test-user-state-isolation.mjs",
       "./scripts/quality/lib/test-worker-orphan-exit.mjs",
+      "./scripts/quality/lib/test-hook-limits.mjs",
     ],
     // One per-test deadline for every run, local and CI. Vitest's own 5 s default failed tests
     // that drive real Git and stores on a busy Mac while CI, which passed 30 s, ran them clean: at

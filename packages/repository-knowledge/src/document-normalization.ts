@@ -1,5 +1,4 @@
 import { DOCUMENT_SINGLE_PASS_BYTES } from "./document-size-partition.js";
-import { documentSizeSplittable } from "./document-size-split-layout.js";
 import { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile } from "node:fs/promises";
@@ -23,7 +22,13 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { bytePreservedDocumentCollection } from "./document-layout.js";
+import {
+  heldTextFactsReader,
+  type DocumentTextFacts,
+  type DocumentTextFactsReader,
+} from "./document-text-facts.js";
 import { toolGeneratedDocumentPaths } from "./document-tool-ownership-observation.js";
+import { userRegionHash } from "./document-user-region.js";
 import { createDocumentNormalizationShardCache } from "./document-normalization-cache.js";
 import { splitsFailedNormalizationShard } from "./document-normalization-split-retry.js";
 import {
@@ -44,13 +49,11 @@ import {
   type DocumentNormalizationScope,
   type DocumentNormalizationWorksetBinding,
 } from "./document-normalization-workset.js";
-import { declaredContinuationSource } from "./continuation-source-declaration.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
 import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { compileRepositoryPathPatterns } from "./knowledge-intake-policy.js";
-import { namesScan } from "./legacy-snapshot-ids.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -329,7 +332,10 @@ export interface DocumentNormalizationReceipt {
   appliedAt: string;
 }
 
-function normalizationProfile(source: RepositorySource): DocumentNormalizationProfile | null {
+function normalizationProfile(
+  source: RepositorySource,
+  facts: DocumentTextFacts,
+): DocumentNormalizationProfile | null {
   if (!/\.md$/iu.test(source.path)) return null;
   if (source.path === "README.md" || /\/README\.md$/u.test(source.path)) return "human_readme";
   if (source.path === "AGENTS.md" || /\/(?:AGENTS|AGENTS\.override)\.md$/u.test(source.path))
@@ -347,11 +353,7 @@ function normalizationProfile(source: RepositorySource): DocumentNormalizationPr
   if (/^docs\/roadmap\//u.test(source.path)) return "roadmap_document";
   if (/^docs\/instructions\//u.test(source.path)) return "instruction_document";
   // ADR-0476: the handoff profile follows a declaration, never a resemblance in names or headings.
-  if (
-    source.content !== undefined &&
-    declaredContinuationSource(source.path, source.content) !== null
-  )
-    return "handoff_document";
+  if (facts.declaresContinuation) return "handoff_document";
   if (
     source.kind === "documentation" ||
     source.kind === "instruction" ||
@@ -459,15 +461,24 @@ function unitsForSource(
 }
 
 type NormalizableSource = {
-  source: RepositorySource & { content: string; contentHash: string };
+  source: RepositorySource & { contentHash: string };
   profile: DocumentNormalizationProfile;
+  facts: DocumentTextFacts;
 };
 
-type NormalizableDocument = NormalizableSource & { units: RepositorySourceUnit[] };
+type NormalizableDocument = NormalizableSource & {
+  source: { content: string };
+  units: RepositorySourceUnit[];
+};
 
 /** ADR-0653: a document over the single-pass bound is split before normalization, never sent. */
 const oversized = (document: NormalizableSource): boolean =>
-  Buffer.byteLength(document.source.content) > DOCUMENT_SINGLE_PASS_BYTES;
+  document.facts.textBytes > DOCUMENT_SINGLE_PASS_BYTES;
+
+const holdsText = (
+  document: NormalizableSource,
+): document is NormalizableSource & { source: { content: string } } =>
+  document.source.content !== undefined;
 
 function eligibleDocuments(
   ...input: Parameters<typeof normalizableDocuments>
@@ -478,10 +489,9 @@ function eligibleDocuments(
 function normalizableDocuments(
   ...input: Parameters<typeof normalizableSources<RepositorySourceUnit>>
 ): NormalizableDocument[] {
-  return normalizableSources(...input).map((document) => ({
-    ...document,
-    units: unitsForSource(input[0], document.source),
-  }));
+  return normalizableSources(...input)
+    .filter(holdsText)
+    .map((document) => ({ ...document, units: unitsForSource(input[0], document.source) }));
 }
 
 /** The documents normalization may rewrite; of their units it asks only that one exists. */
@@ -491,6 +501,7 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
   taxonomy?: DecisionTaxonomy,
   normalizationExclude: readonly string[] = [],
   toolGeneratedPaths: ReadonlySet<string> = new Set(),
+  factsOf: DocumentTextFactsReader = heldTextFactsReader(),
 ): NormalizableSource[] {
   const generatedPrefix = `${publicationRoot.replace(/\/$/u, "")}/`;
   const excluded = compileRepositoryPathPatterns(normalizationExclude);
@@ -499,7 +510,6 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
       if (
         source.status !== "included" ||
         source.classification !== "ordinary" ||
-        source.content === undefined ||
         source.contentHash === null ||
         source.path === "README.md" ||
         source.path === publicationRoot ||
@@ -510,13 +520,15 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
         !normalizationMayRewrite(source.path)
       )
         return [];
-      const profile = normalizationProfile(source);
-      if (profile === null) return [];
+      const facts = factsOf(source);
+      const profile = facts === null ? null : normalizationProfile(source, facts);
+      if (facts === null || profile === null) return [];
       if (!scanUnitsBySource(scan).has(source.sourceId)) return [];
       return [
         {
-          source: source as RepositorySource & { content: string; contentHash: string },
+          source: source as RepositorySource & { contentHash: string },
           profile,
+          facts,
         },
       ];
     })
@@ -1154,15 +1166,6 @@ function validateDocumentNormalizationCandidate(candidate: DocumentNormalization
     invalidCandidate("the content binding does not match the candidate ID");
 }
 
-function userRegionHash(content: string): string {
-  return sha256(
-    content.replace(
-      /<!-- lervo:begin\b[^>]*-->[\s\S]*?<!-- lervo:end\b[^>]*-->/gu,
-      "<!-- lervo:managed-block -->",
-    ),
-  );
-}
-
 async function validateDocumentNormalizationCandidateAgainstScan(input: {
   root: string;
   candidate: DocumentNormalizationCandidate;
@@ -1246,7 +1249,7 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
     })),
   });
   if (
-    namesScan(input.candidate.sourceSnapshotId, input.scan) &&
+    input.candidate.sourceSnapshotId === input.scan.snapshotId &&
     canonicalJson(expectedWorkset) !== canonicalJson(input.candidate.workset)
   )
     staleCandidate("the workset does not match the current normalization lifecycle");
@@ -1833,6 +1836,29 @@ async function userRegionHashAt(path: string): Promise<string | null> {
   }
 }
 
+/** Reads what a record says of its outputs: from the scan that was just taken, else from the file. */
+function outputReader(
+  root: string,
+  taken: {
+    scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+    factsOf: DocumentTextFactsReader;
+  } | null,
+) {
+  const sources = new Map(
+    taken?.scan.sources
+      .filter((source) => source.status === "included" && source.contentHash !== null)
+      .map((source) => [source.path, source]),
+  );
+  return {
+    hash: async (path: string) => sources.get(path)?.contentHash ?? hashAt(resolve(root, path)),
+    async userRegionHash(path: string) {
+      const source = sources.get(path);
+      const read = source === undefined ? null : (taken?.factsOf(source)?.userRegionHash ?? null);
+      return read ?? userRegionHashAt(resolve(root, path));
+    },
+  };
+}
+
 export function validDocumentNormalizationRecord(
   value: unknown,
   path: string,
@@ -1954,6 +1980,11 @@ export async function inspectConfiguredDocumentNormalization(input: {
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+  /**
+   * What was read from each document of `preparedScan`, given by a caller that has just taken that
+   * scan (ADR-1081). A recorded output is then judged by what the scan read, not read again.
+   */
+  documentFacts?: DocumentTextFactsReader;
 }): Promise<DocumentNormalizationLifecycleInspection> {
   const root = resolve(input.repositoryRoot);
   const [{ policy, scan }, taxonomy] = await Promise.all([
@@ -1968,6 +1999,8 @@ export async function inspectConfiguredDocumentNormalization(input: {
     }),
     loadDecisionTaxonomy(root),
   ]);
+  const factsOf = input.documentFacts ?? heldTextFactsReader();
+  const outputs = outputReader(root, input.documentFacts === undefined ? null : { scan, factsOf });
   const records: DocumentNormalizationLifecycleInspection["records"] = [];
   const current = new Set<string>();
   const paths = await listKnowledgeArtifactPaths({
@@ -1999,16 +2032,14 @@ export async function inspectConfiguredDocumentNormalization(input: {
       });
       continue;
     }
-    const hashes = await Promise.all(
-      record.outputs.map((output) => hashAt(resolve(root, output.path))),
-    );
+    const hashes = await Promise.all(record.outputs.map((output) => outputs.hash(output.path)));
     const userHashes = await Promise.all(
       record.outputs.map((output) =>
-        output.userRegionHash === undefined ? null : userRegionHashAt(resolve(root, output.path)),
+        output.userRegionHash === undefined ? null : outputs.userRegionHash(output.path),
       ),
     );
     const resources = await Promise.all(
-      record.resourceBindings.map((resource) => hashAt(resolve(root, resource.path))),
+      record.resourceBindings.map((resource) => outputs.hash(resource.path)),
     );
     const status =
       hashes.every(
@@ -2040,7 +2071,8 @@ export async function inspectConfiguredDocumentNormalization(input: {
     policy.publicationRoot,
     taxonomy,
     policy.normalization?.exclude,
-    await toolGeneratedDocumentPaths(root, scan, taxonomy),
+    await toolGeneratedDocumentPaths(root, scan, taxonomy, factsOf),
+    factsOf,
   );
   const eligible = normalizable.filter((document) => !oversized(document));
   const pendingDocuments = eligible
@@ -2055,8 +2087,8 @@ export async function inspectConfiguredDocumentNormalization(input: {
     pendingDocuments,
     oversizedDocuments: normalizable.filter(oversized).map((document) => ({
       path: document.source.path,
-      byteCount: Buffer.byteLength(document.source.content),
-      splittable: documentSizeSplittable(document.source.content),
+      byteCount: document.facts.textBytes,
+      splittable: document.facts.sizeSplittable === true,
     })),
     records,
   };
@@ -2403,7 +2435,7 @@ export async function createDocumentNormalizationPlan(input: {
   });
   const blockers: DocumentNormalizationPlan["blockers"] = [];
   if (
-    !namesScan(input.candidate.sourceSnapshotId, scan) ||
+    input.candidate.sourceSnapshotId !== scan.snapshotId ||
     policy.publication.language !== input.candidate.outputLanguage
   )
     blockers.push({ code: "candidate_stale", path: ".lervo/knowledge/policy.yaml" });

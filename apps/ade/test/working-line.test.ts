@@ -11,15 +11,18 @@ import {
 const agent = (
   name: string | null,
   activity: string,
-  extra: Partial<Pick<LineAgent, "lead" | "needsYou" | "retrying">> = {},
+  extra: Partial<Pick<LineAgent, "lead" | "state" | "retrying">> = {},
 ): LineAgent => ({
   agentId: `agt_${name ?? "x"}`,
   name,
   lead: extra.lead ?? false,
-  needsYou: extra.needsYou ?? false,
+  state: extra.state ?? "working",
   retrying: extra.retrying ?? false,
-  activity: extra.needsYou ? "Needs you" : activity,
+  activity: extra.state === "needsYou" ? "Needs you" : activity,
   startedAtMs: null,
+  tasks: [],
+  unconfirmed: false,
+  waits: [],
 });
 
 const yuna = agent("Yuna", "Thinking", { lead: true });
@@ -33,7 +36,7 @@ const eight = [
   agent("Bora", "Writing"),
   agent("Mira", "Waiting"),
 ];
-const orin = agent("Orin", "Needs you", { needsYou: true });
+const orin = agent("Orin", "Needs you", { state: "needsYou" });
 
 describe("the working line's agents and the form that fits", () => {
   it("shows the first stage that fits, and steps back only with 24 px to spare", () => {
@@ -50,9 +53,19 @@ describe("the working line's agents and the form that fits", () => {
 
   it("keeps the 24 px to spare when an activity changes the words", () => {
     const widths = [700, 600, 500, 400];
-    const last = { key: "before", stages: 4, index: 2 };
+    const last = { key: "before", stages: 4, index: 2, cut: false };
     expect(nextFit(last, "after", widths, 605).index).toBe(2);
     expect(nextFit(last, "after", widths, 624).index).toBe(1);
+  });
+
+  it("says when even the last stage is cut, so its words stay still", () => {
+    const widths = [700, 600, 500, 400];
+    const whole = nextFit({ key: "a", stages: 4, index: 3, cut: false }, "a", widths, 400);
+    expect(whole).toMatchObject({ index: 3, cut: false });
+    const cut = nextFit(whole, "a", widths, 399);
+    expect(cut).toMatchObject({ index: 3, cut: true });
+    expect(nextFit(cut, "a", widths, 399)).toBe(cut);
+    expect(nextFit(cut, "a", widths, 400).cut).toBe(false);
   });
 
   it("picks a fuller stage again once it has room, from the stage a narrow line showed", () => {
@@ -73,12 +86,21 @@ describe("the working line's agents and the form that fits", () => {
     const retried = eight.map((each) =>
       each.name === "Mira" ? { ...each, retrying: true } : each,
     );
-    expect(orderedAgents(retried).map((each) => each.name)).not.toEqual(
-      orderedAgents(eight).map((each) => each.name),
-    );
     expect(names(retried)).toEqual(names(eight));
     expect(names([...eight, orin])).not.toEqual(names(eight));
     expect(names([agent(null, "Thinking", { lead: true })])).toEqual([]);
+    // One that only waits does nothing now, so it is not read among those at work.
+    expect(names([yuna, agent("Kian", "Waiting", { state: "waiting" })])).toEqual(["Yuna"]);
+  });
+
+  it("lists who needs the owner, then who works, then who only waits", () => {
+    const waiting = agent("Kian", "Waiting", { state: "waiting" });
+    expect(orderedAgents([waiting, yuna, orin, eight[1]!]).map((each) => each.name)).toEqual([
+      "Orin",
+      "Yuna",
+      "Eren",
+      "Kian",
+    ]);
   });
 
   it("times each agent from the message that started its turn", () => {

@@ -39,7 +39,9 @@ function planOf(place: Place, element: HTMLElement, candidate: HTMLElement | und
       to: place.target === null ? 0 : (candidate?.getBoundingClientRect().width ?? 0),
     },
     words: { from: place.opens ? words : shown, to: words },
-    layers: [...box.querySelectorAll<HTMLElement>("[data-words]")].map((layer) => ({
+    // Its children alone: what the words themselves are drawn with may carry the same attribute, as
+    // the copies of a highlight do, and a copy faded as a layer took the words that came with it.
+    layers: [...box.querySelectorAll<HTMLElement>(":scope > [data-words]")].map((layer) => ({
       layer,
       from: opacity(layer),
       to: layer.dataset.words === goal ? 1 : 0,
@@ -66,7 +68,8 @@ export function playCrossing(
   const measured = elementsOf(root.querySelector("[data-measure]"), "data-candidate");
   const plans = phase.places.flatMap((place) => {
     const element = places.get(place.key);
-    const plan = element === undefined ? null : planOf(place, element, measured.get(place.key));
+    const plan =
+      element === undefined ? null : planOf(place, element, measured.get(place.target?.key ?? ""));
     return plan === null ? [] : [plan];
   });
   cancel();

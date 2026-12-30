@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-24
+Supersedes: [ADR-0186](0186-content-bound-codex-claude-compilation-comparison.md) (the `compare` command)
 
 ## Context
 

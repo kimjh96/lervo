@@ -2,12 +2,13 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { withAttachedFiles } from "../src/features/conversation/model/files";
+import { withAttachedFiles } from "../src/features/conversation/model/message-files";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
 import { lostImages } from "../src/features/conversation/model/outgoing-reply";
-import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
+import { ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
+import type { Carrier } from "../src/features/conversation/model/reply-sending";
 import type { PreparedImage } from "../src/ports";
 import { lentImages, noImages, type Stored, storedDrafts } from "./stored-drafts";
 

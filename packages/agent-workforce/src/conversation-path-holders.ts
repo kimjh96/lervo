@@ -88,8 +88,9 @@ export async function readConversationPathHolders(input: {
  * The conversation holders `claimAssignment` judges besides live leases, so Lervo's own agents
  * never take a path a conversation's unsealed change holds. An assignment without paths reads
  * nothing, and so does a repository where no conversation reconciled, which only an open
- * coordination gate does. Nothing here ever fails the claim: a holder it cannot read holds
- * nothing. Sealed conversation generations arrive with sealing, which adds them here.
+ * coordination gate does. A record it read and cannot use holds nothing; one it could not read
+ * fails the claim with `workforce_state_invalid`, since who holds the paths is then unknown.
+ * Sealed conversation generations arrive with sealing, which adds them here.
  */
 export async function readAssignmentClaimPathHolders(input: {
   repositoryRoot: string;
@@ -103,5 +104,5 @@ export async function readAssignmentClaimPathHolders(input: {
     ...input,
     claimantConversationId: null,
     claimantAgentId: null,
-  }).catch(() => []);
+  });
 }

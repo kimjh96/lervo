@@ -53,6 +53,7 @@ ruleTester.run(
         filename: at("apps/ade/src/features/a/index.ts"),
       },
       { code: 'import lines from "../lines.module.css";', filename: view("Row/row-height.ts") },
+      { code: 'import row from "./Row.module.css";', filename: view("Row/row-height.ts") },
       // What the exported component wraps is that component, under another name.
       {
         code: "function Row() { return <i />; }\nexport default memo(Row);",
@@ -76,7 +77,7 @@ ruleTester.run(
       // Names that point at each other end the search.
       { code: "const A = B;\nconst B = A;\nexport { A };", filename: view("a.ts") },
       // The rule's own places only.
-      { code: "export const Demo = () => <i />;", filename: at("apps/ade/harness/demo.tsx") },
+      { code: "export const Demo = () => <i />;", filename: at("apps/ade/test/harness/demo.tsx") },
       {
         code: "const Inner = () => <i />;\nconst Middle = memo(Inner);\nexport const Row = memo(Middle);",
         filename: at("packages/ui/src/Row/Row.tsx"),
@@ -213,27 +214,46 @@ ruleTester.run(
         filename: view("Row/Row.tsx"),
         errors: [{ messageId: "foreignStylesheet" }],
       },
+      // A component's stylesheet is its own, though it lies in the right folder (pli_af7f0c8b).
+      ...[
+        ['import styles from "../List/List.module.css";', "Row/Row.tsx"],
+        ['import styles from "./List/List.module.css";', "row-height.ts"],
+        ['export { default } from "../List/List.module.css";', "Row/words.ts"],
+        ['const late = () => import("../List/List.module.css");', "Row/late.ts"],
+        ['import "../../../b/view/List/List.module.css";', "Row/late.ts"],
+      ].map(([code, file]) => ({
+        code,
+        filename: view(file),
+        errors: [
+          { messageId: "borrowedStylesheet", data: { file: "List.module.css", name: "List" } },
+        ],
+      })),
+      {
+        code: 'import styles from "../Catalog/Catalog.module.css";',
+        filename: at("packages/catalog/src/Type/sizes.ts"),
+        errors: [{ messageId: "borrowedStylesheet" }],
+      },
     ],
   },
 );
 
-const page = (path) => at(`apps/ade/harness/${path}`);
+const page = (path) => at(`apps/ade/test/harness/${path}`);
 const sheet = "src/features/a/view/Row/Row.module.css";
 ruleTester.run("harness-stylesheet", harnessStylesheetRule(root), {
   valid: [
     { code: 'import styles from "./page.module.css";', filename: page("rows/main.tsx") },
-    { code: 'import "../../src/app/global.css";', filename: page("rows/main.tsx") },
+    { code: 'import "../../../src/app/global.css";', filename: page("rows/main.tsx") },
     {
-      code: 'import { Row } from "../../src/features/a/view/Row/Row";',
+      code: 'import { Row } from "../../../src/features/a/view/Row/Row";',
       filename: page("rows/main.tsx"),
     },
     // The app's own files answer to `component-folder`.
     { code: 'import styles from "./Row.module.css";', filename: view("Row/Row.tsx") },
   ],
   invalid: [
-    `import row from "../../${sheet}";`,
-    `export { default } from "../../${sheet}";`,
-    `const row = import("../../${sheet}");`,
+    `import row from "../../../${sheet}";`,
+    `export { default } from "../../../${sheet}";`,
+    `const row = import("../../../${sheet}");`,
     'import card from "@lervo/ui/src/Card/Card.module.css";',
   ].map((code) => ({
     code,

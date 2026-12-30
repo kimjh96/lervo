@@ -2,11 +2,11 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { Button, DisclosureCaret, LineButton, Presence, useResizeSpace } from "@lervo/ui";
 
 import type { Notice, NoticeKind } from "../../model/notices";
-import styles from "../FooterNotices/FooterNotices.module.css";
+import styles from "./NoticeLine.module.css";
 
 /**
  * Each kind's short sentence. One that does not fit beside its action is not shortened: the action
- * wraps to a second row (`FooterNotices.module.css`, `.line`).
+ * wraps to a second row (`NoticeLine.module.css`, `.line`).
  */
 const sentences: Readonly<Record<Exclude<NoticeKind, "attention">, { id: string }>> = {
   startFailed: { id: "connection.notice.startFailed" },
@@ -64,7 +64,7 @@ const tones: Readonly<Record<NoticeKind, Tone>> = {
 };
 
 /**
- * The notice's tone. An update whose Restart stops turns that run now is amber, so the owner
+ * The notice's tone. An update whose Restart stops work that runs now is amber, so the owner
  * picks the moment; it turns back to accent when the last of them ends (pli_b5033c07).
  */
 function toneOf(notice: Notice): Tone {

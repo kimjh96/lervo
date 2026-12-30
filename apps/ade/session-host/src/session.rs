@@ -30,7 +30,7 @@ mod command;
 mod renewal;
 mod unheard;
 
-pub(crate) use command::{Command, Range, Reply};
+pub(crate) use command::{Command, Delivery, Range, Reply};
 pub(crate) use renewal::{Followers, Left, Renewal};
 pub(crate) use unheard::Unheard;
 

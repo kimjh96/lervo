@@ -10,8 +10,10 @@ import {
   listAgents,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   registerAgent,
+  replaceAgentInstruction,
   retireAgentInstruction,
 } from "../src/index.js";
+import { validAgentInstructions } from "../src/workforce-state-validation.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -88,6 +90,106 @@ describe("the owner's instructions for one agent (pli_713c2e93)", () => {
     expect(
       (await listAgents(root)).find((item) => item.agentId === agent.agentId)?.instructions,
     ).toHaveLength(1);
+  });
+
+  it("replaces one in a single write, and a refusal leaves the old one", async () => {
+    const root = await project();
+    const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const of = { repositoryRoot: root, agentId: agent.agentId };
+    const old = await addAgentInstruction({
+      ...of,
+      expectedRevision: agent.revision,
+      kind: "focus",
+      text: "대표님이 보셔야 끝나요.",
+      source: SOURCE,
+    });
+    const both = await addAgentInstruction({
+      ...of,
+      expectedRevision: old.revision,
+      kind: "habit",
+      text: "짧게 말해요.",
+      source: SOURCE,
+    });
+    const [focus, habit] = both.instructions!;
+    const events: { payload: Record<string, unknown> }[] = [];
+    const replace = (change: object) =>
+      replaceAgentInstruction({
+        ...of,
+        expectedRevision: both.revision,
+        instructionId: focus!.instructionId,
+        text: "리뷰어가 확인해야 끝나요.",
+        source: SOURCE,
+        recordEvent: (event) => void events.push(event as never),
+        ...change,
+      });
+    const held = async () =>
+      (await listAgents(root)).find((item) => item.agentId === agent.agentId)!.instructions;
+    for (const [change, code] of [
+      [{ expectedRevision: both.revision - 1 }, "agent_state_conflict"],
+      [{ instructionId: "ain_none" }, "agent_invalid"],
+      [{ text: " " }, "agent_invalid"],
+      [{ text: "가".repeat(MAXIMUM_AGENT_INSTRUCTION_BYTES / 3) }, "agent_instruction_budget"],
+    ] as const) {
+      await expect(replace(change)).rejects.toMatchObject({ code });
+      expect(await held()).toEqual([focus, habit]);
+    }
+    expect(events).toEqual([]);
+    const after = await replace({});
+    expect(after.instructions).toEqual([
+      {
+        ...after.instructions![0]!,
+        kind: "focus",
+        text: "리뷰어가 확인해야 끝나요.",
+        // The old text is kept in the same write, so no moment is without it (ADR-1124).
+        replaced: {
+          instructionId: focus!.instructionId,
+          text: focus!.text,
+          source: focus!.source,
+          addedAt: focus!.addedAt,
+        },
+      },
+      habit,
+    ]);
+    expect(after.revision).toBe(both.revision + 1);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.payload).toMatchObject({
+      changeKind: "instruction_replaced",
+      instructionId: after.instructions![0]!.instructionId,
+      instructionKind: "focus",
+      replacedInstructionId: focus!.instructionId,
+      replacedInstructionSha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    });
+    expect(JSON.stringify(events)).not.toContain("끝나요");
+  });
+
+  it("keeps the last text a replacement took away, and refuses one it could not read back", async () => {
+    const root = await project();
+    const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const of = { repositoryRoot: root, agentId: agent.agentId, source: SOURCE };
+    let now = await addAgentInstruction({
+      ...of,
+      expectedRevision: agent.revision,
+      kind: "focus",
+      text: "one",
+    });
+    for (const text of ["two", "three"])
+      now = await replaceAgentInstruction({
+        ...of,
+        expectedRevision: now.revision,
+        instructionId: now.instructions![0]!.instructionId,
+        text,
+      });
+    const [held] = now.instructions!;
+    expect(held).toMatchObject({ text: "three", replaced: { text: "two" } });
+    expect(JSON.stringify(now)).not.toContain('"one"');
+    expect(validAgentInstructions([held])).toBe(true);
+    for (const broken of [
+      { replaced: null },
+      { replaced: { ...held!.replaced, text: "" } },
+      { replaced: { ...held!.replaced, instructionId: "ain_none" } },
+      { captureId: "kcap_none" },
+    ])
+      expect(validAgentInstructions([{ ...held, ...broken }])).toBe(false);
   });
 
   it("refuses hidden characters, a missing source, a stale revision, and a full budget", async () => {

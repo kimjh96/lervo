@@ -13,14 +13,15 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 
 import { REPOSITORY_GIT_HOOKS_CONFIG } from "./knowledge-git-hooks.js";
 import { lookUpSessionAgent } from "./session-agent.js";
+import { NOTHING_TO_TELL, type HookDelivery, type UnfinishedCause } from "./hook-delivery.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 const execute = promisify(execFile);
-
-/** How long reading the opt-in may take; one that does not answer counts as not set. */
-const OPT_IN_BUDGET_MS = 1000;
+/** What `git config --get` exits with for a key nobody set. */
+const GIT_CONFIG_UNSET = 1;
 
 /** One private record per repository, beside the other knowledge hook records. */
 export const GIT_PUSH_VERIFY_SKIPPED = ".lervo/state/knowledge/git-push-verify-skipped.json";
@@ -29,8 +30,6 @@ export const GIT_PUSH_VERIFY_SKIPPED_RETENTION_MS = 24 * 60 * 60 * 1000;
 /** The newest attempts the record keeps. */
 export const MAXIMUM_ATTEMPTS = 32;
 const MAXIMUM_BYTES = 16 * 1024;
-/** How long finding the agent and writing the record may add to the refusal. */
-const RECORD_BUDGET_MS = 1000;
 
 /**
  * One refused push. It holds no command text, remote, ref, or path, and the provider session
@@ -54,21 +53,28 @@ export function skipsPushHooks(calls: readonly TerminalKnowledgeCall[]): boolean
 /**
  * Whether the checkout at `directory` runs its repository's own hooks, read as Lervo's Git hook
  * reads it. Git is spawned only for a push that skips the hooks, never on another tool call. A
- * value Git cannot read counts as not set, as it does for the Git hook.
+ * value Git cannot read lets the push run, as it does for the Git hook, and says that it was not read.
  */
-export async function repositoryHooksOptedIn(directory: string): Promise<boolean> {
+export async function repositoryHooksOptedIn(
+  directory: string,
+  limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+): Promise<HookDelivery<true>> {
   try {
     const { stdout } = await execute(
       "git",
       ["config", "--bool", "--get", REPOSITORY_GIT_HOOKS_CONFIG],
       {
         cwd: directory,
-        timeout: OPT_IN_BUDGET_MS,
+        timeout: limits.repositoryHooks,
       },
     );
-    return stdout.trim() === "true";
-  } catch {
-    return false;
+    return stdout.trim() === "true" ? { status: "told", told: true } : NOTHING_TO_TELL;
+  } catch (error) {
+    const { code, killed } = error as { code?: string | number | null; killed?: boolean };
+    if (code === GIT_CONFIG_UNSET) return NOTHING_TO_TELL;
+    const cause: UnfinishedCause = killed === true ? "deadline" : "failed";
+    const kind = killed === true ? null : `git:${code ?? "unknown"}`;
+    return { status: "unfinished", unfinished: { delivery: "repository_hooks", cause, kind } };
   }
 }
 
@@ -134,9 +140,10 @@ export async function refuseGitPushVerifySkipped(input: {
   providerSessionId: string;
   environment: NodeJS.ProcessEnv;
   now: Date;
+  limits?: TerminalHookLimits;
 }): Promise<string> {
   const recorded = await withinTerminalDeadline(
-    performance.now() + RECORD_BUDGET_MS,
+    performance.now() + (input.limits ?? TERMINAL_HOOK_LIMITS).refusalRecord,
     "push_refusal_record",
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);

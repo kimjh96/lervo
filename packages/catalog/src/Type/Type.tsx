@@ -1,9 +1,10 @@
 import tokens from "@lervo/design-tokens/tokens.json";
-import styles from "../Catalog/Catalog.module.css";
+import rows from "../labelled-rows.module.css";
+import styles from "./Type.module.css";
 
 export function Type() {
   return (
-    <div className={styles.stack}>
+    <div className={rows.stack}>
       {Object.keys(tokens.type)
         .filter((role) => !role.startsWith("$"))
         .map((role) => (
@@ -17,7 +18,7 @@ export function Type() {
               lineHeight: `var(--type-${role}-line-height)`,
             }}
           >
-            <span className={styles.label}>type.{role}</span> Lervo keeps repository work durable
+            <span className={rows.label}>type.{role}</span> Lervo keeps repository work durable
           </p>
         ))}
     </div>

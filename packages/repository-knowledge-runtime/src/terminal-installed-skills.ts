@@ -20,8 +20,9 @@ export interface InstalledTerminalSkills {
 export async function installedTerminalSkills(
   root: string,
   revision?: string,
+  blobs?: Map<string, Buffer>,
 ): Promise<InstalledTerminalSkills> {
-  const files = await terminalSkillRevisionFiles(root, revision);
+  const files = await terminalSkillRevisionFiles(root, revision, blobs);
   const skills: InstalledTerminalSkill[] = [];
   const portable = new Map<string, InstalledTerminalSkill>();
   const byPath = new Map<string, InstalledTerminalSkill>();
@@ -67,6 +68,30 @@ export async function installedTerminalSkills(
       if (skill) return { status: "installed", skill };
       // An absent bare name may be uncommitted. Namespaced plugin names identify external skills.
       return { status: identifier.includes(":") ? "external" : "unknown" };
+    },
+  };
+}
+
+/**
+ * The catalogs of the commits one queue names. Many turns end at the same commit and most commits
+ * hold the same skills, so each commit's tree and each skill's bytes are read once. A read that
+ * fails is not kept: the next turn at that commit asks Git again.
+ */
+export function installedTerminalSkillCatalogs(root: string): {
+  /** The catalog of the commit the checkout is at now. */
+  current(): Promise<InstalledTerminalSkills>;
+  at(revision: string): Promise<InstalledTerminalSkills>;
+} {
+  const blobs = new Map<string, Buffer>();
+  const catalogs = new Map<string, InstalledTerminalSkills>();
+  return {
+    current: () => installedTerminalSkills(root, undefined, blobs),
+    async at(revision) {
+      const kept = catalogs.get(revision);
+      if (kept !== undefined) return kept;
+      const catalog = await installedTerminalSkills(root, revision, blobs);
+      catalogs.set(revision, catalog);
+      return catalog;
     },
   };
 }

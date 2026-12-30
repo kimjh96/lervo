@@ -4,6 +4,7 @@ import {
   readRecordedDocumentLifecycleSummary,
   readRecordedDocumentStalenessReport,
   refreshRepositoryLinkWeb,
+  unlinkedStanding,
 } from "@lervo/repository-knowledge";
 import {
   inspectKnowledgeResidentHealth,
@@ -148,6 +149,10 @@ export async function prefetchRepositoryHealth(
       // ADR-0562: health reads the recorded shadow lifecycle and never evaluates it.
       readRecordedDocumentLifecycleSummary(freshnessSource.root).catch(() => null),
     ]);
+    // ADR-1108: read by the web just refreshed; a look that fails leaves who is asked unknown.
+    const unlinked = await unlinkedStanding(root).catch(() => ({
+      unknown: "unlinked_look_failed",
+    }));
     let history: HealthProjectionSources["history"] = null;
     try {
       history = readHealthEventHistoryIncrementally(root, storage.events, now);
@@ -173,6 +178,7 @@ export async function prefetchRepositoryHealth(
       findReplay,
       governance,
       linkWeb,
+      unlinked,
       nodeHealth,
     });
     // ADR-0601: the label is the revision captured before any read, so a racing repository edit

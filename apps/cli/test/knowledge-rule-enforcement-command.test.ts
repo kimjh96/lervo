@@ -452,7 +452,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       day,
       escalation: [],
       rules: [{ ruleId, turnJudge: { given: 1, violated: 1 } }],
-      judgmentErrorSample: { reread: 65, wrong: 42, undecided: 1 },
+      judgmentErrorSample: { reread: 78, wrong: 35, undecided: 1 },
     });
 
     // A day the judgment record no longer keeps, with no report written for it, says so.

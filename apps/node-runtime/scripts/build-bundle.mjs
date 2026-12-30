@@ -5,6 +5,7 @@ import {
 } from "../../../scripts/distribution/lib/repository-runtime-bundle.mjs";
 import { copyNativeRuntimeArtifacts } from "../../../scripts/shared/native-runtime-artifact.mjs";
 import { nativeCasSourceHash } from "../../../scripts/shared/native-cas-artifact.mjs";
+import { NODE_BUNDLE_TARGET } from "../../../scripts/shared/node-bundle-target.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -45,7 +46,7 @@ const result = await build({
   metafile: true,
   platform: "node",
   plugins: [repositoryRuntimeEntrypointPlugin, nodeSqliteBundlePlugin],
-  target: "node22.13",
+  target: NODE_BUNDLE_TARGET,
 });
 
 await normalizeGeneratedTextFile(resolve(outputDirectory, "bin.js"));

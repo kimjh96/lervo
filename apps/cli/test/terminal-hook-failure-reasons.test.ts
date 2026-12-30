@@ -12,6 +12,11 @@ const ports = vi.hoisted(() => ({
   attach: vi.fn(),
   stop: vi.fn(),
   expectation: vi.fn(),
+  cachedBaseTurn: vi.fn(),
+}));
+vi.mock("../src/terminal-cached-base-turn-record.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-cached-base-turn-record.js")>()),
+  recordCachedBaseTurnAtStop: ports.cachedBaseTurn,
 }));
 vi.mock("../src/terminal-prompt-context.js", () => ({
   prepareTerminalPromptContext: ports.prepare,
@@ -42,6 +47,14 @@ vi.mock("../src/terminal-repository-root.js", async (original) => ({
   // No conversation's checkout is there, so a `Stop` has nothing to reconcile.
   enclosingRepositoryRoot: async () => null,
 }));
+vi.mock("../src/terminal-roots.js", async (original) => {
+  const roots = { evidenceRoot: "/repository", executionRoot: "/repository", reason: "checkout" };
+  return {
+    ...(await original<typeof import("../src/terminal-roots.js")>()),
+    resolveTerminalRoots: async () => roots,
+    terminalRootsWithin: async () => roots,
+  };
+});
 vi.mock("../src/terminal-workspace-lifecycle.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-workspace-lifecycle.js")>()),
   attachTerminalWorkspace: ports.attach,
@@ -98,15 +111,17 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
       repositoryRevision: "rev",
     });
     // Recording fails after the answer went out.
-    ports.record.mockRejectedValue(new Error("storage unavailable"));
+    const full = Object.assign(new Error("no space for /private/events"), { code: "ENOSPC" });
+    ports.record.mockRejectedValue(full);
     const answers: Array<string | Promise<string>> = [];
     const output: string[] = [];
+    const said: string[] = [];
     const code = await runTerminalHookCommand(
       ["--provider", "claude", "--contract", "2"],
       {
         cwd: "/repository",
         stdout: (value) => output.push(value),
-        stderr: () => undefined,
+        stderr: (value) => said.push(value),
         stdin: async () =>
           JSON.stringify({
             hook_event_name: "UserPromptSubmit",
@@ -124,6 +139,10 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
     );
     // No second, degraded answer follows the delivered one.
     expect(output).toEqual([]);
+    // The failure's own record failed too, so the hook's error output is the only place for it.
+    expect(said).toEqual([
+      expect.stringMatching(/^hook_failure_not_recorded \(\w+, ENOSPC\): Lervo could not record/u),
+    ]);
   });
 });
 
@@ -167,6 +186,27 @@ describe("a served Stop (ADR-0636)", () => {
   });
 });
 
+it("says that a Stop without a prepared context could not record the turn it ended", async () => {
+  ports.expectation.mockResolvedValue(null);
+  ports.cachedBaseTurn.mockRejectedValue(Object.assign(new Error("full"), { code: "ENOSPC" }));
+  const said: string[] = [];
+  const output: string[] = [];
+  const code = await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2"],
+    {
+      cwd: "/repository",
+      stdout: (value) => output.push(value),
+      stderr: (value) => said.push(value),
+      stdin: async () => JSON.stringify({ hook_event_name: "Stop", session_id: "s" }),
+    },
+    { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+  );
+  expect({ code, output: output.join("") }).toEqual({ code: 0, output: "" });
+  expect(said).toEqual([
+    expect.stringMatching(/^cached_base_turn_not_recorded \(ENOSPC\): Lervo could not record/u),
+  ]);
+});
+
 describe("rejected hook input (ADR-0635)", () => {
   it.each([
     ["unreadable JSON", "{not json"],
@@ -192,6 +232,25 @@ describe("rejected hook input (ADR-0635)", () => {
     expect(ports.record).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", failureReason: "hook_input_invalid" }),
     );
+  });
+
+  it("says that a rejected input's failure could not be recorded either", async () => {
+    ports.record.mockRejectedValue(Object.assign(new Error("full"), { code: "ENOSPC" }));
+    const said: string[] = [];
+    await runTerminalHookCommand(
+      ["--provider", "claude", "--contract", "2"],
+      {
+        cwd: "/repository",
+        stdout: () => undefined,
+        stderr: (value) => said.push(value),
+        stdin: async () => "{not json",
+      },
+      { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+    );
+    expect(said).toEqual([
+      "hook_failure_not_recorded (hook_input_invalid, ENOSPC): Lervo could not record that this hook failed, so its records may miss the failure: full\n",
+      "Lervo terminal integration failed (hook_input_invalid).\n",
+    ]);
   });
 
   it("answers an image-only prompt instead of refusing it", async () => {

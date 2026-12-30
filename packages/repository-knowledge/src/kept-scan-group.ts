@@ -66,7 +66,7 @@ export function keptScanGroup(
       publication.sources.length === 0
         ? null
         : snapshotGroupDigest({
-            sources: publication.sources.map((source) => source.json),
+            sources: publication.sources,
             unitVersionIds: publication.units.map(({ unitVersionId }) => unitVersionId),
           }),
     textBytes: sources.reduce((total, source) => total + retainedBytes(source), 0),
@@ -82,15 +82,11 @@ export function keptGroupSources(group: KeptScanGroup): RepositorySource[] {
   return sourceLines(group).map((json) => JSON.parse(json) as RepositorySource);
 }
 
-/** The group's units, or its whole-file units alone, read one at a time. */
-export function* keptGroupUnits(
-  group: KeptScanGroup,
-  { wholeFiles = false }: { wholeFiles?: boolean } = {},
-): Generator<KeptUnit> {
+/** The group's units, read one at a time. */
+export function* keptGroupUnits(group: KeptScanGroup): Generator<KeptUnit> {
   const unitId = idReader(group.unitIds);
   const unitVersionId = idReader(group.unitVersionIds);
   for (let row = 0; row < group.unitSources.length; row += 1) {
-    if (wholeFiles && group.fileUnits[row] !== 1) continue;
     yield {
       unitId: unitId(row),
       unitVersionId: unitVersionId(row),
@@ -100,23 +96,15 @@ export function* keptGroupUnits(
   }
 }
 
-/** What the publication snapshot takes from the group: its sources there and their file units. */
-export function keptGroupPublication(group: KeptScanGroup) {
-  if (group.publicationDigest === null) return { sources: [], units: [] };
-  const wholeFiles = [...keptGroupUnits(group, { wholeFiles: true })];
-  return groupPublication(keptGroupSources(group), sourceLines(group), wholeFiles);
-}
-
+/** What the publication snapshot takes from a group: its sources there and their file units. */
 function groupPublication(
   sources: readonly RepositorySource[],
   json: readonly string[],
   units: readonly KeptUnit[],
-): { sources: { path: string; json: string }[]; units: KeptUnit[] } {
+): { sources: string[]; units: KeptUnit[] } {
   const enters = sources.map(repositorySourceCanEnterStructuralPublication);
   return {
-    sources: sources.flatMap(({ path }, position) =>
-      enters[position]! ? [{ path, json: json[position]! }] : [],
-    ),
+    sources: json.filter((_, position) => enters[position]!),
     units: units.filter(({ file, source }) => file && enters[source]!),
   };
 }

@@ -5,7 +5,7 @@
 // hook's slot, its judgment is parked, so the call runs while the check is made.
 import { lstat } from "node:fs/promises";
 
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading, KnowledgeTurnEntry } from "@lervo/adapter-contract";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   agentInstructionSubjects,
@@ -87,11 +87,12 @@ async function writtenIn(
     if (found.status === "unreadable") return null;
     if (found.status === "none" || found.agent.conversationId === null) return [];
     return await ports.writtenRecords({
-      root: input.executionRoot,
+      root: input.evidenceRoot,
       agent: { agentId: found.agent.agentId, conversationId: found.agent.conversationId },
       reading: input.reading,
       path: input.transcriptPath,
       from: words.start,
+      end: words.end,
       lines: words.lines,
       starts: words.starts,
     });
@@ -105,19 +106,21 @@ async function judged(
   input: RuleLineCheckInput,
   ports: RuleLineCheckPorts,
   words: LineWords,
+  messages: readonly KnowledgeTurnEntry[],
 ): Promise<{
   unchecked: number;
   judgment: OwnerRuleTurnJudgment | null;
   rules: TurnJudgmentRule[];
 }> {
   const read = words.end - words.start;
-  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
+  const spoke = messages.some(
+    (entry) => entry.kind === "text" && entry.retold !== true && entry.text.trim() !== "",
+  );
   const agent = await ports
     .agent(input.provider, input.providerSessionId)
     .catch(() => ({ status: "unreadable" as const }));
   const records = await writtenIn(input, ports, words, agent);
-  // A stretch with no message and no record of the agent breaks no rule about its words: no call
+  // A stretch with no message in the agent's own words and no record of the agent breaks no rule about its words: no call
   // is made. One whose records could not be read is not known to be such a stretch.
   if (!spoke && (records === null || records.length === 0))
     return {
@@ -142,6 +145,9 @@ async function judged(
       transcript: {
         lines: words.lines,
         starts: words.starts,
+        // `words.start` is the stretch's, whose first words may be skipped; nothing before the first
+        // line read was judged, so no send-back delivered before it is settled by this stretch.
+        from: words.starts[0] ?? words.end,
         end: words.end,
         earlierNotRead: words.skipped > 0,
       },
@@ -156,6 +162,7 @@ async function judged(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "line_check",
       ...bound.judge,
@@ -189,15 +196,18 @@ async function finishClaim(
       input.evidenceRoot,
       session,
       claim,
-      { end: claim.start, unchecked: 0, judged: null },
+      { end: claim.start, unchecked: 0, retold: null, judged: null },
       { waitMs: SEND_BACK_LOCK_WAIT_MS, now: ports.now() },
     );
     return "released";
   }
-  const found = await judged(input, ports, words);
+  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
+  const found = await judged(input, ports, words, messages);
   const finding = {
     end: words.end,
     unchecked: found.unchecked,
+    // Counted whatever the judgment did: it was never shown these (delivery.md, "What is judged").
+    retold: messages.filter((entry) => entry.kind === "text" && entry.retold === true).length,
     judged:
       found.judgment === null
         ? null

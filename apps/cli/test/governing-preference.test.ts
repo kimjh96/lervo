@@ -81,7 +81,12 @@ it("names the documents of each target file itself, never of a directory, a docu
     "docs/b.md": ["apps/cli/src/query.ts"],
   });
   expect(targetGovernance(path, targets).naming).toMatchObject({
-    named: [{ path: "apps/cli/src/query.ts", documents: ["docs/b.md"] }],
+    named: [
+      {
+        path: "apps/cli/src/query.ts",
+        documents: { first: [{ path: "docs/b.md", place: null }], others: [] },
+      },
+    ],
     unnamed: ["package.json"],
   });
   await storeGoverningIndex(path, { "docs/a.md": ["apps/"] });
@@ -103,7 +108,12 @@ it("names what names a target file without governing it, for a named file and an
   const targets = ["apps/cli/src/query.ts", "package.json", "scripts"];
   expect(targetGovernance(path, targets).naming).toEqual({
     status: "read",
-    named: [{ path: "apps/cli/src/query.ts", documents: ["docs/a.md"] }],
+    named: [
+      {
+        path: "apps/cli/src/query.ts",
+        documents: { first: [{ path: "docs/a.md", place: null }], others: [] },
+      },
+    ],
     unnamed: ["package.json"],
     leftOut: [
       {

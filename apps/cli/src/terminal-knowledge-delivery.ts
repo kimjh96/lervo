@@ -30,6 +30,7 @@ import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigge
 import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-rule-forms.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { applyCarriedRules } from "./terminal-carried-rules.js";
+import type { LaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   DELIVERY_UNRECORDED_NOTICE,
   knowledgeDeliveryRecorder,
@@ -37,7 +38,7 @@ import {
 } from "./terminal-knowledge-delivery-record.js";
 
 import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
-import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import type { HoldDeliveredMark, TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
@@ -92,6 +93,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
    */
   answering?: () => boolean;
   /**
+   * A prompt's: receives the write that marks what this answer carries. Without it the mark is
+   * written before this returns.
+   */
+  holdMark?: HoldDeliveredMark;
+  /**
    * The hook's environment, which names the launch whose session block the system prompt carries
    * (ADR-0728); the process's own by default.
    */
@@ -120,22 +126,24 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
 async function callsMemory(
   input: TerminalKnowledgeDeliveryInput,
   storage: KnowledgeStoreStorage,
-  delivered: TerminalKnowledgeSession["delivered"],
-  steps: ShellWrites["steps"],
+  session: TerminalKnowledgeSession,
+  shell: Pick<ShellWrites, "steps" | "writtenMemory">,
   meter: MemorySelectionMeter | undefined,
 ): Promise<SessionMemory | null> {
   if (input.calls.every((call) => call.kind === "prompt")) return null;
   const starts = input.calls.some((call) => call.kind === "session_start");
+  const triggers = [...shell.steps.map(({ memory }) => memory), shell.writtenMemory].filter(
+    (trigger) => trigger !== null,
+  );
   return measured(meter, () =>
     readSessionMemory({
       storage,
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       agentId: input.agentId,
-      delivered,
-      ...(starts
-        ? { workPaths: sessionWorkPaths }
-        : { triggers: steps.flatMap(({ memory }) => (memory === null ? [] : [memory])) }),
+      delivered: session.delivered,
+      givenBefore: session.memoryGivenBefore,
+      ...(starts ? { workPaths: sessionWorkPaths } : { triggers }),
       deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
@@ -159,6 +167,7 @@ async function shellWrites(
     })),
     found: [],
     written: null,
+    writtenMemory: null,
     uncheckedCommit: false,
     after: (kept) => kept,
   };
@@ -196,6 +205,7 @@ function governingStep(
   return step("governing_documents", () =>
     governingDocumentsNotice({
       evidenceRoot: room.evidenceRoot,
+      executionRoot: room.executionRoot,
       triggers,
       session,
       characterLimit: room.governingCharacterLimit ?? room.characterLimit,
@@ -208,6 +218,23 @@ function governingStep(
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
   return everyReplyRecorded === undefined ? session : rest;
+}
+
+/** Keeps what an answer marks as given: now, or as it goes out where the caller holds its marks. */
+async function keepMarks(
+  kept: KeptSession,
+  session: TerminalKnowledgeSession,
+  launched: Pick<LaunchCarriedRules, "told"> | null,
+  holdMark: HoldDeliveredMark | undefined,
+): Promise<void> {
+  const told = () => step("told", async () => launched?.told());
+  if (holdMark !== undefined)
+    return holdMark(async () => {
+      await kept.add(session);
+      await told();
+    });
+  await kept.keep(session);
+  await told();
 }
 
 /**
@@ -248,7 +275,7 @@ export async function deliverTerminalKnowledge(
       Promise.all(input.calls.map((call) => trigger(input.executionRoot, call))),
     );
     const shell = await step("shell_writes", () => shellWrites(input, triggers, adjusted, rules));
-    const calls = shell.steps.flatMap((each) => (each.memory === null ? [] : [each.rules]));
+    const calls = shell.steps.flatMap((each) => (each.ofCommit === true ? [] : [each.rules]));
     const written = shell.written === null ? [] : [shell.written];
     // What a look found is this turn's; the rest `written` covers may be an earlier turn's.
     const found = { kind: "written" as const, paths: shell.found.map(({ path }) => path) };
@@ -268,6 +295,8 @@ export async function deliverTerminalKnowledge(
     );
     const carried = { storage: opened, rules, session, starts, record };
     const launched = await applyCarriedRules(input, carried);
+    // Kept now, whatever comes of this answer; a write that fails fails the delivery, as any step's.
+    await kept.carry(session, launched.session);
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
@@ -295,9 +324,7 @@ export async function deliverTerminalKnowledge(
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
       ? null
-      : await step("memory", () =>
-          callsMemory(input, opened, session.delivered, shell.steps, meter),
-        );
+      : await step("memory", () => callsMemory(input, opened, session, shell, meter));
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     const room = roomBeside(input, launched.notice);
@@ -314,6 +341,7 @@ export async function deliverTerminalKnowledge(
     session = shell.after(session, {
       denied,
       writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
+      remembers: input.agentId !== null,
     });
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead. A
     // held call writes nothing, but what an earlier command wrote is written all the same.
@@ -339,13 +367,11 @@ export async function deliverTerminalKnowledge(
       : await governingStep(room, triggers, session, [...texts, ...after]);
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
-    await kept.keep(answering() ? session : adjusted);
+    if (!answering()) await kept.keep(kept.adjusted);
+    else await keepMarks(kept, session, denied ? null : launched, input.holdMark);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
-    if (launched.notice !== null && !denied && answering()) {
-      texts.push(launched.notice);
-      await step("told", () => launched.told());
-    }
+    if (launched.notice !== null && !denied && answering()) texts.push(launched.notice);
     if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
     texts.push(...recordNotices);

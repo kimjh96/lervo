@@ -8,7 +8,7 @@ import {
   prepareDocumentFreshness,
 } from "../src/freshness-preparation.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
-import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
+import { makePreparationDue } from "./preparation-due.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { pagedFinding } from "./freshness-paged-finding.js";
 import { testNow } from "./utc-day-clock.js";
@@ -85,8 +85,7 @@ function turnsOver(f: FreshnessFixture) {
       } = {},
     ) {
       // Two turns of the schedule pass, so this one is reserved for preparation.
-      await reserveFreshnessPreparation(f.root);
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       at += 60_000;
       const now = new Date(at);
       const shared = { remaining: options.shared ?? 1 };

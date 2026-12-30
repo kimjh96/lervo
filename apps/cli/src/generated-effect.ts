@@ -18,20 +18,30 @@ import {
 } from "./working-tree-effect.js";
 
 /**
- * A backup outlives its effect only when an undo could bring back something Lervo cannot rebuild
- * (ADR-0933): bytes the plan does not know as Lervo's own, or a path Git does not ignore. Git that
- * cannot answer counts as such a path. A document move is announced, because its restore is recorded
- * as reverted.
+ * Whether a plan changes only generated files that Git ignores and whose bytes it knows as Lervo's
+ * own (ADR-0933), so that it leaves nothing to commit and nothing to undo. Git that cannot answer
+ * counts as a path it does not ignore.
+ */
+export async function leavesOnlyRebuildableFiles(
+  repositoryRoot: string,
+  plan: LifecycleOperations,
+): Promise<boolean> {
+  if (!changesOnlyRebuildableBytes(plan)) return false;
+  const files = lifecycleChangedPaths(plan).map((path) => ({ path, kind: "file" as const }));
+  return (await unignoredClaimPaths(repositoryRoot, files)).length === 0;
+}
+
+/**
+ * A backup outlives its effect only when an undo could bring back something Lervo cannot rebuild.
+ * A document move is announced, because its restore is recorded as reverted.
  */
 async function backupStay(input: {
   repositoryRoot: string;
   plan: LifecycleOperations;
   layoutMoves?: readonly BackedUpLayoutMove[];
 }): Promise<EffectBackupStay> {
-  if ((input.layoutMoves ?? []).length > 0 || !changesOnlyRebuildableBytes(input.plan))
-    return "announced";
-  const files = lifecycleChangedPaths(input.plan).map((path) => ({ path, kind: "file" as const }));
-  return (await unignoredClaimPaths(input.repositoryRoot, files)).length === 0
+  if ((input.layoutMoves ?? []).length > 0) return "announced";
+  return (await leavesOnlyRebuildableFiles(input.repositoryRoot, input.plan))
     ? "until_applied"
     : "announced";
 }

@@ -7,14 +7,24 @@ import { execFile } from "@lervo/bounded-process";
 import {
   checkoutInputs,
   discoveryEnvironment,
+  effectiveDiscovery,
+  type CheckoutInputs,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
+import { repositoryMarker } from "./coordination-git-marker.js";
 import { ProjectStorageError } from "./types.js";
 
 export type { GitDiscovery } from "./coordination-git-checkout-inputs.js";
 
 const execute = promisify(execFile);
 const MAXIMUM_REMEMBERED_REPOSITORIES = 64;
+/**
+ * How long one Git process may run when the caller names no limit. A terminal hook asks for several
+ * checkouts, some more than once, and must end within its own deadline.
+ */
+const GIT_ANSWER_LIMIT_MS = 2_000;
+/** How long a repository whose Git ran out of time is not asked about again. */
+const HUNG_GIT_ASKED_AGAIN_MS = 5_000;
 
 export interface GitCoordinates {
   topLevel: string;
@@ -25,13 +35,23 @@ export interface GitCoordinates {
 export interface GitCoordinatesOptions {
   /** How Git finds the repository; `environment` unless given. */
   discovery?: GitDiscovery;
-  /** How long one Git process may run before it is stopped and the root reads as outside Git. */
+  /**
+   * How long one Git process may run before it is stopped, which leaves Git without an answer;
+   * `GIT_ANSWER_LIMIT_MS` unless given.
+   */
   timeoutMs?: number;
+  /** A clock in milliseconds that never goes back; this process's unless given. */
+  now?: () => number;
 }
 
 interface RememberedGitCoordinates {
   coordinates: GitCoordinates;
   inputs: string;
+}
+
+interface HungGit {
+  failure: unknown;
+  askAgainAt: number;
 }
 
 /**
@@ -42,6 +62,12 @@ interface RememberedGitCoordinates {
  */
 const remembered = new Map<string, RememberedGitCoordinates>();
 
+/**
+ * The repositories, by their common directory, whose Git just ran out of time. One hook asks about
+ * a worktree and its main checkout several times; a Git that hangs is waited for once, not each time.
+ */
+const hung = new Map<string, HungGit>();
+
 function invalid(message: string, cause?: unknown): never {
   throw new ProjectStorageError(
     "coordination_home_invalid",
@@ -50,11 +76,25 @@ function invalid(message: string, cause?: unknown): never {
   );
 }
 
+/** Why which repository a checkout is in is unknown, and what to do. */
+const UNANSWERED_MESSAGES = {
+  filesShowOne: (root: string, marker: string) =>
+    `Git did not say which repository ${root} belongs to, and ${marker} shows one. Run git status there, and try again once it answers.`,
+  filesUnread: (root: string) =>
+    `Git did not say which repository ${root} belongs to, and its files could not be read. Try again once both can be.`,
+  namedByVariable: (root: string) =>
+    `Git did not say which repository ${root} belongs to, and a Git variable of this process names one. Correct or remove it, and try again.`,
+} as const;
+
+const unanswered = (message: string, cause: unknown) =>
+  new ProjectStorageError("coordination_git_unanswered", message, { cause });
+
+/** Git's coordinates of `root`, or why it gave none. */
 async function observeGit(
   root: string,
   discovery: GitDiscovery,
-  timeoutMs: number | undefined,
-): Promise<GitCoordinates | null> {
+  timeoutMs: number,
+): Promise<GitCoordinates | { readonly failure: unknown }> {
   try {
     const arguments_ = [
       "-C",
@@ -69,7 +109,7 @@ async function observeGit(
       encoding: "utf8",
       maxBuffer: 16_384,
       env: discoveryEnvironment(discovery),
-      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      timeout: timeoutMs,
     });
     const values = stdout.trim().split(/\r?\n/u);
     if (
@@ -86,7 +126,7 @@ async function observeGit(
       (error as { stdout: string }).stdout.trim().length > 0
     )
       invalid("Git returned incomplete repository coordinates.", error);
-    return null;
+    return { failure: error };
   }
 }
 
@@ -98,7 +138,7 @@ async function observeGit(
  * commit hook ran, sets it (axli, 2026-11-28). Lervo sets it back and says so, since a checkout
  * with files and an index is never meant to be bare; the change is one reversible config value.
  */
-async function restoreBareCheckout(root: string): Promise<boolean> {
+async function restoreBareCheckout(root: string, timeoutMs: number): Promise<boolean> {
   const gitDirectory = resolve(root, ".git");
   try {
     const [gitInfo, index, manifest] = await Promise.all([
@@ -114,6 +154,7 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
     const bare = await execute("git", ["--git-dir", gitDirectory, "config", "--get", "core.bare"], {
       encoding: "utf8",
       env: environment,
+      timeout: timeoutMs,
     }).then(
       ({ stdout }) => stdout.trim() === "true",
       () => false,
@@ -121,6 +162,7 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
     if (!bare) return false;
     await execute("git", ["--git-dir", gitDirectory, "config", "core.bare", "false"], {
       env: environment,
+      timeout: timeoutMs,
     });
     process.stderr.write(
       `Lervo restored ${root} as a work tree: Git's core.bare was true in its checkout.\n`,
@@ -129,6 +171,57 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Whether Git never started or was stopped, so it said nothing; one that ended with a code did. */
+function saidNothing(failure: unknown): boolean {
+  const { code, killed, signal } = (failure ?? {}) as {
+    code?: unknown;
+    killed?: boolean;
+    signal?: string | null;
+  };
+  return typeof code === "string" || killed === true || typeof signal === "string";
+}
+
+/** Whether Git was stopped at its time limit, the one silence that costs its caller a wait. */
+function ranOutOfTime(failure: unknown): boolean {
+  return (failure as { killed?: boolean } | null)?.killed === true;
+}
+
+/** `observeGit`, or the failure of a Git that just hung in the same repository. */
+async function observeGitUnlessHung(
+  root: string,
+  discovery: GitDiscovery,
+  timeoutMs: number,
+  inputs: CheckoutInputs | null,
+  now: () => number,
+): Promise<GitCoordinates | { readonly failure: unknown }> {
+  const repository = inputs?.commonDirectory;
+  if (repository === undefined) return observeGit(root, discovery, timeoutMs);
+  const earlier = hung.get(repository);
+  if (earlier !== undefined && now() < earlier.askAgainAt) return { failure: earlier.failure };
+  hung.delete(repository);
+  const answer = await observeGit(root, discovery, timeoutMs);
+  if ("failure" in answer && ranOutOfTime(answer.failure)) {
+    if (hung.size >= MAXIMUM_REMEMBERED_REPOSITORIES) hung.delete(hung.keys().next().value!);
+    hung.set(repository, {
+      failure: answer.failure,
+      askAgainAt: now() + HUNG_GIT_ASKED_AGAIN_MS,
+    });
+  }
+  return answer;
+}
+
+/**
+ * What the checkout's own files settle when Git said nothing, or null. The inputs hold only what Git
+ * would read and accept, so a linked worktree without a configuration of its own needs no Git to say
+ * where it belongs. A Git that did answer, and refused, is not overruled.
+ */
+function settledByFiles(inputs: CheckoutInputs | null, error: unknown): GitCoordinates | null {
+  if (inputs === null || inputs.topLevel === null) return null;
+  if (!(error instanceof ProjectStorageError) || !saidNothing(error.cause)) return null;
+  const { topLevel, gitDirectory, commonDirectory } = inputs;
+  return { topLevel, gitDirectory, commonDirectory };
 }
 
 /** Whether Git named the directories the inputs lead to, so the inputs are the ones it read. */
@@ -145,6 +238,39 @@ async function namesInputs(
 }
 
 /**
+ * The coordinates Git gave, or null outside Git. When Git gave none, the checkout's files say whether
+ * there is a repository: where they show one, or a variable names one, the answer is unknown and
+ * this throws. Taken for "outside Git", it would open a second, empty coordination home beside the
+ * repository's own.
+ */
+async function answeredCoordinates(
+  root: string,
+  discovery: GitDiscovery,
+  timeoutMs: number,
+  inputs: CheckoutInputs | null,
+  now: () => number,
+): Promise<GitCoordinates | null> {
+  let answer = await observeGitUnlessHung(root, discovery, timeoutMs, inputs, now);
+  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git. Only a
+  // Git that answered can say so; a silent one is not waited for again.
+  if (
+    "failure" in answer &&
+    !saidNothing(answer.failure) &&
+    (await restoreBareCheckout(root, timeoutMs))
+  )
+    answer = await observeGit(root, discovery, timeoutMs);
+  if (!("failure" in answer)) return answer;
+  const { failure } = answer;
+  if (discovery === "environment")
+    throw unanswered(UNANSWERED_MESSAGES.namedByVariable(root), failure);
+  const marker = await repositoryMarker(root).catch((error: unknown) => {
+    throw unanswered(UNANSWERED_MESSAGES.filesUnread(root), new AggregateError([failure, error]));
+  });
+  if (marker !== null) throw unanswered(UNANSWERED_MESSAGES.filesShowOne(root, marker), failure);
+  return null;
+}
+
+/**
  * Git's coordinates of the checkout at `root`, or null outside Git. A warm call for a plain
  * checkout or a linked worktree whose inputs did not change spawns no Git.
  */
@@ -152,16 +278,28 @@ export async function gitCoordinates(
   root: string,
   options: GitCoordinatesOptions = {},
 ): Promise<GitCoordinates | null> {
-  const discovery = options.discovery ?? "environment";
+  const discovery = effectiveDiscovery(options.discovery ?? "environment");
   const name = `${discovery}\n${root}`;
   const inputs = await checkoutInputs(root, discovery);
+  const now = options.now ?? (() => performance.now());
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
-  let coordinates = await observeGit(root, discovery, options.timeoutMs);
-  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git.
-  if (coordinates === null && (await restoreBareCheckout(root)))
-    coordinates = await observeGit(root, discovery, options.timeoutMs);
+  let coordinates: GitCoordinates | null;
+  try {
+    coordinates = await answeredCoordinates(
+      root,
+      discovery,
+      options.timeoutMs ?? GIT_ANSWER_LIMIT_MS,
+      inputs,
+      now,
+    );
+  } catch (error) {
+    const settled = settledByFiles(inputs, error);
+    if (settled === null) throw error;
+    // Not remembered, so that Git is asked again.
+    return settled;
+  }
   if (
     inputs === null ||
     coordinates === null ||

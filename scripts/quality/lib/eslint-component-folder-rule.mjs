@@ -162,6 +162,8 @@ export function componentFolderRule(root = REPOSITORY_ROOT, exists = existsSync)
           '{{file}} is in a subfolder of {{folder}}/; a component folder is flat (ADE convention, "Component folders").',
         foreignStylesheet:
           '{{file}} is not in {{name}}/, the folder of the component it is named for (ADE convention, "Component folders").',
+        borrowedStylesheet:
+          '{{file}} is the stylesheet of {{name}} alone; give this component its own, or share a kebab-case one (ADE convention, "Component folders").',
         missingIndex:
           '{{name}}/ has no index.ts; add one that exports what other modules use of it (ADE convention, "Component folders").',
         throughIndex:
@@ -218,12 +220,13 @@ export function componentFolderRule(root = REPOSITORY_ROOT, exists = existsSync)
             return;
           }
           const name = basename(target, CSS_MODULE);
-          if (PASCAL_CASE.test(name) && basename(dirname(target)) !== name)
-            context.report({
-              node,
-              messageId: "foreignStylesheet",
-              data: { file: basename(target), name },
-            });
+          if (!PASCAL_CASE.test(name)) return;
+          const owner = dirname(target);
+          const data = { file: basename(target), name };
+          if (basename(owner) !== name)
+            context.report({ node, messageId: "foreignStylesheet", data });
+          else if (owner !== dirname(context.filename))
+            context.report({ node, messageId: "borrowedStylesheet", data });
         }),
       };
     },
@@ -231,7 +234,7 @@ export function componentFolderRule(root = REPOSITORY_ROOT, exists = existsSync)
 }
 
 /** The pages the ADE's headless checks open. */
-const HARNESS = join("apps", "ade", "harness");
+const HARNESS = join("apps", "ade", "test", "harness");
 
 /**
  * A check's page draws the app's components and never takes their stylesheets: a page that rebuilt a

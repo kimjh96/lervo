@@ -1,5 +1,5 @@
 // The scenes of the motion rules check (ADE motion, "The six motion rules"). Each names a scene of
-// `harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
+// `test/harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
 // the page reads, and the rules it holds to. A scene that `crosses` shows one of its values in
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.
@@ -300,6 +300,16 @@ export const SCENES = [
     // once left over leave while the frame waited half of that to arrive, so the window sank to
     // 0.315 between them (Orin, pli_31daa156).
     name: "launch",
+    events: [[0, 1]],
+    until: 400,
+    reading: { values: ["Lervo", "Projects"] },
+    crosses: true,
+    rules: [3],
+  },
+  {
+    // The first view arrives by its own parts, never with the frame as a whole, on the same clock
+    // (pli_6a41303f).
+    name: "launch-view",
     events: [[0, 1]],
     until: 400,
     reading: { values: ["Lervo", "Projects"] },

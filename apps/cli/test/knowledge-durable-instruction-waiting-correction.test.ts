@@ -227,7 +227,9 @@ describe.each([
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
     const corrected = await waitingCorrection(root, narrow);
     await retire(root, narrow);
-    expect(await storedRule(root, NEWER_WORDS, NARROW, LATER)).toBe(narrow);
+    // Only words said after the rule was retired put it in force again.
+    const afterRetired = new Date(Date.now() + 60_000);
+    expect(await storedRule(root, NEWER_WORDS, NARROW, afterRetired)).toBe(narrow);
 
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
 
@@ -283,6 +285,31 @@ describe.each([
       laterRules: [expect.objectContaining({ path: pathOf(newer) })],
     });
     expect(again.result, again.stderr).toMatchObject({ status: "applied", ruleId: corrected });
+  });
+
+  it("names whole rules in the notice and counts the ones it has no room for", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    await waitingCorrection(root, narrow);
+    const newer: string[] = [];
+    for (let topic = 0; topic < 8; topic += 1)
+      newer.push(
+        await storedRule(
+          root,
+          `Topic ${topic} needs note ${topic}.`,
+          instruction(`Topic ${topic} notes`, `Write note ${topic} for topic ${topic}.`),
+          new Date(LATER.getTime() + topic * 60_000),
+        ),
+      );
+    await applyWaiting(root);
+    const [notice] = await stoppedNotices(root);
+    const named = newer.filter((ruleId) => notice!.reason.includes(ruleId));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.length).toBeLessThan(newer.length);
+    expect(notice!.reason).toMatch(new RegExp(`, and ${newer.length - named.length} more$`, "u"));
+    // Every rule it starts to name, it names whole.
+    for (const id of notice!.reason.match(/rule_[a-f0-9]*/gu)!)
+      expect(notice!.targets).toContain(id);
   });
 
   describe.each([
@@ -397,12 +424,13 @@ describe.each([
   it("does not store a correction when the owner states a rule during its check", async () => {
     const root = await repository();
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    let newer = "";
     const late = await intake(
       root,
       { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
       CORRECTED,
       async () => {
-        await storedRule(root, NEWER_WORDS, NEWER, LATER);
+        newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
         return { verdict: "agree", reasonIds: [] };
       },
     );
@@ -410,6 +438,7 @@ describe.each([
       status: "not_stored",
       ruleId: null,
       reasonIds: expect.arrayContaining(["later_owner_words_unchecked"]),
+      laterRules: [expect.objectContaining({ ruleId: newer, reason: "not_compared" })],
     });
     expect(correctionNextSteps(late.result!.reasonIds)).toContain("Submit the correction again");
     expect(await inForce(root, narrow)).toBe(true);

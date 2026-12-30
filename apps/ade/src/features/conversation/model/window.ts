@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
+import { hasRow } from "./row-begins";
 import { unwritten } from "./shown-items";
 
 /**
@@ -63,15 +64,14 @@ function replaceKnown(
   items: readonly ConversationItem[],
   incoming: readonly ConversationItem[],
 ): { items: ConversationItem[]; fresh: ConversationItem[] } {
-  const index = new Map(items.map((item, position) => [item.itemId, position]));
-  const next = [...items];
-  const fresh: ConversationItem[] = [];
-  for (const item of incoming.map(shownItem)) {
-    const position = index.get(item.itemId);
-    if (position === undefined) fresh.push(item);
-    else next[position] = item;
-  }
-  return { items: next, fresh };
+  // By the few that come, not by all the window holds: an index of those was made for each arrival.
+  const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
+  const next = items.map((item) => {
+    const newer = fresh.get(item.itemId);
+    fresh.delete(item.itemId);
+    return newer ?? item;
+  });
+  return { items: next, fresh: [...fresh.values()] };
 }
 
 /**
@@ -279,21 +279,26 @@ function atLiveEnd(
 /**
  * Applies streamed text to the item it extends, if the window holds it. The items stay as they
  * are; the text grows beside them (`grown`). The first words of a reply go into its item instead,
- * since they give it its row (`unwritten`).
+ * and so does the text that gives it its row (`hasRow`).
  */
 export function applyDelta(
   window: ConversationWindow,
   itemId: string,
   text: string,
 ): ConversationWindow {
-  const grown = window.grown?.[itemId];
-  if (grown !== undefined) return { ...window, grown: { ...window.grown, [itemId]: grown + text } };
   // A reply that grows stands at or near the window's end.
   const at = window.items.findLastIndex((held) => held.itemId === itemId);
   const item = window.items[at];
   if (item === undefined || !("text" in item)) return window;
-  const whole = item.text + text;
-  if (unwritten(item)) return { ...window, items: window.items.with(at, { ...item, text: whole }) };
+  const whole = (window.grown?.[itemId] ?? item.text) + text;
+  if (!hasRow(window.items, at)) {
+    const items = window.items.with(at, { ...item, text: whole });
+    if (unwritten(item)) return { ...window, items };
+    if (hasRow(items, at)) {
+      const { [itemId]: _joined, ...grown } = window.grown ?? {};
+      return { ...window, items, grown };
+    }
+  }
   return { ...window, grown: { ...window.grown, [itemId]: whole } };
 }
 

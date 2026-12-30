@@ -9,6 +9,8 @@ const steps: string[] = [];
 const answerWaits: unknown[] = [];
 let call: { promise: Promise<void>; resolve: () => void };
 let reentered = false;
+/** Whether Git does not say which repository the hook runs in. */
+let rootsUnknown = false;
 /** Whether the judgment finds no earlier turn to hold, as when the session has none (ADR-0845). */
 let nothingEarlier = false;
 
@@ -62,6 +64,10 @@ vi.mock("../src/terminal-freshness-turn-end.js", async (original) => ({
 vi.mock("../src/terminal-roots.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-roots.js")>()),
   resolveTerminalRoots: async () => ({ evidenceRoot: "/repository", executionRoot: "/repository" }),
+  terminalRootsWithin: async () => {
+    if (rootsUnknown) throw new Error("coordination_git_unanswered");
+    return { evidenceRoot: "/repository", executionRoot: "/repository" };
+  },
 }));
 vi.mock("../src/terminal-stop-decision.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-stop-decision.js")>()),
@@ -110,6 +116,7 @@ const { parkedTerminalWork } = await import("../src/terminal-parked-work.js");
 await import("../src/terminal-first-stop.js");
 
 beforeEach(() => {
+  rootsUnknown = false;
   steps.length = 0;
   answerWaits.length = 0;
   nothingEarlier = false;
@@ -183,7 +190,12 @@ it("keeps an in-process Stop after a block waiting for its judgment, on the hand
   const { answerReenteredStop } = await import("../src/terminal-stop-decision.js");
   call.resolve();
   await answerReenteredStop(
-    { providerSessionId: "judged-session" },
+    {
+      event: "Stop",
+      providerSessionId: "judged-session",
+      providerTurnId: null,
+      stopHookActive: true,
+    },
     "claude",
     { cwd: "/repository", stdout: () => {}, stderr: () => {} },
     performance.now(),
@@ -191,6 +203,34 @@ it("keeps an in-process Stop after a block waiting for its judgment, on the hand
   );
   expect(steps).toEqual(["read", "judged"]);
   expect(answerWaits).toEqual([true]);
+});
+
+it("says on the error output that a Stop after a block could not be judged, and ends the turn", async () => {
+  rootsUnknown = true;
+  const { answerReenteredStop } = await import("../src/terminal-stop-decision.js");
+  const said: string[] = [];
+  const answered: string[] = [];
+  const code = await answerReenteredStop(
+    {
+      event: "Stop",
+      providerSessionId: "judged-session",
+      providerTurnId: null,
+      stopHookActive: true,
+    },
+    "claude",
+    {
+      cwd: "/repository",
+      stdout: (line) => void answered.push(line),
+      stderr: (line) => void said.push(line),
+    },
+    performance.now(),
+    (async () => async () => null) as never,
+  );
+  expect(code).toBe(0);
+  expect(answered).toEqual([""]);
+  expect(steps).toEqual([]);
+  expect(said.join("")).toContain("after_hold_not_judged");
+  expect(said.join("")).toContain("coordination_git_unanswered");
 });
 
 it("answers a first Stop with no earlier turn to hold before its judgment's provider calls end", async () => {

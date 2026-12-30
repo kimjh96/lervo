@@ -321,6 +321,116 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
     ).rejects.toThrow(/--provider/u);
   });
 
+  it("replaces an instruction by one check of both texts, and leaves it when that disagrees (pli_bcd19156)", async () => {
+    const { root, agent, revision } = await project();
+    const change = async (args: string[], given: InstructionPorts) => {
+      const output = io(root);
+      const code = await runAgentInstructionsCommand(
+        [...args, "--agent", agent.agentId, "--revision", `${await revision()}`, "--write"],
+        output.value,
+        given,
+      );
+      return { code, text: output.out.join("") };
+    };
+    const quoted = (words: string) => ["--owner-words", words, "--provider", "claude"];
+    const held = async () => (await listAgents(root))[0]!.instructions!;
+    const old = "움직임은 대표님이 보셔야 끝나요.";
+    const persona = "차분하고 짧게 말해요.";
+    await change(["add", "--kind", "focus", ...quoted(old)], ports([old]));
+    await change(["add", "--kind", "persona", ...quoted(persona)], ports([persona]));
+    const before = await held();
+    const id = before[0]!.instructionId;
+    const words = "움직임은 리뷰어가 확인해야 끝나요.";
+    const disagree: InstructionPorts = {
+      ...ports([words]),
+      crossCheck: async () => ({
+        verdict: "disagree",
+        reasonIds: ["replaced_rule_not_ended_by_owner"],
+      }),
+    };
+    // The words do not end that one: both stay, and the refusal gives the check's reason.
+    await expect(
+      change(["replace", "--instruction", before[1]!.instructionId, ...quoted(words)], disagree),
+    ).rejects.toMatchObject({
+      code: "cross_check_disagreed",
+      message: expect.stringContaining("Its reasons: replaced_rule_not_ended_by_owner."),
+    });
+    // Asked as a retirement, words that state a change are refused, and told which command fits.
+    await expect(
+      change(["retire", "--instruction", id, ...quoted(words)], disagree),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("lervo agent instructions replace"),
+    });
+    expect(await held()).toEqual(before);
+
+    const checked: CrossCheckCall[] = [];
+    const done = await change(
+      ["replace", "--instruction", id, ...quoted(words)],
+      ports([words], null, [words], checked),
+    );
+    expect(done.code).toBe(0);
+    // The text it took away is said, so it can be given back.
+    expect(done.text).toContain(`It replaced ${id} (focus): ${old}`);
+    expect(checked).toHaveLength(1);
+    expect(checked[0]).toMatchObject({
+      replaces: [{ path: `agents/${agent.agentId}/instructions/${id}`, text: old }],
+      instruction: { operation: "replace", statement: expect.stringContaining(words) },
+    });
+    expect(await held()).toEqual([
+      expect.objectContaining({ kind: "focus", text: words }),
+      before[1],
+    ]);
+
+    // The list goes on saying it, for a notice that was pushed out or never came (ADR-1124).
+    const listed = io(root);
+    await runAgentInstructionsCommand(["list", "--agent", agent.agentId], listed.value);
+    expect(listed.out.join("")).toContain(`): ${words}\n  It replaced ${id} (focus): ${old}\n`);
+
+    // As JSON too, since agents read that one.
+    const taken = (await held())[0]!;
+    const asJson = await change(
+      ["replace", "--instruction", taken.instructionId, ...quoted(old), "--json"],
+      ports([old]),
+    );
+    expect(JSON.parse(asJson.text)).toMatchObject({
+      agentId: agent.agentId,
+      instructions: [{ kind: "focus", text: old }, { text: persona }],
+      replaced: { instructionId: taken.instructionId, kind: "focus", text: words },
+    });
+  });
+
+  it("refuses to replace what the agent does not hold, or by a kind or no text, and asks a person with both texts", async () => {
+    const { root, agent, revision } = await project();
+    const asked: string[] = [];
+    const terminal: InstructionPorts = {
+      ...ports([]),
+      confirm: async (question) => (asked.push(question), true),
+    };
+    const run = async (args: string[]) =>
+      runAgentInstructionsCommand(
+        [...args, "--agent", agent.agentId, "--revision", `${await revision()}`, "--write"],
+        io(root).value,
+        terminal,
+      );
+    await run(["add", "--kind", "focus", "--text", "옛 말."]);
+    const [held] = (await listAgents(root))[0]!.instructions!;
+    const replace = ["replace", "--instruction", held!.instructionId];
+    await expect(
+      run(["replace", "--instruction", "ain_none", "--text", "새 말."]),
+    ).rejects.toMatchObject({ code: "agent_instruction_not_found" });
+    await expect(run(replace)).rejects.toThrow(/replace requires/u);
+    await expect(run([...replace, "--kind", "habit", "--text", "새 말."])).rejects.toThrow(
+      /no --kind/u,
+    );
+    expect(asked).toHaveLength(1);
+    await run([...replace, "--text", "새 말."]);
+    expect(asked[1]).toContain("Now: 옛 말.");
+    expect(asked[1]).toContain("Then: 새 말.");
+    expect((await listAgents(root))[0]!.instructions).toEqual([
+      expect.objectContaining({ kind: "focus", text: "새 말." }),
+    ]);
+  });
+
   it("refuses words meant for another agent, a check that cannot run, and too many quotes", async () => {
     const { root, agent, revision } = await project();
     const before = await revision();

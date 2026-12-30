@@ -1,8 +1,10 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { readRepositoryHold } from "@lervo/repository-registry";
 import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { TURN_IN_FLIGHT_MILLISECONDS } from "../src/cycle-turn-wait.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "../src/freshness-preparation.js";
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
@@ -74,7 +76,10 @@ afterEach(() => {
 });
 
 /** Starts a resident that refreshes health each minute and keeps how long it had been still. */
-function resident(continuity?: ConvergenceContinuity) {
+function resident(
+  continuity?: ConvergenceContinuity,
+  options: Partial<Parameters<typeof startAutonomousKnowledgeWorker>[0]> = {},
+) {
   const still: number[] = [];
   const stop = startAutonomousKnowledgeWorker({
     storage: {
@@ -88,6 +93,7 @@ function resident(continuity?: ConvergenceContinuity) {
     projectionMaximumAgeMilliseconds: MINUTE,
     onFailure: () => undefined,
     ...(continuity === undefined ? {} : { continuity }),
+    ...options,
   });
   return { still, stop };
 }
@@ -112,6 +118,29 @@ it("runs a cycle that gave way again after a minute, and a finished one only on 
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
     expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
   } finally {
+    await stop();
+  }
+});
+
+it("tells an unread repository hold as that, not as a failed cycle, and keeps no local base", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
+  const unread = new Error("the hold does not read");
+  vi.mocked(readRepositoryHold).mockRejectedValue(unread);
+  const failures: unknown[][] = [];
+  const keepLocalBase = vi.fn(async () => undefined);
+  const { stop } = resident(undefined, {
+    ownership: { observe: async () => ({ role: "owner" }) } as never,
+    keepLocalBase,
+    onFailure: (...failure) => failures.push(failure),
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(1);
+    expect(failures).toContainEqual([unread, "repository_hold"]);
+    expect(failures.map(([, subject]) => subject)).not.toContain("convergence");
+    expect(keepLocalBase).not.toHaveBeenCalled();
+  } finally {
+    vi.mocked(readRepositoryHold).mockReset().mockResolvedValue(null);
     await stop();
   }
 });
@@ -291,6 +320,59 @@ it("stands still with a continuity turn that is stuck outside a cycle", async ()
     expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
   } finally {
     release();
+    await stop();
+  }
+});
+
+it("works alone: the continuity turn in flight ends first, and one asked for meanwhile comes after", async () => {
+  const order: string[] = [];
+  let admit!: () => void;
+  vi.mocked(acquireFullCycleAdmission).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        admit = () =>
+          resolve({ release: async () => undefined } as Awaited<
+            ReturnType<typeof acquireFullCycleAdmission>
+          >);
+      }),
+  );
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementationOnce(() => {
+    order.push("cycle");
+    return new Promise((resolve) => (finish = () => resolve(done)));
+  });
+  let release!: () => void;
+  const turn = vi.fn(async () => {
+    order.push("turn");
+    if (turn.mock.calls.length === 2) await new Promise<void>((resolve) => (release = resolve));
+    return { status: "reconciled", state: { nextReconcileAt: null } };
+  });
+  const { stop } = resident({
+    inputPaths: () => ["/fixture/policy.json"],
+    turn,
+  } as unknown as ConvergenceContinuity);
+  const inputChanged = () => {
+    for (const watch of watches) if (watch.paths.includes("/fixture/policy.json")) watch.notify();
+  };
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    // The cycle waits for its slot, and an input changes just before it is admitted.
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    admit();
+    await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
+    expect(order).toEqual(["turn", "turn"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle", "turn"]);
+  } finally {
+    finish();
     await stop();
   }
 });

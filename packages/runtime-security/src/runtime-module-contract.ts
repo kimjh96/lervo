@@ -4,11 +4,12 @@ export const runtimeModuleEntry = "repository-runtime.js";
 export const runtimeModuleManifest = "repository-runtime.json";
 export const runtimeModuleMaximumBytes = 64 * 1024 * 1024;
 /**
- * The runtime carries one validator member per schema (ADR-0503 caps the catalog at 1,024)
- * beside up to 128 other members. A pretty-printed manifest entry stays under 256 bytes even at
- * the longest accepted name, so the manifest bound follows the member bound.
+ * The runtime carries one validator member per schema beside the JavaScript members of its split
+ * build (ADR-1102); both share this bound, and a build that passes it fails. A pretty-printed
+ * manifest entry stays under 256 bytes even at the longest accepted name, so the manifest bound
+ * follows the member bound.
  */
-export const runtimeModuleMaximumFiles = 1024 + 128;
+export const runtimeModuleMaximumFiles = 1_152;
 export const runtimeModuleManifestMaximumBytes = runtimeModuleMaximumFiles * 256;
 
 export interface RuntimeModuleFile {

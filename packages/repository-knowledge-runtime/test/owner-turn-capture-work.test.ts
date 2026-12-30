@@ -13,7 +13,7 @@ import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js"
 import type { KnowledgeRuleEnforcementCycleResult } from "../src/knowledge-rule-enforcement-cycle.js";
 import { runKnowledgeRuleScopeCycle } from "../src/knowledge-rule-scope-cycle.js";
 import { readOwnerTurnStepFailures } from "../src/owner-turn-step-failures.js";
-import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
+import { ownerTurnWork, runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 
 /**
@@ -202,7 +202,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       throw new Error("the store could not be read");
     });
     vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (context) => {
-      context.noteDeferredCall?.("agent_memory_canon_check", "knowledge_turn_quantum_spent");
+      context.noteDeferredCall?.("agent_memory_canon_check", "knowledge_provider_paused");
       context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
       context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
       return { status: "idle" };
@@ -211,11 +211,22 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect(result.ruleScope).toEqual({ status: "unavailable" });
     expect(result.deferredCalls).toEqual({
       owner_rule_scope: { knowledge_foreground_yield: 1 },
-      agent_memory_canon_check: { knowledge_turn_quantum_spent: 1 },
+      agent_memory_canon_check: { knowledge_provider_paused: 1 },
       agent_memory_rise: { knowledge_capacity_unavailable: 2 },
     });
     // The next cycle counts its own.
     expect((await runOwnerTurnCaptureWork(input)).deferredCalls).toEqual({});
+  });
+
+  it("says that a part did not do its work when it failed and when it could not do any", async () => {
+    const { parts } = ownerTurnWork(input);
+    expect(await parts.rule_scope()).toBe(true);
+    vi.mocked(runKnowledgeRuleScopeCycle)
+      .mockResolvedValueOnce({ status: "unavailable" })
+      .mockRejectedValueOnce(new Error("no such record"));
+    expect(await parts.rule_scope()).toBe(false);
+    expect(await parts.rule_scope()).toBe(false);
+    expect(await parts.rule_scope()).toBe(true);
   });
 
   it("still derives scopes when the apply fails, and when no apply is given", async () => {
@@ -330,7 +341,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     vi.mocked(runKnowledgeRuleScopeCycle).mockRejectedValueOnce(new Error("record too large"));
     // A memory step that runs inside the cycle tells its outcome through the same result.
     vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (_context, { unkept }) => {
-      unkept("growth", "EACCES (step succeeded)");
+      unkept("growth", "EACCES (step succeeded)", new Error("EACCES"));
       throw new Error("turn unreadable");
     });
     order.length = 0;

@@ -15,7 +15,6 @@ import {
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
-  resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
@@ -30,6 +29,7 @@ import type { WorkRoomPorts } from "./work-room.js";
 import type { OwnerDelegatePort, WorkOfferPort } from "./work-room-port-contract.js";
 import { callWordsReader } from "./work-call-words.js";
 import type { WorkArrival } from "./work-arrivals.js";
+import type { MessageShown } from "./work-messages.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { readOriginWords } from "./work-origin-words.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
@@ -37,7 +37,7 @@ import { DefaultBranchAnswers } from "./work-default-branch-answers.js";
 import { LandedJudgments } from "./work-landed-judgments.js";
 import { landedBy, landedFollows, type LandedKept, onDefaultBranch } from "./work-landed.js";
 import { sessionPushes } from "./work-pushed-marker.js";
-import { worktreeOfRecord } from "./workspace-worktree.js";
+import { worktreeOfSession } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
 import { HandedRunners } from "./work-wait-runners.js";
 import { turnCommits } from "./work-turn-commits.js";
@@ -45,44 +45,44 @@ import { turnCommits } from "./work-turn-commits.js";
 /** A provider may note a message a little before the core noted that it came. */
 const CLOCK_LEEWAY_MS = 2_000;
 
-/** Whether the session's transcript shows the owner's message. */
-export async function messageInTranscript({
-  sessionId,
-  saidAt,
-  text,
-}: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean | null> {
+/** What the session's transcript shows of the owner's message, for the turn that ended last. */
+export async function messageInTranscript(
+  { sessionId, saidAt, text }: Pick<WorkArrival, "sessionId" | "saidAt" | "text">,
+  lastWords: string | null,
+): Promise<MessageShown | null> {
   const transcript = await sessionTranscript(sessionId, Date.parse(saidAt) - CLOCK_LEEWAY_MS);
-  return transcript === null ? null : messageIn(transcript, saidAt, text);
+  return transcript === null ? null : messageIn(transcript, { saidAt, text, lastWords });
 }
 
+/**
+ * A provider writes a message that joined a turn where its agent read it, under the time it came,
+ * so the order of the lines says what came after it, never their times. The last words after the
+ * message are the turn's answer to it; a message the next turn began with stands after them.
+ */
 export async function messageIn(
   items: AsyncIterable<HostedTranscriptItem>,
-  saidAt: string,
-  text: string,
-): Promise<boolean> {
+  {
+    saidAt,
+    text,
+    lastWords,
+  }: Pick<WorkArrival, "saidAt" | "text"> & { readonly lastWords: string | null },
+): Promise<MessageShown> {
   const since = Date.parse(saidAt) - CLOCK_LEEWAY_MS;
-  for await (const { content, createdAtMs } of items)
-    if (
-      content.kind === "user_message" &&
-      createdAtMs >= since &&
-      content.text.trim() === text.trim()
-    )
-      return true;
-  return false;
+  let shown: MessageShown = "absent";
+  for await (const { content, createdAtMs } of items) {
+    if (shown === "absent") {
+      if (content.kind !== "user_message" || createdAtMs < since) continue;
+      if (content.text.trim() !== text.trim()) continue;
+      if (lastWords === null) return "shown";
+      shown = "shown";
+    } else if (content.kind === "agent_message" && content.text.trim() === lastWords?.trim())
+      return "answered";
+  }
+  return shown;
 }
 
 export function newWorkItemId(): string {
   return `pli_${randomBytes(12).toString("hex")}`;
-}
-
-async function worktreeOf(sessionId: string): Promise<string | null> {
-  const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
-  if (record === null) return null;
-  const repository = await resolveRegisteredRepository({
-    registryPath: defaultRepositoryRegistryPath(),
-    projectId: record.projectId,
-  });
-  return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
 }
 
 /** A conversation as any of its sessions knows it. */
@@ -184,11 +184,11 @@ export function workRoomPorts(
       clear: (digest) => offers.clear(digest),
       failed: offerFailed,
     },
-    changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
+    changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOfSession, sessionId, sinceMs),
     landedFollows,
     landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
-    pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),
+    pushed: (sessionId) => sessionPushes(worktreeOfSession, sessionId),
     keepPushed: (root, pushed) => keepPushedHeads(root, { ...pushed, at: new Date(now()) }),
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,

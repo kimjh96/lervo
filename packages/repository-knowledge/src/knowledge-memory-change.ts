@@ -10,6 +10,10 @@ const SUBJECT_MARK = "subject:";
 /** Whether an ID the session's delivered set holds is an agent memory item, not an owner rule. */
 export const isAgentMemoryItemId = (id: string): boolean => MEMORY_ID.test(id);
 
+/** Whether the delivered set's `received` for `id` says a memory's text came, not its subject line. */
+export const isMemoryTextGiven = (id: string, received: string): boolean =>
+  isAgentMemoryItemId(id) && !received.startsWith(SUBJECT_MARK);
+
 export interface KnowledgeMemoryChange {
   itemId: string;
   /** The entry's subject, from the entry now or as received; null when neither can be read. */

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (decision 4, "Retire on evidence": one more way an entry goes dormant)
+Amended by: [ADR-1087](1087-say-which-words-of-a-lesson-are-out-of-date.md) (decision 6: outdated words beside a useful part are marked, and an entry is compared with when its words were written), [ADR-1074](1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (decision 6: a lesson's lines are read in its exact files)
 Related: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (work beside the cycles), [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, used as it is), [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (two answers before an effect), [ADR-1079](1079-ask-about-an-entry-once-an-agent-reads-it.md) (only what an agent reads is asked about), [agent memory ground](../../../../specifications/knowledge/knowledge-store/agent-memory-ground.md), pli_4a0c24132e1ed71ff3ec7044
 
 ## Context
@@ -68,7 +69,7 @@ The memory is the peak over a process that already held 220 MB. It is highest wh
 
 ## Consequences
 
-- An entry with a part still of use stays in delivery with what is out of date in it, and nothing marks that part yet.
+- An entry with a part still of use stays in delivery with what is out of date in it. [ADR-1087](1087-say-which-words-of-a-lesson-are-out-of-date.md) marks those words.
 - An entry can be out of date for up to seven days after an answer kept it, when a later change to its lines makes it so.
 - A lesson that names no code and no work is not asked about. The other ways to rest still apply to it.
 - A lesson recorded as its work ends is asked about once, soon after it first reaches a session.

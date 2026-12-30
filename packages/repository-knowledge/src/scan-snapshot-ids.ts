@@ -14,22 +14,23 @@ import type { RepositoryKnowledgeScan, RepositorySource, RepositorySourceUnit } 
 const writtenSources = new WeakMap<RepositorySource, string>();
 
 /**
- * One source as the snapshot identities name it: canonical JSON of every field but its text. A
- * deferred source names the same bytes as a held one (ADR-0831), so the mark is left out too.
+ * One source without its text. A deferred source names the same bytes as a held one (ADR-0831), so
+ * the mark that says the scan does not hold them is left out too.
  */
+export function sourceWithoutText(source: RepositorySource): RepositorySource {
+  const { content: _content, ...held } = source;
+  if (held.contentRetention !== "deferred") return held;
+  const { contentRetention: _deferred, ...unmarked } = held;
+  return unmarked;
+}
+
+/** One source as the snapshot identities name it: canonical JSON of every field but its text. */
 export function snapshotSourceJson(source: RepositorySource): string {
   const written = writtenSources.get(source);
   if (written !== undefined) return written;
-  const json = sourceJson(source);
+  const json = canonicalJson(sourceWithoutText(source));
   writtenSources.set(source, json);
   return json;
-}
-
-function sourceJson(source: RepositorySource): string {
-  const { content: _content, ...held } = source;
-  if (held.contentRetention !== "deferred") return canonicalJson(held);
-  const { contentRetention: _deferred, ...unmarked } = held;
-  return canonicalJson(unmarked);
 }
 
 /**

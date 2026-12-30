@@ -12,6 +12,8 @@ export interface SessionEnd<End> extends TurnMessages {
   readonly background: boolean;
   /** When the turn began ({@link WorkSession.since}); null when this process did not see that. */
   readonly startedMs: number | null;
+  /** The owner's messages the turn read and answered, by their records' numbers (ADR-1085). */
+  readonly answered?: readonly string[];
 }
 
 interface Given {

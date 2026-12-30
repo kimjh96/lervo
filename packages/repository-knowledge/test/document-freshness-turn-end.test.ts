@@ -9,7 +9,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
-import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  updateDocumentFreshnessSuspicionSets,
+} from "../src/document-freshness-suspicion-store.js";
 import {
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
@@ -86,6 +89,7 @@ const living = {
   "docs/decisions/0001-old.md": "# ADR-0001: Old\n\nStatus: `accepted`\n",
   "src/runtime.ts": "export const alive = true;\n",
   "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+  "docs/specs/README.md": "# Specs\n\n[Runtime](runtime.md)\n",
 };
 
 describe("ADR-0716 turn end", () => {
@@ -119,7 +123,8 @@ describe("ADR-0716 turn end", () => {
     const repo = await repository({
       "README.md":
         "# Lervo\n\n[V](docs/product/vision.md) [E](docs/specifications/execution.md) [S](docs/architecture/system.md)\n",
-      "docs/product/vision.md": "# Vision\n",
+      // Links the document the README drops, so the turn leaves nothing unlinked (ADR-1088).
+      "docs/product/vision.md": "# Vision\n\n[S](../architecture/system.md)\n",
       "docs/specifications/execution.md": "# Execution\n",
       "docs/architecture/system.md": "# System\n",
     });
@@ -135,17 +140,17 @@ describe("ADR-0716 turn end", () => {
       summaryNotice: "Lervo: README.md leaves the summary set (3 areas, needs 4).",
     });
     // Nothing blocked, so the session's next turn is told, until the grace period ends.
-    const delta = (at: Date) =>
-      documentFreshnessTurnDelta({
-        stateRoot: repo.root,
-        root: repo.root,
-        sessionDigest: "sha256:session",
-        now: at,
-      });
-    expect(await delta(now)).toEqual([
-      "Lervo: README.md leaves the summary set (3 areas, needs 4).",
-    ]);
-    expect(await delta(new Date("2026-12-06T10:00:00.000Z"))).toEqual([]);
+    const delta = async (at: Date) =>
+      (
+        await documentFreshnessTurnDelta({
+          stateRoot: repo.root,
+          root: repo.root,
+          sessionDigest: "sha256:session",
+          now: at,
+        })
+      ).summary;
+    expect(await delta(now)).toBe("Lervo: README.md leaves the summary set (3 areas, needs 4).");
+    expect(await delta(new Date("2026-12-06T10:00:00.000Z"))).toBeNull();
   });
 
   it("settles documents the turn updated or a confirmation holds, and records every checked commit", async () => {
@@ -541,13 +546,15 @@ describe("ADR-0716 turn end", () => {
       authoredPaths: ["src/runtime.ts", "src/worker.ts"],
       createdCommits: [code],
     });
-    const still = () =>
-      documentFreshnessTurnDelta({
-        stateRoot: repo.root,
-        root: repo.root,
-        sessionDigest: "sha256:session",
-        now,
-      });
+    const still = async () =>
+      (
+        await documentFreshnessTurnDelta({
+          stateRoot: repo.root,
+          root: repo.root,
+          sessionDigest: "sha256:session",
+          now,
+        })
+      ).lines;
     // Before the second Stop nothing is unresolved, so the next turn is told nothing yet.
     expect(await still()).toEqual([]);
     // After the first Stop's block the agent updates one document and leaves the other.
@@ -585,7 +592,7 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:session",
         now: later,
       }),
-    ).toEqual([]);
+    ).toEqual({ summary: null, lines: [], unlinked: null });
     // Another session is told nothing, and an update in a later turn drops the line.
     expect(
       await documentFreshnessTurnDelta({
@@ -594,8 +601,41 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:other",
         now,
       }),
-    ).toEqual([]);
+    ).toEqual({ summary: null, lines: [], unlinked: null });
     await repo.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now off.\n");
     expect(await still()).toEqual([]);
+  });
+
+  it("tells the next turn the summary change of every checkout the last one ended in", async () => {
+    const repo = await repository(living);
+    const ended = (digit: string, summaryNotice?: string, occurredAt = now) => ({
+      schemaVersion: 1 as const,
+      suspicionSetId: `kfsus_${digit.repeat(24)}`,
+      enforcementPoint: "turn_end" as const,
+      changeDigest: "sha256:change",
+      baseRevision: null,
+      headRevision: null,
+      workId: null,
+      occurredAt: occurredAt.toISOString(),
+      documents: [],
+      truncatedCount: 0,
+      sessionDigest: "sha256:session",
+      checkoutDigest: `sha256:${digit}`,
+      checkedCommits: [],
+      ...(summaryNotice === undefined ? {} : { summaryNotice }),
+    });
+    const summaryOf = async (...sets: ReturnType<typeof ended>[]) => {
+      await updateDocumentFreshnessSuspicionSets(repo.root, now, () => sets);
+      const { root } = repo;
+      const asked = { stateRoot: root, root, sessionDigest: "sha256:session", now };
+      return (await documentFreshnessTurnDelta(asked)).summary;
+    };
+    const [leaves, joins] = ["README.md leaves the summary set.", "docs/a.md joins it."];
+    expect(await summaryOf(ended("1", leaves), ended("2"))).toBe(leaves);
+    expect(await summaryOf(ended("2"), ended("1", leaves))).toBe(leaves);
+    expect(await summaryOf(ended("1", leaves), ended("2", joins))).toBe(`${leaves}\n${joins}`);
+    expect(await summaryOf(ended("1", leaves), ended("2", leaves))).toBe(leaves);
+    const earlier = new Date(now.getTime() - 1);
+    expect(await summaryOf(ended("1", leaves, earlier), ended("2"))).toBeNull();
   });
 });

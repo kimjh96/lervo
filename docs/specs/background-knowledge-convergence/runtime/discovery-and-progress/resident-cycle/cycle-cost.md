@@ -16,7 +16,7 @@ The cost covers the fence observation and the full cycle. Publication and health
 `result` is what the cycle returned. Document freshness has two steps in it, and each reports for itself:
 
 - `freshness` is the step after convergence, which takes a full turn. `yielded` means convergence still had work, so the step waits; with a standing backlog that is every cycle.
-- `freshnessPreparation` is the step before the other stages, which runs on every third turn of the schedule, checks the repository, and applies one verified edit only in the knowledge store view while no convergence stage is in flight ([ADR-0909](../../../../../decisions/knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md)). Once preparation has finished, every result the cycle returns carries what it found, also when an upgrade abandons a later stage midway. `completed` or `unchanged` here means the check ran, whatever `freshness` says. When the turn also ran the review of its own proposal, the counts cover both cycles, and `reviewDue` says whether a proposal still waits for a review that the day's budget can pay ([ADR-1025](../../../../../decisions/knowledge/documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md)).
+- `freshnessPreparation` is the reserved step that is due in every third turn, usually before the other stages. It checks the repository, and applies one verified edit only in the knowledge store view while no convergence stage is in flight ([ADR-0909](../../../../../decisions/knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md)). Once preparation has finished, every result the cycle returns carries what it found, also when an upgrade abandons a later stage midway. `completed` or `unchanged` here means the check ran, whatever `freshness` says. When the turn also ran the review of its own proposal, the counts cover both cycles, and `reviewDue` says whether a proposal still waits for a review that the day's budget can pay ([ADR-1025](../../../../../decisions/knowledge/documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md)).
 
 A turn that only prepared did not look at convergence. Its result carries the last observation, and `convergenceObservedAt` says when that was made; the recorded observation keeps its own time ([ADR-1053](../../../../../decisions/knowledge/maintenance/admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md)). A `busy` result says the same when an upgrade abandoned the scan that opens the convergence turn. When the upgrade abandoned the scan that closes it, the state is this cycle's own and its `debtCounts` is `null`, which means unknown ([ADR-1059](../../../../../decisions/knowledge/maintenance/cycle-observation/1059-keep-where-convergence-stands-when-an-upgrade-ends-its-turn.md)).
 
@@ -24,10 +24,11 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 
 `ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
 
-- `knowledge_turn_quantum_spent`: an earlier step already spent the cycle's owner-turn call.
+- `knowledge_turn_quantum_spent`: only in a line of a build before [ADR-1140](../../../../../decisions/knowledge/maintenance/admission/1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md): an earlier step had spent the one call the owner-turn work then shared.
 - `knowledge_capacity_unavailable`: the host had no free call slot.
 - `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
 - `knowledge_provider_paused`: the provider is paused on this host.
+- `knowledge_cancelled`: the call was cut because the resident stopped or lost its lease. It was sent, so its tokens may be spent.
 - `provider_not_admitted`: the repository's background work has no admitted provider.
 - `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
 
@@ -41,7 +42,7 @@ The comparison of decision records runs beside the cycles too ([ADR-1065](../../
 
 The judgment of memory whose ground moved has a line with `memoryGround` in their place ([agent memory ground](../../../../../specifications/knowledge/knowledge-store/agent-memory-ground.md)).
 
-`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that is put off, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
 
 ## Scopes
 
@@ -61,7 +62,7 @@ While a cycle runs, the first two levels of the scope it is in are also the step
 
 Git processes count only in the innermost scope. Wall, CPU and busy time are inclusive: a scope's time also contains its nested scopes.
 
-The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
+The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. It also holds the wait of an admitted cycle for its own resident's continuity turn, at most 60 seconds, which has no scope ([ADR-1115](../../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 

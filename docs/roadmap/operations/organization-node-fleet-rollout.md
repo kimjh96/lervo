@@ -1,5 +1,7 @@
 # Organization Node fleet enrollment and gradual rollout
 
+> Historical: [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed organization Node enrollment, wave rollout, and signed rollout and rollback delivery.
+
 Status: `complete`
 As of: 2026-08-27
 Completed: 2026-08-27
@@ -71,4 +73,4 @@ Local execution and repository Node reconciliation remain independent of this or
 - [Installed multi-device acceptance](../../evidence/operations/organization-node-multi-device-rollout-v1.md)
 - [Organization deployment policy and runtime credentials](organization-deployment-policy.md)
 - [Repository Node fleet](../coordination/repository-node-fleet.md)
-- [Organization runtime credential sources](organization-runtime-credential-sources.md)
+- [Organization runtime credential sources](organization-runtime-access-sources.md)

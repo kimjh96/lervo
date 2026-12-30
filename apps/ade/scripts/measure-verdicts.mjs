@@ -8,6 +8,7 @@ const PACE_MS = 120;
 export const GATED_MEASURES = {
   longConversationLight: "Long conversation out of place, light (misses)",
   longConversationDark: "Long conversation out of place, dark (misses)",
+  openingMemory: "Highest memory while a 100,000-item conversation opens (MB)",
   growingReply: "Highest memory while a long reply grows in 100,000 items (MB)",
 };
 
@@ -33,6 +34,10 @@ const budgets = {
   // between two levels misses them. It is absolute: an app that idles below its own budget can add
   // more than 50 MB and stay under it, so a pass does not say that "at most 50 MB above idle" held.
   longConversationHighestMb: IDLE_MEMORY_MB + CONVERSATION_MEMORY_MB,
+  // The peak of about a second while that conversation opens on top of the launch. It does not
+  // meet the ceiling above yet, so this holds what was reached: 206 to 251 MB in 20 runs, against
+  // 285 to 347 in 6 before (performance.md, "Opening a long conversation"). pli_b1552db3 lowers it.
+  longConversationOpeningMb: 270,
   deltaToPageP95Ms: 33,
   deltaToScreenP95Ms: 33 + PACE_MS,
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
@@ -88,6 +93,12 @@ export function verdicts(results) {
       "Memory grown while rows arrive in 100,000 items (MB)",
       by["busy-conversation"]?.memoryGrowthMb,
       budgets.busyGrowthMb,
+    ],
+    // The kernel's own peak from the app's start until the conversation is open (pli_6a41303f).
+    [
+      GATED_MEASURES.openingMemory,
+      by["growing-reply"]?.memoryOpeningMb,
+      budgets.longConversationOpeningMb,
     ],
     [
       GATED_MEASURES.growingReply,

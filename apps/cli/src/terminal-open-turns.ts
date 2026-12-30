@@ -4,9 +4,12 @@ import { isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
-import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import {
-  newTranscriptStart,
+  terminalIntegrationDirectory,
+  terminalSessionFileName,
+} from "./terminal-integration-directory.js";
+import { forgetStoppedTurn, recordStoppedTurn } from "./terminal-stopped-turns.js";
+import {
   validTranscriptPosition,
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
@@ -25,7 +28,7 @@ const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 
 /** One fixed marker file per provider session, replaced atomically by each new prompt. */
 function markerName(providerSessionDigest: string): string {
-  return `ses_${providerSessionDigest.slice("sha256:".length)}.json`;
+  return `${terminalSessionFileName(providerSessionDigest)}.json`;
 }
 
 export interface OpenTerminalTurn {
@@ -41,6 +44,11 @@ export interface OpenTerminalTurn {
    * Settlement keeps reading from `transcript`, so no range is settled twice (ADR-0744).
    */
   judgeFrom?: TranscriptPosition;
+  /**
+   * When the turn this prompt came inside of opened, as a background task's notification comes.
+   * Absent when the prompt started its turn, and in markers written before it existed.
+   */
+  turnOpenedAt?: string;
   /** The transcript path when the provider had not created it yet at this prompt. */
   transcriptAbsent?: string;
   /**
@@ -72,6 +80,7 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
       item.transcript === null ||
       validTranscriptPosition(item.transcript)) &&
     (item.judgeFrom === undefined || validTranscriptPosition(item.judgeFrom)) &&
+    (item.turnOpenedAt === undefined || Number.isFinite(Date.parse(item.turnOpenedAt))) &&
     (item.transcriptAbsent === undefined ||
       (typeof item.transcriptAbsent === "string" &&
         isAbsolute(item.transcriptAbsent) &&
@@ -155,6 +164,7 @@ export async function removeOpenTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // A marker that stays is hidden after its expiry and deleted after its retention.
   }
@@ -241,34 +251,32 @@ export async function sessionOpenTerminalTurn(
 }
 
 /**
- * Where a new prompt's turn is judged from (ADR-0744, "A prompt inside a turn keeps the turn's
- * range"). No `Stop` closed `previous`, so its words were never judged: the new marker keeps where
- * the judgment of `previous` would have started, while both read the same transcript file and it
- * starts no later than `transcript`. A `previous` opened before its transcript existed, as at a
- * session's first prompt, started at offset 0 of the file now at that path. Otherwise the new
- * turn starts at its own prompt.
+ * Says that the first `Stop` of the session's open turn came at `stoppedAt`. A marker opened after
+ * that belongs to the next turn, whose `Stop` this is not. Throws when it cannot be written.
  */
-export function carriedJudgeFrom(
-  previous: OpenTerminalTurn | null,
-  transcript: TranscriptPosition | null | undefined,
-): TranscriptPosition | undefined {
-  if (transcript === null || transcript === undefined) return undefined;
-  const start =
-    previous?.judgeFrom ??
-    previous?.transcript ??
-    (previous?.transcriptAbsent !== undefined &&
-    resolve(transcript.path) === previous.transcriptAbsent
-      ? newTranscriptStart(transcript)
-      : undefined);
-  if (
-    start === undefined ||
-    start.path !== transcript.path ||
-    start.device !== transcript.device ||
-    start.inode !== transcript.inode ||
-    start.offset >= transcript.offset
-  )
-    return undefined;
-  return start;
+export async function markTurnStopped(
+  root: string,
+  providerSessionDigest: string,
+  stoppedAt: string,
+): Promise<void> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  if (marker === null || Date.parse(marker.openedAt) > Date.parse(stoppedAt)) return;
+  await recordStoppedTurn(root, marker.contextEventId);
+}
+
+/**
+ * When the turn a `Stop` ends began: when the turn its prompt came inside of opened, or the
+ * prompt's own time. A marker of another prompt says nothing about this one.
+ */
+export async function turnBeganAt(
+  root: string,
+  providerSessionDigest: string,
+  prompt: { readonly contextEventId: string; readonly preparedAt: string },
+): Promise<string> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  return marker !== null && marker.contextEventId === prompt.contextEventId
+    ? (marker.turnOpenedAt ?? prompt.preparedAt)
+    : prompt.preparedAt;
 }
 
 /** Removes the session marker only while it still names the closing turn's context. */
@@ -284,6 +292,7 @@ export async function closeTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // Unavailable marker storage means no binding, never a failed Stop.
   }
@@ -297,43 +306,4 @@ export function openTurnCoordinates(marker: OpenTerminalTurn): UnmanagedTerminal
     providerSessionDigest: marker.providerSessionDigest,
     providerTurnDigest: marker.providerTurnDigest,
   };
-}
-
-/**
- * Where the closing turn's transcript range starts: the position recorded at its prompt, or the
- * start of a transcript that did not exist at that prompt and now exists at the same path.
- */
-export function openTurnTranscriptStart(
-  marker: OpenTerminalTurn,
-  end: TranscriptPosition | null,
-  transcriptPath: string | undefined,
-): TranscriptPosition | null {
-  if (marker.transcript) return marker.transcript;
-  if (
-    marker.transcriptAbsent === undefined ||
-    end === null ||
-    transcriptPath === undefined ||
-    resolve(transcriptPath) !== marker.transcriptAbsent
-  )
-    return null;
-  return newTranscriptStart(end);
-}
-
-/**
- * Where the turn judgment reads the closing turn from in `transcriptPath`: where a turn this
- * marker replaced started (`judgeFrom`), the position recorded at its prompt, or offset 0 of a
- * transcript that did not exist at that prompt, as at a session's first prompt, and that the
- * `Stop` names at the same path. Undefined when the marker gives no start in that transcript.
- */
-export function openTurnJudgmentOffset(
-  marker: OpenTerminalTurn | null,
-  transcriptPath: string | undefined,
-): number | undefined {
-  const recorded = marker?.judgeFrom ?? marker?.transcript ?? undefined;
-  if (recorded !== undefined) return recorded.offset;
-  return marker?.transcriptAbsent !== undefined &&
-    transcriptPath !== undefined &&
-    resolve(transcriptPath) === marker.transcriptAbsent
-    ? 0
-    : undefined;
 }

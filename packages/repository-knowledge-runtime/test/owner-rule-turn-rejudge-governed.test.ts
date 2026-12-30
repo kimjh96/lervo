@@ -11,13 +11,17 @@ import { runOwnerRuleTurnRejudgeCycle } from "../src/owner-rule-turn-rejudge-cyc
 const calls = vi.hoisted(() => ({
   purposes: [] as unknown[],
   prompts: [] as string[],
+  tiers: [] as unknown[],
   /** Admissions the host grants before it is full; each cycle resets `admitted`. */
   admitted: 0,
   capacity: Number.POSITIVE_INFINITY,
 }));
 vi.mock("../src/background-provider.js", () => ({
   admittedBackgroundContext: vi.fn(async (context: unknown) => context),
-  backgroundProviderOptions: vi.fn(() => ({})),
+  backgroundProviderOptions: vi.fn((_context: unknown, tier?: unknown) => {
+    calls.tiers.push(tier);
+    return {};
+  }),
 }));
 vi.mock("../src/change-review-host.js", () => ({ knowledgeReviewCallCeiling: vi.fn() }));
 vi.mock("../src/provider-admission.js", () => ({
@@ -52,7 +56,7 @@ vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
               },
             ],
           }
-        : { schemaVersion: 1, verdict: "violation" };
+        : { schemaVersion: 1, verdict: "violation", promise: true, why: "Merging.", record: null };
     },
   })),
 }));
@@ -68,7 +72,7 @@ const assistant = (id: string, text: string) =>
     message: { id, model: "m", content: [{ type: "text", text }] },
   });
 
-it("finishes a turn with two suspects through the governed call in one cycle of one quantum while a turn runs (ADR-0745)", async () => {
+it("finishes a turn with two suspects through the governed call in one cycle while a turn runs (ADR-0745)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-governed-"));
   roots.push(root);
   const path = resolve(root, "session.jsonl");
@@ -97,7 +101,6 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
     ],
     { now, waitMs: 1_000 },
   );
-  const quantum = { remaining: 1 };
   const result = await runOwnerRuleTurnRejudgeCycle(
     {
       storage: {
@@ -107,7 +110,6 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
       provider: "claude",
       signal: new AbortController().signal,
       liveWorkPending: async () => true,
-      providerQuantum: quantum,
       now: () => now,
     },
     {
@@ -122,17 +124,66 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
   );
   expect(result).toEqual({ status: "judged", turnKey: "t1" });
   expect(calls.prompts).toHaveLength(3);
+  expect(calls.tiers).toEqual([undefined, undefined, undefined]);
   expect(calls.purposes).toEqual([
     "owner_rule_turn_rejudge",
     "owner_rule_turn_rejudge",
     "owner_rule_turn_rejudge",
   ]);
-  // The cycle's quantum is left for the rest of its work.
-  expect(quantum.remaining).toBe(1);
   expect((await readTurnJudgments(root, now))[0]).toMatchObject({
     status: "judged",
     violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
   });
+});
+
+it("asks the check of a promise on the strong tier, and the judgment on the caller's (ADR-1131)", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-governed-"));
+  roots.push(root);
+  const path = resolve(root, "session.jsonl");
+  await writeFile(
+    path,
+    `${[assistant("m1", "Now the diffs."), assistant("m2", "Merging it.")].join("\n")}\n`,
+  );
+  await writeTurnJudgments(
+    root,
+    [
+      {
+        turnKey: "t1",
+        at: now.toISOString(),
+        updatedAt: now.toISOString(),
+        agentId: "agt_a",
+        sessionDigest: "s",
+        turnDigest: "d",
+        provider: "claude",
+        judge: null,
+        status: "unchecked",
+        reason: "timeout",
+        rules: [],
+        violations: [],
+        transcript: { path, start: 0, end: (await readFile(path)).length },
+      },
+    ],
+    { now, waitMs: 1_000 },
+  );
+  calls.tiers.length = 0;
+  await runOwnerRuleTurnRejudgeCycle(
+    {
+      storage: {
+        paths: { repositoryRoot: root },
+        manifest: { projectId: "prj_test" },
+      } as unknown as ProjectStorage,
+      provider: "claude",
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => now,
+    },
+    { rules: async () => [], instructions: async () => [], openWork: () => [] },
+  );
+  // The judgment names the requirement twice, and a promise is checked in the last message alone.
+  expect(calls.tiers).toEqual([undefined, "strong"]);
+  expect(await readTurnJudgments(root, now)).toMatchObject([
+    { status: "judged", violations: [{ quote: "Merging it." }] },
+  ]);
 });
 
 it("stops judging a turn again after three judgment calls whose checks were held back (ADR-0738)", async () => {
@@ -172,7 +223,6 @@ it("stops judging a turn again after three judgment calls whose checks were held
     provider: "claude" as const,
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
-    providerQuantum: { remaining: 1 },
     now: () => now,
   };
   const options = {

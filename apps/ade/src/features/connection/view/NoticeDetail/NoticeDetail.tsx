@@ -3,13 +3,13 @@ import { FormattedList, FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
 import { type Notice, noticeKey } from "../../model/notices";
-import styles from "../FooterNotices/FooterNotices.module.css";
+import styles from "./NoticeDetail.module.css";
 
 /**
  * What a footer notice's line leaves out, in two lines or fewer unless it names a
  * path or a command, aligned with its sentence. Only
  * the notices that count have one; the waits and the passing line say all they mean. A detail that
- * changes while it shows, as an update's when turns start or end, crossfades in place and its space
+ * changes while it shows, as an update's when work starts or ends, crossfades in place and its space
  * follows (ADE motion, "Changing in place"). Its words keep their top edge under the sentence: the
  * footer is pinned to the sidebar's bottom, so the space that opens or closes moves the footer, not
  * the words within it. It opens with the details, so it does not fade in again on its own.
@@ -28,7 +28,7 @@ function detailKey(notice: Notice): string {
   switch (notice.kind) {
     case "updated":
       if (notice.stops === null) return "keepsWorking";
-      return notice.stops === 0 ? "nothingStops" : `turnsStop:${notice.stops}`;
+      return notice.stops === 0 ? "nothingStops" : `workStops:${notice.stops}`;
     case "startFailed":
     case "restartFailed":
       return `${notice.kind}:${notice.code}`;
@@ -119,7 +119,7 @@ function detailOf(notice: Notice) {
         <FormattedMessage id="connection.notice.updated.nothingStops" />
       ) : (
         <FormattedMessage
-          id="connection.notice.updated.turnsStop"
+          id="connection.notice.updated.workStops"
           values={{ count: notice.stops }}
         />
       );

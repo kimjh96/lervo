@@ -7,13 +7,13 @@ import {
   documentFreshnessPolicy,
   documentFreshnessHeld,
   loadRepositoryKnowledgePolicy,
-  observeDocumentFreshnessFindings,
   stableId,
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
 import {
   evidenceRecoveryExhausted,
+  evidenceRecoveryPending,
   standingEvidenceRecovery,
 } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
@@ -126,7 +126,7 @@ export async function runDocumentFreshnessCycle(input: {
       )
     ) &&
     !freshnessBackoffDue(state, candidates, now, policy) &&
-    !Object.values(state.evidenceRecovery ?? {}).some((item) => !evidenceRecoveryExhausted(item))
+    !Object.values(state.evidenceRecovery ?? {}).some(evidenceRecoveryPending)
   )
     return { status: "unchanged" };
   // ADR-0604: an ended pause was due this once; written now, since some exits below write nothing.
@@ -217,35 +217,49 @@ export async function runDocumentFreshnessCycle(input: {
     };
   }
   candidates = await stageCandidates(root);
-  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now);
+  state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
+  const { givenUp, passed } = givenUpFreshnessQuestions(state, policy);
+  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now, givenUp);
   if (observation?.status !== "observed") return { status: "unavailable" };
-  if (state.evidenceRecovery !== undefined)
-    state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
-  const { firstSeen, contents, ordered } = await prioritizeCommittedFindings({
-    root,
-    findings: observation.findings,
-    firstSeenBefore: state.firstSeen,
-    policy,
-    now,
-    turns: freshnessTurnsSoFar(state, candidates, day),
-  });
-  const admitted = admitDocumentFreshnessFindings({
-    ordered: ordered.filter((entry) => !evidenceGivenUp(entry, state, policy)),
-    candidates,
-    holds,
-    debt: state.debt ?? [],
-    tokensUsedToday: state.budget.tokensUsed,
-    policy: cyclePolicy,
-    now,
-  });
+  const turns = freshnessTurnsSoFar(state, candidates, day);
+  const prioritize = (findings: typeof observation.findings) =>
+    prioritizeCommittedFindings({
+      ...{ root, findings, firstSeenBefore: state.firstSeen, policy, now, turns },
+    });
+  const { firstSeen, contents, ordered } = await prioritize(observation.findings);
   // ADR-0561: the zero-success hold pauses new generation; held cross-checks above still run.
-  const admission = freshnessAdmissionUnderHold(admitted, state, now);
-  const activeRecoveryKeys = new Set(ordered.map((entry) => freshnessRecoveryKey(entry, policy)));
+  const admit = (entries: typeof ordered) =>
+    freshnessAdmissionUnderHold(
+      admitDocumentFreshnessFindings({
+        ...{
+          ordered: entries,
+          candidates,
+          holds,
+          debt: state.debt ?? [],
+          policy: cyclePolicy,
+          now,
+        },
+        tokensUsedToday: state.budget.tokensUsed,
+      }),
+      state,
+      now,
+    );
+  const admission = admit(ordered.filter((entry) => !evidenceGivenUp(entry, state, policy)));
+  const narrower = narrowerFreshnessQuestions({
+    ...{ observation, policy, now: context.now, signal: context.signal },
+    prioritize: async (finding) => {
+      const smaller = await prioritize([finding]);
+      Object.assign(firstSeen, smaller.firstSeen);
+      return smaller.ordered[0];
+    },
+    admits: (entry) => admit([entry]).admitted.length > 0,
+  });
   const findingWork = await processFreshnessFindings({
     context,
     admitted: admission.admitted,
     standby: admission.standby,
+    narrower: narrower.after,
     candidates,
     contents,
     ownershipOf,
@@ -259,10 +273,14 @@ export async function runDocumentFreshnessCycle(input: {
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
   const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
   const tokensObserved = findingWork.tokensObserved + crossChecks.tokensObserved;
-  const findingsDigest = documentFreshnessFindingsDigest(observation.findings);
+  const asked = narrower.asked(ordered);
+  const recoveryKeys = new Set(asked.map((entry) => freshnessRecoveryKey(entry, policy)));
+  const replaced = new Set([...passed, ...narrower.passed]);
+  const findings = narrower.findings();
+  const findingsDigest = documentFreshnessFindingsDigest(findings);
   const finalCandidates = await stageCandidates(root);
   const zeroSuccessHold = nextFreshnessZeroSuccessHold(state, now);
-  const debt = nextFreshnessDebt(state, finalCandidates, now, observation);
+  const debt = nextFreshnessDebt(state, finalCandidates, now, { ...observation, findings });
   const blocked = zeroSuccessHold !== null;
   const cycleId = stableId("kfcy", { key, findingsDigest, at: now.toISOString() });
   const next: FreshnessCycleState = {
@@ -271,9 +289,9 @@ export async function runDocumentFreshnessCycle(input: {
     findingsDigest,
     firstSeen: Object.fromEntries(Object.entries(firstSeen).slice(0, MAXIMUM_FIRST_SEEN)),
     budget: state.budget,
-    summary: summarize({ findings: ordered, candidates: finalCandidates, blocked, debt, now }),
+    summary: summarize({ findings: asked, candidates: finalCandidates, blocked, debt, now }),
     lastCycleAt: now.toISOString(),
-    evidenceRecovery: activeEvidenceRecovery(recovery, activeRecoveryKeys, MAXIMUM_FIRST_SEEN),
+    evidenceRecovery: activeEvidenceRecovery(recovery, recoveryKeys, replaced, MAXIMUM_FIRST_SEEN),
     debt,
     zeroSuccessHold,
     // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
@@ -296,35 +314,9 @@ export async function runDocumentFreshnessCycle(input: {
     usageObserved: tokensObserved,
     occurredAt: now.toISOString(),
   };
-  // A cycle over the same findings that made no progress and reports nothing new records nothing
-  // (ADR-0580, generalized by ADR-0598).
-  const outcomeDigest = freshnessOutcomeDigest(payload);
-  next.lastOutcomeDigest = state.lastOutcomeDigest ?? null;
-  if (
-    freshnessCycleNewsworthy({
-      previous: state,
-      findingsDigest,
-      outcomeDigest,
-      outcome: {
-        deferred,
-        admittedCount,
-        candidateCount,
-        verifiedCount,
-        appliedCount,
-        tokensObserved,
-      },
-    })
-  ) {
-    appendFreshnessEvent({
-      storage,
-      type: "document.freshness.cycle.completed",
-      correlationId: cycleId,
-      coordinate: null,
-      occurredAt: now.toISOString(),
-      payload,
-    });
-    next.lastOutcomeDigest = outcomeDigest;
-  }
+  next.lastOutcomeDigest = recordCycleOutcome({
+    ...{ storage, state, findingsDigest, payload, deferred, candidateCount, tokensObserved },
+  });
   // The fence is recorded after this cycle's own writes, so only a later change runs the stage.
   const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, observation });
   next.observationKey = idle
@@ -349,41 +341,11 @@ export async function runDocumentFreshnessCycle(input: {
   };
 }
 
-/**
- * ADR-0832: the observation lints the whole repository, and its scans take hours in a large one, so a waiting upgrade
- * abandons it. It records nothing before its scans finish, and the abandonment rejects so the cycle yields. A pending
- * materialization transaction or unreadable policy answers undefined, deferring freshness to a later cycle.
- */
-async function observeFreshnessUnlessUpgradeWaits(
-  context: FreshnessGenerationContext,
-  root: string,
-  now: Date,
-) {
-  try {
-    const assembledCommit = await knowledgeStoreViewBaseOf(root);
-    // The agents' gates and `confirm` write the checkout's store, never the view's (ADR-1064).
-    const agentCheckout = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? null;
-    return await observeUnlessUpgradeWaits(context, () =>
-      observeDocumentFreshnessFindings({
-        repositoryRoot: root,
-        now,
-        assembledCommit,
-        agentCheckout,
-      }),
-    );
-  } catch (error) {
-    if (isUpgradePreemption(error)) throw error;
-    return undefined;
-  }
-}
-
 import {
   activeEvidenceRecovery,
   activePageAnswers,
   deferredWithoutProgress,
-  freshnessCycleNewsworthy,
   freshnessDebtSummary,
-  freshnessOutcomeDigest,
   nothingLeftToRun,
   stageFence,
   prioritizeCommittedFindings,
@@ -391,7 +353,9 @@ import {
 } from "./freshness-cycle-observation.js";
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
+import { givenUpFreshnessQuestions } from "./freshness-given-up-questions.js";
+import { recordCycleOutcome } from "./freshness-cycle-outcome.js";
+import { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
 import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
-import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
-import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";
+import { observeFreshnessUnlessUpgradeWaits } from "./freshness-stage-observation.js";

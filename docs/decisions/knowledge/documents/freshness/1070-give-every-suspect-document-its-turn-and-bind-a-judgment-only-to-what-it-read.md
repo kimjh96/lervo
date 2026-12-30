@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (the order of findings), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (128 examined entries and 16 changed files), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md) (decision 3: a referenced file stays bound to its bytes), [ADR-1025](1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (decision 4: one finding per reserved turn), [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (what one finding may spend in a day), [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (decision 4: a change of any linked file ends a candidate)
+Amended by: [ADR-1125](answers/1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (a joined question makes way for a smaller one before its evidence is read a second time), [ADR-1134](answers/1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 5: a larger folder is told by a list)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0721](0721-read-a-findings-evidence-pages-in-one-cycle.md), [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-1066](1066-ask-about-a-document-that-states-a-removed-code-name.md), `pli_09464ea8`
 
 ## Context
@@ -27,7 +28,7 @@ Between 2026-12-20 and 2026-12-28 the background applied none of the 25 content 
 9. **Reviewed files below the repository's own `.lervo/` are evidence.** The state and data of a checkout, records that the Lervo store holds, and any `.lervo` further down stay barred.
 10. **Missing evidence says why.** Each recovery keeps `gaps[]`, a reason and a path, and `lervo knowledge freshness status` counts the reasons.
 11. **An uncommitted edit only delays a finding.** The evidence is what HEAD holds, so a judged file with an uncommitted edit withholds the request, and after the second attempt the finding rests with `dependency_edited_in_checkout`. When none of the recorded paths is edited any more, the recovery is dropped and the finding is asked again.
-12. **A file whose name says that it may hold secrets is never sent.** The scanner already leaves out names such as `.env`, `server.pem`, and any with `secret`, `credential`, or `token`. The evidence now leaves out the same files, a moved file under both its names. A folder is not judged by its name, only the files in it, and its witness counts the ones left out in `unread`. A document with such a name is not judged at all, because its own text would be sent. An open candidate from an earlier version that stands on such a file is superseded before its review.
+12. **A file whose name says that it may hold secrets is never sent.** The scanner already leaves out names such as `.env`, `server.pem`, and any with `secret`, `credential`, or `token`. The evidence now leaves out the same files, a moved file under both its names. A folder is not judged by its name, only the files in it, and its witness counts the ones left out in `unread`. A document that no evidence may hold, because of such a name or because its path marks a private or security note, a log, or an agent tool's own file, is not judged at all, because its own text would be sent. An open candidate from an earlier version that stands on such a file is superseded before its review.
 
 The recovery key gains `lervo.document-freshness.evidence-gaps.v1`, so a finding that was given up is tried once more.
 
@@ -39,7 +40,7 @@ All fields are additive. None holds document text.
 
 | Reason                                | Meaning                                                                                         |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `document_not_readable`               | The name of the document itself marks a possible secret. Its text is never sent.                |
+| `document_not_readable`               | The document's own name or folder bars its text from evidence. Its text is never sent.          |
 | `changed_path_not_readable`           | A changed path is private, a possible secret, or a store record. Its change is never sent.      |
 | `too_many_changed_paths`              | More than 256 readable changed files.                                                           |
 | `directory_without_verified_revision` | A changed directory has no verified revision to list its changes from.                          |
@@ -70,7 +71,7 @@ All fields are additive. None holds document text.
 - Of the 142 findings measured below, 17 are still not asked. In `lervo`, 6 are over the request's token bound, 5 are cut although they are under it, 1 with 47 changed files stays incomplete, and 3 changed only store records. In `axli`, 1 is over the bound and 1 has more than 256 dependency paths. `pli_37090591cee800fa4fe2753f` takes up the 14 that are not store records.
 - A changed directory that holds only store records stays unavailable, on purpose.
 - A finding with a changed file that decision 12 bars is not asked, also when the name only sounds like a secret. Of the 142 findings, that is 1: `ade-visual-language.md`, for `packages/design-tokens/tokens.json`. The table under Verification was measured before decision 12.
-- Three living documents of this repository have such a name and are not judged: `organization-runtime-credential-sources.md`, `task-token-usage.md`, and `reader-and-secret-constraints.md`. `axli` has none. Records below `decisions/` keep their exemption in the scanner's list.
+- Such a document is not judged. `lervo knowledge freshness status` names those documents by the same condition and says which can be renamed. This repository had four on 2026-12-29 and renamed them, because they held neither a secret nor a private note; `axli` had none. Records below `decisions/` keep their exemption in the scanner's list.
 - Decision 12 goes by name. A secret written into a file with an ordinary name is sent.
 - An `unread` path is not bound, so a judgment does not settle the staleness report about that path.
 - An older installed version ignores `references`. It may keep a settled answer although a linked file changed.

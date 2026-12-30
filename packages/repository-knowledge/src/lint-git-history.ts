@@ -5,6 +5,7 @@ import {
 } from "./document-staleness-git.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { StoredAuthorHistory } from "./stored-author-history.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { storedDocumentRevisions } from "./stored-document-revisions.js";
 import type { UnstoredPreparationCache } from "./types.js";
 import { wholeHistoryStamp } from "./whole-history-stamp.js";
@@ -40,7 +41,12 @@ export async function withKeptGitHistory<T>(
     ["document-revisions", revisions.snapshot()],
   ] as const;
   if ((await wholeHistoryStamp(root)) === before)
-    return { value, unstoredHistories: await store.write(learned) };
+    return {
+      value,
+      unstoredHistories: await settlingStoppedPreparation({ root, store }, () =>
+        store.write(learned),
+      ),
+    };
   return {
     value,
     unstoredHistories: learned.flatMap(([cache, snapshot]) =>

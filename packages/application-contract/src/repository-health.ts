@@ -41,6 +41,46 @@ export interface RepositoryHealthDocumentLifecycleV1 {
   cadence: { perDay: number; periodDays: number; unassessed: number; remainingDays: number };
 }
 
+/**
+ * Why health was not refreshed, which only a reader that finds it old or missing says (ADR-1126).
+ * `failed`: the last refresh failed, with its code. `unfinished`: one asked for has not ended.
+ * `slow`: the last one ended well, but so late that the health it wrote was old soon after.
+ * `not_asked`: the last one ended and none was asked for since. `unrecorded`: no record says.
+ * `resident_unread`: whether a resident runs could not be read, with the code of that failure, so
+ * no record is believed.
+ */
+export interface RepositoryHealthRefreshV1 {
+  state:
+    | "resident_not_running"
+    | "resident_unread"
+    | "failed"
+    | "unfinished"
+    | "slow"
+    | "not_asked"
+    | "unrecorded";
+  /** The failure's own code, or the fixed code of the state. */
+  code: string;
+  /** When it failed, or when the refresh was asked for. */
+  since: string | null;
+  /** How long after it was asked for a `slow` refresh ended; null in every other state. */
+  tookMilliseconds: number | null;
+}
+
+/**
+ * Where the canonical documents no other document links stand: how many stand alone for a stated
+ * reason, and who is asked about the others. `unknown` names why that could not be told.
+ */
+export type RepositoryHealthUnlinkedV1 =
+  | {
+      aloneCount: number;
+      /** A record, the next turn that changes a file, or nobody yet. */
+      route: "record" | "turn_end" | null;
+      batch: { itemId: string; count: number } | null;
+      /** The code of the last look that could not finish. */
+      failure: string | null;
+    }
+  | { unknown: string };
+
 export interface RepositoryHealthProjectionV1 {
   schemaVersion: 1;
   kind: "repository_health.projection";
@@ -51,6 +91,8 @@ export interface RepositoryHealthProjectionV1 {
    * absolute paths. Absent when none is known; the attention report tells unknown from none.
    */
   outdatedWorktreeHooks?: { count: number; paths: string[] };
+  /** Never in the published file: the reader adds it when the projection is old or missing. */
+  refresh?: RepositoryHealthRefreshV1;
   measures: {
     convergence: RepositoryHealthMeasureV1<{
       state: string;
@@ -152,6 +194,8 @@ export interface RepositoryHealthProjectionV1 {
       /** ADR-0551 link web; absent on projections written before it. */
       missingBacklinkCount?: number;
       orphanCount?: number;
+      /** ADR-1108: who is asked about the unlinked documents; absent before it. */
+      unlinked?: RepositoryHealthUnlinkedV1;
     }>;
     find: RepositoryHealthMeasureV1<{
       windowStart: string;

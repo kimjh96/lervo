@@ -1,7 +1,8 @@
 # ADR-0163: Atomic Node Trust-Material Reload
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Node trust in Hub signers.
 
 ## Context
 

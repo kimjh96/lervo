@@ -1,7 +1,8 @@
 # ADR-0186: Content-Bound Codex–Claude Compilation Comparison
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-23
+- Superseded by [ADR-0529](0529-remove-the-semantic-compilation-pipeline.md): it removed the `compare` command.
 
 ## Context
 

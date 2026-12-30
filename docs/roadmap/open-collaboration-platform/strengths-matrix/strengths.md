@@ -13,7 +13,7 @@
 
 - Current: `wired`; text addresses only, pings disabled, one effect per turn.
 - Target: live mentions trigger turns with bounded depth and an exchange budget; reply and action in one turn; mentions never add authority.
-- Mechanism: `allowed_mentions` through the adapter `mentionSyntax` descriptor (ADR-0455); `effects[]`.
+- Mechanism: the platform adapter's mention descriptor (ADR-0455), removed with Discord by ADR-0673; `effects[]`.
 - Installed proof: ADR-0454 item 2.
 
 ### Searchable shared history
@@ -103,7 +103,7 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 
 - Current: `wired`, unused. All 11 formal runs came from the CLI inline policy on 2026-08-25; 0 `converged`, no usage events, no downstream consumer. The Discord natural path is a separate two-peer ceremony that never reaches the core. Of 290 terminal declarations, 286 were `not_requested`.
 - Target: tiered deliberation triggers at decision points without asking. A two-call cross-provider cross-check scales to bounded and formal review by value for cost. Opinions count only with observed provider usage. Converged decisions become knowledge candidates, resolved workstream decisions, and plan revisions.
-- Mechanism: ADR-0460 trigger policy; tiers on one core; `provider_claim_unproven`; wired `createKnowledgeCandidates`.
+- Mechanism: ADR-0460 trigger policy; tiers on one core; `provider_claim_unproven`; knowledge candidates, whose first writer ADR-0560 removed.
 - Installed proof: J7; ADR-0460 acceptance.
 
 ## Hermes

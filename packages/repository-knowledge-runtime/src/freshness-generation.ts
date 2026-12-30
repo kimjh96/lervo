@@ -148,7 +148,7 @@ export function freshnessGenerationRequestBytes(bundle: FreshnessEvidenceBundleV
     source: freshnessBundleCallSource(bundle),
     task: DOCUMENT_FRESHNESS_TASK,
     schema: documentFreshnessResponseContract(bundle.evidence).schema,
-    prompt: documentFreshnessGenerationInstruction,
+    prompt: bundle.instructions,
   });
 }
 

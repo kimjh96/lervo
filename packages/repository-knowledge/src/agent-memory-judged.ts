@@ -4,6 +4,7 @@
  * entries there.
  */
 import type { AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryWrittenAt } from "./agent-memory-rewrite.js";
 import { isFailedCheckLesson } from "./agent-memory-failed-check.js";
 import { isSentBackLesson } from "./agent-memory-sent-back.js";
 
@@ -24,7 +25,7 @@ export function judgedFirst<Stored extends { readonly entry: AgentMemoryEntry }>
       .filter(({ entry }) => is(entry))
       .sort(
         ({ entry: left }, { entry: right }) =>
-          Date.parse(right.recordedAt) - Date.parse(left.recordedAt) ||
+          Date.parse(agentMemoryWrittenAt(right)) - Date.parse(agentMemoryWrittenAt(left)) ||
           (left.subject < right.subject ? -1 : 1),
       ),
   );

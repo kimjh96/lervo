@@ -5,7 +5,13 @@ import { dirname, join } from "node:path";
 import { claudeSessionSettings, createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
 import { createCodexHostedSessionAdapter } from "@lervo/adapter-codex";
 import { hostedSessionHooksProblem } from "@lervo/adapter-contract";
-import { EVERY_REPLY_HOOK_TOOLS, PROVIDERS } from "@lervo/repository-knowledge";
+import {
+  type AddedTerminalHandler,
+  installedRuleParts,
+  missingTerminalHandlers,
+  PROVIDERS,
+  REPOSITORY_RULE_PART_HANDLERS,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hostedTerminalHooks, writtenTerminalHooks } from "../src/hosted-terminal-hooks.js";
@@ -30,28 +36,69 @@ async function folder(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-const EVERY_REPLY_TOOLS = "Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*";
-/** The every-reply group for `command`, as the installer writes it (ADR-0728). */
-const everyReplyGroup = (command: string, matcher = EVERY_REPLY_TOOLS) => ({
-  matcher,
-  hooks: [{ type: "command", command: `${command} --every-reply`, timeout: 10 }],
-});
-/** Settings running `command` for `events`, and its every-reply group unless told otherwise. */
-const settings = (events: string[], command = projectCommand, everyReply = true) =>
-  JSON.stringify({
+/** Lervo's handlers beside the base one, each running `command`, as this release installs them. */
+const installed = (command: string) => missingTerminalHandlers("claude", [], true, command);
+const EVERY_PART = Array.from(
+  { length: REPOSITORY_RULE_PART_HANDLERS },
+  (_, index) => `SessionStart --rule-part ${index + 1}`,
+);
+const EVERY_HANDLER = [
+  ...EVERY_PART,
+  "PreToolUse --knowledge",
+  "PreToolUse --every-reply",
+  "PostToolBatch --every-reply",
+];
+const names = (handlers: readonly AddedTerminalHandler[] | undefined) =>
+  (handlers ?? []).map((handler) => `${handler.event} ${handler.option}`);
+/** The groups of `handlers`, by event, as a settings file holds them. */
+const groups = (handlers: readonly AddedTerminalHandler[]) =>
+  handlers.reduce<Record<string, object[]>>(
+    (events, { event, matcher, command, timeoutSeconds }) => ({
+      ...events,
+      [event]: [
+        ...(events[event] ?? []),
+        {
+          ...(matcher === undefined ? {} : { matcher }),
+          hooks: [{ type: "command", command, timeout: timeoutSeconds }],
+        },
+      ],
+    }),
+    {},
+  );
+/** Settings running `command` for `events`, and Lervo's other handlers that `keeps` lets stay. */
+const settings = (
+  events: string[],
+  command = projectCommand,
+  keeps: (name: string) => boolean = () => true,
+) => {
+  const others = groups(installed(command).filter((each) => keeps(names([each])[0]!)));
+  const base = Object.fromEntries(
+    events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]),
+  );
+  return JSON.stringify({
     hooks: {
+      ...others,
       ...Object.fromEntries(
-        events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]),
+        Object.entries(base).map(([event, group]) => [event, [...group, ...(others[event] ?? [])]]),
       ),
-      ...(everyReply ? { PreToolUse: [everyReplyGroup(command)] } : {}),
     },
   });
+};
+/** What a branch from before ADR-1075 and ADR-1096 holds: four rule parts, and no batch handler. */
+const older = (name: string) =>
+  !name.startsWith("PostToolBatch") && !EVERY_PART.slice(4).includes(name);
 const EVERY_EVENT = ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop"];
 
 /** A user home without Claude settings, and no host launcher, unless a test says otherwise. */
 async function plan(
   worktree: string,
-  options: { home?: string; launcher?: string; platform?: NodeJS.Platform; claims?: boolean } = {},
+  options: {
+    home?: string;
+    launcher?: string;
+    platform?: NodeJS.Platform;
+    claims?: boolean;
+    started?: string;
+  } = {},
 ) {
   const home = options.home ?? (await folder({}));
   return hostedTerminalHooks(claude, worktree, {
@@ -60,6 +107,7 @@ async function plan(
     launcher: options.launcher ?? join(home, "missing-launcher.mjs"),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.claims === undefined ? {} : { claims: options.claims }),
+    ...(options.started === undefined ? {} : { started: options.started }),
   });
 }
 
@@ -74,7 +122,9 @@ async function hostLauncher(content?: string): Promise<string> {
 
 describe("the terminal hooks a hosted session adds", () => {
   it("adds every event in a worktree without hooks, through the CLI when no host launcher exists", async () => {
-    expect(await plan(await folder({}))).toEqual({
+    const worktree = await folder({});
+    const planned = await plan(worktree);
+    expect(planned).toMatchObject({
       command: "lervo terminal hook --provider claude --contract 2",
       events: [
         { name: "SessionStart" },
@@ -83,51 +133,130 @@ describe("the terminal hooks a hosted session adds", () => {
         { name: "Stop" },
       ],
       via: "cli",
-      everyReply: {
-        command: "lervo terminal hook --provider claude --contract 2 --every-reply",
-        matcher: EVERY_REPLY_TOOLS,
-      },
+      environment: { LERVO_HOOK_BATCH_END: "1" },
     });
+    expect(names(planned?.handlers).toSorted()).toEqual(EVERY_HANDLER.toSorted());
+    for (const handler of planned?.handlers ?? [])
+      expect(handler.command).toMatch(
+        /^LERVO_HOOK_SESSION_WORKTREE='[^']+' (LERVO_HOOK_BATCH_END=1 )?lervo terminal hook --provider claude --contract 2 --/u,
+      );
   });
 
-  it("adds the every-reply group only when no merged settings file runs it", async () => {
-    const command = "lervo terminal hook --provider claude --contract 2";
-    // A project that hooks every event but predates ADR-0728 gets the group alone.
-    const older = await folder({ ".claude/settings.json": settings(EVERY_EVENT, command, false) });
-    const planned = await plan(older);
-    expect(planned).toEqual({
-      command,
-      events: [],
-      via: "cli",
-      everyReply: { command: `${command} --every-reply`, matcher: EVERY_REPLY_TOOLS },
+  it("adds what an older branch's settings lack, and runs no handler twice", async () => {
+    const worktree = await folder({
+      [launcher]: "// launcher\n",
+      ".claude/settings.json": settings(EVERY_EVENT, projectCommand, older),
     });
+    const planned = await plan(worktree);
     if (planned === undefined) throw new Error("no plan");
+    expect(planned.events).toEqual([]);
+    const added = [...EVERY_PART.slice(4), "PostToolBatch --every-reply"];
+    expect(names(planned.handlers)).toEqual(expect.arrayContaining(added));
+    expect(planned.handlers).toHaveLength(added.length);
+    // The worktree's pre-tool commands do not say that the batch handler runs; the session does.
+    expect(planned.environment).toEqual({ LERVO_HOOK_BATCH_END: "1" });
+
     const written = claudeSessionSettings("lervo hosted-hook", planned);
-    expect(JSON.parse(written).hooks.PreToolUse).toEqual([
-      {
-        matcher: EVERY_REPLY_TOOLS,
-        hooks: [{ type: "command", command: `${command} --every-reply`, timeout: 10 }],
-      },
-    ]);
     expect(writtenTerminalHooks(planned, { content: written })).toEqual({
       events: [],
       via: "cli",
-      everyReply: true,
+      handlers: names(planned.handlers),
     });
-    // A settings file that skipped the group proves nothing.
+    // A settings file that skipped the handlers proves nothing.
     expect(writtenTerminalHooks(planned, { content: "{}" })).toBeUndefined();
-    // Any group that runs the handler covers it, whatever its matcher, so no answer ends twice.
+
+    // Both files together run every handler of this release exactly once.
+    const run = [settings(EVERY_EVENT, projectCommand, older), written].flatMap((text) =>
+      Object.entries(
+        (JSON.parse(text) as { hooks: Record<string, { hooks: { command: string }[] }[]> }).hooks,
+      ).flatMap(([event, entries]) =>
+        entries
+          .flatMap((entry) => entry.hooks)
+          .flatMap(({ command }) => /--contract 2 (--.*)$/u.exec(command)?.[1] ?? [])
+          .map((option) => `${event} ${option}`),
+      ),
+    );
+    expect(run.toSorted()).toEqual(EVERY_HANDLER.toSorted());
+  });
+
+  it.each(["cli", "launcher"] as const)(
+    "finds nothing left to add to a session that started with it all, through the %s",
+    async (via) => {
+      const olderSettings = settings(EVERY_EVENT, projectCommand, older);
+      const worktrees = [
+        await folder({ [launcher]: "// launcher\n", ".claude/settings.json": olderSettings }),
+        await folder({}),
+      ];
+      const options = via === "launcher" ? { launcher: await hostLauncher() } : {};
+      for (const worktree of worktrees) {
+        const planned = await plan(worktree, options);
+        if (planned === undefined) throw new Error("no plan");
+        expect(planned.via).toBe(via);
+        const started = claudeSessionSettings("lervo hosted-hook", planned);
+        expect(await plan(worktree, { ...options, started })).toBeUndefined();
+        // Its own handlers count among the rule parts of a start, whichever program runs them.
+        expect(installedRuleParts("claude", [olderSettings, started], "compact")).toBe(
+          EVERY_PART.length,
+        );
+        // One that started before this release added them still lacks them.
+        const before = claudeSessionSettings("lervo hosted-hook");
+        const left = await plan(worktree, { ...options, started: before });
+        expect(names(left?.handlers)).toEqual(names(planned.handlers));
+      }
+    },
+  );
+
+  it("gives an intent the environment and handlers its launch carries", async () => {
+    const worktree = await folder({
+      [launcher]: "// launcher\n",
+      ".claude/settings.json": settings(EVERY_EVENT, projectCommand, older),
+    });
+    const terminal = await plan(worktree);
+    if (terminal === undefined) throw new Error("no plan");
+    const launch = (hooks: object) =>
+      claude.prepareLaunch({
+        sessionId: "2f0f8a86-5f0e-4b43-9d1a-0c3f7e2d9b11",
+        mode: "native",
+        workingDirectory: worktree,
+        start: { kind: "resume" },
+        hooks: { settingsPath: "/state/s.json", command: "lervo", ...hooks },
+      });
+    const hooked = launch({ terminal });
+    expect(hooked.environment.LERVO_HOOK_BATCH_END).toBe("1");
+    expect(hooked.settingsFile?.content).toContain("PostToolBatch");
+    expect(launch({}).environment).not.toHaveProperty("LERVO_HOOK_BATCH_END");
+  });
+
+  it("counts any group that runs a handler, whatever its matcher, in any merged file", async () => {
+    const command = "lervo terminal hook --provider claude --contract 2";
     const user = await folder({
       ".claude/settings.json": JSON.stringify({
         hooks: {
-          PreToolUse: [everyReplyGroup(command, "Agent")],
+          PreToolUse: [
+            { matcher: "Agent", hooks: [{ type: "command", command: `${command} --every-reply` }] },
+          ],
+          SessionStart: [
+            {
+              matcher: "startup",
+              hooks: [{ type: "command", command: `${command} --rule-part 8` }],
+            },
+          ],
         },
       }),
     });
     const project = await folder({
-      ".claude/settings.json": settings(EVERY_EVENT, command, false),
+      ".claude/settings.json": settings(
+        EVERY_EVENT,
+        command,
+        (name) => name !== "PreToolUse --every-reply" && name !== EVERY_PART[7],
+      ),
     });
-    expect(await plan(project, { home: user })).toBeUndefined();
+    const planned = await plan(project, { home: user });
+    // The part runs at a startup already, so it is added for the other sources alone.
+    expect(planned?.handlers).toMatchObject([
+      { event: "SessionStart", option: "--rule-part 8", matcher: "clear|compact" },
+    ]);
+    expect(planned).not.toHaveProperty("environment");
   });
 
   it("runs the host launcher, quoted as one shell word, only when it is this CLI's launcher", async () => {
@@ -188,9 +317,9 @@ describe("the terminal hooks a hosted session adds", () => {
     const noLauncher = await folder({
       ".claude/settings.json": settings(EVERY_EVENT),
     });
-    // The four terminal events and the every-reply group run the missing launcher.
+    // The four terminal events and every other handler run the missing launcher.
     expect((await plan(noLauncher))?.events).toHaveLength(4);
-    expect((await plan(noLauncher))?.everyReply).toBeDefined();
+    expect((await plan(noLauncher))?.handlers).toHaveLength(EVERY_HANDLER.length);
   });
 
   it("adds only the SessionStart sources a project's matcher leaves out", async () => {
@@ -251,7 +380,7 @@ describe("the terminal hooks a hosted session adds", () => {
     expect(writtenTerminalHooks(planned, { content: written })).toEqual({
       events: ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop", "PreToolUse"],
       via: "cli",
-      everyReply: true,
+      handlers: names(planned.handlers),
     });
   });
 
@@ -261,20 +390,20 @@ describe("the terminal hooks a hosted session adds", () => {
     ).toBeUndefined();
   });
 
-  it("plans every provider's every-reply tools within what the adapter contract accepts", async () => {
+  it("plans every provider's handlers within what the adapter contract accepts", async () => {
     // The contract takes one to eight tool names; a longer list would refuse the whole launch.
-    for (const provider of PROVIDERS) {
-      const matcher = EVERY_REPLY_HOOK_TOOLS[provider];
-      if (matcher === undefined) continue;
-      const terminal = {
-        command: "lervo terminal hook",
-        events: [],
-        everyReply: { command: "lervo terminal hook --every-reply", matcher },
-      };
+    for (const provider of PROVIDERS)
       expect(
-        hostedSessionHooksProblem({ settingsPath: "/state/s.json", command: "lervo", terminal }),
+        hostedSessionHooksProblem({
+          settingsPath: "/state/s.json",
+          command: "lervo",
+          terminal: {
+            command: "lervo terminal hook",
+            events: [],
+            handlers: missingTerminalHandlers(provider, [], false, "lervo terminal hook"),
+          },
+        }),
       ).toBeNull();
-    }
     const planned = await plan(await folder({}));
     if (planned === undefined) throw new Error("no plan");
     expect(

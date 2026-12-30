@@ -2,7 +2,8 @@
 // session"): host-private files beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds what was delivered, and pruned so a long-lived host
 // never grows them. A subagent works in a context of its own, so it has a file of its own beside
-// its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`.
+// its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`, and
+// its stored form `terminal-stored-knowledge-session.ts`.
 import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -11,16 +12,19 @@ import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-know
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-  parseKnowledgeSession,
-  storedKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session-state.js";
+import {
+  parseKnowledgeSession,
+  storedKnowledgeSession,
+} from "./terminal-stored-knowledge-session.js";
 
 export {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
   MAXIMUM_GOVERNING_TOLD_PATHS,
   filesLastWritten,
+  withDeliveryChanges,
   withWrittenPaths,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
@@ -165,6 +169,12 @@ async function prune(directory: string, keep: string): Promise<void> {
       await rm(resolve(directory, entry.name), { force: true });
   }
 }
+
+/**
+ * Takes the write that marks a prompt's text as delivered, so the caller makes it as its answer goes
+ * out: a text marked before that and never shown would not come again in the session.
+ */
+export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
 
 /**
  * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. No lock is

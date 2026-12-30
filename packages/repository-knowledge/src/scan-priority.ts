@@ -26,13 +26,13 @@ export function knowledgeScanPriorityClass(value: RepositoryScanPriorityClass): 
 
 /** Code-point admission order is independent of host locale. Paths use slash separators. */
 export function compareScanPaths(left: string, right: string): number {
-  const leftPoints = Array.from(left, (value) => value.codePointAt(0)!);
-  const rightPoints = Array.from(right, (value) => value.codePointAt(0)!);
-  for (let index = 0; index < Math.min(leftPoints.length, rightPoints.length); index++) {
-    const difference = leftPoints[index]! - rightPoints[index]!;
+  // Equal points have equal halves, so the second half of a pair never decides.
+  for (let index = 0; index < left.length && index < right.length; index += 1) {
+    const difference = left.codePointAt(index)! - right.codePointAt(index)!;
     if (difference !== 0) return difference;
   }
-  return leftPoints.length - rightPoints.length;
+  // One is the start of the other, or both are equal.
+  return left.length - right.length;
 }
 
 export function repositoryScanPriority(

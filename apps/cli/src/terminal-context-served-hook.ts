@@ -8,6 +8,7 @@ import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-ab
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { terminalContextRunLimitMs } from "./terminal-hook-budget.js";
+import { logTerminalContextLateError, servedHookErrors } from "./terminal-context-late-error.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { TOOL_HOOK_KIND } from "./performance-targets.js";
 import { terminalHookStages, type TerminalHookStages } from "./terminal-hook-stage-times.js";
@@ -98,8 +99,39 @@ function toolHookSteps({ kind, args }: Pick<TerminalContextRequest, "kind" | "ar
   };
 }
 
+type ServedHookPhase = "running" | "recording" | "finished";
+
+/**
+ * The launches a hook asks for, kept for its client. Only a client that sends its session starts
+ * launches; an older one ignores them, so its hook starts them here, as before. After an early
+ * answer (ADR-0636) the hook's records continue: a relaying client receives their launches (`later`)
+ * on a second line, and otherwise they start here too, with the session's values applied. A launch
+ * asked for after the hook finished, by work a deadline abandoned, fails as a failed launch does.
+ */
+function launchesForClient(
+  request: TerminalContextRequest,
+  phase: () => ServedHookPhase,
+): { launches: DetachedLaunch[]; later: DetachedLaunch[] } {
+  const launches: DetachedLaunch[] = [];
+  const later: DetachedLaunch[] = [];
+  if (request.session !== undefined)
+    handOffDetachedLaunches((launch) => {
+      if (phase() === "finished") return false;
+      if (phase() === "recording") {
+        if (request.relay !== true) return null;
+        later.push(launch);
+        return true;
+      }
+      launches.push(launch);
+      return true;
+    });
+  return { launches, later };
+}
+
 export async function runServedTerminalHook(
   request: TerminalContextRequest,
+  awaited: () => boolean = () => true,
+  logLateError: typeof logTerminalContextLateError = logTerminalContextLateError,
 ): Promise<TerminalContextAnswer> {
   const startedAt = performance.now() - request.elapsed;
   // What the provider waited for, as the server's stats count it; known only after an early answer.
@@ -110,30 +142,13 @@ export async function runServedTerminalHook(
       : { channel: "context_server", answerMilliseconds },
   );
   let stdout = "";
-  let stderr = "";
-  const launches: DetachedLaunch[] = [];
+  const errors = servedHookErrors((message) => logLateError(request.kind, message));
   // Both last until the hook's leftover work drained: the server serves nothing else meanwhile.
   const restoreEnvironment = applyTerminalContextSessionEnvironment(request.session);
   // The server's own mask keeps its socket private; the hook's files get the session's mode.
   const ownMask = request.umask === undefined ? null : process.umask(request.umask);
-  // Only a client that sends its session starts launches; an older one ignores them, so its hook
-  // starts them here, as before. After an early answer (ADR-0636) the hook's records continue and a
-  // launch they ask for starts here too, with the session's values applied. A launch asked for
-  // after the hook finished, by work a deadline abandoned, fails as a failed launch does.
-  let phase: "running" | "recording" | "finished" = "running";
-  // A relaying client receives the records' launches on a second line; otherwise they start here.
-  const later: DetachedLaunch[] = [];
-  if (request.session !== undefined)
-    handOffDetachedLaunches((launch) => {
-      if (phase === "finished") return false;
-      if (phase === "recording") {
-        if (request.relay !== true) return null;
-        later.push(launch);
-        return true;
-      }
-      launches.push(launch);
-      return true;
-    });
+  let phase: ServedHookPhase = "running";
+  const { launches, later } = launchesForClient(request, () => phase);
   // Work a deadline gives up on keeps running; the drain waits for it as for a stage's own.
   watchAbandonedTerminalWork(observation.track);
   const settle = () => {
@@ -161,10 +176,9 @@ export async function runServedTerminalHook(
         stdout: (message) => {
           stdout += message;
         },
-        stderr: (message) => {
-          stderr += message;
-        },
+        stderr: errors.write,
         stdin: async () => request.input,
+        awaited,
         answer: (message) => {
           if (handed !== undefined) return;
           handed = Promise.resolve(message);
@@ -193,6 +207,7 @@ export async function runServedTerminalHook(
     settle();
     throw error;
   }
+  const stderr = errors.takeForAnswer();
   // What is still running: the tracked work, and the hook itself until its records finished.
   const running = (): readonly TerminalWorkName[] =>
     phase === "finished"

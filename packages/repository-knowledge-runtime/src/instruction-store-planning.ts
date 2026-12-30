@@ -11,7 +11,7 @@ import {
   knowledgeRulePartsNote,
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
-  scanConfiguredRepositoryKnowledge,
+  scanInstructionsKeepingFiles,
   type DurableInstructionCatalogInspection,
   type KnowledgeRuleHeldKept,
   type KnowledgeStoreLedger,
@@ -23,6 +23,7 @@ import {
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { StoredContentUnreadNow } from "./stored-object-failure.js";
 import {
   knowledgeHeldAsFiles,
   knowledgeOwnerWriteRoute,
@@ -31,6 +32,11 @@ import {
 
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
 
+/**
+ * A rule whose profile did not open now is in a state nobody knows: `readTarget`, `readTargetState`,
+ * and `partsOver` throw `StoredContentUnreadNow` for it, so nothing is decided on its state and
+ * the other rules are planned as ever.
+ */
 export interface StoreInstructionPlanning {
   /** A rule a statement may replace, by its former path: an active or dormant rule's text. */
   readRule(path: string): Promise<string | null>;
@@ -41,6 +47,8 @@ export interface StoreInstructionPlanning {
    * profile cannot be read, which delivery does not deliver either.
    */
   inactiveRuleIds: ReadonlySet<string>;
+  /** The rules whose profile did not open now, by their former paths: `rules` lists them too. */
+  rulesOfUnknownState: readonly string[];
   /**
    * The state a rule out of force is in, with the version that set its profile, such as
    * `dormant@12`; null for a rule in force or absent. A plan is named by it (pli_6b411deb).
@@ -66,6 +74,27 @@ export interface StoreInstructionPlanning {
    * sentence that no longer holds never decides anything again.
    */
   partsNote(path: string): string;
+  /**
+   * The state of an active rule with sentences that were replaced or have ended, such as
+   * `parts@12`; null for any other rule. Words the owner says now bring the whole rule back, so
+   * they are planned as a new statement, named by this state.
+   */
+  partsOver(path: string): string | null;
+  /** The rules in force that took the place of the rule's sentences now, by their former paths. */
+  replacedPartsBy(path: string): readonly string[];
+}
+
+/**
+ * When the owner said the words a plan is for. `said_now`: the words state a rule, so one with
+ * sentences that are over is stated whole again. `said_before`: the words a stored rule came from
+ * are read again, so what ended or was replaced since stays so.
+ */
+export type PlannedWords = "said_now" | "said_before";
+
+/** Null for a profile that is gone, damaged, or none; one that did not open now is thrown. */
+function unlessUnreadNow(error: unknown): null {
+  if (error instanceof StoredContentUnreadNow) throw error;
+  return null;
 }
 
 /**
@@ -81,11 +110,11 @@ async function planningProfile(
   if (item !== undefined) {
     const stored = await readKnowledgeContent(storage, item.contentHash).then(
       parseKnowledgeRuleProfile,
-      () => null,
+      unlessUnreadNow,
     );
     if (stored === null) return { state: "unreadable", profile: null };
   }
-  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
+  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(unlessUnreadNow);
   return { state: profile?.state ?? "active", profile };
 }
 
@@ -117,14 +146,15 @@ function keptForCurrentText(
  * The readers a plan takes from a store snapshot, or none while the repository holds the rules, so
  * every plan of an owner statement reads the store the same way.
  */
-export function storePlanReaders(store: StoreInstructionPlanning | null) {
-  return store === null
-    ? {}
-    : {
-        readRule: store.readRule,
-        readTarget: store.readTarget,
-        readTargetState: store.readTargetState,
-      };
+export function storePlanReaders(store: StoreInstructionPlanning | null, words: PlannedWords) {
+  if (store === null) return {};
+  const { readRule, readTarget, readTargetState, partsOver } = store;
+  if (words === "said_before") return { readRule, readTarget, readTargetState };
+  return {
+    readRule,
+    readTarget: async (path: string) => (partsOver(path) === null ? readTarget(path) : null),
+    readTargetState: async (path: string) => (await readTargetState(path)) ?? partsOver(path),
+  };
 }
 
 /** The rule ID a generated rule path names, or undefined for any other path. */
@@ -147,16 +177,20 @@ export async function storeInstructionPlanning(
   const heldKept = new Map<string, readonly KnowledgeRuleHeldKept[]>();
   const partlyReplacedBy = new Map<string, Set<string>>();
   const partsNotes = new Map<string, string>();
+  const partsOver = new Map<string, string>();
+  const replacedPartsBy = new Map<string, string[]>();
+  const unreadNow = new Map<string, StoredContentUnreadNow>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
-    const { state, profile } = await planningProfile(storage, ledger, item.itemId);
-    if (state !== "active") {
-      const profileItemId = knowledgeRuleProfileItemId(item.itemId);
-      outOfForce.set(
-        item.itemId,
-        `${state}@${ledger.history.get(profileItemId)?.at(-1)?.version ?? 0}`,
-      );
-    }
+    const { state, profile } = await planningProfile(storage, ledger, item.itemId).catch(
+      (error: unknown) => {
+        if (!(error instanceof StoredContentUnreadNow)) throw error;
+        unreadNow.set(item.itemId, error);
+        return { state: "unreadable", profile: null };
+      },
+    );
+    const profileVersion = contentVersion(ledger, knowledgeRuleProfileItemId(item.itemId));
+    if (state !== "active") outOfForce.set(item.itemId, `${state}@${profileVersion}`);
     if (state === "superseded" || state === "retired") continue;
     const text = new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash));
     replaceable.set(item.itemId, text);
@@ -164,7 +198,14 @@ export async function storeInstructionPlanning(
     if (profile === null) continue;
     // As delivery says it: a part whose later rule is out of force holds again.
     const now = await knowledgeRulePartsNow(storage, ledger, profile, text);
-    partsNotes.set(item.itemId, knowledgeRulePartsNote(now));
+    const partsNote = knowledgeRulePartsNote(now);
+    partsNotes.set(item.itemId, partsNote);
+    if (state === "active" && partsNote !== "")
+      partsOver.set(item.itemId, `parts@${profileVersion}`);
+    replacedPartsBy.set(
+      item.itemId,
+      [...new Set((now.replacedParts ?? []).map(({ by }) => generatedRulePath(by)))].sort(),
+    );
     for (const { by } of profile.replacedParts ?? []) {
       const older = partlyReplacedBy.get(by) ?? new Set<string>();
       partlyReplacedBy.set(by, older.add(generatedRulePath(item.itemId)));
@@ -176,12 +217,19 @@ export async function storeInstructionPlanning(
     const ruleId = generatedRuleIdOf(path);
     return ruleId === undefined ? undefined : replaceable.get(ruleId);
   };
+  /** The rule's ID; throws for one whose profile did not open now, as its state is not known. */
+  const stateKnown = (path: string): string => {
+    const ruleId = generatedRuleIdOf(path) ?? "";
+    const failure = unreadNow.get(ruleId);
+    if (failure !== undefined) throw failure;
+    return ruleId;
+  };
   return {
     readRule: async (path) => read(path) ?? null,
-    readTarget: async (path) =>
-      active.has(generatedRuleIdOf(path) ?? "") ? (read(path) ?? null) : null,
+    readTarget: async (path) => (active.has(stateKnown(path)) ? (read(path) ?? null) : null),
     inactiveRuleIds: new Set(outOfForce.keys()),
-    readTargetState: async (path) => outOfForce.get(generatedRuleIdOf(path) ?? "") ?? null,
+    rulesOfUnknownState: [...unreadNow.keys()].map(generatedRulePath).sort(),
+    readTargetState: async (path) => outOfForce.get(stateKnown(path)) ?? null,
     rules: [...replaceable].map(([ruleId, content]) => ({
       path: generatedRulePath(ruleId),
       content,
@@ -191,7 +239,15 @@ export async function storeInstructionPlanning(
     heldKept,
     partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
     partsNote: (path) => partsNotes.get(generatedRuleIdOf(path) ?? "") ?? "",
+    partsOver: (path) => partsOver.get(stateKnown(path)) ?? null,
+    replacedPartsBy: (path) => replacedPartsBy.get(generatedRuleIdOf(path) ?? "") ?? [],
   };
+}
+
+/** The catalog, with what it could not know of the rules it lists. */
+export interface StoreAwareInstructionCatalog extends DurableInstructionCatalogInspection {
+  /** The listed store rules that may be out of force, since their profile did not open. */
+  rulesOfUnknownState: readonly string[];
 }
 
 /**
@@ -202,10 +258,10 @@ export async function storeInstructionPlanning(
 export async function inspectStoreAwareInstructionCatalog(
   repositoryRoot: string,
   prepared?: { policy: RepositoryKnowledgePolicy; scan: RepositoryKnowledgeScan },
-): Promise<DurableInstructionCatalogInspection> {
-  const scanned = prepared ?? (await scanConfiguredRepositoryKnowledge(repositoryRoot));
+): Promise<StoreAwareInstructionCatalog> {
+  const scanned = prepared ?? (await scanInstructionsKeepingFiles(repositoryRoot));
   const store = await readStoreInstructionPlanning(repositoryRoot);
-  return inspectDurableInstructionCatalog({
+  const catalog = await inspectDurableInstructionCatalog({
     ...scanned,
     ...(store === null
       ? {}
@@ -216,6 +272,7 @@ export async function inspectStoreAwareInstructionCatalog(
           })),
         }),
   });
+  return { ...catalog, rulesOfUnknownState: store?.rulesOfUnknownState ?? [] };
 }
 
 /** The same snapshot for a checkout, opening and closing its store. */

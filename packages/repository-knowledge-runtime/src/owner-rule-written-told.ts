@@ -1,7 +1,7 @@
-// ADR-0968, ADR-1020, and ADR-1041: how a confirmed break is told to the agent and followed after.
+// ADR-0968, ADR-1020, ADR-1041, and ADR-1123: how a confirmed break is told to the agent and followed after.
 // One tool call is denied for every new one, and for those to be told once more; a turn's end is held
-// for a told one that still stands and that nothing was said of; every turn's end looks where each of
-// them stands.
+// for one that still stands and that nothing was said of, told or not; every turn's end looks where
+// each of them stands.
 import {
   writtenBreakState,
   type WrittenBreak,
@@ -11,15 +11,15 @@ import {
 import type { WrittenRecord } from "./owner-rule-written-record.js";
 
 /** The most breaks one turn's end asks about; the rest are asked about at a later one. */
-const BREAKS_PER_ASK = 10;
+export const WRITTEN_BREAKS_PER_ASK = 10;
 
 const TOLD_BY_DENIAL: readonly WrittenBreakState[] = ["undelivered", "reopened"];
 const ASKED_ABOUT: readonly WrittenBreakState[] = ["delivered", "unseen", "unanswered"];
 const FOLLOWED: readonly WrittenBreakState[] = [
+  ...TOLD_BY_DENIAL,
   ...ASKED_ABOUT,
   "postponed",
   "disputed",
-  "reopened",
 ];
 
 /** How the places of some breaks stand in the checkout now. */
@@ -50,7 +50,15 @@ export function unansweredWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
   return record.breaks.filter(inState(ASKED_ABOUT));
 }
 
-/** The told breaks whose end is not known yet. */
+/**
+ * The breaks a turn's end asks about: those told, and those no call was denied for yet. No call may
+ * come any more in a checkout that stands on their commit.
+ */
+export function askableWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
+  return record.breaks.filter(inState([...TOLD_BY_DENIAL, ...ASKED_ABOUT]));
+}
+
+/** The breaks whose end is not known yet. */
 export function followedWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
   return record.breaks.filter(inState(FOLLOWED));
 }
@@ -145,29 +153,37 @@ function toldLineChanged(item: WrittenBreak, lines: readonly string[] | null): b
 }
 
 /**
- * The told breaks a turn's end is held for: their lines stand as they were told, and nothing was
- * said of them. `more` counts those past what one turn's end asks about.
+ * The breaks a turn's end is held for: their lines stand, and nothing was said of them. One no call
+ * was denied for is told with it. `more` counts those past the `most` it asks about.
  */
 export function askWrittenBreaks(
   record: WrittenRecord,
   look: WrittenPlaces & { ended: Ended },
   now: Date,
+  most: number,
 ): { record: WrittenRecord; asked: ToldWrittenBreak[]; more: number } {
   const at = now.toISOString();
   const asked: ToldWrittenBreak[] = [];
   let more = 0;
   let changed = false;
-  const open = new Set(unansweredWrittenBreaks(record));
+  const open = new Set(askableWrittenBreaks(record));
+  const untold = new Set(untoldWrittenBreaks(record));
   const breaks = record.breaks.map((item) => {
     if (!open.has(item) || look.presence(item) !== "present") return item;
     if (look.ended(item.ruleId)) {
       changed = true;
       return { ...item, endedAt: at };
     }
-    if (toldLineChanged(item, look.lines(item))) return item;
-    if (asked.length === BREAKS_PER_ASK) {
+    if (!untold.has(item) && toldLineChanged(item, look.lines(item))) return item;
+    if (asked.length === most) {
       more += 1;
       return item;
+    }
+    if (untold.has(item)) {
+      const told = { ...toldNow(item, look.lines(item), at), askedAt: at };
+      asked.push({ told, before: item });
+      changed = true;
+      return told;
     }
     const first = item.askedAt === undefined && item.turnEndedAt === undefined;
     // The question names it, so it is no longer one that was only counted.
@@ -184,7 +200,7 @@ export function askWrittenBreaks(
 export interface OpenWrittenBreaks {
   /** Told, not seen gone or reworded, and nothing said of them. */
   open: WrittenBreak[];
-  /** Told, and on a commit this checkout does not stand on, so their lines were not looked for. */
+  /** Told, and neither this checkout nor their branch says whether the line still stands. */
   elsewhere: number;
   /** Not told yet, here or elsewhere; a tool call tells them. */
   untold: number;
@@ -215,6 +231,8 @@ function settled(
   at: string,
 ): WrittenBreak {
   const found = look.presence(item);
+  // Nobody was told of it, so only its line says anything of it.
+  if (inState(["undelivered"])(item)) return found === "gone" ? { ...item, goneAt: at } : item;
   if (found === "gone") {
     const { review: _review, tellAgain: _again, ...rest } = item;
     return { ...rest, turnEndedAt: item.turnEndedAt ?? at, goneAt: at };

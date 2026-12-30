@@ -1,29 +1,33 @@
 import type { AgentSummary, ApplicationResults } from "@lervo/session-host-contract";
+import { createIntl } from "react-intl";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { hireAgent } from "../src/features/agents/model/controller";
 import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
-  agentActivity,
-  rowBackgroundAgents,
+  agentState,
+  agentWait,
   rowMarks,
   rowWorkingAgents,
   workingAgents,
   chosenParticipants,
   defaultParticipants,
-  firstSentence,
   toggleParticipant,
   managesAgents,
   productOwnerRole,
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { backgroundLineOf } from "../src/features/conversation/model/background-line";
-import { turnsRunning, workspaceStatus } from "../src/features/workspaces/model";
+import { roleSummary } from "../src/features/agents/view/HireMenu/role-summary";
+import { needsOwner, agentsARestartStops } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
 
-/** One task a provider left running, as a session's status reports it. */
-const task = { id: "t1", kind: "command" as const, description: "pnpm test", startedAtMs: 1 };
+type Live = Parameters<typeof agentState>[2];
+type Listed = Parameters<typeof agentState>[1][number];
+
+/** What the session host said of each session, with nothing running beside a turn. */
+const live = (statuses: Record<string, string>): Live =>
+  ({ statuses, backgrounds: {} }) as unknown as Live;
 
 const agent = (displayName: string, origin: "team" | "lervo"): AgentSummary => ({
   agentId: `agt_${displayName.toLowerCase().padEnd(24, "0").slice(0, 24)}`,
@@ -91,8 +95,10 @@ describe("the sidebar's agents", () => {
     const agents = [agent("Elio", "team"), agent("Steward", "lervo"), agent("Ciel", "team")];
     expect(teamAgents(agents).map((item) => item.displayName)).toEqual(["Elio", "Ciel"]);
     expect(productOwnerRole(roles)?.name).toBe("Product Owner");
-    expect(firstSentence("Builds and fixes. Within its paths.")).toBe("Builds and fixes.");
-    expect(firstSentence("No period here")).toBe("No period here");
+    const intl = createIntl({ locale: "en" });
+    const summary = (description: string) => roleSummary(intl, "project-role", description);
+    expect(summary("Builds and fixes. Within its paths.")).toBe("Builds and fixes.");
+    expect(summary("No period here")).toBe("No period here");
     expect(managesAgents(["agents.list"])).toBe(true);
     expect(managesAgents(["project.rename"])).toBe(false);
     expect(managesAgents(null)).toBe(false);
@@ -144,30 +150,13 @@ describe("the sidebar's agents", () => {
     // The last participant stays.
     expect(toggleParticipant([ciel.agentId], ciel.agentId)).toEqual([ciel.agentId]);
     const workspace = (sessionId: string, agentId: string) =>
-      ({ workspaceId: `wsp_${sessionId}`, sessionId, agentId }) as unknown as Parameters<
-        typeof agentActivity
-      >[1][number];
+      ({ workspaceId: `wsp_${sessionId}`, sessionId, agentId }) as unknown as Listed;
     const workspaces = [workspace("s1", ciel.agentId), workspace("s2", ciel.agentId)];
-    expect(agentActivity(ciel.agentId, workspaces, { s1: "working", s2: "idle" })).toBe("working");
-    expect(agentActivity(ciel.agentId, workspaces, { s1: "working", s2: "needs_user" })).toBe(
-      "needsYou",
-    );
-    expect(agentActivity(elio.agentId, workspaces, { s1: "working" })).toBeNull();
-    // Work a provider left running shows as in the background, unless a turn runs or asks.
-    const left = { s2: { tasks: [task] } };
-    expect(agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, left)).toBe(
-      "background",
-    );
-    expect(agentActivity(ciel.agentId, workspaces, { s1: "working", s2: "idle" }, left)).toBe(
-      "working",
-    );
-    expect(agentActivity(ciel.agentId, workspaces, { s1: "needs_user", s2: "idle" }, left)).toBe(
-      "needsYou",
-    );
-    // A status that reports no task leaves nothing in the background.
-    expect(
-      agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, { s2: { tasks: [] } }),
-    ).toBeNull();
+    const state = (agentId: string, shown: Listed[], statuses: Record<string, string>) =>
+      agentState(agentId, shown, live(statuses));
+    expect(state(ciel.agentId, workspaces, { s1: "working", s2: "idle" })).toBe("working");
+    expect(state(ciel.agentId, workspaces, { s1: "working", s2: "needs_user" })).toBe("needsYou");
+    expect(state(elio.agentId, workspaces, { s1: "working" })).toBeNull();
     // An agent that joined a conversation shows the work of its own session there.
     const room = {
       ...workspace("s3", ciel.agentId),
@@ -175,18 +164,19 @@ describe("the sidebar's agents", () => {
         { agentId: ciel.agentId, sessionId: "s3", access: "write" },
         { agentId: elio.agentId, sessionId: "s4", access: "read" },
       ],
-    } as Parameters<typeof agentActivity>[1][number];
-    expect(agentActivity(elio.agentId, [room], { s3: "idle", s4: "working" })).toBe("working");
-    expect(agentActivity(ciel.agentId, [room], { s3: "idle", s4: "working" })).toBeNull();
-    expect(workspaceStatus(room, { s3: "idle", s4: "working" })).toBe("working");
-    expect(workspaceStatus(room, { s3: "working", s4: "needs_user" })).toBe("needsYou");
-    // A restart of the session host stops the turns of the listed sessions only, one waiting for
+    } as Listed;
+    expect(state(elio.agentId, [room], { s3: "idle", s4: "working" })).toBe("working");
+    expect(state(ciel.agentId, [room], { s3: "idle", s4: "working" })).toBeNull();
+    expect(needsOwner(room, { s3: "idle", s4: "working" })).toBe(false);
+    expect(needsOwner(room, { s3: "working", s4: "needs_user" })).toBe(true);
+    // A restart of the session host stops the work of the listed sessions only, one waiting for
     // the owner's answer included; a status the list no longer names counts nothing (Orin, #1027).
     const statuses = { s3: "working", s4: "needs_user", gone: "working" } as const;
-    expect(turnsRunning([room], statuses)).toBe(2);
-    expect(turnsRunning([room], { s3: "starting", s4: "working" })).toBe(2);
-    expect(turnsRunning([room], { s3: "idle", s4: "ended", gone: "working" })).toBe(0);
-    expect(turnsRunning([], statuses)).toBe(0);
+    expect(agentsARestartStops([room], live(statuses))).toBe(2);
+    expect(agentsARestartStops([room], live({ s3: "starting", s4: "working" }))).toBe(2);
+    const rested = live({ s3: "idle", s4: "ended", gone: "working" });
+    expect(agentsARestartStops([room], rested)).toBe(0);
+    expect(agentsARestartStops([], live(statuses))).toBe(0);
   });
 });
 
@@ -228,9 +218,7 @@ describe("the agents working in a conversation (2026-11-29)", () => {
         { agentId: "agt_iris", sessionId: "s3", access: "write" },
       ],
     } as unknown as Parameters<typeof workingAgents>[0];
-    const statuses = { s1: "working", s2: "idle", s3: "working" } as unknown as Parameters<
-      typeof workingAgents
-    >[1];
+    const statuses = live({ s1: "working", s2: "idle", s3: "working" });
     expect(workingAgents(workspace, statuses)).toEqual(["agt_lead", "agt_iris"]);
   });
 
@@ -247,38 +235,40 @@ describe("the agents working in a conversation (2026-11-29)", () => {
       ["agt_eren", "s2"],
       ["agt_yuna", "s3"],
     ]);
-    const statuses = { s1: "working", s2: "working", s3: "working" } as unknown as Parameters<
-      typeof workingAgents
-    >[1];
+    const statuses = live({ s1: "working", s2: "working", s3: "working" });
     // Folded: the parent's own agent first, then those under it, each once.
     expect(rowWorkingAgents(parent, [sub], statuses)).toEqual(["agt_yuna", "agt_eren"]);
     // Unfolded: the sub-conversation's own row shows its work, so the parent shows only its own.
     expect(rowWorkingAgents(parent, [], statuses)).toEqual(["agt_yuna"]);
     // Only the main conversation works: folding its sub-conversations keeps its ring.
-    const idleSub = { s1: "working", s2: "idle", s3: "idle" } as unknown as Parameters<
-      typeof workingAgents
-    >[1];
+    const idleSub = live({ s1: "working", s2: "idle", s3: "idle" });
     expect(rowWorkingAgents(parent, [sub], idleSub)).toEqual(["agt_yuna"]);
-    // Work left in the background joins the row's group, after the working agents, and an agent
-    // that also works shows once, as working.
-    const left = { s1: { tasks: [task] }, s2: { tasks: [task] } };
-    expect(rowBackgroundAgents(parent, [sub], idleSub, left)).toEqual(["agt_eren"]);
-    expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, left)).toEqual([
-      "agt_yuna",
-      "agt_eren",
-    ]);
-    expect(rowBackgroundAgents(parent, [], idleSub, left)).toEqual([]);
-    // The row and the conversation's status line give the same answer for an entry with no task.
-    const noTask = { s1: { tasks: [] }, s2: { tasks: [task] } };
-    expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, noTask)).toEqual([
-      "agt_eren",
-    ]);
-    expect(
-      backgroundLineOf([
-        { agentId: "agt_yuna", name: "Yuna", working: false, background: noTask.s1 },
-        { agentId: "agt_eren", name: "Eren", working: false, background: noTask.s2 },
-      ])?.agents.map((agent) => agent.agentId),
-    ).toEqual(["agt_eren"]);
+  });
+
+  it("waits for the earliest of what it handed Lervo, across its conversations", () => {
+    const wait = (itemId: string, on: string, until: string) => ({
+      itemId,
+      title: itemId,
+      on,
+      until,
+    });
+    const room = (sessionId: string, waits: object[]) =>
+      ({
+        workspaceId: `wsp_${sessionId}`,
+        agentId: "agt_eren",
+        sessionId,
+        sessions: [{ agentId: "agt_eren", sessionId, access: "write", waits }],
+      }) as unknown as Listed;
+    const rooms = [
+      room("s1", [wait("pli_late", "time", "2026-12-29T18:50:00Z")]),
+      room("s2", [
+        wait("pli_run", "run", "2026-12-29T10:00:00Z"),
+        wait("pli_soon", "landed", "2026-12-29T11:24:00Z"),
+      ]),
+    ];
+    // The command is work, never a wait.
+    expect(agentWait("agt_eren", rooms)?.itemId).toBe("pli_soon");
+    expect(agentWait("agt_yuna", rooms)).toBeNull();
   });
 });
 
@@ -290,7 +280,7 @@ describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12
 
   it("takes at most three places, the last one counting itself and every agent past it", () => {
     const shown = [1, 2, 3, 4, 5, 6, 12].map((size) => {
-      const marks = rowMarks(ids(crowd.slice(0, size)), [], crowd);
+      const marks = rowMarks(ids(crowd.slice(0, size)), crowd);
       return [size, marks.placed.length, marks.count, marks.named.length];
     });
     expect(shown).toEqual([
@@ -304,17 +294,8 @@ describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12
     ]);
   });
 
-  it("places working agents before those left in the background, and names both", () => {
-    const marks = rowMarks(["agt_c", "agt_d"], ["agt_a", "agt_b"], crowd);
-    expect(ids(marks.placed)).toEqual(["agt_c", "agt_d", "agt_a"]);
-    expect(ids(marks.named)).toEqual(["agt_c", "agt_d", "agt_a", "agt_b"]);
-    expect(marks.count).toBe(2);
-    expect(marks.turns).toBe(true);
-    expect(rowMarks([], ["agt_a"], crowd).turns).toBe(false);
-  });
-
   it("counts only the agents the team lists", () => {
-    const marks = rowMarks(["agt_a", "agt_gone", "agt_b", "agt_c"], [], crowd);
+    const marks = rowMarks(["agt_a", "agt_gone", "agt_b", "agt_c"], crowd);
     expect(ids(marks.named)).toEqual(["agt_a", "agt_b", "agt_c"]);
     expect(marks.count).toBe(0);
   });

@@ -106,6 +106,36 @@ describe("the end of a Claude Code turn that says its state", () => {
     expect(decoder.takeTurnEnds()).toEqual([{ kind: "normal" }]);
   });
 
+  it("comes without a result when it wrote nothing after a turn that did", () => {
+    const { decoder, statuses } = running();
+    expect(statuses(result(), rests)).toEqual(["turn_finished"]);
+    decoder.send("Refused");
+    expect(statuses(works, rests)).toEqual(["turn_finished"]);
+  });
+
+  it("keeps no stop that was asked for while it waited", () => {
+    const { decoder, statuses } = running();
+    expect(statuses(result())).toEqual([]);
+    decoder.interrupt();
+    expect(statuses(rests)).toEqual(["turn_finished"]);
+    decoder.send("Refused");
+    expect(statuses(works, rests)).toEqual(["turn_finished"]);
+    expect(decoder.takeTurnEnds()).toEqual([{ kind: "normal" }, { kind: "normal" }]);
+  });
+
+  it("leaves a stop that was asked for while it waited to the turn that follows", () => {
+    const { decoder, statuses } = running();
+    decoder.send("One more thing");
+    statuses(result());
+    decoder.interrupt();
+    expect(statuses(init, result({ is_error: true }), rests)).toEqual([
+      "turn_finished",
+      "turn_started",
+      "turn_finished",
+    ]);
+    expect(decoder.takeTurnEnds()).toEqual([{ kind: "normal" }, { kind: "stopped" }]);
+  });
+
   it("is not taken from a word of rest said before the message", () => {
     const { decoder, statuses } = running();
     statuses(result(), rests);

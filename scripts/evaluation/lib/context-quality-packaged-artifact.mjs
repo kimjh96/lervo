@@ -3,6 +3,9 @@ import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { digest } from "./context-quality-artifact-identity.mjs";
 
+/** An entrypoint's import of the shipped runtime, at its start or once it has read its arguments. */
+const RUNTIME_IMPORT = /(?:from |import\()"\.\/repository-runtime(?:-cli)?\.js"/u;
+
 export function validatePackagedExecution(execution) {
   if (
     execution?.kind !== "packed_cli" ||
@@ -46,7 +49,7 @@ export async function packagedArtifactHash(execution) {
   }
   for (const name of ["bin.js", "node-runtime.js"]) {
     const entry = await readFile(resolve(root, "dist", name), "utf8");
-    if (!entry.includes('from "./repository-runtime.js"'))
+    if (!RUNTIME_IMPORT.test(entry))
       throw new Error("Product entrypoint does not consume the shared runtime.");
   }
   const entries = [];

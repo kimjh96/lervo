@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (section 5: a fourth reason for a provider call)
+Amended by: [ADR-1094](detection/1094-ask-about-a-document-that-mentions-a-removed-path.md) (a repository path is a stated name too)
 Related: [ADR-1064](1064-let-an-agents-confirmation-answer-the-background.md) (what answers a queued suspicion), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (the store view's assembled commit)
 
 ## Context
@@ -57,7 +58,6 @@ Waiting documents and an unavailable check make the observation incomplete, so a
 
 ## Limits
 
-- This covers code names only. A path that a document mentions and the repository no longer holds is a separate finding, not made here.
 - Names under 10 characters, one-word names, names in prose, and names inside a longer span are not checked.
 - A stale line that was reworded after the removal counts as written then, so its name is `never`.
 - A name written before its code existed, as in a design, is `never`, also when that code came and went later.

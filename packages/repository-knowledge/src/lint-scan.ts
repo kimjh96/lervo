@@ -1,10 +1,12 @@
-import { documentPath } from "./document-layout-snapshot.js";
-import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
+import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
+import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { scanRepositoryKnowledge } from "./scanner.js";
+import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
   RepositoryKnowledgeScan,
   RepositorySourceUnitIdentity,
@@ -15,26 +17,43 @@ import type {
 export type LintPreparationCache = "reuse" | "disabled";
 
 /**
- * The one scan a lint judges the repository by (ADR-1058). With the per-file caches an unchanged
- * file other than a document is not read, and no unchanged file is parsed; a document is always
- * read, because the reference and staleness findings are made from its text.
+ * The one scan a lint judges the repository by (ADR-1058), and what the lint asks of each
+ * document's text. With the kept readings no unchanged file is read or parsed: an unchanged
+ * document is judged by the facts an earlier lint read from it (ADR-1081).
  */
 export async function scanForLint(
   input: RepositoryKnowledgeScanInput,
-  preparationCache: LintPreparationCache,
+  options: {
+    /** Where the kept readings are; without it every file is read. */
+    store: PreparationCacheStore | undefined;
+    derivations: DocumentDerivations | undefined;
+  },
 ): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  factsOf: DocumentTextFactsReader;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
-  if (preparationCache === "disabled")
-    return { scan: await scanRepositoryKnowledge(input), unstoredPreparationCaches: [] };
+  const { store } = options;
+  if (store === undefined)
+    return {
+      scan: await scanRepositoryKnowledge(input),
+      factsOf: heldTextFactsReader(documentReferenceReader(options.derivations)),
+      unstoredPreparationCaches: [],
+    };
+  const kept = new StoredDocumentFacts(await store.read("document-facts"));
   const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
     input,
-    new PreparationCacheStore(input.repositoryRoot, Date.now),
+    store,
     new RepositoryScanObservations(Date.now),
-    (path) => documentPath.test(path),
+    (path, contentHash) => kept.needsText(path, contentHash),
   );
-  return { scan, unstoredPreparationCaches: unstoredScanCaches };
+  const { factsOf, snapshot } = kept.settle(scan.sources);
+  const unstoredFacts = await store.write([["document-facts", snapshot]]);
+  return {
+    scan,
+    factsOf,
+    unstoredPreparationCaches: [...unstoredScanCaches, ...unstoredFacts],
+  };
 }
 
 /** Sources the walk decides before it asks whether Lervo generated the file. */

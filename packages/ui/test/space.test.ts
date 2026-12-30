@@ -1,10 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { motion } from "@lervo/design-tokens";
-import { layersOf, movesItsSpace, moveSpace, resizeMove, spaceStep } from "../src/motion/space";
+import {
+  layersOf,
+  movesItsSpace,
+  moveSpace,
+  resizeMove,
+  sizeOf,
+  spaceStep,
+} from "../src/motion/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
-function element() {
+function element(width = 0) {
   const style = new Map<string, string>();
   const listeners = new Map<string, () => void>();
   const animation = {
@@ -21,9 +28,48 @@ function element() {
       removeProperty: (name: string) => style.delete(name),
     },
     animate: () => animation,
+    getBoundingClientRect: () => ({ width }),
   };
   return { style, animation, element: fake as unknown as HTMLElement };
 }
+
+/** An element drawn at `scale`, whose computed style answers with `style`. */
+function drawnAt(scale: number, style: Record<string, string>, size = 46) {
+  vi.stubGlobal("getComputedStyle", () => ({ boxSizing: "border-box", ...style }));
+  const box = { width: size * scale, height: size * scale };
+  return { getBoundingClientRect: () => box } as unknown as Element;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("an element's size", () => {
+  it("is the one it is laid out at, whatever scale it is drawn at", () => {
+    const field = drawnAt(0.98, { height: "46px", width: "120px" });
+    expect(sizeOf(field, "block")).toBe(46);
+    expect(sizeOf(field, "inline")).toBe(120);
+  });
+
+  it("holds the padding and the border of a content box", () => {
+    const line = drawnAt(1, {
+      boxSizing: "content-box",
+      height: "20px",
+      width: "100px",
+      paddingTop: "4px",
+      paddingBottom: "6px",
+      borderTopWidth: "1px",
+      borderBottomWidth: "0px",
+      paddingLeft: "8px",
+      paddingRight: "8px",
+    });
+    expect(sizeOf(line, "block")).toBe(31);
+    expect(sizeOf(line, "inline")).toBe(116);
+  });
+
+  it("is the one it is drawn at in a line of text, and nothing when it is not displayed", () => {
+    expect(sizeOf(drawnAt(1, { height: "auto" }, 18), "block")).toBe(18);
+    expect(sizeOf(drawnAt(1, { height: "40px" }, 0), "block")).toBe(0);
+  });
+});
 
 describe("space motion", () => {
   it("reads a place's shown and leaving layers", () => {
@@ -69,6 +115,23 @@ describe("space motion", () => {
       place.animation.cancel();
       expect(place.style.size).toBe(0);
     }
+  });
+
+  it("keeps the width of what a line's place holds until the move ends", () => {
+    const place = element();
+    const words = element(120);
+    vi.stubGlobal("getComputedStyle", () => ({ boxSizing: "border-box", width: "120px" }));
+    moveSpace(place.element, {
+      axis: "inline",
+      from: 0,
+      to: 120,
+      duration: 200,
+      hold: false,
+      keeps: [words.element],
+    });
+    expect([...words.style]).toEqual([["min-width", "120px"]]);
+    place.animation.cancel();
+    expect(words.style.size).toBe(0);
   });
 
   it("keeps the clipping for the move that replaced a cancelled one", () => {

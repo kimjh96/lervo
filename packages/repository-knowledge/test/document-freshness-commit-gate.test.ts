@@ -5,7 +5,10 @@ import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
-import { documentFreshnessCommitSuspicions } from "../src/document-freshness-commit-gate.js";
+import {
+  documentFreshnessCommitSuspicions,
+  type DocumentFreshnessMergeSides,
+} from "../src/document-freshness-commit-gate.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
 import {
@@ -13,7 +16,7 @@ import {
   documentFreshnessKind,
 } from "../src/document-freshness-kind.js";
 import { documentFreshnessNotice } from "../src/document-freshness-notice.js";
-import { suspicionSettled } from "../src/document-freshness-queued-findings.js";
+import { openSuspicions, raisedRevisions } from "../src/document-freshness-joined-suspicion.js";
 import {
   openDocumentFreshnessSuspicions,
   queuedDocumentFreshnessSuspicions,
@@ -63,11 +66,16 @@ function web(contents: Record<string, string> = documents) {
   }).web;
 }
 
-function commit(stagedPaths: string[], deleted: string[] = []) {
+function commit(
+  stagedPaths: string[],
+  deleted: string[] = [],
+  merge?: DocumentFreshnessMergeSides,
+) {
   const stored = web();
   return documentFreshnessCommitSuspicions({
     web: stored,
     stagedPaths,
+    merge,
     exists: (path) => !deleted.includes(path),
     kindOf: (path) =>
       documentFreshnessKind({
@@ -93,6 +101,34 @@ describe("ADR-0716 commit gate", () => {
     const suspicions = commit(["packages/hub/src/server.ts"], ["packages/hub/src/server.ts"]);
     expect(paths(suspicions)).toEqual(["README.md", "docs/architecture/system.md"]);
     expect(suspicions[0]).toMatchObject({ summary: true });
+  });
+
+  it("asks about what a merge brought in only of documents this side wrote", () => {
+    const [server, system] = ["packages/hub/src/server.ts", "docs/architecture/system.md"];
+    const asked = (merge: Omit<DocumentFreshnessMergeSides, "editedHere">) =>
+      paths(commit([server, "notes.txt"], [], { ...merge, editedHere: ["notes.txt"] }));
+    // The other side checked its change against the document as this side still has it.
+    expect(asked({ broughtIn: [server], writtenHere: ["notes.txt"] })).toEqual([]);
+    expect(asked({ broughtIn: [server], writtenHere: ["notes.txt", system] })).toEqual([system]);
+    // The resolution changed the file, so it is this commit's own.
+    expect(asked({ broughtIn: ["notes.txt"], writtenHere: [server] })).toEqual([system]);
+    // Both sides changed the file and this side wrote the document: it is named once.
+    expect(asked({ broughtIn: [], writtenHere: [server, system] })).toEqual([system]);
+  });
+
+  it("counts a document as updated in a merge only when the merge's author edited it", () => {
+    const [server, system] = ["packages/hub/src/server.ts", "docs/architecture/system.md"];
+    const asked = (merge: DocumentFreshnessMergeSides) =>
+      paths(commit([server, system], [], merge));
+    const both = { broughtIn: [server], writtenHere: [system] };
+    expect(asked({ ...both, editedHere: [] })).toEqual([system]);
+    expect(asked({ ...both, editedHere: [system] })).toEqual([]);
+    // The other side's document, beside a file this merge resolved.
+    const theirs = { broughtIn: [system], writtenHere: [server] };
+    expect(asked({ ...theirs, editedHere: [server] })).toEqual([system]);
+    // Edited back to this side's version, it holds no word of the other side's change.
+    const kept = { broughtIn: [server], writtenHere: [system], editedHere: [system] };
+    expect(paths(commit([server], [], kept))).toEqual([system]);
   });
 
   it("lists nothing for a new record's Supersedes header, which the turn end handles", () => {
@@ -403,7 +439,7 @@ describe("ADR-0716 queue settlement edges", () => {
   });
 
   it("keeps a suspicion open when neither a revision nor a settled hash gives the earlier bytes", async () => {
-    const [queued] = queuedDocumentFreshnessSuspicions(
+    const suspicions = queuedDocumentFreshnessSuspicions(
       [
         set("3", "resident", "2026-12-01T00:00:00.000Z", {
           settlement: "queued",
@@ -414,13 +450,14 @@ describe("ADR-0716 queue settlement edges", () => {
       new Date("2026-12-04T00:00:00.000Z"),
     );
     expect(
-      await suspicionSettled({
-        root: tmpdir(),
-        suspicion: queued!,
-        documentHash: `sha256:${"d".repeat(64)}`,
-        assessments: [],
+      openSuspicions({
+        suspicions,
+        revisions: await raisedRevisions(tmpdir(), suspicions),
+        document: { documentHash: `sha256:${"d".repeat(64)}`, blobNames: [] },
+        answered: [],
       }),
-    ).toBe(false);
+    ).toEqual(suspicions);
+    expect(suspicions).toHaveLength(1);
   });
 
   it("keeps the set of every writer that gets the lock, and refuses the others for the lock", async () => {

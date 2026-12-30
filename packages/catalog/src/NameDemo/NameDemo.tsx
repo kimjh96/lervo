@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { EditableName } from "@lervo/ui";
-import styles from "../Catalog/Catalog.module.css";
+import styles from "./NameDemo.module.css";
 
 /**
  * A name that turns into its field when pressed, in the type of what holds it: a heading, as an

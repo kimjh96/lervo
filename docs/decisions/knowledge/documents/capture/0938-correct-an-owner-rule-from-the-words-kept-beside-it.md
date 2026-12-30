@@ -60,7 +60,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 - A source message may carry `statedAgain`: `beside` when the rule's text came from the earlier words alone, `within` when the text was written again since from these words too.
 - New request field `corrects`, new candidate fields `restates` (a generated-rule path) and `restatedWords` (a time or null, and at most 256 rule IDs; valid only with `restates`), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. An apply can now answer `not_applied` with a `reasonId`. The new effect notice is `owner_rule_restatement_not_applied`; it carries the candidate, both rule IDs, and the reason, never rule text. There is no new event.
-- The capture response gains `coveredBy`, a catalog path or null; a missing or malformed one is null. A settled turn may carry `coveredUnknown`: `covered_rule_unnamed`, `covered_rule_not_in_force`, or `covered_rule_unconfirmed`.
+- The capture response gains `coveredBy`, a catalog path or null; a missing or malformed one is null. A settled turn may carry `coveredUnknown`: `covered_rule_unnamed`, `_not_in_force`, `_unconfirmed`, or `_parts_over` (ADR-1063).
 - The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate carries only a rule path, rule IDs, and a time; events and exports carry only a rule path.
 - A candidate record may be 32 KiB instead of the 16 KiB of ADR-0376, because 256 rule IDs beside a rule's text can pass 16 KiB.
 - A candidate stored without `restatedWords` takes the time from its rule's source, and no later rule counts as checked.

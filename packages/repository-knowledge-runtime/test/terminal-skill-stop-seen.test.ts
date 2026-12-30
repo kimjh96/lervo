@@ -6,7 +6,10 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import { afterEach, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
-import { readOwnerTurnStepFailures } from "../src/owner-turn-step-failures.js";
+import {
+  OWNER_TURN_STEP_FAILURES_PATH,
+  readOwnerTurnStepFailures,
+} from "../src/owner-turn-step-failures.js";
 import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 import { TERMINAL_SKILL_QUEUE } from "../src/terminal-skill-queue.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -84,7 +87,7 @@ it("keeps why the queue stopped until a later cycle reads it", { timeout: 60_000
 
   // A cycle that finds the lock held observed nothing, so it neither adds to nor clears the failure.
   const kept = await readOwnerTurnStepFailures(root);
-  await withRepositoryKnowledgeWorkerLock(root, cycle);
+  await withRepositoryKnowledgeWorkerLock(root, "knowledge_cycle", cycle);
   expect(await readOwnerTurnStepFailures(root)).toEqual(kept);
 
   await rm(resolve(root, STATE, "set-aside"));
@@ -101,7 +104,7 @@ it(
   async () => {
     const { root, cycle } = await stopped();
     // A directory where the record goes, so nothing can take its place.
-    await mkdir(resolve(root, STATE, "owner-turn-steps.json", "in-the-way"), { recursive: true });
+    await mkdir(resolve(root, OWNER_TURN_STEP_FAILURES_PATH, "in-the-way"), { recursive: true });
     expect(await cycle()).toMatchObject({
       status: "waiting_owner",
       terminalSkillsUnkept: expect.stringMatching(/\(step EEXIST.*\)$/u),

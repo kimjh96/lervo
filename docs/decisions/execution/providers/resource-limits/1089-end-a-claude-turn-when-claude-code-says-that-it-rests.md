@@ -14,7 +14,7 @@ Lervo saw a session at rest in those seconds. It could then start the session's 
 ## Decision
 
 - **Claude Code says its state.** Hosted sessions start with [`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`](https://code.claude.com/docs/en/env-vars). Claude Code then writes `running` as it takes work up, before the prompt hooks, and `idle` once nothing waits. Lervo ends a turn at its `result` only when nothing follows. Otherwise the turn ends as the next one begins (`packages/adapter-claude/src/hosted-turn-rest.ts`).
-- **Every turn has an end.** `idle` also comes after a prompt hook refused the message, which Claude Code never repeats.
+- **Every turn has an end.** `idle` also comes after a prompt hook refused the message, which Claude Code never repeats. A stop asked for while an end waits is of the turn that follows; when none does, it is dropped.
 - **After a new core.** A core that opens a session inside a turn has not heard its state yet. Until it does, a message that was written and not repeated holds the turn's end. Lervo counts messages and compares no words.
 
 ## Rejected

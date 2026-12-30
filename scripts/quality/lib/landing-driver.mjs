@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 
 import { githubApi, retryTransient } from "./ci-github-rest.mjs";
 import { isRevision } from "./ci-main-moved.mjs";
+import { APPROVAL_TIMEOUT_MS, approvalReader } from "./landing-approval.mjs";
 import { landingGitHub } from "./landing-github.mjs";
 import { landingOutcome } from "./landing-notices.mjs";
 import { PULL_REQUEST_TEMPLATE } from "./landing-pull-request.mjs";
@@ -19,7 +20,10 @@ import { gitPort, readMainRed } from "./main-red-marker.mjs";
 
 const TEMPLATE = resolve(import.meta.dirname, "../../..", PULL_REQUEST_TEMPLATE);
 const OPTIONS = Object.fromEntries(
-  ["pull-request", "head", "review", "landing", "cause"].map((name) => [name, { type: "string" }]),
+  ["pull-request", "head", "review", "urgent", "landing", "cause"].map((name) => [
+    name,
+    { type: "string" },
+  ]),
 );
 
 /** The command `args` give, or null when they give none. */
@@ -33,10 +37,10 @@ export function landingCommand(args) {
   const { positionals, values } = parsed;
   const [mode] = positionals;
   if (positionals.length !== 1) return null;
-  const { head, review, cause } = values;
+  const { head, review, urgent, cause } = values;
   if (mode === "rejoin") return { mode, landing: Number(values.landing), cause };
   if (!["land", "withdraw"].includes(mode) || !isRevision(head)) return null;
-  return { mode, number: Number(values["pull-request"]), head, review };
+  return { mode, number: Number(values["pull-request"]), head, review, urgent };
 }
 
 /**
@@ -46,7 +50,9 @@ export function landingCommand(args) {
  */
 export function landingDriver({ checkout, log }) {
   const git = gitPort(checkout);
-  const gh = (...args) => execFileSync("gh", args, { cwd: checkout, encoding: "utf8" }).trim();
+  const run = (program, args, options) =>
+    execFileSync(program, args, { cwd: checkout, encoding: "utf8", ...options });
+  const gh = (...args) => run("gh", args).trim();
   const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
   const github = landingGitHub({
     api: retryTransient(githubApi({ token: gh("auth", "token") })),
@@ -55,6 +61,7 @@ export function landingDriver({ checkout, log }) {
   });
   const turns = landingTurns({
     github,
+    readApproval: approvalReader((args) => run("lervo", args, { timeout: APPROVAL_TIMEOUT_MS })),
     template: readFileSync(TEMPLATE, "utf8"),
     readMainRed: () => readMainRed(git),
     log,

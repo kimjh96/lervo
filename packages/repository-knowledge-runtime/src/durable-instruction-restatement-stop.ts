@@ -5,7 +5,7 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
-import { recordEffectNotice } from "@lervo/project";
+import { EFFECT_NOTICE_REASON_LENGTH, recordEffectNotice } from "@lervo/project";
 import {
   generatedRuleReader,
   listDurableInstructionCandidates,
@@ -28,6 +28,12 @@ import {
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { generatedRuleIdOf, type StoreInstructionPlanning } from "./instruction-store-planning.js";
+import {
+  RESTATES_INACTIVE_RULE,
+  ruleOverSince,
+  SENTENCES_OVER_SINCE,
+  sentencesOverSince,
+} from "./rule-sentences-over.js";
 
 const execute = promisify(execFile);
 const HISTORY_TIMEOUT_MS = 60_000;
@@ -37,11 +43,13 @@ export type RestatementStop =
   /** The rule it restates was retired, superseded, or restated by another candidate meanwhile. */
   | "restated_rule_not_in_force"
   /** The words gave a rule that is out of force, which only new words of the owner's bring back. */
-  | "restates_inactive_rule"
+  | typeof RESTATES_INACTIVE_RULE
   /** The owner has since said a rule it would replace, in words later than its own. */
   | "later_owner_words_kept"
   /** The owner has since said a rule that the check of this one never compared it with. */
-  | "later_owner_words_unchecked";
+  | "later_owner_words_unchecked"
+  /** Sentences of the rule, which keeps its state without them, ended or were replaced after its words. */
+  | typeof SENTENCES_OVER_SINCE;
 
 /** ADR-1084: why a restatement stops, with the owner's later rules that stop it. */
 export interface StoppedRestatement {
@@ -51,10 +59,12 @@ export interface StoppedRestatement {
 
 const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
   restated_rule_not_in_force: "the rule it was to replace is no longer in force",
-  restates_inactive_rule: "that rule was ended before",
+  [RESTATES_INACTIVE_RULE]: "that rule was ended before",
   later_owner_words_kept: "the owner stated the rule it was to replace again, in later words",
   later_owner_words_unchecked:
     "the owner stated another rule later, which its check had not compared it with",
+  [SENTENCES_OVER_SINCE]:
+    "some of its sentences ended or were replaced after those words, which do not bring them back",
 };
 
 const STATE_AGAIN =
@@ -63,11 +73,28 @@ const STATE_AGAIN =
 /** What to do when the rule is still wanted. */
 const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
   restated_rule_not_in_force: STATE_AGAIN,
-  restates_inactive_rule: STATE_AGAIN,
+  [RESTATES_INACTIVE_RULE]: STATE_AGAIN,
   later_owner_words_kept: STATE_AGAIN,
   later_owner_words_unchecked:
     "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
+  [SENTENCES_OVER_SINCE]: STATE_AGAIN,
 };
+
+/** How the reason ends when the notice has no room to name `count` more of the later rules. */
+const unnamedLaterRules = (count: number): string => (count === 0 ? "" : `, and ${count} more`);
+
+/**
+ * The notice's reason: what stopped the rule, then as many later rules, each with its whole ID, as
+ * the notice's length allows, then how many more there are. No ID is ever cut.
+ */
+function stoppedReason(stop: RestatementStop, ruleId: string, later: readonly string[]): string {
+  const head = `${stop}: rule ${ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}`;
+  for (let shown = later.length; shown > 0; shown -= 1) {
+    const reason = `${head}: ${later.slice(0, shown).join(", ")}${unnamedLaterRules(later.length - shown)}`;
+    if (reason.length <= EFFECT_NOTICE_REASON_LENGTH) return reason;
+  }
+  return head;
+}
 
 /** What a candidate that restates a rule keeps of its words, for each apply to compare again. */
 export function restatedWordsOf(
@@ -158,7 +185,9 @@ async function laterRulesUnchecked(
 
 /**
  * Why the candidate, planned again against the rules as they are now, must not be applied; null
- * when it may. A candidate that restates no rule rests on new words. One whose rule is already in
+ * when it may. A candidate that restates no rule rests on new words, which bring back only what was
+ * over before they were said: a later rule can take more of its rule's place while it waits. One
+ * whose rule is already in
  * force, such as an apply that was cut off before it settled, adds nothing, but may still replace.
  * Later words win here as they do at intake (ADR-0938, decision 5): they can be said while it waits.
  */
@@ -173,8 +202,15 @@ export async function restatementStop(input: {
 }): Promise<StoppedRestatement | null> {
   const { repositoryRoot, candidate, plan, store } = input;
   const { restates } = candidate;
-  if (restates === undefined || plan.targetPath === null) return null;
+  if (plan.targetPath === null) return null;
   const words = await wordsOf(repositoryRoot, candidate);
+  if (restates === undefined) {
+    if (await ruleOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
+      return { reasonId: RESTATES_INACTIVE_RULE, laterRules: [] };
+    return (await sentencesOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
+      ? { reasonId: SENTENCES_OVER_SINCE, laterRules: [] }
+      : null;
+  }
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
   const later = await rulesSaidLater(repositoryRoot, replaces, words.saidAt);
   if (later.length > 0)
@@ -186,7 +222,7 @@ export async function restatementStop(input: {
   if (!plan.replacedPaths.includes(restates))
     return { reasonId: "restated_rule_not_in_force", laterRules: [] };
   if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath))
-    return { reasonId: "restates_inactive_rule", laterRules: [] };
+    return { reasonId: RESTATES_INACTIVE_RULE, laterRules: [] };
   const readRule = store?.readRule ?? generatedRuleReader(repositoryRoot);
   const unchecked = await laterRulesUnchecked(repositoryRoot, words, plan.targetPath, readRule);
   return unchecked.length === 0
@@ -248,7 +284,7 @@ export async function settleStoppedRestatement(input: {
       ...(restated === undefined ? [] : [restated]),
       ...laterRuleIds.filter((ruleId) => ruleId !== restated),
     ],
-    reason: `${stop}: rule ${candidate.ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}${laterRuleIds.length === 0 ? "" : `: ${laterRuleIds.join(", ")}`}`,
+    reason: stoppedReason(stop, candidate.ruleId, laterRuleIds),
     crossCheck: { reviewers: ["the owner rules in force at the apply"], verdict: "agreed" },
     undo: STOP_REMEDIES[stop],
   }).catch(() => undefined);

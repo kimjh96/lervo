@@ -4,6 +4,7 @@ import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
+import { stableId } from "./integrity.js";
 
 /**
  * ADR-0716 section 7 suspicion sets: what one enforcement point found for one change, and how each
@@ -71,6 +72,19 @@ export interface DocumentFreshnessSuspicionSetV1 {
    * and area counts only, so the session's next turn is told it.
    */
   summaryNotice?: string;
+  /**
+   * Additive (turn end, ADR-1088): the canonical documents a turn was told that no other document
+   * links. One leaves the list when a later look in this checkout finds it linked.
+   */
+  unlinkedDocuments?: string[];
+  /**
+   * Additive (turn end, ADR-1088): those no turn was told of by name yet: what only the second
+   * `Stop` found, and what a notice only counted. Once a line names one, it joins
+   * `unlinkedDocuments`.
+   */
+  unlinkedUntoldDocuments?: string[];
+  /** Additive (turn end, ADR-1088): when the session's next turn was told of them. */
+  unlinkedToldAt?: string;
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */
@@ -83,7 +97,15 @@ export interface QueuedDocumentFreshnessSuspicion {
   document: DocumentFreshnessSuspectDocument;
 }
 
-export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = /^kfsus_[a-f0-9]{24}$/u;
+const SUSPICION_SET_ID_PREFIX = "kfsus";
+export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = new RegExp(
+  `^${SUSPICION_SET_ID_PREFIX}_[a-f0-9]{24}$`,
+  "u",
+);
+/** The ID of the set these facts name: the same facts give the same set. */
+export const documentFreshnessSuspicionSetId = (
+  identity: Readonly<Record<string, unknown>>,
+): string => stableId(SUSPICION_SET_ID_PREFIX, identity);
 export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
 export const MAXIMUM_SUSPICION_REASONS = 256;
 /** A reason names at most two paths: its target and what it was reached through. */
@@ -127,6 +149,16 @@ export function documentFreshnessEntryDecides(
 }
 
 /**
+ * Whether every reason of an entry is answered (ADR-1064). It then settles nothing else about its
+ * document: neither what an older set left open nor what a turn raised (ADR-1137).
+ */
+export const documentFreshnessEntryAnswered = (
+  document: Pick<DocumentFreshnessSuspectDocument, "reasons">,
+): boolean =>
+  document.reasons.length > 0 &&
+  document.reasons.every((reason) => reason.answeredAt !== undefined);
+
+/**
  * One entry per document from the newest set that decides it. `entryOf` returns undefined when the
  * set does not decide the document and null when it leaves nothing to act on. A turn that moved to
  * another worktree records one set per checkout at one time; neither is newer, so a document
@@ -163,31 +195,46 @@ function newestPerDocument<Entry>(
 }
 
 /**
- * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
- * once (commits no turn end checked) and those a turn left unresolved after their work's grace
- * period. The newest entry that decides a document wins, so a later update, confirmation, or open
- * turn keeps an older suspicion away from the provider.
+ * ADR-0716 section 5: the suspicions the freshness stage reads: those queued at once (commits no
+ * turn end checked) and those a turn left unresolved after their work's grace period. A document
+ * has every one that waits, newest first (ADR-1125): a later one about something else answers
+ * nothing. A later update, confirmation, or open turn keeps the older ones away from the provider;
+ * sets of one time, one for each checkout of a turn, do not hide each other's.
  */
 export function queuedDocumentFreshnessSuspicions(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   now: Date,
 ): QueuedDocumentFreshnessSuspicion[] {
-  const queued = newestPerDocument(sets, (set, document) => {
-    if (!documentFreshnessEntryDecides(set, document)) return undefined;
-    if (!documentFreshnessEntryQueued(set, document, now)) return null;
-    return {
-      suspicionSetId: set.suspicionSetId,
-      occurredAt: set.occurredAt,
-      baseRevision: set.baseRevision,
-      headRevision: set.headRevision,
-      document: {
-        ...document,
-        reasons: document.reasons.filter((reason) => reason.answeredAt === undefined),
-      },
-    };
-  });
+  const queued: QueuedDocumentFreshnessSuspicion[] = [];
+  const closedAt = new Map<string, string>();
+  const newestFirst = [...sets].sort((left, right) =>
+    left.occurredAt === right.occurredAt ? 0 : left.occurredAt < right.occurredAt ? 1 : -1,
+  );
+  for (const set of newestFirst)
+    for (const document of set.documents) {
+      if (!documentFreshnessEntryDecides(set, document)) continue;
+      if ((closedAt.get(document.documentPath) ?? set.occurredAt) !== set.occurredAt) continue;
+      if (!documentFreshnessEntryQueued(set, document, now)) {
+        closedAt.set(document.documentPath, set.occurredAt);
+        continue;
+      }
+      queued.push({
+        suspicionSetId: set.suspicionSetId,
+        occurredAt: set.occurredAt,
+        baseRevision: set.baseRevision,
+        headRevision: set.headRevision,
+        document: {
+          ...document,
+          reasons: document.reasons.filter((reason) => reason.answeredAt === undefined),
+        },
+      });
+    }
   return queued.sort((left, right) =>
-    left.document.documentPath < right.document.documentPath ? -1 : 1,
+    left.document.documentPath === right.document.documentPath
+      ? 0
+      : left.document.documentPath < right.document.documentPath
+        ? -1
+        : 1,
   );
 }
 
@@ -211,6 +258,7 @@ export function openDocumentFreshnessSuspicions(
   const open = newestPerDocument(
     sets,
     (set, document) => {
+      if (documentFreshnessEntryAnswered(document)) return undefined;
       const settlement = document.settlement?.settlement ?? null;
       if (settlement !== null && settlement !== "unresolved" && settlement !== "queued")
         return null;

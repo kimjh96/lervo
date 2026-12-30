@@ -14,10 +14,11 @@ import {
   writePreparationShards,
   type PreparationPayload,
 } from "./preparation-cache-file.js";
+import { recordedCaches, type PreparationCacheTry } from "./stopped-preparation.js";
 import type {
   KeyedPreparationProjection,
   PreparationCacheName,
-  UnstoredPreparationCache,
+  UnwrittenPreparationCache,
 } from "./types.js";
 
 /** Shards per projection. A write stores again only the shards whose keys moved (ADR-0831). */
@@ -114,10 +115,11 @@ function shardEntries(
  */
 export class PreparationCacheStore {
   private readonly loaded = new Map<PreparationCacheName, LoadedProjection>();
+  private readonly outcomes = new Map<PreparationCacheName, PreparationCacheTry>();
 
   constructor(
     private readonly root: string,
-    private readonly now: () => number,
+    readonly now: () => number,
   ) {}
 
   async read(name: PreparationCacheName): Promise<KeyedPreparationProjection | null> {
@@ -140,7 +142,9 @@ export class PreparationCacheStore {
   }
 
   /**
-   * Stores each computed projection in order; one that was not computed is skipped. Returns why a
+   * Stores each computed projection in order. One that is undefined was not computed and is
+   * skipped. One that is null adds nothing to what is stored, so what is stored is written again,
+   * and only where a record says that an earlier write failed (ADR-0838, item 4). Returns why a
    * projection was not stored; the bound covers its manifest and every shard the manifest names.
    */
   async write(
@@ -148,27 +152,51 @@ export class PreparationCacheStore {
       PreparationCacheName,
       KeyedPreparationProjection | null | undefined,
     ])[],
-  ): Promise<UnstoredPreparationCache[]> {
-    const unstored: UnstoredPreparationCache[] = [];
-    for (const [name, projection] of projections) {
+  ): Promise<UnwrittenPreparationCache[]> {
+    const unstored: UnwrittenPreparationCache[] = [];
+    const recorded = projections.some(([, projection]) => projection === null)
+      ? await recordedCaches(this.root)
+      : new Set<PreparationCacheName>();
+    for (const [name, computed] of projections) {
+      const projection =
+        computed === null && recorded.has(name) ? await this.readToStoreAgain(name) : computed;
       if (projection === undefined || projection === null) continue;
       const result = await this.writeOne(name, projection).catch(
-        (error: unknown): UnstoredPreparationCache => ({
+        (error: unknown): UnwrittenPreparationCache => ({
           cache: name,
           code: "preparation_cache_write_failed",
           reason: writeFailureReason(error),
         }),
       );
+      this.outcomes.set(name, { at: this.now(), unstored: result });
       if (result !== null) unstored.push(result);
     }
     await sweepRetiredPreparationCaches(this.root);
     return unstored;
   }
 
+  /** The last write of each cache this store tried to write. */
+  tried(): ReadonlyMap<PreparationCacheName, PreparationCacheTry> {
+    return this.outcomes;
+  }
+
+  /**
+   * What is stored of a cache, for a write that keeps no shard, so that it tries each folder the
+   * stored entries need. A cache without entries needs no shard: its write tries the manifest alone,
+   * and says nothing of a shard folder that refuses. Null where nothing is stored to write.
+   */
+  private async readToStoreAgain(
+    name: PreparationCacheName,
+  ): Promise<KeyedPreparationProjection | null> {
+    const stored = await this.read(name);
+    this.loaded.delete(name);
+    return stored;
+  }
+
   private async writeOne(
     name: PreparationCacheName,
     projection: KeyedPreparationProjection,
-  ): Promise<UnstoredPreparationCache | null> {
+  ): Promise<UnwrittenPreparationCache | null> {
     const grouped = Array.from(
       { length: PREPARATION_CACHE_SHARDS },
       () => [] as [string, unknown][],

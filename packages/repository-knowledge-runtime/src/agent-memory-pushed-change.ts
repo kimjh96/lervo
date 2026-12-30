@@ -50,6 +50,11 @@ export async function changedFiles(
   return change.length > 0 ? change : own();
 }
 
+/** Every file the revision holds. */
+export async function filesAt(root: string, revision: string): Promise<string[]> {
+  return files(await answer(root, ["ls-tree", "-r", "--name-only", "-z", revision]));
+}
+
 /** The files the pushes after the head changed in its own line; none when `next` left that line. */
 export async function fixedFiles(root: string, commit: string, next: string): Promise<string[]> {
   if (!(await holdsCommit(root, next, commit))) return [];

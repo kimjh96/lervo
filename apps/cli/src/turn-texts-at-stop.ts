@@ -23,14 +23,16 @@ export interface TurnTextsInput {
 }
 
 /**
- * Where the turn starts in its transcript: the marker's position, or the start of a transcript
- * the provider created during the turn, as for a session's first prompt (`transcriptAbsent`).
+ * Where the turn starts in its transcript: where the turn this prompt came inside of started
+ * (`judgeFrom`), the marker's position, or the start of a transcript the provider created during the turn, as for a session's first prompt (`transcriptAbsent`).
  */
 function turnStart(
   marker: OpenTerminalTurn,
   transcriptPath: string | undefined,
 ): { path: string; offset: number } | null {
-  if (marker.transcript) return marker.transcript;
+  const inside = marker.turnOpenedAt === undefined ? undefined : marker.judgeFrom;
+  const recorded = inside ?? marker.transcript;
+  if (recorded) return recorded;
   const created = marker.transcriptAbsent;
   if (created === undefined || transcriptPath === undefined) return null;
   return resolve(transcriptPath) === created ? { path: created, offset: 0 } : null;
@@ -54,8 +56,9 @@ async function promptStart(
  * it, or the range cannot be read.
  */
 export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly string[] | null> {
-  const turnMessages = knowledgeReading(input.provider)?.turnMessages;
-  if (turnMessages === undefined) return null;
+  const reading = knowledgeReading(input.provider);
+  const turnMessages = reading?.turnMessages;
+  if (reading === null || turnMessages === undefined) return null;
   const marker = await sessionOpenTerminalTurn(
     input.root,
     terminalProviderSessionDigest(input.provider, input.providerSessionId),
@@ -63,7 +66,7 @@ export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly s
   const start =
     marker === null ? await promptStart(input) : turnStart(marker, input.transcriptPath);
   if (start === null) return null;
-  const read = await readTurnTranscript(input.transcriptPath ?? start.path, start.offset);
+  const read = await readTurnTranscript(reading, input.transcriptPath ?? start.path, start.offset);
   if (read === null) return null;
   return turnMessages(read.lines).flatMap((entry) => (entry.kind === "text" ? [entry.text] : []));
 }

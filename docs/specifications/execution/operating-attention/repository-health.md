@@ -14,9 +14,11 @@ Each measure carries `value`, `observedAt`, `validUntil`, `source`, `coverage`
 and a nullable reason. An unknown measure has a null value. Partial observations
 retain only verified portions and explicitly name missing evidence.
 
-CLI resident reconciliation computes health without
-providers or lint. Resident refresh follows successful, skipped and failed
-cycles, after their heartbeat write. The background path reads the current
+The resident computes health without providers or lint, in a process of its own,
+`lervo knowledge worker --projections`
+([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
+Successful, skipped and failed cycles offer a refresh after their heartbeat write,
+and none waits for it. The background path reads the current
 workstream file within its 64 KiB bound and at most 10,001 typed
 `workstream.snapshot.recorded` events. The overflow read cannot establish complete
 provenance. Missing state, missing artifacts, mismatched committed snapshot
@@ -65,6 +67,50 @@ minutes; a held repository refreshes when held and then hourly ([ADR-0595](../..
 The input check reads Git metadata files and the event head hash without a Git
 process, so a working-tree-only edit waits for the age bound; a failed refresh
 waits 1, 2, 4 and 8 minutes, then 15 ([ADR-0597](../../../decisions/knowledge/maintenance/0597-keep-idle-and-non-owner-residents-off-the-repository.md)).
+
+The resident decides when, and one process beside it, `lervo knowledge worker
+--projections`, does the refresh, so no repository's cycle holds it up. That
+process serves every repository of its resident, one refresh at a time in the
+order they were asked for, and ends with the resident. A cycle offers a refresh
+and does not wait for it, so a refresh that is slow or never ends makes the
+health of the repositories behind it late, but not their upkeep. Nothing ends
+such a refresh. Once it was asked for 10 minutes ago, the resident's log says so
+as `health_refresh_slow`, with the repository that holds the process, for how
+long, and how many wait, and again when that time has doubled. A refresh whose process
+ended fails with `health_refresh_process_ended` and its exit code or signal, and
+the next one starts another process ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
+
+launchd runs the resident as background work, which a busy Mac gives next to no
+core. On macOS the refresh process runs at utility priority, one band above that and below
+what the owner runs, as `apps/cli/src/resident-projection-launch.ts` says; the resident and
+its cycles stay ([ADR-1126](../../../decisions/knowledge/maintenance/cycle-observation/1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md)).
+
+The resident records each refresh in `.lervo/state/repository-health-refresh.json`
+(`apps/cli/src/repository-health-refresh-record.ts`): `schemaVersion: 1`, `askedAt`,
+`endedAt` (null while it waits or runs), `failure` (null, or the `code` and time
+`at` of the last failure, kept until a refresh succeeds), and `succeeded` (null, or the
+`askedAt` and `endedAt` of the last refresh that ended well). It holds no message and no
+path. The file is private, at most 1 KiB, and replaced whole. When it cannot be
+written, the refresh goes on and the resident's log says `Record of the repository
+health refresh failed`.
+
+A reader that finds the projection older than 20 minutes, missing, or unreadable adds
+`refresh` to it, with `state`, `code`, `since`, and `tookMilliseconds` (null but for `slow`),
+and the compact section says it in one line that starts with the code. The first row that
+holds is the one told:
+
+| `state`                | `code`                      | Meaning                                                                                                     |
+| ---------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `resident_unread`      | the failure's own code      | Whether a resident runs could not be read, so no record is believed.                                        |
+| `resident_not_running` | `resident_not_running`      | No resident runs, so nothing refreshes health.                                                              |
+| `unrecorded`           | `health_refresh_unrecorded` | The record is missing or does not read.                                                                     |
+| `unfinished`           | `health_refresh_unfinished` | The refresh asked for at `since`, 10 minutes ago or more, waits, runs, or was cut off.                      |
+| `failed`               | the failure's own code      | The last refresh that ended failed, at `since`; another may run.                                            |
+| `slow`                 | `health_refresh_slow`       | The last one, asked for at `since`, ended well 10 minutes or more after that, and less than 15 minutes ago. |
+| `unfinished`           | `health_refresh_unfinished` | The refresh was asked for less than 10 minutes ago, and none of the above holds.                            |
+| `not_asked`            | `health_refresh_not_asked`  | The last one, asked for at `since`, ended well; none followed.                                              |
+
+The published file never holds `refresh`.
 
 A singleton private `.lervo/state/repository-health-generation.sqlite` counter
 is claimed before source reads. Publication rechecks this generation and renames
@@ -165,7 +211,13 @@ checked); see lervo knowledge convergence status.`
   Background health prefetch keeps these answers in the relation web's store and
   brings them to the files that changed since its last look
   ([ADR-1069](../../../decisions/knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md)).
-  The first two findings are gaps. Counts older than one day are
+  The first two findings are gaps, and so is an unlinked document without a kept
+  reason to stand alone
+  ([ADR-1108](../../../decisions/knowledge/documents/links/1108-give-the-documents-nothing-links-to-somebody.md)).
+  Unlinked documents have a line of their own: how many, how many more stand
+  alone for a reason, and who is asked. That is the open work record, the owner's
+  delegate, the turns that change a file, nobody yet, or unknown with its code.
+  Counts older than one day are
   unknown. Amendments not linked back follow
   [ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md).
   When the store cannot be brought to the checkout, the whole measure is unknown

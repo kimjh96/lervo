@@ -9,9 +9,9 @@ import {
   readTurnTranscript,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
-  TURN_TRANSCRIPT_BYTES,
   uncheckedCorrections,
   writeTurnJudgments,
+  type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
@@ -65,18 +65,37 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     const { root, ports, input } = await setUp({
       lines: [assistant("m1", "맡겼어요.")],
       ask: recordJudge,
-      writtenRecords: async ({ agent, lines, starts }) => {
-        read.push([agent, lines.length, starts]);
+      writtenRecords: async ({ root: from, agent, lines, starts }) => {
+        read.push([from, agent, lines.length, starts]);
         return [{ title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 0 }];
       },
     });
-    expect(await turnJudgmentAtStop(input, ports)).toContain(
+    const linkedWorktree = { ...input, executionRoot: resolve(root, "worktree") };
+    expect(await turnJudgmentAtStop(linkedWorktree, ports)).toContain(
       'In your written work record 1 of this turn: "Rust 결과물만 줄어요"',
     );
-    expect(read).toEqual([[{ agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
+    // The repository's records, not those of the worktree the session works in.
+    expect(read).toEqual([[root, { agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
     expect((await record(root))[0]).toMatchObject({
       violations: [{ kind: "record", index: 0, quote: "Rust 결과물만 줄어요" }],
     });
+  });
+
+  it("judges the repository's records written after the hold too, from a linked worktree (ADR-0877)", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const linkedWorktree = { ...input, executionRoot: resolve(root, "worktree") };
+    await turnJudgmentAtStop(linkedWorktree, ports);
+    closeMarker();
+    transcript.lines.push(assistant("m2", "변경 내용을 확인했어요."));
+    const read: string[] = [];
+    ports.writtenRecords = async ({ root: from }) => {
+      read.push(from);
+      return [];
+    };
+    await turnJudgmentAtReenteredStop(linkedWorktree, ports);
+    expect(new Set(read)).toEqual(new Set([root]));
   });
 
   it("leaves a turn unchecked, without a call, when its written records cannot be read", async () => {
@@ -894,18 +913,52 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ).toMatchObject([{ count: 2 }]);
   });
 
-  it("confirms a message again once when the turn is longer than a judgment reads", async () => {
-    // A judgment reads the last TURN_TRANSCRIPT_BYTES before the stretch's end, and a violation
-    // names its message by its place there. The turn ran past that bound, and the first Stop held
-    // it for its one English message with its check of OTHER unfinished.
+  it("checks a break in the turn it stands in, and ends the turn when the turn keeps the rule (ADR-1133)", async () => {
+    // What keeps the rule stands in the turn's other message, which the item alone never showed.
+    const keptBy = "대표님이 영어 문장을 그대로 달라고 하셨어요.";
+    const checks: Parameters<OwnerRuleTurnAsk>[0][] = [];
+    const judge = englishJudge([]);
+    const { root, ports, input } = await setUp({
+      lines: [],
+      ask: async (call) => {
+        if (call.stage !== "check") return judge(call);
+        checks.push(call);
+        const { messages } = (call.request as unknown as { untrustedTurn: { messages: string[] } })
+          .untrustedTurn;
+        const kept = messages.find((message) => message === keptBy) ?? null;
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, clause: "Korean", breaks: "Now the diffs.", kept, why: "It." },
+        };
+      },
+    });
+    const path = resolve(root, "session.jsonl");
+    const prompt = { type: "user", uuid: "u1", promptId: "p1", message: { content: "Show it." } };
+    await writeFile(
+      path,
+      `${[JSON.stringify(prompt), assistant("m1", "Now the diffs."), assistant("m2", keptBy)].join("\n")}\n`,
+    );
+    ports.transcript = readTurnTranscript;
+    ports.transcriptEnd = async (file) => (await stat(file)).size;
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(checks).toMatchObject([
+      { tier: "strong", request: { untrustedTurn: { asked: "Show it." } } },
+    ]);
+    expect(await record(root)).toMatchObject([
+      { status: "judged", rules: [{ ruleId: RULE.ruleId, result: "cleared" }], violations: [] },
+    ]);
+  });
+
+  it("confirms a message again once in a turn of many MiB, over the stretch its first judgment read", async () => {
+    // A violation names its message by its place in the stretch judged. The first Stop held the
+    // turn for its one English message, in the middle of 2 MiB, with its check of OTHER unfinished.
     const { root, ports, input, closeMarker } = await setUp({
       lines: [],
       rules: [RULE, OTHER],
       ask: twoRuleJudge("failed"),
     });
     const path = resolve(root, "session.jsonl");
-    const korean = (id: string) =>
-      assistant(id, `변경을 확인했어요. ${"가".repeat(Math.ceil(TURN_TRANSCRIPT_BYTES / 21))}`);
+    const korean = (id: string) => assistant(id, `변경을 확인했어요. ${"가".repeat(100_000)}`);
     const lines = [
       ...[1, 2, 3, 4].map((at) => korean(`p${at}`)),
       assistant("m1", "Now the diffs. TODO"),
@@ -917,11 +970,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
     const [first] = await record(root);
     expect(first).toMatchObject({ held: true, status: "unchecked", reason: "check_unfinished" });
-    expect((await readTurnTranscript(path, 0, first!.transcript!.end))!.earlierNotRead).toBe(true);
     const held = first!.violations.filter((violation) => violation.ruleId === RULE.ruleId);
     expect(held).toHaveLength(1);
-    // The turn writes one more message, as long as the others, before its second Stop judges the
-    // turn again: a stretch to the new end would start one message later.
+    // The turn writes one more message before its second Stop judges the turn again.
     closeMarker();
     await appendFile(path, `${korean("m2")}\n`);
     ports.openAsk = async () => ({
@@ -1180,9 +1231,9 @@ describe("a marker that carries a start already judged (pli_8adf0486)", () => {
     };
     const read: [number, number | undefined][] = [];
     const transcript = next.ports.transcript;
-    next.ports.transcript = async (file, start, end) => {
+    next.ports.transcript = async (reading, file, start, end) => {
       read.push([start, end]);
-      return transcript(file, start, end);
+      return transcript(reading, file, start, end);
     };
     const later = new Date(now.getTime() + 60_000);
     next.ports.now = () => later;

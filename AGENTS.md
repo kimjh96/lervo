@@ -23,7 +23,7 @@ Follow [the repository code convention](docs/foundation/code-convention.md) as t
 
 If a required split materially increases delivery risk, record one bounded follow-up with the exact responsibility and verification. Repeat structural review before refreshing a long-module review hash; the registry records cohesive modules, not unresolved exceptions.
 
-ESLint owns automatable code quality; Prettier owns formatting. For source or configuration changes, the pre-push check above runs both on the changed files only. Do not run whole-repository `pnpm quality:check`, `pnpm lint`, or the full test suite on the host; CI runs them on every pull request. Run the tests you touched, and keep broad automatic-fix diffs within scope.
+ESLint owns automatable code quality; Prettier owns formatting. The pre-push check above runs both on changed files only. Do not run whole-repository `pnpm quality:check`, `pnpm lint`, or the full suite on the host; CI runs them. Run the tests you touched, [repeat on CI](docs/foundation/code-quality-and-commit-ci.md#repeat-tests), and keep broad automatic-fix diffs within scope.
 
 ## Invariants
 

@@ -1,5 +1,5 @@
 // The status line check (Lervo ADE rooms, "The working line"; ADE motion, "Working status"). It
-// builds the page of `harness/status-line`, opens it in a headless WebKit with a fake clock, and
+// builds the page of `test/harness/status-line`, opens it in a headless WebKit with a fake clock, and
 // plays every scene of the mockup the owner confirmed on 2026-12-06 on the real `StatusLine`, in
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
@@ -17,6 +17,10 @@
 // the end of a scene, and while one scene's frames differ on a slow host, where real time passes
 // between them and the page's own work comes late.
 //
+// Last, it reads pictures of the line, since what a style says is not always what is drawn: words
+// that cross never thin out together, and no ellipsis stands over a letter in any room
+// (`status-line-painted.mjs`).
+//
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
 //
@@ -31,6 +35,7 @@ import { parseArgs } from "node:util";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { holdPageWork } from "./late-page-work.mjs";
+import { paintedFindings } from "./status-line-painted.mjs";
 import { findingsOf, hollows, judge, wholeAt } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -56,9 +61,16 @@ const PASSES = [
  * 0.25 apart, and CI failed it on one run in three. `tones` changes the dot's state four times:
  * before the dot's change waited for its start event, one frame read it back at its start, and CI
  * failed it as `pop at dimmed@32` (pli_1e92b09a). Before the clock waited for what the timers
- * queued, its breath stood a frame along on some runs (pli_faf07358).
+ * queued, its breath stood a frame along on some runs (pli_faf07358). After a frame that changes the
+ * dot's state the host waits longer than the change lasts: a change let go between two frames was
+ * over by the next, and a Mac under load failed it as `pop at dimmed@1024` (pli_8d01c294).
  */
-const STEADY = { scenes: new Set(["needs-mid-crossing", "tones"]), pauseMs: 40, within: 0.001 };
+const STEADY = {
+  scenes: new Set(["needs-mid-crossing", "tones"]),
+  pauseMs: 40,
+  changeMs: 400,
+  within: 0.001,
+};
 
 /**
  * The first place where `a` and `b` differ by more than STEADY.within, as `path a against b`, or
@@ -132,6 +144,7 @@ async function play(page, name, scene, pass, slow = false) {
       },
       [name, due, now, t > -FRAME_MS, slow],
     );
+    const turned = read.dot?.tone !== frames.at(-1)?.dot?.tone;
     frames.push({ t, ...read });
     if (shots !== null) {
       const folder = join(shots, name);
@@ -144,7 +157,8 @@ async function play(page, name, scene, pass, slow = false) {
       });
     }
     await page.clock.runFor(FRAME_MS);
-    if (slow) await new Promise((done) => setTimeout(done, STEADY.pauseMs));
+    if (slow)
+      await new Promise((done) => setTimeout(done, turned ? STEADY.changeMs : STEADY.pauseMs));
     now += FRAME_MS;
   }
   await page.evaluate(() => globalThis.__lateWork.release());
@@ -219,6 +233,14 @@ try {
         await page.close();
       }
     }
+    if (options.scene === undefined)
+      for (const scheme of ["light", "dark"]) {
+        const findings = await paintedFindings(browser, site, scheme);
+        failures += findings.length === 0 ? 0 : 1;
+        process.stdout.write(
+          `${findings.length === 0 ? "ok     " : "FAILED "} painted ${scheme}${findings.map((each) => `\n        ${each}`).join("")}\n`,
+        );
+      }
   } finally {
     await browser.close();
     site.close();

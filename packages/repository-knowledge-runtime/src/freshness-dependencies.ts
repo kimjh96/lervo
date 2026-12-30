@@ -7,6 +7,7 @@ import {
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
   documentFreshnessDependencyPaths,
+  documentFreshnessQuestion,
   freshnessEvidencePathAllowed,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessFindingV1,
@@ -29,29 +30,49 @@ const unbound = (
   path: string | null = null,
 ): FreshnessDependencyCapture => ({ witness: null, gap: { reason, path } });
 
+/** What the judgment read: these stay bound to their exact Git objects. */
+const judgedPaths = (
+  finding: DocumentFreshnessFindingV1,
+  evidence: ReadonlyArray<{ path: string }>,
+): Set<string> =>
+  new Set([
+    ...finding.connectedPathChanges.flatMap((change) => [
+      change.path,
+      ...(change.renamedTo === null ? [] : [change.renamedTo]),
+    ]),
+    ...evidence.map((item) => item.path),
+  ]);
+
+/** Every path a judgment read or its document links, in one order. */
+const connectedPaths = (finding: DocumentFreshnessFindingV1, judged: ReadonlySet<string>) =>
+  [...new Set([...judged, ...finding.references.map((ref) => ref.target)])].sort();
+
+/** Whether one witness can bind what a judgment over `evidence` reads and links (ADR-1070). */
+export function freshnessDependenciesFit(
+  finding: DocumentFreshnessFindingV1,
+  evidence: ReadonlyArray<{ path: string }>,
+): boolean {
+  const paths = connectedPaths(finding, judgedPaths(finding, evidence));
+  return paths.filter(freshnessEvidencePathAllowed).length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS;
+}
+
 export async function captureFreshnessDependencies(input: {
   root: string;
   finding: DocumentFreshnessFindingV1;
   evidence: DocumentFreshnessDependencyWitness["evidence"];
+  /** The changed folders the judgment is told of by a list (ADR-1134). */
+  listed?: readonly string[];
 }): Promise<FreshnessDependencyCapture> {
-  // What the judgment read: these stay bound to their exact Git objects.
-  const judged = new Set([
-    ...input.finding.connectedPathChanges.flatMap((change) => [
-      change.path,
-      ...(change.renamedTo === null ? [] : [change.renamedTo]),
-    ]),
-    ...input.evidence.map((item) => item.path),
-  ]);
+  const judged = judgedPaths(input.finding, input.evidence);
   const barred = [...judged].find((path) => !freshnessEvidencePathAllowed(path));
   if (barred !== undefined) return unbound("changed_path_not_readable", barred);
-  const connected = [
-    ...new Set([...judged, ...input.finding.references.map((ref) => ref.target)]),
-  ].sort();
+  const connected = connectedPaths(input.finding, judged);
   const paths = connected.filter(freshnessEvidencePathAllowed);
   // ADR-1070: a path that is only linked and may not be read is named, never bound or read.
   const unread = connected.filter((path) => !freshnessEvidencePathAllowed(path));
   if (paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS)
     return unbound("too_many_dependency_paths");
+  const question = documentFreshnessQuestion(input.finding);
   let policyHash: string;
   try {
     policyHash = sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root)));
@@ -82,9 +103,13 @@ export async function captureFreshnessDependencies(input: {
       ...(directories.length === 0 ? {} : { directories }),
       ...(references.length === 0 ? {} : { references }),
       ...(unread.length === 0 ? {} : { unread }),
+      ...(input.listed === undefined || input.listed.length === 0
+        ? {}
+        : { listed: [...input.listed] }),
       ...(input.finding.removedNames === undefined
         ? {}
         : { removedNames: input.finding.removedNames.map((item) => item.name) }),
+      ...(question === undefined ? {} : { question }),
       evidence: input.evidence,
     };
     return { witness, gap: null };
@@ -183,6 +208,8 @@ async function evidenceHeld(
   item: DocumentFreshnessDependencyWitness["evidence"][number],
 ): Promise<boolean> {
   if (!freshnessEvidencePathAllowed(item.path)) return false;
+  // What a list shows of a folder holds while its bound tree does, which was compared before.
+  if (witness.listed?.includes(item.path)) return true;
   let target = root;
   for (const part of item.path.split("/")) {
     target = resolve(target, part);

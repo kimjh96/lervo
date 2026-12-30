@@ -1,4 +1,5 @@
-import type { DocumentDerivations } from "./document-derivations.js";
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
+import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -25,6 +26,7 @@ import {
 } from "./document-staleness-git.js";
 import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
+import type { LintRelationWeb } from "./document-unconnected-lint.js";
 import {
   leavesOutRecordedGenerations,
   scanForLint,
@@ -32,7 +34,9 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { recordOfPublication } from "./legacy-snapshot-ids.js";
+import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
+import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
   generatedKnowledgePaths,
@@ -460,8 +464,14 @@ export type RepositoryKnowledgeLintOptions = {
    * The default reads every file and writes nothing.
    */
   preparationCache?: LintPreparationCache;
+  /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
+  stalenessGit?: DocumentStalenessGitPort;
+  /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
+  documentFacts?: DocumentTextFactsReader;
+  /** Where the relation web comes from; by default a lint that keeps its readings refreshes it. */
+  relationWeb?: LintRelationWeb;
 } & RepositoryKnowledgeScanOptions &
-  RepositoryKnowledgePreparedScanOptions;
+  RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
 export async function lintRepositoryKnowledge(
   repositoryRoot: string,
@@ -469,9 +479,21 @@ export async function lintRepositoryKnowledge(
 ): Promise<KnowledgeLintResult> {
   const root = resolve(repositoryRoot);
   if (options.preparationCache !== "reuse")
-    return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
-  const { value, unstoredHistories } = await withKeptGitHistory(root, (stalenessGit) =>
-    lintRepositoryOnce(root, options, stalenessGit),
+    return lintRepositoryOnce(
+      root,
+      options,
+      options.stalenessGit ?? gitDocumentStalenessPort(root),
+    );
+  const store = new PreparationCacheStore(root, Date.now);
+  const { stalenessGit: given } = options;
+  const { value, unstoredHistories } = await settlingStoppedPreparation(
+    { root, store },
+    async () =>
+      given === undefined
+        ? withKeptGitHistory(root, (stalenessGit) =>
+            lintRepositoryOnce(root, options, stalenessGit, store),
+          )
+        : { value: await lintRepositoryOnce(root, options, given, store), unstoredHistories: [] },
   );
   return unstoredHistories.length === 0
     ? value
@@ -488,6 +510,7 @@ async function lintRepositoryOnce(
   root: string,
   options: RepositoryKnowledgeLintOptions,
   stalenessGit: DocumentStalenessGitPort,
+  store?: PreparationCacheStore,
 ): Promise<KnowledgeLintResult> {
   await assertNoKnowledgeMaterializationTransaction({
     repositoryRoot: root,
@@ -498,7 +521,7 @@ async function lintRepositoryOnce(
   const project = await loadProjectManifest(root);
   const policy = await loadRepositoryKnowledgePolicy(root);
   const generated = await generatedKnowledgePaths(root);
-  const { scan, unstoredPreparationCaches } =
+  const { scan, factsOf, unstoredPreparationCaches } =
     options.preparedScan === undefined
       ? await scanForLint(
           {
@@ -510,9 +533,15 @@ async function lintRepositoryOnce(
               ? {}
               : { supplementalSources: options.supplementalSources }),
           },
-          options.preparationCache ?? "disabled",
+          { store, derivations: options.derivations },
         )
-      : { scan: options.preparedScan, unstoredPreparationCaches: [] };
+      : {
+          scan: options.preparedScan,
+          factsOf:
+            options.documentFacts ??
+            heldTextFactsReader(documentReferenceReader(options.derivations)),
+          unstoredPreparationCaches: [],
+        };
   if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
     throw new Error("The prepared knowledge scan does not match the current project policy.");
   }
@@ -526,7 +555,10 @@ async function lintRepositoryOnce(
         ? {}
         : { supplementalSources: options.supplementalSources }),
       ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? { preparedScan: scan }
+        ? {
+            preparedScan: scan,
+            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+          }
         : {}),
       ...(options.allowTransactionPlanId === undefined
         ? {}
@@ -561,7 +593,8 @@ async function lintRepositoryOnce(
       path: ".lervo/knowledge/policy.yaml",
       message: `Repository scan coverage is partial: ${scan.skippedForBudget.count} sources and ${scan.skippedForBudget.bytes} bytes skipped for budget (${scan.skippedForBudget.classes.join(", ")}).`,
     });
-  const currentManifest = recordOfPublication(manifests, scan);
+  const publicationId = repositoryKnowledgePublicationSnapshotId(scan);
+  const currentManifest = manifests.find((stored) => stored.sourceSnapshotId === publicationId);
   if (currentManifest === undefined) {
     issues.push({
       code: "materialization_stale",
@@ -586,9 +619,11 @@ async function lintRepositoryOnce(
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
     stalenessGit,
-    derivations: options.derivations,
+    factsOf,
+    relationWeb: options.relationWeb ?? (options.preparationCache === "reuse" ? "refresh" : "read"),
   });
   issues.push(...drift.issues);
+  const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
   const checkedConcepts = await lintStoredKnowledge({
     root,
     scan,
@@ -603,7 +638,7 @@ async function lintRepositoryOnce(
     valid: issues.every((issue) => issue.severity !== "error"),
     checkedConcepts,
     issues,
-    ...(unstoredPreparationCaches.length === 0 ? {} : { unstoredPreparationCaches }),
+    ...(unstored.length === 0 ? {} : { unstoredPreparationCaches: unstored }),
     ...(drift.documentStaleness === undefined
       ? {}
       : { documentStaleness: drift.documentStaleness }),

@@ -15,12 +15,14 @@ export {
   keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
   type WorkLedgerKeep,
 } from "./work-ledger-read.js";
+export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export { readAgentMemoryRowsNote } from "./agent-memory-rows-database.js";
+export { readKnowledgeStoreHead } from "./agent-memory-rows.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export {
   moveWork,
@@ -28,11 +30,24 @@ export {
   recordWorkCalled,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export { moveUnlinkedDocumentWork, UNLINKED_WORK_TITLE } from "./unlinked-document-work.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,
   type TurnPromiseWorkItem,
+  agentOpenWorkRecords,
+  agentWorkRecords,
+  lastWorkChange,
+  workBroughtSince,
 } from "./turn-promise-open-work.js";
+export {
+  claimedPromises,
+  promiseStanding,
+  promiseTurnsOnRecords,
+  withPromiseAskedAgain,
+  type PromiseAskedAgain,
+  type PromiseStanding,
+} from "./owner-rule-send-back-promise.js";
 export {
   moveOldRecords,
   oldOwedAnswers,
@@ -186,10 +201,17 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+  wakeRuleAsItStands,
+} from "./rule-sentences-over.js";
+export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   storePlanReaders,
+  type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -211,6 +233,7 @@ export {
 export {
   checkHeldReplacements,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
@@ -223,10 +246,10 @@ export {
 export {
   findTurnPrompt,
   readTurnTranscript,
+  readTurnTranscriptOutcome,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
-  TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentScope,
   type TurnJudgmentScope,
@@ -241,6 +264,7 @@ export {
 } from "./owner-rule-turn-written-records.js";
 export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
+  checkTurnPromise,
   judgedTurnEntry,
   judgeOwnerRuleTurn,
   type TurnRangeJudgment,
@@ -318,6 +342,9 @@ export {
   type TurnTrialStore,
 } from "./turn-trial-store.js";
 export {
+  awaitsDelivery,
+  type PromiseWork,
+  type SentBackPromise,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,
@@ -370,7 +397,9 @@ export {
 } from "./owner-rule-written-record.js";
 export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-written-review.js";
 export {
+  WRITTEN_BREAKS_PER_ASK,
   askWrittenBreaks,
+  askableWrittenBreaks,
   followedWrittenBreaks,
   leaveOutWrittenBreaks,
   openWrittenBreaks,
@@ -384,7 +413,13 @@ export {
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
 export {
+  forgetWrittenCheckout,
+  noteWrittenCheckout,
+  writtenCheckoutsOf,
+} from "./owner-rule-written-sessions.js";
+export {
   readWrittenRecord,
+  findWrittenRecord,
   readWrittenRecords,
   updateWrittenRecord,
   type WrittenRecordRead,
@@ -442,6 +477,7 @@ export { startAutonomousKnowledgeWorker } from "./loop.js";
 export type {
   AutonomousKnowledgeWorkerInput,
   AutonomousKnowledgeWorkerResult,
+  ResidentFailureReport,
   ResidentFailureSubject,
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
@@ -463,6 +499,8 @@ export {
 export {
   inspectKnowledgeResidentHealth,
   recordKnowledgeResidentHealth,
+  RESIDENT_HEALTH_PATH,
+  RESIDENT_HEALTH_READ_FAILED,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
 export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
@@ -477,14 +515,17 @@ export { revertFreshnessCandidate } from "./freshness-revert.js";
 export {
   acknowledgeFreshnessCandidate,
   documentFreshnessAttentionSources,
-  documentFreshnessSummary,
-  inspectDocumentFreshnessStatus,
   listDocumentFreshnessReview,
   renderDocumentFreshnessDiff,
   requireFreshnessCandidate,
   withDocumentFreshnessOwnerLock,
-  type DocumentFreshnessStatusReport,
 } from "./freshness-review.js";
+export {
+  documentFreshnessSummary,
+  inspectDocumentFreshnessStatus,
+  type DocumentFreshnessStatusReport,
+} from "./freshness-status-report.js";
+export { maintenanceStepsStatus } from "./maintenance-steps-status.js";
 export { type HeldFreshnessCandidate } from "./freshness-held-candidates.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
@@ -548,7 +589,11 @@ export {
   type RuleCheckOccasion,
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
-export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
+export {
+  keepRestatedOwnerWords,
+  restatedOwnerWords,
+  saysRuleAnew,
+} from "./instruction-capture-rule-restated.js";
 export {
   settleSameWordsRule,
   type PlannedInstruction,
@@ -591,6 +636,10 @@ export {
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
 export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
+export {
+  captureContentWaits,
+  type CaptureContentWaits,
+} from "./instruction-capture-content-wait.js";
 export {
   readUnreadOwnerTurns,
   UNREAD_OWNER_TURNS_PATH,
@@ -743,7 +792,7 @@ export {
 } from "./document-deferral-health.js";
 export { inspectDocumentRouteResolutionContext } from "./document-route-resolution-context.js";
 
-export { residentCycleFailure } from "./resident-cycle-failure.js";
+export { RESIDENT_FAILURE_CODE, residentCycleFailure } from "./resident-cycle-failure.js";
 
 export { createChangeReviewHost } from "./change-review-host.js";
 
@@ -881,6 +930,7 @@ export {
 } from "./owner-rule-send-back-counts.js";
 export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
 export {
+  brokenAgainRule,
   correctedRule,
   heldCorrection,
   sentBackRuleIds,
@@ -965,3 +1015,4 @@ export {
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";
+export { RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS } from "./resident-projection-fence.js";

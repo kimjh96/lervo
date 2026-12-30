@@ -1,19 +1,22 @@
 // What Git says of the commits `lervo work done` judges, and the merges each refusal names
 // (pli_9d2c82ed, pli_1366198f, pli_9b0f6c60). The rules decide; this reads Git for them before the
 // move and keeps a refusal's reason beside it, so a merge Git would not count is never silent.
+import type { ProjectStorage } from "@lervo/project-storage";
 import {
   childrenOf,
   heldResult,
   partyName,
+  sameParty,
   type WorkAgent,
   type WorkLanded,
   type WorkLedger,
   type WorkMove,
   type WorkRefusalCode,
 } from "@lervo/repository-knowledge";
+import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
-import { refusalText } from "./work-command-text.js";
+import { refusalText, standsText } from "./work-command-text.js";
 import { holdingText } from "./work-holding-text.js";
 import { approvedCommitsOf, landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
 
@@ -71,16 +74,30 @@ export async function readDoneLanded(
 
 /**
  * A refused move, with a line for each reviewer's word that holds it (pli_b62c4560), and a line and
- * an entry in `merges` for each miss its code explains.
+ * an entry in `merges` for each miss its code explains. Work that is not the caller's is named with
+ * whoever has it now.
  */
 export function refusalFailure(
   move: Extract<WorkMove, { ok: false }>,
-  misses: ReadonlyMap<WorkRefusalCode, readonly LandedMiss[]>,
+  asked: {
+    readonly storage: ProjectStorage;
+    readonly caller: { readonly agent: WorkAgent };
+    readonly misses: ReadonlyMap<WorkRefusalCode, readonly LandedMiss[]>;
+  },
 ): CommandFailure {
-  const shown = misses.get(move.code) ?? [];
+  const shown = asked.misses.get(move.code) ?? [];
   const holding = move.holding ?? [];
+  const refused =
+    move.code === "work_not_yours" && move.itemId !== null
+      ? readWorkLedger(asked.storage).records.get(move.itemId)
+      : undefined;
+  // Its holder is refused too, for what only its requester may do; it knows whose the work is.
+  const stands =
+    refused === undefined || sameParty(refused.with, asked.caller.agent)
+      ? []
+      : [standsText(refused)];
   const text = [
-    refusalText(move.code, move.involves),
+    [refusalText(move.code, move.involves), ...stands].join(" "),
     ...holdingText(holding, partyName).map((clause) => `${clause}.`),
     ...landedMissText(shown),
   ].join("\n");

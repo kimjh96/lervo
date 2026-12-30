@@ -14,6 +14,7 @@ import type {
 import type { InstructionCaptureSourceUnreadableAttentionItemV1 } from "./capture-source-attention.js";
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { PrivateRecordsSetAsideAttentionItemV1 } from "./private-record-attention.js";
+import type { HookDeliveryUnfinishedAttentionItemV1 } from "./hook-delivery-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -269,14 +270,15 @@ export interface TerminalTextsUnreadAttentionItemV1 extends OperatingAttentionIt
 }
 
 /**
- * ADR-0467: owner turns are queued on this host, but it has no background-work authority (no
- * active delegation for its provider), so it cannot assess them yet. One item per host. ADR-0561:
- * this is Lervo debt shown with its age, not an owner task.
+ * ADR-0467: owner turns are queued on this host and cannot be settled yet, by reason: the host has
+ * no background-work authority (no active delegation for its provider), or stored content they need
+ * did not open. One item per host and reason. ADR-0561: this is Lervo debt shown with its age, not
+ * an owner task.
  */
 export interface InstructionCaptureBlockedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "instruction_capture_blocked";
   state: "lervo_debt";
-  reasonCode: "knowledge_authority_unavailable";
+  reasonCode: "knowledge_authority_unavailable" | "knowledge_content_unread_now";
   queuedCount: number;
   since: string;
 }
@@ -554,6 +556,7 @@ export type OperatingAttentionItemV1 =
   | LinkedWorktreeHooksOutdatedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
   | RepositoryRuleSetMissedAttentionItemV1
+  | HookDeliveryUnfinishedAttentionItemV1
   | SessionBlockLargeAttentionItemV1
   | SessionBlockUnsupportedAttentionItemV1
   | SessionBlockUncheckedAttentionItemV1

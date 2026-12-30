@@ -1,15 +1,20 @@
-import { addAgentInstruction, listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
-import { recordEffectNotice } from "@lervo/project";
+import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
 import {
   AGENT_INSTRUCTION_CROSS_CHECK_TASK,
   agentInstructionCrossCheckInstruction,
   agentInstructionCrossCheckRequest,
   ownerSaid,
   parseAgentInstructionCrossCheckResponse,
+  type AgentInstructionCrossCheck,
   type DurableInstructionCatalogInspection,
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 
+import {
+  keepOwnerInstruction,
+  tellKeptBefore,
+  type KeptOwnerInstruction,
+} from "./instruction-capture-agent-instruction-change.js";
 import { exchangeOf } from "./instruction-capture-exchange.js";
 import { teamAgentNames } from "./instruction-capture-owner-turn.js";
 import {
@@ -23,10 +28,11 @@ import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
  * a habit) is kept on that agent, in the owner's own words with where they came from, instead of
  * as a rule for every agent. Only an app message addressed to a known team agent routes; every
  * quoted sentence must be the owner's own, and the independent check must agree that it is meant
- * for that agent alone. Anything else, a full instruction budget included, stays a rule: the
- * caller then takes the rule path. Each one is named in the after-the-fact notice.
+ * for that agent alone. The check also reads what the agent holds, so words that change a held
+ * instruction take its place instead of standing beside it (pli_7853680a). Anything else, a full
+ * instruction budget included, stays a rule: the caller then takes the rule path.
  */
-export type AgentInstructionRoute = { outcome: "agent_instruction" } | { deferred: string } | null;
+export type AgentInstructionRoute = KeptOwnerInstruction | null;
 
 /** The owner's messages the capture settles: its exchange's earlier ones, then its own. */
 function ownerMessages(capture: QueuedInstructionCapture): QueuedInstructionCapture[] {
@@ -93,6 +99,10 @@ export async function routeOwnerInstructionToAgent(input: {
     return null;
   const agent = await addressedTeamAgent(root, input.capture);
   if (agent === null) return null;
+  const { captureId } = input.capture;
+  const before = tellKeptBefore({ root, captureId, agent, now: input.now });
+  if (before !== null) return before;
+  const held = agent.instructions ?? [];
   const call = await runGovernedCaptureCall({
     context: input.context,
     call: {
@@ -111,51 +121,32 @@ export async function routeOwnerInstructionToAgent(input: {
         precedingAgentTurn: input.capture.precedingAgentTurn,
         instruction,
         agent: { agentId, displayName: agent.displayName, roleId: agent.roleId },
+        held,
       }),
   });
   if (call.status === "deferred") return { deferred: call.reason };
   if (call.status !== "assessed") return null;
-  let verdict: "agree" | "disagree";
+  let checked: AgentInstructionCrossCheck;
   try {
-    verdict = parseAgentInstructionCrossCheckResponse(call.value);
+    checked = parseAgentInstructionCrossCheckResponse(call.value, held);
   } catch {
     return null;
   }
-  if (verdict !== "agree") return null;
-  const messageIds = messages.flatMap((message) =>
-    message.messageId === undefined ? [] : [message.messageId],
-  );
-  let added;
-  try {
-    added = await addAgentInstruction({
-      repositoryRoot: root,
-      agentId,
-      expectedRevision: agent.revision,
-      kind: instruction.kind,
-      text: instruction.ownerWords.join(" "),
-      source: {
-        via: "app",
-        messageIds,
-        saidAt: input.capture.saidAt ?? input.capture.enqueuedAt,
-      },
-      now: input.now,
-    });
-  } catch {
-    // A full budget, an agent that changed meanwhile, or bytes the agent refuses: it stays a rule.
-    return null;
-  }
-  const kept = added.instructions?.at(-1);
-  await recordEffectNotice(root, {
-    noticeId: `owner_instruction_agent:${input.capture.captureId}`,
-    occurredAt: input.now.toISOString(),
-    effect: "owner_instruction_to_agent",
-    targets: [agentId, ...(kept === undefined ? [] : [kept.instructionId])],
-    reason: `Your ${instruction.kind} for ${agent.displayName} is kept on that agent, not as a rule for every agent`,
-    crossCheck: { reviewers: ["independent cross-check"], verdict: "agreed" },
-    undo:
-      kept === undefined
-        ? `lervo agent instructions list --agent ${agentId}`
-        : `lervo agent instructions retire --agent ${agentId} --instruction ${kept.instructionId} --revision ${added.revision} --write`,
-  }).catch(() => undefined);
-  return { outcome: "agent_instruction" };
+  if (checked.verdict !== "agree") return null;
+  return keepOwnerInstruction({
+    root,
+    captureId,
+    agent,
+    kind: instruction.kind,
+    text: instruction.ownerWords.join(" "),
+    source: {
+      via: "app",
+      messageIds: messages.flatMap((message) =>
+        message.messageId === undefined ? [] : [message.messageId],
+      ),
+      saidAt: input.capture.saidAt ?? input.capture.enqueuedAt,
+    },
+    effect: checked,
+    now: input.now,
+  });
 }

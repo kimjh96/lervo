@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -17,6 +17,7 @@ import {
   ownerStopped,
   ownerWrote,
   returnWork,
+  type WorkAgent,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -25,14 +26,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { readHookDeliveryMisses } from "../src/hook-delivery-misses.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { OutgrownCommands } from "../src/outgrown-commands.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
-import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
+import { workChangeBeforeTool } from "../src/terminal-work-change.js";
+import { workChangeOf } from "../src/terminal-work-own.js";
+import { workToldPath } from "../src/terminal-work-told.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
+import { clockOfTheTest, limitedTo } from "./hook-delivery-fixture.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
 const now = "2026-12-03T04:00:00.000Z";
@@ -40,9 +45,13 @@ const room = `wsp_${"e".repeat(24)}`;
 const yuna = { kind: "agent", agentId: `agt_${"a".repeat(24)}`, workspaceId: room } as const;
 const haru = { kind: "agent", agentId: `agt_${"b".repeat(24)}`, workspaceId: room } as const;
 const juno = { kind: "agent", agentId: `agt_${"c".repeat(24)}`, workspaceId: room } as const;
+const eren = { kind: "agent", agentId: `agt_${"8".repeat(24)}`, workspaceId: room } as const;
+const mira = { kind: "agent", agentId: `agt_${"9".repeat(24)}`, workspaceId: room } as const;
 const SESSION = "session-of-haru";
 const root = "pli_000000000000000000000001";
 const work = "pli_000000000000000000000002";
+const below = "pli_000000000000000000000003";
+const part = "pli_000000000000000000000004";
 const session = providerSessionDigest("claude", SESSION);
 
 function apply(ledger: WorkLedger, move: WorkMove): WorkLedger {
@@ -86,7 +95,91 @@ function haruWorks(): WorkLedger {
   );
 }
 
+/** One agent gives another a part of a record. */
+function given(
+  ledger: WorkLedger,
+  itemId: string,
+  by: WorkAgent,
+  to: WorkAgent,
+  parentId: string,
+): WorkLedger {
+  const words = { title: "A part", doneWhen: "It is done", after: [], now };
+  return apply(ledger, assignWork(ledger, { itemId, by, to, parentId, ...words }));
+}
+
+/** The session's turn is for the record as it stands. */
+function calledFor(ledger: WorkLedger, itemId: string): WorkLedger {
+  const { revision } = ledger.records.get(itemId)!;
+  const payload = { itemId, revision, providerSessionDigest: session };
+  return foldWorkLedger([{ type: "plan.work.called", payload }], ledger);
+}
+
+/** The record's worker gives its result. */
+function resultBy(ledger: WorkLedger, by: WorkAgent, itemId = work): WorkLedger {
+  const result = { commit: "b".repeat(40), branch: null, verdict: null, messageDigest: null };
+  return apply(ledger, finishWork(ledger, { itemId, by, turnItemId: itemId, result, now }));
+}
+
 describe("a running worker told its work changed (ADR-0700)", () => {
+  // pli_5e788ca3: read at the next tool call, the new worker's result must not hide who handed it.
+  it("says who handed the turn's work on, and to whom, also after the new worker's result", () => {
+    const ledger = haruWorks();
+    const handed = apply(ledger, handWork(ledger, { itemId: work, by: yuna, to: juno }));
+    const said = `${yuna.agentId} handed it to ${juno.agentId}; leave it to them.`;
+    expect(workChangeOf(handed, session, haru)?.text).toContain(said);
+    const after = workChangeOf(resultBy(handed, juno), session, haru);
+    expect(after?.text).toContain(said);
+    // Told by the hand-over's own revision, so the new worker's result does not say it again.
+    expect(after?.revision).toBe(handed.records.get(work)!.revision);
+  });
+
+  // Nari on #3127: each of these left the turn's conversation without a word.
+  it("says that the turn's work went to another conversation of the same agent", () => {
+    const ledger = haruWorks();
+    const elsewhere = { ...haru, workspaceId: `wsp_${"f".repeat(24)}` } as const;
+    const handed = apply(ledger, handWork(ledger, { itemId: work, by: yuna, to: elsewhere }));
+    const said = `${yuna.agentId} handed it to your conversation ${elsewhere.workspaceId}; leave it to that one.`;
+    expect(workChangeOf(handed, session, haru)?.text).toContain(said);
+    // That conversation has the work: a turn for it there hears of no hand-over.
+    expect(workChangeOf(calledFor(handed, work), session, elsewhere)).toBeNull();
+  });
+
+  it("says that a question the turn answers is no longer asked of it", () => {
+    let ledger = given(haruWorks(), below, haru, juno, work);
+    ledger = given(ledger, part, juno, eren, below);
+    ledger = apply(ledger, askWork(ledger, { itemId: part, by: eren, to: haru }));
+    ledger = calledFor(ledger, part);
+    expect(workChangeOf(ledger, session, haru)).toBeNull();
+    const move = handWork(ledger, { itemId: part, by: juno, to: mira, changedFiles: true });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `it is with ${mira.agentId} now; nothing more is asked of you here.`,
+    );
+    // Haru's own answer ends its part too: the turn knows, whatever comes after it.
+    const answered = apply(ledger, returnWork(ledger, { itemId: part, by: haru }));
+    expect(workChangeOf(answered, session, haru)).toBeNull();
+    expect(workChangeOf(resultBy(answered, eren, part), session, haru)).toBeNull();
+  });
+
+  it("reads the last part the conversation lost, not an earlier one", () => {
+    // Haru hands a step of its own to Juno, and stays the one its result is for.
+    let ledger = given(haruWorks(), below, haru, haru, work);
+    ledger = apply(ledger, handWork(ledger, { itemId: below, by: haru, to: juno }));
+    ledger = calledFor(resultBy(ledger, juno, below), below);
+    const move = handWork(ledger, { itemId: work, by: yuna, to: eren });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `its result is for ${eren.agentId} now`,
+    );
+  });
+
+  it("says whose a result is once the work above it was handed on", () => {
+    let ledger = given(haruWorks(), below, haru, juno, work);
+    ledger = calledFor(resultBy(ledger, juno, below), below);
+    const move = handWork(ledger, { itemId: work, by: yuna, to: eren });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `its result is for ${eren.agentId} now; nothing more is asked of you here.`,
+    );
+  });
+
   it("says what somebody else did to the record the turn is for", () => {
     const ledger = haruWorks();
     expect(workChangeOf(ledger, session, haru)).toBeNull();
@@ -137,6 +230,8 @@ describe("a running worker told its work changed (ADR-0700)", () => {
     // Haru hands it on itself: the turn knows.
     const handed = apply(ledger, handWork(ledger, { itemId: work, by: haru, to: juno }));
     expect(workChangeOf(handed, session, haru)).toBeNull();
+    // Nor is the new worker's result a hand-over by somebody else.
+    expect(workChangeOf(resultBy(handed, juno), session, haru)).toBeNull();
     // Haru asks Yuna: the turn knows; only Yuna's answer is said (pli_d1c21572).
     const asked = apply(ledger, askWork(ledger, { itemId: work, by: haru, to: yuna }));
     expect(workChangeOf(asked, session, haru)).toBeNull();
@@ -188,7 +283,7 @@ describe("the pre-tool hook's line of changed work", () => {
   }
 
   /** Haru's session runs the turn for the work Yuna gave it; each tool call runs its hook. */
-  async function haruRunning() {
+  async function haruRunning(preparedAt = now) {
     const state = await mkdtemp(resolve(tmpdir(), "lervo-work-change-state-"));
     directories.push(state);
     process.env.LERVO_USER_STATE_DIRECTORY = state;
@@ -204,7 +299,7 @@ describe("the pre-tool hook's line of changed work", () => {
       argumentDigest: `sha256:${"0".repeat(64)}`,
       settingsDigest: null,
       mcpConfigDigest: null,
-      preparedAt: now,
+      preparedAt,
       agentId: haru.agentId,
     });
     await change(checkout, (ledger) =>
@@ -239,7 +334,7 @@ describe("the pre-tool hook's line of changed work", () => {
       await storage.close();
     }
     /** Haru's next tool call, or its subagent's when one is named. */
-    const toolCall = async (subagentId?: string) => {
+    const toolCall = async (subagentId?: string, workingDirectory = checkout) => {
       const out: string[] = [];
       await answerKnowledgeHook(
         {
@@ -248,17 +343,23 @@ describe("the pre-tool hook's line of changed work", () => {
           toolName: "Bash",
           toolInput: { command: "ls" },
           toolUseId: null,
-          workingDirectory: checkout,
+          workingDirectory,
           ...(subagentId === undefined ? {} : { subagentId }),
         },
         "claude",
-        { cwd: checkout, stdout: (line) => out.push(line) },
+        { cwd: workingDirectory, stdout: (line) => out.push(line) },
         new Date(now),
       );
       return out.join("");
     };
     return { checkout, toolCall };
   }
+
+  /** How often, by cause, the hook could not finish telling a change of work. */
+  const missesIn = async (checkout: string) =>
+    ((await readHookDeliveryMisses(checkout))?.misses ?? [])
+      .filter(({ delivery }) => delivery === "work_change")
+      .map(({ cause, count }) => [cause, count]);
 
   it("names the record somebody dropped at the next tool call, once", async () => {
     const { checkout, toolCall } = await haruRunning();
@@ -320,6 +421,130 @@ describe("the pre-tool hook's line of changed work", () => {
     const told = await toolCall();
     expect(told).toContain(side);
     expect(told).not.toContain(HEAD);
+  });
+
+  it.each([
+    ["a change", true],
+    ["how far it read with nothing to tell", false],
+  ])(
+    "says and records that it could not claim %s; the next tool call reads it",
+    async (_, tells) => {
+      const { checkout, toolCall } = await haruRunning();
+      if (tells) {
+        await toolCall();
+        await answerSide(checkout);
+      }
+      const inTheWay = `${workToldPath()}.lock`;
+      await rm(inTheWay, { force: true });
+      await mkdir(inTheWay);
+      const said = await toolCall();
+      expect(said).toContain("hook_delivery_unfinished (work_change: failed");
+      expect(said).not.toContain(side);
+      expect(await missesIn(checkout)).toEqual([["failed", 1]]);
+      await rm(inTheWay, { recursive: true });
+      expect((await toolCall()).includes(side)).toBe(tells);
+      expect(await toolCall()).not.toContain(side);
+      expect(await missesIn(checkout)).toEqual([["failed", 1]]);
+    },
+  );
+
+  // Orin on #3046: one place for all repositories kept the larger count of another one's changes.
+  it("tells its own repository's changes after a call in one with more of them", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const elsewhere = await storeRepository(directories);
+    for (const n of [1, 2, 3, 4, 5])
+      await answerSide(elsewhere, `pli_00000000000000000000001${n}`, `Check part ${n}`);
+    await toolCall(undefined, elsewhere);
+    await answerSide(checkout);
+    expect(await toolCall()).toContain(side);
+    expect(await toolCall()).not.toContain(side);
+  });
+
+  // Orin on #3046: calls made side by side each read the change before one of them kept it as told.
+  it("tells a change in one of the tool calls made side by side", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const answers = await Promise.all([toolCall(), toolCall(), toolCall(), toolCall()]);
+    expect(answers.filter((answer) => answer.includes(side))).toHaveLength(1);
+    expect(await missesIn(checkout)).toEqual([]);
+  });
+
+  it("still tells the call it took when another tool call claims the change first", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    await offerSide();
+    await answerSide(checkout, other, "Check the notes");
+    const take = WorkOffers.prototype.take;
+    let first = "";
+    const between = vi.spyOn(WorkOffers.prototype, "take").mockImplementationOnce(async function (
+      this: WorkOffers,
+      ...args
+    ) {
+      const taken = await take.apply(this, args);
+      first = await toolCall();
+      return taken;
+    });
+    const second = await toolCall();
+    between.mockRestore();
+    expect([first.includes(CALL), first.includes("Check the notes")]).toEqual([false, true]);
+    expect([second.includes(CALL), second.includes("Check the notes")]).toEqual([true, false]);
+  });
+
+  it("puts an offered call back when it could not claim the change beside it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    await offerSide();
+    await answerSide(checkout, other, "Check the notes");
+    const inTheWay = `${workToldPath()}.lock`;
+    await rm(inTheWay, { force: true });
+    await mkdir(inTheWay);
+    expect(await toolCall()).not.toContain(CALL);
+    await rm(inTheWay, { recursive: true });
+    const next = await toolCall();
+    expect(next).toContain(CALL);
+    expect(next).toContain("Check the notes");
+  });
+
+  // Orin on #3046: the second one put the place back past what the first one had given back.
+  it("loses no change when a session's first two answers both go out without it", async () => {
+    const { checkout, toolCall } = await haruRunning("2026-12-03T03:00:00.000Z");
+    // A tool call would make it, and would also be the session's first read.
+    await mkdir(resolve(checkout, ".lervo/state"), { recursive: true });
+    await answerSide(checkout);
+    const first = (await linesWithin(checkout, 10_000))!;
+    expect(first.text).toContain(side);
+    await answerSide(checkout, other, "Check the notes");
+    const second = (await linesWithin(checkout, 10_000))!;
+    expect(second.text).toContain("Check the notes");
+    expect(second.text).not.toContain(side);
+    await first.withheld(1_000);
+    await second.withheld(1_000);
+    const next = await toolCall();
+    expect(next).toContain(side);
+    expect(next).toContain("Check the notes");
+  });
+
+  // Orin on #3046: a cold process took 34 calls to read this repository's history.
+  it("says once that the work is not read yet, counts each time, and says it anew after a read", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    const inNoTime = async () => {
+      const ample = limitedTo({ workChange: 0 });
+      try {
+        return (await toolCall()).includes("hook_delivery_unfinished (work_change: deadline)");
+      } finally {
+        ample();
+      }
+    };
+    expect([await inNoTime(), await inNoTime(), await inNoTime()]).toEqual([true, false, false]);
+    expect(await missesIn(checkout)).toEqual([["deadline", 3]]);
+    await toolCall();
+    expect(await inNoTime()).toBe(true);
   });
 
   it("tells an offered call first, once, in place of its record's line elsewhere", async () => {
@@ -404,15 +629,25 @@ describe("the pre-tool hook's line of changed work", () => {
       await held;
     });
     await isLocked;
-    expect(await toolCall()).not.toContain(CALL);
-    // Freed within the lock's own two seconds, so a take still waiting for it would take the call.
+    const abandoned: Promise<unknown>[] = [];
+    watchAbandonedTerminalWork((running) => abandoned.push(running));
+    const ample = limitedTo({ workChange: 500 });
+    try {
+      const without = await toolCall();
+      expect(without).not.toContain(CALL);
+      expect(without).toContain("hook_delivery_unfinished (work_change: ");
+    } finally {
+      watchAbandonedTerminalWork(null);
+      ample();
+    }
+    // A take still waiting for the lock would take the call once it is free.
     release();
     await holder;
-    await new Promise((done) => setTimeout(done, 300));
+    await Promise.allSettled(abandoned);
     expect(await offers.told(session)).toEqual([]);
     expect(await toolCall()).toContain(CALL);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
-  }, 15_000);
+  });
 
   // pli_fe059a9c: the deadline's timer can fire before `performance.now()` reaches the deadline, so
   // a take that got the offers' file then could finish after the hook answered without the call,
@@ -423,6 +658,7 @@ describe("the pre-tool hook's line of changed work", () => {
     await answerSide(checkout);
     await toolCall();
     const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
     const take = WorkOffers.prototype.take;
     let answered!: () => void;
     const out = new Promise<void>((done) => (answered = done));
@@ -432,24 +668,33 @@ describe("the pre-tool hook's line of changed work", () => {
       ...args
     ) {
       const taken = await take.apply(this, args);
+      vi.advanceTimersByTime(500);
       await out;
       return taken;
     });
     const abandoned: Promise<unknown>[] = [];
     watchAbandonedTerminalWork((running) => abandoned.push(running));
+    const ample = limitedTo({ workChange: 500 });
+    clockOfTheTest();
     try {
       expect(await toolCall()).not.toContain(CALL);
     } finally {
+      vi.useRealTimers();
       watchAbandonedTerminalWork(null);
       late.mockRestore();
+      ample();
     }
     answered();
     await Promise.allSettled(abandoned);
     expect(abandoned.length).toBeGreaterThan(0);
     expect(await offers.told(session)).toEqual([]);
-    expect(await toolCall()).toContain(CALL);
+    // The turn's own line was lost then too: it was kept as told before the answer went out.
+    const next = await toolCall();
+    expect(next).toContain(CALL);
+    expect(next).toContain(`${work} \\"Merge the branch\\": ${yuna.agentId} dropped it`);
+    expect(await toolCall()).not.toContain(work);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
-  }, 15_000);
+  });
 
   /** Haru's next lines, read with the room the hook's answer leaves them. */
   function linesWithin(checkout: string, characters: number) {
@@ -613,7 +858,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await crowded("2026-12-03T04:00:59.000Z")).toBeNull();
     const late = await crowded("2026-12-03T04:01:00.000Z");
     expect(late?.text).toContain(call.brief);
-    await late!.withheld();
+    await late!.withheld(1_000);
     expect(contextOf(await toolCall())).toContain(call.text);
   });
 

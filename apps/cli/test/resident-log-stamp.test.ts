@@ -20,11 +20,15 @@ vi.mock("../src/knowledge-host-residents.js", () => ({
   startHostKnowledgeResidents: (input: {
     activity: ResidentActivity;
     onCycle: (root: string, result: unknown, cost: unknown) => void;
-    onFailure: (root: string, error: unknown, subject?: string) => void;
+    onFailure: (root: string, error: unknown, subject: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle("/work/repo", { status: "processed" }, { gitProcesses: 1 });
-      input.onFailure("/work/repo", new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      input.onFailure(
+        "/work/repo",
+        new RepositoryKnowledgeError("source_bytes_changed", "x"),
+        "convergence",
+      );
       await input.activity.cycle(async () =>
         input.onFailure("/work/repo", { code: "git_ignored_paths_unavailable" }, "health_refresh"),
       );
@@ -49,11 +53,11 @@ vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => ({
   startAutonomousKnowledgeWorker: (input: {
     activity: ResidentActivity;
     onCycle: (result: unknown) => void;
-    onFailure: (error: unknown, subject?: string) => void;
+    onFailure: (error: unknown, subject: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle({ status: "processed" });
-      input.onFailure(new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      input.onFailure(new RepositoryKnowledgeError("source_bytes_changed", "x"), "convergence");
       await input.activity.cycle(async () =>
         input.onFailure({ code: "git_ignored_paths_unavailable" }, "health_refresh"),
       );

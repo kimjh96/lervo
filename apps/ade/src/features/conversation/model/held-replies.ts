@@ -1,6 +1,7 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
-import { attachedFiles } from "./files";
+import { storedNumber, storeNumber } from "./card-number";
+import { attachedFiles } from "./message-files";
 import { recordedFiles, recordFiles } from "./kept-files";
 import {
   forgetImages,
@@ -99,8 +100,13 @@ function writeHeld(drafts: Drafts, draftKey: string, replies: readonly HeldReply
   }
 }
 
-/** Whether the card's draft is `reply`, or what the app had not yet cleared of it. */
+/**
+ * Whether the card's draft is `reply`, or what the app had not yet cleared of it. The number says so
+ * too when the disk kept the draft as it was before its last words.
+ */
 function stillInCard(drafts: Drafts, draftKey: string, reply: HeldReply): boolean {
+  const number = storedNumber(drafts, draftKey);
+  if (number !== null && number.messageId === reply.messageId) return true;
   const { text, paths } = attachedFiles(reply.text);
   return (
     drafts.read(draftKey).trim() === text &&
@@ -130,6 +136,7 @@ export class HeldReplies {
       recordImages(this.drafts, this.draftKey, []);
       recordFiles(this.drafts, this.draftKey, []);
       this.drafts.write(this.draftKey, "");
+      storeNumber(this.drafts, this.draftKey, null);
     }
     this.kept = held.flatMap(({ kept }) => kept);
     return held;

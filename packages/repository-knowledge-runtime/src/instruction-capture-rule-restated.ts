@@ -14,6 +14,7 @@ import {
 import { ruleSourceOf, type RuleSourceRecord } from "./instruction-capture-rule-source-record.js";
 import {
   newestSaidAt,
+  readRuleSource,
   updateRuleSource,
   withCheckAlone,
   type RuleSource,
@@ -37,6 +38,15 @@ export function turnsSaidSince(
     .filter(({ messageId }) => messageId === null || !held.has(messageId))
     .filter(({ saidAt }) => saidAt !== null && (known === null || saidAt > known))
     .sort((left, right) => (left.saidAt! < right.saidAt! ? -1 : 1));
+}
+
+/** Whether a turn states the rule later than its source knows; otherwise the turns add nothing. */
+export async function saysRuleAnew(
+  root: string,
+  ruleId: string,
+  turns: readonly RuleSourceTurn[],
+): Promise<boolean> {
+  return turnsSaidSince(await readRuleSource(root, ruleId), turns).length > 0;
 }
 
 /** The words of the owner's newest statement of a rule; null when it was stated only once. */

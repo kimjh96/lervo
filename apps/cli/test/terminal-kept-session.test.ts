@@ -36,6 +36,23 @@ describe("the session state one delivery keeps", () => {
     expect(subagent.adjusted).not.toHaveProperty("everyReplyRecorded");
   });
 
+  it("holds what the context held already from then on, beside what another delivery wrote", async () => {
+    const input = await owner();
+    const kept = await readKeptSession(input);
+    const other = await readKeptSession(input);
+    const before = kept.adjusted;
+    await other.keep({ ...before, delivered: { rule_other: "a" } });
+    await kept.carry(before, { ...before, delivered: { rule_start: "b" } });
+    expect(kept.adjusted.delivered).toEqual({ rule_start: "b" });
+    const both = { rule_other: "a", rule_start: "b" };
+    expect((await readKeptSession(input)).adjusted.delivered).toEqual(both);
+    await kept.add(recorded(kept.adjusted));
+    expect((await readKeptSession(input)).adjusted).toMatchObject({
+      delivered: both,
+      everyReplyRecorded: "context",
+    });
+  });
+
   it("throws the delivery's failure together with that of the write beside it", async () => {
     const { adjusted } = await readKeptSession(await owner());
     const delivery = new Error("record failed");

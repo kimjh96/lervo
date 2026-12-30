@@ -2,6 +2,7 @@ import type {
   DocumentFreshnessFindingSource,
   DocumentFreshnessFindingSuspicion,
   DocumentFreshnessFindingV1,
+  DocumentFreshnessNamedObject,
   DocumentFreshnessPathChange,
   DocumentFreshnessPublicationGroup,
   DocumentFreshnessReason,
@@ -43,6 +44,7 @@ function compare(left: string, right: string): number {
 /** A queued suspicion as the finding sees it: its reasons and the revision before the change. */
 export interface DocumentFreshnessFindingSuspicionInput {
   baseRevision: string | null;
+  raisedAt: string;
   reasons: readonly DocumentFreshnessFindingSuspicion[];
 }
 
@@ -60,6 +62,7 @@ export function documentFreshnessFinding(input: {
   connectedPathChanges: readonly DocumentFreshnessPathChange[];
   references: readonly DocumentFreshnessReference[];
   removedNames?: readonly DocumentFreshnessRemovedName[];
+  namedObjects?: readonly DocumentFreshnessNamedObject[];
   publicationGroup: DocumentFreshnessPublicationGroup;
   supersededBy: string | null;
   detectedAt: string;
@@ -100,6 +103,9 @@ export function documentFreshnessFinding(input: {
   );
   if (removedNames.length > 0) reasons.add("code_name_removed");
   if (input.supersededBy !== null) reasons.add("superseded_by");
+  const namedObjects = [...(input.namedObjects ?? [])].sort((left, right) =>
+    compare(left.path, right.path),
+  );
   const body = {
     schemaVersion: 1 as const,
     sources: [...new Set(input.sources)].sort(compare),
@@ -113,11 +119,13 @@ export function documentFreshnessFinding(input: {
     supersededBy: input.supersededBy,
     ...(suspicions.length === 0 ? {} : { suspicions }),
     ...(removedNames.length === 0 ? {} : { removedNames }),
+    ...(namedObjects.length === 0 ? {} : { namedObjects }),
   };
-  // The revision a finding was observed at is not its identity: path changes carry their object
-  // hashes, so an unrelated commit leaves the finding, its attempts, debt, and holds unchanged.
+  // The revision a finding was observed at is not its identity: path changes and
+  // named objects carry their object hashes, so an unrelated commit leaves the finding, its attempts, debt, and holds unchanged.
   return {
     ...body,
+    ...(input.suspicion === null ? {} : { suspicionRaisedAt: input.suspicion.raisedAt }),
     currentRevision: input.currentRevision,
     findingDigest: sha256(canonicalJson(body)),
     detectedAt: input.detectedAt,

@@ -1,6 +1,7 @@
 // ADR-0945: the day report's lines that say how many breaks of each rule were sent back, by a held
 // `Stop` and at the next tool call, and what followed. A report written before Lervo counted them
 // says so, and records that could not be read name their code; neither reads as nothing sent back.
+import { messageText } from "@lervo/message-catalog";
 import type {
   HeldRuleCounts,
   NextCallRuleCounts,
@@ -19,6 +20,12 @@ const endedPart = ({ ruleEnded }: Partial<NextCallRuleCounts>) =>
   ruleEnded === undefined || ruleEnded === 0
     ? ""
     : ` · ${ruleEnded} not delivered, their rule ended`;
+
+/** Promises a record opened since covers. A report written before Lervo asked them again has none. */
+const coveredPart = ({ covered }: Partial<NextCallRuleCounts>) =>
+  covered === undefined || covered === 0
+    ? ""
+    : ` · ${messageText("ownerRules.promisesCovered", { count: covered })}`;
 
 /** The day report's send-back lines. */
 export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): string[] {
@@ -42,7 +49,7 @@ export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): str
     ...section.rules.flatMap(({ ruleId, held, nextCall }) => [
       `  ${ruleId}`,
       `    at the turn's end: ${counted(held.sentBack, "turn")} · ${followed(held)}${held.unnamed === 0 ? "" : ` · ${held.unnamed} more held, for which rule not recorded`}`,
-      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered}${endedPart(nextCall)} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
+      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered}${endedPart(nextCall)}${coveredPart(nextCall)} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
     ]),
     ...short,
   ];

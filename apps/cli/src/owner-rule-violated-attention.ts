@@ -5,6 +5,8 @@
 import type { OwnerRuleViolatedAttentionItemV1 } from "@lervo/application-contract";
 import { OWNER_RULE_JUDGMENT_ERROR_TEXT, turnSubjectSource } from "@lervo/repository-knowledge";
 import {
+  brokenAgainRule,
+  heldCorrection,
   ruleSendBackCounts,
   uncheckedCorrections,
   type RuleSendBackRow,
@@ -36,6 +38,7 @@ function judgedViolations(
 ): Map<string, JudgedViolations> {
   const groups = new Map<string, JudgedViolations>();
   const unjudgedCorrections = uncheckedCorrections(entries, now);
+  const byTurn = new Map(entries.map((entry) => [entry.turnKey, entry]));
   for (const entry of entries) {
     if (now.getTime() - Date.parse(entry.at) > DAY_MS) continue;
     // An earlier turn's after-hold violations are the holding turn's, counted on its entry.
@@ -58,7 +61,12 @@ function judgedViolations(
       // Entries read oldest first, so the last one written is the newest.
       group.quote = ofRule.at(-1)!.quote;
       group.session = entry.session ?? null;
-      if (entry.heldFor?.includes(ruleId) === true && unjudgedCorrections.has(entry))
+      // A break confirmed after the hold is `brokenAgain`, though the judgment did not finish.
+      if (
+        entry.heldFor?.includes(ruleId) === true &&
+        unjudgedCorrections.has(entry) &&
+        !brokenAgainRule(heldCorrection(entry, byTurn), ruleId)
+      )
         group.correctionUnchecked += 1;
       groups.set(key, group);
     }
@@ -173,6 +181,7 @@ const NOTHING_SENT_BACK: Pick<RuleSendBackRow, "held" | "nextCall"> = {
     notKnown: 0,
     undelivered: 0,
     ruleEnded: 0,
+    covered: 0,
     foundOnlyByLineCheck: 0,
   },
 };

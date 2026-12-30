@@ -4,6 +4,8 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryDormancyText,
+  agentMemoryOutdatedNote,
+  agentMemoryWrittenAt,
   sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
@@ -12,8 +14,9 @@ import {
   agentMemoryWritable,
   measureAgentMemoryUse,
   readAgentMemory,
+  readAgentMemoryItems,
   readKnowledgeRuleSetDigest,
-  readKnowledgeStore,
+  readKnowledgeStoreHead,
   recallAgentMemory,
   recordKnowledgeDelivery,
   type AgentMemoryRecall,
@@ -46,7 +49,7 @@ const READ_UNRECORDED = {
 const RECALL_INCOMPLETE = {
   code: "agent_memory_recall_incomplete",
   text: ({ unreadable, unowned, unsearched }: Omit<AgentMemoryRecall, "results">) =>
-    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older replaced texts are past the limit of one recall.`,
+    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} others are past the limit of one recall or came while it ran.`,
 } as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
@@ -55,7 +58,7 @@ function source(entry: AgentMemoryEntry): string {
   const conversation = entry.workspaceId ?? "no conversation";
   const turn =
     entry.source.workDigest === null ? "" : `, turn ${entry.source.workDigest.slice(7, 19)}`;
-  return `${entry.source.origin} in ${conversation}${turn}, ${entry.recordedAt}`;
+  return `${entry.source.origin} in ${conversation}${turn}, ${agentMemoryWrittenAt(entry)}`;
 }
 
 /** Canon wins over memory: a held entry is named so wherever it is read. */
@@ -75,7 +78,7 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
   const held = heldBy(entry);
   return [
     held === null
-      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${unchecked}`
+      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${agentMemoryOutdatedNote(entry)}${unchecked}`
       : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
     entry.text,
     `Source: ${source(entry)}.`,
@@ -83,8 +86,9 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
 }
 
 /**
- * What the read commands know of the agent's current entries: which items canon holds back, so
- * no version of them is given as memory, and which no check against the owner rules settled.
+ * What the read commands know of the `current` entries they were asked for: which items canon holds
+ * back, so no version of them is given as memory, and which no check against the owner rules
+ * settled.
  */
 async function canonView(
   storage: Parameters<typeof readAgentMemory>[0],
@@ -100,7 +104,9 @@ async function canonView(
       .filter((stored) => heldBy(stored.entry) === null)
       .map((stored) => [stored.itemId, stored.entry.text]),
   );
-  const ruleSetDigest = await readKnowledgeRuleSetDigest(storage, root).catch(() => null);
+  const ruleSetDigest = await Promise.resolve()
+    .then(() => readKnowledgeRuleSetDigest(storage, root, readKnowledgeStoreHead(storage)))
+    .catch(() => null);
   const unchecked =
     ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
   const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
@@ -188,7 +194,7 @@ function writeRead(
     agentId,
     adapter: "cli",
     turnDigest: sha256(`${sessionId}\0${asked}`),
-    version: readKnowledgeStore(storage).version,
+    version: readKnowledgeStoreHead(storage).version,
     trigger: "recall",
     decision: "context",
     selectedRuleIds: [],
@@ -252,10 +258,8 @@ export async function runAgentMemoryReadCommand(
     const sessionId = values.session ?? caller.session.providerSessionId;
     try {
       if (action === "show") {
-        const entries = (await readAgentMemory(storage, agentId)).entries;
-        const canon = await canonView(storage, roots.evidenceRoot, entries);
-        const chosen =
-          rest[0] === undefined ? entries : entries.filter((s) => s.entry.subject === rest[0]);
+        const chosen = (await readAgentMemory(storage, agentId, rest[0])).entries;
+        const canon = await canonView(storage, roots.evidenceRoot, chosen);
         if (json)
           io.stdout(
             `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map(canon.redact) }, null, 2)}\n`,
@@ -289,7 +293,11 @@ export async function runAgentMemoryReadCommand(
       const canon = await canonView(
         storage,
         roots.evidenceRoot,
-        (await readAgentMemory(storage, agentId)).entries,
+        await readAgentMemoryItems(
+          storage,
+          agentId,
+          found.map(({ itemId }) => itemId),
+        ),
       );
       // No version of an item canon holds back reaches a session as memory: the one before the
       // hold has the same text. Each is recorded omitted.

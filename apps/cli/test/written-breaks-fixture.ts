@@ -1,6 +1,6 @@
 // A checkout whose owner rules stand in the store and whose commit was judged to break one of them
 // (ADR-0968, ADR-1020), for the tests of what follows: its delivery, its answers, and their review.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -10,6 +10,7 @@ import {
   updateWrittenRecord,
   writtenBreakState,
 } from "@lervo/repository-knowledge-runtime";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
@@ -26,6 +27,13 @@ const roots: string[] = [];
 /** Has `directory` removed after the test. */
 export const removedAfterTest = (directory: string): void => void roots.push(directory);
 let home = "";
+
+const STATE = ".lervo/state/knowledge";
+/** Where the records of written breaks are kept, one file for each checkout, and their lock. */
+export const recordsOf = (root: string) => resolve(root, STATE, "written-breaks");
+export const recordsLockOf = (root: string) => resolve(root, STATE, "written-breaks.lock");
+/** Where each session's checkouts are listed. */
+export const listsOf = (root: string) => resolve(root, STATE, "written-sessions");
 
 /** Gives each test its own user state directory. */
 export function useWrittenBreaksHome(): void {
@@ -142,4 +150,17 @@ export async function brokenOften(count: number) {
     { waitMs: 1_000 },
   );
   return { root, checkout };
+}
+
+/** Runs `use` while another writer holds the breaks' record of the checkout at `root`. */
+export async function whileBreaksHeld<T>(root: string, use: () => Promise<T>): Promise<T> {
+  // The store alone knows its lock: a write in an empty directory shows which file it takes.
+  const empty = await mkdtemp(resolve(tmpdir(), "lervo-written-lock-"));
+  removedAfterTest(empty);
+  const nothing = () => ({ record: null, result: undefined });
+  await updateWrittenRecord(empty, empty, nothing, { waitMs: 1_000 });
+  const files = await readdir(empty, { recursive: true });
+  const locks = files.filter((name) => name.endsWith(".lock"));
+  expect(locks).toHaveLength(1);
+  return withSqliteFileLock(resolve(root, locks[0]!), use, { waitMs: 1_000 });
 }

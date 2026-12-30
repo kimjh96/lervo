@@ -158,6 +158,8 @@ describe("agent memory against canon (ADR-0693)", () => {
     });
     const [held] = (await readAgentMemory(storage, agentId)).entries;
     expect(held?.entry.heldAgainstCanon).toMatchObject({ ruleIds: [ruleId] });
+    // What its words rest on is still compared with when they were written (ADR-1087).
+    expect(held?.entry.writtenAt).toBe(decision.recordedAt);
     // The held version itself is not checked again against the same rule set.
     expect(await check(storage)).toMatchObject({
       checked: 0,
@@ -179,8 +181,9 @@ describe("agent memory against canon (ADR-0693)", () => {
         entries: deliverable,
         states: new Map(),
         trigger: { kind: "action", action: "merge" },
-        delivered: {},
+        given: { delivered: {}, before: {} },
         characterLimit: 1500,
+        aboveCharacterLimit: 1500,
       }),
     ).toMatchObject({ text: "", omittedMemory: [{ reason: "against_canon" }] });
   });

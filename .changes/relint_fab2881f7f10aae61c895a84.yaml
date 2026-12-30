@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fab2881f7f10aae61c895a84"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When you tell one agent something that changes an instruction it already holds, the new words now take the old one's place. If Lervo cannot tell which instruction they change, nothing changes and the notice says why."

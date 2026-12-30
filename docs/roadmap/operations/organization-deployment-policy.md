@@ -1,5 +1,7 @@
 # Organization deployment policy and runtime credentials
 
+> Historical: [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the organization deployment policy and runtime credential grants.
+
 Status: `complete`
 As of: 2026-08-27
 Completed: 2026-08-27
@@ -40,7 +42,7 @@ Local execution remains available without an organization policy, Hub, or extern
 
 ## Follow-up scope
 
-- The owner-only file bootstrap adapter is implemented in the [runtime credential source roadmap](organization-runtime-credential-sources.md); installed Node composition remains pending.
+- The owner-only file bootstrap adapter is implemented in the [runtime credential source roadmap](organization-runtime-access-sources.md); installed Node composition remains pending.
 - Concrete Vault, KMS, operating-system keychain, or workload-identity adapters after an organization selects its authority.
 - Durable organization-policy, grant, revocation, and receipt storage and related events.
 - Installed organization rollout execution, durable coordination, and unattended cross-version automation.
@@ -54,4 +56,4 @@ The organization Node enrollment and gradual rollout contract is complete in [it
 - [Hub and Node coordination](../../specifications/coordination/hub-and-node.md)
 - [Repository Node fleet](../coordination/repository-node-fleet.md)
 - [Organization Node fleet rollout](organization-node-fleet-rollout.md)
-- [Organization runtime credential sources](organization-runtime-credential-sources.md)
+- [Organization runtime credential sources](organization-runtime-access-sources.md)

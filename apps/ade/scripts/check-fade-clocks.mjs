@@ -4,7 +4,7 @@
 // app a conversation opened after the window came back ran 53 ms and showed its fade at 0.17 on the
 // first frame. The page binds every motion to its first frame, as the app's composition root does.
 //
-// This check builds `harness/fade-clocks`, opens it in a headless WebKit on the real clock, and
+// This check builds `test/harness/fade-clocks`, opens it in a headless WebKit on the real clock, and
 // plays each kind of motion shown, hidden, and shown again, each change inside a task that runs on
 // after it: once for `SHORT_TASK_MS`, and once for longer than the page's longest motion, which
 // ended every motion before its first frame (pli_7dcd3003). Every motion the change starts must

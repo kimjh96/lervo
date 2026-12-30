@@ -1,9 +1,11 @@
 import { prepareTerminalInstructionPreamble } from "./terminal-instruction-context.js";
+import type { TurnLine } from "./terminal-turn-lines.js";
 import { extractTerminalFindAnchors, formatTerminalFindPointer } from "./terminal-find-anchors.js";
 import { documentIdForPath, observeContextPreparation } from "@lervo/context";
 import {
   listCanonicalizationCandidates,
   sha256,
+  type DocumentUnlinkedLine,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
@@ -39,7 +41,7 @@ import {
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
-import { freshnessTurnDeltaLines } from "./terminal-freshness-turn-end.js";
+import { freshnessTurnDelta, NO_FRESHNESS_TURN_DELTA } from "./terminal-freshness-turn-delta.js";
 import {
   OWNER_RULE_REPEATS_UNREAD,
   ownerRuleRepeatPromptLines,
@@ -61,19 +63,24 @@ export {
  * `lervo knowledge freshness suspects` away.
  */
 function optionalTurnLines(
-  pointers: Parameters<typeof formatTerminalFindPointer>[0][],
-  { repeats, stillSuspect }: SessionTurnLines,
+  pointers: readonly TurnLine[],
+  { repeats, summary, stillSuspect, unlinked, turnEndUnread }: SessionTurnLines,
   governance: { readonly line: string } | null,
   learned: { readonly line: string } | null,
   work: readonly string[],
-): string[] {
+): TurnLine[] {
+  const of = (kind: TurnLine["kind"], texts: readonly (string | undefined)[]): TurnLine[] =>
+    texts.flatMap((text) => (text === undefined ? [] : [{ kind, text }]));
   return [
-    ...pointers.map(formatTerminalFindPointer),
-    ...repeats,
-    ...(governance === null ? [] : [governance.line]),
-    ...stillSuspect,
-    ...(learned === null ? [] : [learned.line]),
-    ...work,
+    ...pointers,
+    ...of("repeat", repeats),
+    ...of("governance", [governance?.line]),
+    ...of("unlinked", [unlinked?.line]),
+    ...of("turnEnd", [turnEndUnread ?? undefined]),
+    ...of("summary", [summary ?? undefined]),
+    ...of("suspect", stillSuspect),
+    ...of("learned", [learned?.line]),
+    ...of("work", work),
   ];
 }
 
@@ -196,24 +203,22 @@ export async function prepareCompactTerminalPromptContext(
   // ADR-0538: exact anchors point at named skills, decisions, and nested instructions. A prompt is
   // partial evidence of scope, so anchors never narrow owner-rule selection.
   const anchors = extractTerminalFindAnchors(input.prompt, repositorySnapshot.files);
+  const pointerLines = anchors.pointers.map((pointer) => ({
+    kind: "pointer" as const,
+    text: formatTerminalFindPointer(pointer),
+  }));
   const instructions = await prepareTerminalInstructionPreamble({
     root: input.root,
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    optionalLines: optionalTurnLines(
-      anchors.pointers,
-      session,
-      governance,
-      learned,
-      query.work.lines,
-    ),
+    turnLines: optionalTurnLines(pointerLines, session, governance, learned, query.work.lines),
     sourceSnapshotId,
     record: input.recordQuality ?? true,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.
   const selectedPointers = anchors.pointers
-    .slice(0, instructions.optionalLineCount)
+    .filter((_, index) => instructions.shownLines.includes(pointerLines[index]!))
     .map(({ path, contentHash, kind }) => ({ path, contentHash, kind }));
   const selected = selectedPointers.map((pointer) => ({
     sourceId: documentIdForPath(pointer.path),
@@ -247,6 +252,9 @@ export async function prepareCompactTerminalPromptContext(
     workstream,
     attention,
     ...(learned === null || learned.shows === null ? {} : { learnedNotice: learned.shows }),
+    ...(session.summary === null ? {} : { summaryChange: session.summary }),
+    ...(session.unlinked === null ? {} : { unlinkedDocuments: session.unlinked }),
+    ...(session.turnEndUnread === null ? {} : { turnEndUnread: session.turnEndUnread }),
     ...(governance === null || governance.shows === null ? {} : { governance: governance.shows }),
     grounding: abstainedGrounding(requestDigest, query.queryProjection.receipt),
     durableInstruction: { ...IGNORED_DURABLE_INSTRUCTION, reasonIds: [...RETRIEVAL_ONLY] },
@@ -281,8 +289,14 @@ function abstainedGrounding(
 
 /** The lines a turn is shown for its own session and agent. */
 interface SessionTurnLines {
+  /** ADR-0716: how the session's newest ended turn changed the summary set. */
+  readonly summary: string | null;
   /** ADR-0716: documents the session's earlier turn left suspect. */
   readonly stillSuspect: readonly string[];
+  /** ADR-1088: documents that turn left unlinked; told once. */
+  readonly unlinked: DocumentUnlinkedLine | null;
+  /** ADR-0716: what the session's turns left open could not be read. */
+  readonly turnEndUnread: string | null;
   /** ADR-0744, the second step: the agent's repeats of a rule today, with their quotes. */
   readonly repeats: readonly string[];
 }
@@ -295,11 +309,11 @@ async function sessionTurnLines(
   const repeats = ownerRuleRepeatPromptLines(input.root, input.workSession, now).catch(() => [
     OWNER_RULE_REPEATS_UNREAD,
   ]);
-  const [stillSuspect, repeatLines] = await Promise.all([
+  const [{ summary, lines: stillSuspect, unlinked, unread }, repeatLines] = await Promise.all([
     freshnessDelta(input, checkout, now),
     repeats,
   ]);
-  return { stillSuspect, repeats: repeatLines };
+  return { summary, stillSuspect, unlinked, turnEndUnread: unread, repeats: repeatLines };
 }
 
 /**
@@ -327,10 +341,10 @@ function freshnessDelta(
   input: CompactTerminalPromptInput,
   checkout: string,
   now: Date,
-): Promise<string[]> {
+): ReturnType<typeof freshnessTurnDelta> {
   return input.providerSessionId === undefined
-    ? Promise.resolve([])
-    : freshnessTurnDeltaLines({
+    ? Promise.resolve(NO_FRESHNESS_TURN_DELTA)
+    : freshnessTurnDelta({
         root: input.root,
         executionRoot: checkout,
         providerSessionId: input.providerSessionId,

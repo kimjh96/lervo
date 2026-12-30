@@ -1,6 +1,12 @@
 import { documentFreshnessUserOwnedChange } from "./document-freshness-candidate-state.js";
 import { canonicalJson, sha256 } from "./integrity.js";
-import type { DocumentFreshnessCandidateV1 } from "./document-freshness-contract.js";
+import type {
+  DocumentFreshnessCandidateV1,
+  DocumentFreshnessFindingSuspicion,
+  DocumentFreshnessFindingV1,
+} from "./document-freshness-contract.js";
+import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
+import { MAXIMUM_SUSPICION_REASONS } from "./document-freshness-suspicion-queue.js";
 
 export const DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT = sha256(
   "lervo.document-freshness.evidence.v3.relation-suspicions",
@@ -11,6 +17,14 @@ export const DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT = sha256(
     "lervo.document-freshness.assessment.v1.independent-no-change",
   ]),
 );
+
+/** ADR-1117: the suspicion a judgment was asked about: when it was raised, and why. */
+export interface DocumentFreshnessQuestion {
+  raisedAt: string;
+  /** The finding that asked. Left out in a judgment an older version made. */
+  findingDigest?: string;
+  reasons: Array<Pick<DocumentFreshnessFindingSuspicion, "reason" | "target" | "via">>;
+}
 
 export interface DocumentFreshnessDependencyWitness {
   schemaVersion: 1;
@@ -33,8 +47,18 @@ export interface DocumentFreshnessDependencyWitness {
    * about one is never settled by this judgment. Left out when there is none.
    */
   unread?: string[];
+  /**
+   * ADR-1134: changed folders whose changes the judgment read as a list, because one question cannot
+   * carry them whole. Left out when there is none.
+   */
+  listed?: string[];
   /** ADR-1066: the removed code names the judgment was asked about, left out when there is none. */
   removedNames?: string[];
+  /**
+   * ADR-1117: the question the judgment answers, and the only one it closes. Left out when no
+   * suspicion was asked about, and in a judgment an older version made, which closes none.
+   */
+  question?: DocumentFreshnessQuestion;
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -47,6 +71,11 @@ export interface DocumentFreshnessAssessmentV1 {
    * replaces included. Left out when there is none.
    */
   answeredNames?: string[];
+  /**
+   * ADR-1125: the questions the assessments this one replaces answered for these bytes, newest
+   * first. Left out when there is none.
+   */
+  answeredQuestions?: DocumentFreshnessQuestion[];
   assessedRevision: string;
   assessedAt: string;
   dependency: DocumentFreshnessDependencyWitness;
@@ -55,6 +84,85 @@ export interface DocumentFreshnessAssessmentV1 {
   reviewerIdentity: string;
   verificationContractHash: string;
   outcome: "verified_no_change";
+}
+
+/** The question a finding asks, or undefined when no suspicion raised it. */
+export function documentFreshnessQuestion(
+  finding: Pick<DocumentFreshnessFindingV1, "findingDigest" | "suspicions" | "suspicionRaisedAt">,
+): DocumentFreshnessQuestion | undefined {
+  if (finding.suspicionRaisedAt === undefined) return undefined;
+  const reasons = new Map(
+    (finding.suspicions ?? [])
+      .filter(({ reason }) => documentFreshnessReasonAsks(reason))
+      .map(({ reason, target, via }) => [
+        reasonKey({ reason, target, via }),
+        { reason, target, via },
+      ]),
+  );
+  return {
+    raisedAt: finding.suspicionRaisedAt,
+    findingDigest: finding.findingDigest,
+    reasons: [...reasons.values()],
+  };
+}
+
+const reasonKey = ({ reason, target, via }: DocumentFreshnessQuestion["reasons"][number]) =>
+  canonicalJson([reason, target, via]);
+
+/**
+ * ADR-1117: whether an answer to `asked` answers `raised` too: it was raised no later, for no other
+ * reason. What came up while the answer waited for its review is a question of its own.
+ */
+export function documentFreshnessQuestionAnswers(
+  asked: DocumentFreshnessQuestion | undefined,
+  raised: DocumentFreshnessQuestion,
+): boolean {
+  if (asked === undefined || Date.parse(raised.raisedAt) > Date.parse(asked.raisedAt)) return false;
+  const answered = new Set(asked.reasons.map(reasonKey));
+  return raised.reasons.every(
+    (reason) => !documentFreshnessReasonAsks(reason.reason) || answered.has(reasonKey(reason)),
+  );
+}
+
+/**
+ * ADR-1117: whether an answer was given to this very finding: the same document bytes, change, and
+ * reasons, whenever they were recorded. Admission never asks an answered finding again, so one that
+ * is recorded again has to be closed by its answer.
+ */
+export function documentFreshnessFindingAnswered(
+  finding: Pick<DocumentFreshnessFindingV1, "findingDigest">,
+  answered: readonly DocumentFreshnessQuestion[],
+): boolean {
+  return answered.some((question) => question.findingDigest === finding.findingDigest);
+}
+
+/** The most carried questions, and the most reasons over them, one assessment keeps. */
+const MAXIMUM_CARRIED_QUESTIONS = 64;
+
+/**
+ * ADR-1125: the earlier questions an answer to `asked` carries on. One it answers too is kept by its
+ * finding's digest alone, which still closes that very finding when it is recorded again. Past the
+ * bound the oldest go, and what they answered may be asked once more.
+ */
+export function carriedFreshnessQuestions(
+  asked: DocumentFreshnessQuestion | undefined,
+  earlier: readonly DocumentFreshnessQuestion[],
+): DocumentFreshnessQuestion[] {
+  const kept: DocumentFreshnessQuestion[] = [];
+  let reasons = 0;
+  for (const question of [...earlier].sort(
+    (left, right) => Date.parse(right.raisedAt) - Date.parse(left.raisedAt),
+  )) {
+    const { raisedAt, findingDigest } = question;
+    if (findingDigest !== undefined && findingDigest === asked?.findingDigest) continue;
+    const covered = documentFreshnessQuestionAnswers(asked, question);
+    if (covered && findingDigest === undefined) continue;
+    const item = covered ? { raisedAt, findingDigest: findingDigest!, reasons: [] } : question;
+    reasons += item.reasons.length;
+    if (kept.length === MAXIMUM_CARRIED_QUESTIONS || reasons > MAXIMUM_SUSPICION_REASONS) break;
+    kept.push(item);
+  }
+  return kept;
 }
 
 /** The most paths one witness binds, over its objects, references, and directories. */

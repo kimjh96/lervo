@@ -1,11 +1,12 @@
 // A repository for tests of what an agent's session does: a Git checkout whose event writer is
 // activated at a schema, with two hired agents, and the environment such a session runs in.
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { copyPrepared } from "@lervo/prepared-folder";
 import {
   openKnowledgeStoreStorage,
   resolveRepositoryCoordinationHome,
@@ -60,18 +61,30 @@ export function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/** A committed repository whose writer is activated at `schema`, with two hired agents. */
-export async function repository(schema: 20 | 21 | 22 | 30 = 21) {
-  const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-session-repository-")));
-  roots.push(root);
-  const git = (...args: string[]) =>
-    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
-  await git("init", "-q", "-b", "main");
+type FixtureSchema = 20 | 21 | 22 | 30;
+
+const gitIn = (root: string, ...args: string[]) =>
+  execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+
+async function hire(root: string): Promise<string> {
+  const hired = io(root);
+  expect(
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
+    hired.stderr.join(""),
+  ).toBe(0);
+  return (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+}
+
+/** Where a prepared repository names its two agents, outside what Git and Lervo keep in it. */
+const HIRED_FILE = ".git/lervo-fixture-agents.json";
+
+async function prepareRepository(root: string, schema: FixtureSchema): Promise<void> {
+  await gitIn(root, "init", "-q", "-b", "main");
   expect(await runCli(["init", "--root", root, "--name", "sessions"], io(root).value)).toBe(0);
   // The workforce lives in the Git common directory once the checkout is a repository.
   await resolveRepositoryCoordinationHome(root);
-  await git("add", ".");
-  await git("commit", "-q", "-m", "fixture");
+  await gitIn(root, "add", ".");
+  await gitIn(root, "commit", "-q", "-m", "fixture");
   const evidence = io(root);
   expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
   const activate = async (apply: string[]) => {
@@ -81,25 +94,42 @@ export async function repository(schema: 20 | 21 | 22 | 30 = 21) {
     return JSON.parse(step.stdout.join("")) as { planId: string };
   };
   await activate(["--apply", (await activate([])).planId]);
-  const hire = async () => {
-    const hired = io(root);
-    expect(
-      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
-      hired.stderr.join(""),
-    ).toBe(0);
-    return (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+  const juno = await hire(root);
+  const orin = await hire(root);
+  // One file to copy instead of one for each object.
+  await gitIn(root, "repack", "-a", "-d", "-q");
+  await writeFile(resolve(root, HIRED_FILE), JSON.stringify({ juno, orin }));
+}
+
+/** A committed repository whose writer is activated at `schema`, with two hired agents. */
+export async function repository(schema: FixtureSchema = 21) {
+  const parent = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-session-repository-")));
+  roots.push(parent);
+  const root = resolve(parent, "repository");
+  await copyPrepared(`session-repository-${schema}`, root, async (prepared) =>
+    prepareRepository(await realpath(prepared), schema),
+  );
+  // Git takes copied files for changed ones until it has looked at them again.
+  await gitIn(root, "update-index", "-q", "--refresh");
+  const { juno, orin } = JSON.parse(await readFile(resolve(root, HIRED_FILE), "utf8")) as {
+    juno: string;
+    orin: string;
   };
-  const juno = await hire();
-  const orin = await hire();
   await launchSession(juno);
   await launchSession(orin);
   /** One more agent of the repository, with a session of its own. */
   const joined = async () => {
-    const agentId = await hire();
+    const agentId = await hire(root);
     await launchSession(agentId);
     return agentId;
   };
-  return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim(), juno, orin, joined };
+  return {
+    root,
+    commit: (await gitIn(root, "rev-parse", "HEAD")).stdout.trim(),
+    juno,
+    orin,
+    joined,
+  };
 }
 
 /** An agent's current memory entries. */

@@ -1,9 +1,10 @@
 // What a session saw of its agent's memory, the base of its next write (ADR-0726 decision 5). A
 // hook delivers texts and a command may show them; either counts, and a write whose base is not
 // the item's current version keeps both texts instead of replacing one the session did not see.
-import type {
-  AgentMemoryUnmergedText,
-  TerminalIntegrationProvider,
+import {
+  agentMemoryOutdatedNote,
+  type AgentMemoryUnmergedText,
+  type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -91,7 +92,8 @@ export function unmergedLines(input: {
     `"${input.subject}" holds ${input.unmerged.length + 1} texts that different sessions wrote from the same base; all are kept and delivered until you write them as one:`,
     `- yours: ${input.text}`,
     ...input.unmerged.map(
-      (other) => `- written ${other.recordedAt} (${other.kind}): ${other.text}`,
+      (other) =>
+        `- written ${other.recordedAt} (${other.kind})${agentMemoryOutdatedNote(other)}: ${other.text}`,
     ),
     `Write them as one with \`lervo agent memory record --kind ${input.kind} --subject "${input.subject}" --stdin\`.`,
   ];

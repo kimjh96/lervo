@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnMessagesContract } from "../../adapter-contract/test/knowledge-turn-messages.contract.js";
 import { claudeKnowledge } from "../src/knowledge-reading.js";
-import { claudeTurnMessages, claudeTurnPrompt } from "../src/transcript-turn-messages.js";
+import {
+  claudeTurnMessages,
+  claudeTurnPrompt,
+  claudeTurnPromptText,
+} from "../src/transcript-turn-messages.js";
 
 const line = (value: unknown) => JSON.stringify(value);
 const assistant = (id: string, block: unknown, extra: Record<string, unknown> = {}) =>
@@ -48,7 +52,49 @@ describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
   toolOutput: "SECRET OUTPUT",
 });
 
+/** The same turn when the words before the call come as a `thinking` block the line calls an update. */
+const UPDATES = { thinkingDisplay: "updates" };
+describeKnowledgeTurnMessagesContract("claude, words handed on as updates", claudeKnowledge, {
+  lines: [
+    assistant("msg_1", { type: "thinking", thinking: "" }, UPDATES),
+    assistant("msg_1", { type: "thinking", thinking: "빌드를 확인해요." }, UPDATES),
+    ...timed.slice(3).map((text) => line({ ...JSON.parse(text), ...UPDATES })),
+  ].map((text, at) =>
+    line({
+      ...JSON.parse(text),
+      timestamp: new Date(Date.UTC(2026, 11, 29, 3, 15, at)).toISOString(),
+    }),
+  ),
+  firstMessage: "빌드를 확인해요.",
+  toolName: "Bash",
+  lastMessage: "빌드가 통과했어요.",
+  toolOutput: "SECRET OUTPUT",
+});
+
 describe("Claude Code turn messages (ADR-0738)", () => {
+  it("takes a thinking block for words only when its line calls it an update", () => {
+    const thinking = { type: "thinking", thinking: "words" };
+    const read = (extra: Record<string, unknown>) =>
+      claudeTurnMessages([assistant("msg_1", thinking, extra)]);
+    expect(read(UPDATES)).toEqual([{ kind: "text", text: "words", line: 0, retold: true }]);
+    expect(read({})).toEqual([]);
+    expect(read({ thinkingDisplay: "summarized" })).toEqual([]);
+    expect(read({ ...UPDATES, isSidechain: true })).toEqual([]);
+  });
+
+  it("never joins words Claude Code retold to the text the agent wrote in the same message", () => {
+    expect(
+      claudeTurnMessages([
+        assistant("msg_1", { type: "text", text: "빌드를 확인해요." }, UPDATES),
+        assistant("msg_1", { type: "thinking", thinking: "빌드를 확인합니다." }, UPDATES),
+        assistant("msg_1", { type: "text", text: "통과했어요." }, UPDATES),
+      ]),
+    ).toEqual([
+      { kind: "text", text: "빌드를 확인해요.\n\n통과했어요.", line: 0 },
+      { kind: "text", text: "빌드를 확인합니다.", line: 1, retold: true },
+    ]);
+  });
+
   it("joins the text blocks of one message on its first line and keeps each call's input", () => {
     expect(
       claudeTurnMessages([
@@ -102,6 +148,20 @@ describe("Claude Code turn messages (ADR-0738)", () => {
       ).toBe("u-3");
     });
 
+    it("reads a prompt's text, its blocks on lines of their own and its images left out", () => {
+      const content = [
+        { type: "text", text: "확인해 주세요." },
+        { type: "image", source: { data: "AAAA" } },
+        { type: "text", text: "급해요." },
+      ];
+      expect(claudeTurnPromptText(line({ ...prompt, message: { content } }))).toBe(
+        "확인해 주세요.\n급해요.",
+      );
+      expect(claudeTurnPromptText(line({ ...prompt, message: { content: "Fix it" } }))).toBe(
+        "Fix it",
+      );
+    });
+
     it("names no prompt for a tool result, hook feedback, summary, subagent, or other line", () => {
       for (const other of [
         {
@@ -115,11 +175,14 @@ describe("Claude Code turn messages (ADR-0738)", () => {
         { ...prompt, message: { content: "   " } },
         { ...prompt, turnPromptId: "", promptId: "", uuid: "" },
         { type: "assistant", promptId: "p-1", message: { content: "user" } },
-      ])
+      ]) {
         expect(claudeTurnPrompt(line(other))).toBeNull();
+        expect(claudeTurnPromptText(line(other))).toBeNull();
+      }
       expect(claudeTurnPrompt('{"type":"user"')).toBeNull();
       expect(claudeTurnPrompt('"user"')).toBeNull();
       expect(claudeKnowledge.turnPrompt).toBe(claudeTurnPrompt);
+      expect(claudeKnowledge.turnPromptText).toBe(claudeTurnPromptText);
     });
   });
 });

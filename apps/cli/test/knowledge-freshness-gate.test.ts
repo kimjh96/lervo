@@ -1,8 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { readlinkSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, resolve } from "node:path";
+import { basename, delimiter, dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
@@ -23,6 +32,7 @@ import { GATE_SECONDS, knowledgeGitHookScript } from "../src/knowledge-git-hooks
 import { heldOwnerRuleDeletion } from "../src/knowledge-rule-deletion-gate.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import { forgetFreshnessHandover, handedMisses } from "./freshness-handover-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const { notingFreshnessHandover } = await import("./freshness-handover-fixture.js");
@@ -233,6 +243,125 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(
       await freshnessContextBeforeCommit({ workingDirectory: root, calls: commit, now }),
     ).toBeNull();
+  });
+
+  /**
+   * A merge that stopped on a conflict, now resolved, whose other side changed the named code.
+   * With `ours: "document"`, this side changed the document that names it, and with
+   * `"document_both"` the other side changed another line of it, which Git merges by itself.
+   */
+  async function resolvedMerge(
+    theirs: "edit" | "delete" = "edit",
+    ours: "note" | "document" | "document_both" = "note",
+  ) {
+    const root = await stagedCodeChange(false);
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+    const write = (path: string, text: string) => writeFile(resolve(root, path), text);
+    const document = resolve(root, "docs/architecture/system.md");
+    await write("notes.txt", "theirs\n");
+    git("switch", "-q", "-c", "theirs");
+    if (ours === "document_both")
+      await writeFile(document, `Read this first.\n\n${await readFile(document, "utf8")}`);
+    if (theirs === "delete") await rm(resolve(root, "packages/hub/src/server.ts"));
+    git("add", "notes.txt", "packages", "docs");
+    git("commit", "-q", "-m", "chore: change the server");
+    git("switch", "-q", "main");
+    await write("notes.txt", "ours\n");
+    if (ours !== "note") await appendFile(document, "\nThe port is 1.\n");
+    git("add", "notes.txt", "docs");
+    git("commit", "-q", "-m", "chore: write a note");
+    expect(() => execFileSync("git", ["-C", root, "merge", "theirs"], { stdio: "pipe" })).toThrow();
+    await write("notes.txt", "both\n");
+    git("add", "notes.txt");
+    const writeServer = async (text: string) => {
+      await mkdir(resolve(root, "packages/hub/src"), { recursive: true });
+      await write("packages/hub/src/server.ts", text);
+    };
+    return { root, git, writeServer };
+  }
+  const gated = async (root: string) => {
+    const run = io(root);
+    expect(await runKnowledgeGate(["--action", "commit"], run.io, environment)).toBe(0);
+    return run.err();
+  };
+
+  it("asks nothing about a change that only the other side of a merge made", async () => {
+    const { root, writeServer } = await resolvedMerge();
+    // An edit that is not staged is not in this commit.
+    await writeServer("export const port = 3;\n");
+    expect(await gated(root)).not.toContain("docs/architecture/system.md");
+    expect(handedMisses(root)).toEqual([]);
+  });
+
+  it.each(["staged", "working_tree"] as const)(
+    "asks about the other side's change in a document this side wrote (%s)",
+    async (scope) => {
+      // The other side's commit was checked before this side's text was there to check.
+      const { root } = await resolvedMerge("edit", "document");
+      expect(
+        await freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope }),
+      ).toContain("docs/architecture/system.md:3");
+    },
+  );
+
+  it.each(["staged", "working_tree"] as const)(
+    "asks about a document whose two sides Git merged by itself, until the merge edits it (%s)",
+    async (scope) => {
+      const { root, git } = await resolvedMerge("edit", "document_both");
+      const notice = () =>
+        freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope });
+      expect(await notice()).toContain("docs/architecture/system.md");
+      await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 2 now.\n");
+      git("add", "docs");
+      expect(await notice()).toBeNull();
+    },
+  );
+
+  it.each([
+    ["exit 129", "merge_tree_unsupported"],
+    ["exit 128", "merge_tree_failed"],
+    ["exit 0", "merge_tree_failed"],
+    ["exec sleep 60", "merge_tree_timed_out"],
+  ])("says why Git could not say what it merged by itself (%s)", async (answer, code) => {
+    const { root, git } = await resolvedMerge("edit", "document_both");
+    await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 2 now.\n");
+    git("add", "docs");
+    const shims = resolve(root, ".git/shims");
+    await mkdir(shims);
+    const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(
+      resolve(shims, "git"),
+      `#!/bin/sh\n[ "$1" = merge-tree ] && ${answer}\nexec "${real}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${shims}${delimiter}${process.env.PATH}`);
+    // Longer than a read of this repository takes, and shorter than the Git that does not answer.
+    if (code === "merge_tree_timed_out") limitedTo({ commitPaths: 5_000 });
+    try {
+      const notice = await freshnessNoticeAtCommit({ workingDirectory: root, now: new Date() });
+      // The document this merge edited is listed too, and the notice says why it may be.
+      expect(notice).toContain("docs/architecture/system.md");
+      expect(notice).toContain(`\n${code}: Lervo could not read what Git merged by itself`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("asks about a file that a merge resolves to bytes neither side had", async () => {
+    const { root, git, writeServer } = await resolvedMerge();
+    await writeServer("export const port = 3;\n");
+    git("add", "packages");
+    expect(await gated(root)).toContain("docs/architecture/system.md:3");
+  });
+
+  it("counts an untracked file before a command that ends a merge", async () => {
+    const { root, writeServer } = await resolvedMerge("delete");
+    const notice = () =>
+      freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope: "working_tree" });
+    expect(await notice()).toBeNull();
+    // The other side deleted it, and Git does not track the file written again.
+    await writeServer("export const port = 4;\n");
+    expect(await notice()).toContain("docs/architecture/system.md:3");
   });
 
   it("checks every staged path, past the gate's 256, and says so when Git cannot list them", async () => {

@@ -1,7 +1,7 @@
 import { measureProcessCost } from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { residentContinuityTurns } from "./resident-continuity-turns.js";
-import { coalescedRefresh } from "./resident-projection-refresh.js";
+import { reportedRefresh, residentProjectionOffers } from "./resident-projection-refresh.js";
 import { residentProgress, type ResidentStep } from "./resident-progress.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
 import { residentFullCycle } from "./resident-full-cycle.js";
@@ -29,6 +29,7 @@ import { residentDeadlines } from "./resident-deadlines.js";
 import { residentHealthWriter } from "./resident-health-writer.js";
 import { wireResidentWakes } from "./resident-wakes.js";
 import { residentCycleTrigger } from "./resident-cycle-trigger.js";
+import { ResidentStepError } from "./failure.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { residentOwnershipWakes } from "./resident-ownership-wakes.js";
@@ -79,7 +80,7 @@ export function startAutonomousKnowledgeWorker(
     repositoryRoot: root,
     workerId: input.workerId,
     signal,
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "resident_state"),
   });
   const progress = residentProgress(Date.now);
   const deadlines = residentDeadlines(
@@ -87,10 +88,10 @@ export function startAutonomousKnowledgeWorker(
       reconcile: () => cycle(),
       continuity: () => void continuityTurns.run(),
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
-      projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
+      projection: () => projection.offer({ ageOnly: trigger.running() !== null }),
       ...besideCyclesDeadlines(() => beside),
     },
-    (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
+    (name) => input.onFailure(new ResidentStepError("resident_deadline_in_past", name), "schedule"),
   );
   // The observation in flight, so a fence event its own write caused compares with its verdict.
   let observing: Promise<unknown> = Promise.resolve();
@@ -116,35 +117,29 @@ export function startAutonomousKnowledgeWorker(
     continuity: input.continuity,
     signal,
     held: repositoryHeld,
-    cycleRunning: () => trigger.running() !== null,
     progress,
     onDue: (at) => deadlines.set("continuity", at),
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "continuity"),
   });
   const reconcileContinuity = () => continuityTurns.run();
-  // One refresh at a time; the cycle's own refresh and this cadence share the same single flight.
-  const projection = coalescedRefresh(
-    input.refreshHealth === undefined ? undefined : () => input.refreshHealth!(progress.movedAt()),
-    signal,
-    input.onFailure,
-  );
   let held = false;
   const refresher = residentProjectionRefresher({
     repositoryRoot: root,
     events: input.storage.events,
     enabled: input.refreshHealth !== undefined,
     signal,
-    refresh: projection.refresh,
+    refresh: reportedRefresh(input.refreshHealth, progress, signal, input.onFailure),
     residentState: () => `${health.state()}\0${health.reason() ?? ""}`,
     held: () => held,
     maximumAgeMilliseconds:
       input.projectionMaximumAgeMilliseconds ?? RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS,
   });
-  const offerProjection = async (options: { ageOnly?: boolean } = {}) => {
-    await refresher(options);
-    deadlines.set("projection", refresher.nextDueAt(options));
-  };
-  const refreshProjection = () => offerProjection();
+  // One refresh at a time; the cycle's own offer and the age bound's share it.
+  const projection = residentProjectionOffers({
+    refresher,
+    signal,
+    onDue: (at) => deadlines.set("projection", at),
+  });
   const runOnce = async (step: ResidentStep) => {
     previous ??= await readResidentCycleState(root);
     if (woken && previous !== null) previous = { ...previous, idleStreak: 0 };
@@ -161,7 +156,7 @@ export function startAutonomousKnowledgeWorker(
         previous: observedPrevious,
         now: Date.now,
         ...residentObservers(input.storage, wakeOffset, observedOwner),
-        runFull: () => fullCycle.run(step),
+        runFull: () => fullCycle.run(step, continuityTurns.whileCycleWorks),
       }),
     );
     step.moved();
@@ -173,11 +168,11 @@ export function startAutonomousKnowledgeWorker(
     health.report(cycleHealth.state, cycleHealth.reason);
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
-      input.onFailure(cycle.outcome.error);
+      input.onFailure(cycle.outcome.error, "convergence");
     await keepOwnerLocalBase(input, verdict, signal, repositoryHeld);
     step.moved();
     await health.settled();
-    await refreshProjection();
+    projection.offer();
     const now = Date.now();
     const at = residentNextCycleAt({
       now,
@@ -206,18 +201,18 @@ export function startAutonomousKnowledgeWorker(
       failureStreak = 0;
     } catch (error) {
       step.moved();
-      if (!signal.aborted) input.onFailure(error);
+      if (!signal.aborted) input.onFailure(error, "convergence");
       health.report("attention", "knowledge_resident_cycle_failed");
       failureStreak = Math.min(failureStreak + 1, 64);
       at = nextAfterFailures(failureStreak, { base, ceiling });
       await health.settled();
-      await refreshProjection();
+      projection.offer();
     } finally {
       step.end();
     }
     if (!signal.aborted) deadlines.set("reconcile", at);
     beside.afterCycle();
-    // A continuity turn that met this cycle's own lock runs once the cycle has fully ended.
+    // A continuity turn asked for while this cycle worked runs once the cycle has fully ended.
     setImmediate(() => continuityTurns.afterCycle());
   };
   const trigger = residentCycleTrigger({
@@ -246,7 +241,7 @@ export function startAutonomousKnowledgeWorker(
     onChange: trigger.schedule,
     // A projection input written by another process offers a refresh at once.
     onProjectionInput: () => {
-      if (trigger.running() === null) void offerProjection();
+      if (trigger.running() === null) projection.offer();
     },
     // A release wakes a held resident like an event.
     onHoldStore: () => {
@@ -261,7 +256,7 @@ export function startAutonomousKnowledgeWorker(
             held = false;
             trigger.schedule();
           }
-        }, input.onFailure);
+        }, holdUnread(input));
     },
     // An owner fence another process rewrote, or an admission record that stopped waiting.
     ...residentOwnershipWakes({
@@ -271,7 +266,7 @@ export function startAutonomousKnowledgeWorker(
       verdict: () => verdict,
       observing: () => observing,
       observeOwnership,
-      onFailure: input.onFailure,
+      onFailure: (error) => input.onFailure(error, "ownership"),
     }),
     onDecisionStore: () => beside.decisionStoreChanged(),
     // ADR-0602: a host policy, owner-host or provider pause change reconciles at once.
@@ -288,12 +283,15 @@ export function startAutonomousKnowledgeWorker(
     await wakes.stop();
     await trigger.running();
     await beside.settled();
-    await projection.running();
+    await projection.settled();
     await continuityTurns.settled();
     deadlines.stop();
     await health.stop();
   };
 }
+
+const holdUnread = (input: AutonomousKnowledgeWorkerInput) => (error: unknown) =>
+  input.onFailure(error, "repository_hold");
 
 /**
  * ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the base
@@ -319,6 +317,10 @@ async function keepOwnerLocalBase(
   held: () => Promise<boolean>,
 ): Promise<void> {
   if (input.keepLocalBase === undefined || verdict?.role !== "owner" || signal.aborted) return;
-  if (await held()) return;
-  await input.keepLocalBase().catch(input.onFailure);
+  const stays = await held().catch((error: unknown) => {
+    holdUnread(input)(error);
+    return true;
+  });
+  if (stays) return;
+  await input.keepLocalBase().catch((error) => input.onFailure(error, "local_base"));
 }

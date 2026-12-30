@@ -40,7 +40,7 @@ export const feedbackEntries: readonly Entry[] = [
     module: "StatusRing",
     name: "Status ring",
     purpose:
-      "A thin ring around an agent's mark: blue and breathing while it works, amber and still while it needs the person.",
+      "A thin ring around an agent's mark: blue and breathing while its work runs, amber and still while it needs the person.",
     use: ["An agent's mark in the sidebar"],
     avoid: ["Conversations and projects, which have no mark status: use Working label or the dot"],
     variants: [
@@ -66,13 +66,13 @@ export const feedbackEntries: readonly Entry[] = [
     module: "LineDot",
     name: "Line dot",
     purpose:
-      "The dot that starts a status line: blue and breathing while work runs, amber and still while something waits on the person, faint and still while only background work runs.",
+      "The dot that starts a status line: blue and breathing while work runs, amber and still while something waits on the person, and gone from its place while neither is so.",
     use: ["The start of a line whose words say the same state"],
     avoid: ["A state no words beside it say", "A row that needs the person: use Needs-you dot"],
     variants: [
       { name: "Working", render: () => <LineDot tone="working" /> },
       { name: "Needs you", render: () => <LineDot tone="attention" /> },
-      { name: "Background", render: () => <LineDot tone="background" /> },
+      { name: "None", render: () => <LineDot tone="none" /> },
     ],
   },
   {
@@ -207,7 +207,7 @@ export const feedbackEntries: readonly Entry[] = [
     ],
     variants: [
       { name: "An action's step", render: () => <Waiting label="Stopping the session" /> },
-      { name: "A view opening", render: () => <Waiting label="Opening the conversation" /> },
+      { name: "A view opening", render: () => <Waiting label="Opening the conversation" held /> },
     ],
   },
 ];

@@ -22,7 +22,7 @@ import {
 import { nextFreshnessDebt } from "../src/freshness-debt-state.js";
 import { applyVerifiedFreshness } from "../src/freshness-auto-apply.js";
 import { recoverFreshnessCandidates } from "../src/freshness-candidate-recovery.js";
-import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -99,12 +99,12 @@ it("expands a changed directory into hash-bound child evidence", async () => {
   expect(await f.providerCalls()).toEqual([]);
 });
 
-it("keeps evidence for a large file and rejects binary and symlink data", async () => {
+it("keeps evidence for a large file", async () => {
   const f = await setup();
-  const finding = await history(f, true);
+  const finding = await history(f);
   await f.write(
     "src/runtime.ts",
-    Array.from({ length: 1500 }, (_, i) => `export const count${i} = ${i};`).join("\n"),
+    Array.from({ length: 3_000 }, (_, i) => `export const count${i} = ${i};`).join("\n"),
   );
   await f.commit("large source change");
   const current = { ...finding, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() };
@@ -116,12 +116,17 @@ it("keeps evidence for a large file and rejects binary and symlink data", async 
   expect(first.bundle.evidenceTruncated).toBe(true);
   expect(first.evidence).toHaveLength(1);
   expect(first.bundle.changedPaths[0]!.excerpts).toHaveLength(40);
+});
+
+it("takes no binary and no symlink data from a changed directory", async () => {
+  const f = await setup();
+  const finding = await history(f, true);
   await f.write("src/binary.bin", "binary\0data");
   await symlink("runtime.ts", `${f.root}/src/link.ts`);
   await f.commit("unsupported source objects");
   const next = await buildFreshnessEvidenceBundle({
     repositoryRoot: f.root,
-    finding: { ...current, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() },
+    finding: { ...finding, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() },
     content: Buffer.from(await f.read(finding.documentPath)),
   });
   expect(next.bundle.coverage.status).toBe("unavailable");

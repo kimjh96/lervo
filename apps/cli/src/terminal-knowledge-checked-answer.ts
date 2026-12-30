@@ -25,6 +25,8 @@ import {
   type KnowledgeGateAction,
 } from "./knowledge-action-gate.js";
 import type { ObservedKnowledgeCall } from "./terminal-knowledge-delivery-record.js";
+import { type UnfinishedDelivery } from "./hook-delivery.js";
+import type { MissKeeping } from "./hook-delivery-misses.js";
 import { providerCheckId } from "./knowledge-late-check.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
@@ -37,8 +39,12 @@ import {
   repositoryWideAnswerCharacters,
 } from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
-import { sendBackWithinHook } from "./rule-send-back-delivery.js";
-import { writtenSendBackWithinHook } from "./written-send-back-delivery.js";
+import {
+  SendBacksOfCall,
+  sendBackBefore,
+  writtenBefore,
+  type CallFailure,
+} from "./call-send-backs.js";
 
 /**
  * Where the observer finds what this answer gives (ADR-0900). A subagent whose transcript the
@@ -75,24 +81,25 @@ export async function checkedKnowledgeAnswer({
   provider,
   workingDirectory,
   environment,
-  now,
-  budgetMs,
+  keeping,
   reading,
   ending,
   recordedEnding,
+  asksPromises,
   call: { calls, classified, namedPaths, home },
 }: {
   input: ParsedPreToolUseInput;
   provider: TerminalIntegrationProvider;
   workingDirectory: string;
   environment: NodeJS.ProcessEnv;
-  now: Date;
-  budgetMs: number;
+  keeping: MissKeeping;
   reading: KnowledgeDeliveryReading;
   /** The rules for every reply that end the answer, read beside the check. */
   ending: ReturnType<typeof everyReplyEndingAt>;
   /** The rules for every reply its record names: `ending`, or what ends the call's batch. */
   recordedEnding: ReturnType<typeof everyReplyEndingAt>;
+  /** Whether the call starts the check of the session's promises once it is answered (ADR-1118). */
+  asksPromises: boolean;
   /** The call's actions, whether its reading could tell them, the paths its fields name (null when unread), and the home they resolve against. */
   call: {
     calls: readonly TerminalKnowledgeCall[];
@@ -105,15 +112,22 @@ export async function checkedKnowledgeAnswer({
   session: { evidenceRoot: string; agent: SessionAgent | null } | null;
   /** What to say of the call's unchecked actions whose record could not be kept. */
   unrecorded: readonly string[];
+  /** What it could not finish looking for; the next call looks again. */
+  unfinished: readonly UnfinishedDelivery[];
 }> {
+  const { at: now, limits } = keeping;
   let answering = true;
-  const sendBack = sendBackBefore(input, provider, workingDirectory, now, () => answering);
+  const sendBacks = new SendBacksOfCall(input);
+  const sendBack = sendBacks.ends(
+    "send_back",
+    sendBackBefore(input, { provider, workingDirectory, keeping, asksPromises }, () => answering),
+  );
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const deadline = performance.now() + budgetMs;
+  const deadline = performance.now() + limits.knowledge;
   const occasion = input.toolUseId ?? now.toISOString();
   const checkId = (action: KnowledgeGateAction) =>
     providerCheckId(input.providerSessionId, occasion, action);
-  let uncheckedCause: "deadline" | "check_failed" = "check_failed";
+  let failure: CallFailure | null = null;
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
     const { evidenceRoot, executionRoot, lookup } = await callSession({
       input,
@@ -130,12 +144,15 @@ export async function checkedKnowledgeAnswer({
     // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
     const wholeCharacterLimit =
       reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
-    const written = await writtenBefore(
-      input,
-      { evidenceRoot, executionRoot },
-      now,
-      wholeCharacterLimit,
-      () => answering && !abandoned.aborted,
+    const written = await sendBacks.ends(
+      "written_send_back",
+      writtenBefore(
+        input,
+        provider,
+        { evidenceRoot, executionRoot },
+        { keeping, room: wholeCharacterLimit },
+        () => answering && !abandoned.aborted,
+      ),
     );
     if (written !== null) return refusedWith(written);
     return deliverTerminalKnowledge({
@@ -187,10 +204,11 @@ export async function checkedKnowledgeAnswer({
       environment,
     });
   }).catch((error: unknown) => {
-    if (terminalHookFailureReason(error) === "hook_deadline_exceeded") uncheckedCause = "deadline";
+    failure = { error };
     return null;
   });
   answering = false;
+  const unfinished = sendBacks.unfinished(failure, session !== null);
   const unrecorded =
     answer === null
       ? await withProcessCostScope("unchecked_record", () =>
@@ -200,13 +218,19 @@ export async function checkedKnowledgeAnswer({
             input,
             calls,
             now,
-            uncheckedCause,
+            uncheckedCause: uncheckedCauseOf(failure),
             checkId,
           }),
         )
       : [];
-  return { answer, session, unrecorded };
+  return { answer, session, unrecorded, unfinished };
 }
+
+/** Why a call without an answer ran unchecked. */
+const uncheckedCauseOf = (failure: CallFailure | null) =>
+  failure !== null && terminalHookFailureReason(failure.error) === "hook_deadline_exceeded"
+    ? "deadline"
+    : "check_failed";
 
 /**
  * The roots the call works in and its session's agent. ADR-0693: the agent comes from its launch
@@ -241,42 +265,6 @@ async function callSession({
     }),
   );
   return { evidenceRoot, executionRoot, lookup };
-}
-
-/**
- * ADR-0854: what judgments of the session's words sent back since its last call, read beside the
- * roots and the session's agent. A subagent's call is not the session agent's to be told.
- */
-function sendBackBefore(
-  { transcriptPath, subagentId, providerSessionId }: ParsedPreToolUseInput,
-  provider: TerminalIntegrationProvider,
-  workingDirectory: string,
-  now: Date,
-  answering: () => boolean,
-): Promise<string | null> {
-  if (transcriptPath === undefined || subagentId !== undefined) return Promise.resolve(null);
-  return resolveTerminalRoots(workingDirectory).then(
-    ({ evidenceRoot }) =>
-      sendBackWithinHook(
-        { evidenceRoot, provider, providerSessionId, transcriptPath, now },
-        answering,
-      ),
-    () => null,
-  );
-}
-
-/** ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told. */
-async function writtenBefore(
-  { subagentId }: ParsedPreToolUseInput,
-  roots: Parameters<typeof writtenSendBackWithinHook>[0],
-  now: Date,
-  room: number,
-  answering: () => boolean,
-): Promise<string | null> {
-  if (subagentId !== undefined) return null;
-  return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, room, answering),
-  );
 }
 
 /**

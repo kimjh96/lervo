@@ -12,6 +12,7 @@ use crate::host::Host;
 use crate::lifecycle::{Role, STOP_DEADLINE};
 use crate::messages;
 use crate::native::FirstInput;
+use crate::registry::BetweenRuns;
 use crate::session::{Command, Renewal, SessionHandle};
 
 /// How long the core may take to prepare the next start. The turn waits for it, and goes to the
@@ -65,20 +66,36 @@ impl<C: Core> Host<C> {
         let Some(handle) = self.running_session(session) else {
             return outcome::ENDED;
         };
+        // Nobody asked for the start, so its answer reaches nobody; the session's name serves.
+        let Some(request) = messages::identifier(session) else {
+            return outcome::ENDED;
+        };
+        self.registry().renewing = Some(BetweenRuns::new(request.clone()));
         let left = match handle.give_way(STOP_DEADLINE).await {
-            Renewal::Ended(left) => left,
-            Renewal::Declined => return outcome::OCCUPIED,
-            Renewal::Stopped => return outcome::ENDED,
-            Renewal::Late => return outcome::NOT_ENDED,
+            Renewal::Ended(left) => Ok(left),
+            Renewal::Declined => Err(outcome::OCCUPIED),
+            Renewal::Stopped => Err(outcome::ENDED),
+            Renewal::Late => Err(outcome::NOT_ENDED),
         };
-        // Nobody asked for this start, so its answer reaches nobody; the session's name serves.
-        let next = match messages::identifier(session) {
-            Some(request) => {
-                let start = self.start_silent(&request, &launch, role, FirstInput::Other);
-                start.await.1
+        let next = if left.is_ok() {
+            let start = self.start_silent(&request, &launch, role, FirstInput::Other);
+            start.await.1
+        } else {
+            None
+        };
+        // From here the next run takes what comes, or nothing does.
+        let between = self.registry().renewing.take();
+        let written = between.map(|between| between.words).unwrap_or_default();
+        let mut left = match left {
+            Ok(left) => left,
+            Err(outcome) => {
+                for words in written {
+                    words.give_back(session, &self.room);
+                }
+                return outcome;
             }
-            None => None,
         };
+        left.words.extend(written);
         // Handed over at once, before what was kept is shown and its file saved, so no turn that
         // comes later is given first.
         match next.filter(SessionHandle::is_running) {

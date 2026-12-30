@@ -13,7 +13,6 @@ import {
 // @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
   mainThreadOpacityViolations,
-  unlayeredBreathViolations,
   opacityParts,
 } from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
@@ -71,12 +70,23 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("lets only the scroll edges' mask lengths move among custom properties", () => {
-    const css = `
-      .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
-      .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
+  it("lets a scroll edge move by the opacity of what its mask shows there, never by a length", () => {
+    const edge = (mask: string) => `
+      @property --edge { syntax: "<number>"; inherits: false; initial-value: 1; }
+      .a { mask-image: linear-gradient(to right, ${mask});
+        transition: --edge var(--motion-duration-change) var(--motion-easing-fade); }
     `;
-    expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+    const strength = edge("rgb(0 0 0 / var(--edge)) 0, #000 var(--size-scroll-edge)");
+    expect(motionViolations(strength, "x.css", opacityParts([strength]))).toEqual([]);
+    for (const mask of [
+      "transparent 0, #000 calc(var(--edge) * var(--size-scroll-edge))",
+      "rgb(0 0 0 / var(--edge)) 0, #000 calc(var(--edge) * 100%)",
+    ]) {
+      const length = edge(mask);
+      expect(motionViolations(length, "x.css", opacityParts([length]))).toEqual([
+        "x.css: transition moves --edge",
+      ]);
+    }
   });
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
@@ -89,7 +99,7 @@ describe("the motion check", () => {
     expect(motionViolations(css, caret)).toEqual([]);
   });
 
-  it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
+  it("loops no registered number, and names those an opacity is made of", () => {
     const registered = (name: string) =>
       `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
     const ring = `
@@ -100,47 +110,52 @@ describe("the motion check", () => {
     `;
     const parts = opacityParts([ring, ".b { --depth: 0.4; }"]);
     expect([...parts].sort()).toEqual(["--base", "--depth", "--wave"]);
-    expect(motionViolations(ring, "x.css", parts)).toEqual([]);
-    // Once one stylesheet reads a number in a width, it moves layout, so it may not move.
-    const wide = opacityParts([ring, ".c { width: calc(var(--wave) * 1px); }"]);
-    expect(motionViolations(ring, "x.css", wide)).toEqual([
+    // WebKit moves such a number on the main thread: a transition ends, as a scroll edge's does, but
+    // a loop would update the page in every frame.
+    expect(motionViolations(ring, "x.css", parts)).toEqual([
       "x.css: @keyframes wave animates --wave",
       "x.css: @keyframes wave animates --wave",
     ]);
-    // An unregistered property cannot be interpolated, so it is no part either.
+    // The opacity of an element is refused such a number, however it moves.
+    expect(mainThreadOpacityViolations(ring, "x.css", parts)).toHaveLength(3);
+    // A number one stylesheet reads in a width is no part, nor is an unregistered property.
+    expect([...opacityParts([ring, ".c { width: calc(var(--wave) * 1px); }"])]).not.toContain(
+      "--wave",
+    );
     expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
   });
 
-  it("lets only a status ring and the status line's dot make their opacity of a registered number", () => {
-    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
-    const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
-    const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
-    const parts = opacityParts([breath, dot]);
-    expect(mainThreadOpacityViolations(dot, "a/FooterNotices.module.css", parts)).toEqual([
-      "a/FooterNotices.module.css: opacity reads the registered --lervo-breath, which repaints on the main thread; breathe by opacity keyframes",
+  it("refuses a loop that moves a background, which repaints every frame", () => {
+    // The working line's sweep did, and held a busy page's garbage (pli_145a766b).
+    const css = `@keyframes sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }`;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: @keyframes sweep animates background-position",
+      "x.css: @keyframes sweep animates background-position",
     ]);
-    expect(
-      mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
-    ).toEqual([]);
-    // The status line's dot changes state while it breathes, as the ring does (ADE motion,
-    // "Performance").
-    expect(
-      mainThreadOpacityViolations(dot, "packages/ui/src/LineDot/LineDot.module.css", parts),
-    ).toEqual([]);
+  });
+
+  it("lets no stylesheet make its opacity of a registered number", () => {
+    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
+    const breath = `@property --breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
     // CSS reads property and function names in any case, so the check does too (Bora on #1428).
-    for (const written of [
-      `.dot { OPACITY: calc(1 - 0.6 * var(--lervo-breath)); }`,
-      `.dot { Opacity: calc(1 - 0.6 * VAR(--lervo-breath)); }`,
+    for (const dot of [
+      `.dot { opacity: calc(1 - 0.6 * var(--breath)); }`,
+      `.dot { OPACITY: calc(1 - 0.6 * var(--breath)); }`,
+      `.dot { Opacity: calc(1 - 0.6 * VAR(--breath)); }`,
     ])
-      expect(
-        mainThreadOpacityViolations(written, "a/FooterNotices.module.css", parts),
-      ).toHaveLength(1);
+      for (const file of [
+        "a/NoticeLine.module.css",
+        "packages/ui/src/StatusRing/StatusRing.module.css",
+      ])
+        expect(mainThreadOpacityViolations(dot, file, opacityParts([breath, dot]))).toEqual([
+          `${file}: opacity reads the registered --breath, which repaints on the main thread; breathe by opacity keyframes`,
+        ]);
     // An opacity of tokens or literals is the compositor's.
     expect(
       mainThreadOpacityViolations(
         ".dot { opacity: var(--motion-breathe-min-opacity); }",
         "a.css",
-        parts,
+        opacityParts([breath]),
       ),
     ).toEqual([]);
   });
@@ -313,6 +328,10 @@ describe("the motion check", () => {
       @keyframes drift { to { --s: 1; } }
     `;
     expect(motionViolations(css, "x.css", new Set(["--q", "--s"]))).toEqual([
+      "x.css: @keyframes fadeq animates --q",
+      "x.css: @keyframes fadeq animates --q",
+      "x.css: @keyframes sinks animates --s",
+      "x.css: @keyframes drift animates --s",
       "x.css: .menu fades in an element with a backdrop blur",
       "x.css: .sheet[data-closing] closes a glass surface by its opacity",
     ]);
@@ -332,22 +351,6 @@ describe("the motion check", () => {
       `${OVERLAY}: @keyframes tint animates background-color`,
       `${OVERLAY}: .menu[data-closing] closes a glass surface by its opacity`,
     ]);
-  });
-
-  it("keeps a mark that breathes by a registered number on a layer of its own", async () => {
-    // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
-    const files = [
-      "packages/ui/src/StatusRing/StatusRing.module.css",
-      "packages/ui/src/LineDot/LineDot.module.css",
-    ];
-    for (const file of files) {
-      const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
-      expect(unlayeredBreathViolations(css, file)).toEqual([]);
-      const flat = css.replace("  will-change: opacity;\n", "");
-      expect(unlayeredBreathViolations(flat, file)).toEqual([
-        expect.stringContaining("breathes by a registered number without a layer of its own"),
-      ]);
-    }
   });
 
   it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {

@@ -17,6 +17,7 @@ import {
   fail,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
+  validAgentInstructionCapture,
   validAgentInstructionSource,
   validAgentInstructionText,
 } from "./workforce-state-validation.js";
@@ -34,12 +35,19 @@ interface InstructionChange {
   recordEvent?: WorkforceEventRecorder;
 }
 
-/** Writes the agent's instructions as `next` and records which one changed, by its digest. */
+/** What one change leaves the agent with, and which instruction came or went. */
+interface ChangedInstructions {
+  instructions: AgentInstruction[];
+  changeKind: "instruction_added" | "instruction_replaced" | "instruction_retired";
+  /** The one added or retired; of a replacement, the new one. */
+  item: AgentInstruction;
+  replaced?: AgentInstruction;
+}
+
+/** Writes what `next` makes of the agent's instructions, and records the change by digests. */
 async function change(
   input: InstructionChange,
-  next: (existing: readonly AgentInstruction[], now: Date) => AgentInstruction[],
-  changed: (instructions: readonly AgentInstruction[]) => AgentInstruction,
-  changeKind: "instruction_added" | "instruction_retired",
+  next: (existing: readonly AgentInstruction[], now: Date) => ChangedInstructions,
 ): Promise<WorkforceAgent> {
   if (!AGENT_ID.test(input.agentId)) fail("agent_invalid", "The agent is invalid.");
   const now = input.now ?? new Date();
@@ -53,9 +61,7 @@ async function change(
     existing.origin === "lervo"
   )
     fail("agent_state_conflict", "The agent revision, lifecycle, or origin conflicts.");
-  const before = existing.instructions ?? [];
-  const instructions = next(before, now);
-  const item = changed(changeKind === "instruction_added" ? instructions : before);
+  const { instructions, changeKind, item, replaced } = next(existing.instructions ?? [], now);
   const { instructions: _before, ...rest } = existing;
   const agent: WorkforceAgent = {
     ...rest,
@@ -84,10 +90,63 @@ async function change(
         instructionId: item.instructionId,
         instructionKind: item.kind,
         instructionSha256: sha256(item.text),
+        ...(replaced === undefined
+          ? {}
+          : {
+              replacedInstructionId: replaced.instructionId,
+              replacedInstructionSha256: sha256(replaced.text),
+            }),
         revision: agent.revision,
       },
     },
   });
+}
+
+interface GivenInstruction {
+  text: string;
+  source: AgentInstructionSource;
+  captureId?: string;
+}
+
+function given(
+  agentId: string,
+  kind: AgentInstructionKind,
+  { text, source, captureId }: GivenInstruction,
+  now: Date,
+): AgentInstruction {
+  if (
+    !KINDS.includes(kind) ||
+    !validAgentInstructionText(text) ||
+    !validAgentInstructionSource(source) ||
+    !validAgentInstructionCapture(captureId)
+  )
+    fail("agent_invalid", "The agent instruction is invalid.");
+  const addedAt = now.toISOString();
+  return {
+    instructionId: `ain_${sha256(`${agentId}\0${kind}\0${text}\0${addedAt}`).slice(0, 24)}`,
+    kind,
+    text,
+    source: structuredClone(source),
+    addedAt,
+    ...(captureId === undefined ? {} : { captureId }),
+  };
+}
+
+function withinBudget(instructions: AgentInstruction[]): AgentInstruction[] {
+  if (
+    instructions.length > MAXIMUM_AGENT_INSTRUCTIONS ||
+    agentInstructionBytes(instructions) > MAXIMUM_AGENT_INSTRUCTION_BYTES
+  )
+    fail(
+      "agent_instruction_budget",
+      `An agent keeps at most ${MAXIMUM_AGENT_INSTRUCTIONS} instructions of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes together; retire one first.`,
+    );
+  return instructions;
+}
+
+function held(existing: readonly AgentInstruction[], instructionId: string): AgentInstruction {
+  const item = existing.find((candidate) => candidate.instructionId === instructionId);
+  return item ?? fail("agent_invalid", "The agent holds no such instruction.");
 }
 
 /**
@@ -96,59 +155,54 @@ async function change(
  * retires an older one first.
  */
 export async function addAgentInstruction(
-  input: InstructionChange & {
-    kind: AgentInstructionKind;
-    text: string;
-    source: AgentInstructionSource;
-  },
+  input: InstructionChange & GivenInstruction & { kind: AgentInstructionKind },
 ): Promise<WorkforceAgent> {
-  if (
-    !KINDS.includes(input.kind) ||
-    !validAgentInstructionText(input.text) ||
-    !validAgentInstructionSource(input.source)
-  )
-    fail("agent_invalid", "The agent instruction is invalid.");
-  const id = (now: Date) =>
-    `ain_${sha256(`${input.agentId}\0${input.kind}\0${input.text}\0${now.toISOString()}`).slice(0, 24)}`;
-  let added: AgentInstruction | undefined;
-  return change(
-    input,
-    (existing, now) => {
-      added = {
-        instructionId: id(now),
-        kind: input.kind,
-        text: input.text,
-        source: structuredClone(input.source),
-        addedAt: now.toISOString(),
-      };
-      const next = [...existing, added];
-      if (
-        next.length > MAXIMUM_AGENT_INSTRUCTIONS ||
-        agentInstructionBytes(next) > MAXIMUM_AGENT_INSTRUCTION_BYTES
-      )
-        fail(
-          "agent_instruction_budget",
-          `An agent keeps at most ${MAXIMUM_AGENT_INSTRUCTIONS} instructions of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes together; retire one first.`,
-        );
-      return next;
-    },
-    () => added!,
-    "instruction_added",
-  );
+  return change(input, (existing, now) => {
+    const item = given(input.agentId, input.kind, input, now);
+    return {
+      instructions: withinBudget([...existing, item]),
+      changeKind: "instruction_added",
+      item,
+    };
+  });
+}
+
+/**
+ * Puts a new text in the place of one instruction the agent holds, of the same kind, in one write:
+ * the agent never holds both or neither, and the new one keeps the old text beside it. Any refusal
+ * leaves the old one.
+ */
+export async function replaceAgentInstruction(
+  input: InstructionChange & GivenInstruction & { instructionId: string },
+): Promise<WorkforceAgent> {
+  return change(input, (existing, now) => {
+    const replaced = held(existing, input.instructionId);
+    const { instructionId, text, source, addedAt } = replaced;
+    const item: AgentInstruction = {
+      ...given(input.agentId, replaced.kind, input, now),
+      replaced: { instructionId, text, source, addedAt },
+    };
+    return {
+      instructions: withinBudget(
+        existing.map((candidate) => (candidate === replaced ? item : candidate)),
+      ),
+      changeKind: "instruction_replaced",
+      item,
+      replaced,
+    };
+  });
 }
 
 /** Retires one of the agent's instructions; one the agent does not hold is refused. */
 export async function retireAgentInstruction(
   input: InstructionChange & { instructionId: string },
 ): Promise<WorkforceAgent> {
-  return change(
-    input,
-    (existing) => {
-      if (!existing.some((item) => item.instructionId === input.instructionId))
-        fail("agent_invalid", "The agent holds no such instruction.");
-      return existing.filter((item) => item.instructionId !== input.instructionId);
-    },
-    (before) => before.find((item) => item.instructionId === input.instructionId)!,
-    "instruction_retired",
-  );
+  return change(input, (existing) => {
+    const item = held(existing, input.instructionId);
+    return {
+      instructions: existing.filter((candidate) => candidate !== item),
+      changeKind: "instruction_retired",
+      item,
+    };
+  });
 }

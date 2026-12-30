@@ -9,6 +9,7 @@ import {
   finishWrittenCommit,
   firstWrittenRecord,
   judgeWrittenFiles,
+  noteWrittenCheckout,
   readWrittenRecord,
   SEND_BACK_LOCK_WAIT_MS,
   updateWrittenRecord,
@@ -109,6 +110,15 @@ async function judgeClaims(
           ask === null || !covers(files)
             ? NOTHING_TO_JUDGE
             : await judgeWrittenFiles({ files, rules, ask }).catch(() => null);
+      const note = async () => {
+        if (judgment === null || judgment.breaks.length === 0) return;
+        await noteWrittenCheckout(input.evidenceRoot, input, input.executionRoot, {
+          waitMs: SEND_BACK_LOCK_WAIT_MS,
+        });
+      };
+      // Before, so a list that cannot be written leaves the commit to the next check; and after, since
+      // a turn's end that saw no break yet may have forgotten the checkout meanwhile.
+      await note();
       await updateWrittenRecord(
         input.evidenceRoot,
         input.executionRoot,
@@ -118,6 +128,7 @@ async function judgeClaims(
         }),
         { waitMs: SEND_BACK_LOCK_WAIT_MS },
       );
+      await note();
     }),
   );
 }

@@ -28,7 +28,10 @@ export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./agent-memory-dormancy.js";
 export * from "./agent-memory-entry.js";
+export { AGENT_MEMORY_WAIT_EVENTS, type AgentMemoryWait } from "./agent-memory-wait.js";
+export * from "./agent-memory-rewrite.js";
 export * from "./agent-memory-failed-check.js";
+export { isJudgedLesson } from "./agent-memory-judged.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
 export * from "./agent-memory-subject.js";
@@ -56,6 +59,7 @@ export {
 } from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-ground.js";
 export * from "./agent-memory-ground-contract.js";
+export * from "./agent-memory-ground-doubt.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -112,6 +116,13 @@ export * from "./document-normalization.js";
 export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
+export {
+  documentNormalizationSplit,
+  partsOfUndoneSplits,
+  splitHeldBy,
+  splitPartNames,
+  type DocumentNormalizationSplit,
+} from "./document-normalization-split.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
@@ -206,6 +217,7 @@ export {
 } from "./instruction-bridge-record.js";
 export * from "./instruction-routes.js";
 export * from "./integrity.js";
+export { runtimeBuildBytes } from "./runtime-build.js";
 export * from "./knowledge-currency.js";
 export {
   compileKnowledgeIntakeDisposition,
@@ -216,7 +228,18 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
+export {
+  scanConfiguredKeepingFiles,
+  scanInstructionsKeepingFiles,
+  snapshotConfiguredKeepingFiles,
+} from "./configured-scan-kept-files.js";
+export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
+export {
+  readStoppedPreparationRecords,
+  type StoppedPreparationRecord,
+} from "./stopped-preparation.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
@@ -232,13 +255,17 @@ export {
 } from "./document-staleness-state.js";
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
+export { MAXIMUM_JOINED_CHANGE_BYTES } from "./document-freshness-joined-suspicion.js";
 export {
+  compileFoundFreshnessEvidence,
   freshnessEvidencePathAllowed,
   freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";
 export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
+  answeredQuestions,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -247,6 +274,16 @@ export {
   documentFreshnessRecoveryEventId,
 } from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
+export {
+  assertNotKnowledgeStoreView,
+  KNOWLEDGE_STORE_VIEW_DIRECTORY,
+  knowledgeStoreViewBaseOf,
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+  readKnowledgeStoreViewRegistration,
+  type KnowledgeStoreViewLocation,
+  type KnowledgeStoreViewRegistration,
+} from "./knowledge-store-view-location.js";
 export * from "./document-freshness-change-time.js";
 export {
   documentFreshnessFinding,
@@ -287,6 +324,7 @@ export { documentFreshnessWritingContract } from "./document-freshness-checks.js
 export { documentFreshnessSelectedOutput } from "./document-freshness-output.js";
 export {
   documentFreshnessGenerationInstruction,
+  documentFreshnessListingInstruction,
   documentFreshnessResponseContract,
   type DocumentFreshnessEvidenceCitation,
   type DocumentFreshnessProposal,
@@ -333,6 +371,7 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
+export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -351,7 +390,40 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  everyUnlinkedDocument,
+  keepDocumentAlone,
+  MAXIMUM_ALONE_REASON_LENGTH,
+  nextUnlinked,
+  UNLINKED_ASK_INTERVAL_MILLISECONDS,
+  UNLINKED_RECORD_BATCH,
+  UNLINKED_TURN_END_BATCH,
+  unlinkedAskDue,
+  unlinkedStanding,
+  withAsked,
+  withoutReason,
+  withoutSettled,
+  type UnlinkedStanding,
+} from "./document-unlinked-backlog.js";
+export {
+  readUnlinkedBacklog,
+  UNLINKED_BACKLOG_PATH,
+  UNLINKED_ROUTES,
+  UnlinkedBacklogUnreadableError,
+  unlinkedUnreadCode,
+  updateUnlinkedBacklog,
+  type UnlinkedBacklog,
+  type UnlinkedRoute,
+} from "./document-unlinked-backlog-store.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export {
+  documentText,
+  namingDocuments,
+  partsNaming,
+  type DocumentText,
+  type NamingDocument,
+  type NamingDocuments,
+} from "./document-place.js";
 export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
@@ -396,6 +468,7 @@ export {
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
   VERIFICATION_TIMED_OUT,
+  unclassifiedFailureCause,
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
@@ -483,7 +556,11 @@ export {
   OWNER_RULE_JUDGMENT_ERROR_TEXT,
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
+export * from "./owner-rule-turn-check.js";
+export * from "./turn-promise-check.js";
+export * from "./turn-promise-older-work.js";
 export * from "./turn-promise-requirement.js";
+export * from "./turn-promise-work.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export {
@@ -538,6 +615,7 @@ export * from "./work-record-turns.js";
 export * from "./work-record-owner-acts.js";
 export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
+export { heldHandedWaits, type HeldHandedWait } from "./work-record-waits-shown.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
 export {
@@ -598,3 +676,4 @@ export {
   type ProviderOutputSchema,
 } from "@lervo/schemas";
 export * from "./conversation-language.js";
+export * from "./knowledge-request-identity.js";

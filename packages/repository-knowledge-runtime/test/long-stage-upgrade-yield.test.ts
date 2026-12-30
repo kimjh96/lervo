@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
-import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
+import { makePreparationDue } from "./preparation-due.js";
 import { readOwnerTurnStepFailures, runOwnerTurnStep } from "../src/owner-turn-step-failures.js";
 import { runTerminalSkillObservationCycle } from "../src/terminal-skill-stage.js";
 import {
@@ -188,9 +188,11 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
         provider: "claude",
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
-        yieldToUpgrade: async () => true,
+        // It arrives while the turns are read; one that waits from the start lets no step begin.
+        yieldToUpgrade: async () => stage.removals > 0,
       });
       expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+      expect(stage.removals).toBeGreaterThan(0);
       expect(stage.removals).toBeLessThan(TURNS);
       expect(await queuedTerminalSkillTurns(f.root, now)).toHaveLength(TURNS - stage.removals);
       // It did not reach the rest, so an earlier failure is neither cleared nor counted again.
@@ -212,9 +214,11 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       provider: "claude",
       executable: f.executable,
       admissionDirectory: f.admissionDirectory,
-      yieldToUpgrade: async () => true,
+      // It arrives while the turns are read; one that waits from the start lets no step begin.
+      yieldToUpgrade: async () => stage.removals > 0,
     });
     expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+    expect(stage.removals).toBeGreaterThan(0);
     expect(stage.removals).toBeLessThan(TURNS);
     expect(await readOwnerTurnStepFailures(f.root)).toMatchObject({
       failures: [{ step: "terminal_skills", code: "usage_state_broken", failures: 1 }],
@@ -347,8 +351,7 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
     async () => {
       const f = await fixture(true);
       fixtures.push(f);
-      await reserveFreshnessPreparation(f.root);
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       stage.holdFreshnessObservation = true;
       const result = await runAutonomousKnowledgeWorker({
         storage: f.storage,
@@ -374,8 +377,7 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
     async () => {
       const f = await fixture(true);
       fixtures.push(f);
-      await reserveFreshnessPreparation(f.root);
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       const result = await runAutonomousKnowledgeWorker({
         storage: f.storage,
         workerId: "resident",
@@ -403,8 +405,7 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
       const f = await fixture(true);
       fixtures.push(f);
       // The third cycle prepares freshness; these two take the first two turns of the schedule.
-      await reserveFreshnessPreparation(f.root);
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       stage.holdFreshnessObservation = true;
       // The upgrade arrives while freshness preparation scans, after every check before it.
       const result = await runAutonomousKnowledgeWorker({
@@ -451,7 +452,7 @@ describe("what a cycle says about its freshness preparation", () => {
       const first = await cycle(f);
       expect(first).toMatchObject({ status: "processed", freshness: { status: "yielded" } });
       expect(first).not.toHaveProperty("freshnessPreparation");
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       expect(await cycle(f)).toMatchObject({
         status: "processed",
         freshness: { status: "yielded" },
@@ -466,8 +467,7 @@ describe("what a cycle says about its freshness preparation", () => {
     async () => {
       const f = await fixture(true);
       fixtures.push(f);
-      await reserveFreshnessPreparation(f.root);
-      await reserveFreshnessPreparation(f.root);
+      await makePreparationDue(f.root);
       const prepared = () =>
         f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] }).length > 0;
       expect(await cycle(f, async () => prepared())).toMatchObject({
@@ -481,8 +481,7 @@ describe("what a cycle says about its freshness preparation", () => {
   it("keeps it when an upgrade abandons a later stage midway", { timeout: 60_000 }, async () => {
     const f = await fixture(true);
     fixtures.push(f);
-    await reserveFreshnessPreparation(f.root);
-    await reserveFreshnessPreparation(f.root);
+    await makePreparationDue(f.root);
     // Preparation observes freely; the last freshness stage's observation outlasts the upgrade.
     stage.freshnessMayRun = true;
     const prepared = () =>

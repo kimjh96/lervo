@@ -4,6 +4,7 @@ import {
   repositoryQualityBuild,
 } from "@lervo/repository-context";
 import { capContextBytes } from "./terminal-context-budget.js";
+import { fitTurnLines, type TurnLine } from "./terminal-turn-lines.js";
 import { storeOwnerRules } from "./store-owner-rules.js";
 
 /**
@@ -23,8 +24,8 @@ export async function prepareTerminalInstructionPreamble(input: {
   preamble: string;
   maximumBytes: number;
   prompt: string;
-  /** Optional complete lines, such as ADR-0538 find pointers, added only while they fit. */
-  optionalLines?: readonly string[];
+  /** Lines such as ADR-0538 find pointers, each added whole only while it fits. */
+  turnLines?: readonly TurnLine[];
   sourceSnapshotId: string;
   /** Whether the quality observation is recorded; defaults to true. */
   record?: boolean;
@@ -64,21 +65,10 @@ export async function prepareTerminalInstructionPreamble(input: {
         maximumBytes: 0,
       })
     ).report;
-  // Optional lines are added whole, in order, while they fit.
-  const lines = input.optionalLines ?? [];
-  let optionalLineCount = 0;
-  while (
-    optionalLineCount < lines.length &&
-    Buffer.byteLength(`${context}\n\n${lines.slice(0, optionalLineCount + 1).join("\n")}`) <=
-      input.maximumBytes
-  )
-    optionalLineCount += 1;
+  const { text, shown } = fitTurnLines(context, input.turnLines ?? [], input.maximumBytes);
   return {
-    preamble:
-      optionalLineCount === 0
-        ? context
-        : `${context}\n\n${lines.slice(0, optionalLineCount).join("\n")}`,
-    optionalLineCount,
+    preamble: text,
+    shownLines: shown,
     report,
     quality: quality.result,
   };

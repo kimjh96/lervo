@@ -158,8 +158,7 @@ function leftOutLine(
   room: number,
 ): { text: string; named: number } {
   if (wholeTrigger(trigger)) {
-    const waits = trigger.kind === "written" && trigger.held !== true;
-    const line = waits ? writtenDeferredLine : actionDeferredLine;
+    const line = trigger.kind === "written" ? writtenDeferredLine : actionDeferredLine;
     return { text: left.length === 0 ? "" : line(left.length), named: 0 };
   }
   return omittedLine(
@@ -179,8 +178,7 @@ function leftOutLine(
  * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action is
  * denied, with the rules as the reason, while a `required` or `normal` rule it selects is
  * undelivered (ADR-0729), and once per scope for the rules that apply to every action. Files an
- * earlier command wrote bring their rules the same way and deny nothing (ADR-0886), unless the
- * trigger is `held`: the call may commit them, so it waits as a commit does.
+ * earlier command wrote bring their rules the same way and deny nothing (ADR-0886).
  */
 export function selectKnowledgeDelivery(input: {
   header: string;
@@ -292,7 +290,7 @@ export function selectKnowledgeDelivery(input: {
   const deny =
     keys.some((key) => !session.deniedScopes.includes(key)) ||
     (action &&
-      (trigger.kind !== "written" || trigger.held === true) &&
+      trigger.kind !== "written" &&
       (loaded.some(fullRule) || actionDeferred.some(fullRule)));
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])

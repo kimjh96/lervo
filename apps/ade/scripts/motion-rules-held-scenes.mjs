@@ -1,5 +1,5 @@
 // The motion rules check's scenes of places held inside places (ADE motion, rule 3), from
-// `harness/motion/held-scenes.tsx`: what a place inside another shows as its holder arrives,
+// `test/harness/motion/held-scenes.tsx`: what a place inside another shows as its holder arrives,
 // leaves, and comes back.
 
 /** The held scenes, in the shape of `SCENES`. */
@@ -45,8 +45,9 @@ export const HELD_SCENES = [
     rules: [3],
   },
   {
-    // pli_65b9760e: a leaving that a later change restarted held every value it moved inline but
-    // let only opacity go when its content came back, so a row that still rose stayed low.
+    // A row still arriving as its room leaves, restarts that leaving and returns ends level with
+    // its room, its space open. The row rose when this scene was written for pli_65b9760e; it now
+    // only opens its space, so packages/ui/test/leaving-held.test.ts guards the values given back.
     name: "row-returns-mid-arrival",
     events: [
       [0, 1],

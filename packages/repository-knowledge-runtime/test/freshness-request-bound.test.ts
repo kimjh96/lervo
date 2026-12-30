@@ -379,12 +379,12 @@ describe("freshness request bound", () => {
     async () => {
       const f = await freshnessFixture();
       fixtures.push(f);
-      // 400 changed lines: a diff over the 16 KiB per-path diff bound is never carried whole, so
-      // neither the request nor its pages may carry it (ADR-0790 "Limits").
+      // 2,000 changed lines: a diff over all the evidence bytes is never carried whole, so neither
+      // the request nor its pages may carry it (ADR-1119 "Limits").
       await largeDocument(f, {
         opening: "The flag lives in `src/flag.ts` and equals 1.",
-        changedValues: 400,
-        values: 400,
+        changedValues: 2_000,
+        values: 2_000,
       });
       await f.cycle();
 
@@ -541,10 +541,16 @@ describe("freshness request bound", () => {
       );
       await f.cycle();
 
-      expect(await candidateCalls(f)).toEqual([]);
-      const [recovery] = await recoveries(f);
-      expect(recovery).toMatchObject({ reason: "freshness_evidence_truncated" });
-      const bundle = await bundleOf(f, recovery!.receiptHash);
+      // All four are never asked together; ADR-1134 asks some of them in their place.
+      const calls = await candidateCalls(f);
+      expect(calls.every((call) => !call.paths!.includes("src/a-big.ts"))).toBe(true);
+      const bundles = await Promise.all(
+        (await recoveries(f)).map((recovery) => bundleOf(f, recovery.receiptHash)),
+      );
+      const bundle = bundles.find(
+        (item) => item.changedPaths.length + item.deletedPaths.length === 4,
+      )!;
+      expect(bundle.evidenceTruncated).toBe(true);
       const evidencePaths = new Set(bundle.evidence.map((item) => item.path));
       for (const path of ["src/a-big.ts", "src/b-gone.ts", "src/c.ts", "src/d.ts"])
         expect(evidencePaths, path).toContain(path);

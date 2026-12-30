@@ -82,13 +82,12 @@ describe("judging a rule whose cited section changed (ADR-0809)", () => {
       {
         storage: base.storage,
         provider: "claude",
+        // No provider can be admitted, so the call is put off before it reads anything.
         executable: resolve(base.directory, "no-provider"),
         admissionDirectory: base.admissionDirectory,
         signal: new AbortController().signal,
         liveWorkPending: async () => false,
         now: () => now,
-        // The cycle's call is spent, so this one is deferred before admission.
-        providerQuantum: { remaining: 0 },
       },
       emptyInstructionCaptureState(),
       now,
@@ -97,7 +96,7 @@ describe("judging a rule whose cited section changed (ADR-0809)", () => {
         throw new Error("the catalog is read only for an admitted call");
       },
     );
-    expect(result).toEqual({ deferred: "knowledge_turn_quantum_spent", judgedCount: 0 });
+    expect(result).toEqual({ deferred: "provider_not_admitted", judgedCount: 0 });
     expect(catalogReads).toBe(0);
   });
 });

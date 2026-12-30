@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall,
-    Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, OwnerMessage, RoomDelivery,
-    RunningTurns, SentImage, StopHeard, StreamDecoder, TranscriptMark, TranscriptPage, TurnOutcome,
-    TurnReport,
+    Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, OwnerMessage, PageAnswerer,
+    RoomDelivery, RunningTurns, SentImage, StopHeard, StreamDecoder, TranscriptMark,
+    TranscriptPage, TurnOutcome, TurnReport,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -87,6 +87,37 @@ fn resumed_transcript(after: Option<&str>) -> TranscriptPage {
             settled,
         }),
         ..TranscriptPage::empty()
+    }
+}
+
+/// The transcripts that cannot be read: one no core answers for, one whose core is replaced before
+/// each page, and one whose text is past the bound of 64 MiB.
+fn unread_transcript(workspace_id: &str, offset: u64) -> Option<Result<TranscriptPage, Failure>> {
+    let said = |text: String| {
+        vec![Input::Item {
+            content: Content::AgentMessage(text),
+            created_at_ms: 1 + offset,
+        }]
+    };
+    match workspace_id {
+        "wks_unanswered" => Some(Err(Failure::new(FailureCode::ApplicationUnavailable))),
+        "wks_replacing" => {
+            static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            Some(Ok(TranscriptPage {
+                items: said("one more".to_owned()),
+                complete: false,
+                answered_by: Some(PageAnswerer {
+                    run: RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                    asked: Vec::new(),
+                }),
+                ..TranscriptPage::empty()
+            }))
+        }
+        "wks_outsized" => Some(Ok(TranscriptPage {
+            items: said("x".repeat(64 * 1024 * 1024 + 1)),
+            ..TranscriptPage::empty()
+        })),
+        _ => None,
     }
 }
 
@@ -714,6 +745,9 @@ impl Core for FakeCore {
         let transcribed = match workspace_id {
             "wks_sync" => Some("ses_sync"),
             "wks_resume" => Some("ses_resume"),
+            "wks_unanswered" => Some("ses_unanswered"),
+            "wks_replacing" => Some("ses_replacing"),
+            "wks_outsized" => Some("ses_outsized"),
             _ => None,
         };
         if let Some(session) = transcribed {
@@ -1142,6 +1176,9 @@ impl Core for FakeCore {
         }
         if workspace_id == "wks_carry" {
             return Ok(carry_transcript(session_id, after));
+        }
+        if let Some(page) = unread_transcript(workspace_id, offset) {
+            return page;
         }
         if workspace_id != "wks_sync" {
             return Ok(TranscriptPage::empty());
@@ -1661,6 +1698,28 @@ async fn answers_a_stopped_sessions_ranges_from_the_index_it_left() {
     };
     assert_eq!(texts(&earlier.items), ["agent:first"]);
 
+    // An index never brought to its transcript answers no client that asks for a synced one: the
+    // session's start would put rows between those of this page (pli_064d5f30).
+    let synced = json!({"kind": "conversation.range", "requestId": "req_synced", "sessionId": "ses_stopped", "direction": "before", "limit": 2, "synced": true});
+    client.send(synced.clone()).await;
+    let HostMessage::RequestFailedMessage(failed) = client.next_message().await else {
+        panic!("expected request.failed")
+    };
+    assert_eq!(
+        serde_json::to_value(failed.code).unwrap(),
+        json!("session_not_found")
+    );
+    let mark = layout
+        .indexes
+        .join("ses_stopped")
+        .join("resume.ses_stopped");
+    std::fs::write(mark, json!({"after": "m1", "kept": 3}).to_string()).unwrap();
+    client.send(synced).await;
+    let HostMessage::ConversationPageMessage(page) = client.next_message().await else {
+        panic!("expected conversation.page")
+    };
+    assert_eq!(texts(&page.items), ["agent:second", "agent:third"]);
+
     // A session that left no index answers as before, and reading creates none.
     client
         .send(json!({"kind": "conversation.range", "requestId": "req_3", "sessionId": "ses_never", "direction": "before", "limit": 2}))
@@ -1889,6 +1948,49 @@ async fn shows_turns_from_the_provider_transcript_in_the_native_conversation() {
 
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn records_why_a_native_conversation_opened_without_its_transcript() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    let unread = [
+        ("wks_unanswered", "ses_unanswered", "transcript_unreadable"),
+        ("wks_replacing", "ses_replacing", "transcript_core_changed"),
+        ("wks_outsized", "ses_outsized", "transcript_too_large"),
+    ];
+    for (workspace, session, _) in unread {
+        client
+            .send(json!({"kind": "session.open", "requestId": session, "workspaceId": workspace}))
+            .await;
+        assert!(matches!(
+            client.next_message().await,
+            HostMessage::SessionOpenedMessage(_)
+        ));
+    }
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+
+    // The writer thread appends in the background.
+    let mut recorded = Vec::new();
+    for _ in 0..500 {
+        recorded = std::fs::read_to_string(&layout.diagnostics)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|entry| entry["event"] == "session.transcript_unread")
+            .map(|entry| (entry["session"].clone(), entry["reason"].clone()))
+            .collect();
+        if recorded.len() >= unread.len() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        recorded,
+        unread.map(|(_, session, reason)| (json!(session), json!(reason)))
+    );
 }
 
 /// The texts of the conversation of `session` the session host gives, oldest first.

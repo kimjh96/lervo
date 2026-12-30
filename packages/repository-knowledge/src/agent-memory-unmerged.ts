@@ -10,6 +10,8 @@ import {
   type AgentMemoryEntry,
   type AgentMemoryUnmergedText,
 } from "./agent-memory-entry.js";
+import { agentMemoryOutdatedNote } from "./agent-memory-marks.js";
+import { agentMemoryWrittenAt } from "./agent-memory-rewrite.js";
 import { canonicalJson } from "./integrity.js";
 
 function asUnmerged(entry: AgentMemoryEntry): AgentMemoryUnmergedText {
@@ -17,7 +19,8 @@ function asUnmerged(entry: AgentMemoryEntry): AgentMemoryUnmergedText {
     text: entry.text,
     kind: entry.kind,
     sessionDigest: entry.source.sessionDigest,
-    recordedAt: entry.recordedAt,
+    recordedAt: agentMemoryWrittenAt(entry),
+    ...((entry.outdatedParts ?? null) === null ? {} : { outdatedParts: entry.outdatedParts! }),
   };
 }
 
@@ -96,6 +99,8 @@ export function keepBesideCurrent(
   base: AgentMemoryEntry | null,
 ): AgentMemoryEntry {
   if (!agentMemoryKeptBeside(current)) return written;
+  // Exact files stay only beside the folders they stand for: joined with another scope, the paths of
+  // that one would no longer deliver the version they share.
   const scope = {
     paths: union(written.scope.paths, current.scope.paths),
     actions: union(written.scope.actions, current.scope.actions),
@@ -138,7 +143,8 @@ export function agentMemoryUnmergedLines(entry: AgentMemoryEntry): string[] {
   if (unmerged.length === 0) return [];
   return [
     ...unmerged.map(
-      (other) => `  - also written ${other.recordedAt} (${other.kind}): ${other.text}`,
+      (other) =>
+        `  - also written ${other.recordedAt} (${other.kind})${agentMemoryOutdatedNote(other)}: ${other.text}`,
     ),
     `  These texts were written from the same base by different sessions; write them as one with \`lervo agent memory record --subject ${entry.subject}\`.`,
   ];
