@@ -218,6 +218,30 @@ export async function readWorkspace(
   return { workspace: structuredClone(record.value), contentHash: record.contentHash };
 }
 
+/**
+ * The named workspaces that read as valid records, by ID, over one opened home. One that is gone,
+ * unreadable, or invalid is left out, for a caller to whom such a record says nothing.
+ */
+export async function readUsableWorkspaces(
+  repositoryRoot: string,
+  workspaceIds: readonly string[],
+): Promise<Map<string, AgentWorkspace>> {
+  const records = await RepositoryCoordinationRecords.open(repositoryRoot);
+  const read = await Promise.all(
+    workspaceIds.map(async (workspaceId) => {
+      const record = await records
+        .read<AgentWorkspace>("workspaces", workspaceId)
+        .catch(() => null);
+      return record !== null &&
+        isAgentWorkspace(record.value) &&
+        record.value.workspaceId === workspaceId
+        ? [record.value]
+        : [];
+    }),
+  );
+  return new Map(read.flat().map((workspace) => [workspace.workspaceId, workspace]));
+}
+
 export async function listWorkspaces(repositoryRoot: string): Promise<AgentWorkspace[]> {
   const records = await RepositoryCoordinationRecords.open(repositoryRoot);
   return sortedWorkspaces(await records.list<AgentWorkspace>("workspaces"));

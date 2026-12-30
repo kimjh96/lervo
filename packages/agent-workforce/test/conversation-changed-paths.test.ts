@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -343,6 +343,65 @@ describe("recording a generation's changed paths", () => {
       "src/b.ts",
       "src/c.ts",
     ]);
+  });
+
+  it.each<[string, (record: Record<string, unknown>) => string]>([
+    ["cut short", (stored) => JSON.stringify(stored).slice(0, -1)],
+    ["without its revision", ({ revision: _revision, ...stored }) => JSON.stringify(stored)],
+  ])("holds nothing for a generation whose record is %s", async (_name, damaged) => {
+    const fixture = await repository();
+    const { workspace, assignment } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+    const file = resolve(home.workspaces, `${workspace.workspaceId}.json`);
+    const stored = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    const claim = {
+      repositoryRoot: fixture.root,
+      claimantConversationId: CLAIMANT_CONVERSATION,
+      claimantAgentId: null,
+      now: NOW,
+    };
+    const looks = async () => [
+      await readHeldChangeCandidates({ ...claim, paths: ["src/a.ts"] }),
+      await readUnsealedChangedPathHolders({
+        ...claim,
+        workforceDirectory: home.workforce,
+        assignments: [assignment],
+      }),
+    ];
+    expect((await looks()).map((found) => found.length)).toEqual([1, 1]);
+    await writeFile(file, damaged(stored));
+    expect(await looks()).toEqual([[], []]);
+  });
+
+  it("opens an assignment only for a record the claim meets, never the ended ones", async () => {
+    const fixture = await repository();
+    const { workspace } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const assignments = resolve(
+      (await RepositoryCoordinationRecords.open(fixture.root)).home.workforce,
+      "assignments",
+    );
+    const candidates = async (path: string) =>
+      (
+        await readHeldChangeCandidates({
+          repositoryRoot: fixture.root,
+          claimantConversationId: CLAIMANT_CONVERSATION,
+          claimantAgentId: null,
+          paths: [path],
+          now: NOW,
+        })
+      ).map((candidate) => candidate.paths);
+    // A damaged file fails whoever opens it. An assignment no record names is never opened.
+    await writeFile(resolve(assignments, `asn_${"e".repeat(24)}.json`), "{}", { mode: 0o600 });
+    expect(await candidates("src/a.ts")).toEqual([["src/a.ts"]]);
+    // The holder's own is opened only once the claim meets its record, and its damage is told.
+    await writeFile(resolve(assignments, `${workspace.assignmentId}.json`), "{}", { mode: 0o600 });
+    expect(await candidates("src/other.ts")).toEqual([]);
+    await expect(candidates("src/a.ts")).rejects.toBeInstanceOf(AgentWorkforceError);
+    // Without an assignment the record holds nothing.
+    await rm(resolve(assignments, `${workspace.assignmentId}.json`));
+    expect(await candidates("src/a.ts")).toEqual([]);
   });
 
   it("holds only uncommitted paths, and a record of an earlier release whole (ADR-0679)", async () => {
