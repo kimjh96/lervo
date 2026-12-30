@@ -9,7 +9,7 @@ import {
   MAINTENANCE_OBSERVATION_PATH,
   recordMaintenanceObservation,
 } from "../src/maintenance-observation.js";
-import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
+import { makePreparationDue } from "./preparation-due.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { minutesAhead, testNow } from "./utc-day-clock.js";
@@ -212,11 +212,7 @@ describe("the reserved freshness cycle beside convergence work", () => {
         baselineCurrent: true,
         now: new Date(testNow()),
       });
-    // The third cycle prepares freshness; take turns until two have passed since the last one.
-    let prepared = false;
-    while (!prepared) prepared = await reserveFreshnessPreparation(f.root);
-    await reserveFreshnessPreparation(f.root);
-    await reserveFreshnessPreparation(f.root);
+    await makePreparationDue(f.root);
     store.cycles = [];
     await runAutonomousKnowledgeWorker({
       storage: f.storage,

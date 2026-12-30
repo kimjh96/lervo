@@ -7,7 +7,6 @@ const ports = vi.hoisted(() => ({
   head: vi.fn(),
   recorded: vi.fn(),
   record: vi.fn(),
-  scan: vi.fn(),
 }));
 vi.mock("../src/repository-health-prefetch.js", () => ({
   prefetchRepositoryHealth: ports.health,
@@ -21,10 +20,6 @@ vi.mock("../src/terminal-knowledge-lifecycle-cache.js", () => ({
 }));
 vi.mock("../src/terminal-knowledge-lifecycle-inspection.js", () => ({
   recordRepositoryKnowledgeLifecycle: ports.record,
-}));
-vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
-  snapshotConfiguredKeepingFiles: ports.scan,
 }));
 vi.mock("@lervo/repository-knowledge-runtime", () => ({
   repositoryHeadIdentity: ports.head,
@@ -57,11 +52,7 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   const checkout = `/fixture-${root}`;
   await prefetchResidentProjections(checkout);
   await settle();
-  expect(ports.snapshot).toHaveBeenCalledWith(
-    checkout,
-    "sha256:after-commit",
-    expect.any(Function),
-  );
+  expect(ports.snapshot).toHaveBeenCalledExactlyOnceWith(checkout, "sha256:after-commit");
   // Nothing moved: no scan. An index rewrite alone (git status, git add) is no commit either.
   ports.head.mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null, index: ["9", "9"] });
   await prefetchResidentProjections(checkout);
@@ -72,24 +63,6 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   await prefetchResidentProjections(checkout);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(2);
-});
-
-it("scans for the prompt snapshot from kept readings and tells what they could not store", async () => {
-  const unstoredPreparationCaches = [
-    { cache: "file-reads", code: "preparation_cache_directory_unsafe" },
-  ];
-  ports.scan.mockResolvedValue({
-    snapshotId: "ksnap_111111111111111111111111",
-    unstoredPreparationCaches,
-  });
-  ports.snapshot.mockImplementationOnce(
-    async (checkout: string, _revision: string, scan: (root: string) => Promise<unknown>) =>
-      scan(checkout),
-  );
-  await prefetchResidentProjections(`/fixture-${root}`);
-  await settle();
-  expect(ports.scan).toHaveBeenCalledExactlyOnceWith(`/fixture-${root}`);
-  expect(keepReadings).toHaveBeenCalledExactlyOnceWith(unstoredPreparationCaches);
 });
 
 it("tries again while a scan's result stayed out of the cache", async () => {
@@ -143,11 +116,7 @@ it("starts the scan before reporting a health step that failed after publishing"
   ports.health.mockResolvedValueOnce({ revision: "sha256:after-commit", failure });
   await expect(prefetchResidentProjections(`/fixture-${root}`)).rejects.toBe(failure);
   await settle();
-  expect(ports.snapshot).toHaveBeenCalledWith(
-    `/fixture-${root}`,
-    "sha256:after-commit",
-    expect.any(Function),
-  );
+  expect(ports.snapshot).toHaveBeenCalledWith(`/fixture-${root}`, "sha256:after-commit");
 });
 
 const HOUR = 60 * 60_000;

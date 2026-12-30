@@ -1,6 +1,7 @@
-// What stopped knowledge preparations could not store (ADR-0838, item 4), as attention issues. A
-// query or a lint that ends names it in its answer; one that is stopped every time has no answer,
-// and until its caches are stored each one after it reads the same files again.
+// What knowledge preparations without an answer could not store (ADR-0838, item 4), as attention
+// issues. A query or a lint that ends names it in its answer; one that is stopped every time and a
+// hook's snapshot have none, and until the caches are stored each one after it reads the same files
+// again.
 import { join } from "node:path";
 
 import { messageText } from "@lervo/message-catalog";
@@ -23,7 +24,7 @@ const NEXT = {
 } as const satisfies Record<StoppedPreparationRecord["unstored"]["code"], string>;
 
 /**
- * One issue per cache a stopped preparation left unstored, and one per record that does not read.
+ * One issue per cache recorded as not stored, and one per record that does not read.
  * A lint keeps its caches in the checkout it runs in, so each of these checkouts is read once.
  */
 export async function readStoppedPreparationAttention(

@@ -1,10 +1,8 @@
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  documentFreshnessAttentionSources,
-  inspectDocumentFreshnessStatus,
-} from "../src/freshness-review.js";
+import { documentFreshnessAttentionSources } from "../src/freshness-review.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
 import {
   freshnessFixture,

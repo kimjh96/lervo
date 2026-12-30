@@ -12,7 +12,10 @@ import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
-import { settlingStoppedPreparation } from "./stopped-preparation.js";
+import {
+  settlingStoppedPreparation,
+  type UnstoredPreparationReport,
+} from "./stopped-preparation.js";
 import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
   RepositoryKnowledgeScan,
@@ -61,10 +64,14 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
  * own there, so one edit costs the reading and the parse of one file (ADR-1058). The plans still
  * read every document's text; what a lint asks of one comes from the kept facts (ADR-1081).
+ * `unstoredTo` is "result" for a command that names what was not stored (ADR-0838).
  */
 export async function scanConfiguredKeepingFiles(
   repositoryRoot: string,
-  options: ConfiguredScanOptions = {},
+  {
+    unstoredTo,
+    ...options
+  }: ConfiguredScanOptions & { unstoredTo?: UnstoredPreparationReport | undefined } = {},
 ): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
@@ -73,7 +80,7 @@ export async function scanConfiguredKeepingFiles(
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, options);
   const store = new PreparationCacheStore(root, Date.now);
-  return settlingStoppedPreparation({ root, store }, async () => {
+  return settlingStoppedPreparation({ root, store, unstoredTo }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
     const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
       input,
@@ -93,17 +100,21 @@ export async function scanConfiguredKeepingFiles(
 
 /**
  * The snapshot ID that the configured scan of a repository has, from the same caches. An ID names
- * bytes by their hashes, so no unchanged file is read, documents included (ADR-1107).
+ * bytes by their hashes, so no unchanged file is read, documents included (ADR-1107). Hooks and the
+ * resident ask for it with nobody to tell, so a cache that was not stored is recorded, whether the
+ * scan ends or stops, and `lervo application attention` shows it (ADR-0838).
  */
-export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<{
-  snapshotId: string;
-  unstoredPreparationCaches: UnstoredPreparationCache[];
-}> {
+export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<string> {
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
-  const { scan, unstoredScanCaches } = await settlingStoppedPreparation({ root, store }, () =>
-    scanKeepingFileCaches(input, store, new RepositoryScanObservations(Date.now), () => false),
-  );
-  return { snapshotId: scan.snapshotId, unstoredPreparationCaches: unstoredScanCaches };
+  return settlingStoppedPreparation({ root, store }, async () => {
+    const { scan } = await scanKeepingFileCaches(
+      input,
+      store,
+      new RepositoryScanObservations(Date.now),
+      () => false,
+    );
+    return scan.snapshotId;
+  });
 }

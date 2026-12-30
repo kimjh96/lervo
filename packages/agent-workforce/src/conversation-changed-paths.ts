@@ -1,8 +1,6 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
-
 import { MAXIMUM_CONVERSATION_EXPECTED_PATHS } from "./assignment-path-bounds.js";
 import { normalizeClaimPath } from "./conversation-claim-input.js";
 import { heldChangedPaths } from "./conversation-changed-path-bounds.js";
@@ -11,6 +9,7 @@ import {
   isConversationWorkspace,
   newestConversationWorkspace,
 } from "./conversation-workspace.js";
+import { readableCoordinationHome } from "./readable-coordination-home.js";
 import { usableRecord } from "./usable-record.js";
 import { atomicWrite, readBounded, state, workforceStateFits } from "./workforce-state-io.js";
 import { fail, validTime } from "./workforce-state-validation.js";
@@ -88,7 +87,7 @@ async function writableFolder(repositoryRoot: string): Promise<string> {
 
 /** The changes directory for a read, or null when the coordination home does not exist yet. */
 async function readableFolder(repositoryRoot: string): Promise<string | null> {
-  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  const home = await readableCoordinationHome(repositoryRoot);
   return home === null ? null : changesFolder(home.workforce);
 }
 
@@ -314,7 +313,7 @@ export async function readConversationChangedPaths(
   conversationId: string,
 ): Promise<ConversationChangedPathsSummary | null> {
   if (!WORKSPACE_ID.test(conversationId)) return null;
-  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  const home = await readableCoordinationHome(repositoryRoot);
   if (home === null) return null;
   const generations: AgentWorkspace[] = [];
   for (let generation = 1; generation <= MAXIMUM_READ_GENERATIONS; generation += 1) {

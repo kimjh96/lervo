@@ -10,12 +10,15 @@ const coordinates = {
   providerTurnDigest: null,
 };
 
+const preparedAt = (seq: number) => new Date(Date.UTC(2026, 11, 30, 0, 0, 0, seq)).toISOString();
+
 function prepared(seq: number, sessionDigest = coordinates.providerSessionDigest) {
   return {
     eventId: `evt_${String(seq).padStart(32, "0")}`,
     seq,
     runId: coordinates.runId,
     type: "terminal.context.prepared",
+    occurredAt: preparedAt(seq),
     actor: { kind: "provider", provider: "claude" },
     payload: { providerSessionDigest: sessionDigest },
   };
@@ -73,4 +76,16 @@ it("gives the same answer from a store that only reads forward", () => {
   const events = [prepared(1), prepared(2), prepared(3, `sha256:${"b".repeat(64)}`)];
   const { list } = store(events);
   expect(findLatestPreparedContext({ list } as never, coordinates, "claude")?.seq).toBe(2);
+});
+
+it.each([
+  ["newest first", (fake: ReturnType<typeof store>) => fake],
+  ["only forward", ({ list }: ReturnType<typeof store>) => ({ list })],
+])("passes over a prompt recorded after the time given, read %s", (_name, reading) => {
+  const events = [1, 2, 3].map((seq) => prepared(seq));
+  const found = (at: string) =>
+    findLatestPreparedContext(reading(store(events)) as never, coordinates, "claude", new Date(at));
+  expect(found(preparedAt(2))?.seq).toBe(2);
+  expect(found(preparedAt(3))?.seq).toBe(3);
+  expect(found(preparedAt(0))).toBeNull();
 });

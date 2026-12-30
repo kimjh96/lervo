@@ -290,6 +290,7 @@ it("Stop observes returned paths, deduplicates selections and closes only its ow
       repositoryChange: { beforeRevision: revision, afterRevision: revision, changed: false },
     } as TerminalLifecycleInspection,
     workspaceCheckpointEventId: null,
+    contextEventId: marker.contextEventId,
     occurredAt: new Date().toISOString(),
     environment: {},
   });
@@ -320,7 +321,7 @@ it("counts a quoted compact pointer with zero loaded documents and labels the re
     contentHash: sha256("decision"),
     kind: "decision" as const,
   };
-  const { coordinates } = await prepare(root, "compact-session", [pointer]);
+  const { coordinates, marker } = await prepare(root, "compact-session", [pointer]);
   const observation = await recordObservedTerminalTurn({
     root,
     provider: "claude",
@@ -338,6 +339,7 @@ it("counts a quoted compact pointer with zero loaded documents and labels the re
       repositoryChange: { beforeRevision: revision, afterRevision: revision, changed: false },
     } as TerminalLifecycleInspection,
     workspaceCheckpointEventId: null,
+    contextEventId: marker.contextEventId,
     occurredAt: new Date().toISOString(),
     environment: {},
   });
@@ -378,7 +380,7 @@ it("Stop in the main checkout counts the turn's edit, not the files a branch swi
   git("checkout", "-q", "main");
   // The reflog keeps whole seconds, so the turn starts in a later one than its setup.
   await new Promise((done) => setTimeout(done, 1100));
-  const { coordinates } = await prepare(root, "switching-session");
+  const { coordinates, marker } = await prepare(root, "switching-session");
   const before = await captureRepositorySnapshot(root);
   await writePreparedRepositorySnapshot(root, {
     schemaVersion: 1,
@@ -411,10 +413,11 @@ it("Stop in the main checkout counts the turn's edit, not the files a branch swi
     },
     lifecycle,
     workspaceCheckpointEventId: null,
+    contextEventId: marker.contextEventId,
     occurredAt: new Date().toISOString(),
     environment: {},
   });
-  expect(observation.changes).toEqual({
+  expect(observation?.changes).toEqual({
     told: [{ checkout: root, paths: ["src/own.ts"] }],
     untold: [],
   });

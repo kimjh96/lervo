@@ -16,7 +16,11 @@ import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
 import { claudeSubagentTranscript } from "./transcript-activity.js";
 import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
-import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
+import {
+  claudeTurnMessages,
+  claudeTurnPrompt,
+  claudeTurnPromptText,
+} from "./transcript-turn-messages.js";
 import { claudeLineTime } from "./hosted-transcript-timed-lines.js";
 
 /**
@@ -277,6 +281,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   lineTime: claudeLineTime,
   turnToolResultReader: claudeTurnToolResultReader,
   turnPrompt: claudeTurnPrompt,
+  turnPromptText: claudeTurnPromptText,
   contextAnswer: (context) =>
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },

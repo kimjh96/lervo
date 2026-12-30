@@ -5,6 +5,7 @@ Decision date: 2026-12-28
 Amends: [ADR-1048](1048-wake-a-cycle-that-gave-way-after-its-base-delay.md) (a `processed` cycle that only prepared gets the same wake as one that ended `busy`)
 Amends: [ADR-1053](../admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (a turn that a reserved preparation ended says so in its outcome)
 Amends: [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md) (the turn after one that only prepared is not skipped for an unchanged fingerprint)
+Amended by: [ADR-1129](../admission/1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (the woken turn begins with the longest wait)
 Related: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (the reserved preparation)
 
 ## Context

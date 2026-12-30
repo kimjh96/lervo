@@ -50,7 +50,7 @@ export async function forgetStoppedTurn(root: string, contextEventId: string): P
 }
 
 /** Removes the marks past their retention. Another `Stop` may remove the same ones beside it. */
-async function removeOldMarks(directory: string): Promise<void> {
+export async function removeOldMarks(directory: string): Promise<void> {
   const before = Date.now() - STOPPED_TURN_RETENTION_MS;
   for await (const entry of await opendir(directory)) {
     if (!entry.isFile()) continue;

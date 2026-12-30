@@ -1,9 +1,4 @@
-import type {
-  ConversationPageMessage,
-  HostMessage,
-  ImageMark,
-  SentImage,
-} from "@lervo/session-host-contract";
+import type { ConversationPageMessage, HostMessage, SentImage } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
@@ -17,6 +12,7 @@ import {
   readLatest,
 } from "./history-reads";
 import { appendLive, growLive } from "./live-append";
+import { withLivePage } from "./live-page";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -26,38 +22,18 @@ import { RecentWindows } from "./recent";
 import { LEAD_LANE } from "./questions";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
+import type { SessionTarget } from "./session-target";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
   applyAttachFailed,
   applyAttaching,
-  applyLatest,
   applyReaderAtLiveEnd,
   applyPage,
   applyRevisitFailed,
   emptyWindow,
 } from "./window";
-
-/** A workspace's session, whose conversation the controller shows. */
-export interface SessionTarget {
-  readonly workspaceId: string;
-  readonly sessionId: string;
-  /** The instruction that started the work, shown until the session's own copy arrives. */
-  readonly firstMessage?: string;
-  /** The images pasted with that instruction, shown with it. */
-  readonly firstImages?: readonly ImageMark[];
-  /** Whether the session last ran in another mode, so it opens in the native conversation first. */
-  readonly reopenNatively?: boolean;
-  /**
-   * False when the session host reported no running session as the view opened. Such a session
-   * opens first rather than attach and be refused, which saves a round trip; opening finds a
-   * session that runs after all, so a stale report costs nothing more.
-   */
-  readonly running?: boolean;
-  /** Whether the session host reached now can name a page's sequence; without it, none is asked. */
-  readonly pagesNameSequence: () => boolean;
-}
 
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
@@ -223,10 +199,7 @@ export class ConversationController implements ConversationSource {
       if (this.target.reopenNatively === true) await this.openSession("native");
       else if (this.target.running === false) {
         // The index the session left shows while the session opens.
-        void this.read("latest").then(
-          (page) => this.showStored(page),
-          () => undefined,
-        );
+        this.showSaved(this.readNewest());
         await this.openSession();
       }
       await this.attachAndLoad();
@@ -261,6 +234,28 @@ export class ConversationController implements ConversationSource {
         ? { window: applyAttachFailed(window), error }
         : { sessionId: this.target.sessionId, window: applyRevisitFailed(recent, window), error },
     );
+    // No live page comes to move them now, so rows held back until then show after all.
+    if (this.shown === "nothing" && this.holdsUnsynced) this.showSaved(this.read("latest"));
+  }
+
+  /** Shows what the session's index saved once `reading` brings it; a read that fails shows none. */
+  private showSaved(reading: Promise<ConversationPageMessage>): void {
+    void reading.then(
+      (page) => this.showStored(page),
+      () => undefined,
+    );
+  }
+
+  /**
+   * The newest page to open with. A saved one comes only from an index that was brought to its
+   * transcript: the session's start puts what any other lacks between the rows it would show.
+   */
+  private readNewest(): Promise<ConversationPageMessage> {
+    return this.pages.read(this.sessionId, "latest", undefined, this.holdsUnsynced);
+  }
+
+  private get holdsUnsynced(): boolean {
+    return this.target.holdsUnsynced?.() === true;
   }
 
   /** Lets no item join the rows shown until the newest page tells that it follows them. */
@@ -296,7 +291,7 @@ export class ConversationController implements ConversationSource {
     });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.read("latest").finally(attach.letGo);
+    const page = await this.readNewest().finally(attach.letGo);
     performance.mark("lervo:conversation-page");
     // A session that does not run answers from the index it left: that shows, and it opens. One
     // that started after its attach was refused answers live, and is attached by opening it too.
@@ -305,23 +300,13 @@ export class ConversationController implements ConversationSource {
       throw new RequestFailure("session_not_found");
     }
     const state = useConversationStore.getState();
-    // Attaching again to the session it already shows (a reconnect, a resync, a send that
-    // reopened it) keeps the window, so the reader's place and earlier pages stay.
-    const again = this.shown === "live" && state.sessionId === this.sessionId;
+    // Only rows of this session stay: the open can have answered with another one.
+    const shown = state.sessionId === this.sessionId ? this.shown : "nothing";
+    const { added = [], ...landed } = withLivePage(state.window, page, shown, !stillOpens());
     this.live = true;
     this.shown = "live";
-    const current = state.window;
-    // Until the session reports the first message, the stand-in stays.
-    const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
-    this.hold.set({
-      sessionId: this.sessionId,
-      window: waiting
-        ? current
-        : again
-          ? applyLatest(current, page)
-          : applyPage(emptyWindow, page, "latest"),
-      error: null,
-    });
+    this.hold.set({ sessionId: this.sessionId, ...landed, error: null });
+    this.forget(added);
   }
 
   /**

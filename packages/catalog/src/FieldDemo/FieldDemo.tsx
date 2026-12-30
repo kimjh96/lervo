@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { TextField } from "@lervo/ui";
-import styles from "../Catalog/Catalog.module.css";
+import styles from "./FieldDemo.module.css";
 
 /** A field that keeps what is typed into it, from `start`. */
 export function FieldDemo(props: {

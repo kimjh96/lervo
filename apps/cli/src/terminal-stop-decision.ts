@@ -28,6 +28,7 @@ import {
   settleFreshnessAtReenteredStop,
 } from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
@@ -35,7 +36,10 @@ import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
-import { turnBeganAt } from "./terminal-open-turns.js";
+import { keepHeldTurn } from "./terminal-held-turns.js";
+import { heldTurnUnended } from "./terminal-stopped-turn-notices.js";
+import { hookCalledAt } from "./terminal-hook-called-at.js";
+import { markTurnStopped, turnBeganAt } from "./terminal-open-turns.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
@@ -145,7 +149,7 @@ export async function stopBlockReason(
     readonly contextEventId: string;
   } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
-  io?: Pick<CliIo, "cwd">,
+  io?: Pick<CliIo, "cwd" | "stderr">,
 ): Promise<string | null> {
   const sessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
   const since = expectation === null ? null : await turnBeganAt(root, sessionDigest, expectation);
@@ -161,14 +165,17 @@ export async function stopBlockReason(
   const freshnessBlock =
     expectation === null || io === undefined
       ? null
-      : await freshnessBlockAtStop({
-          workingDirectory: io.cwd,
-          providerSessionId: input.providerSessionId,
-          terminalSessionDigest: sessionDigest,
-          observationId: expectation.observationId,
-          turnStartedAt: new Date(expectation.preparedAt),
-          now: new Date(),
-        });
+      : await freshnessBlockAtStop(
+          {
+            workingDirectory: io.cwd,
+            providerSessionId: input.providerSessionId,
+            terminalSessionDigest: sessionDigest,
+            observationId: expectation.observationId,
+            turnStartedAt: new Date(expectation.preparedAt),
+            now: new Date(),
+          },
+          (line) => io.stderr(line),
+        );
   // ADR-0930: a difference the resident found in this checkout's new decisions, shown once.
   const decisionBlock =
     io === undefined
@@ -195,6 +202,8 @@ export async function stopBlockReason(
               checkout,
               { provider, providerSessionId: input.providerSessionId },
               new Date(),
+              TERMINAL_HOOK_LIMITS,
+              io.stderr,
             ),
           uncheckedWrittenBreaks,
         );
@@ -228,11 +237,15 @@ export async function answerReenteredStop(
     provider,
     providerSessionId: input.providerSessionId,
   });
+  await endHeldTurn(input, provider, io.cwd, hookCalledAt(startedAt)).catch((error: unknown) =>
+    io.stderr(`${heldTurnUnended(error)}\n`),
+  );
   // The turn ends either way; a look that left no record of itself says so where the hook is heard.
-  await unlinkedAtReenteredStop(input, provider, io.cwd).catch((error: unknown) =>
-    io.stderr(
-      `${documentUnlinkedUnrecordedNotice(error instanceof Error ? error.message : String(error))}\n`,
-    ),
+  await unlinkedAtReenteredStop(input, provider, io.cwd, hookCalledAt(startedAt)).catch(
+    (error: unknown) =>
+      io.stderr(
+        `${documentUnlinkedUnrecordedNotice(error instanceof Error ? error.message : String(error))}\n`,
+      ),
   );
   // ADR-0716: the turn ends; suspicions its first Stop listed stay with its work as unresolved.
   await settleFreshnessAtReenteredStop({
@@ -259,6 +272,25 @@ export async function answerReenteredStop(
 }
 
 /**
+ * The turn its first `Stop` held ends now, so the next prompt starts one of its own (pli_eaab4a96):
+ * neither the file of the hold nor the marker of a prompt that came inside the turn, which took the
+ * turn's start from that file, reaches it.
+ */
+async function endHeldTurn(
+  { providerSessionId }: Pick<ParsedTerminalHookInput, "providerSessionId">,
+  provider: TerminalIntegrationProvider,
+  workingDirectory: string,
+  calledAt: Date,
+): Promise<void> {
+  const { evidenceRoot } = await resolveTerminalRoots(workingDirectory);
+  const session = terminalProviderSessionDigest(provider, providerSessionId);
+  await Promise.all([
+    keepHeldTurn(evidenceRoot, session, null),
+    markTurnStopped(evidenceRoot, session, calledAt.toISOString()),
+  ]);
+}
+
+/**
  * ADR-1088: what the turn left unlinked after its first `Stop`. A turn without a prepared context is
  * not looked at, as at its first `Stop`; one whose record cannot be read is recorded as unchecked.
  */
@@ -266,6 +298,7 @@ async function unlinkedAtReenteredStop(
   input: ParsedTerminalHookInput,
   provider: TerminalIntegrationProvider,
   workingDirectory: string,
+  calledAt: Date,
 ): Promise<void> {
   const { providerSessionId } = input;
   const coordinates = unmanagedTerminalCoordinates(provider, input);
@@ -278,6 +311,7 @@ async function unlinkedAtReenteredStop(
       coordinates,
       provider,
       providerSessionId,
+      calledAt,
     );
   } catch (error) {
     const failure = error instanceof Error ? error.message : String(error);

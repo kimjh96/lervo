@@ -37,6 +37,7 @@ import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { parkedTerminalWorkSettled } from "../src/terminal-parked-work.js";
 import { defaultTurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { repository, useSessionFixture } from "./agent-session-fixture.js";
+import { toldBy } from "./hook-delivery-fixture.js";
 import { assistant } from "./turn-judgment-fixture.js";
 
 useSessionFixture();
@@ -149,9 +150,11 @@ async function promised(
     asked,
     /** The denial of the session's next tool call, or null when the call runs. */
     call: (asksPromises = true) =>
-      sendBackWithinHook(
-        { ...session, evidenceRoot: root, transcriptPath: path, now: now(), asksPromises },
-        () => true,
+      toldBy(
+        sendBackWithinHook(
+          { ...session, evidenceRoot: root, transcriptPath: path, now: now(), asksPromises },
+          () => true,
+        ),
       ),
     check: (ask?: OwnerRuleTurnAsk) =>
       askPromisesAgain({ ...session, evidenceRoot: root, reading: claudeKnowledge }, ports(ask)),
@@ -181,7 +184,7 @@ async function promised(
         { cwd: root, stdout: say, ...(served ? { answer: (text) => void serve(text) } : {}) },
         now(),
         {},
-        20_000,
+        undefined,
         ports().openAsk,
       );
       await parkedTerminalWorkSettled();

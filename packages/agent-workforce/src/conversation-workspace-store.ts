@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
-
 import {
   conversationWorkspaceGenerations,
   conversationWorkspaceRecordId,
   newestCheckoutWorkspace,
   newestConversationWorkspace,
 } from "./conversation-workspace.js";
+import { readableCoordinationHome } from "./readable-coordination-home.js";
 import { AgentWorkforceError } from "./types.js";
 import {
   createWorkspace,
@@ -50,14 +49,14 @@ export async function listConversationWorkspaceGenerations(
  * Whether the conversation ever recorded a workspace generation, `removed` ones included. It
  * looks for generation 1's record by its derived ID and writes nothing, not even the coordination
  * home, so a repository where no conversation coordinated pays one read-only inspection. An ID
- * that names no conversation, or a coordination home it cannot inspect, has none.
+ * that names no conversation has none. A coordination home that cannot be read throws.
  */
 export async function hasConversationWorkspaceRecords(
   repositoryRoot: string,
   conversationId: string,
 ): Promise<boolean> {
   if (!CONVERSATION_ID.test(conversationId)) return false;
-  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  const home = await readableCoordinationHome(repositoryRoot);
   if (home === null) return false;
   const recordId = conversationWorkspaceRecordId(conversationId, 1);
   return lstat(resolve(home.workspaces, `${recordId}.json`)).then(
@@ -82,12 +81,13 @@ export interface ConversationCheckout {
 
 /**
  * The checkout of every conversation's generations that are not `removed`. It writes nothing: a
- * repository without a coordination home, or with one it cannot inspect, has none.
+ * repository without a coordination home has none. A home that cannot be read throws, so that no
+ * checkout in use reads as nobody's.
  */
 export async function listConversationCheckouts(
   repositoryRoot: string,
 ): Promise<ConversationCheckout[]> {
-  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  const home = await readableCoordinationHome(repositoryRoot);
   if (home === null) return [];
   const workspaces = await listWorkspaces(repositoryRoot);
   const started = new Map<string, string>();

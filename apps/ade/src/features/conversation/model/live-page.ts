@@ -1,0 +1,64 @@
+// How a session's live page takes its place in the conversation, by what the conversation shows.
+import type { ConversationItem, ConversationPageMessage } from "@lervo/session-host-contract";
+
+import { shownItem } from "./delivered";
+import { type LiveAppend, rowsBegun } from "./live-append";
+import type { Shown } from "./open-failure";
+import { FIRST_MESSAGE_ID } from "./stand-in";
+import { applyLatest, applyPage, type ConversationWindow, emptyWindow } from "./window";
+
+/** The items that enter as the live page lands; undefined leaves those entering as they are. */
+type Entering = Partial<Pick<LiveAppend, "arrived" | "added">>;
+
+/** Whether `page` holds the saved item as it was, or grown since when it is the `newest` one. */
+function holds(page: ConversationItem, saved: ConversationItem, newest: boolean): boolean {
+  if (JSON.stringify(page) === JSON.stringify(saved)) return true;
+  return newest && page.kind === saved.kind && page.createdAtMs === saved.createdAtMs;
+}
+
+/**
+ * Whether `page` holds the saved rows from its first item to their last one, each in its place.
+ * The session host names an item by its place in the index, so an item that a start put between
+ * the saved ones gives each later ID to another item: one shared ID says nothing, and joining such
+ * a page showed messages twice and left others out (Orin, pli_fae9f1d0).
+ */
+function goesOnFrom(
+  saved: readonly ConversationItem[],
+  page: readonly ConversationItem[],
+): boolean {
+  const start = saved.findIndex(({ itemId }) => itemId === page[0]?.itemId);
+  if (start === -1) return false;
+  const shared = saved.slice(start);
+  return shared.every((item, at) => {
+    const live = page[at];
+    if (live === undefined || live.itemId !== item.itemId) return false;
+    return holds(shownItem(live), item, at === shared.length - 1);
+  });
+}
+
+/**
+ * Applies the newest live page of a session to `window`, which shows `shown` of that session.
+ *
+ * - The stand-in for the first message stays until the session reports that message.
+ * - Rows the live session sent stay, so the reader's place and earlier pages do too.
+ * - Saved rows stay too, and what the page holds after them arrives when the person `watches`. The
+ *   page used to take the window's place whole, and its new rows carried the ones in view up by
+ *   their height in one frame (pli_064d5f30). A page that does not go on from them (`goesOnFrom`)
+ *   still does.
+ * - Otherwise the page is the window.
+ */
+export function withLivePage(
+  window: ConversationWindow,
+  page: ConversationPageMessage,
+  shown: Shown,
+  watches: boolean,
+): Entering & { readonly window: ConversationWindow } {
+  if (page.items.length === 0 && window.items[0]?.itemId === FIRST_MESSAGE_ID) return { window };
+  if (shown === "live") return { window: applyLatest(window, page) };
+  if (shown === "nothing" || !goesOnFrom(window.items, page.items))
+    return { window: applyPage(emptyWindow, page, "latest") };
+  const joined = applyLatest(window, page);
+  const ids = page.items.map(({ itemId }) => itemId);
+  const added = watches ? rowsBegun(window, joined, ids) : [];
+  return { window: joined, arrived: new Set(added), added };
+}

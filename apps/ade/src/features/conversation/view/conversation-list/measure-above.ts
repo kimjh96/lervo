@@ -48,7 +48,7 @@ export function useMeasuredAbove(
   live: boolean,
   count: number,
   keyOf: (index: number) => Key,
-  shows: (index: number) => string,
+  shows: (index: number) => number,
   measureNow: (index: number) => void,
   landed: (index: number) => "holds" | "stale" | null,
 ): {
@@ -63,7 +63,7 @@ export function useMeasuredAbove(
   const [, render] = useReducer((renders: number) => renders + 1, 0);
   const known = useRef<Heights | null>(null);
   /** What each row showed as it was measured, and the mounted rows measured since they mounted. */
-  const shown = useRef(new Map<Key, string>());
+  const shown = useRef(new Map<Key, number>());
   const watched = useRef(new Set<Key>());
   /** The mounted rows that a commit changed since they mounted. */
   const changed = useRef(new Set<Key>());

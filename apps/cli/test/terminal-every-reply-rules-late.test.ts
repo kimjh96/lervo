@@ -12,6 +12,7 @@ import { DEGRADED_OWNER_RULES_LINE } from "../src/terminal-degraded-context.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 import { ruleId } from "./knowledge-store-fixture.js";
 
 /** Holds the ending's read back once it began; every other read of the set is left as it is. */
@@ -30,6 +31,7 @@ vi.mock("../src/terminal-repository-rule-set.js", async (original) => {
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 beforeEach(async () => {
+  limitedTo({ everyReplyEnding: 1_500 });
   const state = await mkdtemp(resolve(tmpdir(), "lervo-late-rules-"));
   roots.push(state);
   process.env.LERVO_USER_STATE_DIRECTORY = state;

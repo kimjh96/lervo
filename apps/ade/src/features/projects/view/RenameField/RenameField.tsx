@@ -7,7 +7,7 @@ import { renameProject } from "../../model/changes";
 import type { ProjectDependencies } from "../../model/controller";
 import { projectName } from "../../model/decisions";
 import { useProjectStore } from "../../model/store";
-import styles from "../ProjectSwitcher/ProjectSwitcher.module.css";
+import styles from "./RenameField.module.css";
 
 /**
  * A project's name edited in place, in its row (loaded on the first edit, with the change it

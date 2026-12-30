@@ -108,23 +108,21 @@ function stepRules(input: CallStepsInput) {
     return selection;
   };
   const { written, writtenMemory } = input.shell;
-  const writtenStep = (stepRoom: TerminalCallRoom) => {
-    const call: TerminalKnowledgeCall = { kind: "write", paths: written!.paths };
-    const selection = choose({ call, rules: written!, memory: writtenMemory }, stepRoom);
+  const writtenStep = (files: NonNullable<ShellWrites["written"]>, stepRoom: TerminalCallRoom) => {
+    const call: TerminalKnowledgeCall = { kind: "write", paths: files.paths };
+    const selection = choose({ call, rules: files, memory: writtenMemory }, stepRoom);
     return selection.omittedRules.length === 0 && selection.deferredRuleIds.length === 0;
   };
-  // What the call may commit comes first, in the room of a call held for its own rules.
-  const heldGiven = written?.held === true ? writtenStep(room) : null;
   for (const step of input.shell.steps) {
     // ADR-0823: a denial that fills the answer leaves later calls no room; the repeated call
     // selects for them, so nothing the provider cuts is counted as delivered.
     if (denied && room.wholeCharacterLimit !== undefined) break;
     choose(step, room);
   }
-  let writtenRulesGiven = heldGiven ?? false;
-  if (written !== null && heldGiven === null && !denied) {
+  let writtenRulesGiven = false;
+  if (written !== null && !denied) {
     const left = writtenRoom(room, said());
-    if (left !== null) writtenRulesGiven = writtenStep(left);
+    if (left !== null) writtenRulesGiven = writtenStep(written, left);
   }
   return { session, denied, parts, writtenRulesGiven };
 }

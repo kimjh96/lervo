@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_89cb0a4dfee48086875afcc3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Let a reply's lines that come while its row opens at the live end open with the row, instead of raising the messages above by several lines in one frame."

@@ -53,6 +53,7 @@ ruleTester.run(
         filename: at("apps/ade/src/features/a/index.ts"),
       },
       { code: 'import lines from "../lines.module.css";', filename: view("Row/row-height.ts") },
+      { code: 'import row from "./Row.module.css";', filename: view("Row/row-height.ts") },
       // What the exported component wraps is that component, under another name.
       {
         code: "function Row() { return <i />; }\nexport default memo(Row);",
@@ -212,6 +213,25 @@ ruleTester.run(
         code: 'import styles from "../Row.module.css";\nexport function Row() { return <i />; }',
         filename: view("Row/Row.tsx"),
         errors: [{ messageId: "foreignStylesheet" }],
+      },
+      // A component's stylesheet is its own, though it lies in the right folder (pli_af7f0c8b).
+      ...[
+        ['import styles from "../List/List.module.css";', "Row/Row.tsx"],
+        ['import styles from "./List/List.module.css";', "row-height.ts"],
+        ['export { default } from "../List/List.module.css";', "Row/words.ts"],
+        ['const late = () => import("../List/List.module.css");', "Row/late.ts"],
+        ['import "../../../b/view/List/List.module.css";', "Row/late.ts"],
+      ].map(([code, file]) => ({
+        code,
+        filename: view(file),
+        errors: [
+          { messageId: "borrowedStylesheet", data: { file: "List.module.css", name: "List" } },
+        ],
+      })),
+      {
+        code: 'import styles from "../Catalog/Catalog.module.css";',
+        filename: at("packages/catalog/src/Type/sizes.ts"),
+        errors: [{ messageId: "borrowedStylesheet" }],
       },
     ],
   },

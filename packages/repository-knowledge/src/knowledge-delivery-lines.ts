@@ -45,19 +45,8 @@ const NAMED_WRITTEN_PATHS = 3;
  * Says why rules for editing arrive after the files were written, and what to do (ADR-0886).
  * `unseen` says that other files may have been written, since the look for them failed (ADR-0908).
  * Files only an earlier turn wrote were checked in it, so their rules are for the next edit alone.
- * `held` says why the call did not run, and to repeat it.
  */
 export function writtenFilesLine(
-  written: Omit<Extract<KnowledgeDeliveryTrigger, { kind: "written" }>, "kind">,
-): string {
-  const cover = writtenFilesCover(written);
-  return written.held === true ? `${cover} ${WRITTEN_HELD_LINE}` : cover;
-}
-
-const WRITTEN_HELD_LINE =
-  "This call did not run: it runs a program Lervo does not read, which may commit those files. Repeat it once you have checked them.";
-
-function writtenFilesCover(
   written: Omit<Extract<KnowledgeDeliveryTrigger, { kind: "written" }>, "kind">,
 ): string {
   const { paths, unseen, earlierTurn } = written;

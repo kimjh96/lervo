@@ -5,26 +5,30 @@ import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
 import { isUpgradePreemption } from "./upgrade-preemption.js";
-import type { KeptFindings } from "./worker-cycle-contract.js";
+
+// The two steps that keep documents current. No failure here blocks the cycle. Both ask where
+// convergence stands: what this turn found, or the last observation when they run before it.
+
+type FreshnessContext = Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"];
 
 /**
- * The steps after convergence that keep documents current; no failure here blocks the cycle.
- * Back links (ADR-0852) run whenever no stage is in flight, before freshness, whose view sync
- * harvests them. Freshness takes its full turn after intake and convergence (ADR-0463), while
- * convergence has no stage to run. What back links did is written to `kept` as they end; the answer
- * is what freshness did, or `null` when the cycle gives way.
+ * Back links (ADR-0852) are written whenever no convergence stage is in flight, usually before
+ * freshness, whose view sync harvests them.
  */
-export async function runDocumentUpkeep(
-  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
+export function runBackLinks(
+  context: Pick<FreshnessContext, "storage" | "now">,
   convergence: KnowledgeConvergenceStatus,
-  mustYield: () => Promise<boolean>,
-  kept: Pick<KeptFindings, "backLinks">,
-): Promise<DocumentFreshnessCycleResult | null> {
-  if (await mustYield()) return null;
-  kept.backLinks = await withProcessCostScope("back_links", () =>
+): Promise<BackLinkStepResult> {
+  return withProcessCostScope("back_links", () =>
     runBackLinkStep({ storage: context.storage, now: context.now, convergence }),
   ).catch((error: unknown): BackLinkStepResult => ({ status: "failed", message: String(error) }));
-  if (await mustYield()) return null;
+}
+
+/** Freshness takes its full turn (ADR-0463) while convergence has no stage to run. */
+export async function runFullFreshness(
+  context: FreshnessContext,
+  convergence: KnowledgeConvergenceStatus,
+): Promise<DocumentFreshnessCycleResult> {
   if (!documentFreshnessMayRun(convergence)) return { status: "yielded" };
   return withProcessCostScope("freshness", () =>
     runDocumentFreshnessCycleByWriteRoute({ context }),

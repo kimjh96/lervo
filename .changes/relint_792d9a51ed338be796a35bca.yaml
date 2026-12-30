@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_792d9a51ed338be796a35bca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Git cannot answer, Lervo refuses to read or write a repository's coordination records instead of opening a second, empty set of them."
