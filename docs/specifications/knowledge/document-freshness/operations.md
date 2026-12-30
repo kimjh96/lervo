@@ -36,9 +36,9 @@ When every newly applied hunk sits in a managed block, produce output through th
 
 Each apply reaches the owner after the fact as an [ADR-0549](../../../decisions/execution/applications/0549-tell-the-owner-what-lervo-learned-after-development.md) notice read from those trailers: `refreshed <path> (reason <reasons>; cross-check <verdict>; undo: lervo knowledge freshness revert <candidateId>)`, or `archived <path> (…)`. The notice is information; nothing waits for it.
 
-`lervo knowledge freshness revert <candidateId>` restores `beforeBytesRef` only when current hash equals `appliedHash`, commits with `Lervo-Freshness-Revert: <candidateId>`, records `reverted`, and writes a hold `{ findingDigest, documentPath, candidateId, reason: reverted, until }`. Hash mismatch fails with `revert_conflict` and names three coordinates for manual reconciliation. Archive revert restores the source and all rewritten inbound documents from the CAS pre-image.
+Under `repository` authority, `lervo knowledge freshness revert <candidateId>` restores `beforeBytesRef` only when current hash equals `appliedHash`, commits with `Lervo-Freshness-Revert: <candidateId>`, records `reverted`, and writes a hold `{ findingDigest, documentPath, candidateId, reason: reverted, until }`. Hash mismatch fails with `revert_conflict` and names three coordinates for manual reconciliation. Archive revert restores the source and all rewritten inbound documents from the CAS pre-image. Under store authority a candidate reaches the repository as a knowledge proposal, so `revert` fails with `candidate_not_reviewable` and names `lervo knowledge proposal decline <proposal-id> --reason incorrect`, which is the undo there.
 
-`lervo knowledge freshness apply` and `lervo knowledge freshness reject` were removed by ADR-0561. Both fail with a message that names the revert command; revert is the owner's undo.
+`lervo knowledge freshness apply` and `lervo knowledge freshness reject` were removed by ADR-0561. Both fail with a message that names the revert command, the owner's undo under `repository` authority.
 
 ## Lervo debt
 
