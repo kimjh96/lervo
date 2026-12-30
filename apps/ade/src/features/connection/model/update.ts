@@ -36,6 +36,8 @@ const HOST_RELEASES = {
   attentionRead: "0.27.13",
   /** `conversation.range` takes `withSequence`, so a page names the newest change it holds. */
   pageSequence: "0.27.14",
+  /** `conversation.range` takes `synced`, so a stored page holds all its transcript held. */
+  syncedPages: "0.27.35",
   /** `room.join` takes `images`, which an older session host drops without a word. */
   joinImages: "0.27.28",
 } as const;

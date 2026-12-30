@@ -251,6 +251,7 @@ impl<C: Core> Host<C> {
                         anchor,
                         direction,
                         limit: range.limit.get(),
+                        synced: range.synced == Some(true),
                     };
                     stored_range::answer(directory, stored, reply, self.diagnostics.clone());
                 }
