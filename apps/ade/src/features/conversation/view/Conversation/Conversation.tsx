@@ -105,6 +105,7 @@ export function Conversation(props: {
     virtualizer,
     rows,
     lies,
+    opens,
     live,
     placed,
     follow,
@@ -145,6 +146,7 @@ export function Conversation(props: {
                   if (item === undefined) return null;
                   const at = lies(row.index);
                   const leads = row.index === 0 && startsConversation;
+                  const arrived = arrives(item.itemId);
                   return (
                     <ConversationRow
                       key={row.key}
@@ -154,8 +156,8 @@ export function Conversation(props: {
                       fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={marks(row.index)}
-                      arrived={arrives(item.itemId)}
-                      live={live}
+                      arrived={arrived}
+                      opens={arrived && opens(row)}
                       reads={rowReads(item, room, over, held, questions)}
                       history={history}
                       queued={queued.has(item.itemId)}

@@ -1,7 +1,7 @@
-import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { HeldWords } from "../../model/held-words";
+import { rowOf, type WindowItem } from "../../model/row-names";
 import { laidOutHeight } from "./growth-in-frame";
 import { estimatedRowHeight } from "./row-estimate";
 import { firstSettledRow } from "./shown-rows";
@@ -39,7 +39,7 @@ export interface WaitingRow {
  */
 export function usePageLanding(
   window: {
-    readonly items: readonly ConversationItem[];
+    readonly items: readonly WindowItem[];
     readonly hasEarlier: boolean;
     readonly hasLater: boolean;
   },
@@ -53,7 +53,7 @@ export function usePageLanding(
   /** What the row of `items[at]` shows and at what width, which its height holds for. */
   shows: (at: number) => number,
 ): {
-  shown: readonly ConversationItem[];
+  shown: readonly WindowItem[];
   behind: number;
   /** Whether rows wait. */
   waits: boolean;
@@ -61,17 +61,17 @@ export function usePageLanding(
   rows: readonly WaitingRow[];
   measure: (node: HTMLElement | null) => void;
   /** The height measured of an item before it landed, until the list measures it itself. */
-  heightOf: (itemId: string) => number | undefined;
+  heightOf: (row: string) => number | undefined;
   /** Whether that height is still that of what the row of `items[at]` shows, or null without one. */
   landed: (at: number) => "holds" | "stale" | null;
   /** Told of each item the list measures itself. */
-  taken: (itemId: string | undefined) => void;
+  taken: (row: string | undefined) => void;
   /** Told after each commit whether the scroll rests, and how many rows are above the view. */
   committed: (rests: boolean, above: number) => void;
 } {
   const { items, hasLater } = window;
   const start = useMemo(() => firstSettledRow(window, over), [window, over]);
-  const [last, setLast] = useState<readonly ConversationItem[]>(NO_ITEMS);
+  const [last, setLast] = useState<readonly WindowItem[]>(NO_ITEMS);
   const begins = useMemo(() => {
     const stood = standsFrom(items, last);
     if (stood !== -1 || hasLater) return stood;
@@ -96,15 +96,19 @@ export function usePageLanding(
     },
     [],
   );
+  const rowAt = (at: number) => {
+    const item = items[at];
+    return item === undefined ? undefined : rowOf(item);
+  };
   const landed = (at: number) => {
-    const known = ahead.current.get(items[at]?.itemId ?? "");
+    const known = ahead.current.get(rowAt(at) ?? "");
     if (known === undefined) return null;
     return known.shows === shows(at) ? "holds" : "stale";
   };
   const rows: WaitingRow[] = [];
   if (waits)
     for (let at = start; at < behind; at += 1) {
-      const key = items[at]?.itemId;
+      const key = rowAt(at);
       if (key !== undefined && mounts.has(key)) rows.push({ key, index: at - behind });
     }
   return {
@@ -114,14 +118,14 @@ export function usePageLanding(
     rows,
     measure: (node) => {
       const at = behind + Number(node?.dataset["index"]);
-      const itemId = items[at]?.itemId;
-      if (node !== null && itemId !== undefined)
-        ahead.current.set(itemId, { height: laidOutHeight(node), shows: shows(at) });
+      const row = rowAt(at);
+      if (node !== null && row !== undefined)
+        ahead.current.set(row, { height: laidOutHeight(node), shows: shows(at) });
     },
-    heightOf: (itemId) => ahead.current.get(itemId)?.height,
+    heightOf: (row) => ahead.current.get(row)?.height,
     landed,
-    taken: (itemId) => {
-      if (itemId !== undefined) ahead.current.delete(itemId);
+    taken: (row) => {
+      if (row !== undefined) ahead.current.delete(row);
     },
     committed: (rests, above) => {
       if (!waits) return;
@@ -129,14 +133,14 @@ export function usePageLanding(
         start,
         behind,
         heightOf: (at) =>
-          landed(at) === "holds" ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,
+          landed(at) === "holds" ? ahead.current.get(rowAt(at) ?? "")?.height : undefined,
         rests,
         live,
         above,
       });
       if (step.kind === "land") setLast(items.slice(step.from));
       if (step.kind !== "measure") return;
-      const next = new Set(step.rows.flatMap((at) => items[at]?.itemId ?? []));
+      const next = new Set(step.rows.flatMap((at) => rowAt(at) ?? []));
       frame.current ??= requestAnimationFrame(() => {
         frame.current = null;
         setMounts(next);
@@ -146,6 +150,6 @@ export function usePageLanding(
 }
 
 /** No item, as before the list opens. */
-const NO_ITEMS: readonly ConversationItem[] = [];
+const NO_ITEMS: readonly WindowItem[] = [];
 /** No row. */
 const NO_ROWS: ReadonlySet<string> = new Set();

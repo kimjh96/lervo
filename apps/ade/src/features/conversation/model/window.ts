@@ -1,6 +1,8 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
+import { hasRow } from "./row-begins";
+import { inRowOf, type WindowItem } from "./row-names";
 import { unwritten } from "./shown-items";
 
 /**
@@ -17,7 +19,7 @@ export const PAGE_ITEMS = 100;
 
 /** A bounded, ordered slice of one conversation, and whether more exists on either side. */
 export interface ConversationWindow {
-  readonly items: readonly ConversationItem[];
+  readonly items: readonly WindowItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
@@ -60,15 +62,15 @@ export interface ConversationWindow {
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
 
 function replaceKnown(
-  items: readonly ConversationItem[],
+  items: readonly WindowItem[],
   incoming: readonly ConversationItem[],
-): { items: ConversationItem[]; fresh: ConversationItem[] } {
+): { items: WindowItem[]; fresh: ConversationItem[] } {
   // By the few that come, not by all the window holds: an index of those was made for each arrival.
   const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
   const next = items.map((item) => {
     const newer = fresh.get(item.itemId);
     fresh.delete(item.itemId);
-    return newer ?? item;
+    return newer === undefined ? item : inRowOf(item, newer);
   });
   return { items: next, fresh: [...fresh.values()] };
 }
@@ -138,7 +140,7 @@ export function applyPage(
  */
 function beforePage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   return { ...window, items, hasEarlier: page.hasEarlier, readBack: true };
@@ -151,7 +153,7 @@ function beforePage(
  */
 function afterPage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   const { arrivedLater, ...rest } = window;
@@ -261,7 +263,7 @@ export function applyReaderAtLiveEnd(
  */
 function atLiveEnd(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   fresh: readonly ConversationItem[],
 ): ConversationWindow {
   const newest = fresh.at(-1);
@@ -278,21 +280,26 @@ function atLiveEnd(
 /**
  * Applies streamed text to the item it extends, if the window holds it. The items stay as they
  * are; the text grows beside them (`grown`). The first words of a reply go into its item instead,
- * since they give it its row (`unwritten`).
+ * and so does the text that gives it its row (`hasRow`).
  */
 export function applyDelta(
   window: ConversationWindow,
   itemId: string,
   text: string,
 ): ConversationWindow {
-  const grown = window.grown?.[itemId];
-  if (grown !== undefined) return { ...window, grown: { ...window.grown, [itemId]: grown + text } };
   // A reply that grows stands at or near the window's end.
   const at = window.items.findLastIndex((held) => held.itemId === itemId);
   const item = window.items[at];
   if (item === undefined || !("text" in item)) return window;
-  const whole = item.text + text;
-  if (unwritten(item)) return { ...window, items: window.items.with(at, { ...item, text: whole }) };
+  const whole = (window.grown?.[itemId] ?? item.text) + text;
+  if (!hasRow(window.items, at)) {
+    const items = window.items.with(at, { ...item, text: whole });
+    if (unwritten(item)) return { ...window, items };
+    if (hasRow(items, at)) {
+      const { [itemId]: _joined, ...grown } = window.grown ?? {};
+      return { ...window, items, grown };
+    }
+  }
   return { ...window, grown: { ...window.grown, [itemId]: whole } };
 }
 

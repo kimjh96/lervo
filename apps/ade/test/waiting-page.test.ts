@@ -93,3 +93,14 @@ describe("opensFrom", () => {
     expect(opensFrom({ ...opened, estimate: () => 0 })).toBe(1);
   });
 });
+
+it("begins at the row that keeps its name, whichever ID its item has now", () => {
+  const item = { kind: "user_message", createdAtMs: 1, state: "complete", text: "" } as const;
+  const last = [{ ...item, itemId: "item_1", rowId: "saved:item_1" }];
+  const items = [
+    { ...item, itemId: "item_0" },
+    { ...item, itemId: "item_1" },
+    { ...item, itemId: "item_2", rowId: "saved:item_1" },
+  ];
+  expect(standsFrom(items, last)).toBe(2);
+});
