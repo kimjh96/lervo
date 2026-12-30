@@ -19,8 +19,7 @@ import { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import type { CliIo } from "./types.js";
 
-type HookIo = Pick<CliIo, "cwd" | "stdout" | "answer">;
-type BatchHookIo = HookIo & Pick<CliIo, "stderr">;
+type HookIo = Pick<CliIo, "cwd" | "stdout" | "stderr" | "answer">;
 
 /** The titles for the checkout the session works in, or null when there are none to give. */
 function titlesAt(
@@ -29,7 +28,7 @@ function titlesAt(
   now: Date,
 ): Promise<string | null> {
   return withProcessCostScope("every_reply_rules", () =>
-    everyReplyEndingAt(input.workingDirectory ?? io.cwd, "every_reply", now),
+    everyReplyEndingAt(input.workingDirectory ?? io.cwd, "every_reply", now, io.stderr),
   ).then((ending) => ending?.text ?? null);
 }
 
@@ -56,7 +55,7 @@ export async function answerEveryReplyHook(
 export async function answerBatchEnd(
   input: ParsedPostToolBatchInput,
   provider: TerminalIntegrationProvider,
-  io: BatchHookIo,
+  io: HookIo,
   now: Date = new Date(),
 ): Promise<void> {
   const batchAnswer = knowledgeReading(provider)?.batchAnswer;

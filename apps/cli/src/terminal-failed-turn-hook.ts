@@ -1,5 +1,4 @@
 // What a prompt's or a `Stop`'s hook records and answers once it failed.
-import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { formatDegradedTerminalContext } from "./terminal-compact-format.js";
@@ -17,6 +16,8 @@ import { failedPromptAnswer, promptAnswer } from "./terminal-prompt-answer.js";
 import { hookFailureNotRecorded } from "./terminal-rejected-ingress.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
+import { stopAnswer } from "./terminal-stop-answer.js";
+import { joinStopBlocks, reconcileStop } from "./terminal-stop-decision.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 import type { CliIo } from "./types.js";
 
@@ -34,7 +35,7 @@ export async function answerFailedTurnHook(
   failed: {
     io: CliIo;
     provider: TerminalIntegrationProvider;
-    input: { event: "UserPromptSubmit" | "Stop" };
+    input: { event: "UserPromptSubmit" | "Stop"; providerSessionId: string };
     startedAt: number;
     timing: TerminalStageObservationPort;
     stageContext: TerminalStageContext;
@@ -84,6 +85,12 @@ export async function answerFailedTurnHook(
       failed.workspaceBinding,
     );
     io.stdout(promptAnswer(failedPromptAnswer(failed.provider, degraded, await everyReply)));
-  } else io.stdout(HOOK_NO_ANSWER);
+  } else {
+    // ADR-0981: the check of the turn's changes finds its own repository, and one it cannot find
+    // holds the turn once, so a `Stop` that failed before it still runs it.
+    const reconciliation =
+      served.reconciliation ?? reconcileStop(input, failed.provider, io, failed.startedAt, false);
+    io.stdout(stopAnswer(joinStopBlocks(await reconciliation)));
+  }
   return 0;
 }

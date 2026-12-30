@@ -55,6 +55,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.terminalIntegration.staleNext": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "everyReply.unread": { failure: "e" },
   "freshness.check.notRecorded": {},
   "freshness.check.turn": {
     ran: "recorded",
@@ -202,6 +203,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   },
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
+  "proposal.unchecked": { reason: "r" },
+  "proposal.uncheckedUnkept": { reason: "r", cause: "c" },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },

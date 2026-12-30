@@ -115,6 +115,10 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "everyReply.unread": {
+    "defaultMessage": "every_reply_rules_unread: Lervo could not find this checkout''s repository, so this answer ends without the owner rules for every reply ({failure}). Read them with `lervo knowledge rules`.",
+    "description": "In a tool hook's error output. failure is the system's own message."
+  },
   "freshness.check.notRecorded": {
     "defaultMessage": "document check: no maintenance turn of this repository is recorded yet, so when it last ran is unknown",
     "description": "A line of `lervo knowledge freshness status`: no turn has kept the times of its steps yet, as right after an upgrade."
@@ -358,6 +362,14 @@
   "preparation.stoppedUnremoved": {
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
+  },
+  "proposal.unchecked": {
+    "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change. None was offered, and the check is kept as Lervo debt until one finishes; `lervo knowledge proposal list` shows what waits.",
+    "description": "In a hook's answer to an agent that commits. reason is a fixed code."
+  },
+  "proposal.uncheckedUnkept": {
+    "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change, and none was offered. {cause}: Lervo could not record that this check is missing, so nothing repeats it. `lervo knowledge proposal list` shows what waits.",
+    "description": "In a hook's answer to an agent that commits. reason and cause are fixed codes. Nothing reminds of this check later."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",

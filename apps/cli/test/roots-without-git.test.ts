@@ -1,7 +1,16 @@
 // pli_642b0e75: a linked worktree whose repository is not known opened an event store of its own,
 // which nothing reads and which goes with the worktree.
 import { execFile } from "node:child_process";
-import { appendFile, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -20,6 +29,7 @@ import {
   terminalRootsWithin,
 } from "../src/terminal-roots.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
+import { turnCheckWaitsPath } from "../src/turn-check-waits.js";
 import { mutateWorkforceState } from "../src/workforce-mutation.js";
 import { writtenTextAtStop } from "../src/written-text-stop.js";
 
@@ -68,6 +78,25 @@ async function countEvents(root: string): Promise<number> {
   }
 }
 
+const SESSION = "session";
+
+/** Runs one Claude hook in `cwd`, and returns what it answered and said. */
+async function hook(cwd: string, input: object, ...flags: string[]) {
+  const answered: string[] = [];
+  const said: string[] = [];
+  const code = await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2", ...flags],
+    {
+      cwd,
+      stdout: (text) => void answered.push(text),
+      stderr: (line) => void said.push(line),
+      stdin: async () => JSON.stringify({ session_id: SESSION, cwd, ...input }),
+    },
+    { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+  );
+  return { code, answer: answered.join(""), said: said.join("") };
+}
+
 const hasNoStore = (store: string) =>
   expect(lstat(store)).rejects.toMatchObject({ code: "ENOENT" });
 
@@ -111,23 +140,49 @@ describe.skipIf(process.platform === "win32")("a linked worktree Git does not an
     async (hook_event_name) => {
       const { main, worktree, store } = await repository();
       await gitThat(REFUSES, main);
-      const said: string[] = [];
-      const code = await runTerminalHookCommand(
-        ["--provider", "claude", "--contract", "2"],
-        {
-          cwd: worktree,
-          stdout: () => undefined,
-          stderr: (line) => void said.push(line),
-          stdin: async () =>
-            JSON.stringify({ hook_event_name, session_id: "session", prompt: "words" }),
-        },
-        { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
-      );
+      const { code, said } = await hook(worktree, { hook_event_name, prompt: "words" });
       expect(code).toBe(0);
-      expect(said.join("")).toContain("could not record");
+      expect(said).toContain("could not record");
       await hasNoStore(store);
     },
   );
+
+  it("holds the turn once with the code, and leaves its check to Lervo after it", async () => {
+    const { main, worktree } = await repository();
+    await gitThat(REFUSES, main);
+    const first = await hook(worktree, { hook_event_name: "Stop" });
+    const answer = JSON.parse(first.answer) as { decision: string; reason: string };
+    expect(answer.decision).toBe("block");
+    expect(answer.reason).toContain(UNANSWERED.code);
+    const second = await hook(worktree, { hook_event_name: "Stop", stop_hook_active: true });
+    expect(second.answer).toBe("");
+    const { waits } = JSON.parse(await readFile(turnCheckWaitsPath(), "utf8")) as {
+      waits: unknown[];
+    };
+    expect(waits).toMatchObject([{ sessionId: SESSION, workspaceId: "", ...UNANSWERED }]);
+  });
+
+  it("names the code at a start, at a commit, and where a call's rules are missing", async () => {
+    const { main, worktree } = await repository();
+    await gitThat(REFUSES, main);
+    const start = await hook(worktree, { hook_event_name: "SessionStart", source: "startup" });
+    expect(start.answer).toContain(`at this start (${UNANSWERED.code})`);
+    const call = { hook_event_name: "PreToolUse", tool_use_id: "call" };
+    const commit = await hook(
+      worktree,
+      { ...call, tool_name: "Bash", tool_input: { command: "git commit -m words" } },
+      "--knowledge",
+    );
+    expect(commit.answer).toContain("could not record that this check is missing");
+    expect(commit.answer).not.toContain("kept as Lervo debt");
+    const fetch = await hook(
+      worktree,
+      { ...call, tool_name: "WebFetch", tool_input: { url: "https://example.invalid" } },
+      "--every-reply",
+    );
+    expect(fetch.answer).toBe("");
+    expect(fetch.said).toContain("every_reply_rules_unread");
+  });
 
   it("says that the checks of a turn's end did not run, instead of passing them", async () => {
     const { main, worktree } = await repository();
