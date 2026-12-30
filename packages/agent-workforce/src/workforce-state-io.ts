@@ -26,7 +26,7 @@ export async function readBounded(path: string): Promise<string | null> {
       (process.platform !== "win32" && (info.mode & 0o077) !== 0)
     )
       fail("workforce_state_invalid", "A workforce state file is unsafe.");
-    return readFile(path, "utf8");
+    return await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     if (error instanceof AgentWorkforceError) throw error;

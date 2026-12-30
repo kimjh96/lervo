@@ -11,6 +11,7 @@ import {
   isConversationWorkspace,
   newestConversationWorkspace,
 } from "./conversation-workspace.js";
+import { usableRecord } from "./usable-record.js";
 import { atomicWrite, readBounded, state, workforceStateFits } from "./workforce-state-io.js";
 import { fail, validTime } from "./workforce-state-validation.js";
 import { isAgentWorkspace } from "./workspace-lifecycle.js";
@@ -239,21 +240,20 @@ export async function recordIds(folder: string): Promise<string[]> {
 }
 
 /**
- * One generation's record, or null when it has none or it cannot be used: unsafe, unreadable,
- * or of a shape this release does not read. A record never fails a claim; it just holds nothing.
+ * One generation's record, or null when it has none or it cannot be used: unsafe, cut short, or of
+ * a shape this release does not read. Such a record holds nothing. One that could not be read
+ * throws, since nobody knows what it holds.
  */
 export async function readRecord(
   folder: string,
   workspaceId: string,
 ): Promise<ConversationChangedPaths | null> {
-  try {
+  return usableRecord(async () => {
     const content = await readBounded(resolve(folder, `${workspaceId}.json`));
     if (content === null) return null;
     const value: unknown = JSON.parse(content);
     return validRecord(value, workspaceId) ? value : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** Every generation's usable recorded changed paths, by workspace record ID. */
@@ -295,14 +295,12 @@ async function readRecordFile(
   directory: string,
   workspaceId: string,
 ): Promise<AgentWorkspace | null> {
-  try {
+  return usableRecord(async () => {
     const content = await readBounded(resolve(directory, `${workspaceId}.json`));
     if (content === null) return null;
     const value: unknown = JSON.parse(content);
     return isAgentWorkspace(value as AgentWorkspace) ? (value as AgentWorkspace) : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /**

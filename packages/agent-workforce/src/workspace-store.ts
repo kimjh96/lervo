@@ -4,6 +4,7 @@ import {
 } from "@lervo/project-storage";
 
 import { AgentWorkforceError } from "./types.js";
+import { readTogetherThenAlone, usableRecord } from "./usable-record.js";
 import { isAgentWorkspace, transitionWorkspace } from "./workspace-lifecycle.js";
 import type { AgentWorkspace, WorkspaceCheckpoint, WorkspaceState } from "./workspace-types.js";
 
@@ -219,26 +220,25 @@ export async function readWorkspace(
 }
 
 /**
- * The named workspaces that read as valid records, by ID, over one opened home. One that is gone,
- * unreadable, or invalid is left out, for a caller to whom such a record says nothing.
+ * The named workspaces that read as valid records, by ID, over one opened home. One that is gone or
+ * invalid is left out, for a caller to whom such a record says nothing; one that could not be read
+ * throws.
  */
 export async function readUsableWorkspaces(
   repositoryRoot: string,
   workspaceIds: readonly string[],
 ): Promise<Map<string, AgentWorkspace>> {
   const records = await RepositoryCoordinationRecords.open(repositoryRoot);
-  const read = await Promise.all(
-    workspaceIds.map(async (workspaceId) => {
-      const record = await records
-        .read<AgentWorkspace>("workspaces", workspaceId)
-        .catch(() => null);
-      return record !== null &&
-        isAgentWorkspace(record.value) &&
-        record.value.workspaceId === workspaceId
-        ? [record.value]
-        : [];
-    }),
-  );
+  const read = await readTogetherThenAlone(workspaceIds, async (workspaceId) => {
+    const record = await usableRecord(() =>
+      records.read<AgentWorkspace>("workspaces", workspaceId),
+    );
+    return record !== null &&
+      isAgentWorkspace(record.value) &&
+      record.value.workspaceId === workspaceId
+      ? [record.value]
+      : [];
+  });
   return new Map(read.flat().map((workspace) => [workspace.workspaceId, workspace]));
 }
 

@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { RepositoryCoordinationRecords } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AgentWorkforceError,
@@ -33,6 +33,19 @@ import {
   readUnsealedChangedPathHolders,
 } from "../src/conversation-changed-path-holds.js";
 
+/** Files whose next reads fail as they do when no file handle is left, and how many still do. */
+const unread = vi.hoisted(() => new Map<string, number>());
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const readFileOrFail = async (path: string, encoding: BufferEncoding) => {
+    const left = unread.get(path) ?? 0;
+    if (left === 0) return actual.readFile(path, encoding);
+    unread.set(path, left - 1);
+    throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE", errno: -24 });
+  };
+  return { ...actual, readFile: readFileOrFail };
+});
+
 const execute = promisify(execFile);
 const roots: string[] = [];
 const NOW = new Date("2026-11-27T10:00:00.000Z");
@@ -41,6 +54,8 @@ const LEAD_SESSION = `ses_terminal_${"a".repeat(24)}`;
 const HOLDER_CONVERSATION = "wsp_0123456789abcdef01234567";
 const CLAIMANT_CONVERSATION = `wsp_${"1".repeat(24)}`;
 const hash = `sha256:${"a".repeat(64)}`;
+
+beforeEach(() => unread.clear());
 
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
@@ -372,6 +387,59 @@ describe("recording a generation's changed paths", () => {
     expect((await looks()).map((found) => found.length)).toEqual([1, 1]);
     await writeFile(file, damaged(stored));
     expect(await looks()).toEqual([[], []]);
+  });
+
+  // Orin, c71ae20f7e: read all at once, records past the last free file handle held nothing.
+  it.each(["changes", "workspace"])(
+    "reads a holder's %s file again on its own, and refuses the claim when it still cannot",
+    async (which) => {
+      const fixture = await repository();
+      const { workspace, assignment } = await holderGeneration(fixture);
+      await record(fixture.root, workspace, ["src/a.ts"]);
+      const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+      const file = resolve(
+        which === "changes" ? resolve(home.workforce, "conversation-changes") : home.workspaces,
+        `${workspace.workspaceId}.json`,
+      );
+      const holders = () =>
+        readUnsealedChangedPathHolders({
+          repositoryRoot: fixture.root,
+          workforceDirectory: home.workforce,
+          claimantConversationId: CLAIMANT_CONVERSATION,
+          claimantAgentId: null,
+          assignments: [assignment],
+          now: NOW,
+        });
+      unread.set(file, 1);
+      expect((await holders()).map(({ path }) => path)).toEqual(["src/a.ts"]);
+      unread.set(file, 2);
+      await expect(holders()).rejects.toMatchObject({ code: "workforce_state_invalid" });
+      expect(await holders()).toHaveLength(1);
+    },
+  );
+
+  it("holds for a generation whose worktree nobody could look at", async () => {
+    const fixture = await repository();
+    const { workspace, assignment, worktree } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+    const holders = () =>
+      readUnsealedChangedPathHolders({
+        repositoryRoot: fixture.root,
+        workforceDirectory: home.workforce,
+        claimantConversationId: CLAIMANT_CONVERSATION,
+        claimantAgentId: null,
+        assignments: [assignment],
+        now: NOW,
+      });
+    await chmod(dirname(worktree), 0o000);
+    try {
+      expect(await holders()).toHaveLength(1);
+    } finally {
+      await chmod(dirname(worktree), 0o700);
+    }
+    await rm(worktree, { recursive: true });
+    expect(await holders()).toEqual([]);
   });
 
   it("opens an assignment only for a record the claim meets, never the ended ones", async () => {

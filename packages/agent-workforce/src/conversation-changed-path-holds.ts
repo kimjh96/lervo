@@ -25,13 +25,19 @@ import {
 import { isConversationWorkspace } from "./conversation-workspace.js";
 import { PathScopeIndex } from "./path-scope-index.js";
 import { AgentWorkforceError, type WorkforceAssignment } from "./types.js";
+import { readTogetherThenAlone } from "./usable-record.js";
 import { readUsableWorkspaces } from "./workspace-store.js";
 import type { AgentWorkspace } from "./workspace-types.js";
 
-async function directoryExists(path: string | undefined): Promise<boolean> {
+/** Whether a worktree may still stand: true also when nobody could look. */
+async function mayExist(path: string | undefined): Promise<boolean> {
   if (path === undefined) return false;
-  const info = await lstat(path).catch(() => null);
-  return info !== null && info.isDirectory();
+  try {
+    return (await lstat(path)).isDirectory();
+  } catch (error) {
+    // Only a path known to be gone frees what its generation holds.
+    return !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+  }
 }
 
 /**
@@ -51,7 +57,7 @@ async function holds(
     record.baseCommit === workspace.baseCommit &&
     lease !== null &&
     Date.parse(lease.expiresAt) > now.getTime() - CHANGED_PATHS_HOLD_AFTER_LEASE_MS &&
-    (await directoryExists(workspace.ownerWorkspacePath))
+    (await mayExist(workspace.ownerWorkspacePath))
   );
 }
 
@@ -116,13 +122,13 @@ interface HoldingRecord {
  * hold. It reads the changes files first, and then only the workspaces and assignments of the
  * records that hold an entry the reader is concerned with: a claim that meets no record pays for
  * the changes files alone, however many generations and assignments the repository ever had. A
- * record or file it cannot use holds nothing, and neither does an idle generation of the
- * claimant's own agent.
+ * record or file it read and cannot use holds nothing, and neither does an idle generation of the
+ * claimant's own agent. One it could not read is read again on its own, and then fails the reader.
  */
 async function holdingRecords(input: HoldingRecordsInput): Promise<HoldingRecord[]> {
   const folder = changesFolder(input.workforceDirectory);
-  const records = await Promise.all(
-    (await recordIds(folder)).map(async (workspaceId) => readRecord(folder, workspaceId)),
+  const records = await readTogetherThenAlone(await recordIds(folder), (workspaceId) =>
+    readRecord(folder, workspaceId),
   );
   const concerned = records.flatMap((record) => {
     if (record === null) return [];
