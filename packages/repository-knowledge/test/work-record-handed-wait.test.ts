@@ -288,7 +288,8 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
       }),
     );
     room.done(juno, under, "a".repeat(40), null, under);
-    expect(room.calls()).not.toContain(`haru:${work}`);
+    // Juno's result calls beside Haru's own open step (ADR-1127); Haru's own move calls again.
+    expect(room.calls()).toContain(`haru:${work}`);
     room.done(haru, before, null, null, before);
     expect(room.calls()).toContain(`haru:${work}`);
   });

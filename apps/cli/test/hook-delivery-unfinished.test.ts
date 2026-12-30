@@ -83,12 +83,14 @@ describe("a tool call whose hook could not finish telling a break", () => {
   });
 });
 
+const stderr = () => undefined;
+
 describe("a turn's end that could not look at the told breaks", () => {
   it("records it, and a later turn's end looks again", async () => {
     const { root, checkout } = await broken();
-    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
     const stop = () =>
-      writtenTextAtStop({ cwd: root }, "claude", session.providerSessionId, openAsk, false);
+      writtenTextAtStop({ cwd: root, stderr }, "claude", session.providerSessionId, openAsk, false);
     const ample = limitedTo({ recordLock: 20 });
     await whileBreaksHeld(root, stop);
     ample();

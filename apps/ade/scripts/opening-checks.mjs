@@ -11,10 +11,15 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-/** Before the wait is named (300 ms), as a kept page lands, and well after its words are whole. */
+/**
+ * Before the wait is named (300 ms), as a kept page lands, and after its words have stood whole for
+ * `wholeMs`. That moment is seen, not timed: a page held up for 350 ms while it opened named its wait
+ * after a landing timed at 700 ms, and the check called the wait never named (Linux CI,
+ * `3b52f6b03`).
+ */
 const LANDS = [
   { when: "before its wait is named", afterMs: 100, named: false },
-  { when: "after its wait is named", afterMs: 700, named: true },
+  { when: "after its wait is named", wholeMs: 200, named: true },
   { when: "with rows part of a pixel taller", afterMs: 100, named: false, tallerPx: 0.6 },
   // The rows it opens with fill the view by their estimates and lie shorter than it, so the list
   // must wait for the rows above them, which would push it down.
@@ -34,6 +39,12 @@ const LANDS = [
 const TALLER = (px) => `[data-index]::after { content: ""; display: block; height: ${px}px; }`;
 /** Past the wait's 300 ms, the dwell's 800 ms, and a fade, from the opening on. */
 const FOLLOWED_MS = 1500;
+/** The same once the wait is named: past the dwell's 800 ms, from the landing on. */
+const FOLLOWED_NAMED_MS = 1000;
+/** The longest a wait may take to be named, in ms: past it the window lands, and the check fails. */
+const NAMED_LIMIT_MS = 10_000;
+/** How opaque words are once they read as whole. */
+const WHOLE = 0.9;
 
 /**
  * Where a row belongs, from its `place` in the last frame and how far the list's end then stood
@@ -46,10 +57,13 @@ const belongs = (theme, place, off) => {
   return place - off;
 };
 
-/** Opens a conversation, brings its window by the call `brings` after `afterMs`, and reads every frame. */
-const followOpening = (page, theme, brings, afterMs) =>
+/**
+ * Opens a conversation, brings its window by the call `brings`, and reads every frame. The window
+ * lands `afterMs` after the opening, or once the wait's words have stood whole for `wholeMs`.
+ */
+const followOpening = (page, theme, brings, { afterMs, wholeMs }) =>
   page.evaluate(
-    ([mode, [call, ...given], lands, until]) =>
+    ([mode, [call, ...given], { lands, stands, whole, limit, follows }]) =>
       new Promise((done) => {
         const painted = (element) => {
           let opacity = 1;
@@ -89,6 +103,11 @@ const followOpening = (page, theme, brings, afterMs) =>
         const start = performance.now();
         const frames = [];
         let landed = null;
+        let wholeSince = null;
+        const land = () => {
+          globalThis.__mainArea[call](...given);
+          landed = performance.now();
+        };
         const read = () => {
           const waits = [...document.querySelectorAll('main [role="status"]')];
           const words = [...document.querySelectorAll('main [role="status"] [data-layer] *')];
@@ -105,35 +124,51 @@ const followOpening = (page, theme, brings, afterMs) =>
             jump: most(jump),
             end: end(),
           });
+          const now = performance.now();
+          if (frames.at(-1).words > whole) wholeSince ??= now;
+          if (landed === null && stands !== undefined) {
+            const stood = wholeSince !== null && now - wholeSince >= stands;
+            if (stood || now - start > limit) land();
+          }
           // A slow machine still reads as long after the landing as a fast one.
-          if (landed !== null && performance.now() - landed > until - lands) done(frames);
+          if (landed !== null && now - landed > follows) done(frames);
           else requestAnimationFrame(read);
         };
         globalThis.__mainArea.open(mode);
-        setTimeout(() => {
-          globalThis.__mainArea[call](...given);
-          landed = performance.now();
-        }, lands);
+        if (lands !== undefined) setTimeout(land, lands);
         requestAnimationFrame(read);
       }),
-    [theme, brings, afterMs, FOLLOWED_MS],
+    [
+      theme,
+      brings,
+      {
+        lands: afterMs,
+        stands: wholeMs,
+        whole: WHOLE,
+        limit: NAMED_LIMIT_MS,
+        follows: afterMs === undefined ? FOLLOWED_NAMED_MS : FOLLOWED_MS - afterMs,
+      },
+    ],
   );
 
 /** What a working agent brings each frame while a conversation opens. */
 const BUSY = { "a reply grows": "grow", "a tool line arrives": "arrive" };
 /** How long the agent keeps working after the window lands, in ms. */
 const BUSY_MS = 1000;
-/** The longest the list may stay hidden after its window lands, in ms: a few slow frames. */
-const HIDDEN_MS = 300;
+/**
+ * The most frames the list may stay hidden after its window lands. It takes one, however long the
+ * machine draws each; counted in ms, a slow runner failed it at 409 ms (Linux CI, `0533077c9`).
+ */
+const HIDDEN_FRAMES = 4;
 
 /**
  * Opens a conversation whose agent works each frame from the landing on, and reads every frame.
- * Answers how long after the landing the list first showed, or null, and how far above its end the
- * view stood in the worst frame from then on.
+ * Answers how many frames after the landing the list first showed, or null, and how far above its end
+ * the view stood in the worst frame from then on.
  */
 const openWhileBusy = (page, theme, messages, kind) =>
   page.evaluate(
-    ([mode, count, change, until]) =>
+    ([mode, count, change, until, least]) =>
       new Promise((done) => {
         globalThis.__mainArea.open(mode);
         setTimeout(() => {
@@ -143,6 +178,7 @@ const openWhileBusy = (page, theme, messages, kind) =>
           const landed = performance.now();
           let shown = null;
           let off = 0;
+          let frames = 0;
           const frame = () => {
             const passed = performance.now() - landed;
             const log = document.querySelector('main [role="log"]');
@@ -151,10 +187,12 @@ const openWhileBusy = (page, theme, messages, kind) =>
               list?.querySelector("[data-index]") != null &&
               getComputedStyle(list).visibility !== "hidden";
             if (shows) {
-              shown ??= Math.round(passed);
+              shown ??= frames;
               off = Math.max(off, log.scrollHeight - log.clientHeight - log.scrollTop);
             }
-            if (passed > until) return done({ shown, off });
+            // A slow machine still gives the list the frames it may take.
+            if (passed > until && frames > least) return done({ shown, off });
+            frames += 1;
             if (change === "grow") globalThis.__mainArea.grow(at);
             else globalThis.__mainArea.arrive("tool", (at += 1));
             requestAnimationFrame(frame);
@@ -162,7 +200,7 @@ const openWhileBusy = (page, theme, messages, kind) =>
           frame();
         }, 100);
       }),
-    [theme, messages, kind, BUSY_MS],
+    [theme, messages, kind, BUSY_MS, HIDDEN_FRAMES],
   );
 
 /** The agents that had joined the conversation opened. */
@@ -271,22 +309,24 @@ export const openingChecks = (theme, messages) => [
       async (page) => {
         const { shown, off } = await openWhileBusy(page, theme, count, kind);
         assert.ok(shown !== null, `${theme}: the list stayed hidden for ${BUSY_MS} ms`);
-        assert.ok(shown <= HIDDEN_MS, `${theme}: the list stayed hidden for ${shown} ms`);
+        assert.ok(
+          shown <= HIDDEN_FRAMES,
+          `${theme}: the list stayed hidden for ${shown} frames after its window landed`,
+        );
         assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);
       },
     ]),
   ),
-  ...LANDS.map(({ when, afterMs, named, tallerPx, height, brings }) => [
+  ...LANDS.map(({ when, named, tallerPx, height, brings, ...lands }) => [
     `a conversation that lands ${when} shows whole at its end, with no opening words left over it, in ${theme}`,
     async (page) => {
       if (tallerPx !== undefined) await page.addStyleTag({ content: TALLER(tallerPx) });
       if (height !== undefined) await page.setViewportSize({ ...page.viewportSize(), height });
-      const lands = brings ?? ["deliverPage", messages];
-      const frames = await followOpening(page, theme, lands, afterMs);
+      const frames = await followOpening(page, theme, brings ?? ["deliverPage", messages], lands);
       const before = frames.filter((frame) => !frame.landed);
       const after = frames.filter((frame) => frame.landed);
       assert.equal(
-        before.some((frame) => frame.words > 0.9),
+        before.some((frame) => frame.words > WHOLE),
         named,
         `${theme}: the wait was ${named ? "never" : "already"} named when the window landed`,
       );

@@ -3,15 +3,19 @@
 // rule after the words were shown. The first tool call after that is denied once, naming each
 // rule, quoting it and the words; nothing waits for approval, and the same call runs when the
 // agent makes it again. A break of a rule the owner has ended since denies nothing and is marked so
-// (ADR-0955); a rule whose state could not be read is delivered, and the denial says so. A delivery
+// (ADR-0955), and a promise whose agent has a new record since waits until it is asked again
+// (ADR-1118); a rule whose state could not be read is delivered, and the denial says so. A delivery
 // marked as the hook stopped waiting is taken back, so the next call delivers it.
 import { lstat } from "node:fs/promises";
 
+import { messageText } from "@lervo/message-catalog";
 import {
+  awaitsDelivery,
   readSendBackRecord,
   takeUndelivered,
   undeliveredRuleIds,
   updateSendBackRecord,
+  type PromiseStanding,
   type RuleSendBack,
   type SendBackSession,
 } from "@lervo/repository-knowledge-runtime";
@@ -24,6 +28,7 @@ import {
 } from "./ended-owner-rules.js";
 import { hookWentOn, deliverWithin, type HookDelivery } from "./hook-delivery.js";
 import { takeBackUntold } from "./hook-delivery-misses.js";
+import { promiseStandings } from "./promise-asked-again.js";
 import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
 
@@ -31,6 +36,8 @@ export interface SendBackDeliveryInput extends SendBackSession {
   evidenceRoot: string;
   transcriptPath: string;
   now: Date;
+  /** Whether this call, once answered, starts the check a promise may wait for (ADR-1118). */
+  asksPromises: boolean;
 }
 
 /**
@@ -40,11 +47,18 @@ export interface SendBackDeliveryInput extends SendBackSession {
 export function sendBackDenial(
   sendBacks: readonly RuleSendBack[],
   standing: (ruleId: string) => OwnerRuleStanding,
+  promise: (item: RuleSendBack) => PromiseStanding = () => ({ status: "as_judged" }),
 ): string {
-  const items = sendBacks.map(
-    (item) =>
-      `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : ""} Your words: "${item.quote}".`,
-  );
+  const items = sendBacks.map((item) => {
+    const ended = standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : "";
+    const asked = promise(item);
+    const covered =
+      asked.status === "unknown"
+        ? ` ${messageText("ownerRules.promiseMayBeCovered", { code: asked.reason })}`
+        : "";
+    const words = (item.promise?.quotes ?? [item.quote]).map((quote) => `"${quote}"`).join(", ");
+    return `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${ended}${covered} Your words: ${words}.`;
+  });
   return `Lervo (ADR-0854) denied this one call: words you already wrote break ${brokenCount(sendBacks.map((item) => item.ruleId))}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
 }
 
@@ -65,9 +79,14 @@ async function deliver(
   const record = await readSendBackRecord(input.evidenceRoot, session);
   const ruleIds = undeliveredRuleIds(record);
   if (ruleIds.length === 0) return null;
-  const [stats, standing] = await Promise.all([
+  const waiters = record!.sendBacks.filter(awaitsDelivery);
+  const [stats, standing, promise] = await Promise.all([
     lstat(input.transcriptPath),
     ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(limits.ruleStanding)),
+    promiseStandings(input.evidenceRoot, waiters, input.now, {
+      withinMs: limits.ruleStanding,
+      canAsk: input.asksPromises,
+    }),
   ]);
   if (!stats.isFile()) throw new TranscriptMissingError();
   if (!waiting()) throw hookWentOn();
@@ -82,13 +101,14 @@ async function deliver(
         input.now,
         stats.size,
         (ruleId) => standing(ruleId) === "ended",
+        (item) => ["ask", "asking"].includes(promise(item).status),
       );
       return { record: marked.record === current ? null : marked.record, result: marked.taken };
     },
     { waitMs: limits.recordLock },
   );
   if (taken.length === 0) return null;
-  if (waiting()) return sendBackDenial(taken, standing);
+  if (waiting()) return sendBackDenial(taken, standing, promise);
   await takeBackUntold(
     input.evidenceRoot,
     "send_back",

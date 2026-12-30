@@ -22,6 +22,38 @@ const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
 const KEPT_LINES = 8;
 const KEPT_LINE_CHARACTERS = 400;
 
+/** The checkout whose record is read, and where the record is kept. */
+export interface WrittenCheckout {
+  evidenceRoot: string;
+  executionRoot: string;
+}
+
+/** Where the files and Git of a checkout are read. */
+export interface CheckoutReading {
+  readonly root: string;
+  /** The checkout was removed, as a linked worktree is after its work; the main one reads for it. */
+  readonly removed: boolean;
+}
+
+/** A checkout that cannot be looked at is not known to be removed, and is read where it was. */
+export async function checkoutReading({
+  evidenceRoot,
+  executionRoot,
+}: WrittenCheckout): Promise<CheckoutReading> {
+  try {
+    await lstat(executionRoot);
+  } catch (error) {
+    if (isAbsence(error)) return { root: evidenceRoot, removed: true };
+  }
+  return { root: executionRoot, removed: false };
+}
+
+/** Whether a read failed since nothing stands at its path. */
+function isAbsence(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 async function askGit(root: string, args: string[]): Promise<string | null> {
   const output = await unlessGitFails(
     turnGit(root, args, performance.now() + TERMINAL_HOOK_LIMITS.writtenHeadGit),
@@ -47,8 +79,7 @@ async function textOf(path: string): Promise<string | null | undefined> {
     if (!stats.isFile() || stats.size > MAXIMUM_FILE_BYTES) return undefined;
     return await readFile(path, "utf8");
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
+    return isAbsence(error) ? null : undefined;
   }
 }
 
@@ -135,6 +166,15 @@ export interface WrittenLinesLook extends WrittenPlaces {
   /** The branch the checkout is on; null for a detached HEAD. */
   readonly branch: string | null;
 }
+
+/** The look at a checkout that was removed: its files say nothing, and only a branch may. */
+export const REMOVED_CHECKOUT_LOOK: WrittenLinesLook = {
+  presence: () => "not_looked",
+  lines: () => null,
+  said: null,
+  gitSilent: false,
+  branch: null,
+};
 
 /** The whole lines of `text` that `quote` stands on, each as often as it does. */
 export function linesHolding(text: string, quote: string): string[] {

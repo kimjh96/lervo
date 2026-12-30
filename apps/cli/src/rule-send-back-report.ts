@@ -34,7 +34,14 @@ export interface SendBackSummary {
 }
 
 export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummary {
-  const states = { undelivered: 0, rule_ended: 0, pending: 0, kept: 0, broken_again: 0 };
+  const states = {
+    undelivered: 0,
+    rule_ended: 0,
+    covered: 0,
+    pending: 0,
+    kept: 0,
+    broken_again: 0,
+  };
   const unchecked = { stretches: 0, bytes: 0 };
   const retold = { messages: 0, sessionsNotCounted: 0 };
   const sendBacks: SendBackSummary["sendBacks"] = [];
@@ -70,6 +77,7 @@ export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummar
 const STATE_TEXT: Record<SendBackState, string> = {
   undelivered: "no tool call since",
   rule_ended: "not delivered: its rule has ended",
+  covered: messageText("ownerRules.promiseCovered"),
   pending: "delivered, no judged words since",
   kept: "kept after",
   broken_again: "broken again after",
@@ -84,7 +92,16 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
   const { states, unchecked, retold } = summary;
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   const lines = [
-    `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since, ${states.rule_ended} not delivered: their rule has ended.`,
+    messageText("ownerRules.sendBacks", {
+      total,
+      sessions: summary.sessions,
+      kept: states.kept,
+      brokenAgain: states.broken_again,
+      pending: states.pending,
+      undelivered: states.undelivered,
+      ruleEnded: states.rule_ended,
+      covered: messageText("ownerRules.promisesCovered", { count: states.covered }),
+    }),
   ];
   if (summary.unreadable > 0)
     lines.push(

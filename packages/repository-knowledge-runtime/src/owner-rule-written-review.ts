@@ -40,7 +40,7 @@ export async function reviewWrittenAnswer(
 ): Promise<WrittenReviewDecision | null> {
   const answer = await ask({
     stage: "check",
-    systemPrompt: ownerRuleWrittenAnswerInstruction,
+    systemPrompt: ownerRuleWrittenAnswerInstruction(subject),
     request: ownerRuleWrittenAnswerRequest(subject),
   });
   if (answer.status !== "answered") return null;

@@ -131,7 +131,7 @@ async function sessionWithBreaks(
   clockOfTheTest();
   return {
     root,
-    input: { ...session, evidenceRoot: root, transcriptPath, now },
+    input: { ...session, evidenceRoot: root, transcriptPath, now, asksPromises: true },
     size: grown,
   };
 }
