@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9e2092bbab147bc9d41397cf"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Checks of agent memory and of decision records run in a process of their own, so a busy knowledge cycle no longer holds up their answers."

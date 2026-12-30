@@ -9,7 +9,7 @@ const TYPED_FAILURES = new Set([
   "RepositoryKnowledgeError",
   "KnowledgeConvergenceRuntimeError",
   "RepositorySnapshotError",
-  "HealthRefreshProcessError",
+  "ResidentProcessError",
   "ResidentStepError",
 ]);
 

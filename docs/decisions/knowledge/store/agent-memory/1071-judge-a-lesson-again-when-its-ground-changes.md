@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (decision 4, "Retire on evidence": one more way an entry goes dormant)
 Amended by: [ADR-1087](1087-say-which-words-of-a-lesson-are-out-of-date.md) (decision 6: outdated words beside a useful part are marked, and an entry is compared with when its words were written), [ADR-1074](1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (decision 6: a lesson's lines are read in its exact files)
+Amended by: [ADR-1147](../../maintenance/cycle-observation/1147-judge-beside-the-cycles-in-a-process-of-its-own.md) (a pass runs in a process of its own beside the resident)
 Related: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (work beside the cycles), [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, used as it is), [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (two answers before an effect), [ADR-1079](1079-ask-about-an-entry-once-an-agent-reads-it.md) (only what an agent reads is asked about), [agent memory ground](../../../../specifications/knowledge/knowledge-store/agent-memory-ground.md), pli_4a0c24132e1ed71ff3ec7044
 
 ## Context

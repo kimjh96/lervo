@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_86dd28402ae3aa0fe9e8ddfb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write what background work saw of the installed provider CLIs only when it changed, instead of several times a minute"
