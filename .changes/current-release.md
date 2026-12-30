@@ -1,21 +1,17 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.5" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.6" schema="1" -->
 
 ## What's changed
 
-- A question about a document whose linked summary changed now carries that change, a change over 16 KiB no longer keeps a document from being asked about, and a rejected no-change answer passes the reviewer's reason to the next question and to lervo knowledge freshness review
-- After a file changes, the next lervo terminal status reads the documents and only the other files that changed. It takes about a third of the CPU time, and its answer does not change.
-- After the decision comparison state was started again, a checkout asks again for its earlier records also when Git has removed the commit it had noted while it could not list them.
-- An older statement of a dormant owner rule wakes it without the sentences a later rule replaced, and a rule that was replaced and then retired returns only for words newer than both.
-- Ask about breaks of committed text in every checkout an agent left, tell those no call told, and review a correction in the commit the agent names.
-- Background document checks now keep the answers they settled, so a document that was found right is not asked about again for the same change.
-- Build output that closing a worktree carried out shares the 10 GiB bound on output tools can make again, instead of staying for 30 days without a bound
-- Call an agent at once for another agent's result when only its own later steps are left under the record
-- Count the work an agent gave before a background notification came inside its turn
-- Decisions an agent has just written may use the whole day's comparison calls, and merged records are compared only while none of them waits.
-- Judge a long turn from its first message: keep only the agent's lines of the transcript instead of its last 1 MiB.
-- Lervo no longer denies a tool call for a promise that has a work record: the check of a promise reads the agent's records of every conversation, and a promise whose agent was brought a record since is asked again before the call is denied
-- Let a knowledge cycle that got its turn work: the resident's own continuity check no longer takes the repository's lock from it, and a cycle kept out says by what.
-- Read one agent's memory from rows kept beside the knowledge store, so lervo agent memory show and recall no longer read every agent's part of the ledger.
-- Rules and memory a prompt's answer could not show, because it failed or came too late, come again with the next prompt
-- Show long repository paths in a failed check's output instead of redacting them, and keep planned work whose title holds a secret, with a mark in its place
-- Tell a summary change once with a background notice instead of losing it when the notice's own turn leaves a newer set.
+- A document question that is recorded again for the same change and reasons is closed by its answer instead of staying open without being asked
+- After a file changes, the background knowledge check, the snapshot taken after a commit, and a turn declaration read again only what changed, and a status judges unchanged documents from kept facts.
+- After a file changes, the knowledge snapshot for a prompt, and the one prepared after a turn ends, read again only what changed. A cache they cannot store is shown by lervo application attention.
+- Ask the check of a promise which open work record covers it, on the strong model, and show it the records the message names
+- Documents that no other document has linked for a while are given to the owner's delegate or to a turn, a few a day; health says how many and who is asked, and a reason to stand alone is kept.
+- Give every step of a knowledge resident's turn its turn on a busy Mac, and say in the freshness and convergence status when each step last ran and since when it waits.
+- Judge a turn by the documents that name the file it changed, and count the part that names it as read
+- Keep an ended owner rule over for older words, and bring it back when the owner states it again, though a version of its record cannot be read.
+- Lervo asks about every waiting reason to doubt a document in one question, so an older reason no longer hides behind a newer or an answered one.
+- Read a corrected line's history by its whole line and by a change that shows it, so a merge that dropped it does not read as its correction
+- Say at which line a document speaks of the file about to be edited, and name two documents at most
+- Start a session that never rests again when it lacks a hook handler that a release added, so every agent gets the rules after a compaction, and count the handlers a session brings itself
+- The conversation list says what agents handed Lervo and still wait for, and a monitor is named as one.
