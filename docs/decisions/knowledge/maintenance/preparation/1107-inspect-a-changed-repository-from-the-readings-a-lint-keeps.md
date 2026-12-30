@@ -75,7 +75,14 @@ The same comparison for the resident, in a clone of this repository with 12,202 
 
 The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration runs the same inspection, with the execution events added. It was not timed on its own.
 
-These are builds in a checkout. The times of an installed release are unknown.
+These are builds in a checkout. Two installed releases were compared on 2026-12-30: 0.111.4, without this change, and 0.111.5, with it. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, at a load average of 20 to 36:
+
+| Installed release | Wall time, median | Range          | CPU time, median | Range          |
+| ----------------- | ----------------: | -------------- | ---------------: | -------------- |
+| 0.111.4           |            44.6 s | 30.7 to 49.4 s |           20.7 s | 19.7 to 21.1 s |
+| 0.111.5           |            10.2 s | 7.6 to 32.8 s  |            6.4 s | 6.1 to 13.6 s  |
+
+The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could not store the Git histories, because the Git directory changed while it read them, and the second prepared them again. The answers were equal after four of the eight edits and differed only in `activation` and `runtimeActivation` after the other four. The target of 1 s for a frequent command is still missed.
 
 ## What still follows the size of the repository
 
