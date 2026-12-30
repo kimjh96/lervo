@@ -101,6 +101,11 @@ export function openedTheirSpace(name, { early, moves, held }) {
 const READS_ABOVE_PX = 150;
 /** Where another agent's items stand in the conversation: far above the view, and in it. */
 const JOINS_AT = { above: 30.5, inView: 36.5 };
+/**
+ * How much of the first row in view is left as an item joins right under it, in px: less than the
+ * room above the conversation's first row, within which a page's rows count as above the reader.
+ */
+const LEFT_PX = 10;
 
 /** Takes the reader up from the end by the wheel. */
 async function readAbove(page) {
@@ -111,11 +116,30 @@ async function readAbove(page) {
 }
 
 /**
- * Brings another agent's item in among the rows in view, and holds its entrance at each of `HELD_AT`.
+ * Takes the reader down until `LEFT_PX` of the first row in view is left. Answers where an item that
+ * joins right under that row stands: one item joined far above, so a row's index is one more than its
+ * item's place.
+ */
+async function leaveLittleOfFirst(page) {
+  const { left, index } = await page.evaluate((rows) => {
+    const { top } = document.querySelector('[role="log"]').getBoundingClientRect();
+    const first = [...document.querySelectorAll(rows)]
+      .map((row) => ({ index: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+      .filter(({ box }) => box.bottom > top)
+      .reduce((one, other) => (other.index < one.index ? other : one));
+    return { left: first.box.bottom - top, index: first.index };
+  }, ROWS);
+  await page.mouse.wheel(0, Math.round(left - LEFT_PX));
+  await settle(page);
+  return index - 0.5;
+}
+
+/**
+ * Brings another agent's item in `at` among the rows in view, and holds its entrance at each of `HELD_AT`.
  * Answers for each how tall its row stands, and how far each row that was in view above and below it
  * has moved.
  */
-const holdJoin = (page) =>
+const holdJoin = (page, joinsAt) =>
   page.evaluate(
     async ([rows, parts, at]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -154,7 +178,7 @@ const holdJoin = (page) =>
       }
       return { moves: moves.length, held };
     },
-    [ROWS, HELD_AT, JOINS_AT.inView],
+    [ROWS, HELD_AT, joinsAt],
   );
 
 /** Asserts of what `holdArrival` answered that the rows opened while the one being read stood still. */
@@ -286,8 +310,11 @@ export const rowOpeningChecks = (theme, open) => [
       openedUnderTheReader(`${theme}, ${kind}`, await holdArrival(page, ARRIVES[kind]));
     },
   ]),
-  [
-    `another agent's item that joins the rows in view opens its space under a reader above the live end, in ${theme}`,
+  ...Object.entries({
+    "among the rows in view": () => JOINS_AT.inView,
+    "right under the last of the first row in view": leaveLittleOfFirst,
+  }).map(([where, place]) => [
+    `another agent's item that joins ${where} opens its space under a reader above the live end, in ${theme}`,
     async (page) => {
       await open(page);
       // The room names its speakers from the first item on, which changes other rows too.
@@ -297,7 +324,7 @@ export const rowOpeningChecks = (theme, open) => [
       }, JOINS_AT.above);
       await settle(page);
       await readAbove(page);
-      const { moves, held } = await holdJoin(page);
+      const { moves, held } = await holdJoin(page, await place(page));
       const told = `${theme}: ${JSON.stringify(held)}`;
       assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
       const [start, , half, end] = held.map(({ height }) => height);
@@ -314,7 +341,7 @@ export const rowOpeningChecks = (theme, open) => [
         );
       }
     },
-  ],
+  ]),
   ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
     `${what} while its row opens takes the opening on, without a step, in ${theme}`,
     async (page) => {

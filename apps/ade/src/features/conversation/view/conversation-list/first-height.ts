@@ -12,12 +12,18 @@ type List = Virtualizer<HTMLDivElement, Element>;
  *
  * So a row's first height counts from the start room's lower edge, where the reader's rows begin.
  * The virtualizer still makes the correction, and any later height keeps its own rule.
+ *
+ * A row that opens its space came while the reader watched, in view or below it, and not with a page.
+ * It counts from the view's own top: taken for one of a page's in that room's depth of the view, its
+ * estimate was given back as it began at nothing, and every row in view went down by it (pli_c0f5ceca).
  */
-export function judgeHeight(list: List, element: Element): void {
+export function judgeHeight(list: List, element: Element, opening: boolean): void {
   const key = list.options.getItemKey(list.indexFromElement(element));
   list.shouldAdjustScrollPositionOnItemSizeChange = list.itemSizeCache.has(key)
     ? undefined
-    : startsAboveReader;
+    : opening
+      ? startsAboveView
+      : startsAboveReader;
 }
 
 /**
@@ -28,6 +34,10 @@ export function isNewHeight(list: List, element: Element, height: number): boole
   const index = list.indexFromElement(element);
   const key = list.options.getItemKey(index);
   return (list.itemSizeCache.get(key) ?? list.measurementsCache[index]?.size) !== height;
+}
+
+function startsAboveView(row: VirtualItem, _: number, list: List): boolean {
+  return row.start < (list.scrollOffset ?? 0);
 }
 
 function startsAboveReader(row: VirtualItem, _: number, list: List): boolean {

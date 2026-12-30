@@ -46,22 +46,29 @@ describe("a height the browser tells", () => {
 describe("a row's first height", () => {
   it("moves the reader's place when the row starts in the room above their first row", () => {
     const list = listAt(1000);
-    judgeHeight(list, row);
+    judgeHeight(list, row, false);
     expect(movesReader(list, 900)).toBe(true);
     expect(movesReader(list, 1000 + ROOM - 1)).toBe(true);
   });
 
   it("leaves it when the row starts where their rows do, or below", () => {
     const list = listAt(1000);
-    judgeHeight(list, row);
+    judgeHeight(list, row, false);
     expect(movesReader(list, 1000 + ROOM)).toBe(false);
+  });
+
+  it("counts from the view's own top for a row that opens its space", () => {
+    const list = listAt(1000);
+    judgeHeight(list, row, true);
+    expect(movesReader(list, 999)).toBe(true);
+    expect(movesReader(list, 1000)).toBe(false);
   });
 
   it("leaves a later height to the virtualizer's own rule", () => {
     const list = listAt(1000);
-    judgeHeight(list, row);
+    judgeHeight(list, row, false);
     list.itemSizeCache.set("row", 40);
-    judgeHeight(list, row);
+    judgeHeight(list, row, false);
     expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
   });
 });

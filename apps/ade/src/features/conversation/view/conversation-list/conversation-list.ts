@@ -186,9 +186,10 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     ...scroll,
     ...drawing.options,
     measureElement: (element, entry, list) => {
-      judgeHeight(list, element);
+      const opening = movesItsSpace(element);
+      judgeHeight(list, element, opening);
       const index = list.indexFromElement(element);
-      above.measured(index, movesItsSpace(element));
+      above.measured(index, opening);
       landing.taken(shown[index]?.itemId);
       return drawing.options.measureElement(element, entry, list);
     },
