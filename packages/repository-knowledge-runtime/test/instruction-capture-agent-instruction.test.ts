@@ -10,6 +10,7 @@ import {
   registerAgent,
 } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
+import { acquireTransitionLock } from "@lervo/project-storage";
 import {
   derivedMap,
   MESSAGE_SHAPE,
@@ -198,7 +199,7 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
       targets: [f.agent.agentId, changed!.instructionId, f.old.instructionId],
     });
     // The undo gives a shell the old text back, byte for byte.
-    const quoted = /--text (\$'.*') --revision/u.exec(notice!.undo)![1]!;
+    const quoted = /--text=(\$'.*') --revision/u.exec(notice!.undo)![1]!;
     expect(execFileSync("bash", ["-c", `printf %s ${quoted}`], { encoding: "utf8" })).toBe(OLD);
   });
 
@@ -253,34 +254,124 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
     });
   });
 
-  it("waits and judges again when the agent changed while the check ran", async () => {
-    const f = await holding();
-    governed.mockImplementation((async () => {
-      await f.give("habit", "Given meanwhile.");
-      return {
-        status: "assessed",
-        provider: "claude",
-        value: answer("agree", "replaces", f.old.instructionId),
-      };
-    }) as never);
-    expect(await f.route([NEW])).toEqual({ deferred: "agent_state_conflict" });
-    expect((await f.instructions()).map(({ text }) => text)).toEqual([
-      OLD,
-      FOCUS,
-      "Given meanwhile.",
-    ]);
-  });
+  it.each(["replaces", "adds"])(
+    "waits when the agent changed while the check ran (%s)",
+    async (effect) => {
+      const f = await holding();
+      governed.mockImplementation((async () => {
+        await f.give("habit", "Given meanwhile.");
+        return {
+          status: "assessed",
+          provider: "claude",
+          value: answer("agree", effect, effect === "replaces" ? f.old.instructionId : null),
+        };
+      }) as never);
+      expect(await f.route([NEW])).toEqual({ deferred: "agent_state_conflict" });
+      expect((await f.instructions()).map(({ text }) => text)).toEqual([
+        OLD,
+        FOCUS,
+        "Given meanwhile.",
+      ]);
+    },
+  );
 
-  it("puts the old words back when no undo can keep them", async () => {
+  it.each(["replaces", "adds"])(
+    "waits when another process keeps the agent's record (%s)",
+    async (effect) => {
+      const f = await holding();
+      const held = () => new Error("held");
+      const release = await acquireTransitionLock(
+        resolve(f.root, ".lervo/data/repository-coordination-v1/workforce/agents.lock"),
+        now,
+        { busy: held, unsafe: held, left: held },
+      );
+      try {
+        check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
+        expect(await f.route([NEW])).toEqual({ deferred: "workforce_busy" });
+      } finally {
+        await release();
+      }
+      expect((await f.instructions()).map(({ text }) => text)).toEqual([OLD, FOCUS]);
+    },
+    // The writer waits for the record before it gives up.
+    20_000,
+  );
+
+  it("names the list in the undo when the old words are too long for a command", async () => {
     // Every quote takes two characters in the undo command, which passes the notice's limit.
     const f = await holding("'".repeat(1_100));
     check("agree", "replaces", f.old.instructionId);
     expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
-    const [back, focus, ...more] = await f.instructions();
-    expect(back).toMatchObject({ kind: "habit", text: f.old.text, source: f.old.source });
-    expect(focus).toEqual(f.focus);
+    expect((await f.instructions())[0]).toMatchObject({
+      text: NEW,
+      replaced: { text: f.old.text, source: f.old.source },
+    });
+    expect(await f.notices()).toEqual([
+      expect.objectContaining({
+        effect: "owner_instruction_replaced",
+        undo: `lervo agent instructions list --agent ${f.agent.agentId}`,
+      }),
+    ]);
+  });
+
+  it("changes nothing for words said before the ones the agent holds, and says so", async () => {
+    const f = await holding();
+    check("agree", "replaces", f.old.instructionId);
+    const earlier = { ...f.capture, saidAt: new Date(now.getTime() - 1).toISOString() };
+    expect(await f.route([NEW], earlier)).toEqual({ outcome: "agent_instruction" });
+    expect(await f.instructions()).toEqual([f.old, f.focus]);
+    expect(await f.notices()).toEqual([
+      expect.objectContaining({
+        effect: "owner_instruction_not_changed",
+        targets: [f.agent.agentId, f.old.instructionId],
+        reason: expect.stringContaining("holds words you said later") as string,
+      }),
+    ]);
+  });
+
+  it.each([
+    ["replaces", "owner_instruction_replaced"],
+    ["adds", "owner_instruction_to_agent"],
+  ])("tells what it wrote (%s) on the next try, without asking again", async (effect, told) => {
+    const f = await holding();
+    const journal = resolve(f.root, ".lervo/data/effect-notices.json");
+    await mkdir(journal, { recursive: true });
+    check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
+    expect(await f.route([NEW])).toEqual({ deferred: "effect_notice_unwritten" });
+    const written = await f.instructions();
+    const kept = written.find(({ text }) => text === NEW)!;
+    expect(kept.replaced?.text).toBe(effect === "replaces" ? OLD : undefined);
+
+    await rm(journal, { recursive: true });
+    governed.mockClear();
+    // The assessment may quote the same message otherwise; the capture is what it is known by.
+    expect(await f.route(["너는 항상 해요체로 짧게 말해"])).toEqual({
+      outcome: "agent_instruction",
+    });
+    expect(governed).not.toHaveBeenCalled();
+    expect(await f.instructions()).toEqual(written);
+    const [notice, ...more] = await f.notices();
     expect(more).toEqual([]);
-    expect((await f.notices())[0]?.reason).toContain("agent_instruction_undo_unwritten");
+    expect(notice).toMatchObject({ effect: told });
+    expect(notice!.targets).toContain(kept.instructionId);
+    expect(notice!.undo).toContain(`--instruction ${kept.instructionId} `);
+  });
+
+  it("asks about words of a message a command already took other words of", async () => {
+    const f = await holding();
+    const [agent] = await listAgents(f.root, { readOnly: true });
+    await addAgentInstruction({
+      repositoryRoot: f.root,
+      agentId: f.agent.agentId,
+      expectedRevision: agent!.revision,
+      kind: "habit",
+      text: "고마워.",
+      source: { via: "app", messageIds: [f.capture.messageId!], saidAt: now.toISOString() },
+      now,
+    });
+    check("agree", "already_held");
+    expect(await f.route([NEW])).toEqual({ outcome: "covered" });
+    expect(governed).toHaveBeenCalledOnce();
   });
 
   it("waits when the owner could not be told that nothing changed", async () => {

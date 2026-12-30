@@ -12,6 +12,7 @@ import {
 
 import {
   keepOwnerInstruction,
+  tellKeptBefore,
   type KeptOwnerInstruction,
 } from "./instruction-capture-agent-instruction-change.js";
 import { exchangeOf } from "./instruction-capture-exchange.js";
@@ -98,6 +99,9 @@ export async function routeOwnerInstructionToAgent(input: {
     return null;
   const agent = await addressedTeamAgent(root, input.capture);
   if (agent === null) return null;
+  const { captureId } = input.capture;
+  const before = tellKeptBefore({ root, captureId, agent, now: input.now });
+  if (before !== null) return before;
   const held = agent.instructions ?? [];
   const call = await runGovernedCaptureCall({
     context: input.context,
@@ -131,7 +135,7 @@ export async function routeOwnerInstructionToAgent(input: {
   if (checked.verdict !== "agree") return null;
   return keepOwnerInstruction({
     root,
-    captureId: input.capture.captureId,
+    captureId,
     agent,
     kind: instruction.kind,
     text: instruction.ownerWords.join(" "),

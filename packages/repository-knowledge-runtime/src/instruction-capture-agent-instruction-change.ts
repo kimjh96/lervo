@@ -7,7 +7,7 @@ import {
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
 import { messageText } from "@lervo/message-catalog";
-import { recordEffectNotice } from "@lervo/project";
+import { EFFECT_NOTICE_UNDO_LENGTH, recordEffectNotice } from "@lervo/project";
 import type { HeldInstructionEffect } from "@lervo/repository-knowledge";
 
 /** One owner instruction the independent check agreed on, and what it does to what is held. */
@@ -40,7 +40,7 @@ const listCommand = (agent: WorkforceAgent) =>
   `lervo agent instructions list --agent ${agent.agentId}`;
 
 function notice(
-  input: AgreedOwnerInstruction,
+  input: Pick<AgreedOwnerInstruction, "root" | "captureId" | "agent" | "now">,
   told: { effect: string; instructionIds: string[]; reason: string; undo: string },
 ): Promise<void> {
   return recordEffectNotice(input.root, {
@@ -55,27 +55,76 @@ function notice(
 }
 
 /** The words change what the agent holds, but nothing was written: the owner is told why. */
-async function leaveUnchanged(
+function leaveUnchanged(
   input: AgreedOwnerInstruction,
   reason: string,
   instructionIds: string[] = [],
 ): Promise<KeptOwnerInstruction> {
-  try {
-    await notice(input, {
+  return told(
+    notice(input, {
       effect: "owner_instruction_not_changed",
       instructionIds,
       reason,
       undo: listCommand(input.agent),
-    });
+    }),
+  );
+}
+
+/** Tells the owner what was written; words whose notice is not kept yet wait and tell it later. */
+async function told(written: Promise<void>): Promise<KeptOwnerInstruction> {
+  try {
+    await written;
   } catch {
-    // Nobody would hear that nothing changed, so the words wait for another try.
     return { deferred: "effect_notice_unwritten" };
   }
   return { outcome: "agent_instruction" };
 }
 
+/** Names what these words put on the agent, and the command that takes it back. */
+function tellKept(
+  input: Pick<AgreedOwnerInstruction, "root" | "captureId" | "now">,
+  agent: WorkforceAgent,
+  kept: AgentInstruction,
+): Promise<KeptOwnerInstruction> {
+  const { kind, instructionId, replaced } = kept;
+  const at = `--agent ${agent.agentId} --instruction ${instructionId}`;
+  const change = `--revision ${agent.revision} --write`;
+  const tell = (undo: string) =>
+    notice(
+      { ...input, agent },
+      {
+        effect:
+          replaced === undefined ? "owner_instruction_to_agent" : "owner_instruction_replaced",
+        instructionIds: [instructionId, ...(replaced ? [replaced.instructionId] : [])],
+        reason: messageText(
+          replaced === undefined ? "agentInstruction.added" : "agentInstruction.replaced",
+          { kind, agent: agent.displayName },
+        ),
+        undo,
+      },
+    );
+  if (replaced === undefined) return told(tell(`lervo agent instructions retire ${at} ${change}`));
+  const back = `lervo agent instructions replace ${at} --text=${shellText(replaced.text)} ${change}`;
+  // The agent keeps the old text and the list shows it, so an undo too long to write names the list.
+  return told(tell(back.length > EFFECT_NOTICE_UNDO_LENGTH ? listCommand(agent) : back));
+}
+
+/**
+ * Tells what this same capture already wrote on the agent, when an earlier try ended before the
+ * owner was told. Null when it wrote nothing there.
+ */
+export function tellKeptBefore(
+  input: Pick<AgreedOwnerInstruction, "root" | "captureId" | "agent" | "now">,
+): Promise<KeptOwnerInstruction> | null {
+  const kept = input.agent.instructions?.find(({ captureId }) => captureId === input.captureId);
+  return kept === undefined ? null : tellKept(input, input.agent, kept);
+}
+
+/** Refusals that pass by themselves: the words wait and are judged again. */
+const PASSING = new Set(["agent_state_conflict", "workforce_busy"]);
+
 async function add(input: AgreedOwnerInstruction): Promise<KeptOwnerInstruction | null> {
-  const { root, agent, kind, text, source, now } = input;
+  const { root, captureId, agent, kind, text, source, now } = input;
   let added: WorkforceAgent;
   try {
     added = await addAgentInstruction({
@@ -85,70 +134,50 @@ async function add(input: AgreedOwnerInstruction): Promise<KeptOwnerInstruction 
       kind,
       text,
       source,
+      captureId,
       now,
     });
-  } catch {
-    // A full budget, an agent that changed meanwhile, or bytes the agent refuses: it stays a rule.
-    return null;
+  } catch (error) {
+    const code = codeOf(error);
+    // A full budget, or bytes the agent refuses: it stays a rule.
+    return PASSING.has(code) ? { deferred: code } : null;
   }
-  const kept = added.instructions?.at(-1);
-  await notice(input, {
-    effect: "owner_instruction_to_agent",
-    instructionIds: kept === undefined ? [] : [kept.instructionId],
-    reason: messageText("agentInstruction.added", { kind, agent: agent.displayName }),
-    undo:
-      kept === undefined
-        ? listCommand(agent)
-        : `lervo agent instructions retire --agent ${agent.agentId} --instruction ${kept.instructionId} --revision ${added.revision} --write`,
-  }).catch(() => undefined);
-  return { outcome: "agent_instruction" };
+  return tellKept(input, added, added.instructions!.at(-1)!);
 }
 
-/** Puts the new text in the place of `old`, and keeps `old` readable in the notice's undo. */
+/** Puts the new text in the place of `old`, which the agent keeps beside it. */
 async function replace(
   input: AgreedOwnerInstruction,
   old: AgentInstruction,
 ): Promise<KeptOwnerInstruction> {
-  const { root, agent, text, source, now } = input;
+  const { root, captureId, agent, text, source, now } = input;
+  // Words can be judged long after they were said, and newer ones first.
+  if (Date.parse(old.source.saidAt) > Date.parse(source.saidAt))
+    return leaveUnchanged(
+      input,
+      messageText("agentInstruction.notChanged.saidLater", { agent: agent.displayName }),
+      [old.instructionId],
+    );
   const at = (agent.instructions ?? []).indexOf(old);
-  const put = (from: WorkforceAgent, instructionId: string, given: typeof source, words: string) =>
-    replaceAgentInstruction({
-      repositoryRoot: root,
-      agentId: agent.agentId,
-      expectedRevision: from.revision,
-      instructionId,
-      text: words,
-      source: given,
-      now,
-    });
   let changed: WorkforceAgent;
   try {
-    changed = await put(agent, old.instructionId, source, text);
+    changed = await replaceAgentInstruction({
+      repositoryRoot: root,
+      agentId: agent.agentId,
+      expectedRevision: agent.revision,
+      instructionId: old.instructionId,
+      text,
+      source,
+      captureId,
+      now,
+    });
   } catch (error) {
     const code = codeOf(error);
-    // The agent changed while the check ran: what it holds now is judged again.
-    if (code === "agent_state_conflict") return { deferred: code };
-    return leaveUnchanged(input, refused(agent, code), [old.instructionId]);
+    return PASSING.has(code)
+      ? { deferred: code }
+      : leaveUnchanged(input, refused(agent, code), [old.instructionId]);
   }
-  const kept = changed.instructions![at]!;
-  try {
-    await notice(input, {
-      effect: "owner_instruction_replaced",
-      instructionIds: [kept.instructionId, old.instructionId],
-      reason: messageText("agentInstruction.replaced", {
-        kind: kept.kind,
-        agent: agent.displayName,
-      }),
-      undo: `lervo agent instructions replace --agent ${agent.agentId} --instruction ${kept.instructionId} --text ${shellText(old.text)} --revision ${changed.revision} --write`,
-    });
-  } catch {
-    // The undo is the only copy of the old text, so without it the old text goes back.
-    await put(changed, kept.instructionId, old.source, old.text);
-    return leaveUnchanged(input, refused(agent, "agent_instruction_undo_unwritten"), [
-      old.instructionId,
-    ]);
-  }
-  return { outcome: "agent_instruction" };
+  return tellKept(input, changed, changed.instructions![at]!);
 }
 
 /**

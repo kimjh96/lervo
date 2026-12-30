@@ -112,9 +112,12 @@ function list(
           instructions.length === 0
             ? `${agent.displayName} has no instructions from the owner.`
             : null,
-          ...instructions.map(
-            (item) => `${item.instructionId} (${item.kind}, ${item.source.via}): ${item.text}`,
-          ),
+          ...instructions.flatMap((item) => [
+            `${item.instructionId} (${item.kind}, ${item.source.via}): ${item.text}`,
+            ...(item.replaced === undefined
+              ? []
+              : [`  ${replacedText({ kind: item.kind, ...item.replaced })}`]),
+          ]),
           ...roleDefaults.map((item) => `role default (${item.kind}): ${item.text}`),
           `${cost.bytes} of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes, about ${cost.tokens} tokens at each session start and compaction.`,
         ]
@@ -161,7 +164,7 @@ const statesText = ({ values, quotes }: ChangeContext): boolean =>
 const ownerSource = (context: ChangeContext, change: InstructionChangeRequest) =>
   ownersWords(context.root, change, context.quotes, context.provider, context.ports);
 
-/** `replaced` is the instruction this one took the place of; the answer is its only copy left. */
+/** `replaced` is the instruction this one took the place of. */
 function given(context: ChangeContext, after: WorkforceAgent, replaced?: AgentInstruction): number {
   const cost = instructionCost(after.instructions ?? []);
   context.io.stdout(

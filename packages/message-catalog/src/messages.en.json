@@ -7,6 +7,10 @@
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: {code}",
     "description": "Notice that the owner's words did not replace an agent's instruction because the write was refused. code is the fixed failure code."
   },
+  "agentInstruction.notChanged.saidLater": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: {agent} holds words you said later",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the owner gave that instruction after saying them. agent is its name."
+  },
   "agentInstruction.notChanged.unclear": {
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: which instruction, or how much of it, was not clear",
     "description": "Notice that the owner's words did not replace an agent's instruction because the check could not name one whole instruction they change."

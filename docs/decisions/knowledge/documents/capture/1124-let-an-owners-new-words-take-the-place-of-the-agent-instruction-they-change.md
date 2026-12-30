@@ -15,9 +15,11 @@ An owner can tell one agent who it is, what it focuses on, or how it works. Owne
 1. **The check that already runs reads what the agent holds.** `agent_instruction_cross_check` gets each held instruction's ID, kind, and text. Beside its verdict it answers `heldEffect`: `adds`, `replaces` with one instruction ID, `already_held`, or `unclear`. There is no second call.
 2. **`replaces` swaps one instruction in one write**, through the operation `lervo agent instructions replace` uses. The agent holds the old text or the new one, never both or neither. The new text keeps the kind of the one it replaces, because the owner may call a focus a persona.
 3. **`unclear` changes nothing and says so.** It covers words that touch more than one instruction, only a part of one, or one the check cannot name. The notice `owner_instruction_not_changed` gives the reason. The words do not become a rule for every agent, because the check agreed that they are for this agent alone.
-4. **`already_held` adds nothing** and counts as covered.
-5. **The undo carries the old text.** The identity event keeps only its hash, so the notice `owner_instruction_replaced` is its only copy. When the notice cannot be written, the old text goes back in its place and the notice of point 3 says why.
-6. **An agent that changed while the check ran is judged again** later; nothing is written on the older reading.
+4. **`already_held` adds nothing** and counts as covered. Only the capture's own outcome says so; there is no notice.
+5. **The agent keeps the text a replacement took away**, as `replaced` beside the new one, written in the same step. So a process that stops between the write and its notice, a notice that is lost, and one that 64 later ones push out never take the text with them. `lervo agent instructions list` shows it. Only the last one is kept, no session is given it, and it does not count toward the budget. The notice `owner_instruction_replaced` carries the command that puts it back, or names the list when that command would be too long.
+6. **What was written is told, also when a try is cut off.** The instruction names the capture that wrote it (`captureId`). A later try of the same capture finds it, tells the owner, and asks the check nothing.
+7. **Newer words win.** Captures are not always judged in the order the owner spoke. Words said before the ones the held instruction came from change nothing, and the notice of point 3 says that the agent holds words said later.
+8. **What passes by itself waits.** An agent that changed while the check ran, or whose record another process holds, is judged again later, for an added instruction too; nothing is written on the older reading and nothing becomes a rule for every agent.
 
 ## What was measured
 
@@ -40,9 +42,13 @@ Limits: the scenes are made up except the owner's message of 2026-12-29, one pro
 - One request carries the held instructions, at most 1,536 bytes together. No call is added.
 - A change of one part of an instruction is not made by itself. The owner hears it in the notice, and an agent can run `replace` with the whole new text.
 - Words that only end an instruction, with nothing in its place, are not covered here. `lervo agent instructions retire` still does that.
+- This path records no `agent.identity.changed` event, as before. The commands do.
+- An older CLI reads an agent with `replaced` and `captureId`, because it does not look at fields it does not know. When it replaces that instruction itself, it keeps neither.
+- Two notices written at the same moment can still lose one. The instruction and the old text stay on the agent, but the owner is not told of that change.
 
 ## Alternatives
 
+- **Keep the old text only in the notice**, and put it back when the notice cannot be written, as the first version did. The review showed three ways to lose it: a stop between the two writes, 64 later notices, which came within about 43 hours in one project and 17 in another, and two notices at once.
 - **A second check only for a replacement.** It would cost a call and guard against a wrong removal, of which 84 answers had none.
 - **Let the capture assessment name the replaced instruction.** It runs for every owner message, so each would carry the held instructions, and the check would still have to read them.
 - **Edit the changed part of the old text.** The result would be words the owner never said.
@@ -50,5 +56,5 @@ Limits: the scenes are made up except the owner's message of 2026-12-29, one pro
 ## Verification
 
 - `packages/repository-knowledge/test/instruction-capture-agent-instruction.test.ts`: each answer, and the malformed ones refused.
-- `packages/repository-knowledge-runtime/test/instruction-capture-agent-instruction.test.ts`: the other instructions stay in every case; a replacement and its undo, byte for byte; the kept kind; `unclear`; `already_held`; a full budget; an agent that changed meanwhile; an undo or a notice that cannot be written.
+- `packages/repository-knowledge-runtime/test/instruction-capture-agent-instruction.test.ts`: the other instructions stay in every case; a replacement and its undo, byte for byte; the kept kind; `unclear`; `already_held`; a full budget; words said earlier; an agent that changed meanwhile or whose record another process holds; an old text too long for a command; a notice that cannot be written, told on the next try. `packages/agent-workforce/test/agent-instructions.test.ts`: the kept text, one step back, and records that do not read.
 - On the installed build: the first owner message that changes a held instruction, under `pli_7853680a`. Until then the effect there is unknown.

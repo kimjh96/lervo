@@ -27,8 +27,8 @@ export interface LervoEffectNoticeV1 {
     verdict: string;
   };
   /**
-   * The one command that undoes the effect. It holds text only when the effect took that text away
-   * and no other copy is left, such as an agent instruction (ADR-1124).
+   * The one command that undoes the effect. It holds text only when the effect took that text away,
+   * such as an agent instruction (ADR-1124).
    */
   undo: string;
 }
@@ -44,7 +44,7 @@ const MAXIMUM_TARGETS = 16;
 /** A reason longer than this is cut; a writer whose reason could grow fits it to this length. */
 export const EFFECT_NOTICE_REASON_LENGTH = 400;
 // Long enough for a restore command that names two quoted absolute paths.
-const MAXIMUM_UNDO_LENGTH = 2048;
+export const EFFECT_NOTICE_UNDO_LENGTH = 2048;
 const EFFECT = /^[a-z][a-z0-9_]{0,63}$/u;
 
 function journalPath(repositoryRoot: string): string {
@@ -96,9 +96,9 @@ export async function recordEffectNotice(
 ): Promise<void> {
   if (!EFFECT.test(notice.effect)) throw new Error("An effect notice needs a snake_case effect.");
   // A cut undo command can split a quoted path and run something else, so refuse it instead.
-  if (notice.undo.length > MAXIMUM_UNDO_LENGTH)
+  if (notice.undo.length > EFFECT_NOTICE_UNDO_LENGTH)
     throw new Error(
-      `An effect notice undo command must be at most ${MAXIMUM_UNDO_LENGTH} characters.`,
+      `An effect notice undo command must be at most ${EFFECT_NOTICE_UNDO_LENGTH} characters.`,
     );
   const bounded: LervoEffectNoticeV1 = {
     schemaVersion: 1,
@@ -111,7 +111,7 @@ export async function recordEffectNotice(
       reviewers: notice.crossCheck.reviewers.slice(0, 4).map((reviewer) => line(reviewer, 120)),
       verdict: line(notice.crossCheck.verdict, 40),
     },
-    undo: line(notice.undo, MAXIMUM_UNDO_LENGTH),
+    undo: line(notice.undo, EFFECT_NOTICE_UNDO_LENGTH),
   };
   const notices = await readEffectNotices(repositoryRoot);
   if (notices.some((item) => item.noticeId === bounded.noticeId)) return;
