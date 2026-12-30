@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amends: [ADR-0747](../0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (which open records the judgment reads), [ADR-1118](1118-ask-a-promise-again-when-its-agent-has-opened-a-record-since.md) (the judgment reads one conversation's records, no longer all of them), [ADR-1131](1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md) ("The judgment does not change"), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amends: [ADR-0738](../../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("Open work" is a bounded list, no longer all of it), [ADR-0747](../0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (which open records the judgment reads), [ADR-1118](1118-ask-a-promise-again-when-its-agent-has-opened-a-record-since.md) (the judgment reads one conversation's records, no longer all of them), [ADR-1131](1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md) ("The judgment does not change"), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
 Related: [the measurement](../../../../evidence/quality/turn-promise-check-record.md), pli_27bfc5124afe0fb95e1cfdd7
 
 ## Context
