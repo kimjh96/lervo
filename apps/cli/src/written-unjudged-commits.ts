@@ -1,6 +1,6 @@
 // The commits no check of committed text has looked at (ADR-0968), for the report. A record only
 // knows the commits a check found, so what no check found shows in Git's own log of each checkout.
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { boundedConcurrency } from "@lervo/orchestrator";
@@ -14,6 +14,8 @@ import { listWorktrees } from "./workspace-start-effects.js";
 const GIT_READS_MS = 20_000;
 /** Git processes of one report running at once. */
 const READS_AT_ONCE = 8;
+/** How much of a log's end is read for its last line, which holds one subject line. */
+const LOG_END_BYTES = 4 * 1024;
 
 export interface UnjudgedCommits {
   /** Commits made in a checkout that still exists and that no record holds. */
@@ -34,17 +36,30 @@ function comparedSince(record: WrittenRecord | undefined, since: Date): Date {
   return new Date(Math.max(since.getTime(), oldest));
 }
 
+/** The newest step in the end of a log of HEAD: Git appends one line a step, with its time. */
+const NEWEST_STEP = / (\d+) [+-]\d{4}\t[^\n]*\n$/u;
+
 /**
- * Whether the log of the checkout's HEAD was last written before `since`, so no commit was made there
- * after it. Most worktrees of a repository are at rest, and this spares a Git process for each. When
- * the files do not say, Git is asked.
+ * Whether HEAD of the checkout last moved before `since`, by the last line of its log, so no commit
+ * was made there after it. Most worktrees of a repository are at rest, and this spares a Git process
+ * for each. The file's own time does not tell, since Git's upkeep rewrites every log. When the files
+ * do not say, Git is asked, and its failure is counted.
  */
 async function atRestSince(checkout: string, since: Date): Promise<boolean> {
   try {
     await stat(resolve(checkout, ".git"));
     const directory = await gitDirectory(checkout);
     if (directory === null) return false;
-    return (await stat(resolve(directory, "logs", "HEAD"))).mtimeMs < since.getTime();
+    const log = await open(resolve(directory, "logs", "HEAD"));
+    try {
+      const { size } = await log.stat();
+      const end = Buffer.alloc(Math.min(size, LOG_END_BYTES));
+      await log.read(end, 0, end.length, size - end.length);
+      const newest = NEWEST_STEP.exec(end.toString("utf8"))?.[1];
+      return newest !== undefined && Number(newest) < Math.floor(since.getTime() / 1000);
+    } finally {
+      await log.close();
+    }
   } catch {
     return false;
   }

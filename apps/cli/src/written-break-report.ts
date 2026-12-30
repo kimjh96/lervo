@@ -177,6 +177,9 @@ const STATE_TEXT: Record<WrittenBreakState, string> = {
 /** Said beside what became of a break whose line no answer has shown the agent. */
 const ONLY_COUNTED = "told only as a number";
 
+/** The report's code for checkouts Git could not list. */
+const CHECKOUTS_UNLISTED = "written_checkouts_unlisted";
+
 /** What the report says around the counts; one place for its words. */
 const REPORT_TEXT = {
   perCheckout:
@@ -194,7 +197,7 @@ const REPORT_TEXT = {
     `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${uncheckedFiles} files not read whole, ${undecided} places not decided. The independent check cleared ${cleared} places.`,
   unjudged: (found: UnjudgedCommits | null) =>
     found === null
-      ? "  Git could not list the repository's checkouts; how many commits no check looked at is unknown."
+      ? `  ${CHECKOUTS_UNLISTED}: Git could not list the repository's checkouts, so how many commits no check looked at is unknown. Run the command again.`
       : `  Not looked at by any check: ${found.commits} commits made in ${found.checkouts} checkouts, whoever made them. ${found.unread} checkouts could not be read, and a removed one is not counted.`,
   upheld: (count: number) => `  Answers a review found wrong: ${count} breaks.`,
   leftOut: (count: number) =>

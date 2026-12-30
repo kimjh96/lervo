@@ -30,13 +30,13 @@ Commits of checkouts that were removed are not in the table: Git still names 7 a
 
 ## Failure meaning
 
-- Notes that cannot be read add no checkout to a turn's end, and the hook's error output says `written_breaks_unsettled`. Commits missed that way are in the report's count.
+- Notes that cannot be read add no checkout to a turn's end, and the hook's error output says `written_breaks_unsettled`. A first look that needs them ends without a record, so no commit is taken for old. Commits missed that way are in the report's count.
 - When Git cannot list the commits at a first look, no record is written, so the next look is again a first one.
-- When Git cannot list the checkouts, the report says that the number is unknown. A checkout whose log cannot be read is counted as not read, never as having none.
+- When Git cannot list the checkouts, the report says that the number is unknown, with the code `written_checkouts_unlisted`. A checkout whose log cannot be read is counted as not read, never as having none.
 
 ## Cost
 
-The count is made only when someone runs the report. With 560 worktrees in the second project it took 4.8 to 6.4 s, and with 24 in the first 0.3 s, at a load average between 27 and 40. A checkout whose log was not written in the period starts no Git process. The whole command took 100 s with the count and 110 s without it, one run each, in the second project; why it is that slow was not looked into here.
+The count is made only when someone runs the report. Git is asked only of the checkouts whose `HEAD` moved in the period, as the last line of each log tells, so the cost follows what changed. For a worktree at rest the end of one file is read. For two days with commits in 32 checkouts it took 2.2 to 2.7 s in the second project; asking Git of all its 560 worktrees had taken 4.8 to 6.4 s. In the first project it took 0.2 to 0.3 s. The load average was between 27 and 45. The whole command had taken 100 s with the slower count and 110 s without any, one run each, in the second project; why it is that slow was not looked into here.
 
 A commit found this way costs the same model calls as any other judged commit. At the rate above that is about one more for every five or six the second project had judged.
 
@@ -56,6 +56,6 @@ A commit found this way costs the same model calls as any other judged commit. A
 
 - `apps/cli/test/written-session-checkouts.test.ts`: a command commits in another worktree and no call runs there, and the turn's end judges it; a first call that comes after the commit judges that commit and not the older one; damaged notes are said.
 - `apps/cli/test/written-check.test.ts`: the first look with a note, with a Git that gives no answer, and with notes that cannot be read.
-- `apps/cli/test/written-unjudged-commits.test.ts` and `apps/cli/test/written-break-report.test.ts`: the count, a full record, a checkout that cannot be read, and the words.
-- The count from source gave 61 and 3 commits for the two projects from 2026-12-29T00:00Z on, the same as a separate script that read the logs.
+- `apps/cli/test/written-unjudged-commits.test.ts` and `apps/cli/test/written-break-report.test.ts`: the count, a full record, a checkout at rest whose log was written anew, one that cannot be read, and the words.
+- The count from source gave 61 and 3 commits for the second and the first project from 2026-12-29T00:00Z on, the same as a separate script that read the logs.
 - After install, count one day of the second project again beside 58 of 373, with the tokens of the check and the breaks that were asked of an agent that did not make the commit.

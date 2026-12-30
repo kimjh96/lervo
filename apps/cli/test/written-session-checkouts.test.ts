@@ -173,13 +173,14 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
       calls: [{ kind: "action", action: "commit", directory }],
       now: new Date(),
     });
-  const endTurnIn = async (cwd: string) => {
+  const endTurnIn = async (cwd: string, looked = true) => {
     const said: string[] = [];
     const stderr = (line: string) => void said.push(line);
     const io = { cwd, answer: () => undefined, stderr };
     await writtenTextAtStop(io, "claude", session.providerSessionId, openAsk, false);
     // The check goes on after the answer; the test's folder is removed only once it has written.
-    await expect.poll(() => readWrittenRecord(cwd, cwd), { timeout: 5_000 }).not.toBeNull();
+    if (looked)
+      await expect.poll(() => readWrittenRecord(cwd, cwd), { timeout: 5_000 }).not.toBeNull();
     await updateWrittenRecord(cwd, cwd, () => ({ record: null, result: null }), { waitMs: 2_000 });
     return said.join("");
   };
@@ -219,7 +220,8 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
     await noteCommitIn(other, root);
     const notes = resolve(root, ".lervo/state/terminal-integration/turn-reached");
     for (const name of await readdir(notes)) await writeFile(resolve(notes, name), "{\n");
-    expect(await endTurnIn(root)).toContain("written_breaks_unsettled");
+    expect(await endTurnIn(root, false)).toContain("written_breaks_unsettled");
+    expect(await readWrittenRecord(root, root)).toBeNull();
   });
 
   it("says so, before and after its answer, when the list of its checkouts cannot be read", async () => {

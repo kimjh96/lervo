@@ -141,7 +141,8 @@ async function judgeClaims(
 
 /**
  * Looks at the checkout's HEAD, and judges the commits made there since the last look. It throws when
- * the record cannot be read or stays locked; the next check then looks again from the same place.
+ * the record, or at a first look the session's notes, cannot be read, or the record stays locked; the
+ * next check then looks again from the same place.
  */
 export async function checkWrittenCommits(
   input: WrittenCheckInput,
@@ -156,10 +157,11 @@ export async function checkWrittenCommits(
   if (record?.head === head && !writtenCommitsWait(record, lookedAt, WRITTEN_CLAIM_EXPIRES_MS))
     return "nothing_new";
   // A command can commit in a checkout before any call runs there. What was made since the session
-  // reached it is new; what it held before is not. Without a note, the report counts what is missed.
+  // reached it is new; what it held before is not. Notes that cannot be read end this check, so the
+  // checkout stays one no check has looked at, and what was made there stays in the report's count.
   const since =
     record === null
-      ? await ports.reached(input).catch(() => null)
+      ? await ports.reached(input)
       : record.head === head
         ? null
         : new Date(record.lookedAt);

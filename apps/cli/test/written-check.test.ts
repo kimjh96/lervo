@@ -140,12 +140,12 @@ describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
     expect(await check()).toBe("finished");
   });
 
-  it("looks for the first time as before when the notes cannot be read", async () => {
-    const { check, wrote, record } = await checkout();
+  it("records no first look while the notes of the session's checkouts cannot be read", async () => {
+    const { root, check, wrote } = await checkout();
     wrote("one");
     const damaged = () => Promise.reject(new Error("Damaged notes."));
-    expect(await check({ reached: damaged })).toBe("first_look");
-    expect((await record()).commits).toEqual([]);
+    await expect(check({ reached: damaged })).rejects.toThrow("Damaged notes.");
+    expect(await readWrittenRecord(root, root)).toBeNull();
   });
 
   it("records the break of a new commit once, with its place and rule", async () => {

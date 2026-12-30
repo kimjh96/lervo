@@ -7,7 +7,6 @@ import { realpath } from "node:fs/promises";
 import type { SendBackSession } from "@lervo/repository-knowledge-runtime";
 
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
 import { reachedCheckouts, type ReachedCheckout } from "./terminal-turn-reached-checkouts.js";
 import type { WrittenCheckout } from "./written-checkout.js";
 
@@ -39,18 +38,13 @@ export async function reachedSince(
 }
 
 /**
- * The checkouts the session's kept turns reached besides `own`. One that is gone is left out: it has
- * no log left to read. It throws when the notes are there and cannot be read.
+ * The checkouts the session's kept turns reached besides `own`; one that was removed since has no
+ * `HEAD` left to look at. It throws when the notes are there and cannot be read.
  */
 export async function otherReachedCheckouts(
-  own: WrittenCheckout,
+  { evidenceRoot, executionRoot }: WrittenCheckout,
   session: SendBackSession,
 ): Promise<WrittenCheckout[]> {
-  const reached = await reachedBy(own.evidenceRoot, session, [own.executionRoot]);
-  const found = await Promise.allSettled(reached.map(({ root }) => resolveTerminalRoots(root)));
-  return found.flatMap((roots) =>
-    roots.status === "fulfilled"
-      ? [{ evidenceRoot: own.evidenceRoot, executionRoot: roots.value.executionRoot }]
-      : [],
-  );
+  const reached = await reachedBy(evidenceRoot, session, [executionRoot]);
+  return reached.map(({ root }) => ({ evidenceRoot, executionRoot: root }));
 }

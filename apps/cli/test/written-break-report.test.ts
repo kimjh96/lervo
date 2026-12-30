@@ -146,7 +146,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     expect(lines).toContain(
       "2 corrected in the turn it was told (1 of them told only as a number);",
     );
-    expect(lines).toContain("how many commits no check looked at is unknown");
+    expect(lines).toContain("written_checkouts_unlisted: Git could not list");
     expect(lines).toContain('"shown" (corrected in the turn it was told)');
     expect(lines).toContain('"counted" (corrected in the turn it was told; told only as a number)');
   });
