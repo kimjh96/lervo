@@ -83,6 +83,27 @@ A linked worktree now also records into its main checkout when that checkout kee
 
 When the main checkout is neither registered nor keeps a store, the worktree still records into its own store. A CLI command then says once, on standard error, that this evidence is deleted with the worktree, and names `lervo repository register`. Hooks stay silent.
 
+## Amendment, 2026-12-30: a repository Git does not name
+
+The resolver took every failure of Git as "outside Git", and an unreadable registry as "not registered". The worktree then kept a single root, and the next writer opened an event store in it. Nothing reads such a store, and it goes with the worktree.
+
+- **Only a known absence keeps a single root.** `apps/cli/src/terminal-roots.ts` keeps one for a working directory in no Lervo project, a checkout outside Git, and the cases listed under Decision. What could not be read fails with its own code, `coordination_git_unanswered` for Git, and opens nothing.
+- **A silent Git does not stop a session.** When Git never started, was stopped, or ran out of time, the worktree's own files name the repository ([workspace lifecycle](../../../../specifications/execution/agent-workspaces/workspace-lifecycle.md)). The hooks go on, and the evidence reaches the repository. When Git ran and refused, its answer stands and the hook fails.
+- **A Git that hangs is waited for once.** A hook asks which repository it is in several times, for the worktree and for its main checkout. Each answer is bounded, and a Git that ran out of time is not asked again for a few seconds ([workspace lifecycle](../../../../specifications/execution/agent-workspaces/workspace-lifecycle.md)). Without the bound, a second `Stop` waited 167 seconds on 17 calls. With it, no hook of the scene below waits longer than before this amendment.
+- **A failed hook makes no store.** A prompt's or a `Stop`'s hook that fails before its repository is known says so on its error output, `hook_failure_not_recorded`, and records it nowhere (`apps/cli/src/terminal-failed-turn-hook.ts`). The first `Stop` still holds the turn once with the code, and the second leaves the wait of [ADR-0981](../../orchestration/conversation-claims/0981-never-take-a-turn-lervo-could-not-check-as-checked.md), because neither needs the repository.
+- **Not covered.** A hook command in a project's settings finds its launcher with `git rev-parse --show-toplevel` in the shell. When that Git refuses too, no hook starts and nothing here runs.
+- **The checks of a turn's end do not pass over it.** They took such a failure for "no Lervo project" and ended without a word. The comparison of decision records now answers `decision_comparison_not_requested`. The look for unanswered breaks and the judgment after a held `Stop` say it on the hook's error output.
+- **Commands that change agents and assignments record in the repository.** `lervo agent` and `lervo assignment` opened the store of the checkout they ran in, although the records they change live in the shared coordination home (`apps/cli/src/workforce-mutation.ts`).
+
+On 2026-12-30, 64 linked worktrees on the owner's Mac held an event store. Git was not shown to be the cause of any:
+
+- The 24 conversation worktrees made since 2026-12-22 each hold an empty one. It appeared 4 to 57 seconds after the worktree was made, when the first shell command's hook was answered (8 of the 24 looked at, the same in each). The line check of [ADR-0877](../../../knowledge/store/turn-judgment/0877-judge-the-work-records-a-turn-wrote-as-words-of-the-turn.md) opened the worktree's root instead of the repository's.
+- The stores that hold events hold those of `lervo agent` commands run in the worktree.
+- `lervo doctor` and `lervo trace` make one by reading. They still do.
+- The cause of the oldest, from 2026-11-26 to 2026-11-30, is unknown.
+
+The stores stay where they are, since some hold events.
+
 ## Verification
 
 A test runs `lervo workstream start`, `lervo plan add`, a prompt, a workstream checkpoint, and Stop in a linked worktree of a registered repository. It shows:
@@ -93,5 +114,7 @@ A test runs `lervo workstream start`, `lervo plan add`, a prompt, a workstream c
 - the worktree's store holds nothing.
 
 A second test runs the status commands in the worktree. It shows that the capture status counts the repository's queue, `lervo terminal status` reports no workstream issue, the checkout keeps its projection, and only the repository holds bindings. A third shows that a single-root read binds the checkout's own branch and leaves the projection in place.
+
+`apps/cli/test/roots-without-git.test.ts` puts a Git that cannot start, one that is killed, and one that refuses in the real one's place, and shows after each that the worktree holds no store.
 
 Resolver tests cover a subdirectory working directory, symbolic links, a project below the Git top level, an unregistered main checkout with and without its store, a store without a project manifest, a live worker, and a bare repository's worktree. Another test checks that a command warns once and a resolved worktree never warns. A third checks that claim lookup resolves the main checkout when its process's registry lacks it. An end-to-end test runs a worktree command in a process whose registry lacks the repository. The command reads the repository's workstream and records a plan item there, and the worktree gets no store.

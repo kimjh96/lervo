@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
+import { hasRow } from "./row-begins";
 import { unwritten } from "./shown-items";
 
 /**
@@ -278,21 +279,26 @@ function atLiveEnd(
 /**
  * Applies streamed text to the item it extends, if the window holds it. The items stay as they
  * are; the text grows beside them (`grown`). The first words of a reply go into its item instead,
- * since they give it its row (`unwritten`).
+ * and so does the text that gives it its row (`hasRow`).
  */
 export function applyDelta(
   window: ConversationWindow,
   itemId: string,
   text: string,
 ): ConversationWindow {
-  const grown = window.grown?.[itemId];
-  if (grown !== undefined) return { ...window, grown: { ...window.grown, [itemId]: grown + text } };
   // A reply that grows stands at or near the window's end.
   const at = window.items.findLastIndex((held) => held.itemId === itemId);
   const item = window.items[at];
   if (item === undefined || !("text" in item)) return window;
-  const whole = item.text + text;
-  if (unwritten(item)) return { ...window, items: window.items.with(at, { ...item, text: whole }) };
+  const whole = (window.grown?.[itemId] ?? item.text) + text;
+  if (!hasRow(window.items, at)) {
+    const items = window.items.with(at, { ...item, text: whole });
+    if (unwritten(item)) return { ...window, items };
+    if (hasRow(items, at)) {
+      const { [itemId]: _joined, ...grown } = window.grown ?? {};
+      return { ...window, items, grown };
+    }
+  }
   return { ...window, grown: { ...window.grown, [itemId]: whole } };
 }
 

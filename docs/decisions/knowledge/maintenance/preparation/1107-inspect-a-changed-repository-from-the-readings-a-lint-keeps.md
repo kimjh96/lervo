@@ -9,6 +9,7 @@ Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) 
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the structural plans take unit identities too)
 Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (the background recording keeps its readings)
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
+Amended by: [ADR-1143](1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md) (owner-turn capture keeps readings too)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
 Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`
 

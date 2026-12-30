@@ -5,7 +5,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { unfinishedDelivery } from "./hook-delivery.js";
 import { keepHookDeliveryMisses } from "./hook-delivery-misses.js";
 import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { terminalRootsWithin, type TerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { CliIo } from "./types.js";
 import { startWrittenCheck } from "./written-check.js";
@@ -27,7 +27,14 @@ export async function writtenTextAtStop(
   /** Whether this was the turn's first `Stop`, which may be held. */
   turnGoesOn: boolean,
 ): Promise<void> {
-  const roots = await resolveTerminalRoots(io.cwd).catch(() => null);
+  let roots: TerminalRoots | null;
+  try {
+    roots = await terminalRootsWithin(io.cwd);
+  } catch (error) {
+    // Which repository keeps the breaks is unknown, so only the hook's error output can say it.
+    io.stderr(`${unsettledWrittenBreaks(error)}\n`);
+    return;
+  }
   if (roots === null) return;
   const now = new Date();
   const session = { provider, providerSessionId };

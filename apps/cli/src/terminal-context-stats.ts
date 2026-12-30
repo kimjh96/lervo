@@ -1,9 +1,10 @@
 // The context server's counts since it started, kept beside its socket so a canary can tell
 // whether hooks were served, by which lane, and why any were declined (resident-context-socket.md).
 // It holds counts and times only.
-import { readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { gatheredFile, type GatheredFile } from "./terminal-context-gathered-file.js";
 import type { TerminalContextLaneSlot } from "./terminal-context-holding.js";
 
 export const TERMINAL_CONTEXT_STATS_FILE = "context-stats.json";
@@ -22,7 +23,7 @@ function holderKey(slot: TerminalContextLaneSlot): string {
 }
 /** A temporary file this old belongs to a writer that exited between its write and its rename. */
 const STALE_TEMPORARY_MILLISECONDS = 60_000;
-const TEMPORARY = /^context-stats\.json\.\d{1,10}\.tmp$/u;
+const TEMPORARY = /^context-stats\.json\.\d{1,10}(?:\.exit)?\.tmp$/u;
 
 function percentile(sorted: readonly number[], fraction: number): number {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))]!);
@@ -31,7 +32,8 @@ function percentile(sorted: readonly number[], fraction: number): number {
 /** Removes what earlier servers left between a write and its rename; their exit cut it short. */
 async function removeStaleTemporaries(directory: string, now: number): Promise<void> {
   for (const name of await readdir(directory)) {
-    if (!TEMPORARY.test(name) || name === `context-stats.json.${process.pid}.tmp`) continue;
+    if (!TEMPORARY.test(name) || name.startsWith(`${TERMINAL_CONTEXT_STATS_FILE}.${process.pid}.`))
+      continue;
     const path = resolve(directory, name);
     const modified = await stat(path).then(
       (found) => found.mtimeMs,
@@ -41,7 +43,7 @@ async function removeStaleTemporaries(directory: string, now: number): Promise<v
   }
 }
 
-export interface TerminalContextStats {
+export interface TerminalContextStats extends Pick<GatheredFile, "flush" | "writeBeforeExit"> {
   /** Notes a request's outcome; a served one names the lane that ran it. */
   outcome(
     outcome: string,
@@ -57,8 +59,6 @@ export interface TerminalContextStats {
   started(lane: number): void;
   /** Notes a lane that ended: retired as unused, or exited after an overrun or a crash. */
   ended(lane: number, exit: "retired" | "exited"): void;
-  /** Resolves once the latest write landed, so an exit never cuts one short. */
-  flush(): Promise<void>;
 }
 
 /** Writes the stats file in `directory`, the store; `lanes` is the most that may run. */
@@ -113,18 +113,12 @@ export function terminalContextStats(
   const count = (counts: Record<string, number>, key: string) => {
     counts[key] = (counts[key] ?? 0) + 1;
   };
-  let writing = Promise.resolve();
-  const write = () => {
-    const bytes = `${JSON.stringify(stats)}\n`;
-    const temporary = resolve(directory, `${TERMINAL_CONTEXT_STATS_FILE}.${process.pid}.tmp`);
-    writing = writing
-      .then(async () => {
-        // Owner-only whatever mask a served hook applied meanwhile.
-        await writeFile(temporary, bytes, { mode: 0o600 });
-        await rename(temporary, resolve(directory, TERMINAL_CONTEXT_STATS_FILE));
-      })
-      .catch(() => undefined);
-  };
+  const file = gatheredFile({
+    directory,
+    name: TERMINAL_CONTEXT_STATS_FILE,
+    temporary: `${TERMINAL_CONTEXT_STATS_FILE}.${process.pid}`,
+    contents: () => `${JSON.stringify(stats)}\n`,
+  });
   return {
     outcome(outcome, request) {
       if (outcome === "served") {
@@ -134,7 +128,7 @@ export function terminalContextStats(
         count(stats.servedLanes, String(request?.lane ?? 1));
         stats.lastServedAt = new Date().toISOString();
       } else count(stats.declined, outcome);
-      write();
+      file.changed();
     },
     answered(kind, milliseconds) {
       const kept = [...(samples.get(kind) ?? []), milliseconds].slice(-ANSWER_SAMPLES);
@@ -146,7 +140,7 @@ export function terminalContextStats(
         p95: percentile(sorted, 0.95),
         last: Math.round(milliseconds),
       };
-      write();
+      file.changed();
     },
     busyDecline(kind, slots, at) {
       const declines = stats.busyDeclines;
@@ -163,16 +157,17 @@ export function terminalContextStats(
         ...declines.recent,
         { at: new Date(at).toISOString(), kind, slots: [...slots] },
       ].slice(-BUSY_DECLINE_SAMPLES);
-      write();
+      file.changed();
     },
     started(lane) {
       count(stats.laneStarts, String(lane));
-      write();
+      file.changed();
     },
     ended(lane, exit) {
       count(exit === "retired" ? stats.laneRetirements : stats.laneExits, String(lane));
-      write();
+      file.changed();
     },
-    flush: () => writing,
+    flush: file.flush,
+    writeBeforeExit: file.writeBeforeExit,
   };
 }

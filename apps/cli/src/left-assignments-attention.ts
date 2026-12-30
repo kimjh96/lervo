@@ -1,4 +1,5 @@
-// Finished background knowledge work whose assignments Lervo could not close, as one attention issue.
+// Finished assignments, of background knowledge work and of closed conversations, that Lervo could
+// not close or archive, as one attention issue.
 import { WORKFORCE_LOCK_FILE } from "@lervo/agent-workforce";
 import { readLeftAssignments } from "@lervo/repository-knowledge-runtime";
 
