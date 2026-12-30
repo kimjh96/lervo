@@ -154,8 +154,8 @@ export function residentProjectionProcess(
       stopped = true;
       const last = worker;
       if (last === null) return;
-      // It holds nothing to put away, and one that stands still would take no gentler signal and
-      // keep this resident from ending.
+      // One that stands still would take no gentler signal and keep this resident from ending. A
+      // bundle it leaves half written is ended by the next look (ADR-1139).
       last.kill("SIGKILL");
       lose(last, stoppedRefresh());
     },

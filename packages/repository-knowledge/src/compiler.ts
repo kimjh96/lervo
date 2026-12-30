@@ -711,12 +711,15 @@ async function staleGeneratedOperations(
   previous: Awaited<ReturnType<typeof recordedGenerations>>,
   desiredPaths: ReadonlySet<string>,
 ): Promise<KnowledgeFileOperation[]> {
-  const stale = [
+  const stale = new Set([
     ...[...previous.structuralPaths].filter((path) => !desiredPaths.has(path)),
-    ...[...previous.structuralManifestPaths].filter((path) => path !== structuralManifestPath),
-  ];
+    ...previous.structuralManifestPaths,
+  ]);
+  stale.delete(structuralManifestPath);
   const operations = await Promise.all(
-    stale.map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
+    [...stale].map((path) =>
+      inspectDeleteOperation({ root, path, previousHashes: previous.hashes }),
+    ),
   );
   return operations.filter((operation) => operation !== null);
 }
@@ -801,8 +804,11 @@ async function buildKnowledgeMigrationPlan(input: {
     },
   ];
   const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
-  const staleOperations = await staleGeneratedOperations(root, previous, desiredPaths);
   const derivedStateOperations = await legacyKnowledgeProjectionDeleteOperations(root);
+  const derivedStatePaths = new Set(derivedStateOperations.map(({ path }) => path));
+  const staleOperations = (await staleGeneratedOperations(root, previous, desiredPaths)).filter(
+    ({ path }) => !derivedStatePaths.has(path),
+  );
   const blockers = layout.blockers;
   const operations = [
     ...(await Promise.all(
