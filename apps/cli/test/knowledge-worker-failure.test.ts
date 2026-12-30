@@ -115,6 +115,13 @@ it("labels a host resident scan failure that belongs to no checkout", () => {
   ).toBe(`${lead}Host knowledge resident scan failed: repository_registry_invalid${end}`);
 });
 
+it("names the record of a refresh apart from the refresh", () => {
+  const error = Object.assign(new Error("/secret"), { code: "EACCES" });
+  expect(
+    knowledgeWorkerFailureLine(error, "/work/repo", stamp, conditions, "health_refresh_record"),
+  ).toContain("Record of the repository health refresh failed in /work/repo: ");
+});
+
 it("ends both kinds of Git time limit line with the load and the cycles", () => {
   const error = new RepositorySnapshotError(
     "Git ignored paths are unavailable: git ls-files was stopped at its own 10000 ms limit.",
