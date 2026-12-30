@@ -12,6 +12,7 @@ import { MAXIMUM_SUSPICION_REASONS } from "./document-freshness-suspicion-queue.
 import { isUnverifiableEvidence } from "./evidence-read-errors.js";
 import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { artifactUri } from "@lervo/storage-contract";
 
 const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
@@ -123,13 +124,11 @@ export async function provenFreshnessAnswer(
     event.payload.receiptHash !== receiptHash
   )
     return null;
-  const bytes = await history.artifacts
-    .get(`lervo-cas://sha256/${receiptHash.slice("sha256:".length)}`)
-    .catch((error: unknown) => {
-      // A receipt that is gone or altered proves nothing; one that was not read is unknown.
-      if (isUnverifiableEvidence(error)) return null;
-      throw error;
-    });
+  const bytes = await history.artifacts.get(artifactUri(receiptHash)).catch((error: unknown) => {
+    // A receipt that is gone or altered proves nothing; one that was not read is unknown.
+    if (isUnverifiableEvidence(error)) return null;
+    throw error;
+  });
   if (bytes === null || sha256(bytes) !== receiptHash) return null;
   const record: unknown = {
     receiptHash,
