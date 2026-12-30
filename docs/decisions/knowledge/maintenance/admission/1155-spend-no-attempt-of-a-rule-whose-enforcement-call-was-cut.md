@@ -11,14 +11,14 @@ Since ADR-1140, a governed call that is cut because the resident stops or loses 
 
 A reviewer found this by reading the code. How often it happened on an installed CLI is not measured.
 
-Three other callers still asked whether the resident had stopped after a call came back as failed. A cut call no longer comes back as failed, so those branches could not run.
+Three other callers still asked whether the resident had stopped after a call came back as failed. A cut call no longer comes back as failed. Those branches were left with one case: a call that failed by itself, followed by a stop while its place on the host was given back. They threw that failure away as if the stop had caused it.
 
 ## Decision
 
 - **A cut call gives the attempt back.** A cut proposal leaves the rule waiting. A cut check keeps the proposal, and the next cycle asks only for the check. The rule goes behind the rules that were not held back, as after any call that was held back.
 - **A call that ran and met an unavailable provider still spends the attempt**, as ADR-0769 decided.
-- **The bound per text is two placement calls, and one more for each stop that cuts one.** A cycle that is cut makes no further call, so the resident must start again before the next one.
-- **The three branches are removed**: in the check of agents' memory against the owner rules, in the judgment of a lesson's ground, and in the comparison of decision records. Each takes a cut call as put off and ends its pass.
+- **The bound per text is two placement calls, and one more for each stop that cuts one.** A cycle is cut when the resident stops, or when this host loses the ownership of the repository's knowledge. It makes no further call, so the resident must start again, or the host must own the knowledge again, before the next one.
+- **The three branches are removed**: in the check of agents' memory against the owner rules, in the judgment of a lesson's ground, and in the comparison of decision records. Each takes a cut call as put off and ends its pass. A call that failed by itself before the stop now counts as failed.
 
 ## Rejected alternatives
 
@@ -27,6 +27,7 @@ Three other callers still asked whether the resident had stopped after a call ca
 ## Consequences
 
 - A resident killed without the time to finish its cycle still leaves the attempt spent, because the attempt is recorded before the first call. That rule waits a day.
+- The scope step still counts a cut call as one of a rule text's two placement calls. After a cut, the check of a new rule's scope can therefore wait for the foreground share, which can take many cycles while turns run. The proposal is kept, and it was so before this change.
 
 ## Verification
 

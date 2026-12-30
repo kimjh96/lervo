@@ -54,8 +54,8 @@ export interface DecisionComparisonRun {
 }
 
 /**
- * What one question came to. `advanced` is a step that needed no call, and `stopped` a call the
- * resident's stop cut short: it says nothing about its decision, so nothing is kept of it.
+ * What one question came to. `advanced` is a step that needed no call. `deferred` is a call that
+ * was put off, one the resident's stop cut short included: nothing is kept of it.
  * `answeredIn` leaves out what comes before the question, as ADR-0991 does.
  */
 export type AskedOutcome =
