@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ee1c94f6da8b572562a7215c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Documents that no other document has linked for a while are given to the owner's delegate or to a turn, a few a day; health says how many and who is asked, and a reason to stand alone is kept."

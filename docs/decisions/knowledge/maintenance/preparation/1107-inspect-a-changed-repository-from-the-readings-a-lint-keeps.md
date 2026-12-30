@@ -87,7 +87,16 @@ The snapshot IDs were equal after all five. The first run, with nothing kept yet
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
-These are builds in a checkout. The times of an installed release are unknown.
+These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
+
+`lervo terminal status` was compared in two installed releases on 2026-12-30: 0.111.4, without the kept readings, and 0.111.5, with them. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
+
+| Installed release | Wall time, median | Range          | CPU time, median | Range          |
+| ----------------- | ----------------: | -------------- | ---------------: | -------------- |
+| 0.111.4           |            44.6 s | 30.7 to 49.4 s |           20.7 s | 19.7 to 21.1 s |
+| 0.111.5           |            10.2 s | 7.6 to 32.8 s  |            6.4 s | 6.1 to 13.6 s  |
+
+The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could not store the Git histories, because the Git directory changed while it read them, and the second prepared them again. The answers were equal after four of the eight edits and differed only in `activation` and `runtimeActivation` after the other four. The target of 1 s for a frequent command is still missed.
 
 ## What still follows the size of the repository
 

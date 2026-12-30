@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a09fc7ee0523620b7c9cad98"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A document question that is recorded again for the same change and reasons is closed by its answer instead of staying open without being asked"

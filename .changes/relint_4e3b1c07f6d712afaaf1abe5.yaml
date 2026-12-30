@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4e3b1c07f6d712afaaf1abe5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After a file changes, the background knowledge check, the snapshot taken after a commit, and a turn declaration read again only what changed, and a status judges unchanged documents from kept facts."
