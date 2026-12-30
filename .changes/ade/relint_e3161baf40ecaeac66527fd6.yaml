@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e3161baf40ecaeac66527fd6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The launch view and its performance mark are named once in the code; the app starts as before."
