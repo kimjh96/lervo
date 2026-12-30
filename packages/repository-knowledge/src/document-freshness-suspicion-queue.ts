@@ -149,6 +149,16 @@ export function documentFreshnessEntryDecides(
 }
 
 /**
+ * Whether every reason of an entry is answered (ADR-1064). It then settles nothing else about its
+ * document: neither what an older set left open nor what a turn raised (ADR-1137).
+ */
+export const documentFreshnessEntryAnswered = (
+  document: Pick<DocumentFreshnessSuspectDocument, "reasons">,
+): boolean =>
+  document.reasons.length > 0 &&
+  document.reasons.every((reason) => reason.answeredAt !== undefined);
+
+/**
  * One entry per document from the newest set that decides it. `entryOf` returns undefined when the
  * set does not decide the document and null when it leaves nothing to act on. A turn that moved to
  * another worktree records one set per checkout at one time; neither is newer, so a document
@@ -248,6 +258,7 @@ export function openDocumentFreshnessSuspicions(
   const open = newestPerDocument(
     sets,
     (set, document) => {
+      if (documentFreshnessEntryAnswered(document)) return undefined;
       const settlement = document.settlement?.settlement ?? null;
       if (settlement !== null && settlement !== "unresolved" && settlement !== "queued")
         return null;

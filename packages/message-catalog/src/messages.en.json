@@ -115,6 +115,66 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "freshness.background.confirmed": {
+    "defaultMessage": "Confirmed {path} still holds for what the background asked: {reasons}",
+    "description": "Line of `lervo knowledge freshness confirm --background` for one question. reasons lists what the document names and what became of it."
+  },
+  "freshness.background.differs": {
+    "defaultMessage": "this checkout holds something else at {paths}",
+    "description": "Line below a question of `lervo knowledge freshness suspects --background`: the document or paths it names differ between the checkout and the folder the background reads. paths lists them."
+  },
+  "freshness.background.differsUnknown": {
+    "defaultMessage": "Lervo could not compare it with this checkout",
+    "description": "Stands in place of freshness.background.differs when the checkout could not be read."
+  },
+  "freshness.background.idRequired": {
+    "defaultMessage": "Freshness confirm --background takes the question IDs that suspects --background prints, one or more.",
+    "description": "A wrong command line of `lervo knowledge freshness confirm --background`."
+  },
+  "freshness.background.noView": {
+    "defaultMessage": "This project has no knowledge store view, so the background asks from the same suspicions as this checkout. Run the command without --background.",
+    "description": "Failure of the same two commands, after the code freshness_no_background_view."
+  },
+  "freshness.background.none": {
+    "defaultMessage": "The background asks about no living document.",
+    "description": "Output of `lervo knowledge freshness suspects --background` when nothing is open."
+  },
+  "freshness.background.notAsked": {
+    "defaultMessage": "freshness_not_asked: {question} is no open question, so nothing was recorded for it. It was answered, or what it asks about changed since it was listed: list the questions again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a question ID that is not open. {question} is the ID."
+  },
+  "freshness.background.notFor": {
+    "defaultMessage": "Freshness {action} takes no --background. It goes with suspects and confirm.",
+    "description": "A wrong command line: `--background` beside an action of `lervo knowledge freshness` that has no such form. {action} is the action's name."
+  },
+  "freshness.background.notKept": {
+    "defaultMessage": "freshness_answer_not_kept: Lervo could not keep the answer about {path}, so the background asks again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a question whose answer the store did not hold after it was written. {path} is the document."
+  },
+  "freshness.background.place": {
+    "defaultMessage": "The background asks about these documents as they are in {root}. Read the document and what it names there, then answer with lervo knowledge freshness confirm --background and the question IDs.",
+    "description": "First line of `lervo knowledge freshness suspects --background`. {root} is a folder."
+  },
+  "freshness.background.stillAsked": {
+    "defaultMessage": "{path}: {count, plural, one {1 reason names} other {{count} reasons name}} no path, so no confirmation answers it and the background asks again.",
+    "description": "Follows the confirmation line when some reasons, such as a command removed from the CLI, cannot be answered this way."
+  },
+  "freshness.background.subject": {
+    "defaultMessage": "a change on the main branch",
+    "description": "Stands for the change in a reason such as \"names src/a.ts, which a change on the main branch changes\", in the lines of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.takesNoPath": {
+    "defaultMessage": "Freshness suspects --background takes no document path.",
+    "description": "A wrong command line of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.unreadable": {
+    "defaultMessage": "Lervo could not read what the background asks, so it is unknown which documents wait. Nothing was recorded.",
+    "description": "Failure of `lervo knowledge freshness suspects --background` and of `confirm --background`, after the code freshness_suspicions_unreadable."
+  },
+  "freshness.background.unreadableDocument": {
+    "defaultMessage": "freshness_document_unreadable: Lervo could not read this document there, so the question has no ID and cannot be answered yet.",
+    "description": "Line below a question of `lervo knowledge freshness suspects --background` whose document is there and cannot be read."
+  },
   "freshness.check.notRecorded": {
     "defaultMessage": "document check: no maintenance turn of this repository is recorded yet, so when it last ran is unknown",
     "description": "A line of `lervo knowledge freshness status`: no turn has kept the times of its steps yet, as right after an upgrade."
