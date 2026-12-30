@@ -6,7 +6,10 @@
 // command out as a block. Fonts differ between machines, so no check names a width in pixels; a
 // line is one line while it is less than one and a half times as high as a short Read line, since a
 // line's mono part, or its lack, moves its height by a fraction of a pixel.
-/* global document, getComputedStyle -- handed to the page */
+// A command's output can also grow, or shrink, while the person opens its line. The opening goes on to
+// the new height. Until 2026-12-31 it went to the height it began for, and what the output had grown by
+// showed in the frame the opening ended, about 150 px (Orin, pli_4cf30a18).
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** Lines whose words fit a 480 px conversation, and lines whose words do not. */
@@ -51,7 +54,71 @@ const showTools = async (page, width) => {
   return readLines(page);
 };
 
+/** How many lines an output starts with, and how many it has halfway through its line's opening. */
+const OUTPUTS = [
+  [5, 12],
+  [5, 2],
+];
+/** How far a height may stand from another: rounding to whole pixels. */
+const CLOSE_PX = 1;
+
+/**
+ * Opens a command's line and changes its output halfway, with the opening held there. Reads the
+ * height before the change, the height once the opening took it in, where the opening then ends, and
+ * the height the output rests at.
+ */
+const changeHalfway = (page, [from, to]) =>
+  page.evaluate(
+    async ({ from, to }) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const frames = async (count) => {
+        for (let at = 0; at < count; at += 1) await frame();
+      };
+      const line = `${String(from)}-${String(to)}`;
+      globalThis.__layout.toolOutput(line, from);
+      await frame();
+      const box = document.querySelector(`[data-output="${line}"]`);
+      const height = () => box.getBoundingClientRect().height;
+      const closed = height();
+      box.querySelector("[aria-expanded]").click();
+      // A motion is held until its first frame shows; paused in that very frame, WebKit's page ended.
+      await frames(3);
+      const running = box.getAnimations({ subtree: true });
+      const space = running.find(({ effect }) =>
+        effect.getKeyframes().some((key) => "height" in key),
+      );
+      for (const motion of running) {
+        motion.pause();
+        motion.currentTime = 100;
+      }
+      const before = height();
+      globalThis.__layout.toolOutput(line, to);
+      // The change is laid out, told of, and taken in on the frame after.
+      await frames(3);
+      const after = height();
+      const ends = Number.parseFloat(space.effect.getKeyframes().at(-1).height);
+      for (const motion of running) motion.play();
+      await new Promise((done) => setTimeout(done, 300));
+      return { before, after, ends: closed + ends, rests: height() };
+    },
+    { from, to },
+  );
+
 export const toolLineChecks = {
+  "a line whose output changes while it opens goes on to the new height": async (page) => {
+    for (const output of OUTPUTS) {
+      const { before, after, ends, rests } = await changeHalfway(page, output);
+      const at = `${String(output[0])} lines that become ${String(output[1])}`;
+      assert.ok(
+        Math.abs(after - before) <= CLOSE_PX,
+        `${at}: the line went from ${String(before)} to ${String(after)} px in one frame`,
+      );
+      assert.ok(
+        Math.abs(ends - rests) <= CLOSE_PX,
+        `${at}: the opening ends at ${String(ends)} px, and the line rests at ${String(rests)} px`,
+      );
+    }
+  },
   "a tool line is one line, whole when its words fit and cut with an ellipsis when not": async (
     page,
   ) => {
