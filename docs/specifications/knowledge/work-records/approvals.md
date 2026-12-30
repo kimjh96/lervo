@@ -7,7 +7,7 @@ Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordi
 
 ## The rule
 
-An approval approves a commit when it names that commit, or names a commit that the result's merge commit lands unchanged. An approval of another commit, such as one from before a fix, does not count.
+An approval approves a commit when it names that commit, names a commit that the result's merge commit lands unchanged, or names a later commit that holds the result in its history and that the default branch holds. An approval of any other commit, such as one from before a fix, does not count.
 
 An approval that names no commit approves only the result it speaks of: the result present when it was said, or, when the work had none, the first one given after it. The ledger counts the results each record was given (`resultsGiven`) and keeps, for each verdict, the number of the result it speaks of (`resultOfVerdict`). Both are folded from the stored events in the order they were stored, so order decides, never a clock. A result given after that one, such as a fix after a send-back, needs a new verdict. A result that closes at once, the owner's or one given to oneself, is judged as the next result before it is recorded. As before, `lervo work done --approve` needs `--commit` when the reviewed result has a commit, and a reviewer that approves before any result may leave it out; such an approval speaks of the next result only.
 
