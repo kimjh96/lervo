@@ -9,7 +9,6 @@ import {
   sweepAbandonedTemporaries,
   writeFailureReason,
 } from "./preparation-cache-file.js";
-import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 /**
@@ -54,6 +53,17 @@ export interface StoppedPreparationRecords {
   unread: { path: string; reason: string }[];
 }
 
+/** One write of a cache: when it ended, and why it failed, or null when the cache was stored. */
+export interface PreparationCacheTry {
+  at: number;
+  unstored: UnwrittenPreparationCache | null;
+}
+
+/** The last write of each cache that a preparation tried to write. */
+interface PreparationCacheTries {
+  tried(): ReadonlyMap<PreparationCacheName, PreparationCacheTry>;
+}
+
 /** Why a record could not be written or removed. */
 type RecordFailure =
   | { code: "preparation_cache_directory_unsafe" }
@@ -70,10 +80,7 @@ const NO_REASON = "none";
  * or recorded go. It says nothing of a cache it did not try, nor of what came after its own try.
  */
 export async function settlingStoppedPreparation<T>(
-  input: {
-    root: string;
-    store: Pick<PreparationCacheStore, "tried">;
-  },
+  input: { root: string; store: PreparationCacheTries },
   prepare: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -86,7 +93,7 @@ export async function settlingStoppedPreparation<T>(
 /** Records each cache that `store` tried and failed to store. */
 async function recordUnstoredPreparation(input: {
   root: string;
-  store: Pick<PreparationCacheStore, "tried">;
+  store: PreparationCacheTries;
 }): Promise<void> {
   const told = new Map<PreparationCacheName, number>();
   for (const [cache, { at, unstored }] of input.store.tried())
@@ -151,6 +158,20 @@ async function forgetEarlier(
     // Without a folder, or with something else in its place, no record is there to remove.
     if (!["ENOENT", "ENOTDIR"].includes(writeFailureReason(error)))
       warn(folder, writeFailure(error));
+  }
+}
+
+/**
+ * The caches that have a record. None where the folder is a link or does not read: whoever settles
+ * after this looks again, and warns.
+ */
+export async function recordedCaches(root: string): Promise<ReadonlySet<PreparationCacheName>> {
+  const folder = resolve(root, directoryParts.join("/"));
+  try {
+    if ((await lstat(folder)).isSymbolicLink()) return new Set();
+    return new Set((await readdir(folder)).flatMap((file) => recordNamed(file)?.cache ?? []));
+  } catch {
+    return new Set();
   }
 }
 
