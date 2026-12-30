@@ -1,6 +1,6 @@
 // Keeping what tools can make again within one bound of disk, in the worktrees agents rest in
 // (ADR-0888). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when
-// each directory was last used (ADR-NNNN), never by a tool's or a directory's name.
+// each directory was last used (ADR-1153), never by a tool's or a directory's name.
 
 import type { OutputKind } from "./conversation-worktree-marks.js";
 import type { OutputContents } from "./output-contents.js";
@@ -55,6 +55,8 @@ export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
   processes(): Promise<(directory: string) => boolean>;
   /** The output of one of the place's worktrees, by the marks of tools or by tags (ADR-0926). */
   look(place: Place, worktree: string): Promise<readonly FoundOutput[]>;
+  /** The use of a directory it found, as it is now; null when it no longer is output. */
+  lookAgain(place: Place, output: FoundOutput): Promise<DirectoryUse | null>;
   /** What stands in the directory, or null when it may hold more than a tool can make again. */
   contents(output: FoundOutput): Promise<OutputContents | null>;
   /** Removes the directory; throws when it stayed. */
@@ -94,8 +96,8 @@ interface RestingOutput<Place extends OutputPlace> {
 }
 
 /** What was built is used whenever something in it changes, however deep. */
-const lastUse = ({ kind, use }: FoundOutput, { changedAt }: OutputContents) =>
-  kind === "built" ? Math.max(use.at, changedAt) : use.at;
+const lastUse = (kind: OutputKind, { at }: DirectoryUse, { changedAt }: OutputContents) =>
+  kind === "built" ? Math.max(at, changedAt) : at;
 
 /**
  * What goes first: output of worktrees that rest themselves, at rest longest first, the largest
@@ -122,17 +124,16 @@ async function clearOne<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
   { place, output, usedAt }: RestingOutput<Place>,
 ): Promise<Became> {
-  const found = await port.look(place, output.worktree);
-  const again = found.find(({ path }) => path === output.path);
+  const again = await port.lookAgain(place, output);
   // Its mark is gone, or something stands in it now that may be the only copy.
-  if (again === undefined) return "failed";
-  const contents = await port.contents(again);
+  if (again === null) return "failed";
+  const contents = await port.contents(output);
   if (contents === null) return "failed";
   // Clearing its neighbours may take signs of use away, so only a later one tells.
-  if (lastUse(again, contents) > usedAt) return "inUse";
+  if (lastUse(output.kind, again, contents) > usedAt) return "inUse";
   // Asked last: the looks, and the directories before it, may have taken a while.
   const uses = await port.processes();
-  if (uses(output.use.directory)) return "inUse";
+  if (uses(again.directory)) return "inUse";
   return port.clear(output).then(
     () => "cleared",
     () => "failed",
@@ -167,7 +168,7 @@ export async function boundRestingOutput<Place extends OutputPlace>(
     else if (!recent(output.use.at)) {
       const contents = await port.contents(output);
       if (contents === null) return;
-      const usedAt = lastUse(output, contents);
+      const usedAt = lastUse(output.kind, output.use, contents);
       if (recent(usedAt)) return;
       const { directory, at } = output.worktreeUse;
       const worktreeRests = !uses(directory) && restedAt(at) <= port.now();

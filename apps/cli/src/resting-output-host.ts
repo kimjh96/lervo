@@ -15,11 +15,12 @@ import { outputContents } from "./output-contents.js";
 import { directoriesInUse } from "./process-directories.js";
 import {
   boundRestingOutput,
+  type OutputPlace,
   type RestingOutputLimits,
   type RestingOutputOutcome,
   type RestingOutputPort,
 } from "./resting-output.js";
-import { clearedOutputIn, lookAtOutput } from "./worktree-use.js";
+import { clearedOutputIn, lookAgain, lookAtOutput } from "./worktree-use.js";
 
 type HostPlace = AgentPlace | ClosedPlace;
 
@@ -32,14 +33,22 @@ async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
   };
 }
 
+/** What prepared or recorded the place is a use of the place itself, not of those inside it. */
+const preparedAt = (place: OutputPlace, worktree: string) =>
+  worktree === place.worktree ? place.usedAt : 0;
+
 function restingOutputPort(): RestingOutputPort<HostPlace> {
   return {
     places: hostPlaces,
     processes: directoriesInUse,
-    async look(place, worktree) {
-      if ("closedHead" in place) return lookAtClosedPlace(place);
-      // What prepared or recorded the place is a use of the place itself, not of those inside it.
-      return lookAtOutput(worktree, worktree === place.worktree ? place.usedAt : 0);
+    look: async (place, worktree) =>
+      "closedHead" in place
+        ? lookAtClosedPlace(place)
+        : lookAtOutput(worktree, preparedAt(place, worktree)),
+    async lookAgain(place, output) {
+      if (!("closedHead" in place)) return lookAgain(output, preparedAt(place, output.worktree));
+      const found = await lookAtClosedPlace(place);
+      return found.find(({ path }) => path === output.path)?.use ?? null;
     },
     contents: ({ worktree, path }) => outputContents(resolve(worktree, path)),
     async clear({ worktree, path }) {

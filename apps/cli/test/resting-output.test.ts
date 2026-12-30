@@ -37,6 +37,8 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
         worktreeUse,
       }));
     },
+    lookAgain: async (place, { worktree, path }) =>
+      (await port.look(place, worktree)).find((again) => again.path === path)?.use ?? null,
     contents: async ({ worktree, path }) => {
       looked.push(`${worktree}/${path}`);
       const { inside = 0, outputs } = held[worktree]!;
@@ -51,19 +53,18 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
   return { port, cleared, looked };
 }
 
-/** The same host, whose directories change after the first look at each. */
-function changing(outputs: Record<string, number>, second: Partial<RestingOutputPort>) {
-  const made = host({ a: { outputs } });
-  const first = { ...made.port };
+/** One directory at rest, whose second look and later answers `second` gives. */
+function changing(second: Partial<RestingOutputPort>) {
+  const made = host({ a: { outputs: { x: 500 } } });
+  const { contents, processes } = made.port;
   let judged = false;
-  made.port.look = async (...of) => (judged ? (second.look ?? first.look) : first.look)(...of);
   made.port.contents = async (output) => {
-    const answer = await (judged ? (second.contents ?? first.contents) : first.contents)(output);
-    if (made.looked.length === Object.keys(outputs).length) judged = true;
-    return answer;
+    if (judged) return (second.contents ?? contents)(output);
+    judged = true;
+    return contents(output);
   };
-  made.port.processes = async () =>
-    judged && second.processes !== undefined ? second.processes() : first.processes();
+  made.port.processes = () => ((judged && second.processes) || processes)();
+  if (second.lookAgain !== undefined) made.port.lookAgain = second.lookAgain;
   return made;
 }
 
@@ -177,14 +178,15 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
   });
 
   it.each([
-    ["changed since", { contents: async () => ({ bytes: 500, changedAt: 1 }) }, { inUse: 1 }],
-    ["lost its mark", { look: async () => [] }, { failed: 1 }],
+    ["changed deep inside", { contents: async () => ({ bytes: 500, changedAt: 1 }) }, { inUse: 1 }],
+    ["was used since", { lookAgain: async () => ({ directory: "a/x", at: 1 }) }, { inUse: 1 }],
+    ["lost its mark", { lookAgain: async () => null }, { failed: 1 }],
     ["may hold more now", { contents: async () => null }, { failed: 1 }],
-    ["is in a worktree that no longer reads", { look: unreadable }, { unread: 1 }],
+    ["is in a worktree that no longer reads", { lookAgain: unreadable }, { unread: 1 }],
     ["no longer reads itself", { contents: unreadable }, { unread: 1 }],
     ["cannot be told from one in use", { processes: unreadable }, { unread: 1 }],
   ])("keeps a directory that %s, and says so", async (_, second, count) => {
-    const { port, cleared } = changing({ x: 500 }, second);
+    const { port, cleared } = changing(second);
     expect(await boundRestingOutput(port, LIMITS)).toEqual({
       ...NONE,
       ...count,

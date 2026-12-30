@@ -1,6 +1,15 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { access, appendFile, mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  access,
+  appendFile,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,6 +35,30 @@ async function output(directory: string, tag: boolean): Promise<void> {
   await mkdir(directory, { recursive: true });
   await writeFile(resolve(directory, "built"), "x".repeat(10_000));
   if (tag) await writeFile(resolve(directory, "CACHEDIR.TAG"), TAG);
+}
+
+/** What an installer makes: whoever works with it only reads it. */
+async function installed(directory: string): Promise<void> {
+  await output(directory, true);
+  await writeFile(resolve(directory, "pyvenv.cfg"), "home = /usr/bin\n");
+}
+
+/** A process of someone else's, until `work` ends. */
+async function during(
+  { script = "setInterval(() => {}, 1000)", cwd = "/", args = [] as string[] },
+  work: () => Promise<void>,
+): Promise<void> {
+  const other = spawn(process.execPath, ["-e", `${script}; console.log("ready")`, ...args], {
+    cwd,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await once(other.stdout, "data");
+  try {
+    await work();
+  } finally {
+    other.kill();
+    await once(other, "exit");
+  }
 }
 
 let fixture: ClaimFixture;
@@ -75,28 +108,67 @@ it("clears only marked output, in Lervo's worktrees and those made inside them",
   expect(await stands(own, "lervo-cleared-output")).toBe(false);
 }, 60_000);
 
-it("leaves a place a process works in, and one used within the rest time", async () => {
+it("clears built output of a place a process works in, and leaves what was installed there", async () => {
   const { first, second } = fixture;
-  await output(resolve(first.worktree, "out-marked"), true);
-  await output(resolve(second.worktree, "out-marked"), true);
-  const working = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-    cwd: first.worktree,
-    stdio: "ignore",
-  });
-  await once(working, "spawn");
-  try {
-    expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, inUse: 1 });
-  } finally {
-    working.kill();
-    await once(working, "exit");
+  for (const { worktree } of [first, second]) {
+    await output(resolve(worktree, "out-built"), true);
+    await installed(resolve(worktree, "out-installed"));
   }
-  expect(await stands(first.worktree, "out-marked/built")).toBe(true);
-  expect(await stands(second.worktree, "out-marked")).toBe(false);
+  await mkdir(resolve(first.worktree, "packages"), { recursive: true });
+  // Nobody works in this one, only in the place around it.
+  const inner = resolve(first.worktree, "copies/task");
+  await git(first.worktree, "worktree", "add", "--detach", inner);
+  await installed(resolve(inner, "out-installed"));
+  await during({ cwd: resolve(first.worktree, "packages") }, async () => {
+    expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 4, inUse: 1, unread: 0 });
+  });
+  expect(await stands(inner, "out-installed")).toBe(false);
+  expect(await stands(first.worktree, "out-built")).toBe(false);
+  expect(await stands(first.worktree, "out-installed/built")).toBe(true);
+  expect(await stands(second.worktree, "out-built")).toBe(false);
+  expect(await stands(second.worktree, "out-installed")).toBe(false);
+}, 60_000);
+
+it("leaves built output a process works in, or holds a file of open", async () => {
+  const { first, second } = fixture;
+  for (const { worktree } of [first, second]) await output(resolve(worktree, "out/deep"), true);
+  for (const { worktree } of [first, second])
+    await writeFile(resolve(worktree, "out/CACHEDIR.TAG"), TAG);
+  const open = {
+    script: 'require("fs").openSync(process.argv[1]); setInterval(() => {}, 1000)',
+    args: [resolve(second.worktree, "out/deep/built")],
+  };
+  await during({ cwd: resolve(first.worktree, "out/deep") }, () =>
+    during(open, async () => {
+      expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 0, inUse: 2 });
+    }),
+  );
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 2, inUse: 0 });
+}, 60_000);
+
+it("leaves a place used within the rest time", async () => {
+  const { worktree } = fixture.first;
+  await output(resolve(worktree, "out-built"), true);
+  await installed(resolve(worktree, "out-installed"));
   expect(await boundHostRestingOutput({ boundBytes: 0, restMs: 60_000 })).toMatchObject({
     cleared: 0,
     recent: 2,
   });
-  expect(await stands(first.worktree, "out-marked/built")).toBe(true);
+}, 60_000);
+
+it("leaves a directory reached through a link, and only copies beside tracked files", async () => {
+  const { repository, first } = fixture;
+  await appendFile(resolve(repository, ".git/info/exclude"), "/cache\n");
+  const live = resolve(repository, "../live");
+  await output(live, true);
+  await symlink(live, resolve(first.worktree, "cache"));
+  await output(resolve(first.worktree, "out-part"), true);
+  await git(first.worktree, "add", "-f", "out-part/built");
+  await writeFile(resolve(first.worktree, "out-part/only-copy.txt"), "only here");
+
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ before: 0, cleared: 0, failed: 0 });
+  expect(await stands(live, "built")).toBe(true);
+  expect(await stands(first.worktree, "out-part/only-copy.txt")).toBe(true);
 }, 60_000);
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -112,6 +184,13 @@ async function editLaunchRecords(
 const touch = (path: string) => utimes(path, new Date(), new Date());
 const gitFile = async (worktree: string, name: string) =>
   resolve(await git(worktree, "rev-parse", "--absolute-git-dir"), name);
+
+/** A line of the `HEAD` log that a move at `at` leaves. */
+const move = async ({ first }: ClaimFixture, at: number) =>
+  appendFile(
+    await gitFile(first.worktree, "logs/HEAD"),
+    `${"0".repeat(40)} ${"1".repeat(40)} A <a@b> ${Math.floor(at / 1000)} +0900\tcommit: x\n`,
+  );
 
 /** Each sign that something used the first conversation's worktree, made to say "now". */
 const SIGNS: readonly [string, (fixture: ClaimFixture) => Promise<void>][] = [
@@ -140,34 +219,88 @@ const SIGNS: readonly [string, (fixture: ClaimFixture) => Promise<void>][] = [
     },
   ],
   ["a write of its Git index", async ({ first }) => touch(await gitFile(first.worktree, "index"))],
-  ["a move of its HEAD", async ({ first }) => touch(await gitFile(first.worktree, "logs/HEAD"))],
+  ["a move of its HEAD", (fixture) => move(fixture, Date.now())],
   [
-    "a write at the top of a marked directory",
-    ({ first }) => touch(resolve(first.worktree, "out-marked/built")),
+    "a write at the top of another marked directory",
+    ({ first }) => touch(resolve(first.worktree, "out-built/built")),
   ],
 ];
 
 it.each(SIGNS)(
-  "takes %s alone as use of the place",
+  "takes %s alone as use of what was installed in the place",
   async (_sign, use) => {
     const { first, second } = fixture;
-    await output(resolve(first.worktree, "out-marked"), true);
-    await output(resolve(second.worktree, "out-marked"), true);
+    await output(resolve(first.worktree, "out-built"), true);
+    for (const { worktree } of [first, second]) await installed(resolve(worktree, "out-installed"));
     // Every sign of both places is two hours old from here on, except the one `use` makes.
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * HOUR_MS });
     await use(fixture);
 
-    expect(await boundHostRestingOutput({ boundBytes: 0, restMs: HOUR_MS })).toMatchObject({
-      cleared: 1,
-      recent: 1,
-      unread: 0,
-      failed: 0,
-    });
-    expect(await stands(first.worktree, "out-marked/built")).toBe(true);
-    expect(await stands(second.worktree, "out-marked")).toBe(false);
+    const outcome = await boundHostRestingOutput({ boundBytes: 0, restMs: HOUR_MS });
+    expect(outcome).toMatchObject({ inUse: 0, unread: 0, failed: 0 });
+    expect(outcome.recent).toBeGreaterThan(0);
+    expect(await stands(first.worktree, "out-installed/built")).toBe(true);
+    expect(await stands(second.worktree, "out-installed")).toBe(false);
   },
   60_000,
 );
+
+/** What says nothing of use, though it looks new. */
+const NO_SIGNS: readonly [string, (fixture: ClaimFixture) => Promise<void>][] = [
+  [
+    "Git rewriting the log of HEAD",
+    async ({ first }) => touch(await gitFile(first.worktree, "logs/HEAD")),
+  ],
+  ["an old line in the log of HEAD", (fixture) => move(fixture, Date.now() - 2 * HOUR_MS)],
+];
+
+it.each(NO_SIGNS)(
+  "does not take %s for use",
+  async (_sign, look) => {
+    const { first } = fixture;
+    await installed(resolve(first.worktree, "out-installed"));
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * HOUR_MS });
+    await look(fixture);
+    expect(await boundHostRestingOutput({ boundBytes: 0, restMs: HOUR_MS })).toMatchObject({
+      cleared: 1,
+      recent: 0,
+    });
+  },
+  60_000,
+);
+
+it("judges built output by its own changes, however deep and whatever time they carry", async () => {
+  const { first, second } = fixture;
+  for (const { worktree } of [first, second]) {
+    await output(resolve(worktree, "out"), true);
+    await mkdir(resolve(worktree, "out/deep/deeper"), { recursive: true });
+  }
+  // The clock goes back instead, because no test can set the time of a change.
+  const now = Date.now();
+  await new Promise((done) => setTimeout(done, 1_500));
+  const copied = resolve(first.worktree, "out/deep/deeper/copied");
+  await writeFile(copied, "x");
+  for (const path of [copied, resolve(copied, "..")]) await utimes(path, new Date(0), new Date(0));
+  for (const { worktree } of [first, second]) await touch(await gitFile(worktree, "index"));
+
+  vi.useFakeTimers({ toFake: ["Date"], now: now + HOUR_MS + 1_000 });
+  expect(await boundHostRestingOutput({ boundBytes: 0, restMs: HOUR_MS })).toMatchObject({
+    cleared: 1,
+    recent: 1,
+  });
+  expect(await stands(copied)).toBe(true);
+  expect(await stands(second.worktree, "out")).toBe(false);
+}, 60_000);
+
+it("clears nothing of a worktree whose log of HEAD does not read", async () => {
+  const { worktree } = fixture.first;
+  await installed(resolve(worktree, "out-installed"));
+  const log = await gitFile(worktree, "logs/HEAD");
+  await rm(log);
+  // A link to itself does not open, whoever asks.
+  await symlink(log, log);
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 0, unread: 1 });
+}, 60_000);
 
 it("clears nothing on this host while one launch record is damaged", async () => {
   const { first, second } = fixture;
