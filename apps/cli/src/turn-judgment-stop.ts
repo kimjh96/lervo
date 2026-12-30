@@ -274,7 +274,7 @@ export async function judgeWholeTurn(
     },
     now: ports.now,
   });
-  const result = await judgeTurnRange(job, input.provider, input.executionRoot, ports, ask);
+  const result = await judgeTurnRange(job, input.provider, input, ports, ask);
   const own = judgedTurnEntry(entry, job.rules, result, bound.judge, ports.now());
   // Read again: the judgment took its time, and the owner may have ended a rule meanwhile.
   const standing = await standingsNow(timed, ports, holds ? [...candidates, own] : []);
