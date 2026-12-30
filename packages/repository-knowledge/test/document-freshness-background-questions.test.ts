@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -130,6 +130,21 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     expect(await repo.answer(hour(2), DOCUMENT, "README.md")).toEqual([
       { documentPath: DOCUMENT, status: "document_missing" },
       { documentPath: "README.md", status: "not_asked" },
+    ]);
+    expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
+  });
+
+  it("tells a document that cannot be read from one that is gone", async () => {
+    const repo = await asked();
+    await repo.ask(hour(1), RUNTIME);
+    // A folder in the document's place is there and gives no text.
+    for (const where of [repo.view, repo.root]) {
+      await rm(resolve(where, DOCUMENT));
+      await mkdir(resolve(where, DOCUMENT));
+    }
+    expect(await repo.list(hour(2))).toEqual([[DOCUMENT, `path:${RUNTIME}`]]);
+    expect(await repo.answer(hour(2), DOCUMENT)).toEqual([
+      { documentPath: DOCUMENT, status: "document_unreadable" },
     ]);
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
   });

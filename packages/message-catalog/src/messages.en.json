@@ -96,7 +96,7 @@
     "description": "Line of `lervo knowledge freshness confirm --background` for one document. reasons lists what the document names and what became of it."
   },
   "freshness.background.missing": {
-    "defaultMessage": "freshness_document_missing: Lervo could not read {path} in this checkout, so nothing was recorded for it.",
+    "defaultMessage": "freshness_document_missing: {path} is not in this checkout, so nothing was recorded for it.",
     "description": "Line of `lervo knowledge freshness confirm --background` for a document that is not in the checkout."
   },
   "freshness.background.more": {
@@ -115,6 +115,10 @@
     "defaultMessage": "freshness_not_asked: the background asks nothing about {path} that a confirmation answers. A missing link or a removed name ends when the document no longer states it.",
     "description": "Line of `lervo knowledge freshness confirm --background` for a document without an open question. Nothing was recorded for it."
   },
+  "freshness.background.notFor": {
+    "defaultMessage": "Freshness {action} takes no --background. It goes with suspects and confirm.",
+    "description": "A wrong command line: `--background` beside an action of `lervo knowledge freshness` that has no such form. {action} is the action's name."
+  },
   "freshness.background.pathRequired": {
     "defaultMessage": "Freshness confirm --background requires at least one document path.",
     "description": "A wrong command line of `lervo knowledge freshness confirm --background`."
@@ -130,6 +134,14 @@
   "freshness.background.subject": {
     "defaultMessage": "a change on the main branch",
     "description": "Stands for the change in a reason such as \"names src/a.ts, which a change on the main branch changes\", in the lines of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.takesNoPath": {
+    "defaultMessage": "Freshness suspects --background takes no document path.",
+    "description": "A wrong command line of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.unreadableDocument": {
+    "defaultMessage": "freshness_document_unreadable: Lervo could not read {path} in this checkout, so nothing was recorded for it. Make the file readable, then confirm it again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a document that is in the checkout and cannot be read."
   },
   "freshness.background.unreadable": {
     "defaultMessage": "Lervo could not read what the background asks, so it is unknown which documents wait. Nothing was recorded.",

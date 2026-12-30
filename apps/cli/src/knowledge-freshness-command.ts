@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openProjectStorage } from "@lervo/project-storage";
+import { messageText } from "@lervo/message-catalog";
 import {
   documentFreshnessPolicy,
   loadRepositoryKnowledgePolicy,
@@ -65,7 +66,7 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     json = parsed.values.json === true;
     const background = parsed.values.background === true;
     if (background && action !== "suspects" && action !== "confirm")
-      throw new CommandUsageError(`Freshness ${action} takes no --background.`);
+      throw new CommandUsageError(messageText("freshness.background.notFor", { action }));
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     const now = new Date();
     const write = (value: unknown, text: string) =>

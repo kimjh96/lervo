@@ -45,10 +45,23 @@ export interface BackgroundFreshnessQuestion {
   reasons: DocumentFreshnessSuspicionEvidence[];
 }
 
+/** A living document's bytes; one that cannot be read is told apart from one that is gone. */
+async function documentBytes(path: string): Promise<Buffer | "missing" | "unreadable"> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    return ["ENOENT", "ENOTDIR"].includes(code) ? "missing" : "unreadable";
+  }
+}
+
 const reasonKey = ({ reason, target, line, via }: DocumentFreshnessSuspicionEvidence) =>
   canonicalJson([reason, target, line, via]);
 
-/** The document's open question in the view, or null: a document that is gone asks nothing. */
+/**
+ * The document's open question in the view, or null. A document that is gone asks nothing; one that
+ * cannot be read is asked about for every reason, because nothing says which are settled.
+ */
 async function openQuestion(
   viewRoot: string,
   documentPath: string,
@@ -58,15 +71,18 @@ async function openQuestion(
     settled: NonNullable<Awaited<ReturnType<typeof readSettledFreshnessAnswers>>>;
   },
 ): Promise<BackgroundFreshnessQuestion | null> {
-  const bytes = await readFile(resolve(viewRoot, documentPath)).catch(() => null);
-  if (bytes === null) return null;
-  const documentHash = sha256(bytes);
-  const open = openSuspicions({
-    suspicions,
-    revisions: read.revisions,
-    document: { documentHash, blobNames: gitBlobNames(bytes) },
-    answered: answeredQuestions(read.settled, documentPath, documentHash),
-  });
+  const bytes = await documentBytes(resolve(viewRoot, documentPath));
+  if (bytes === "missing") return null;
+  let open = suspicions;
+  if (bytes !== "unreadable") {
+    const documentHash = sha256(bytes);
+    open = openSuspicions({
+      suspicions,
+      revisions: read.revisions,
+      document: { documentHash, blobNames: gitBlobNames(bytes) },
+      answered: answeredQuestions(read.settled, documentPath, documentHash),
+    });
+  }
   if (open.length === 0) return null;
   const reasons = new Map(
     open.flatMap(({ document }) => document.reasons).map((reason) => [reasonKey(reason), reason]),
@@ -125,6 +141,7 @@ export type BackgroundFreshnessConfirmation = { documentPath: string } & (
     }
   | { status: "not_asked" }
   | { status: "document_missing" }
+  | { status: "document_unreadable" }
 );
 
 /** One entry for each `MAXIMUM_SUSPICION_REASONS` of the question; a set holds a document once. */
@@ -215,9 +232,9 @@ export async function confirmBackgroundFreshnessQuestions(input: {
       answers.push({ documentPath, status: "not_asked" });
       continue;
     }
-    const bytes = await readFile(resolve(root, documentPath)).catch(() => null);
-    if (bytes === null) {
-      answers.push({ documentPath, status: "document_missing" });
+    const bytes = await documentBytes(resolve(root, documentPath));
+    if (typeof bytes === "string") {
+      answers.push({ documentPath, status: `document_${bytes}` });
       continue;
     }
     const documentHash = sha256(bytes);

@@ -50,6 +50,8 @@ function answerText(answer: BackgroundFreshnessConfirmation): string {
   if (answer.status === "not_asked") return messageText("freshness.background.notAsked", { path });
   if (answer.status === "document_missing")
     return messageText("freshness.background.missing", { path });
+  if (answer.status === "document_unreadable")
+    return messageText("freshness.background.unreadableDocument", { path });
   return [
     messageText("freshness.background.confirmed", { path, reasons: reasonsText(answer) }),
     ...(answer.confirmedPaths === "unreadable"
@@ -77,7 +79,7 @@ export async function runFreshnessBackgroundAction(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
   if (action === "suspects" && positionals.length > 0)
-    throw new CommandUsageError("Freshness suspects takes no path.");
+    throw new CommandUsageError(messageText("freshness.background.takesNoPath"));
   if (action === "confirm" && positionals.length === 0)
     throw new CommandUsageError(messageText("freshness.background.pathRequired"));
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);

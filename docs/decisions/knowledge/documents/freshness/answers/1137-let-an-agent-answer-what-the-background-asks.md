@@ -23,13 +23,14 @@ On 2026-12-30 this repository had 88 open findings. Two reads of the 86 that had
 
 ## States, privacy, and failure meaning
 
-| Result                            | Meaning                                                                                                   |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `confirmed`                       | The answer is recorded. `stillAsked` counts the reasons that name no path, which no confirmation answers. |
-| `freshness_not_asked`             | The view's queue has no open question about the document. Nothing is recorded.                            |
-| `freshness_document_missing`      | This checkout does not have the document. Nothing is recorded.                                            |
-| `freshness_no_background_view`    | The project has no view, so the form without the flag already covers what the background asks.            |
-| `freshness_suspicions_unreadable` | A store that decides the questions could not be read. The list is unknown, never empty.                   |
+| Result                            | Meaning                                                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `confirmed`                       | The answer is recorded. `stillAsked` counts the reasons that name no path, which no confirmation answers.                                 |
+| `freshness_not_asked`             | The view's queue has no open question about the document. Nothing is recorded.                                                            |
+| `freshness_document_missing`      | This checkout does not have the document. Nothing is recorded.                                                                            |
+| `freshness_document_unreadable`   | The document is there and could not be read. Nothing is recorded, and the list keeps every reason of one that cannot be read in the view. |
+| `freshness_no_background_view`    | The project has no view, so the form without the flag already covers what the background asks.                                            |
+| `freshness_suspicions_unreadable` | A store that decides the questions could not be read. The list is unknown, never empty.                                                   |
 
 When the digests cannot be read, the confirmation is recorded and `confirmed_paths_unreadable` says that it answers no later question. The records hold paths, digests, times, and the session's digest, never file text.
 
