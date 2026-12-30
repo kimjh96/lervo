@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_0203d950ba261790852f385c"
+"intentId": "relint_a6843d4b2b9677ba5a288d9c"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "Doctor, trace, state status and knowledge reads no longer create an event store. They say that the folder has none, and in a linked worktree they name the repository that has one."
