@@ -21,13 +21,19 @@ export interface EventStoreChannelListener {
   pending(): boolean;
 }
 
-/** The observed head is written at most this often (ADR-0602). */
-const OBSERVATION_WRITE_MILLISECONDS = 1_000;
+/** A subscriber no ping has woken for longer than this, with a commit waiting, is stalled. */
+export const EVENT_CHANNEL_STALL_MILLISECONDS = 30_000;
+/**
+ * The observed head is written at most this often (ADR-0602). Each write wakes the host's file
+ * event service, and a stall is judged only `EVENT_CHANNEL_STALL_MILLISECONDS` after a commit, so
+ * a third of that leaves a head that was seen on time two thirds to be written in.
+ */
+export const OBSERVATION_WRITE_MILLISECONDS = EVENT_CHANNEL_STALL_MILLISECONDS / 3;
 
 /**
- * Writes the observed head only when it changed, at most once a second. A change inside that
- * second is written by one one-shot timer at its end, armed only by a wake, so the record never
- * lags the head the subscriber has actually seen.
+ * Writes the observed head only when it changed, at most once every
+ * `OBSERVATION_WRITE_MILLISECONDS`. A change inside that time is written by one one-shot timer at
+ * its end, armed only by a wake, so the record always reaches the head the subscriber has seen.
  */
 export function observationWriter(write: (observed: { seq: number; at: number }) => void): {
   observe(seq: number | null): void;
