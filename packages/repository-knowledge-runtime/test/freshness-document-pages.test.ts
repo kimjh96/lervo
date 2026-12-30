@@ -287,7 +287,17 @@ describe("freshness document pages", () => {
     };
     const bundle: FreshnessEvidenceBundleV1 = {
       ...bundleOf(text, { "src/a.ts": "+a\n" }),
-      directories: [{ path: "src", files: [], truncated: false, unread: 0, listing }],
+      directories: [
+        {
+          path: "src",
+          beforeTree: "a".repeat(40),
+          afterTree: "b".repeat(40),
+          examined: 10,
+          omitted: 0,
+          nextCursor: null,
+          listing,
+        },
+      ],
     };
     const pages = freshnessRequestPages(bundle, bound)!;
     expect(pages.length).toBeGreaterThan(1);
