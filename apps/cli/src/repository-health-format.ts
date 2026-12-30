@@ -2,6 +2,8 @@ import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
 import { cutDiagnosticText } from "@lervo/event-contract";
 import { messageText } from "@lervo/message-catalog";
 
+import { unlinkedLine } from "./repository-health-unlinked.js";
+
 export const MAXIMUM_HEALTH_SECTION_BYTES = 520;
 /** A shortened excerpt line below this many bytes would hold little more than its own label. */
 const MINIMUM_SHORTENED_LINE_BYTES = 80;
@@ -299,11 +301,11 @@ export function formatRepositoryHealth(
   }
   if (m.brokenLinks.status === "gap" && m.brokenLinks.value !== null) {
     const v = m.brokenLinks.value;
-    const backlinks = v.missingBacklinkCount
-      ? `, ${v.missingBacklinkCount} amendments not linked back`
-      : "";
-    const orphans = v.orphanCount ? `, ${v.orphanCount} canonical documents unlinked` : "";
-    lines.push(`Lervo health: ${v.count} broken links${backlinks}${orphans}; freshness cycle.`);
+    const backlinks = v.missingBacklinkCount ?? 0;
+    if (v.count > 0 || backlinks > 0)
+      lines.push(messageText("health.brokenLinks", { broken: v.count, backlinks }));
+    const unlinked = unlinkedLine(v.orphanCount ?? 0, v.unlinked ?? null);
+    if (unlinked !== null) lines.push(unlinked);
   }
   if (m.find.status === "gap" && m.find.value !== null) lines.push(findLine(m.find.value, now));
   lines.push(...refreshLine(projection, now));

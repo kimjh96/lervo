@@ -14,8 +14,8 @@ import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js
 
 /**
  * What stopped preparations could not store (ADR-0838, item 4). A preparation that ends reports it
- * in its result; one that a deadline or a failure stops has no result, so it leaves one file per
- * cache here. The folder is beside the caches' own and not in it, because theirs may be what is
+ * in its result; one that a deadline or a failure stops has no result, and a hook's snapshot has
+ * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches' own and not in it, because theirs may be what is
  * broken.
  *
  * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
@@ -76,14 +76,25 @@ export async function settlingStoppedPreparation<T>(
 ): Promise<T> {
   const { root, store } = input;
   const prepared = await prepare().catch(async (error: unknown) => {
-    const told = new Map<PreparationCacheName, number>();
-    for (const [cache, { at, unstored }] of store.tried())
-      if (unstored === null || (await record(root, at, unstored))) told.set(cache, at);
-    await forgetEarlier(root, told);
+    await recordUnstoredPreparation(input);
     throw error;
   });
   await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
   return prepared;
+}
+
+/**
+ * Records each cache that `store` tried and failed to store, for a preparation that has no result
+ * to name it in: one that was stopped, or one whose caller has nobody to tell, as a hook.
+ */
+export async function recordUnstoredPreparation(input: {
+  root: string;
+  store: Pick<PreparationCacheStore, "tried">;
+}): Promise<void> {
+  const told = new Map<PreparationCacheName, number>();
+  for (const [cache, { at, unstored }] of input.store.tried())
+    if (unstored === null || (await record(input.root, at, unstored))) told.set(cache, at);
+  await forgetEarlier(input.root, told);
 }
 
 /**

@@ -156,7 +156,7 @@ export async function openWorkspace(
   // `lervo workspace open` names no running session, so the processes say whether it runs. When they
   // cannot be read, the file stays: a start from it is due for another at once, a wrong file never.
   const runs = () => processNamesSession(sessionId).catch(() => true);
-  if (launch.settingsFile !== null) await writeLaunchSettings(adapter, launch.settingsFile, runs);
+  if (launch.settingsFile !== null) await writeLaunchSettings(launch.settingsFile, runs);
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);

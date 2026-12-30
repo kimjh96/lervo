@@ -46,13 +46,13 @@ describe("the update notice (pli_b5033c07)", () => {
       onAction: () => undefined,
     });
 
-  it("says what Restart stops, as the turns that run now are", () => {
+  it("says what Restart stops, as the work that runs now is", () => {
     const detail = (stops: number | null) =>
       text(render(NoticeDetail, { notice: { kind: "updated", stops } }));
     expect(detail(null)).toBe("Working agents keep working.");
-    expect(detail(0)).toBe("No agent is working now, so nothing stops. Conversations continue.");
-    expect(detail(1)).toBe("1 working agent's turn stops. Conversations continue.");
-    expect(detail(2)).toBe("2 working agents' turns stop. Conversations continue.");
+    expect(detail(0)).toBe("Nothing stops. Conversations continue.");
+    expect(detail(1)).toBe("1 working agent stops. Conversations continue.");
+    expect(detail(2)).toBe("2 working agents stop. Conversations continue.");
   });
 
   it("is amber only while Restart would stop turns that run, and accent otherwise", () => {

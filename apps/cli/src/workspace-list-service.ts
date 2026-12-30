@@ -6,7 +6,7 @@ import {
   listRegisteredRepositories,
   type RepositoryRegistration,
 } from "@lervo/repository-registry";
-import { conversationOrder } from "@lervo/session-host-contract";
+import { conversationOrder, type RoomSession } from "@lervo/session-host-contract";
 
 import {
   type HostedConversationProfile,
@@ -54,7 +54,7 @@ export interface WorkspaceSummary {
   agentId?: string;
   participants?: string[];
   /** Each participant's session, the lead's first (Lervo ADE rooms). */
-  sessions?: { agentId: string; sessionId: string; access: "write" | "read" }[];
+  sessions?: RoomSession[];
   /** The latest activity the list orders by. */
   activeAt: string;
   /** When the owner pinned the conversation (Lervo ADE sessions, "Renaming and pinning"). */

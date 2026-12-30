@@ -99,12 +99,29 @@ const NOTHING_SHOWN = {
  * line that is told once waits there until it is shown.
  */
 function noticeContext(
-  { governance, unlinkedDocuments }: PreparedTerminalPromptContext,
+  { governance, unlinkedDocuments, summaryChange }: PreparedTerminalPromptContext,
   knowledge: string | null,
 ): string {
-  return [knowledge, governance?.line, unlinkedDocuments?.line]
+  return [knowledge, governance?.line, unlinkedDocuments?.line, summaryChange]
     .filter((text) => typeof text === "string")
     .join("\n\n");
+}
+
+/** The writes that mark a prompt's rules and memory as delivered, held until its answer goes out. */
+interface HeldMarks {
+  knowledge?: () => Promise<void>;
+  memory?: () => Promise<void>;
+}
+
+/** Marks what the answer carries, one after the other: each reads the session's state and adds to it. */
+function marking(
+  { knowledge, memory }: HeldMarks,
+  carried: { knowledge: string | null; memory: string | null },
+): () => Promise<void> {
+  return async () => {
+    if (carried.knowledge !== null) await knowledge?.();
+    if (carried.memory !== null) await memory?.();
+  };
 }
 
 /**
@@ -164,6 +181,9 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
     const least = beside(MAXIMUM_COMPACT_CONTEXT_BYTES);
     return least >= enough ? least : beside((await assembling).additionalContext.length);
   };
+  // What a part hands here is marked only when the part is in the answer: one that ends after its
+  // deadline hands its mark too late, for a text that went nowhere.
+  const marks: HeldMarks = {};
   const knowing = agent.then((agentId) =>
     promptKnowledge({
       evidenceRoot: input.root,
@@ -175,6 +195,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       opened,
       characterLimit: async () =>
         input.answerLimit === null ? null : await room(null, input.answerLimit),
+      holdMark: (mark) => void (marks.knowledge = mark),
       deadline: input.deadlineMs,
       now: new Date(input.occurredAt),
     }),
@@ -196,6 +217,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
             KNOWLEDGE_ACTION_CHARACTERS,
             await room(await knowing, KNOWLEDGE_ACTION_CHARACTERS),
           ),
+        holdMark: (mark) => void (marks.memory = mark),
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         opened,
         deadlineMs: input.deadlineMs,
@@ -209,6 +231,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
   ]);
   const prepared = {
     ...assembled,
+    markDelivered: marking(marks, { knowledge, memory }),
     sessionAgentId: await agent,
     ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
   };

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1c9a022f0c367e432ac1d622"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask the check of a promise which open work record covers it, on the strong model, and show it the records the message names"

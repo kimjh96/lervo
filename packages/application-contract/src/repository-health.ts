@@ -61,6 +61,21 @@ export interface RepositoryHealthRefreshV1 {
   since: string | null;
 }
 
+/**
+ * Where the canonical documents no other document links stand: how many stand alone for a stated
+ * reason, and who is asked about the others. `unknown` names why that could not be told.
+ */
+export type RepositoryHealthUnlinkedV1 =
+  | {
+      aloneCount: number;
+      /** A record, the next turn that changes a file, or nobody yet. */
+      route: "record" | "turn_end" | null;
+      batch: { itemId: string; count: number } | null;
+      /** The code of the last look that could not finish. */
+      failure: string | null;
+    }
+  | { unknown: string };
+
 export interface RepositoryHealthProjectionV1 {
   schemaVersion: 1;
   kind: "repository_health.projection";
@@ -174,6 +189,8 @@ export interface RepositoryHealthProjectionV1 {
       /** ADR-0551 link web; absent on projections written before it. */
       missingBacklinkCount?: number;
       orphanCount?: number;
+      /** ADR-1108: who is asked about the unlinked documents; absent before it. */
+      unlinked?: RepositoryHealthUnlinkedV1;
     }>;
     find: RepositoryHealthMeasureV1<{
       windowStart: string;

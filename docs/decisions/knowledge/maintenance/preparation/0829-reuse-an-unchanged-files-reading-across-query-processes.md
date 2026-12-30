@@ -5,6 +5,7 @@ Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 Amended by: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md)
 Amended by: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (`lervo knowledge lint` uses this cache too)
+Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (an inspection that plans without applying uses it too)
 Related: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md), [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 
 ## Context

@@ -231,7 +231,7 @@ export function componentFolderRule(root = REPOSITORY_ROOT, exists = existsSync)
 }
 
 /** The pages the ADE's headless checks open. */
-const HARNESS = join("apps", "ade", "harness");
+const HARNESS = join("apps", "ade", "test", "harness");
 
 /**
  * A check's page draws the app's components and never takes their stylesheets: a page that rebuilt a

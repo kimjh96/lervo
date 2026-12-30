@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9a7c00f94174afc7ee0b263a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Start a session that never rests again when it lacks a hook handler that a release added, so every agent gets the rules after a compaction, and count the handlers a session brings itself"

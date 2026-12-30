@@ -40,7 +40,7 @@ import {
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
-import { freshnessTurnDelta } from "./terminal-freshness-turn-end.js";
+import { freshnessTurnDelta } from "./terminal-freshness-turn-delta.js";
 import {
   OWNER_RULE_REPEATS_UNREAD,
   ownerRuleRepeatPromptLines,
@@ -63,7 +63,7 @@ export {
  */
 function optionalTurnLines(
   pointers: Parameters<typeof formatTerminalFindPointer>[0][],
-  { repeats, stillSuspect, unlinked }: SessionTurnLines,
+  { repeats, summary, stillSuspect, unlinked }: SessionTurnLines,
   governance: { readonly line: string } | null,
   learned: { readonly line: string } | null,
   work: readonly string[],
@@ -73,6 +73,7 @@ function optionalTurnLines(
     ...repeats,
     ...(governance === null ? [] : [governance.line]),
     ...(unlinked === null ? [] : [unlinked.line]),
+    ...(summary === null ? [] : [summary]),
     ...stillSuspect,
     ...(learned === null ? [] : [learned.line]),
     ...work,
@@ -249,6 +250,7 @@ export async function prepareCompactTerminalPromptContext(
     workstream,
     attention,
     ...(learned === null || learned.shows === null ? {} : { learnedNotice: learned.shows }),
+    ...(session.summary === null ? {} : { summaryChange: session.summary }),
     ...(session.unlinked === null ? {} : { unlinkedDocuments: session.unlinked }),
     ...(governance === null || governance.shows === null ? {} : { governance: governance.shows }),
     grounding: abstainedGrounding(requestDigest, query.queryProjection.receipt),
@@ -284,6 +286,8 @@ function abstainedGrounding(
 
 /** The lines a turn is shown for its own session and agent. */
 interface SessionTurnLines {
+  /** ADR-0716: how the session's newest ended turn changed the summary set. */
+  readonly summary: string | null;
   /** ADR-0716: documents the session's earlier turn left suspect. */
   readonly stillSuspect: readonly string[];
   /** ADR-1088: documents that turn left unlinked; told once. */
@@ -300,11 +304,11 @@ async function sessionTurnLines(
   const repeats = ownerRuleRepeatPromptLines(input.root, input.workSession, now).catch(() => [
     OWNER_RULE_REPEATS_UNREAD,
   ]);
-  const [{ lines: stillSuspect, unlinked }, repeatLines] = await Promise.all([
+  const [{ summary, lines: stillSuspect, unlinked }, repeatLines] = await Promise.all([
     freshnessDelta(input, checkout, now),
     repeats,
   ]);
-  return { stillSuspect, unlinked, repeats: repeatLines };
+  return { summary, stillSuspect, unlinked, repeats: repeatLines };
 }
 
 /**
@@ -334,7 +338,7 @@ function freshnessDelta(
   now: Date,
 ): ReturnType<typeof freshnessTurnDelta> {
   return input.providerSessionId === undefined
-    ? Promise.resolve({ lines: [], unlinked: null })
+    ? Promise.resolve({ summary: null, lines: [], unlinked: null })
     : freshnessTurnDelta({
         root: input.root,
         executionRoot: checkout,

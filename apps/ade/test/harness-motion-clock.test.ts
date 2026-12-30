@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const HARNESS = join(__dirname, "..", "harness");
+const HARNESS = join(__dirname, "harness");
 const LOADS_MOTION = 'import "@lervo/ui/motion.css";';
 const BINDS_CLOCK = "startMotionsOnTheirFrame(document);";
 

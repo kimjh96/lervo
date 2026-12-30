@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6c2d9aefa7782852d8eee3ab"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say at which line a document speaks of the file about to be edited, and name two documents at most"

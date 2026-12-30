@@ -1,5 +1,11 @@
-import type { DocumentFreshnessPathChange } from "./document-freshness-contract.js";
-import { suspicionChangedPaths } from "./document-freshness-queued-findings.js";
+import type {
+  DocumentFreshnessNamedObject,
+  DocumentFreshnessPathChange,
+} from "./document-freshness-contract.js";
+import {
+  suspicionChangedPaths,
+  suspicionNamedPaths,
+} from "./document-freshness-queued-findings.js";
 import { residentGit } from "./document-freshness-resident-git.js";
 import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 import { gitDocumentStalenessPort } from "./document-staleness-git.js";
@@ -105,4 +111,22 @@ export async function connectedPathChanges(input: {
     });
   }
   return [...changes.values()];
+}
+
+/** ADR-1117: what the queued change left at the paths its reasons name without a path change. */
+export async function suspicionNamedObjects(input: {
+  root: string;
+  head: string;
+  queued: QueuedDocumentFreshnessSuspicion | undefined;
+}): Promise<DocumentFreshnessNamedObject[]> {
+  const paths = suspicionNamedPaths(input.queued);
+  if (paths.length === 0) return [];
+  const revision = input.queued?.headRevision ?? input.head;
+  const objects = await gitDocumentStalenessPort(input.root).objectNames(
+    paths.map((path) => `${revision}:${path}`),
+  );
+  return paths.map((path) => {
+    const object = objects.get(`${revision}:${path}`) ?? null;
+    return { path, objectHash: object === null ? null : sha256(object) };
+  });
 }

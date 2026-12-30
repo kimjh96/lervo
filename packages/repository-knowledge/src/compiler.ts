@@ -167,7 +167,7 @@ function documentGroups(
 
 function structuralOverview(input: {
   indexPath: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   groups: Map<RepositoryPublicationGroup, RepositorySource[]>;
   messages: RepositoryPublicationMessages;
 }): string {
@@ -220,16 +220,19 @@ function structuralOverview(input: {
 }
 
 function sourceFileUnit(
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   source: RepositorySource,
-): RepositorySourceUnit | undefined {
+): RepositorySourceUnitIdentity | undefined {
   return scanUnitsBySource(scan)
     .get(source.sourceId)
     ?.find((item) => item.unitKind === "file");
 }
 
 /** The AGENTS.md route block for the scanned instructions and skills. */
-function instructionRouteBlockOf(scan: RepositoryKnowledgeScan, rulesInStore: boolean): string {
+function instructionRouteBlockOf(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  rulesInStore: boolean,
+): string {
   return repositoryInstructionRouteBlock({
     rulesInStore,
     instructions: scan.sources.flatMap((source) =>
@@ -305,7 +308,7 @@ function conceptOutput(
 }
 
 function desiredOutputs(input: {
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   projectName: string;
   generatedPaths: ReadonlySet<string>;
   publicationRoot: string;
@@ -679,7 +682,7 @@ export async function createKnowledgeMigrationPlan(input: {
   repairMode?: KnowledgeMigrationPlan["repairMode"];
   reconciliationMode?: KnowledgeMigrationPlan["reconciliation"]["strategy"];
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
@@ -722,7 +725,7 @@ async function buildKnowledgeMigrationPlan(input: {
   root: string;
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   previous: Awaited<ReturnType<typeof recordedGenerations>>;
   mode: "migrate" | "refresh";
   repairMode: KnowledgeMigrationPlan["repairMode"];
@@ -860,7 +863,7 @@ async function buildKnowledgeMigrationPlan(input: {
 
 export async function createKnowledgeMigrationPlanForScan(input: {
   repositoryRoot: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   mode?: "migrate" | "refresh";
   /** ADR-0713: held concept files the recompile leaves untouched and its manifest re-records. */
   heldOutputPaths?: ReadonlySet<string>;
@@ -959,10 +962,12 @@ export async function scanConfiguredRepositoryKnowledge<
 }
 
 /** Complete inventory for operations that certify or materialize repository currency. */
-export async function scanCompleteConfiguredRepositoryKnowledge(
+export async function scanCompleteConfiguredRepositoryKnowledge<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+>(
   repositoryRoot: string,
-  options: Parameters<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>>[1] = {},
-): ReturnType<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>> {
+  options: Parameters<typeof scanConfiguredRepositoryKnowledge<Unit>>[1] = {},
+): ReturnType<typeof scanConfiguredRepositoryKnowledge<Unit>> {
   const configured = await scanConfiguredRepositoryKnowledge(repositoryRoot, options);
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, configured.scan);
   return configured;

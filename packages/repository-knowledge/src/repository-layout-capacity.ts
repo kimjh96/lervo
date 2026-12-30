@@ -10,7 +10,7 @@ import type { DecisionTaxonomy } from "@lervo/project";
 import { withGeneratedInstructionCapacity } from "./generated-instruction-capacity.js";
 import { providerSurfaceRoles } from "./provider-surface-descriptors.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
-import type { RepositoryKnowledgeScan } from "./types.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 /**
  * ADR-0583: one directory over its capacity limit, as a layout plan reports it. `moves_held`
@@ -67,7 +67,7 @@ function uniqueFindings(
  * proposes a layout its own permit must refuse. Held sources stay where the owner put them.
  */
 export function holdRepositoryLayoutMovesOverCapacity(input: {
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   taxonomy: DecisionTaxonomy;
   candidates: readonly RepositoryLayoutCandidate[];
 }): { heldDestinations: Set<string>; findings: RepositoryLayoutCapacityFinding[] } {

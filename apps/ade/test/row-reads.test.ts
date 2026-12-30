@@ -5,7 +5,7 @@ import { heldWords } from "../src/features/conversation/model/held-words";
 import { mentionJudgments } from "../src/features/conversation/model/mention-judgments";
 import { questionThreads } from "../src/features/conversation/model/question-fates";
 import { type LaneItems, recordedSender, roomView } from "../src/features/conversation/model/room";
-import { rowReads, sameReads } from "../src/features/conversation/view/row-reads";
+import { rowReads, type RowReads, sameReads } from "../src/features/conversation/view/row-reads";
 
 const LEAD = "agt_ada";
 const MEMBER = "agt_ben";
@@ -114,6 +114,44 @@ describe("a row reads something else", () => {
     const read = conversation();
     const items = [user("u1"), asks("q1")];
     expect(drawnAgain(read(items), read([...items, user("answer")]))).toEqual(["q1"]);
+  });
+
+  it("when the answer it holds turns out late, as another agent's words before it arrive", () => {
+    const read = conversation();
+    const first = says("r1");
+    const question = asks("q1");
+    const between = says("r2");
+    const items = [question, user("answer")];
+    const again = drawnAgain(read(items, [first]), read(items, [first, between]));
+    expect(again).toContain("answer");
+  });
+
+  /** What the row at `at` of `items` reads, and the same with one part of it another. */
+  const differs = (items: ConversationItem[], at: number, other: (reads: RowReads) => RowReads) => {
+    const reads = conversation()(items).reads[at]!;
+    expect(sameReads(reads, other({ ...reads }))).toBe(false);
+  };
+
+  it("when another agent asked the question it answers", () => {
+    differs([user("u1"), asks("q1"), user("answer")], 2, (reads) => ({
+      ...reads,
+      question: { ...reads.question!, askerId: MEMBER },
+    }));
+  });
+
+  it("when the answer it holds is to another question", () => {
+    differs([user("u1"), asks("q1"), user("answer")], 2, (reads) => {
+      const answer = reads.question!.answer!;
+      const question = { ...answer.question, text: "another" };
+      return { ...reads, question: { ...reads.question!, answer: { ...answer, question } } };
+    });
+  });
+
+  it("when the names its judgment leaves out are no longer judged", () => {
+    differs([says("m1"), backs("b1", MEMBER)], 0, (reads) => ({
+      ...reads,
+      judgment: { ...reads.judgment!, judged: !reads.judgment!.judged },
+    }));
   });
 
   it("when a record backs a name in its message, and no other row does", () => {

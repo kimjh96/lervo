@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ADE_JOB_NAMES } from "../lib/ci-ade-scope.mjs";
 import { computeCiContentDigests } from "../lib/ci-content-digest.mjs";
 import {
   ciBuildComponent,
@@ -71,6 +72,27 @@ describe("CI content digests", () => {
     const code = await commit({ "apps/cli/src/main.ts": "export const changed = true;\n" });
     expect(computeCiContentDigests({ repositoryRoot: root, revision: code }).tests).not.toBe(
       after.tests,
+    );
+  });
+});
+
+describe("the ADE digest", () => {
+  it("changes only with a file that decides whether the ADE is verified", async () => {
+    const { root, commit } = await repository();
+    await mkdir(resolve(root, "apps/ade/src"), { recursive: true });
+    const adeAt = async (files) =>
+      computeCiContentDigests({ repositoryRoot: root, revision: await commit(files) }).ade;
+    const first = await adeAt({
+      "apps/ade/src/App.tsx": "export {};\n",
+      "apps/cli/src/main.ts": "export {};\n",
+      "package.json": "{}\n",
+    });
+    expect(await adeAt({ "apps/cli/src/main.ts": "export const other = true;\n" })).toBe(first);
+    expect(await adeAt({ "README.md": "# Lervo\n" })).toBe(first);
+    const withRootFile = await adeAt({ "package.json": '{"private":true}\n' });
+    expect(withRootFile).not.toBe(first);
+    expect(await adeAt({ "apps/ade/src/App.tsx": "export const changed = true;\n" })).not.toBe(
+      withRootFile,
     );
   });
 });
@@ -183,7 +205,7 @@ describe("CI reuse receipts", () => {
       planCiReuse({
         ...plan,
         distributionRequired: false,
-        digests: { tree: "t".repeat(40), tests: "s".repeat(40) },
+        digests: { tree: "t".repeat(40), tests: "s".repeat(40), ade: "e".repeat(40) },
         find: (component, value) =>
           findReusableRun({
             repository: repositoryName,
@@ -197,7 +219,7 @@ describe("CI reuse receipts", () => {
   });
 
   it("reuses build and quality only with tests and any required distribution", () => {
-    const digests = { tree: "t".repeat(40), tests: "s".repeat(40) };
+    const digests = { tree: "t".repeat(40), tests: "s".repeat(40), ade: "e".repeat(40) };
     const available = (components) => (component) => (components.includes(component) ? 9 : null);
     expect(
       planCiReuse({
@@ -206,7 +228,7 @@ describe("CI reuse receipts", () => {
         digests,
         find: available(["build", "tests"]),
       }),
-    ).toEqual({ quality: false, build: null, tests: null, distribution: null });
+    ).toEqual({ quality: false, build: null, tests: null, distribution: null, ade: null });
     expect(
       planCiReuse({
         coverage: "full",
@@ -214,7 +236,7 @@ describe("CI reuse receipts", () => {
         digests,
         find: available(["build"]),
       }),
-    ).toEqual({ quality: false, build: null, tests: null, distribution: null });
+    ).toEqual({ quality: false, build: null, tests: null, distribution: null, ade: null });
     expect(
       planCiReuse({
         coverage: "full",
@@ -222,7 +244,7 @@ describe("CI reuse receipts", () => {
         digests,
         find: available(["tests"]),
       }),
-    ).toEqual({ quality: false, build: null, tests: 9, distribution: null });
+    ).toEqual({ quality: false, build: null, tests: 9, distribution: null, ade: null });
     expect(
       planCiReuse({
         coverage: "full",
@@ -230,7 +252,7 @@ describe("CI reuse receipts", () => {
         digests,
         find: available(["build", "tests"]),
       }),
-    ).toEqual({ quality: false, build: null, tests: 9, distribution: null });
+    ).toEqual({ quality: false, build: null, tests: 9, distribution: null, ade: null });
     expect(
       planCiReuse({
         coverage: "full",
@@ -238,11 +260,11 @@ describe("CI reuse receipts", () => {
         digests,
         find: available(["build", "tests", "distribution"]),
       }),
-    ).toEqual({ quality: true, build: 9, tests: 9, distribution: 9 });
+    ).toEqual({ quality: true, build: 9, tests: 9, distribution: 9, ade: null });
   });
 
   it("reuses a build only when it verified the release metadata the same way", () => {
-    const digests = { tree: "t".repeat(40), tests: "s".repeat(40) };
+    const digests = { tree: "t".repeat(40), tests: "s".repeat(40), ade: "e".repeat(40) };
     const plan = (releaseMetadata, components) =>
       planCiReuse({
         coverage: "full",
@@ -252,8 +274,8 @@ describe("CI reuse receipts", () => {
         eventName: "pull_request",
         releaseMetadata,
       });
-    const all = { quality: true, build: 9, tests: 9, distribution: 9 };
-    const testsOnly = { quality: false, build: null, tests: 9, distribution: null };
+    const all = { quality: true, build: 9, tests: 9, distribution: 9, ade: null };
+    const testsOnly = { quality: false, build: null, tests: 9, distribution: null, ade: null };
     // An exact run never trusts a build that only generated the metadata.
     for (const releaseMetadata of ["exact", undefined, "unknown"]) {
       expect(plan(releaseMetadata, ["build", "tests", "distribution"])).toEqual(all);
@@ -270,9 +292,9 @@ describe("CI reuse receipts", () => {
   });
 
   it("never reuses on the daily audit, which exists to catch time-dependent results", () => {
-    const digests = { tree: "t".repeat(40), tests: "s".repeat(40) };
+    const digests = { tree: "t".repeat(40), tests: "s".repeat(40), ade: "e".repeat(40) };
     const everything = () => 9;
-    const none = { quality: false, build: null, tests: null, distribution: null };
+    const none = { quality: false, build: null, tests: null, distribution: null, ade: null };
     expect(
       planCiReuse({
         coverage: "full",
@@ -291,6 +313,44 @@ describe("CI reuse receipts", () => {
           find: everything,
           eventName,
         }),
-      ).toEqual({ quality: true, build: 9, tests: 9, distribution: 9 });
+      ).toEqual({ quality: true, build: 9, tests: 9, distribution: 9, ade: null });
+  });
+
+  it("reuses the ADE verdict by its own digest, whatever else is reused", () => {
+    const digests = { tree: "t".repeat(40), tests: "s".repeat(40), ade: "e".repeat(40) };
+    const asked = [];
+    const plan = (overrides) =>
+      planCiReuse({
+        coverage: "full",
+        distributionRequired: false,
+        adeRequired: true,
+        digests,
+        find: (component, value) => {
+          asked.push([component, value]);
+          return component === "ade" ? 9 : null;
+        },
+        eventName: "push",
+        ...overrides,
+      }).ade;
+    expect(plan({})).toBe(9);
+    // An ADE specification changes documents alone, and the ADE is still verified.
+    expect(plan({ coverage: "documentation_only" })).toBe(9);
+    expect(asked).toContainEqual(["ade", digests.ade]);
+    asked.length = 0;
+    expect(plan({ adeRequired: false })).toBeNull();
+    expect(plan({ eventName: "schedule" })).toBeNull();
+    expect(asked.filter(([component]) => component === "ade")).toEqual([]);
+  });
+
+  it("takes an ADE verdict only from a run that passed every ADE job", () => {
+    const named = [artifact({ name: `lervo-ci-ade-${digest}` })];
+    const jobs = ADE_JOB_NAMES.map((name) => ({ name, conclusion: "success" }));
+    const ade = (request) =>
+      findReusableRun({ repository: repositoryName, component: "ade", digest, request });
+    expect(ade(api({ artifacts: named, jobs }))).toBe(7);
+    for (const missing of ADE_JOB_NAMES)
+      expect(
+        ade(api({ artifacts: named, jobs: jobs.filter(({ name }) => name !== missing) })),
+      ).toBeNull();
   });
 });

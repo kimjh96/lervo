@@ -28,6 +28,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "proposal",
   // ADR-0930 comparisons are private state beside the repository, not materialized documents.
   "decisions",
+  // ADR-1108: private state beside the repository, and the link web.
+  "unlinked",
 ]);
 
 function knowledgeCommandRoot(args: string[], cwd: string): string {
@@ -159,6 +161,11 @@ export async function runKnowledgeCommand(
     );
   if (subcommand === "revert")
     return (await import("./knowledge-revert-command.js")).runKnowledgeRevert(args.slice(1), io);
+  if (subcommand === "unlinked")
+    return (await import("./knowledge-unlinked-command.js")).runKnowledgeUnlinked(
+      args.slice(1),
+      io,
+    );
   if (subcommand === "decisions")
     return (await import("./knowledge-decisions-command.js")).runKnowledgeDecisions(
       args.slice(1),

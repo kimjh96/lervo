@@ -8,6 +8,7 @@ import {
   emptySendBackRecord,
   withJudgedWords,
   type JudgedWords,
+  type PromiseWork,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
 } from "./owner-rule-send-back-record.js";
@@ -69,6 +70,8 @@ export function judgedWords(input: {
   rules: readonly { ruleId: string; text: string }[];
   judgment: OwnerRuleTurnJudgment;
   send: readonly TurnJudgmentViolation[];
+  /** The records its promises were judged against; null when it was given none to read. */
+  work?: PromiseWork | null;
   words: boolean;
   now: Date;
 }): JudgedWords | null {
@@ -98,6 +101,9 @@ export function judgedWords(input: {
     ),
     violations: judgment.violations.map(quote),
     send: input.send.map(quote),
+    ...(input.work == null || judgment.promises.length === 0
+      ? {}
+      : { promise: { ...input.work, quotes: judgment.promises } }),
     words: input.words,
     now: input.now,
   };
@@ -111,6 +117,7 @@ export function judgedTurnWords(input: {
   rules: readonly { ruleId: string; text: string }[];
   judgment: OwnerRuleTurnJudgment;
   send: readonly TurnJudgmentViolation[];
+  work: PromiseWork | null;
   now: Date;
 }): JudgedWords | null {
   const { entry, part, ...rest } = input;

@@ -12,7 +12,9 @@ const executed = {
   // An affected selection (ADR-0725) ran part of the suite; reuse must only find full runs.
   tests: !plan.reuseTests && plan.testSelection === "full" && jobs.test.result === "success",
   distribution: !plan.reuseDistribution && jobs.distribution.result === "success",
+  ade: !plan.reuseAde && jobs.ade.result === "success" && jobs["ade-browser"].result === "success",
 };
+const digests = { tests: plan.testDigest, ade: plan.adeDigest };
 await mkdir(directory, { recursive: true });
 for (const [component, ran] of Object.entries(executed)) {
   if (!ran) continue;
@@ -22,7 +24,7 @@ for (const [component, ran] of Object.entries(executed)) {
       schemaVersion: 1,
       verificationContract: CI_VERIFICATION_CONTRACT,
       component,
-      digest: component === "tests" ? plan.testDigest : plan.tree,
+      digest: digests[component] ?? plan.tree,
       revision: plan.revision,
       runId: process.env.GITHUB_RUN_ID,
       ...(component === "build" ? { releaseMetadata: plan.releaseMetadata } : {}),

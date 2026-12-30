@@ -251,6 +251,37 @@ export const unlinkedAmong = (database: DatabaseSync, paths: readonly string[]):
     paths,
   ).map((row) => text(row, "path"));
 
+/** Every current canonical document no other document links, in path order. */
+export const everyUnlinked = (database: DatabaseSync): string[] =>
+  rows(database, "SELECT path FROM link_documents WHERE orphan = 1 ORDER BY path").map((row) =>
+    text(row, "path"),
+  );
+
+/**
+ * Those of `paths` that are current documents and not unlinked, each with the current documents that
+ * link it: none for one that needs no link.
+ */
+export function linkersAmong(
+  database: DatabaseSync,
+  paths: readonly string[],
+): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const row of rows(
+    database,
+    `SELECT path FROM link_documents WHERE current = 1 AND orphan = 0 AND path IN ${AT}`,
+    paths,
+  ))
+    found.set(text(row, "path"), []);
+  for (const row of rows(
+    database,
+    `SELECT DISTINCT target, source FROM link_rows WHERE target IN ${AT} AND source <> target
+       AND source IN (SELECT path FROM link_documents WHERE current = 1)`,
+    [...found.keys()],
+  ))
+    found.get(text(row, "target"))!.push(text(row, "source"));
+  return found;
+}
+
 /** The counts, and at most `sample` broken links and orphans, each in path order. */
 export function readLinkFindings(database: DatabaseSync, sample: number): StoredLinkFindings {
   const [counts] = rows(

@@ -162,6 +162,7 @@ async function judged(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "line_check",
       ...bound.judge,

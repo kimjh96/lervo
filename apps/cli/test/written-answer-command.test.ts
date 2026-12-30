@@ -19,7 +19,9 @@ import {
   brokenOften,
   EVERYWHERE,
   now,
+  recordsOf,
   ROOM,
+  session,
   states,
   useWrittenBreaksHome,
 } from "./written-breaks-fixture.js";
@@ -31,7 +33,7 @@ beforeEach(() => vi.mocked(holdingRecords).mockReset());
 /** A checkout whose agent was told of its break, and whose turn is at its first end. */
 async function told() {
   const { root, checkout } = await broken();
-  expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).not.toBeNull();
+  expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).not.toBeNull();
   const [item] = (await readWrittenRecord(root, root))!.breaks;
   const answer = async (...args: string[]) => {
     const io = storeCommandIo(root);
@@ -45,37 +47,43 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
   it("is held with the break's ID, its place, and the ways to answer, at each turn until answered", async () => {
     const { root, checkout, id, answer } = await told();
     for (const turn of ["first", "next"]) {
-      const held = await unansweredBreaksAtStop(checkout, now);
+      const held = await unansweredBreaksAtStop(checkout, session, now);
       expect(held, turn).toContain(`[${id}]`);
       expect(held, turn).toContain('"wait(500)"');
       expect(held, turn).toContain("lervo knowledge rules answer <break-id>");
-      await settleWrittenBreaksAtStop(checkout, false, now);
+      await settleWrittenBreaksAtStop(checkout, session, false, now);
       expect(await states(root), turn).toEqual(["unanswered"]);
     }
     expect((await answer(id, "--not-a-break", "It is a test.")).code).toBe(0);
-    expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
+    expect(await unansweredBreaksAtStop(checkout, session, now)).toBeNull();
     expect(await states(root)).toEqual(["disputed"]);
   });
 
   it("reaches the agent in the block of its turn's end", async () => {
     const { root, id } = await told();
     const stop = { providerSessionId: "session-1", lastAssistantMessage: "Committed." };
-    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    const block = await stopBlockReason(null, root, "claude", stop, null, {
+      cwd: root,
+      stderr: () => undefined,
+    });
     expect(block).toContain(`[${id}]`);
   });
 
   it("says with a code that it could not check, and never ends as if nothing stood", async () => {
     const { root, checkout } = await told();
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
-    const said = await unansweredBreaksAtStop(checkout, now);
+    const said = await unansweredBreaksAtStop(checkout, session, now);
     expect(said).toMatch(/^written_breaks_unchecked \(\w+(?::\w+)?\): Lervo could not check /u);
     expect(said).not.toContain(root);
     const stop = { providerSessionId: "session-1", lastAssistantMessage: "Committed." };
-    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    const block = await stopBlockReason(null, root, "claude", stop, null, {
+      cwd: root,
+      stderr: () => undefined,
+    });
     expect(block).toContain("written_breaks_unchecked");
     // A folder in no Lervo project: the checkout itself cannot be found.
-    const away = { cwd: dirname(root) };
+    const away = { cwd: dirname(root), stderr: () => undefined };
     expect(await stopBlockReason(null, root, "claude", stop, null, away)).toContain(
       "written_breaks_unchecked",
     );
@@ -84,8 +92,8 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
   it("is not held for a corrected line", async () => {
     const { root, checkout } = await told();
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
-    expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
-    await settleWrittenBreaksAtStop(checkout, true, now);
+    expect(await unansweredBreaksAtStop(checkout, session, now)).toBeNull();
+    await settleWrittenBreaksAtStop(checkout, session, true, now);
     expect(await states(root)).toEqual(["corrected_in_turn"]);
   });
 });
@@ -106,7 +114,7 @@ describe("lervo knowledge rules breaks (ADR-1041)", () => {
   it("names every told break, and one that was only counted takes an answer at once", async () => {
     const { root, checkout } = await brokenOften(64);
     expect(await asJson(root)).toEqual({ open: [], elsewhere: 0, untold: 64 });
-    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
     const before = await readWrittenRecord(root, root);
     const { open } = await asJson(root);
     expect(open).toHaveLength(64);
@@ -143,7 +151,7 @@ describe("lervo knowledge rules breaks (ADR-1041)", () => {
     const wrong = await listed(root, "--all");
     expect(wrong.code).toBe(1);
     expect(wrong.error).toMatch(/^ERR_PARSE_ARGS_UNKNOWN_OPTION: /u);
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
     const unread = await listed(root);
     expect([unread.code, unread.out]).toEqual([1, ""]);
@@ -242,9 +250,9 @@ describe("lervo knowledge rules answer (ADR-1020)", () => {
       return io.stderr.join("");
     };
     expect(await refused()).toContain("written_break_not_told");
-    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
-    await settleWrittenBreaksAtStop(checkout, false, now);
+    await settleWrittenBreaksAtStop(checkout, session, false, now);
     expect(await refused()).toContain("written_break_closed");
   });
 });

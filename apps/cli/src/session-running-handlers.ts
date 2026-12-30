@@ -2,6 +2,7 @@
 // for the worktree, and the session's own file, which holds what they lacked when it started
 // (ADR-1099). A checkout whose settings an older release wrote holds fewer handlers than this
 // release writes (ADR-1096), so a hook asks here instead of counting its own.
+import type { HostedSessionAdapter } from "@lervo/adapter-contract";
 import {
   installedRuleParts,
   rulePartOption,
@@ -12,7 +13,7 @@ import {
 
 import { hostedSessionSettingsText } from "./hosted-session-settings.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
-import { worktreeHookSettings } from "./hosted-terminal-hooks.js";
+import { hostedTerminalHooks, worktreeHookSettings } from "./hosted-terminal-hooks.js";
 
 /** A session start whose handlers are counted. */
 export interface CountedStart {
@@ -48,6 +49,19 @@ export async function rulePartHandlersAt(
     launchSettingsText(start, environment),
   ]);
   return installedRuleParts(provider, own === null ? settings : [...settings, own], source);
+}
+
+/**
+ * Whether a session in `worktree` that started from the settings file `started` lacks a handler this
+ * release installs (ADR-1099): neither that file nor the worktree's settings run it. A new start adds
+ * it, so a session just started lacks none.
+ */
+export async function lacksTerminalHandlers(
+  adapter: HostedSessionAdapter,
+  worktree: string,
+  started: string,
+): Promise<boolean> {
+  return (await hostedTerminalHooks(adapter, worktree, { started })) !== undefined;
 }
 
 /** The hook that runs: its event, the source of a session start, and which handler answers it. */

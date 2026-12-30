@@ -505,46 +505,74 @@ describe("processes that write at once and are killed (ADR-0700)", () => {
 });
 
 describe("the open records a turn's promises are judged against (ADR-0747)", () => {
+  /** What is read for a turn of `agent` that ended at `endedAt`, in no known conversation. */
+  let storage: Awaited<ReturnType<typeof open>>;
+  const openWork = (agent: { agentId: string }, endedAt: string) =>
+    agentOpenWorkRecords(storage, agent.agentId, endedAt, null)?.openWork ?? null;
+
+  /** Yuna's record of the owner's message, as another agent's turn is given it. */
+  const OWNERS_MESSAGE = expect.objectContaining({
+    itemId: id(1),
+    others: true,
+    elsewhere: true,
+    state: `held by ${yuna.agentId}`,
+  });
+
   it("reads every record the agent holds or gave out that was open when its turn ended", async () => {
     const root = await project();
-    const storage = await open(root);
+    storage = await open(root);
     const work = begin(storage);
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toEqual([
-      { itemId: work, title: "Write the store", doneWhen: "Its tests pass", state: "yours" },
+    expect(openWork(juno, now)).toEqual([
+      {
+        itemId: work,
+        title: "Write the store",
+        doneWhen: "Its tests pass",
+        state: "yours",
+        changedAt: now,
+      },
+      OWNERS_MESSAGE,
     ]);
-    expect(agentOpenWorkRecords(storage, yuna.agentId, now)).toContainEqual({
+    expect(openWork(yuna, now)).toContainEqual({
       itemId: work,
       title: "Write the store",
       doneWhen: "Its tests pass",
       state: `given to ${juno.agentId}`,
+      changedAt: now,
     });
-    expect(agentOpenWorkRecords(storage, orin.agentId, now)).toEqual([]);
+    // Orin has neither, so both are read as other agents', for a message of its that names one.
+    expect(openWork(orin, now)).toMatchObject([
+      { others: true, elsewhere: true },
+      { itemId: work, state: `held by ${juno.agentId}`, others: true, elsewhere: true },
+    ]);
     // Juno's result goes back to Yuna, and the record stays open until she takes it.
     moveWork(storage, (ledger) => finishWork(ledger, done(work, juno)), { now });
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toMatchObject([
-      { itemId: work, state: `with ${yuna.agentId}` },
-    ]);
+    expect(openWork(juno, now)?.[0]).toMatchObject({ itemId: work, state: `with ${yuna.agentId}` });
+    expect(openWork(orin, now)?.[1]).toMatchObject({
+      state: `held by ${juno.agentId}, with ${yuna.agentId}`,
+    });
     const later = "2026-12-02T10:05:00.000Z";
     moveWork(storage, (ledger) => finishWork(ledger, { ...done(work, yuna), now: later }), {
       now: later,
     });
     // A turn that ended before the record closed is still judged with it; one after, without it.
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toEqual([
+    expect(openWork(juno, now)).toEqual([
       {
         itemId: work,
         title: "Write the store",
         doneWhen: "Its tests pass",
         state: "open when the turn ended",
+        changedAt: later,
       },
+      OWNERS_MESSAGE,
     ]);
-    expect(agentOpenWorkRecords(storage, yuna.agentId, now)).toContainEqual(
+    expect(openWork(yuna, now)).toContainEqual(
       expect.objectContaining({ itemId: work, state: "open when the turn ended" }),
     );
-    expect(agentOpenWorkRecords(storage, juno.agentId, later)).toEqual([]);
+    expect(openWork(juno, later)).toEqual([OWNERS_MESSAGE]);
   });
 
   it("says a record whose result waits for Lervo is with Lervo", async () => {
-    const storage = await open(await project());
+    storage = await open(await project());
     const itemId = id(9);
     moveWork(
       storage,
@@ -573,17 +601,13 @@ describe("the open records a turn's promises are judged against (ADR-0747)", () 
       },
       { now },
     );
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toMatchObject([
-      { itemId, state: "yours" },
-    ]);
+    expect(openWork(juno, now)).toMatchObject([{ itemId, state: "yours" }]);
     moveWork(storage, (ledger) => finishWork(ledger, done(itemId, juno)), { now });
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toMatchObject([
-      { itemId, state: "with Lervo" },
-    ]);
+    expect(openWork(juno, now)).toMatchObject([{ itemId, state: "with Lervo" }]);
   });
 
   it("reads none where the repository keeps no work records yet", async () => {
-    const storage = await open(await project(), 21);
-    expect(agentOpenWorkRecords(storage, juno.agentId, now)).toBeNull();
+    storage = await open(await project(), 21);
+    expect(openWork(juno, now)).toBeNull();
   });
 });

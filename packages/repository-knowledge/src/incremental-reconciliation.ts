@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { lervoRelativePaths } from "@lervo/project";
 
-import type { RepositoryKnowledgeScan } from "./types.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 export interface IncrementalReconciliationSummary {
   strategy: "full" | "integration_head_incremental";
@@ -50,7 +50,7 @@ async function previousInventory(root: string): Promise<{
 
 export async function summarizeIncrementalReconciliation(input: {
   repositoryRoot: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   strategy: IncrementalReconciliationSummary["strategy"];
 }): Promise<IncrementalReconciliationSummary> {
   if (input.strategy === "full")

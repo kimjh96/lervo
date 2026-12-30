@@ -64,7 +64,7 @@ const tones: Readonly<Record<NoticeKind, Tone>> = {
 };
 
 /**
- * The notice's tone. An update whose Restart stops turns that run now is amber, so the owner
+ * The notice's tone. An update whose Restart stops work that runs now is amber, so the owner
  * picks the moment; it turns back to accent when the last of them ends (pli_b5033c07).
  */
 function toneOf(notice: Notice): Tone {

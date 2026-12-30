@@ -67,12 +67,14 @@ jobs:
       ade: ${{ steps.plan.outputs.ade }}
       tree: ${{ steps.reuse.outputs.tree }}
       testDigest: ${{ steps.reuse.outputs.testDigest }}
+      adeDigest: ${{ steps.reuse.outputs.adeDigest }}
       releaseMetadata: ${{ steps.plan.outputs.releaseMetadata }}
       buildReceipt: ${{ steps.reuse.outputs.buildReceipt }}
       reuseQuality: ${{ steps.reuse.outputs.reuseQuality }}
       reuseBuild: ${{ steps.reuse.outputs.reuseBuild }}
       reuseTests: ${{ steps.reuse.outputs.reuseTests }}
       reuseDistribution: ${{ steps.reuse.outputs.reuseDistribution }}
+      reuseAde: ${{ steps.reuse.outputs.reuseAde }}
       reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
@@ -100,8 +102,9 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Cancel the older runs this run replaces
-        # They would only spend runners (ADR-1033), so nothing here fails or holds up this run.
+      - name: Cancel the runs nobody waits for
+        # The older ones this run replaces (ADR-1033), and this one when its pull request is closed
+        # already (ADR-1120). They would only spend runners, so nothing here fails or holds up this run.
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         timeout-minutes: 2
@@ -146,6 +149,7 @@ jobs:
         env:
           COVERAGE: ${{ steps.plan.outputs.coverage }}
           DISTRIBUTION_REQUIRED: ${{ steps.distribution.outputs.required }}
+          ADE_REQUIRED: ${{ steps.plan.outputs.ade }}
           RELEASE_METADATA: ${{ steps.plan.outputs.releaseMetadata }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-reuse.mjs
@@ -258,25 +262,34 @@ jobs:
     if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # ADR-1120: a run that passed every ADE job on identical ADE inputs.
+      REUSED_RUN: ${{ needs.plan.outputs.reuseAde }}
     steps:
+      - name: Reuse the ADE verdict of identical inputs
+        if: env.REUSED_RUN != ''
+        run: echo "Run ${REUSED_RUN} passed every ADE job on identical ADE inputs; see its ADE checks job."
       - name: Check out repository
+        if: env.REUSED_RUN == ''
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check out the merge the plan verifies
-        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        if: env.REUSED_RUN == '' && github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
           REVISION: ${{ needs.plan.outputs.revision }}
         run: node scripts/quality/ci-current-merge.mjs align
       - name: Install the webview build dependencies
+        if: env.REUSED_RUN == ''
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Set up Node
+        if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Unauthenticated manifest read, not the Actions token (ADR-0718).
@@ -284,25 +297,33 @@ jobs:
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
+        if: env.REUSED_RUN == ''
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
+        if: env.REUSED_RUN == ''
         run: pnpm install --frozen-lockfile
       - name: Check the ADE release files
+        if: env.REUSED_RUN == ''
         run: node scripts/release/commands/check-ade-release.mjs
       - name: Install the pinned Rust toolchain
+        if: env.REUSED_RUN == ''
         working-directory: apps/ade
         run: rustup toolchain install
       - name: Restore the Cargo cache
+        if: env.REUSED_RUN == ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/ade -> target
       - name: Install cargo-deny
+        if: env.REUSED_RUN == ''
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-deny@0.22.0
       - name: Check the ADE
+        if: env.REUSED_RUN == ''
         run: pnpm ade:check
       - name: Check the design system catalog
+        if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/catalog run check
 
   # A real layout in WebKit, in its own job, so the browser's install never slows the other checks.
@@ -336,20 +357,28 @@ jobs:
             minutes: 15
           - suite: motion
             minutes: 15
+    env:
+      # ADR-1120: a run that passed every ADE job on identical ADE inputs.
+      REUSED_RUN: ${{ needs.plan.outputs.reuseAde }}
     steps:
+      - name: Reuse the ADE verdict of identical inputs
+        if: env.REUSED_RUN != ''
+        run: echo "Run ${REUSED_RUN} passed every ADE job on identical ADE inputs; see its ADE ${{ matrix.suite }} job."
       - name: Check out repository
+        if: env.REUSED_RUN == ''
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check out the merge the plan verifies
-        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        if: env.REUSED_RUN == '' && github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
           REVISION: ${{ needs.plan.outputs.revision }}
         run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
+        if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Unauthenticated manifest read, not the Actions token (ADR-0718).
@@ -357,14 +386,17 @@ jobs:
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
+        if: env.REUSED_RUN == ''
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
+        if: env.REUSED_RUN == ''
         run: pnpm install --frozen-lockfile
       # `--with-deps` downloads about 170 MB of Ubuntu packages on every run, and a slow mirror
       # once stretched that to 7 minutes of this job's 15 (2026-12-07). apt keeps what it
       # downloads in a directory the cache restores, so a cache hit installs from disk; WebKit
       # itself stays in Playwright's own cache directory.
       - name: Name the WebKit cache
+        if: env.REUSED_RUN == ''
         id: webkit
         working-directory: apps/ade
         run: |
@@ -375,6 +407,7 @@ jobs:
           printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' "$archives" |
             sudo tee /etc/apt/apt.conf.d/99ade-webkit-cache
       - name: Restore WebKit
+        if: env.REUSED_RUN == ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -382,11 +415,13 @@ jobs:
             ~/.cache/ade-webkit-apt/*.deb
           key: ${{ steps.webkit.outputs.key }}
       - name: Install WebKit
+        if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
       - name: Check the ${{ matrix.suite }}
+        if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/ade run test:${{ matrix.suite }}
       - name: Check accessibility
-        if: matrix.suite == 'layout'
+        if: env.REUSED_RUN == '' && matrix.suite == 'layout'
         run: pnpm --filter @lervo/catalog run test:accessibility
 
   native-runtime-reuse:
@@ -1062,6 +1097,14 @@ jobs:
         with:
           name: lervo-ci-distribution-${{ needs.plan.outputs.tree }}
           path: ${{ runner.temp }}/lervo-ci-receipts/distribution.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish the ADE receipt
+        if: needs.plan.outputs.reuseAde == '' && needs.ade.result == 'success' && needs.ade-browser.result == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-ade-${{ needs.plan.outputs.adeDigest }}
+          path: ${{ runner.temp }}/lervo-ci-receipts/ade.json
           if-no-files-found: error
           retention-days: 30
       - name: Report this job's outcome to a calling workflow

@@ -64,11 +64,11 @@ describe("readersScroll", () => {
       hear: () => reader.heard(element as HTMLElement),
       /** A wheel that turns up by 3 px, and sideways by `deltaX`. */
       turnUp: (scrollsList: () => boolean = () => true, deltaX = 0) => {
-        reader.turns(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+        reader.turns(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList, vi.fn());
       },
       /** A wheel that turns down by 3 px. */
-      turnDown: (scrollsList: () => boolean = () => true) => {
-        reader.turns(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList);
+      turnDown: (scrollsList: () => boolean = () => true, onOver: () => void = vi.fn()) => {
+        reader.turns(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList, onOver);
       },
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
@@ -378,6 +378,96 @@ describe("readersScroll", () => {
     element.scrollTop = END;
     expect(wentUp()).toBe(false);
     expect(place()).toBe(END + 34);
+  });
+
+  it("takes no place told above for a reader's scroll up just after a wheel down", () => {
+    const { element, turnDown, hear, wentUp, place, kept } = atEnd();
+    turnDown();
+    element.scrollTop = END - 49;
+    hear();
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END);
+    expect(kept()).toBe(END);
+  });
+
+  it("takes a place above for the reader's once the frames since the wheel down have passed", () => {
+    const { element, turnDown, wentUp } = atEnd();
+    turnDown();
+    nextFrame();
+    turnDown();
+    element.scrollTop = END - 49;
+    // Counted from the last wheel, not from the first.
+    for (let passed = 1; passed < TOLD; passed += 1) nextFrame();
+    expect(wentUp()).toBe(false);
+    nextFrame();
+    expect(wentUp()).toBe(true);
+  });
+
+  it("says once that the turn down is over, by when a place above is the reader's", () => {
+    const { element, turnDown, wentUp } = atEnd();
+    const over = vi.fn(() => wentUp());
+    turnDown(undefined, over);
+    nextFrame();
+    turnDown(undefined, over);
+    element.scrollTop = END - 200;
+    for (let passed = 1; passed < TOLD; passed += 1) nextFrame();
+    expect(over).not.toHaveBeenCalled();
+    nextFrame();
+    expect(over).toHaveBeenCalledOnce();
+    expect(over).toHaveReturnedWith(true);
+  });
+
+  it("says nothing of a turn down that a turn up ended", () => {
+    const { turnDown, turnUp } = atEnd();
+    const over = vi.fn();
+    turnDown(undefined, over);
+    turnUp();
+    for (let passed = 0; passed < TOLD; passed += 1) nextFrame();
+    expect(over).not.toHaveBeenCalled();
+  });
+
+  it("takes a place above for the reader's at once when the wheel turns up after one down", () => {
+    const { element, turnDown, turnUp, wentUp, place } = atEnd();
+    turnDown();
+    turnUp();
+    element.scrollTop = END - 3;
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 3);
+  });
+
+  it("reads a place above from a sideways swipe up after a wheel down, as a scroll shows it", () => {
+    const { element, turnDown, turnUp, wentUp } = atEnd();
+    turnDown();
+    turnUp(() => true, 12);
+    element.scrollTop = END - 3;
+    expect(wentUp()).toBe(true);
+  });
+
+  it("reads the place of a reader whose wheel down a block inside the list took", () => {
+    const { element, turnUp, turnDown, place } = atEnd();
+    turnUp();
+    turnDown(() => false);
+    element.scrollTop = END - 3;
+    expect(place()).toBe(END - 3);
+  });
+
+  it("follows a reader who wheels down in a list that became longer", () => {
+    const { element, turnDown, place } = atEnd();
+    element.scrollHeight += 60;
+    turnDown();
+    element.scrollTop = END + 30;
+    expect(place()).toBe(END + 30);
+  });
+
+  it("keeps a reader who had scrolled up where they stand as they wheel back down", () => {
+    const { element, turnDown, hear, wentUp, place } = atEnd();
+    element.scrollTop = END - 300;
+    hear();
+    turnDown();
+    element.scrollTop = END - 200;
+    hear();
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 200);
   });
 
   it("asks whose a wheel is only until one of the list's is known", () => {

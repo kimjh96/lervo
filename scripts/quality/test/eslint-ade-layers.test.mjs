@@ -19,6 +19,8 @@ const findings = async (specifier, path) => {
     .map(({ message }) => message);
 };
 
+const inAde = (path) => resolve(root, "apps/ade", path);
+
 describe("the ADE's layers", () => {
   it.each([
     ["../../agents/model", "view/probe.ts"],
@@ -37,5 +39,26 @@ describe("the ADE's layers", () => {
     ["../../../agents", "view/Probe/probe.ts"],
   ])("accepts %s from %s", async (specifier, filePath) => {
     expect(await findings(specifier, filePath)).toEqual([]);
+  });
+
+  const inside = "src/features/conversation/view/Row";
+  it.each([
+    [`../../${inside}`, "harness/layout/probe.tsx"],
+    [`../${inside}`, "tools/probe.ts"],
+    ["./features/conversation/model/store", "src/probe.tsx"],
+    ["../features/conversation/model", "src/chunks/probe.ts"],
+    ["../../features/conversation/view/Row", "src/app/App/probe.tsx"],
+  ])("rejects %s from %s, which holds no tests", async (specifier, path) => {
+    expect(await findings(specifier, inAde(path))).toEqual([
+      expect.stringContaining("Import a feature through its index.ts."),
+    ]);
+  });
+
+  it.each([
+    [`../../../${inside}`, "test/harness/layout/probe.tsx"],
+    [`../${inside}`, "test/probe.test.ts"],
+    ["./features/conversation", "src/probe.tsx"],
+  ])("accepts %s from %s", async (specifier, path) => {
+    expect(await findings(specifier, inAde(path))).toEqual([]);
   });
 });

@@ -11,15 +11,18 @@ import {
 const agent = (
   name: string | null,
   activity: string,
-  extra: Partial<Pick<LineAgent, "lead" | "needsYou" | "retrying">> = {},
+  extra: Partial<Pick<LineAgent, "lead" | "state" | "retrying">> = {},
 ): LineAgent => ({
   agentId: `agt_${name ?? "x"}`,
   name,
   lead: extra.lead ?? false,
-  needsYou: extra.needsYou ?? false,
+  state: extra.state ?? "working",
   retrying: extra.retrying ?? false,
-  activity: extra.needsYou ? "Needs you" : activity,
+  activity: extra.state === "needsYou" ? "Needs you" : activity,
   startedAtMs: null,
+  tasks: [],
+  unconfirmed: false,
+  waits: [],
 });
 
 const yuna = agent("Yuna", "Thinking", { lead: true });
@@ -33,7 +36,7 @@ const eight = [
   agent("Bora", "Writing"),
   agent("Mira", "Waiting"),
 ];
-const orin = agent("Orin", "Needs you", { needsYou: true });
+const orin = agent("Orin", "Needs you", { state: "needsYou" });
 
 describe("the working line's agents and the form that fits", () => {
   it("shows the first stage that fits, and steps back only with 24 px to spare", () => {
@@ -83,12 +86,21 @@ describe("the working line's agents and the form that fits", () => {
     const retried = eight.map((each) =>
       each.name === "Mira" ? { ...each, retrying: true } : each,
     );
-    expect(orderedAgents(retried).map((each) => each.name)).not.toEqual(
-      orderedAgents(eight).map((each) => each.name),
-    );
     expect(names(retried)).toEqual(names(eight));
     expect(names([...eight, orin])).not.toEqual(names(eight));
     expect(names([agent(null, "Thinking", { lead: true })])).toEqual([]);
+    // One that only waits does nothing now, so it is not read among those at work.
+    expect(names([yuna, agent("Kian", "Waiting", { state: "waiting" })])).toEqual(["Yuna"]);
+  });
+
+  it("lists who needs the owner, then who works, then who only waits", () => {
+    const waiting = agent("Kian", "Waiting", { state: "waiting" });
+    expect(orderedAgents([waiting, yuna, orin, eight[1]!]).map((each) => each.name)).toEqual([
+      "Orin",
+      "Yuna",
+      "Eren",
+      "Kian",
+    ]);
   });
 
   it("times each agent from the message that started its turn", () => {

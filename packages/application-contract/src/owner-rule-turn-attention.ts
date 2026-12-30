@@ -18,6 +18,8 @@ export interface OwnerRuleNextCallSendBacksV1 {
   undelivered: number;
   /** Not sent back, since the owner had ended the rule by then; in none of the counts above. */
   ruleEnded: number;
+  /** Not sent back, since a record opened after the judgment covers it; in none of the counts above. */
+  covered: number;
   /** Of all these, those only the line check found, so not in `count`. */
   foundOnlyByLineCheck: number;
 }

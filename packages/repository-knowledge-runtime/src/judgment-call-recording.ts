@@ -35,6 +35,8 @@ export function recordedJudgmentAsk(input: {
   root: string;
   ask: OwnerRuleTurnAsk;
   call: Omit<JudgmentCallStart, "id" | "at" | "stage">;
+  /** The model a call that asks for the strong tier runs on; without it, `call.model`. */
+  strongModel?: string | null | undefined;
   now: () => Date;
 }): OwnerRuleTurnAsk {
   return async (request) => {
@@ -43,6 +45,9 @@ export function recordedJudgmentAsk(input: {
       at: input.now().toISOString(),
       stage: request.stage,
       ...input.call,
+      ...(request.tier === "strong" && input.strongModel !== undefined
+        ? { model: input.strongModel }
+        : {}),
     };
     // Written beside the call, so the judgment waits for no disk before it asks.
     const started = recordJudgmentCallStart(input.root, start).catch(() => undefined);

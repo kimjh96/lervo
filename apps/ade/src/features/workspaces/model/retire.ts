@@ -7,9 +7,9 @@ import {
 } from "../../../ports";
 
 import { reloadWorkspaces } from "./controller";
-import { finishedSubConversations } from "./decisions";
 import { useKeptChanges } from "./kept-changes";
 import { noteLeftFolders, readLeftFolders } from "./read-left-folders";
+import { finishedSubConversations } from "./session-work";
 import { useWorkspaceStore } from "./store";
 
 /** How long a stopped session may take to end: the session host's 8 s grace, with room. */
@@ -104,8 +104,8 @@ export type RetireStep = "stopping" | "removing";
  * of it works, and the person is not reading it.
  */
 function stillFinished(workspaceId: string, doneAt: string): boolean {
-  const { workspaces, statuses, selected } = useWorkspaceStore.getState();
-  return finishedSubConversations(workspaces, statuses, selected).some(
+  const store = useWorkspaceStore.getState();
+  return finishedSubConversations(store.workspaces, store, store.selected).some(
     (workspace) => workspace.workspaceId === workspaceId && workspace.doneAt === doneAt,
   );
 }
