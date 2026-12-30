@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3ba4566ed31d498d8fb94d92"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Messages about a knowledge cache that Lervo could not store now also cover the snapshot a hook makes, and say when the issue leaves."

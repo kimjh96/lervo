@@ -15,8 +15,8 @@ import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js
 /**
  * What stopped preparations could not store (ADR-0838, item 4). A preparation that ends reports it
  * in its result; one that a deadline or a failure stops has no result, and a hook's snapshot has
- * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches' own and not in it, because theirs may be what is
- * broken.
+ * nobody to give it to, so each leaves one file per cache here. The folder is beside the caches'
+ * own and not in it, because theirs may be what is broken.
  *
  * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
  * is never written over, and is removed only by a try later than its name says, so whatever order
@@ -41,7 +41,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "document-facts": true,
 };
 
-/** One cache that the last preparation to try could not store before it was stopped. */
+/** One cache that the last preparation to try could not store, and had no result to name it in. */
 export interface StoppedPreparationRecord {
   /** When that preparation last tried to store it. */
   at: string;
@@ -177,7 +177,7 @@ function warnOf(failure: RecordFailure, text: (reason: string) => string): void 
 }
 
 /**
- * The last failure that stopped preparations left of each cache. Only a folder that is not there
+ * The last recorded failure to store each cache. Only a folder that is not there
  * means that none left anything.
  */
 export async function readStoppedPreparationRecords(

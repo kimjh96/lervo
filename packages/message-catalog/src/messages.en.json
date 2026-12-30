@@ -45,26 +45,26 @@
   },
   "attention.stoppedPreparation.detail": {
     "defaultMessage": "{cache} · {cause} · last tried at {at}",
-    "description": "One cache a stopped knowledge query or lint could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+    "description": "One cache that a stopped knowledge query or lint, or a hook's knowledge snapshot, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
   },
   "attention.stoppedPreparation.directoryUnsafeNext": {
-    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later query, lint or hook stores the cache, or a query or lint that tries it completes",
     "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
   },
   "attention.stoppedPreparation.oversizeNext": {
-    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, each query and lint prepares again what this cache would hold",
+    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, whatever uses this cache prepares again what it would hold",
     "description": "Next step when a preparation cache is over the size Lervo keeps."
   },
   "attention.stoppedPreparation.unreadDetail": {
     "defaultMessage": "{path} · {reason}",
-    "description": "A record of a stopped query or lint, or the folder of such records, that does not read. path is absolute, reason a fixed code."
+    "description": "A record of a cache that was not stored, or the folder of such records, that does not read. path is absolute, reason a fixed code."
   },
   "attention.stoppedPreparation.unreadNext": {
-    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, what stopped queries and lints could not store is unknown",
-    "description": "Next step when a record of a stopped query or lint does not read."
+    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, which caches could not be stored is unknown",
+    "description": "Next step when a record of a cache that was not stored does not read."
   },
   "attention.stoppedPreparation.writeFailedNext": {
-    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later query, lint or hook stores the cache, or a query or lint that tries it completes",
     "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
@@ -288,11 +288,11 @@
     "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."
   },
   "preparation.stoppedUnrecorded": {
-    "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
+    "description": "Process warning. A stopped knowledge query or lint, or a hook's knowledge snapshot, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
-    "defaultMessage": "Lervo could not remove {record}, which says that a stopped preparation left a cache unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
+    "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
   "sentBackLesson.onFolders": {
