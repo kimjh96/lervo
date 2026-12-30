@@ -511,6 +511,18 @@
     "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change, and none was offered. {cause}: Lervo could not record that this check is missing, so nothing repeats it. `lervo knowledge proposal list` shows what waits.",
     "description": "In a hook's answer to an agent that commits. reason and cause are fixed codes. Nothing reminds of this check later."
   },
+  "records.contentLeft": {
+    "defaultMessage": "There is no Lervo event store in {root}, but files that Lervo recorded beside one are still there. The store may have been lost.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store but still holds content files, which Lervo writes only beside a store. root is the folder."
+  },
+  "records.inRepository": {
+    "defaultMessage": "There is no Lervo event store in this linked worktree. Its repository has one: run the command again with --root {root}.",
+    "description": "A command that reads Lervo's records was run in a Git worktree that has no event store. root is the folder of the repository, which has one."
+  },
+  "records.none": {
+    "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
+  },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."

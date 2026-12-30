@@ -1,8 +1,14 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { createDoctorReport, type DoctorReport, type DoctorScope } from "@lervo/diagnostics";
+import {
+  createDoctorReport,
+  type DoctorReport,
+  type DoctorScope,
+  type MissingEventStore,
+} from "@lervo/diagnostics";
 import { loadProjectManifest } from "@lervo/project";
+import type { EventStore } from "@lervo/storage-contract";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
@@ -11,6 +17,11 @@ import {
   doctorScopeValues,
   parseDoctorScope,
 } from "./doctor-scope.js";
+import {
+  lookForMissingRecords,
+  openRecordedStorage,
+  type MissingRecords,
+} from "./recorded-storage.js";
 import type { CliIo, CliServices } from "./types.js";
 import {
   formatDeliberationInspection,
@@ -48,7 +59,10 @@ function statusLabel(status: DoctorReport["checks"][number]["status"]): string {
   return "unknown";
 }
 
-export function formatDoctorReport(report: DoctorReport): string {
+export function formatDoctorReport(
+  report: DoctorReport,
+  missing: MissingRecords | null = null,
+): string {
   const limitedScopeLabel = doctorScopeLabel(report.scope);
   const reportLabel =
     report.scope === "all"
@@ -71,7 +85,7 @@ export function formatDoctorReport(report: DoctorReport): string {
       (check) =>
         `  ${statusLabel(check.status)}  ${checkLabel(check.checkId)} (${check.observedCount})${
           check.version === undefined ? "" : ` · ${check.version}`
-        }`,
+        }${check.source === undefined || missing === null ? "" : ` · ${missing.message}`}`,
     ),
   ];
   if (report.issues.length > 0) {
@@ -96,7 +110,7 @@ export function formatDoctorReport(report: DoctorReport): string {
 export async function runDoctorCommand(
   args: string[],
   io: CliIo,
-  services: Pick<CliServices, "openProjectStorage" | "inspectDoctorEnvironment">,
+  services: Pick<CliServices, "openExistingProjectStorage" | "inspectDoctorEnvironment">,
 ): Promise<number> {
   let parsed;
   try {
@@ -139,7 +153,7 @@ export async function runDoctorCommand(
   try {
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (parsed.values.deliberation !== undefined) {
-      storage = await services.openProjectStorage(repositoryRoot);
+      storage = await openRecordedStorage(repositoryRoot, services);
       const inspection = await inspectManagedDeliberation({
         storage,
         deliberationId: parsed.values.deliberation,
@@ -152,8 +166,9 @@ export async function runDoctorCommand(
       return inspection.sourceStatus === "consistent" ? 0 : 1;
     }
     let report: DoctorReport;
+    let missing: MissingRecords | null = null;
+    const manifest = await loadProjectManifest(repositoryRoot);
     if (!doctorScopeUsesProjectStorage(scope)) {
-      const manifest = await loadProjectManifest(repositoryRoot);
       const inspections = await services.inspectDoctorEnvironment({
         repositoryRoot,
         projectId: manifest.projectId,
@@ -165,24 +180,31 @@ export async function runDoctorCommand(
         scope,
       });
     } else {
-      storage = await services.openProjectStorage(repositoryRoot);
+      storage = await services.openExistingProjectStorage(repositoryRoot);
+      let events: EventStore | MissingEventStore;
+      if (storage === null) {
+        missing = await lookForMissingRecords(repositoryRoot);
+        events = missing.source;
+      } else events = storage.events;
       const inspections =
         scope === "knowledge"
           ? []
           : await services.inspectDoctorEnvironment({
-              repositoryRoot: storage.paths.repositoryRoot,
-              projectId: storage.manifest.projectId,
+              repositoryRoot,
+              projectId: manifest.projectId,
               scope,
             });
       report = await createDoctorReport({
-        projectId: storage.manifest.projectId,
-        events: storage.events,
+        projectId: manifest.projectId,
+        events,
         inspections,
         scope,
       });
     }
     io.stdout(
-      parsed.values.json ? `${JSON.stringify(report, null, 2)}\n` : formatDoctorReport(report),
+      parsed.values.json
+        ? `${JSON.stringify(report, null, 2)}\n`
+        : formatDoctorReport(report, missing),
     );
     return report.status === "healthy" ? 0 : 1;
   } catch (error) {
