@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-28
-Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (sections 4 and 7: which store answers a queued suspicion, and what a confirmation records), [ADR-0940](0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md) (an answer is also written into the entry that asks)
+Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (sections 4 and 7: which store answers a queued suspicion, and what a confirmation records), [ADR-0940](0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md) (an answer is also written into the entry that asks), [ADR-0887](0887-compare-trees-in-the-resident-check.md) (in a knowledge store view, the commits a turn end checked are checked again)
 Amended by: [ADR-1117](answers/1117-read-the-views-settled-answers-from-its-checkouts-history.md) (the value `own_answers_unreadable` of `answers`), [ADR-1137](answers/1137-let-an-agent-answer-what-the-background-asks.md) (`suspects` and `confirm` with `--background`)
-Related: [ADR-0887](0887-compare-trees-in-the-resident-check.md) (which commits the resident leaves out), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
+Related: [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
 
 ## Context
 

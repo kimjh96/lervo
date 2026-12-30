@@ -49,6 +49,7 @@ A replay on copies of both stores, with the same 78 documents, listed 73 questio
 - Nobody verifies a confirmation, as in ADR-0716. An agent that confirms without reading hides a stale document until one of its paths changes again.
 - The list leaves out commits the resident has not checked yet. It also leaves out missing links and removed paths or code names, which only the stage's own observation finds; those end when the document no longer states them.
 - An answer reaches the view at its next freshness cycle. A checkout's store that drops the answer before that cycle loses it, and the background asks again.
+- A version before this decision reads such an entry as a confirmation of the whole document in the checkout, so after a rollback it can hide an older open suspicion there until the store drops the entry.
 - The answer covers the paths as this checkout has them. A checkout behind the view's HEAD can therefore record an answer that does not apply.
 
 ## Verification
