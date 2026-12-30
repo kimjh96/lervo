@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c0ee97b4d0f199cc42ad719c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Draw only the new row when a message or a tool line arrives in a conversation: before, every row in view was drawn again, which left garbage in memory."
