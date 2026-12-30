@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeFrozenListEntries,
   sha256,
@@ -14,9 +14,7 @@ import {
   withKnowledgeFrozenList,
 } from "@lervo/repository-knowledge";
 import {
-  applyKnowledgeStoreMigration,
   inspectDocumentProposals,
-  planKnowledgeStoreMigration,
   readKnowledgeStore,
   settleAppliedDocumentProposal,
   writeKnowledge,
@@ -25,9 +23,6 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { normalizationProposal } from "../../../packages/repository-knowledge-runtime/test/document-proposal-fixture.js";
-
-import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import {
   knowledgeProposalAttentionItems,
@@ -60,6 +55,7 @@ import {
   DAY_MS,
   GUIDE,
   launchAgent,
+  normalizationProposal,
   PROPOSED,
   proposalEvents,
   roots,

@@ -1,6 +1,10 @@
 // The words that offer stored document proposals to an agent session, within one named length
 // (delivery.md "The offer"). A line is whole or left out, so no answer shows half of an offer.
-import type { InspectedDocumentProposal } from "@lervo/repository-knowledge-runtime";
+import { messageText } from "@lervo/message-catalog";
+import {
+  KNOWLEDGE_PROPOSAL_AGE_DAYS,
+  type InspectedDocumentProposal,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { ThreeWayMerge } from "./knowledge-proposal-git.js";
 import { PROPOSAL_HOLD_HOURS } from "./knowledge-proposal-handing.js";
@@ -27,22 +31,20 @@ function offerLine({ proposal, merge }: Offer): string {
   return `- ${proposal.path} (${proposal.kinds.join(", ")}, stored ${proposal.storedAt}) ${how}.`;
 }
 
-const DECLINE =
-  "decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`";
-const TOUCHED_HEADING = `Lervo holds reviewed proposals for documents this change touches (ADR-0687). Apply each as a separate commit in this pull request, or ${DECLINE}:`;
-const HANDED_HEADING = `Lervo holds reviewed proposals unapplied for 7 days or more for documents no pull request touched, and hands these to you alone (ADR-1154). Apply each as a separate commit in a pull request, or ${DECLINE}. What you leave goes to another agent after ${PROPOSAL_HOLD_HOURS} hours:`;
-
 /** The offer's text; empty for no offers. */
 export function offerText(offers: readonly Offer[]): string {
   const section = (heading: string, lines: readonly Offer[]) =>
     lines.length === 0 ? [] : [heading, ...lines.map(offerLine)];
   return [
     ...section(
-      TOUCHED_HEADING,
+      messageText("proposal.offerTouched", {}),
       offers.filter((offer) => offer.touched),
     ),
     ...section(
-      HANDED_HEADING,
+      messageText("proposal.offerHanded", {
+        days: KNOWLEDGE_PROPOSAL_AGE_DAYS,
+        hours: PROPOSAL_HOLD_HOURS,
+      }),
       offers.filter((offer) => !offer.touched),
     ),
   ].join("\n");

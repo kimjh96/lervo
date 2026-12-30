@@ -6,6 +6,7 @@ import type {
   KnowledgeProposalAgedAttentionItemV1,
   KnowledgeProposalUncheckedAttentionItemV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 import {
@@ -15,6 +16,7 @@ import {
   readKnowledgeStore,
   waitingLinkProposals,
   type WaitingLinkProposals,
+  KNOWLEDGE_PROPOSAL_AGE_DAYS,
 } from "@lervo/repository-knowledge-runtime";
 
 import { PROPOSAL_HOLD_HOURS } from "./knowledge-proposal-handing.js";
@@ -132,7 +134,12 @@ export function knowledgeProposalAttentionItems(
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
-      instruction: `Lervo debt: ${input.aged.count} stored document proposal${input.aged.count === 1 ? "" : "s"} unapplied for 7 days or more (oldest stored ${input.aged.since}). One agent at a time is handed a few of them at its next prompt or commit, and what it leaves goes to another after ${PROPOSAL_HOLD_HOURS} hours; \`lervo knowledge proposal list\` shows them, and nothing waits for the owner.`,
+      instruction: messageText("proposal.aged", {
+        count: input.aged.count,
+        days: KNOWLEDGE_PROPOSAL_AGE_DAYS,
+        since: input.aged.since,
+        hours: PROPOSAL_HOLD_HOURS,
+      }),
     });
   if (input?.unchecked != null)
     items.push({
@@ -165,7 +172,7 @@ export function knowledgeProposalStep(item: { kind: string; since: string }) {
     waitingSince: item.since,
     recommendation:
       item.kind === "knowledge_proposal_aged"
-        ? "Apply or decline each proposal an agent is handed at its next prompt"
+        ? messageText("proposal.agedStep", {})
         : "Let the next proposal check at the commit gate or Stop finish",
     inspectCommand: "lervo knowledge proposal list",
   };

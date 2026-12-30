@@ -1,7 +1,7 @@
 // Checkouts whose knowledge store holds document proposals, and the agent sessions they are offered
 // to. A test file that uses it removes `roots` after each test.
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, knowledgeProposalItemId, sha256 } from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -9,12 +9,34 @@ import {
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 
-import { normalizationProposal } from "../../../packages/repository-knowledge-runtime/test/document-proposal-fixture.js";
-
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { FakeForge, storeRepository } from "./knowledge-store-fixture.js";
 
 export const roots: string[] = [];
+
+/** The store item, the event ID, and the stored bytes of one normalization proposal. */
+export function normalizationProposal(
+  root: string,
+  document: { path: string; baseHash: string | null; proposed: string },
+): { itemId: string; eventId: string; bytes: Uint8Array } {
+  const itemId = knowledgeProposalItemId(
+    `document:${document.path}\0${document.baseHash ?? "absent"}`,
+  );
+  return {
+    itemId,
+    eventId: itemId.replace(/^proposal_/u, "kpr_"),
+    bytes: Buffer.from(
+      `${canonicalJson({
+        schemaVersion: 1,
+        path: document.path,
+        baseHash: document.baseHash,
+        contentHash: sha256(Buffer.from(document.proposed)),
+        checkoutDigest: sha256(root),
+        kinds: ["normalization"],
+      })}\n`,
+    ),
+  };
+}
 
 export const GUIDE = "# Guide\n\nFirst line.\n\nSecond line.\n";
 export const PROPOSED = "# Guide\n\nFirst line, normalized.\n\nSecond line.\n";
