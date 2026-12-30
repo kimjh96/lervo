@@ -13,7 +13,7 @@ import {
 } from "../src/platform/session-host";
 import { reachedHost } from "./reached-host";
 
-/** What a conversation says, in order: each message's words, which name its moment too. */
+/** What a conversation says, in order: each message's words, whose whole part is its moment. */
 type Said = readonly number[];
 
 const said = (from: number, to: number): number[] =>
@@ -29,7 +29,7 @@ const putIn = (all: Said, at: number, more: Said): number[] => [
 const itemAt = (index: Said, place: number): ConversationItem => ({
   kind: "agent_message",
   itemId: `i${place.toString(16)}`,
-  createdAtMs: 1_000 + (index[place] ?? 0),
+  createdAtMs: 1_000 + Math.floor(index[place] ?? 0),
   state: "complete",
   text: `m${index[place]}`,
 });
@@ -191,6 +191,19 @@ describe("a session host that starts again with items put into its index (pli_17
     expect(words().at(-1)).toBe(1_000 + PAGE_ITEMS + 19);
     host.controller.close();
   });
+
+  for (const size of [60, 150])
+    it(`finds that move among last items of one moment: ${size}`, async () => {
+      // The last four share their moment, so after the move a neighbour like it stands at each place.
+      const last = size - 1;
+      const first = [...said(0, size), last + 0.25, last + 0.5, last + 0.75];
+      const host = await hostOf(first);
+      const next = [...putIn(first, 20, [9_001]), ...said(1_000, 1_000 + PAGE_ITEMS + 20)];
+      await host.restart(next);
+      unbroken(next);
+      expect(words().at(-1)).toBe(1_000 + PAGE_ITEMS + 19);
+      host.controller.close();
+    });
 
   it("keeps the rows as they are when nothing moved, though more arrived than one page holds", async () => {
     const first = said(0, 150);
