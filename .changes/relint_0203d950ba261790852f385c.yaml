@@ -2,4 +2,4 @@
 "intentId": "relint_0203d950ba261790852f385c"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "Doctor, trace and knowledge reads no longer create an event store. They say that nothing was recorded, and in a linked worktree they name the repository that has the records."
+"summary": "Doctor, trace, state status and knowledge reads no longer create an event store. They say that the folder has none, and in a linked worktree they name the repository that has one."

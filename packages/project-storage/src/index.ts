@@ -50,4 +50,5 @@ export {
 } from "./change-token-watch.js";
 
 export { createProjectStoragePool } from "./storage-pool.js";
+export { inspectProjectStore, type ProjectStorePresence } from "./store-presence.js";
 export { acquireTransitionLock } from "./transition-file-lock.js";

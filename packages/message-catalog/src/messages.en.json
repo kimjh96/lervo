@@ -491,13 +491,17 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
+  "records.contentLeft": {
+    "defaultMessage": "There is no Lervo event store in {root}, but files that Lervo recorded beside one are still there. The store may have been lost.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store but still holds content files, which Lervo writes only beside a store. root is the folder."
+  },
   "records.inRepository": {
-    "defaultMessage": "This linked worktree keeps no Lervo records of its own. Its repository keeps them: run the command again with --root {root}.",
-    "description": "A command that reads Lervo's records was run in a Git worktree that has none. root is the folder of the repository that has them."
+    "defaultMessage": "There is no Lervo event store in this linked worktree. Its repository has one: run the command again with --root {root}.",
+    "description": "A command that reads Lervo's records was run in a Git worktree that has no event store. root is the folder of the repository, which has one."
   },
   "records.none": {
-    "defaultMessage": "Lervo has recorded nothing in this project yet, and reading makes no store.",
-    "description": "A command that reads Lervo's records was run in a project where Lervo never made its store."
+    "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",

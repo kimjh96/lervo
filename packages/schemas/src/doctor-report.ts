@@ -76,8 +76,12 @@ export const doctorReportSchema = {
           status: doctorStatusSchema,
           observedCount: { type: "integer", minimum: 0 },
           version: { type: "string", minLength: 1 },
-          /** Present when the source the check reads was never made, so its count is of nothing. */
-          source: { type: "string", const: "never_made" },
+          /**
+           * Present when the folder has no event store, so the count is of nothing: `missing` says
+           * only that, `content_left` that recorded files are still there, and `in_repository`
+           * that the linked worktree's repository has a store, which was not checked.
+           */
+          source: { type: "string", enum: ["missing", "content_left", "in_repository"] },
         },
         required: ["checkId", "status", "observedCount"],
         additionalProperties: true,

@@ -11,7 +11,7 @@ import {
   resolveProjectPaths,
   type StatePruneReceipt,
 } from "@lervo/project";
-import { openProjectStorage } from "@lervo/project-storage";
+import { openExistingProjectStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
   cutOffUndoSavesText,
@@ -160,13 +160,15 @@ async function runPrune(input: {
   json: boolean;
   io: CliIo;
 }): Promise<number> {
-  const storage = await openProjectStorage(input.repositoryRoot);
+  // Only an applied prune records an event, so only it may make a store that is not there.
+  const writer = input.apply ? await openProjectStorage(input.repositoryRoot) : null;
+  const storage = writer ?? (await openExistingProjectStorage(input.repositoryRoot));
   try {
     if (input.recover !== undefined) {
       const disposition = await recoverInterruptedStatePrune({
         repositoryRoot: input.repositoryRoot,
         planId: input.recover,
-        eventExists: statePruneEventExists(storage, input.recover),
+        eventExists: storage !== null && statePruneEventExists(storage, input.recover),
       });
       input.io.stdout(
         input.json
@@ -184,7 +186,7 @@ async function runPrune(input: {
       evidence,
       blockers: await retentionBlockers(input.repositoryRoot),
     });
-    if (!input.apply) {
+    if (writer === null) {
       const output = publicStatePrunePlan(current);
       input.io.stdout(
         input.json
@@ -200,7 +202,7 @@ async function runPrune(input: {
       plan: current,
       approval: current.planId,
       evidence,
-      recordEvent: (value) => appendStatePrunedEvent(storage, value),
+      recordEvent: (value) => appendStatePrunedEvent(writer, value),
     });
     input.io.stdout(
       input.json
@@ -209,7 +211,7 @@ async function runPrune(input: {
     );
     return 0;
   } finally {
-    await storage.close();
+    await storage?.close();
   }
 }
 
@@ -286,12 +288,12 @@ export async function runStateCommand(
     }
     const current = await planStateReset(repositoryRoot, action === "reset");
     if (action === "status") {
-      const storage = await openProjectStorage(repositoryRoot);
+      const storage = await openExistingProjectStorage(repositoryRoot);
       let evidence;
       try {
         evidence = await inspectStateRetentionEvidence({ repositoryRoot, storage });
       } finally {
-        await storage.close();
+        await storage?.close();
       }
       const prune = await planStatePrune({
         repositoryRoot,

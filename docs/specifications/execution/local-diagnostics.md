@@ -3,9 +3,19 @@
 Status: `active`
 As of: 2026-12-31
 
-`lervo doctor` and `lervo trace` read one repository's local sources and report what they find. Neither repairs, writes, or sends anything. `@lervo/diagnostics` owns the report contracts, and the CLI modules `doctor-command.ts` and `trace-command.ts` render them.
+`lervo doctor` and `lervo trace` read one repository's local sources and report what they find. Neither repairs, writes, or sends anything. `@lervo/diagnostics` owns the report contracts, and the CLI modules `apps/cli/src/doctor-command.ts` and `trace-command.ts` render them.
 
-Reading makes no store. A project in which Lervo never recorded anything has no event store, and none is made by `lervo doctor`, `lervo trace`, a knowledge query or lint, or the look at the terminal lifecycle outside a turn. `apps/cli/src/recorded-storage.ts` opens the records for a command that has nothing to say without them. It fails with `project_records_missing`, and in a linked worktree the message names the repository that keeps the records. `lervo doctor` still runs its other checks: its event check is `healthy` with a count of 0 and `source: "never_made"`, which a store that holds no event does not have. A query in such a project records no `knowledge.query.answered`.
+Reading makes no store. A folder in which Lervo never recorded anything has no event store, and none is made there by `lervo doctor`, `lervo trace`, `lervo state status`, a `lervo state prune` without `--apply`, a knowledge query or lint, or the look at the terminal lifecycle outside a turn. `apps/cli/src/recorded-storage.ts` opens the records for a command that has nothing to say without them, and that command fails with `project_records_missing`. A query in such a folder records no `knowledge.query.answered`.
+
+That a store is not there does not show that there never was one, so the words say only what was seen. `packages/project-storage/src/store-presence.ts` looks without changing anything, and the event check of `lervo doctor` carries what it found in `source`. A store that holds no event has no `source`.
+
+| `source`        | What was seen                                                                                                               | Event check        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `missing`       | No event store in this folder.                                                                                              | `healthy`, count 0 |
+| `content_left`  | No event store, but files are left in the content store beside it. The store may have been lost.                            | `unknown`, count 0 |
+| `in_repository` | No event store in this linked worktree, but its repository has one. The message names the repository to run the command in. | `unknown`, count 0 |
+
+`content_left` comes first when both hold. An `unknown` event check brings no issue code: nothing is known to be broken, and the message is the next step.
 
 ## `lervo doctor`
 

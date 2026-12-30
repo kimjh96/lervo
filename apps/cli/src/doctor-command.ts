@@ -1,9 +1,14 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { createDoctorReport, type DoctorReport, type DoctorScope } from "@lervo/diagnostics";
-import { messageText } from "@lervo/message-catalog";
+import {
+  createDoctorReport,
+  type DoctorReport,
+  type DoctorScope,
+  type MissingEventStore,
+} from "@lervo/diagnostics";
 import { loadProjectManifest } from "@lervo/project";
+import type { EventStore } from "@lervo/storage-contract";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
@@ -12,7 +17,11 @@ import {
   doctorScopeValues,
   parseDoctorScope,
 } from "./doctor-scope.js";
-import { openRecordedStorage } from "./recorded-storage.js";
+import {
+  lookForMissingRecords,
+  openRecordedStorage,
+  type MissingRecords,
+} from "./recorded-storage.js";
 import type { CliIo, CliServices } from "./types.js";
 import {
   formatDeliberationInspection,
@@ -50,7 +59,10 @@ function statusLabel(status: DoctorReport["checks"][number]["status"]): string {
   return "unknown";
 }
 
-export function formatDoctorReport(report: DoctorReport): string {
+export function formatDoctorReport(
+  report: DoctorReport,
+  missing: MissingRecords | null = null,
+): string {
   const limitedScopeLabel = doctorScopeLabel(report.scope);
   const reportLabel =
     report.scope === "all"
@@ -73,7 +85,7 @@ export function formatDoctorReport(report: DoctorReport): string {
       (check) =>
         `  ${statusLabel(check.status)}  ${checkLabel(check.checkId)} (${check.observedCount})${
           check.version === undefined ? "" : ` · ${check.version}`
-        }${check.source === "never_made" ? ` · ${messageText("records.none", {})}` : ""}`,
+        }${check.source === undefined || missing === null ? "" : ` · ${missing.message}`}`,
     ),
   ];
   if (report.issues.length > 0) {
@@ -154,6 +166,7 @@ export async function runDoctorCommand(
       return inspection.sourceStatus === "consistent" ? 0 : 1;
     }
     let report: DoctorReport;
+    let missing: MissingRecords | null = null;
     const manifest = await loadProjectManifest(repositoryRoot);
     if (!doctorScopeUsesProjectStorage(scope)) {
       const inspections = await services.inspectDoctorEnvironment({
@@ -168,6 +181,11 @@ export async function runDoctorCommand(
       });
     } else {
       storage = await services.openExistingProjectStorage(repositoryRoot);
+      let events: EventStore | MissingEventStore;
+      if (storage === null) {
+        missing = await lookForMissingRecords(repositoryRoot);
+        events = missing.source;
+      } else events = storage.events;
       const inspections =
         scope === "knowledge"
           ? []
@@ -178,13 +196,15 @@ export async function runDoctorCommand(
             });
       report = await createDoctorReport({
         projectId: manifest.projectId,
-        events: storage?.events ?? null,
+        events,
         inspections,
         scope,
       });
     }
     io.stdout(
-      parsed.values.json ? `${JSON.stringify(report, null, 2)}\n` : formatDoctorReport(report),
+      parsed.values.json
+        ? `${JSON.stringify(report, null, 2)}\n`
+        : formatDoctorReport(report, missing),
     );
     return report.status === "healthy" ? 0 : 1;
   } catch (error) {

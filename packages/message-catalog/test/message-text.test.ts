@@ -245,6 +245,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   },
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
+  "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
