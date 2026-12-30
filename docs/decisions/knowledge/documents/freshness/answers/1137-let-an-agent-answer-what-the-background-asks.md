@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amends: [ADR-1064](../1064-let-an-agents-confirmation-answer-the-background.md) (its limit that `suspects` and `confirm` read only the checkout's store)
-Related: [ADR-0716](../0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the queue and `confirm`), [ADR-1025](../1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (how many findings a cycle admits), [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (every waiting suspicion of a document is one question)
+Amends: [ADR-1064](../1064-let-an-agents-confirmation-answer-the-background.md) (its limit that `suspects` and `confirm` read only the checkout's store), [ADR-0940](../0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md) (decision 1: an entry whose every reason is answered covers no older one), [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (decision 1: reading the queue does not stop at such an entry)
+Related: [ADR-0716](../0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the queue and `confirm`), [ADR-1025](../1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (how many findings a cycle admits)
 
 ## Context
 
