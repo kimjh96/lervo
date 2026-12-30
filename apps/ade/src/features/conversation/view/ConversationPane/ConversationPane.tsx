@@ -6,7 +6,7 @@ import { useDrafts } from "../../../../ports";
 import type { LineAgent } from "../../model/working-line";
 import { sentImages } from "../../model/images";
 import { outboxFor } from "../../model/outboxes";
-import type { Carrier } from "../../model/reply-outbox";
+import type { Carrier } from "../../model/reply-sending";
 import type { ReplyOutcome } from "../../model/reply-sending";
 import { useStillOpens } from "../../model/opening";
 import { NO_SESSION, shownSession } from "../../model/shown-session";
@@ -98,7 +98,13 @@ export function ConversationPane(props: {
   const { draftKey } = props;
   const outbox = useMemo(() => outboxFor(drafts, draftKey), [drafts, draftKey]);
   // The outbox outlives this view, and sends what waits in it as the view last knew how.
-  useEffect(() => outbox.connect({ send, check: readsMessages ? checkMessage : undefined }));
+  useEffect(() =>
+    outbox.connect({
+      send,
+      check: readsMessages ? checkMessage : undefined,
+      look: readsMessages ? ownCheck : undefined,
+    }),
+  );
   const line = props.line;
   const working = line.some((agent) => agent.state === "working");
   return (
