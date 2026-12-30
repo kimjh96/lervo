@@ -217,10 +217,35 @@ describe("a line still being written after a held answer", () => {
     expect(room.window.items.map((item) => item.itemId)).toEqual(["s:answer", "s:h1"]);
   });
 
+  it("grows beside the rows, and leaves the rest of the window as it was", () => {
+    const start = {
+      ...windowOf(says("answer"), held("h1"), writing("w1", ""), writing("w2", "")),
+      hasEarlier: true,
+    };
+    const first = write(start, "w1", "The");
+    expect(first.window.hasEarlier).toBe(true);
+    const more = write(write(first.window, "w1", " run").window, "w2", "One", " line");
+    expect(write(first.window, "w1", " run").window.items).toBe(first.window.items);
+    const second = write(more.window, "w1", "\nended.");
+    expect(second.window).toMatchObject({ hasEarlier: true, grown: { w2: "One line" } });
+    expect(second.window.grown).not.toHaveProperty("w1");
+    expect(roomView(second.window, "agt_lead", []).window.hasEarlier).toBe(true);
+  });
+
+  it("holds back no other item, and nothing after a notice that is no hold", () => {
+    const running = { ...tool("t1"), state: "streaming" } as ConversationItem;
+    expect(rows(windowOf(says("answer"), held("h1"), running))).toContain("t1");
+    const items = [says("a1"), mark("n1", "context_compacted"), writing("w1", "The run")];
+    expect(rows(windowOf(...items))).toContain("w1");
+    const past = [says("answer"), held("h1"), mark("n1", "context_compacted")];
+    expect(rows(windowOf(...past, writing("w1", "The run")))).not.toContain("w1");
+  });
+
   it("has its row at its first words in any other turn", () => {
     const next = [says("answer"), held("h1"), ended("e1"), writing("w1", "")];
     const asked = [says("answer"), held("h1"), user("u2"), writing("w1", "")];
-    for (const items of [[says("a1"), writing("w1", "")], next, asked]) {
+    const told = [says("answer"), held("h1"), peer("p1"), writing("w1", "")];
+    for (const items of [[says("a1"), writing("w1", "")], next, asked, told]) {
       const { window, arrived } = write(windowOf(...items), "w1", "The run");
       expect(arrived).toEqual([["w1"]]);
       expect(rows(window)).toContain("w1");
