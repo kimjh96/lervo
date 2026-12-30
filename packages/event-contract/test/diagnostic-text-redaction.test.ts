@@ -59,6 +59,17 @@ describe("diagnostic text redaction", () => {
     ["Error: token: hunter22", "Error: token: [redacted]"],
     ["secrets: token: hunter22 host=db", "secrets: [redacted] host=db"],
     ['{"secrets": {"token": "hunter22"}, "user": "bo"}', '{"secrets": [redacted]}, "user": "bo"}'],
+    // A value that ends as a name's separator does: padded base64, before the next name.
+    [
+      "api_token = ZGVmZ2hpamts==\npassword = hunter22",
+      "api_token = [redacted] | password = [redacted]",
+    ],
+    ["TOKEN=aGVsbG8xMjM=\nPASSWORD='my hunter22'", "TOKEN=[redacted] | PASSWORD=[redacted]"],
+    [
+      "client_secret=YWJjZGU= password = hunter22",
+      "client_secret=[redacted] password = [redacted]",
+    ],
+    ['password="token: a hunter22"', "password=[redacted]"],
     ["DB=password=hunter22 host=db", "DB=password=[redacted] host=db"],
     ["error:password:hunter22", "error:password:[redacted]"],
     ['stderr: "password=hunter22 host=db"', 'stderr: "password=[redacted] host=db"'],
@@ -80,6 +91,9 @@ describe("diagnostic text redaction", () => {
   });
 
   it("keeps the values of names that are not sensitive", () => {
+    expect(redactDiagnosticText("Error: token: aGVsbG8=\n    at src/sum.test.ts:12:3")).toBe(
+      "Error: token: [redacted] | at src/sum.test.ts:12:3",
+    );
     const text = `Error: expected: 3, received: "four" at src/sum.test.ts:12:3 {"status": "failed"}`;
     expect(redactDiagnosticText(text)).toBe(text);
   });
