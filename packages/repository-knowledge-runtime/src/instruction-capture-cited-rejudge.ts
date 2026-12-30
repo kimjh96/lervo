@@ -27,6 +27,7 @@ import {
   type RuleSourceCitedSection,
   type UnreadRuleSource,
 } from "./instruction-capture-rule-source.js";
+import { StoredContentUnreadNow } from "./stored-object-failure.js";
 
 /** What the independent check answered about one rule; `deferred` stops the pass. */
 export type CitedRuleJudgment =
@@ -60,6 +61,21 @@ export function residentRestatesDivergedRule(
       (id) => id === CITED_SECTION_MISSING || id.startsWith(RESTATEMENT_REASON_PREFIX),
     ),
   );
+}
+
+/** The rule's record is there and did not open now, so whether it is in force is not known. */
+const UNREAD_NOW = Symbol("unread_now");
+
+async function ruleNow(
+  read: (path: string) => Promise<string | null>,
+  path: string,
+): Promise<string | null | typeof UNREAD_NOW> {
+  try {
+    return await read(path);
+  } catch (error) {
+    if (error instanceof StoredContentUnreadNow) return UNREAD_NOW;
+    throw error;
+  }
 }
 
 /** At most this many rules are judged in one cycle; each is one provider call. */
@@ -178,7 +194,8 @@ function settled(
 /**
  * Judges again each rule whose cited sections changed since it last agreed with them, up to the
  * cycle's limit, in rule ID order. A section that returned to the text the rule agreed with clears
- * its divergence without a call. A rule no longer in force is not judged, and a rule whose last
+ * its divergence without a call. A rule no longer in force is not judged, one whose record does not
+ * open is passed over until the next cycle, and a rule whose last
  * judgment failed waits `FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS` while the rules after it are.
  */
 export async function rejudgeCitedRules(input: {
@@ -210,9 +227,12 @@ export async function rejudgeCitedRules(input: {
       });
       if (!due) continue;
     }
-    const content = await input.readRule(
+    const content = await ruleNow(
+      input.readRule,
       `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${source.ruleId}.md`,
     );
+    // Its marks stay and it stays due, for the next cycle; attention names the store as unreadable.
+    if (content === UNREAD_NOW) continue;
     const instruction = content === null ? null : ruleInstruction(content);
     if (instruction === null) {
       // A rule out of force asks nothing of agents, so a divergence of it is no debt either.
