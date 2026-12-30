@@ -16,7 +16,9 @@ export function preloadParticipantsMenu(): void {
 
 /** The participants menu, from its chunk (`useMenuChunk`). */
 export function ParticipantsMenu(props: ParticipantsMenuProps) {
-  const View = useMenuChunk(chunk, props.onClose);
+  const state = useMenuChunk(chunk, props.onClose);
+  if (state.kind !== "loaded") return null;
+  const View = state.view;
   // motion: Overlays: command palette, menus, popovers
-  return View === null ? null : <View {...props} />;
+  return <View {...props} />;
 }

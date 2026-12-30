@@ -4,8 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
-const footer = vi.hoisted(() => ({ stops: [] as number[] }));
-const nothing = () => null;
+import { Frame } from "../src/app/Frame/Frame";
+
+const { footer, nothing } = vi.hoisted(() => ({
+  footer: { stops: [] as number[] },
+  nothing: () => null,
+}));
 
 vi.mock("../src/features/connection", () => ({
   FooterNotices: ({ stops }: { stops: number }) => {
@@ -68,8 +72,7 @@ vi.mock("../src/ports", () => ({
 vi.mock("../src/app/MainArea", () => ({ MainArea: nothing }));
 vi.mock("../src/app/TitleBar", () => ({ TitleBar: nothing }));
 
-it("hands the footer the agents whose work a restart stops", async () => {
-  const { Frame } = await import("../src/app/Frame/Frame");
+it("hands the footer the agents whose work a restart stops", () => {
   renderToStaticMarkup(createElement(Frame));
   expect(footer.stops).toEqual([1]);
 });
