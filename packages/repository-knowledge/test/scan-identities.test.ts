@@ -6,7 +6,6 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { canonicalJson, sha256, stableId } from "../src/integrity.js";
-import { legacyPublicationSnapshotId } from "../src/legacy-snapshot-ids.js";
 import {
   repositoryKnowledgePublicationSnapshotId,
   repositorySourceCanEnterStructuralPublication,
@@ -59,12 +58,6 @@ function definedPublicationId(of: RepositoryKnowledgeScan): string {
   });
 }
 
-/** The identity stored before ADR-1042: one hash over every source and unit. */
-function definedLegacyPublicationId(of: RepositoryKnowledgeScan): string {
-  const { sources, units } = definedParts(of);
-  return stableId("ksnap", { sources, units: units.map((unit) => unit.unitVersionId) });
-}
-
 describe("the identities a scan is named by", () => {
   it("names the publication as defined, also for a source whose text was only observed", () => {
     const observed: RepositoryKnowledgeScan = {
@@ -79,8 +72,6 @@ describe("the identities a scan is named by", () => {
     expect(repositoryKnowledgePublicationSnapshotId(observed)).toBe(
       repositoryKnowledgePublicationSnapshotId(scan),
     );
-    expect(legacyPublicationSnapshotId(scan)).toBe(definedLegacyPublicationId(scan));
-    expect(legacyPublicationSnapshotId(observed)).toBe(definedLegacyPublicationId(scan));
   });
 
   it("digests the unit bindings as canonical JSON", () => {

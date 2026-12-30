@@ -245,7 +245,7 @@ describe("freshness document pages", () => {
     expect(statuses({ paths: ["src/b.ts"], names: [] })).toEqual(["ready", "incomplete"]);
   });
 
-  it("returns null when one part with one path is over the bound", () => {
+  it("splits into smaller parts when one part does not fit beside a path", () => {
     const bound = freshnessRequestBytesBound(30_000);
     // One paragraph of about 9,000 bytes is one part, within the 10,000-byte document share, but
     // not beside this path's evidence.
@@ -254,9 +254,89 @@ describe("freshness document pages", () => {
     );
     const text = `# Large\n\n## Big\n\n${paragraph.join("\n")}\n\n${sections(60)}`;
     const bundle = bundleOf(text, { "src/a.ts": "+a\n".repeat(3_000) });
-    expect(freshnessRequestPages(bundle, bound)).toBeNull();
+    const pages = freshnessRequestPages(bundle, bound) ?? [];
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages)
+      expect(freshnessGenerationRequestBytes(page)).toBeLessThanOrEqual(bound);
+    // One row of a path's diff that is over the bound alone is never split.
+    const row = bundleOf(text, { "src/a.ts": `+${"a".repeat(bound)}\n` });
+    expect(freshnessRequestPages(row, bound)).toBeNull();
     // With a small path the same document pages.
     expect(freshnessRequestPages(bundleOf(text, { "src/a.ts": "+a\n" }), bound)).not.toBeNull();
+  });
+
+  it("tells beside each part what became of the files that part names (ADR-1134)", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    const says = {
+      "wait-clock.ts": "The clock is `wait-clock.ts`.",
+      "history-reader.mjs": "The history reader reads it back.",
+      queue: "What waits stands in the `queue`.",
+      "plain-token.ts": "A token comes from `plain-token.ts`.",
+    };
+    const text = ["# Large", ...Object.values(says)]
+      .map((line, index) => `${line}\n\n${index === 0 ? "" : sections(40)}`)
+      .join("\n## Next\n\n");
+    const listing = {
+      unread: 9,
+      lines: ["src/core: 9 changed"],
+      namedMore: 2,
+      unchangedMore: 1,
+      named: [
+        { name: "wait-clock.ts", files: ["gone from src/core/wait-clock.ts"] },
+        {
+          name: "history-reader.mjs",
+          files: ["moved-and-changed src/a.mjs → src/history-reader.mjs (change not read)"],
+        },
+        {
+          name: "queue",
+          files: ["modified src/web/queue.ts (change not read)", "not changed src/queue.ts"],
+        },
+        { name: "plain-token.ts", files: ["not changed src/core/plain-token.ts"] },
+      ],
+    };
+    const bundle: FreshnessEvidenceBundleV1 = {
+      ...bundleOf(text, { "src/a.ts": "+a\n" }),
+      directories: [
+        {
+          path: "src",
+          beforeTree: "a".repeat(40),
+          afterTree: "b".repeat(40),
+          examined: 10,
+          omitted: 0,
+          nextCursor: null,
+          listing,
+        },
+      ],
+    };
+    const pages = freshnessRequestPages(bundle, bound)!;
+    expect(pages.length).toBeGreaterThan(1);
+    const unread = { "history-reader.mjs": "src/history-reader.mjs", queue: "src/web/queue.ts" };
+    let told = 0;
+    for (const { directories, document } of pages) {
+      const { named = [], notRead = [], ...rest } = directories[0]!.listing!;
+      const holds = (name: string) => document.text.includes(says[name as keyof typeof says]);
+      expect(rest).toEqual({ unread: 9, lines: listing.lines, namedMore: 2, unchangedMore: 1 });
+      expect(named).toEqual(listing.named.filter(({ name }) => holds(name)));
+      // A statement can rest on an unread change without the name, so its path stands beside.
+      expect(notRead).toEqual(
+        Object.entries(unread).flatMap(([name, path]) => (holds(name) ? [] : [path])),
+      );
+      told += named.length;
+    }
+    expect(told).toBe(listing.named.length);
+  });
+
+  it("takes the part size that needs the fewest requests (ADR-1134)", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    // One long section. Beside a part of half a request only one path fits, so each part is asked
+    // about twice; beside a smaller part both fit.
+    const text = `# Large\n\n## Only\n\n${sections(80).replaceAll(/## Section \d+\n\n/gu, "")}`;
+    const both = { "src/a.ts": "+a\n".repeat(900), "src/b.ts": "+b\n".repeat(900) };
+    const pages = freshnessRequestPages(bundleOf(text, both), bound)!;
+    expect(pages.map((page) => page.changedPaths.length)).toEqual([2, 2]);
+    expect(pages.flatMap((page) => body(page))).toEqual(
+      Array.from({ length: text.split("\n").length - 1 }, (_, i) => i + 2),
+    );
   });
 
   it("never splits the sections of a document with unresolved references", () => {

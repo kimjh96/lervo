@@ -254,6 +254,7 @@ export {
 } from "./document-staleness-state.js";
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
+export { MAXIMUM_JOINED_CHANGE_BYTES } from "./document-freshness-joined-suspicion.js";
 export {
   compileFoundFreshnessEvidence,
   freshnessEvidencePathAllowed,
@@ -322,6 +323,7 @@ export { documentFreshnessWritingContract } from "./document-freshness-checks.js
 export { documentFreshnessSelectedOutput } from "./document-freshness-output.js";
 export {
   documentFreshnessGenerationInstruction,
+  documentFreshnessListingInstruction,
   documentFreshnessResponseContract,
   type DocumentFreshnessEvidenceCitation,
   type DocumentFreshnessProposal,

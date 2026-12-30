@@ -42,9 +42,20 @@ const PROMPT =
 const PAGE_PROMPT =
   "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or one part of one changed path's diff, named by its diffPart, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
 
-/** The review's system prompt for `page`: the page sentence only on a page of a split request. */
+/**
+ * ADR-1134: told only of a folder that a list tells of, so what the list leaves out is not read as
+ * missing evidence, and what it shows is.
+ */
+const LISTING_PROMPT =
+  "An entry of untrustedSourceData.directories with a listing is a changed folder with too many changed files to supply: listing.lines counts them by subfolder, the changedPaths below the folder are whole, and listing.unread files are told by the list alone. Judge every statement the document makes about the folder against the list and those changes. Disagree when either shows a statement to be wrong. listing.named tells what became of every file below the folder that has a name the document writes, also of those that did not change. It settles where something stands: a statement is wrong when its file is gone or moved from the place it gives, and it holds while one file with that name still stands there, whatever became of the others. A statement that gives a place where none of them stood is about another file, which is no ground to disagree. Disagree as well when a statement gives a value, a condition, or a behavior that a file marked (change not read), or one in listing.notRead, holds, because its change is not supplied. Disagree also when a statement about a file fits none of those told and more files have its name than are told, or when nothing here names the file and listing.namedMore counts names left out. The files of names that listing.unchangedMore counts did not change. That other unread changes are not supplied is by itself no ground to disagree.";
+
+/** The review's system prompt for `page`: each further sentence only when it applies. */
 export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1): string {
-  return page.page === undefined ? PROMPT : `${PROMPT} ${PAGE_PROMPT}`;
+  return [
+    PROMPT,
+    ...(page.page === undefined ? [] : [PAGE_PROMPT]),
+    ...(page.directories.some(({ listing }) => listing !== undefined) ? [LISTING_PROMPT] : []),
+  ].join(" ");
 }
 
 /** The reviewer's verdict and its reason, which a disagreement hands to the next question. */

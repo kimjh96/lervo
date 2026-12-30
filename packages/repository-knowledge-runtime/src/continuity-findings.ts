@@ -57,6 +57,8 @@ export type ContinuityFindingCode =
   | "continuity_unobserved"
   | "continuity_stale"
   | "resident_not_running"
+  /** The record of who runs here is there and does not read, so whether one runs is unknown. */
+  | "resident_health_unread"
   | "resident_cycle_failed"
   | "hook_runtime_unavailable"
   | "replica_diverged"
@@ -305,7 +307,9 @@ export function localContinuityFindings(input: {
   stateObservedAt: string | null;
   /** The state's own next deadline; null when only a change was due. */
   stateDueAt?: string | null;
+  /** Null when the resident's health did not read; `residentHealthFailure` then says why. */
   residentRunning: boolean | null;
+  residentHealthFailure?: string | null;
   hookRuntime: "current" | "unavailable" | "unknown";
   replicaDiverged: boolean;
   /** The reason a degraded resident heartbeat reports, such as `event_schema_outdated`. */
@@ -348,6 +352,12 @@ export function localContinuityFindings(input: {
     findings.push({ code: "continuity_stale", severity: "attention", detail });
   if (!held && input.expected && input.residentRunning === false && host?.kind !== "host_serving")
     findings.push({ code: "resident_not_running", severity: "attention", detail });
+  if (input.expected && (input.residentHealthFailure ?? null) !== null)
+    findings.push({
+      code: "resident_health_unread",
+      severity: "attention",
+      detail: input.residentHealthFailure!,
+    });
   if (host?.kind === "host_stalled")
     findings.push({ code: "host_resident_scan_stalled", severity: "attention", detail: null });
   if (input.hookRuntime === "unavailable")
