@@ -356,6 +356,11 @@ Landings wait for runners more than for their checks: 10.6 of the 19.3 hours tha
 - [ ] The ADE jobs take the verdict of an earlier run on identical inputs, and a run of a closed pull request ends itself (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when it is on `main` and one run there took an ADE verdict.
 - [ ] The wait and the median landing are measured for a day after the merge, by the scripts that measured the day before (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when both are lower, or when the next largest load is named with its minutes.
 
+Waits did not fall that day, because more pull requests ran: 27,773 of 28,800 runner minutes were used from 2026-12-29T23:30Z to 2026-12-30T23:30Z, 14,153 of them by the tests of pull request runs. [ADR-1159](../../decisions/operations/services/merge-admission/1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) leaves the dependents of a change to the landing that verifies them anyway:
+
+- [ ] The runner wait of the next five landings is written beside that of the five before, 57, 43, 32, 91, and 84 minutes (Remi, `pli_11ec38ad8e4ff48ca633b54d`). Done when all ten are recorded.
+- [ ] A day's landing median, its share of waiting, and the breaks only a landing found are measured by the same scripts (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when they are recorded beside the days before.
+
 [ADR-1142](../../decisions/operations/services/test-reuse/1142-repeat-tests-on-ci-only-while-few-checks-wait.md) lets agents repeat test files on CI instead of the owner's Mac, while few checks wait:
 
 - [ ] A day of use is compared with the day before: the time repetitions took on the Mac and the wait of pull request checks (Remi, `pli_d67e1d820907b6e2b3c7a64b`). Done when both are recorded, with the minutes the wait grew if it did.
