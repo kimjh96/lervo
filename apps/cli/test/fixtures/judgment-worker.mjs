@@ -19,6 +19,8 @@ process.on("message", async (request) => {
   const root = request.call.repositoryRoot;
   if (root.endsWith("ends")) process.exit(3);
   if (root.endsWith("silent")) return;
+  if (root.endsWith("arguments"))
+    return process.send({ id, ok: true, result: process.argv.slice(2) });
   if (root.endsWith("gives-way"))
     return abandoned.set(id, () => process.send({ id, ok: true, result: null }));
   if (root.endsWith("fails"))

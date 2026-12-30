@@ -12,6 +12,7 @@ import {
   residentJudgmentProcess,
   type ResidentJudgmentProcess,
 } from "../src/resident-judgment-process.js";
+import { JUDGMENT_WORKER_FLAG } from "../src/resident-judgment-worker.js";
 
 const WORKER = resolve(import.meta.dirname, "fixtures/judgment-worker.mjs");
 const started: ChildProcess[] = [];
@@ -111,6 +112,22 @@ it("says which way a process could not start", async () => {
     code: "resident_judgment_process_unstarted",
     detail: "Lervo could not start the process that judges beside the cycles: ENOENT.",
   });
+});
+
+it("starts this CLI's own worker with the flag it serves under", async () => {
+  vi.stubEnv("LERVO_CLI_ENTRY", WORKER);
+  const own = residentJudgmentProcess();
+  try {
+    const { signal } = new AbortController();
+    expect(await own.judge("memory_canon", call("arguments"), { signal, onFailure })).toEqual([
+      "knowledge",
+      "worker",
+      JUDGMENT_WORKER_FLAG,
+    ]);
+  } finally {
+    own.stop();
+    vi.unstubAllEnvs();
+  }
 });
 
 it("waits for a stopped repository's pass to give way, but not for one that stands still", async () => {

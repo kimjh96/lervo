@@ -57,5 +57,7 @@ With the bundled CLI on a scratch repository, the process started 33 and 53 seco
 
 - `apps/cli/test/resident-judgment-process.test.ts`: a pass goes on while the resident's loop is held; one process for every repository and judgment, and another after it ended; a failure that did not end a pass; a process that cannot start; a stop.
 - `apps/cli/test/resident-judgment-worker.test.ts`: passes beside each other, one given up, and the end of the resident.
+- `packages/repository-knowledge-runtime/test/resident-judgments.test.ts`: one pass of each judgment: its provider, its store opened and closed, a store that takes no write, a failure kept as its step's, and a stop that is none.
+- `apps/cli/test/knowledge-host-residents.test.ts`: every resident of a host is given the host's one process that judges.
 - `packages/repository-knowledge-runtime/test/resident-decision-comparison.test.ts`: the requests a pass read in another process.
 - `packages/repository-knowledge-runtime/test/resident-memory-canon.test.ts`: the watch of the store, and a failure the pass's record could not keep.
