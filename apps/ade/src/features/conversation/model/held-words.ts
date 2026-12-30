@@ -30,11 +30,14 @@ export const NONE_HELD: HeldWords = { lines: new Map(), lineOf: new Map() };
 const notes = (item: ConversationItem, code: string): boolean =>
   item.kind === "lervo_notice" && item.code === code;
 
+/** Whether a message is one line, which is what a held turn is asked to end with (ADR-0985). */
+const isOneLine = (text: string): boolean => !text.trim().includes("\n");
+
 /**
- * The words each session says between the mark of its held answer and its turn's end, so the answer
- * stays the turn's last message. They fold and are never dropped: a third of them ran past 260
- * characters, and some held a new fact or a question (ADR-0985). What else the agent does there,
- * such as its tool lines and questions, shows as ever.
+ * The lines each session writes between the mark of its held answer and its turn's end, so the answer
+ * stays the turn's last message. They fold and are never dropped. A message of several lines is no
+ * closing line but a report newer than the answer, so it shows, and what follows it starts a new
+ * line. What else the agent does there, such as its tool lines and questions, shows as ever.
  *
  * The owner writing, or a message delivered to the session, ends the fold, since what follows
  * answers them. Another speaker between the words starts a new line, so a folded message always
@@ -60,6 +63,10 @@ export function heldWords(
     if (held.has(lane) && speaks !== speaker) held.set(lane, undefined);
     speaker = speaks;
     if (item.kind !== "agent_message" || !held.has(lane) || plain.has(item.itemId)) continue;
+    if (!isOneLine(item.text)) {
+      held.set(lane, undefined);
+      continue;
+    }
     const line = held.get(lane) ?? item.itemId;
     held.set(lane, line);
     lines.set(line, (lines.get(line) ?? 0) + 1);

@@ -104,6 +104,21 @@ describe("the words after an answer a hook held (ADR-0985)", () => {
     });
   });
 
+  it("shows a report of several lines, and folds the closing lines on each side of it", () => {
+    const report = "The run ended.\n\n- 40 of 40 passed.";
+    const items = [
+      says("answer"),
+      held("h1"),
+      says("w1"),
+      says("w2", "  One line, with space around it.\n"),
+      says("report", report),
+      says("w3"),
+      ended("e1"),
+    ];
+    expect(linesOf(items)).toEqual({ w1: ["w1", "w2"], w3: ["w3"] });
+    expect(linesOf([says("answer"), held("h1"), says("report", report), ended("e1")])).toEqual({});
+  });
+
   it("keeps the answer when the agent sends it again after the hold", () => {
     const items = [user("u1"), says("a1", "Done."), held("h1"), says("a2", "Done."), ended("e1")];
     expect(repeatedMessages(items).size).toBe(0);

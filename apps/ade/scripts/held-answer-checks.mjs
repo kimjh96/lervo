@@ -10,6 +10,9 @@ import { settle } from "./page-settle.mjs";
 const FIRST = "Next I read the record this fix belongs to.";
 const SECOND = "The record is closed, and nothing else is open.";
 const ANSWER = "The flaky test is fixed.";
+/** A report newer than the answer, of several lines. */
+const REPORT = "The run on the server ended.\n\n- 40 of 40 passed.\n- The record is closed.";
+const REPORTED = "The run on the server ended.";
 /** The call the agent ran between its two messages. */
 const BETWEEN = "lervo work done";
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
@@ -102,6 +105,25 @@ export const heldAnswerChecks = (theme, open) => [
       const [grown, joined] = await heights(page, 2);
       assert.ok(Math.abs(grown - before) <= TOLERANCE, `${theme}: the line grew to ${grown} px`);
       assert.equal(joined, 0, `${theme}: a message that joined holds ${joined} px of its own`);
+    },
+  ],
+  [
+    `a report of several lines after a held answer shows last, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await drive(page, "answerIsHeld");
+      await drive(page, "saysAfterHold", 0, "held_first", FIRST);
+      await drive(page, "saysAfterHold", 1, "held_report", REPORT);
+      assert.equal(
+        await line(page, 1).count(),
+        1,
+        `${theme}: the closing line did not stay folded`,
+      );
+      assert.deepEqual(
+        await order(page, [ANSWER, FIRST, REPORTED]),
+        [[ANSWER], [REPORTED]],
+        `${theme}: the report is not the last message that shows`,
+      );
     },
   ],
   [
