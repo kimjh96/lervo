@@ -158,14 +158,12 @@ export class RowsDraft {
     this.#giveVersions(owner, which, ...values);
   }
 
-  /** `owner`'s versions with this text need not be looked at again to search it. */
-  searched(owner: string, contentHash: string): void {
-    const which = "owner = ? AND content_hash = ? AND searched = 0";
-    for (const row of this.#versions(which, owner, contentHash))
-      this.#toggle(unsearchedOf(owner), row);
-    this.#database
-      .prepare(`UPDATE versions SET searched = 1 WHERE ${which}`)
-      .run(owner, contentHash);
+  /** The version's text need not be opened again to search it. */
+  searched(itemId: string, version: number): void {
+    const which = "item_id = ? AND version = ? AND searched = 0";
+    for (const row of this.#versions(which, itemId, version))
+      this.#toggle(unsearchedOf(row.owner), row);
+    this.#database.prepare(`UPDATE versions SET searched = 1 WHERE ${which}`).run(itemId, version);
   }
 
   #versions(which: string, ...values: (string | number)[]) {

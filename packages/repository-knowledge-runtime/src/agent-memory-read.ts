@@ -5,7 +5,11 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import { keepLearnedAgentMemory, readAgentMemoryRows } from "./agent-memory-rows.js";
+import {
+  keepLearnedAgentMemory,
+  readAgentMemoryItemRows,
+  readAgentMemoryRows,
+} from "./agent-memory-rows.js";
 import type { LearnedAgentMemory } from "./agent-memory-rows-draft.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
@@ -138,10 +142,7 @@ export async function readAgentMemoryItems(
   itemIds: readonly string[],
 ): Promise<StoredAgentMemory[]> {
   if (itemIds.length === 0) return [];
-  const wanted = new Set(itemIds);
-  const items = readAgentMemoryRows(storage, agentId, null).flatMap(({ contentHash, ...row }) =>
-    contentHash === null || !wanted.has(row.itemId) ? [] : [{ ...row, contentHash }],
-  );
+  const items = readAgentMemoryItemRows(storage, [...new Set(itemIds)]);
   const { entries } = await readItems(storage, items);
   return entries.filter(({ entry }) => entry.agentId === agentId);
 }

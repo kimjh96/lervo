@@ -15,7 +15,7 @@ import {
   type KnowledgeStoreEvent,
 } from "@lervo/repository-knowledge";
 
-import { addAgentTexts, findAgentTexts, type FoundAgentText } from "./agent-memory-found-rows.js";
+import { addAgentTexts, findAgentTexts, type IndexedAgentText } from "./agent-memory-found-rows.js";
 import {
   AgentMemoryRowsDamaged,
   transaction,
@@ -79,6 +79,7 @@ function rebuild(database: DatabaseSync, storage: KnowledgeStoreStorage): Knowle
     "requests",
     "texts",
     "words",
+    "found",
   ])
     database.exec(`DELETE FROM ${table}`);
   const { ledger, seq, eventHash } = readKnowledgeStoreAtPlace(storage);
@@ -211,6 +212,19 @@ export function readAgentMemoryRows(
   ]);
 }
 
+/** The items `itemIds` name as the store holds them now, without those it removed or never had. */
+export function readAgentMemoryItemRows(
+  storage: KnowledgeStoreStorage,
+  itemIds: readonly string[],
+): { itemId: string; contentHash: string; version: number }[] {
+  return withRows(storage, (database) =>
+    itemIds.flatMap((itemId) => {
+      const { contentHash = null, version = 0 } = itemNow(database, itemId) ?? {};
+      return contentHash === null ? [] : [{ itemId, contentHash, version }];
+    }),
+  );
+}
+
 /** A version with a text that no recall of its agent looked at yet. */
 export interface UnsearchedAgentMemory {
   readonly itemId: string;
@@ -241,76 +255,116 @@ export function readUnsearchedAgentMemory(
         owner,
       );
       requireHeld(database, unsearchedOf(owner), rows);
-      return rows.flatMap(({ contentHash, itemIsTheirs, ...row }) =>
-        contentHash === null
-          ? []
-          : [
-              {
-                ...row,
-                contentHash,
-                itemIsTheirs: itemIsTheirs === 1,
-                current: itemNow(database, row.itemId)?.contentHash === contentHash,
-              },
-            ],
-      );
+      return rows.flatMap(({ contentHash, itemIsTheirs, ...row }) => {
+        if (contentHash === null) return [];
+        const current = itemNow(database, row.itemId)?.contentHash === contentHash;
+        return [{ ...row, contentHash, itemIsTheirs: itemIsTheirs === 1, current }];
+      });
     }),
   );
 }
 
-/** A version of the asking agent's that a word asked for was found in. */
-export interface FoundAgentMemory extends FoundAgentText {
-  readonly itemId: string;
-  /** The newest version that gave the item this text. */
-  readonly version: number;
+/** A text of the asking agent's that a word asked for was found in. */
+export interface FoundAgentMemory extends IndexedAgentText {
+  /** How many of the words asked for it is found by. */
+  readonly score: number;
+  /** Whether its item holds this text now. */
   readonly current: boolean;
 }
 
+/** Whether an indexed text is still `agentId`'s: an ID that proved another agent since takes it. */
+function stillTheirs(
+  database: DatabaseSync,
+  agentId: string,
+  text: IndexedAgentText,
+  item: ReturnType<typeof itemNow>,
+): boolean {
+  const [kept] = all<{ contentHash: string | null; owner: string }>(
+    database,
+    "SELECT content_hash AS contentHash, owner FROM versions WHERE item_id = ? AND version = ?",
+    text.itemId,
+    text.version,
+  );
+  if (kept?.contentHash === text.contentHash) {
+    if (kept.owner === agentId) return true;
+    if (item?.proven === 1 && item.owner === kept.owner) return false;
+  }
+  throw new AgentMemoryRowsDamaged("A text of an agent has no version that gave it.");
+}
+
 /**
- * The texts of `agentId` that hold any of `words`, by how many of them and then the newest first:
- * all with the same number, until at least `count` are found. With a conversation, only texts
- * written in it.
+ * The first `count` texts of `agentId` that hold any of `words`, by how many of them and then the
+ * newest first, of one conversation when it is named; and how many versions with a text no recall
+ * looked at, which these texts cannot be from.
  */
 export function findAgentMemory(
   storage: KnowledgeStoreStorage,
   asked: { agentId: string; words: readonly Uint8Array[]; conversationId: string | null },
   count: number,
-): FoundAgentMemory[] {
+): { found: FoundAgentMemory[]; unsearched: number } {
+  const { agentId, words, conversationId } = asked;
   return withRows(storage, (database) => {
-    const { agentId, words, conversationId } = asked;
-    const texts = findAgentTexts(database, agentId, words).filter(
-      (text) => conversationId === null || text.conversationId === conversationId,
+    const found: FoundAgentMemory[] = [];
+    for (const text of findAgentTexts(database, agentId, words)) {
+      if (found.length === count) break;
+      if (conversationId !== null && text.conversationId !== conversationId) continue;
+      const item = itemNow(database, text.itemId);
+      if (stillTheirs(database, agentId, text, item))
+        found.push({ ...text, current: item?.contentHash === text.contentHash });
+    }
+    const [waiting] = all<{ count: number }>(
+      database,
+      `SELECT COUNT(content_hash) AS count FROM versions WHERE owner IN (?, ?) AND searched = 0`,
+      agentId,
+      UNKNOWN_OWNER,
     );
-    const least = texts[Math.min(count, texts.length) - 1]?.score ?? 0;
-    return texts
-      .filter(({ score }) => score >= least)
-      .map((text) => {
-        const [newest] = all<{ itemId: string; version: number }>(
-          database,
-          `SELECT item_id AS itemId, version FROM versions
-           WHERE content_hash = ? AND owner = ? ORDER BY version DESC, item_id LIMIT 1`,
-          text.contentHash,
-          agentId,
-        );
-        if (newest === undefined)
-          throw new AgentMemoryRowsDamaged("A text of an agent has no version that gave it.");
-        const current = itemNow(database, newest.itemId)?.contentHash === text.contentHash;
-        return { ...text, ...newest, current };
-      })
-      .sort((left, right) => right.score - left.score || right.version - left.version);
+    return { found, unsearched: waiting?.count ?? 0 };
   });
 }
 
-/**
- * Keeps whose each opened text is: its item's owner where the ID proves it, else that text's. With
- * the texts a recall of an agent looked at, those that are the agent's are found by their words
- * from now on, and none of them is looked at again.
- */
+/** Keeps whose each opened text is: its item's owner where the ID proves it, else that text's. */
 export function keepLearnedAgentMemory(
   storage: KnowledgeStoreStorage,
   learned: readonly LearnedAgentMemory[],
-  looked?: { agentId: string; texts: ReadonlyMap<string, AgentMemoryEntry> },
 ): void {
-  if (learned.length === 0 && (looked === undefined || looked.texts.size === 0)) return;
+  if (learned.length > 0) learnInto(storage, learned, () => undefined);
+}
+
+/** A version whose text a recall opened. */
+export type LookedAgentMemory = Omit<IndexedAgentText, "conversationId"> & {
+  readonly entry: AgentMemoryEntry;
+};
+
+/**
+ * Keeps whose each text is that a recall of `agentId` opened, and the words those of the agent are
+ * found by, so no recall of the agent opens them again to search them.
+ */
+export function keepSearchedAgentMemory(
+  storage: KnowledgeStoreStorage,
+  agentId: string,
+  looked: readonly LookedAgentMemory[],
+  learned: readonly LearnedAgentMemory[],
+): void {
+  if (looked.length === 0) return;
+  learnInto(storage, learned, (database, draft) => {
+    const ownerOf = database.prepare(
+      "SELECT owner FROM versions WHERE item_id = ? AND version = ?",
+    );
+    const theirs = looked.filter(({ itemId, version }) => {
+      const kept = ownerOf.get(itemId, version) as { owner: string } | undefined;
+      return kept?.owner === agentId;
+    });
+    const written = theirs.filter(({ entry }) => entry.agentId === agentId);
+    addAgentTexts(database, agentId, written);
+    for (const { itemId, version } of theirs) draft.searched(itemId, version);
+  });
+}
+
+function learnInto(
+  storage: KnowledgeStoreStorage,
+  learned: readonly LearnedAgentMemory[],
+  then: (database: DatabaseSync, draft: RowsDraft) => void,
+): void {
   withAgentMemoryDatabase(storage, (database) =>
     transaction(database, "BEGIN IMMEDIATE", () => {
       const head = keptHead(database) ?? rebuild(database, storage);
@@ -318,15 +372,7 @@ export function keepLearnedAgentMemory(
       for (const { itemId, contentHash, agentId, provenById } of learned)
         if (provenById) draft.itemOwner(itemId, agentId);
         else draft.textOwner(itemId, contentHash, agentId);
-      if (looked !== undefined) {
-        const { agentId, texts } = looked;
-        addAgentTexts(
-          database,
-          agentId,
-          new Map([...texts].filter(([, entry]) => entry.agentId === agentId)),
-        );
-        for (const contentHash of texts.keys()) draft.searched(agentId, contentHash);
-      }
+      then(database, draft);
       draft.settle();
     }),
   );

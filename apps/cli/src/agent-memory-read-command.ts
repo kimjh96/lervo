@@ -87,8 +87,8 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
 
 /**
  * What the read commands know of the `current` entries they were asked for: which items canon holds
- * back, so
- * no version of them is given as memory, and which no check against the owner rules settled.
+ * back, so no version of them is given as memory, and which no check against the owner rules
+ * settled.
  */
 async function canonView(
   storage: Parameters<typeof readAgentMemory>[0],

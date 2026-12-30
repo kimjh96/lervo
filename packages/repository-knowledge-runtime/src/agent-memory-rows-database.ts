@@ -57,18 +57,20 @@ const FORM = [
   `CREATE TABLE versions (
     item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT, owner TEXT NOT NULL,
     searched INTEGER NOT NULL, PRIMARY KEY (item_id, version)) WITHOUT ROWID`,
-  "CREATE INDEX versions_unsearched ON versions (owner) WHERE searched = 0",
-  "CREATE INDEX versions_text ON versions (content_hash, owner)",
+  "CREATE INDEX versions_owner ON versions (owner, searched)",
   "CREATE TABLE owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID",
   `CREATE TABLE rules (
     item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID`,
   "CREATE TABLE requests (request_id TEXT PRIMARY KEY) WITHOUT ROWID",
   `CREATE TABLE texts (
     number INTEGER PRIMARY KEY, agent TEXT NOT NULL, content_hash TEXT NOT NULL,
-    conversation TEXT, held TEXT NOT NULL, UNIQUE (agent, content_hash))`,
+    item_id TEXT NOT NULL, version INTEGER NOT NULL, conversation TEXT, held TEXT NOT NULL,
+    UNIQUE (agent, content_hash))`,
   `CREATE TABLE words (
-    agent TEXT NOT NULL, word BLOB NOT NULL, next BLOB NOT NULL, texts BLOB NOT NULL,
-    held TEXT NOT NULL, PRIMARY KEY (agent, word)) WITHOUT ROWID`,
+    number INTEGER PRIMARY KEY, agent TEXT NOT NULL, word BLOB NOT NULL, next BLOB NOT NULL,
+    texts TEXT NOT NULL, held TEXT NOT NULL, UNIQUE (agent, word))`,
+  `CREATE TABLE found (
+    word INTEGER NOT NULL, text INTEGER NOT NULL, PRIMARY KEY (word, text)) WITHOUT ROWID`,
 ] as const;
 
 /** Runs `run` in one transaction that `begin` starts, and undoes it when `run` fails. */
