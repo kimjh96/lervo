@@ -177,13 +177,11 @@ describe("the changes of a folder (ADR-1070)", () => {
   });
 
   it.each([
-    ["goes with its nearest files while they fit one request", 0],
-    ["goes with the named files alone when the rest would take several requests", 60],
-  ])("the list %s (ADR-1134)", async (_, sections) => {
-    const section = (at: number) =>
-      `\n## Part ${at}\n\n${"The part keeps its count. ".repeat(20)}\n`;
+    ["goes with its nearest files while they fit one request", 0, 16],
+    ["goes with the named files alone when the rest would take several requests", 300, 1],
+  ])("the list %s (ADR-1134)", async (_, sentences, files) => {
     const f = await documented({
-      says: `See \`part7.ts\`.\n${Array.from({ length: sections }, (_part, at) => section(at)).join("")}`,
+      says: `See \`part7.ts\`. ${"The part keeps its count. ".repeat(sentences)}`.trim(),
     });
     for (let index = 0; index < 300; index += 1)
       await f.write(`src/part${index}.ts`, `export const part = ${index};\n`);
@@ -197,8 +195,7 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(pages).toHaveLength(1);
     const read = new Set(pages.flatMap((page) => page.changedPaths.map(({ path }) => path)));
     expect(read).toContain("src/part7.ts");
-    if (sections === 0) expect(read.size).toBe(16);
-    else expect([...read]).toEqual(["src/part7.ts"]);
+    expect(read.size).toBe(files);
   });
 
   it("reads the policy below .lervo and leaves the store's records out", async () => {
