@@ -21,14 +21,14 @@ import {
 type Stage = "derive" | "check";
 const provider = vi.hoisted(() => ({
   calls: [] as string[],
+  /** The host gives no call a place, as while a foreground turn runs. */
+  full: false,
   /** Runs as a call of the stage does, and may throw as the ended provider process would. */
   during: (_stage: string): void => {},
 }));
 vi.mock("../src/provider-admission.js", () => ({
-  acquireKnowledgeProviderAdmission: async () => ({
-    observationHash: `sha256:${"0".repeat(64)}`,
-    release: async () => {},
-  }),
+  acquireKnowledgeProviderAdmission: async () =>
+    provider.full ? null : { observationHash: `sha256:${"0".repeat(64)}`, release: async () => {} },
 }));
 vi.mock("../src/provider-failure-pause.js", () => ({ pauseKnowledgeProviderFailure: vi.fn() }));
 vi.mock("../src/background-provider.js", () => ({
@@ -67,6 +67,7 @@ beforeEach(async () => {
   roots.push(home);
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", home);
   provider.calls = [];
+  provider.full = false;
   provider.during = () => {};
 });
 afterEach(async () => {
@@ -140,6 +141,16 @@ it("keeps the proposal of a rule whose check was cut, and asks only for the chec
 
   expect(await cycle(root, nextMinute)).toMatchObject({ status: "placed" });
   expect(provider.calls).toEqual(["derive", "check", "check", "check"]);
+});
+
+it("spends no attempt of a call the host held back before it ran", async () => {
+  const root = await storeRepository();
+  provider.full = true;
+  expect(await cycle(root, now)).toMatchObject({ status: "waiting" });
+  expect((await readKnowledgeRuleEnforcementState(root)).attempts).toEqual({});
+  expect(provider.calls).toEqual([]);
+  provider.full = false;
+  expect(await cycle(root, nextMinute)).toMatchObject({ status: "placed" });
 });
 
 it("still spends the attempt of a call the provider ran and then became unavailable for", async () => {
