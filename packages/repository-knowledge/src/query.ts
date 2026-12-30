@@ -28,7 +28,10 @@ import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { StoppedPatchReadings } from "./stopped-patch-readings.js";
-import { settlingStoppedPreparation } from "./stopped-preparation.js";
+import {
+  settlingStoppedPreparation,
+  type UnstoredPreparationReport,
+} from "./stopped-preparation.js";
 import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { TaskCanon } from "./task-canon.js";
 import type {
@@ -58,6 +61,8 @@ export class RepositoryKnowledgeQueryIndex {
      * scan it reached (ADR-0838), or the files its patch finished (ADR-0990), are stored then.
      */
     signal?: AbortSignal;
+    /** "result" for a caller whose output names the caches that were not stored (ADR-0838). */
+    unstoredTo?: UnstoredPreparationReport | undefined;
   }): Promise<RepositoryKnowledgeQueryIndex> {
     const signal = input.signal;
     const root = resolve(input.repositoryRoot);
@@ -118,11 +123,13 @@ export class RepositoryKnowledgeQueryIndex {
       });
       const unstoredPreparationCaches =
         kept === undefined ? [] : await storePreparation({ store: kept, fresh, ranker });
+      // A deadline that passed while the caches were stored leaves nobody to hear the result.
+      signal?.throwIfAborted();
       return { corpus, ranker, unstoredPreparationCaches };
     };
     const { corpus, ranker, unstoredPreparationCaches } = await (store === undefined
       ? stored()
-      : settlingStoppedPreparation({ root, store }, stored));
+      : settlingStoppedPreparation({ root, store, unstoredTo: input.unstoredTo }, stored));
     return new RepositoryKnowledgeQueryIndex({
       ...corpus,
       unstoredPreparationCaches,
@@ -226,10 +233,12 @@ export async function queryRepositoryKnowledge(input: {
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   ranker?: RepositoryKnowledgeQueryRanker;
   signal?: AbortSignal;
+  unstoredTo?: UnstoredPreparationReport;
 }): Promise<KnowledgeQueryResult> {
   const index = await RepositoryKnowledgeQueryIndex.prepare({
     repositoryRoot: input.repositoryRoot,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.unstoredTo === undefined ? {} : { unstoredTo: input.unstoredTo }),
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
