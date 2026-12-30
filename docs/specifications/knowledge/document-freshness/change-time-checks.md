@@ -16,7 +16,7 @@ The gate prints the documents the commit makes suspect, at most eight, summary d
 
 When Lervo's own `pre-commit` hook is not installed, the provider hook runs the same check before a commit command. It checks every change the command may commit, staged or not, and says so. Its check stops 250 ms before the provider hook's 1.5-second bound, so a check past it records itself as unchecked. That record names no start commit, because the command may switch branches before it commits. A gate that cannot finish prints one line, such as `Lervo could not check documents for this commit (staged_paths_unavailable); the turn end, else the resident, checks it.` It records an unchecked change. Its reason codes are `relation_web_missing`, `deadline_exceeded`, `store_unavailable`, and `staged_paths_unavailable` (Git could not list the staged paths).
 
-The commit gate never reports a new header relation (`Supersedes:` and the rest), because the stored web predates the commit. It also never reports a summary-set change. The turn end reports both.
+The commit gate never reports a new header relation (`Supersedes:` and the rest), because the stored web predates the commit. It also never reports a summary-set change. The turn end reports both. A summary-set change that held nothing is told to the session's next turn, from each checkout the turn ended in (`packages/repository-knowledge/src/document-freshness-unresolved.ts`).
 
 ## Agent commands
 
@@ -45,7 +45,7 @@ The turn end also looks for documents nothing leads to ([ADR-1088](../../../deci
 - The set keeps the names a turn was told of in `unlinkedDocuments`. A turn end in the same checkout does not name one again until it was linked in between.
 - The names only the second `Stop` found, and those a notice counted without listing, stand in `unlinkedUntoldDocuments` until the next turn is told. Those its line lists join `unlinkedDocuments`, and the others leave the set. A turn that writes a document no line listed is asked about it.
 - The second `Stop` looks at the whole turn again: it drops what the turn linked and adds what it wrote after the first `Stop`. It holds nothing. A look that fails is recorded as unchecked.
-- The session's next turn is told once. The prompt that delivers the line marks the set with `unlinkedToldAt`. A prompt that cannot read the sets says `freshness_turn_delta_unread`. A checkout that is gone is left out, and another checkout is named beside each path.
+- The session's next turn is told once (`apps/cli/src/terminal-freshness-next-turn.ts`). The prompt that delivers the line marks the set with `unlinkedToldAt`. A prompt that cannot read the sets says `freshness_turn_delta_unread`, also one the provider wrote itself, since the turn it opens may set a damaged store aside. A checkout that is gone is left out, and another checkout is named beside each path.
 - A document that was unlinked before gets the question from the first managed turn that writes it. Until then only the count of [repository health](../../execution/operating-attention/repository-health.md) shows it.
 
 ## Resident check
