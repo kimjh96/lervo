@@ -66,17 +66,20 @@ export function ownerRuleTurnCheckInTurnRequest(input: {
   };
 }
 
-/** What a check's answer comes to. Any deviation from the contract is a `TypeError`, never a guess. */
+/**
+ * What a check's answer comes to. Any deviation from the contract is a `TypeError`, never a guess:
+ * grounds without a word in them, too, neither break a rule nor keep it.
+ */
 export function parseOwnerRuleTurnCheckInTurn(value: unknown): "violation" | "no_violation" {
   const answer = value as Partial<Record<"schemaVersion" | "clause" | "breaks" | "kept", unknown>>;
-  const words = (given: unknown) => given === null || typeof given === "string";
+  const words = (given: unknown) => typeof given === "string" && given.trim() !== "";
   if (
     typeof value !== "object" ||
     value === null ||
     answer.schemaVersion !== 1 ||
-    typeof answer.clause !== "string" ||
-    !words(answer.breaks) ||
-    !words(answer.kept)
+    !words(answer.clause) ||
+    !(answer.breaks === null || words(answer.breaks)) ||
+    !(answer.kept === null || words(answer.kept))
   )
     throw new TypeError("The owner rule check in its turn is invalid.");
   return answer.breaks !== null && answer.kept === null ? "violation" : "no_violation";

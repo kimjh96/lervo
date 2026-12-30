@@ -7,7 +7,7 @@ This page records how often the check of a suspected owner rule break was wrong,
 
 ## Sample and reading
 
-The turns are those of two projects that ended from 2026-12-25 to 2026-12-29T16:00Z, in a random order fixed before the earlier samples, after the ones those had used. The installed first judgment ran again on 1,050 of them, each read whole. What it suspected is the sample, at most two breaks a rule and four a turn. Left out were the promise requirement, `6521fb1a`, whose scope was being clarified, and the conversation language, which has a section of its own below. This gave 409 cases.
+The turns are those of two projects that ended from 2026-12-25 to 2026-12-29T16:00Z, in a random order fixed before the earlier samples, after the ones those had used. The installed first judgment ran again on 1,050 of them, each read whole. What it suspected is the sample, at most two breaks a rule and four a turn. Left out were the promise requirement, `6521fb1a`, whose scope was being clarified, the conversation language, which has a section of its own below, and an agent's own instructions, which this page does not measure. This gave 409 cases.
 
 Orin read 201 of them: every case that either check confirmed at least once, and 40 drawn at random from the 248 that neither did, mixed. The reader did not know how the cases were chosen or what any model had answered. The answers were frozen before the reading was opened. 61 broke the rule, 138 did not, and 2 could not be told. 11 of the 61 are from the first project and 50 from the second. The cases come from 25 sessions.
 
@@ -70,11 +70,14 @@ The question was written after the wrong answers of these samples were read, whi
 
 ## A day
 
-Two projects made 14,819 judgment calls on 2026-12-29 and read and wrote about 214 million tokens with them. Of 1,796 checks, 969 were of a running turn's lines and keep the old question. 1,244 calls judged a turn at its end. At 0.42 suspected breaks a turn, as in the sample (442 in 1,050 turns), about 520 checks a day change, which is 7.7 million tokens more. At 4 dollars a million tokens read, 0.2 read from the cache, and 20 written, a check costs about 0.06 dollars and the day about 29. The agents of the two projects cost about 4,160 dollars in the day before 2026-12-29T18:49Z, counted from the transcripts on disk at the same prices.
+Two projects made 14,819 judgment calls on 2026-12-29 and read and wrote about 214 million tokens with them. Of 2,443 checks, 969 were of a running turn's lines, 647 of a commit's words, and 25 of words written after a hold; those keep the old question. The other 802 checked a turn at its end. 1,244 calls judged a turn at its end. At 0.42 suspected breaks a turn, as in the sample (442 in 1,050 turns), about 520 checks a day change, which is 7.7 million tokens more. At 4 dollars a million tokens read, 0.2 read from the cache, and 20 written, a check costs about 0.06 dollars and the day about 29. The agents of the two projects cost about 4,160 dollars in the day before 2026-12-29T18:49Z, counted from the transcripts on disk at the same prices.
 
 ## Limits
 
 - One reader read each case once, long ones in extracts. No second reading measured the agreement.
 - The built check's answers cover the 201 read cases. A case outside them that it would newly confirm is not counted.
+- An agent's own instructions are checked the same way and were not in the sample: of the 1,050 turns, 932 had been given some, and the sampler passed over what was suspected of them. On 2026-12-29 they were 113 of 514 suspected breaks, promises left out.
+- The gain on the conversation language rests on four breaks. A second reader, who had not seen this page, read those four as breaks too.
+- Records were left out of 161 of the 196 read cases that were given a turn. Of those that broke nothing, the check confirmed 24.0 of 109 there and 6.5 of 25 where all were shown.
 - The turns are of Claude Code. The strong tier of Codex was not asked.
 - How many of an installed day's holds are wrong, and what a hold costs or saves, is not known yet.

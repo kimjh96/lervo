@@ -20,7 +20,7 @@ Two causes were found by asking again about the same words:
 
 - **The check reads the item in its turn.** Beside the rule and the item with the quoted part, it is given what the turn was asked (its prompt, at most 6,000 characters), the agent's messages, its tool calls as the judgment reads them, and open work records with their done-when: the 40 of the session's conversation that changed last, and every other one that the turn's words name by ID, whoever holds it.
 - **It copies its grounds.** It answers with the rule's clause (`clause`), the words of the item that break it or null (`breaks`), the words or the record that keep the rule or null (`kept`), and one sentence (`why`).
-- **Code decides.** A break is confirmed when `breaks` holds words and `kept` is null. An answer outside the contract leaves the check unfinished, as before.
+- **Code decides.** A break is confirmed when `breaks` holds words and `kept` is null. An answer outside the contract, blank grounds among them, leaves the check unfinished, as before.
 - **It is asked on the provider's strong tier.** The judgment stays on the fast tier.
 - **A stretch that is not a whole ended turn keeps the old check.** That is the line check of a running turn, the words written after a hold, a turn too long to be read whole, and a provider without a transcript reading. What such a stretch leaves out would read as left undone.
 - **No rule is told apart.** No list, ID, or pattern chooses the check.
@@ -58,12 +58,14 @@ Wrong confirmations fell by 28.0 (95% interval 5.5 to 61.0), and the missed shar
 - **Four of nine confirmations are still wrong,** 34.0 of 77.0 that could be told, where 62.0 of 83.5 were.
 - **For some rules it is wrong more often.** On `f7df1e7e` it confirmed 7.0 wrongly instead of 4.5 of 15, and caught 5.5 instead of 1.0 of 6.
 - **One reader, once.** Long cases were read in extracts, and no second reading measured the agreement.
-- **The line check of a running turn is unchanged and unmeasured here.** It made 969 of 1,796 checks on 2026-12-29.
-- **The check is not told what the bound of 40 records left out.** A record of the conversation that is older than those and not named can keep a duty the check calls broken. How often is not measured.
+- **An agent's own instructions are not measured.** The new check decides their breaks too, but the sample held owner rules alone. On 2026-12-29 they were 113 of 514 suspected breaks, 22%, promises left out.
+- **Checks outside a whole ended turn are unchanged and unmeasured here.** Of 2,443 checks on 2026-12-29, 969 were of a running turn's lines, 647 of a commit's words, and 25 of words written after a hold.
+- **A prompt can hide a hold.** When a new prompt comes after a hold and before the agent writes again, the words after it get the new check. That order was made in a test and occurred in none of 445 real stretches after a hold.
+- **The check is not told what the bound of 40 records left out.** A record of the conversation that is older than those and not named can keep a duty the check calls broken. Records were left out in 161 of the 196 read cases that were given a turn. The check was not wrong more often there: on 24.0 of 109 that broke nothing, against 6.5 of 25 where all were shown.
 - **What the judgment never suspects stays missed.** Of 40 cases that neither check confirmed, 7 were real. A strong model judging the first 60 turns suspected 5 breaks, 2 of which the fast one had not, and the new check confirmed neither.
 - **A model the owner chose for background work wins in the resident,** and the strong tier of Codex is not measured.
 
 ## Verification
 
 - **Tests.** The request, which records reach it, and what each answer comes to (`packages/repository-knowledge/test/owner-rule-turn-check.test.ts`). Which check a stretch gets, and where the prompt is read (`packages/repository-knowledge-runtime/test/owner-rule-turn-check.test.ts`). A `Stop` that ends a turn whose other message keeps the rule (`apps/cli/test/turn-judgment-stop.test.ts`).
-- **After install.** On one installed day: the breaks a turn's end confirmed, each read by an agent other than the author of this change, with the number of checks, their models, tokens, and time.
+- **After install.** On one installed day: the breaks a turn's end confirmed, each read by an agent other than the author of this change, with the number of checks, their models, tokens, and time. Breaks of an agent's own instructions are counted apart from those of owner rules (pli_b460818d297487b842a8d244).

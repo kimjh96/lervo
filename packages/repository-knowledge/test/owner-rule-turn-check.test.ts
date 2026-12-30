@@ -105,7 +105,11 @@ describe("the check of a suspected break in its turn (ADR-1133)", () => {
     ["nothing", null],
     ["another version", { ...answer, schemaVersion: 2 }],
     ["no clause", { ...answer, clause: undefined }],
+    ["a clause without a word", { ...answer, clause: " " }],
     ["a break that is no words", { ...answer, breaks: true }],
+    ["an empty break", { ...answer, breaks: "" }],
+    ["a blank break", { ...answer, breaks: " \n" }],
+    ["an empty keeping", { ...answer, kept: "" }],
     ["no word on what was looked for", { ...answer, kept: undefined }],
   ])("refuses an answer that holds %s", (_name, given) => {
     expect(() => parseOwnerRuleTurnCheckInTurn(given)).toThrow(TypeError);
