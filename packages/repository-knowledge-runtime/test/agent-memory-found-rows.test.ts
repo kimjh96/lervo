@@ -39,6 +39,8 @@ const conversations = [`wsp_${"c".repeat(24)}`, `wsp_${"d".repeat(24)}`];
 
 /** The first event schema version that writes an agent's memory to a store. */
 const WRITES_AGENT_MEMORY = 21;
+/** For a test that writes more texts than one recall looks through. */
+const MANY_TEXTS_TIMEOUT_MS = 120_000;
 /** Few enough changes that one version may hold them. */
 const VERSION_ITEMS = 200;
 
@@ -375,72 +377,75 @@ it("skips a found text it cannot read, counts it, and fills its place", async ()
   );
 });
 
-it("goes on with the replaced texts past its limit at the next recall", async () => {
-  const storage = await store();
-  const subjects = Array.from(
-    { length: RECALL_REPLACED_LIMIT / 2 + 1 },
-    (_, count) => `l/${count}`,
-  );
-  for (const take of ["one", "two", "three"])
+it(
+  "goes on with the replaced texts past its limit at the next recall",
+  async () => {
+    const storage = await store();
+    const subjects = Array.from(
+      { length: RECALL_REPLACED_LIMIT / 2 + 1 },
+      (_, count) => `l/${count}`,
+    );
+    for (const take of ["one", "two", "three"])
+      await publishMany(
+        storage,
+        subjects.map((subject) => entry(subject, `Take ${take} of the ledger.`)),
+      );
+    expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 2 });
+    const next = await recall(storage, "one", RECALL_REPLACED_LIMIT);
+    expect(next.missed).toEqual(nothingMissed);
+    expect(next.found).toHaveLength(subjects.length);
+    expect(next.opened).toBeLessThanOrEqual(subjects.length + 2);
+  },
+  MANY_TEXTS_TIMEOUT_MS,
+);
+
+it(
+  "begins from a common word's newest texts and says when an older one could be missed",
+  async () => {
+    const storage = await store();
+    const old = [
+      entry("old/both", "Fold the ledger rarely."),
+      entry("old/one", "Fold the ledger."),
+    ];
+    await publish(storage, old);
     await publishMany(
       storage,
-      subjects.map((subject) => entry(subject, `Take ${take} of the ledger.`)),
+      Array.from({ length: WORD_TEXTS_LIMIT }, (_, count) => entry(`n/${count}`, "Fold it.")),
     );
-  expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 2 });
-  const next = await recall(storage, "one", RECALL_REPLACED_LIMIT);
-  expect(next.missed).toEqual(nothingMissed);
-  expect(next.found).toHaveLength(subjects.length);
-  expect(next.opened).toBeLessThanOrEqual(subjects.length + 2);
-});
-
-it("begins from a common word's newest texts and says when an older one could be missed", async () => {
-  const storage = await store();
-  const old = [entry("old/both", "Fold the ledger rarely."), entry("old/one", "Fold the ledger.")];
-  await publish(storage, old);
-  await publishMany(
-    storage,
-    Array.from({ length: WORD_TEXTS_LIMIT }, (_, count) => entry(`n/${count}`, "Fold it.")),
-  );
-  await publish(storage, [entry("new/one", "Fold the ledger once.")]);
-  await recall(storage, "warm");
-  // `fold` is in 1,027 texts. An old text that the other word leads to counts it all the same.
-  const both = await recall(storage, "fold ledger", 3);
-  expect(both.found[0]).toMatchObject({ text: "Fold the ledger once.", score: 2 });
-  expect(
-    both.found
-      .slice(1)
-      .map(({ text, score }) => `${text} ${score}`)
-      .sort(),
-  ).toEqual(["Fold the ledger rarely. 2", "Fold the ledger. 2"]);
-  expect(both.missed).toEqual(nothingMissed);
-  // The newest are found whatever was passed over.
-  expect((await recall(storage, "fold", 5)).missed).toEqual(nothingMissed);
-  // One more than there are of both words could be any text with the common one.
-  const more = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 5);
-  expect(more.found).toHaveLength(WORD_TEXTS_LIMIT + 1);
-  expect(more.missed).toEqual({ ...nothingMissed, unsearched: 3 });
-  // One was, as the last of as many as were read is of a version that gave the one passed over too.
-  const whole = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 1);
-  expect(whole.found).toEqual(more.found);
-  expect(whole.missed).toEqual(more.missed);
-  // So could a text of a conversation that none of the newest is of.
-  expect((await recall(storage, "fold", 1, conversations[1])).missed.unsearched).toBe(3);
-});
-
-it("sees a lost row past a word's newest texts when another word leads to its text", async () => {
-  const storage = await store();
-  await publish(storage, [entry("old/both", "Fold the ledger rarely.")]);
-  await publishMany(
-    storage,
-    Array.from({ length: WORD_TEXTS_LIMIT }, (_, count) => entry(`n/${count}`, "Fold it.")),
-  );
-  const found = (await recall(storage, "fold rarely", 1)).found;
-  expect(found).toMatchObject([{ text: "Fold the ledger rarely.", score: 2 }]);
-  // `fold` is the word that every text holds.
-  const fold = "(SELECT word FROM found GROUP BY word ORDER BY count(*) DESC LIMIT 1)";
-  inRows(storage.directory, `DELETE FROM found WHERE version = 1 AND word = ${fold}`);
-  expect((await recall(storage, "fold rarely", 1)).found).toEqual(found);
-});
+    await publish(storage, [entry("new/one", "Fold the ledger once.")]);
+    await recall(storage, "warm");
+    // `fold` is in 1,027 texts. An old text that the other word leads to counts it all the same.
+    const both = await recall(storage, "fold ledger", 3);
+    expect(both.found[0]).toMatchObject({ text: "Fold the ledger once.", score: 2 });
+    expect(
+      both.found
+        .slice(1)
+        .map(({ text, score }) => `${text} ${score}`)
+        .sort(),
+    ).toEqual(["Fold the ledger rarely. 2", "Fold the ledger. 2"]);
+    expect(both.missed).toEqual(nothingMissed);
+    // The newest are found whatever was passed over.
+    expect((await recall(storage, "fold", 5)).missed).toEqual(nothingMissed);
+    // One more than there are of both words could be any text with the common one.
+    const more = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 5);
+    expect(more.found).toHaveLength(WORD_TEXTS_LIMIT + 1);
+    expect(more.missed).toEqual({ ...nothingMissed, unsearched: 3 });
+    // One was, as the last of as many as were read is of a version that gave the one passed over too.
+    const whole = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 1);
+    expect(whole.found).toEqual(more.found);
+    expect(whole.missed).toEqual(more.missed);
+    // So could a text of a conversation that none of the newest is of.
+    expect((await recall(storage, "fold", 1, conversations[1])).missed.unsearched).toBe(3);
+    // A row that is lost past the newest ones shows when another word leads to its text. `fold` is
+    // the word that every text holds.
+    const { found } = await recall(storage, "fold rarely", 1);
+    expect(found).toMatchObject([{ text: "Fold the ledger rarely.", score: 2 }]);
+    const fold = "(SELECT word FROM found GROUP BY word ORDER BY count(*) DESC LIMIT 1)";
+    inRows(storage.directory, `DELETE FROM found WHERE version = 1 AND word = ${fold}`);
+    expect((await recall(storage, "fold rarely", 1)).found).toEqual(found);
+  },
+  MANY_TEXTS_TIMEOUT_MS,
+);
 
 it("finds a text in effect before another of its version that is not, also past the last", async () => {
   const storage = await store();
