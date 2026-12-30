@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0257444b8ff33868e6905a5e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep a conversation's messages still when they arrive as its view opens"

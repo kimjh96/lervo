@@ -14,4 +14,4 @@ Handoffs recorded by the reviewed direct-message trigger that [ADR-0560](../../.
 
 `assignment.handoff.acknowledged` records assignment ID, handoff ID, exact recipient agent ID, acknowledgment time, and resulting assignment revision after the recipient-coordinate state transition commits.
 
-The local transition validates the active agent coordinate and role contract but does not authenticate a human principal. It upgrades only `acknowledgementState`; delivery, attention, understanding, action, lease, approval, verification, and completion remain separate.
+The local transition validates the active agent coordinate and role contract but does not authenticate a human principal. It sets only the handoff's `acknowledgedAt`; delivery, attention, understanding, action, lease, approval, verification, and completion remain separate.

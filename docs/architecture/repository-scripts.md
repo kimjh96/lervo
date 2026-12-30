@@ -54,11 +54,9 @@ Package and workflow entrypoints translate arguments, invoke one owner, render a
 
 A module reaching the long-module threshold requires the exact-content review defined by the [code convention](../foundation/code-convention.md). Review certifies one cohesive responsibility; it does not waive unresolved mixed responsibilities. If a change introduces another reason to change, split the module before refreshing its hash.
 
-## Evidence-bound root exception
+## Script roots
 
-`scripts/run-linked-evidence-managed-canary-v18.mjs` is the only permitted root executable. Its exact SHA-256 digest is fixed by the reviewed V18 canary evidence. Moving or rewriting it would change historical source evidence, so the architecture check verifies its bytes. Replacing this exception requires a separate evidence migration that preserves historical coordinates; ordinary cleanup cannot mutate it.
-
-No other root `.mjs` file, flat `scripts/lib`, or flat `scripts/test` ownership is allowed.
+No root `.mjs` file, flat `scripts/lib`, or flat `scripts/test` ownership is allowed.
 
 ## Extension procedure
 

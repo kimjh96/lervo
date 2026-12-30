@@ -18,11 +18,11 @@ Despite the constant name `MAXIMUM_RECEIPT_BYTES`, the check measures decoded st
 
 ## Explicit inspection composition
 
-After opening project storage, the explicit inspector concurrently retrieves the verified current workstream, canonicalization candidates, terminal lifecycle inspection, and replica divergence. Candidate-list and lifecycle-inspection failures become their respective unavailable coverage results.
+After opening project storage, the explicit inspector concurrently retrieves the verified current workstream, canonicalization candidates, terminal lifecycle inspection, and replica divergence. Candidate-list and lifecycle-inspection failures become their respective unavailable coverage results. A workstream that cannot be verified becomes unavailable workstream coverage, and one that does not exist becomes missing coverage.
 
 An invalid replica receipt is appended to lifecycle issues only when lifecycle coverage is available. If lifecycle inspection is unavailable, coverage remains unavailable and the replica issue is not separately included. Observed open divergence is passed independently to projection, including when lifecycle coverage is unavailable.
 
-The inspector adds no replica coverage field and does not convert project-storage or verified-workstream failures into empty successful reports. Once storage opens, its close operation is awaited in `finally`.
+The inspector adds no replica coverage field and does not convert a project-storage failure into an empty successful report. Once storage opens, its close operation is awaited in `finally`.
 
 ## Divergence item
 

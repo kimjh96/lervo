@@ -1,5 +1,7 @@
 # Capability packages
 
+> Historical: [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, and [ADR-0560](../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed `lervo capability publish` and `lervo capability pull`. No package is published today.
+
 ## Publication authority
 
 Hub capability publication is optional distribution, not a prerequisite for local execution. Project publications require an authorized destination and project coordinate; public publications remain explicitly selected. `capability.publish` and `capability.read` are separate bearer permissions.
