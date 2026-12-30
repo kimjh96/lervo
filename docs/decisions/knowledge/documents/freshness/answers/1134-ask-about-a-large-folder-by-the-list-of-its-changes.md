@@ -25,20 +25,21 @@ Three more things kept a document from being asked about after ADR-1125:
 2. **The list counts the changes by subfolder.** It has at most 3 KiB, splits the largest subfolders first, and says which subfolder is new or gone and which folder moved files left. It is an evidence item of the folder, so an answer can cite what it shows, and it is bound to the folder's Git tree.
 3. **The nearest changes go whole beside it.** First come the files the document speaks of: it links them, writes their name, or says the two or more words of their name in order, as "the history reader" for `history-reader.mjs`. A name that several changed files share points to one of them only when it is written with a folder that no other has, such as `host/main.ts`. Then come the least deep ones. They are at most 16 files and 8 KiB. When the question still needs several requests, only the files it speaks of go along, up to 3 KiB, because each request repeats the list.
 4. **A file the document speaks of and nobody read is named.** `listing.notRead` holds up to 24 of them, and `listing.notReadMore` counts the rest. The provider answers `needs_owner_input` when a statement rests on one, and the reviewer disagrees with an answer that passes over it, so such a statement is not closed as true. The question that is asked again after such an answer (ADR-0561) carries the files the answer named whole, up to 64 KiB, as long as it fits one request.
-5. **A file the document speaks of that moved is told by both places.** `listing.moved` names up to 2 KiB of such moves as "old place → new place". A file that only moved needs nothing else, so it takes no room beside the list. A move without room is in `notRead`. The count of moved files alone does not say which ones moved: in review, a document kept a file at its old place in three of three answers.
-6. **The evidence of the folder says what the listing says.** The reviewer of a correction gets the evidence and not `listing`. The evidence therefore names the moves, says that no other file the document names has moved, and gives the unread files after their number. A reviewer's excerpt has 6 KiB: the counts and the moves always fit, and the last names of unread files can be cut.
-7. **An answer from a list says so.** Its dependency witness keeps the folder in `listed`, and `lervo knowledge freshness status` counts these answers.
-8. **What is left out is a reason, not a suspicion.** A question given up is divided by its reasons, and an answer closes the reasons it was asked about. The others stay open with their own time.
-9. **The smaller question is asked in the same cycle.** It takes the slot of the one that was given up, for at most 20 seconds a document. What is not reached goes on in the next cycle.
-10. **A file that is no text, and that a document names itself, is a gap**, `changed_path_without_evidence`. It is left out like any other path that cannot be read, and is not asked about by its name alone: a name does not show whether a statement about its content still holds.
-11. **A part of the document fits beside what each page repeats.** When no split with parts of half a request fits, parts of a quarter and an eighth are tried.
-12. **A renamed file needs no search for others of its name.** Git says where it went. One `main.tsx` brought seven others of that name, 20 KB, into the question.
+5. **A file the document speaks of that moved is told by both places.** `listing.moved` names up to 2 KiB of such moves as "old place → new place". A file that only moved needs nothing else, so it takes no room beside the list. A move without room is in `notRead`.
+6. **The evidence of the folder says what the listing says.** The reviewer of a correction gets the evidence and not `listing`. A reviewer's excerpt has 6 KiB: the counts, the moves, and the number of unread files always fit, and the last names can be cut.
+7. **The list says what became of a file, and never that the others stayed.** `listing.unchanged` names up to 1 KiB of the files the document names that did not change. `listing.mayMean` takes the names that do not say which changed file is meant: a name that several changed files have, and one word in backticks such as `queue` for `queue.ts`. It tells what became of up to 4 files for each, also in 1 KiB, and counts the names without room. A file that was rewritten as it moved is one deleted and one added file of the same name to Git, and is told there.
+8. **An answer from a list says so.** Its dependency witness keeps the folder in `listed`, and `lervo knowledge freshness status` counts these answers.
+9. **What is left out is a reason, not a suspicion.** A question given up is divided by its reasons, and an answer closes the reasons it was asked about. The others stay open with their own time.
+10. **The smaller question is asked in the same cycle.** It takes the slot of the one that was given up, for at most 20 seconds a document. What is not reached goes on in the next cycle.
+11. **A file that is no text, and that a document names itself, is a gap**, `changed_path_without_evidence`. It is left out like any other path that cannot be read, and is not asked about by its name alone: a name does not show whether a statement about its content still holds.
+12. **A part of the document fits beside what each page repeats.** When no split with parts of half a request fits, parts of a quarter and an eighth are tried.
+13. **A renamed file needs no search for others of its name.** Git says where it went. One `main.tsx` brought seven others of that name, 20 KB, into the question.
 
-`packages/repository-knowledge-runtime/src/freshness-directory-listing.ts` owns the list and what goes beside it, `packages/repository-knowledge-runtime/src/freshness-directory-evidence.ts` when a folder is listed, `packages/repository-knowledge-runtime/src/freshness-request-bound.ts` the order in which the forms are tried, and `packages/repository-knowledge-runtime/src/freshness-deleted-path-evidence.ts` what stands in the place of a path that is gone. `packages/repository-knowledge-runtime/src/freshness-narrower-question.ts` asks the smaller question, `packages/repository-knowledge/src/document-freshness-askable-question.ts` divides it, and `packages/repository-knowledge/src/document-freshness-joined-suspicion.ts` closes the answered reasons.
+`packages/repository-knowledge-runtime/src/freshness-directory-listing.ts` owns the list and what goes beside it, `packages/repository-knowledge-runtime/src/freshness-folder-counts.ts` the counts by subfolder, `packages/repository-knowledge-runtime/src/freshness-document-file-names.ts` which files a document names, `packages/repository-knowledge-runtime/src/freshness-directory-evidence.ts` when a folder is listed, `packages/repository-knowledge-runtime/src/freshness-request-bound.ts` the order in which the forms are tried, and `packages/repository-knowledge-runtime/src/freshness-deleted-path-evidence.ts` what stands in the place of a path that is gone. `packages/repository-knowledge-runtime/src/freshness-narrower-question.ts` asks the smaller question, `packages/repository-knowledge/src/document-freshness-askable-question.ts` divides it, and `packages/repository-knowledge/src/document-freshness-joined-suspicion.ts` closes the answered reasons.
 
 ## States, privacy, and failure meaning
 
-`directories[].listing` holds `unread`, the number of files told by the list alone, `lines`, `notRead`, `notReadMore`, and `moved`. It names only folders and files that may be read; the others are counted in `directories[].unread` as before. The witness field `listed` holds folder paths. Both are additive and carry no document text. An older version ignores `listed` and compares the folder's tree as it did.
+`directories[].listing` holds `unread`, the number of files told by the list alone, `lines`, `notRead`, `notReadMore`, `moved`, `mayMean`, and `unchanged`. It names only folders and files that may be read; the others are counted in `directories[].unread` as before. The witness field `listed` holds folder paths. Both are additive and carry no document text. An older version ignores `listed` and compares the folder's tree as it did.
 
 A folder whose list cannot be read is `changed_path_unreadable`, and the question is not sent. A statement that rests on an unread file ends as `freshness_evidence_undetermined`, which Lervo shows as its own debt and tries again later. The recovery key names this decision, so what was given up before it is tried once more.
 
@@ -64,12 +65,21 @@ Review tried three more scenes in a test repository, three calls each, before an
 | A false value in `host/main.ts`, a name that two changed files share         | 3 of 3 undetermined  | 3 of 3 corrected    |
 | A false value in the 25th file the document speaks of, all too large to read | 3 of 3 undetermined  | 3 of 3 undetermined |
 
-The reviewer of a correction was asked about the first of these scenes, with a stored request of the product's cycle. When its evidence had only the counts, it refused both corrected lines in three of three calls, so no correction could be applied. With the moves named it accepted the first line in three of three and the second in one of three, because the evidence did not say whether a file that is not named had moved as well. With that sentence it accepted both in six of six.
+The reviewer of a correction was asked about four scenes with the stored request of the product's cycle, and in three of them the writer as well, at low effort. A right correction moves two lines to the new folder. A wrong one says that a second file stayed in the old folder, although it moved too:
+
+| Scene                                                | Only counts | Moves, and "all others stayed" | What became of each named file |
+| ---------------------------------------------------- | ----------- | ------------------------------ | ------------------------------ |
+| Right correction, accepted by the reviewer           | 0 of 3      | 6 of 6                         | 6 of 6                         |
+| Wrong one, the file rewritten large as it moved      | not asked   | 3 of 3 accepted                | 6 of 6 refused                 |
+| Wrong one, the file rewritten small as it moved      | not asked   | 3 of 3 accepted                | 6 of 6 refused                 |
+| Wrong one, the file named by one word in backticks   | not asked   | 3 of 3 accepted                | 6 of 6 refused                 |
+| The writer's own correction in those three, wrong in | not asked   | 3 of 9                         | 0 of 9                         |
 
 The folder reason of `docs/roadmap/ade.md` takes 4 requests, each answered and reviewed as needing no change, for 93,917 tokens. With 8 KiB of files beside the list it took 7 requests and 165,961 tokens, more than a day has, so the bound is 3 KiB there. Its other four reasons take 1 or 2 requests each.
 
 ## Alternatives rejected
 
+- **Say that every moved file the document names is in the list, and name the kinds of exceptions.** A reader cannot tell which file is one.
 - **Raise 256.** The request would still be 47 times too large.
 - **Ask about the folder in parts, each whole.** It is about 1,400,000 tokens for one document, more than nine days of the budget, and the folder changes every day.
 - **Start at the newest suspicion's own base.** Its range had 494 files.
@@ -79,6 +89,7 @@ The folder reason of `docs/roadmap/ade.md` takes 4 requests, each answered and r
 
 ## Limits
 
+- A file named by one word outside backticks is in no list, and the evidence says nothing about it.
 - A false statement about the content of a file that the document does not name can be closed as true. The number of answers from a list is shown for that reason. One reviewer refused such an answer; how often that happens is unknown.
 - A folder between 64 KiB and what a question could carry over many days was told whole before, in principle. No such answer was found in five projects.
 - A changed symbolic link below a folder still leaves the folder without evidence, `changed_path_not_file_or_directory`, as before.
@@ -91,6 +102,6 @@ The folder reason of `docs/roadmap/ade.md` takes 4 requests, each answered and r
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/freshness-unaskable-suspicion.test.ts`: a folder of 300 files, and folders of 250 and 10 files, are asked by a list and closed, and so is a folder of two files, one of them an image; a folder of 20 files is told whole; the stored request to the reviewer of a correction names the moves; a file that is no text, one that may hold a secret, and one that is not read stay open while the newer change is asked in the same cycle; the other reasons of one suspicion are asked and closed; a document that gets a new suspicion each cycle is asked each time.
-- `packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts`: 256 and 257 files, a few large files, the files a document speaks of, `notRead` and its count, both places of a moved file, a shared name written with its folder, the reviewer's 6 KiB, a folder with 4,000 subfolders, and a second question that carries what was lacked.
+- `packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts`: 256 and 257 files, a few large files, the files a document speaks of, `notRead` and its count, both places of a moved file, what became of a file rewritten as it moved, of one named by a word, and of one that did not change, a shared name written with its folder, the reviewer's 6 KiB, a folder with 4,000 subfolders, and a second question that carries what was lacked.
 - `packages/repository-knowledge-runtime/test/freshness-document-pages.test.ts`: smaller parts, and a row that no part fits beside.
 - `packages/repository-knowledge/test/document-freshness-askable-question.test.ts`: which reasons are asked.

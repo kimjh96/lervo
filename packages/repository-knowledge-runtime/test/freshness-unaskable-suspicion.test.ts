@@ -226,7 +226,7 @@ describe("a changed folder with more than one question carries", () => {
     const lines = evidence[0]!.excerpt.split("\n");
     expect(lines).toContain("src/core/history-reader.ts → src/bulk/history-reader.ts");
     expect(lines.slice(-2)).toEqual([
-      "changed, but the change is not read (1 files):",
+      "changed, but the change is not read:",
       "src/core/wait-clock.ts",
     ]);
   });

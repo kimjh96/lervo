@@ -18,11 +18,9 @@ import {
   freshnessDependencyDrift,
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
-import {
-  freshnessDirectoryListing,
-  freshnessListingText,
-} from "../src/freshness-directory-listing.js";
+import { freshnessListingText } from "../src/freshness-directory-listing.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
+import { freshnessDirectoryListing } from "../src/freshness-folder-counts.js";
 import { buildFreshnessRequests } from "../src/freshness-request-bound.js";
 import { inspectDocumentFreshnessStatus } from "../src/freshness-status-report.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
@@ -236,7 +234,10 @@ describe("the changes of a folder (ADR-1070)", () => {
     expect(listing.moved!.length + 24 + listing.notReadMore!).toBe(70);
     // The reviewer's excerpt of 6 KiB holds every move and the number of the unread files.
     const excerpt = Buffer.from(freshnessListingText("src", listing)).subarray(0, 6 * 1024);
-    for (const told of [...listing.moved!, `not read (${24 + listing.notReadMore!} files)`])
+    for (const told of [
+      ...listing.moved!,
+      `${24 + listing.notReadMore!} files changed whose change is not read`,
+    ])
       expect(excerpt.toString()).toContain(told);
   });
 
@@ -270,6 +271,41 @@ describe("the changes of a folder (ADR-1070)", () => {
       "`host/main.ts` waits 60 seconds, unlike the other `main.ts` and `parts/index.ts`.",
     );
     expect(listing.notRead).toEqual([places[0]]);
+    expect(listing.mayMean).toEqual([
+      `main.ts: modified ${places[1]}, modified ${places[0]}`,
+      `index.ts: modified ${alike[0]}, modified ${alike[1]}`,
+    ]);
+  });
+
+  it("tells what became of each file it names, and says nothing of the others (ADR-1134)", async () => {
+    const f = await documented();
+    const { listing } = await listedAfter(
+      f,
+      async () => {
+        for (const name of ["list-keeper", "stays-one", "queue", "read-token", "stays-token"])
+          await f.write(`src/core/${name}.ts`, `export const name = "${name.repeat(9)}";\n`);
+        await f.write("src/bulk/stays.ts", "export {};\n");
+        for (const place of ["core", "bulk"]) await f.write(`src/${place}/alike-one.ts`, "\n");
+      },
+      async () => {
+        await move(f, ["list-keeper", "queue"]);
+        // Rewritten as it moved, so Git sees one file gone and another one new.
+        await f.write("src/bulk/list-keeper.ts", `export const text = "${"q".repeat(9_000)}";\n`);
+        // It may not be read under its old name, so it is only counted, and not called unchanged.
+        await f.git(["mv", "src/core/read-token.ts", "src/core/plain-reader.ts"]);
+      },
+      "In core: `list-keeper.ts`, `stays-one.ts`, `queue`, `alike-one.ts`, `plain-reader.ts`, and `stays-token.ts`.",
+    );
+    expect(listing.mayMean).toEqual([
+      "list-keeper.ts: added src/bulk/list-keeper.ts, deleted src/core/list-keeper.ts",
+      "queue: moved src/core/queue.ts → src/bulk/queue.ts",
+    ]);
+    expect(listing.unchanged).toEqual(["src/core/stays-one.ts"]);
+    const text = freshnessListingText("src", listing);
+    for (const name of ["alike-one", "plain-reader", "stays-token"])
+      expect(text).not.toContain(name);
+    expect(text).toContain("deleted src/core/list-keeper.ts");
+    expect(text).toContain("not changed, and still at:\nsrc/core/stays-one.ts");
   });
 
   it("lists a folder whose changes are larger than one question carries (ADR-1134)", async () => {

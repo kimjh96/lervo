@@ -11,9 +11,9 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   listedDirectoryChange,
-  type FreshnessChangedFile as ChangedFile,
   type FreshnessDirectoryListing,
 } from "./freshness-directory-listing.js";
+import type { FreshnessChangedFile as ChangedFile } from "./freshness-document-file-names.js";
 import type { FreshnessEvidenceGap, FreshnessEvidenceGapReason } from "./freshness-evidence-gap.js";
 import {
   FreshnessObjectKindError,
@@ -223,6 +223,7 @@ export async function expandFreshnessPathChanges(input: {
         const { near, listing } = await listedDirectoryChange({
           ...{ root, finding, verifiedRevision, path: change.path, changesOf },
           files: readable,
+          changed: new Set(listed.flatMap((file) => [file.path, file.renamedTo ?? file.path])),
           documentText: input.documentText,
           lacked: input.lacked ?? "",
           onlyNamed: input.folders === "listed_named",
