@@ -281,6 +281,19 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     });
   });
 
+  it("reads the words of a transcript that became shorter, quiet at first, and grew again", async () => {
+    const long = assistant("m1", "가".repeat(400));
+    const { root, path } = await transcript([prompt("p1"), long]);
+    await checkRuleLine(input(root, path), ports().ports);
+    await writeFile(path, `${prompt("p2")}\n${toolUse}\n`);
+    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
+    await appendFile(path, `${assistant("m2", "Now the diffs.")}\n${long}\n`);
+    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
+    expect((await readSendBackRecord(root, session))!.sendBacks).toMatchObject([
+      { quote: "Now the diffs." },
+    ]);
+  });
+
   it("makes no record for a session that said nothing yet", async () => {
     const { root, path } = await transcript([prompt("p1"), toolUse]);
     expect(await checkRuleLine(input(root, path), ports().ports)).toBe("quiet");

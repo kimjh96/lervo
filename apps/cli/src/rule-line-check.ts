@@ -289,7 +289,8 @@ export async function checkRuleLine(
   if (!stats?.isFile()) return "not_claimed";
   const session = { provider: input.provider, providerSessionId: input.providerSessionId };
   const call = { path: input.transcriptPath, size: stats.size, now: ports.now() };
-  const next = claimedLineStretch(await readSendBackRecord(input.evidenceRoot, session), {
+  const record = await readSendBackRecord(input.evidenceRoot, session);
+  const next = claimedLineStretch(record, {
     ...call,
     provider: input.provider,
   });
@@ -297,7 +298,12 @@ export async function checkRuleLine(
   const { start, end } = next.claim;
   // A stretch that cannot be read is claimed and released below, as one that fails after its claim.
   const read = await readStretch(input, ports, start, end).catch(() => null);
-  if (read !== null && isQuiet(read, start)) return "quiet";
+  // A place that starts over, as for a transcript that became shorter, is recorded at once: left as
+  // it was, a transcript that grew past the old place would be read on from there.
+  const continues =
+    record === null ||
+    (record.transcriptPath === input.transcriptPath && record.checkedTo === start);
+  if (read !== null && continues && isQuiet(read, start)) return "quiet";
   const claim = await claimLineCheck(input.evidenceRoot, session, call, {
     waitMs: CLAIM_LOCK_WAIT_MS,
   });
