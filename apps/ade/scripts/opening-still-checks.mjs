@@ -32,6 +32,8 @@ const STANDS = [0, 120, 600].map((up) => [`${up} px above the end`, { up }]);
  * that row opens its space there (Orin, pli_8a1ba0cc).
  */
 const UNDER_TOP = [10, 40].map((under) => [`${under} px below the view's top`, { under }]);
+/** How far off that place the scroll may rest, in px: it rests on whole pixels. */
+const PLACED_PX = 1;
 /** The frames within which the rows of a live page have mounted. */
 const MOUNT_FRAMES = 5;
 /** The fewest rows that must stay in view for a check to judge them. */
@@ -79,7 +81,7 @@ const pagesThatDiffer = ({ missing, changed }) => {
  */
 const landOver = (page, theme, { saved, live }, stand) =>
   page.evaluate(
-    async ([mode, before, after, { up = 0, under }, waits]) => {
+    async ([mode, before, after, { up = 0, under }, limits]) => {
       const driver = globalThis.__mainArea;
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -94,7 +96,7 @@ const landOver = (page, theme, { saved, live }, stand) =>
       };
       driver.open(mode);
       driver.bringLanes([before]);
-      await pause(waits.landed);
+      await pause(limits.landed);
       if (under !== undefined) {
         // The first missing row comes where the first saved row that a later one follows starts now.
         const next = before.findIndex(({ text }, at) => text !== after[at].text);
@@ -104,17 +106,18 @@ const landOver = (page, theme, { saved, live }, stand) =>
         );
         const below = () => row.getBoundingClientRect().top - log().getBoundingClientRect().top;
         log().scrollBy(0, below() - under);
-        await pause(waits.scrolled);
-        if (Math.abs(below() - under) > 1) throw new Error(`the row stands ${below()} px under`);
+        await pause(limits.scrolled);
+        if (Math.abs(below() - under) > limits.placed)
+          throw new Error(`the row stands ${below()} px under`);
       } else if (up > 0) {
         log().scrollBy(0, -up);
-        await pause(waits.scrolled);
+        await pause(limits.scrolled);
       }
       const first = inView();
       driver.resumeWith(after);
       // The rows mount within these frames, and each entrance is put back to its start.
       const moves = new Set();
-      for (let count = 0; count < waits.frames; count += 1) {
+      for (let count = 0; count < limits.frames; count += 1) {
         await frame();
         for (const move of log().getAnimations({ subtree: true })) moves.add(move);
         for (const move of moves) {
@@ -135,7 +138,7 @@ const landOver = (page, theme, { saved, live }, stand) =>
         },
       ).length;
       for (const move of moves) move.play();
-      await pause(waits.watched);
+      await pause(limits.watched);
       return {
         went: Math.max(...went),
         stayed,
@@ -151,7 +154,13 @@ const landOver = (page, theme, { saved, live }, stand) =>
       saved,
       live,
       stand,
-      { landed: LANDED_MS, scrolled: SCROLLED_MS, frames: MOUNT_FRAMES, watched: WATCHED_MS },
+      {
+        landed: LANDED_MS,
+        scrolled: SCROLLED_MS,
+        frames: MOUNT_FRAMES,
+        watched: WATCHED_MS,
+        placed: PLACED_PX,
+      },
     ],
   );
 
