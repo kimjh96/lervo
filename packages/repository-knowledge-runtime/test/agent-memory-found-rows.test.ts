@@ -1,4 +1,4 @@
-import { chmodSync } from "node:fs";
+import { chmodSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -36,6 +36,8 @@ const agentId = `agt_${"a".repeat(24)}`;
 const other = `agt_${"b".repeat(24)}`;
 const conversations = [`wsp_${"c".repeat(24)}`, `wsp_${"d".repeat(24)}`];
 
+/** The first event schema version that writes an agent's memory to a store. */
+const WRITES_AGENT_MEMORY = 21;
 /** Few enough changes that one version may hold them. */
 const VERSION_ITEMS = 200;
 
@@ -56,14 +58,14 @@ async function store(): Promise<Store> {
   const events = await SQLiteEventStore.open({
     path: paths.eventDatabase,
     projectId: manifest.projectId,
-    writableEventSchemaVersion: 21,
+    writableEventSchemaVersion: WRITES_AGENT_MEMORY,
   });
   cleanups.push(() => events.close());
   return {
     manifest,
     events,
     artifacts: await FileSystemCas.open(paths.cas),
-    writableEventSchemaVersion: 21,
+    writableEventSchemaVersion: WRITES_AGENT_MEMORY,
     directory,
     close: async () => {},
   };
@@ -126,7 +128,9 @@ async function publishMany(storage: Store, entries: readonly AgentMemoryEntry[])
 
 /** Runs `sql` on the kept rows, as another process would. */
 function inRows(directory: string, sql: string) {
-  const database = new DatabaseSync(join(directory, "agent-memory", "rows-2.sqlite"));
+  const kept = readdirSync(directory, { recursive: true, encoding: "utf8" });
+  const file = kept.find((path) => /rows-\d+\.sqlite$/u.test(path));
+  const database = new DatabaseSync(join(directory, file!));
   try {
     return database.prepare(sql).all();
   } finally {
