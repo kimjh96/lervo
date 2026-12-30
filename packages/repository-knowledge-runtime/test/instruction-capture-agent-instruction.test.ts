@@ -1,16 +1,22 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import {
   addAgentInstruction,
+  AgentWorkforceError,
   listAgents,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   registerAgent,
+  replaceAgentInstruction,
 } from "@lervo/agent-workforce";
-import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
-import { acquireTransitionLock } from "@lervo/project-storage";
+import {
+  applyInitPlan,
+  createInitPlan,
+  readEffectNotices,
+  recordEffectNotice,
+} from "@lervo/project";
 import {
   derivedMap,
   MESSAGE_SHAPE,
@@ -28,6 +34,21 @@ import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js
 import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+// The real writers, which one test at a time can make fail.
+vi.mock("@lervo/agent-workforce", async (original) => {
+  const real = await original<typeof import("@lervo/agent-workforce")>();
+  return {
+    ...real,
+    addAgentInstruction: vi.fn(real.addAgentInstruction),
+    replaceAgentInstruction: vi.fn(real.replaceAgentInstruction),
+  };
+});
+vi.mock("@lervo/project", async (original) => {
+  const real = await original<typeof import("@lervo/project")>();
+  return { ...real, recordEffectNotice: vi.fn(real.recordEffectNotice) };
+});
+const noticeFails = () =>
+  vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("The notice was not written."));
 const governed = vi.mocked(runGovernedCaptureCall);
 const answer = (
   verdict: "agree" | "disagree",
@@ -275,27 +296,18 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
     },
   );
 
-  it.each(["replaces", "adds"])(
-    "waits when another process keeps the agent's record (%s)",
-    async (effect) => {
-      const f = await holding();
-      const held = () => new Error("held");
-      const release = await acquireTransitionLock(
-        resolve(f.root, ".lervo/data/repository-coordination-v1/workforce/agents.lock"),
-        now,
-        { busy: held, unsafe: held, left: held },
-      );
-      try {
-        check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
-        expect(await f.route([NEW])).toEqual({ deferred: "workforce_busy" });
-      } finally {
-        await release();
-      }
-      expect((await f.instructions()).map(({ text }) => text)).toEqual([OLD, FOCUS]);
-    },
-    // The writer waits for the record before it gives up.
-    20_000,
-  );
+  it.each([
+    ["replaces", replaceAgentInstruction],
+    ["adds", addAgentInstruction],
+  ])("waits when another process keeps the agent's record (%s)", async (effect, write) => {
+    const f = await holding();
+    vi.mocked(write).mockRejectedValueOnce(
+      new AgentWorkforceError("workforce_busy", "Another process holds the record."),
+    );
+    check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
+    expect(await f.route([NEW])).toEqual({ deferred: "workforce_busy" });
+    expect((await f.instructions()).map(({ text }) => text)).toEqual([OLD, FOCUS]);
+  });
 
   it("names the list in the undo when the old words are too long for a command", async () => {
     // Every quote takes two characters in the undo command, which passes the notice's limit.
@@ -334,15 +346,13 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
     ["adds", "owner_instruction_to_agent"],
   ])("tells what it wrote (%s) on the next try, without asking again", async (effect, told) => {
     const f = await holding();
-    const journal = resolve(f.root, ".lervo/data/effect-notices.json");
-    await mkdir(journal, { recursive: true });
+    noticeFails();
     check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
     expect(await f.route([NEW])).toEqual({ deferred: "effect_notice_unwritten" });
     const written = await f.instructions();
     const kept = written.find(({ text }) => text === NEW)!;
     expect(kept.replaced?.text).toBe(effect === "replaces" ? OLD : undefined);
 
-    await rm(journal, { recursive: true });
     governed.mockClear();
     // The assessment may quote the same message otherwise; the capture is what it is known by.
     expect(await f.route(["너는 항상 해요체로 짧게 말해"])).toEqual({
@@ -376,7 +386,7 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
 
   it("waits when the owner could not be told that nothing changed", async () => {
     const f = await holding();
-    await mkdir(resolve(f.root, ".lervo/data/effect-notices.json"), { recursive: true });
+    noticeFails();
     check("agree", "unclear");
     expect(await f.route([NEW])).toEqual({ deferred: "effect_notice_unwritten" });
     expect(await f.instructions()).toEqual([f.old, f.focus]);
