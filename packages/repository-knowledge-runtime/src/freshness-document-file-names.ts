@@ -1,7 +1,7 @@
 // Which of a folder's files a document names (ADR-1134).
 import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
-/** What `git diff --name-status` tells of one changed file. */
+/** What `git diff --name-status` tells of one changed file, or a file with no status that stands. */
 export interface FreshnessChangedFile {
   status: string;
   path: string;
@@ -68,11 +68,11 @@ export interface DocumentFileNames {
    */
   speaksOf(files: readonly FreshnessChangedFile[]): (file: FreshnessChangedFile) => boolean;
   /**
-   * The names the document writes that do not say which file is meant, with the ones of `files`
-   * each may mean: a name that several of them have, and one word in backticks that is the name of
-   * a file without its extension (`queue` for `queue.ts`).
+   * The names the document writes, each with every one of `files` that has it: a name it writes,
+   * and one word in backticks that is the name of a file without its extension (`queue` for
+   * `queue.ts`). The files the document points to by their folder come first.
    */
-  mayMean(files: readonly FreshnessChangedFile[]): Map<string, FreshnessChangedFile[]>;
+  named(files: readonly FreshnessChangedFile[]): Map<string, FreshnessChangedFile[]>;
 }
 
 export function documentFileNames(
@@ -95,25 +95,32 @@ export function documentFileNames(
       );
     });
   };
+  const speaksOf = (files: readonly FreshnessChangedFile[]) => {
+    const holders = filesByName(files);
+    const speaksOfPath = (path: string) => {
+      if (linked.has(path)) return true;
+      const sharing = holders.get(nameOf(path)) ?? [];
+      return sharing.length > 1 ? writtenWithItsFolder(path, sharing) : saysName(path);
+    };
+    return ({ path, renamedTo }: FreshnessChangedFile) =>
+      speaksOfPath(path) || (renamedTo !== null && speaksOfPath(renamedTo));
+  };
   return {
-    speaksOf(files) {
-      const holders = filesByName(files);
-      const speaksOfPath = (path: string) => {
-        if (linked.has(path)) return true;
-        const sharing = holders.get(nameOf(path)) ?? [];
-        return sharing.length > 1 ? writtenWithItsFolder(path, sharing) : saysName(path);
-      };
-      return ({ path, renamedTo }) =>
-        speaksOfPath(path) || (renamedTo !== null && speaksOfPath(renamedTo));
+    speaksOf,
+    named(files) {
+      const names = new Map([...filesByName(files)].filter(([name]) => saysName(name)));
+      const told = new Set([...names.values()].flat());
+      for (const [word, sharing] of filesByName(files, (path) => withoutExtension(nameOf(path)))) {
+        const others = sharing.filter((file) => !told.has(file));
+        if (quoted.has(word) && isOneWord(word) && others.length > 0) names.set(word, others);
+      }
+      const isMeant = speaksOf([...new Set([...names.values()].flat())]);
+      return new Map(
+        [...names].map(([name, sharing]) => [
+          name,
+          [...sharing.filter(isMeant), ...sharing.filter((file) => !isMeant(file))],
+        ]),
+      );
     },
-    mayMean: (files) =>
-      new Map([
-        ...[...filesByName(files)].filter(
-          ([name, sharing]) => sharing.length > 1 && saysName(name),
-        ),
-        ...[...filesByName(files, (path) => withoutExtension(nameOf(path)))].filter(
-          ([word]) => quoted.has(word) && isOneWord(word),
-        ),
-      ]),
   };
 }

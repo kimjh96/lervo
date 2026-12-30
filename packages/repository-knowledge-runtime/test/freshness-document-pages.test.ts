@@ -279,11 +279,20 @@ describe("freshness document pages", () => {
     const listing = {
       unread: 9,
       lines: ["src/core: 9 changed"],
-      notRead: ["src/core/large.ts"],
-      notReadMore: 2,
-      moved: ["src/core/wait-clock.ts → src/bulk/clock.ts", "src/old.mjs → src/history-reader.mjs"],
-      mayMean: ["queue: moved src/core/queue.ts → src/bulk/queue.ts", "and 2 more names"],
-      unchanged: ["src/core/plain-token.ts"],
+      namedMore: 2,
+      unchangedMore: 1,
+      named: [
+        { name: "wait-clock.ts", files: ["gone from src/core/wait-clock.ts"] },
+        {
+          name: "history-reader.mjs",
+          files: ["moved and changed src/a.mjs → src/history-reader.mjs (change not read)"],
+        },
+        {
+          name: "queue",
+          files: ["modified src/web/queue.ts (change not read)", "not changed src/queue.ts"],
+        },
+        { name: "plain-token.ts", files: ["not changed src/core/plain-token.ts"] },
+      ],
     };
     const bundle: FreshnessEvidenceBundleV1 = {
       ...bundleOf(text, { "src/a.ts": "+a\n" }),
@@ -301,28 +310,20 @@ describe("freshness document pages", () => {
     };
     const pages = freshnessRequestPages(bundle, bound)!;
     expect(pages.length).toBeGreaterThan(1);
-    const told = { moved: 0, mayMean: 0, unchanged: 0 };
+    const unread = { "history-reader.mjs": "src/history-reader.mjs", queue: "src/web/queue.ts" };
+    let told = 0;
     for (const { directories, document } of pages) {
-      const { moved = [], mayMean = [], unchanged = [], ...rest } = directories[0]!.listing!;
-      const holds = (name: keyof typeof says) => document.text.includes(says[name]);
-      // What a statement can rest on without a name stands on every page.
-      expect(rest).toEqual({
-        unread: 9,
-        lines: listing.lines,
-        notRead: listing.notRead,
-        notReadMore: 2,
-      });
-      expect(moved).toEqual([
-        ...(holds("wait-clock.ts") ? [listing.moved[0]] : []),
-        ...(holds("history-reader.mjs") ? [listing.moved[1]] : []),
-      ]);
-      expect(mayMean).toEqual(listing.mayMean.slice(holds("queue") ? 0 : 1));
-      expect(unchanged).toEqual(holds("plain-token.ts") ? listing.unchanged : []);
-      told.moved += moved.length;
-      told.mayMean += mayMean.length;
-      told.unchanged += unchanged.length;
+      const { named = [], notRead = [], ...rest } = directories[0]!.listing!;
+      const holds = (name: string) => document.text.includes(says[name as keyof typeof says]);
+      expect(rest).toEqual({ unread: 9, lines: listing.lines, namedMore: 2, unchangedMore: 1 });
+      expect(named).toEqual(listing.named.filter(({ name }) => holds(name)));
+      // A statement can rest on an unread change without the name, so its path stands beside.
+      expect(notRead).toEqual(
+        Object.entries(unread).flatMap(([name, path]) => (holds(name) ? [] : [path])),
+      );
+      told += named.length;
     }
-    expect(told).toEqual({ moved: 2, mayMean: pages.length + 1, unchanged: 1 });
+    expect(told).toBe(listing.named.length);
   });
 
   it("takes the part size that needs the fewest requests (ADR-1134)", () => {

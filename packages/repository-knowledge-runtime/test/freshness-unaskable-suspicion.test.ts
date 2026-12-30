@@ -224,10 +224,9 @@ describe("a changed folder with more than one question carries", () => {
     ) as DocumentFreshnessCrossCheckInputV1;
     expect(evidence.map(({ path, truncated }) => [path, truncated])).toEqual([["src", false]]);
     const lines = evidence[0]!.excerpt.split("\n");
-    expect(lines).toContain("src/core/history-reader.ts → src/bulk/history-reader.ts");
     expect(lines.slice(-2)).toEqual([
-      "changed, but the change is not read:",
-      "src/core/wait-clock.ts",
+      "history-reader.ts: moved src/core/history-reader.ts → src/bulk/history-reader.ts",
+      "wait-clock.ts: modified src/core/wait-clock.ts (change not read)",
     ]);
   });
 

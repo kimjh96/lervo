@@ -25,53 +25,59 @@ export interface FreshnessDirectoryListing {
   /** The changed files below the folder, counted by subfolder. */
   lines: string[];
   /**
-   * The unread files the document speaks of, left out when there is none: a statement that rests on
-   * one of them is not settled by this evidence.
+   * The names the document writes that a file below the folder has, each with what became of every
+   * file that has it; left out when there is none.
+   */
+  named?: FreshnessNamedFiles[];
+  /** How many more names of changed files `named` has no room for, left out when there is none. */
+  namedMore?: number;
+  /** The same for names whose files did not change. */
+  unchangedMore?: number;
+  /**
+   * In a request with a part of the document: the files that the other parts name and whose change
+   * is not read, since a statement can rest on one without its name; left out when there is none.
    */
   notRead?: string[];
-  /** How many more of them `notRead` has no room for, left out when there is none. */
-  notReadMore?: number;
-  /**
-   * The moved files the document speaks of, each as "old place → new place", left out when there is
-   * none. It tells all there is to a file that only moved.
-   */
-  moved?: string[];
-  /**
-   * Names the document writes that do not say which changed file is meant, each with what became of
-   * the files it may mean, left out when there is none.
-   */
-  mayMean?: string[];
-  /** The files the document names that did not change, left out when there is none. */
-  unchanged?: string[];
 }
+
+/** One name the document writes, with what became of each file that has it. */
+export interface FreshnessNamedFiles {
+  name: string;
+  files: string[];
+}
+
+/** Behind a file whose change neither the list nor the evidence beside it tells. */
+const NOT_READ = "(change not read)";
+/** Between the old and the new place of a file. */
+const MOVED_TO = " → ";
+/** The path in what `whatBecameOf` says of a file whose change is not read. */
+const NOT_READ_PATH = /^(?:added |modified |moved and changed .* → )(.*) \(change not read\)$/u;
+/** The most bytes of names a list tells of: with the counts they fit one reviewer's excerpt. */
+const MAXIMUM_NAMED_FILES_BYTES = 2_800;
+/** The most files told of one name. */
+const MAXIMUM_FILES_OF_A_NAME = 4;
+
+const namedLine = ({ name, files }: FreshnessNamedFiles) => `${name}: ${files.join(", ")}`;
 
 /**
  * The listing of `path` as evidence. It says all that the listing does: a reviewer that gets the
- * evidence alone would otherwise refuse a correction that rests on a named file. It states only
- * what became of files it names, never that the others stayed. The reviewer's excerpt can end
- * before the last names, so the number of unread files comes before them.
+ * evidence alone would otherwise refuse a correction that rests on a named file.
  */
 export function freshnessListingText(path: string, listing: FreshnessDirectoryListing): string {
-  const {
-    lines,
-    moved = [],
-    mayMean = [],
-    unchanged = [],
-    notRead = [],
-    notReadMore = 0,
-  } = listing;
-  const told = (title: string, names: readonly string[]) =>
-    names.length === 0 ? [] : [title, ...names];
+  const { lines, named = [], namedMore = 0, unchangedMore = 0 } = listing;
   return [
     path,
     ...lines,
-    ...told("moved, as old place → new place:", moved),
-    ...(notRead.length === 0
+    ...(namedMore === 0
       ? []
-      : [`${notRead.length + notReadMore} files changed whose change is not read, named last`]),
-    ...told("changed files that a name in the document may mean, their changes not read:", mayMean),
-    ...told("not changed, and still at:", unchanged),
-    ...told("changed, but the change is not read:", notRead),
+      : [`${namedMore} more names in the document that changed files have, not told of here`]),
+    ...(unchangedMore === 0
+      ? []
+      : [`${unchangedMore} more names in the document whose files did not change`]),
+    ...(named.length === 0
+      ? []
+      : ["names in the document, each with what became of every file that has it:"]),
+    ...named.map(namedLine),
   ].join("\n");
 }
 
@@ -83,86 +89,107 @@ export function freshnessListingBeside(
   listing: FreshnessDirectoryListing,
   text: string,
 ): FreshnessDirectoryListing {
-  const { moved, mayMean, unchanged, ...rest } = listing;
+  const { named = [], ...rest } = listing;
   const isNamed = fileNamesIn(text);
-  const kept = {
-    moved: moved?.filter((move) => move.split(MOVED_TO).some(isNamed)),
-    mayMean: mayMean?.filter((line) => {
-      const end = line.indexOf(MEANS);
-      // The line that counts names without room has none.
-      return end === -1 || isNamed(line.slice(0, end));
-    }),
-    unchanged: unchanged?.filter(isNamed),
-  };
+  const kept = named.filter(({ name }) => isNamed(name));
+  const notRead = named
+    .filter((entry) => !kept.includes(entry))
+    .flatMap(({ files }) => files.flatMap((file) => NOT_READ_PATH.exec(file)?.[1] ?? []));
   return {
     ...rest,
-    ...Object.fromEntries(Object.entries(kept).filter(([, named]) => (named?.length ?? 0) > 0)),
+    ...(kept.length === 0 ? {} : { named: kept }),
+    ...(notRead.length === 0 ? {} : { notRead }),
   };
 }
 
-/** Between the old and the new place of a file. */
-const MOVED_TO = " → ";
-/** Behind a name that may mean several files. */
-const MEANS = ": ";
 /** The most bytes and files of whole changes read beside a list, and how many are looked at. */
 const MAXIMUM_NEAR_BYTES = 8 * 1024;
 /** The same when only spoken-of files are read: that question takes several requests, and each repeats the list. */
 const MAXIMUM_NAMED_BYTES = 3 * 1024;
 const MAXIMUM_NEAR_FILES = 16;
 const NEAR_CANDIDATES = 32;
-/** The most unread files a list names, the least deep first. */
-const MAXIMUM_NOT_READ = 24;
-/** The most bytes of moves a list names; a file whose move has no room is named as not read. */
-const MAXIMUM_MOVED_BYTES = 2 * 1024;
-/** The most bytes of names that may mean several files, and of unchanged files, in a list. */
-const MAXIMUM_NAMED_FILES_BYTES = 1024;
-/** The most files told of one such name. */
-const MAXIMUM_MEANT = 4;
 /** Git's status of a file that moved without a change. */
 const ONLY_MOVED = "R100";
+/** The status of a file that did not change, which Git does not tell of. */
+const STANDS = "";
 
-/** The first of `names` that fit `MAXIMUM_NAMED_FILES_BYTES`. */
-function fitting(names: readonly string[]): string[] {
+/** What became of `file`, which stands below `folder` or elsewhere in the repository. */
+function whatBecameOf(
+  { status, path, renamedTo }: FreshnessChangedFile,
+  folder: string,
+  isRead: boolean,
+): string {
+  if (status === STANDS)
+    return path.startsWith(`${folder}/`)
+      ? `not changed ${path}`
+      : `stands at ${path}, outside this folder`;
+  const kind = freshnessChangeKind(status);
+  if (kind === "deleted") return `gone from ${path}`;
+  const place = kind === "moved" ? `${path}${MOVED_TO}${renamedTo}` : (renamedTo ?? path);
+  if (status === ONLY_MOVED) return `moved ${place}`;
+  return `${kind === "moved" ? "moved and changed" : kind} ${place}${isRead ? "" : ` ${NOT_READ}`}`;
+}
+
+/**
+ * What became of every file that has a name the document writes. Names that a move or a deletion
+ * settles come first, since a name without room is as undetermined as one whose change is unread;
+ * names whose files did not change come last.
+ */
+function namedFiles(
+  named: ReadonlyMap<string, readonly FreshnessChangedFile[]>,
+  folder: string,
+  read: ReadonlySet<string>,
+): Pick<FreshnessDirectoryListing, "named" | "namedMore" | "unchangedMore"> {
+  const isBelow = ({ status, path }: FreshnessChangedFile) =>
+    status !== STANDS || path.startsWith(`${folder}/`);
+  const rank = (files: readonly FreshnessChangedFile[]) => {
+    const kinds = files.filter(({ status }) => status !== STANDS).map((file) => file.status);
+    if (kinds.length === 0) return 2;
+    return kinds.some((status) => ["moved", "deleted"].includes(freshnessChangeKind(status)))
+      ? 0
+      : 1;
+  };
+  const told: FreshnessNamedFiles[] = [];
+  const more = { changed: 0, unchanged: 0 };
   let bytes = 0;
-  return names.filter((name) => {
-    const fits = bytes + Buffer.byteLength(name) <= MAXIMUM_NAMED_FILES_BYTES;
-    if (fits) bytes += Buffer.byteLength(name);
-    return fits;
-  });
+  const ranked = [...named]
+    .filter(([, files]) => files.some(isBelow))
+    .map(([name, files]) => ({ name, files, rank: rank(files) }))
+    .sort((left, right) => left.rank - right.rank);
+  for (const { name, files, rank } of ranked) {
+    const shown = files.slice(0, MAXIMUM_FILES_OF_A_NAME);
+    const entry = {
+      name,
+      files: [
+        ...shown.map((file) => whatBecameOf(file, folder, read.has(file.path))),
+        ...(files.length === shown.length ? [] : [`and ${files.length - shown.length} more files`]),
+      ],
+    };
+    const size = Buffer.byteLength(namedLine(entry)) + 1;
+    if (bytes + size > MAXIMUM_NAMED_FILES_BYTES) more[rank === 2 ? "unchanged" : "changed"] += 1;
+    else {
+      bytes += size;
+      told.push(entry);
+    }
+  }
+  return {
+    ...(told.length === 0 ? {} : { named: told }),
+    ...(more.changed === 0 ? {} : { namedMore: more.changed }),
+    ...(more.unchanged === 0 ? {} : { unchangedMore: more.unchanged }),
+  };
 }
 
-/** What became of the files each name may mean; a last line counts the names without room. */
-function meantFiles(meant: ReadonlyMap<string, readonly FreshnessChangedFile[]>): string[] {
-  const names = [...meant].map(([name, files]) => {
-    const told = files
-      .slice(0, MAXIMUM_MEANT)
-      .map(({ status, path, renamedTo }) =>
-        freshnessChangeKind(status) === "moved"
-          ? `moved ${path}${MOVED_TO}${renamedTo}`
-          : `${freshnessChangeKind(status)} ${renamedTo ?? path}`,
-      );
-    const more = files.length - told.length;
-    return `${name}${MEANS}${told.join(", ")}${more === 0 ? "" : `, and ${more} more`}`;
-  });
-  const fit = fitting(names);
-  return fit.length === names.length
-    ? fit
-    : [...fit, `and ${names.length - fit.length} more names that may mean changed files`];
-}
-
-/** The files below `path` at `revision` that may be read and are none of `changed`. */
-async function unchangedFiles(
+/** The files of the repository at `revision` that may be read and are none of `changed`. */
+async function standingFiles(
   root: string,
   revision: string,
-  path: string,
   changed: ReadonlySet<string>,
-): Promise<string[]> {
-  const raw = await freshnessGit(root, [
-    ...["ls-tree", "-r", "-z", "--name-only", revision, "--", `${path}/`],
-  ]);
+): Promise<FreshnessChangedFile[]> {
+  const raw = await freshnessGit(root, ["ls-tree", "-r", "-z", "--name-only", revision]);
   return raw
     .split("\0")
-    .filter((name) => name !== "" && !changed.has(name) && freshnessEvidenceFileAllowed(name));
+    .filter((name) => name !== "" && !changed.has(name) && freshnessEvidenceFileAllowed(name))
+    .map((path) => ({ status: STANDS, path, renamedTo: null }));
 }
 
 /** Every folder below `path` at `revision`. */
@@ -174,34 +201,26 @@ async function foldersBelow(root: string, revision: string, path: string): Promi
 }
 
 /**
- * The files nearest to what the document says, first those it speaks of, then the least deep ones:
- * what stands directly in a folder says most about it.
+ * The files nearest to what the document says, first those it speaks of, the ones that are gone
+ * behind the others because the list tells it, then the least deep ones: what stands directly in a
+ * folder says most about it.
  */
 function nearestFirst(
   isSpokenOf: (file: FreshnessChangedFile) => boolean,
   files: readonly FreshnessChangedFile[],
 ): FreshnessChangedFile[] {
-  const depths = new Map(
-    files.map((file) => [file, isSpokenOf(file) ? 0 : file.path.split("/").length] as const),
+  const spoken = ({ status }: FreshnessChangedFile) =>
+    freshnessChangeKind(status) === "deleted" ? 1 : 0;
+  const ranks = new Map(
+    // A file below the folder has two names in its path or more.
+    files.map(
+      (file) => [file, isSpokenOf(file) ? spoken(file) : file.path.split("/").length] as const,
+    ),
   );
-  const rank = (file: FreshnessChangedFile) => depths.get(file)!;
+  const rank = (file: FreshnessChangedFile) => ranks.get(file)!;
   return [...files].sort(
     (left, right) => rank(left) - rank(right) || left.path.localeCompare(right.path),
   );
-}
-
-/** The moves of the files the document speaks of that a list has room to name, by the old place. */
-function namedMoves(spokenOf: readonly FreshnessChangedFile[]): Map<string, string> {
-  const moves = new Map<string, string>();
-  let bytes = 0;
-  for (const { status, path, renamedTo } of spokenOf) {
-    if (freshnessChangeKind(status) !== "moved" || renamedTo === null) continue;
-    const move = `${path}${MOVED_TO}${renamedTo}`;
-    if (bytes + Buffer.byteLength(move) > MAXIMUM_MOVED_BYTES) continue;
-    bytes += Buffer.byteLength(move);
-    moves.set(path, move);
-  }
-  return moves;
 }
 
 /**
@@ -234,10 +253,8 @@ export async function listedDirectoryChange(input: {
   const missedBefore = (file: { path: string; renamedTo: string | null }) =>
     input.lacked.includes(file.renamedTo ?? file.path);
   const nearest = nearestFirst(isSpokenOf, files);
-  const spokenOf = nearest.filter(isSpokenOf);
-  const moves = namedMoves(spokenOf);
   const toldByItsMove = (file: FreshnessChangedFile) =>
-    file.status === ONLY_MOVED && moves.has(file.path);
+    file.status === ONLY_MOVED && isSpokenOf(file);
   const lacked = nearest.filter(missedBefore);
   // What was lacked needs the room that files of no name in the document would take.
   const onlyNamed = input.onlyNamed || lacked.length > 0;
@@ -276,29 +293,17 @@ export async function listedDirectoryChange(input: {
     before: await foldersBelow(root, input.verifiedRevision, path),
     after: await foldersBelow(root, finding.currentRevision, path),
   });
-  const read = new Set(near.map((change) => change.path));
-  const notRead = spokenOf
-    .filter((file) => !toldByItsMove(file) && !read.has(file.path))
-    .map((file) => file.renamedTo ?? file.path);
-  const mayMean = meantFiles(names.mayMean(files));
-  const still = await unchangedFiles(root, finding.currentRevision, path, input.changed);
-  const asFiles = still.map((at) => ({ status: "", path: at, renamedTo: null }));
-  // A name that a changed file has as well does not say which of them is meant.
-  const unchanged = fitting(
-    asFiles.filter(names.speaksOf([...files, ...asFiles])).map((file) => file.path),
-  );
+  const standing = await standingFiles(root, finding.currentRevision, input.changed);
   return {
     near,
     listing: {
       unread: files.length - near.length,
       lines,
-      ...(notRead.length === 0 ? {} : { notRead: notRead.slice(0, MAXIMUM_NOT_READ) }),
-      ...(notRead.length > MAXIMUM_NOT_READ
-        ? { notReadMore: notRead.length - MAXIMUM_NOT_READ }
-        : {}),
-      ...(moves.size === 0 ? {} : { moved: [...moves.values()] }),
-      ...(mayMean.length === 0 ? {} : { mayMean }),
-      ...(unchanged.length === 0 ? {} : { unchanged }),
+      ...namedFiles(
+        names.named([...files, ...standing]),
+        path,
+        new Set(near.map((change) => change.path)),
+      ),
     },
   };
 }
