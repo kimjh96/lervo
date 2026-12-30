@@ -8,6 +8,7 @@ export {
   type GitDiscovery,
 } from "./coordination-git-coordinates.js";
 export * from "./coordination-records.js";
+export { withGitAnswersWithin } from "./git-answer-limit.js";
 export * from "./layout.js";
 export * from "./repository-source-gate.js";
 export * from "./types.js";

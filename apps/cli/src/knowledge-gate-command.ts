@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 
 import { messageText } from "@lervo/message-catalog";
 import { repositorySnapshotGitHead } from "@lervo/orchestrator";
+import { withGitAnswersWithin } from "@lervo/project-storage";
 import type { KnowledgeActionCheckFailure } from "@lervo/repository-knowledge-runtime";
 
 import { aiSession } from "./ai-session.js";
@@ -46,6 +47,7 @@ import {
   readStagedChanges,
   type StagedChange,
 } from "./knowledge-staged-changes.js";
+import { HOOK_GIT_ANSWER_LIMIT_MS } from "./terminal-hook-budget.js";
 import { enclosingRepositoryRoot } from "./terminal-repository-root.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -129,12 +131,17 @@ function askedClaim(
   return timedClaim(asked, times);
 }
 
+/** Decides whether the commit or push may run, with a Git hook's time to ask Git in. */
+export function runKnowledgeGate(...asked: Parameters<typeof decideAtGate>): Promise<number> {
+  return withGitAnswersWithin(HOOK_GIT_ANSWER_LIMIT_MS, () => decideAtGate(...asked));
+}
+
 /**
  * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
  * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts. `times`
  * marks when the gate reaches each stage.
  */
-export async function runKnowledgeGate(
+async function decideAtGate(
   args: string[],
   io: CliIo,
   environment: NodeJS.ProcessEnv = process.env,
