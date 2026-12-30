@@ -2,6 +2,7 @@
 // A kernel-held SQLite lock on a file beside it is released even when its holder dies.
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { isSqliteLockContention, openSqliteDatabase } from "./connection.js";
@@ -38,13 +39,23 @@ export async function acquireSqliteFileLock(
     database.close();
     throw error;
   }
-  return () => {
-    try {
-      database.exec("ROLLBACK;");
-    } finally {
-      database.close();
-    }
-  };
+  return () => letGo(database);
+}
+
+/**
+ * Commits, so the first holder leaves the file with SQLite's first page. A file without one makes
+ * every later holder create and delete a journal to write that page. The page is all a holder can
+ * leave: when it cannot be written, for example because a waiter reads the file, closing lets the
+ * lock go without it and the next holder writes it.
+ */
+function letGo(database: DatabaseSync): void {
+  try {
+    database.exec("COMMIT;");
+  } catch {
+    // Nothing of the holder's is in the file; what it guarded is already written.
+  } finally {
+    database.close();
+  }
 }
 
 /** Runs `update` while holding the SQLite lock at `lockPath`; see `acquireSqliteFileLock`. */

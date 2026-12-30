@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -153,6 +153,60 @@ describe("a file lock", () => {
     expect(isSqliteLockContention(refused)).toBe(true);
     expect(elsewhere(path)).toBe("5");
     release();
+    expect(elsewhere(path)).toBe("taken");
+  });
+
+  it("makes a journal for its first holder only", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    const journals: boolean[] = [];
+    for (let holder = 0; holder < 3; holder += 1) {
+      const release = await acquireSqliteFileLock(path);
+      journals.push(existsSync(`${path}-journal`));
+      release();
+      expect(existsSync(`${path}-journal`)).toBe(false);
+    }
+    expect(journals).toEqual([true, false, false]);
+  });
+
+  it("is let go while another connection reads its file, and the next holder keeps the page", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    const release = await acquireSqliteFileLock(path);
+    const reader = new DatabaseSync(path);
+    reader.exec("BEGIN; SELECT count(*) FROM sqlite_master;");
+    release();
+    expect(statSync(path).size).toBe(0);
+    expect(elsewhere(path)).toBe("taken");
+    reader.close();
+    (await acquireSqliteFileLock(path))();
+    expect(statSync(path).size).toBeGreaterThan(0);
+  });
+
+  it("is free again after its holder was killed", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    const holder = spawn(process.execPath, [
+      "--no-warnings",
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const database = new DatabaseSync(${JSON.stringify(path)});
+       database.exec("BEGIN IMMEDIATE");
+       process.stdout.write("held");
+       setInterval(() => {}, 1000);`,
+    ]);
+    const exited = new Promise((done) => holder.once("exit", done));
+    await new Promise((ready) => holder.stdout.once("data", ready));
+    const refused = await acquireSqliteFileLock(path, { waitMs: 0 }).catch(
+      (error: unknown) => error,
+    );
+    expect(isSqliteLockContention(refused)).toBe(true);
+    holder.kill("SIGKILL");
+    await exited;
+    (await acquireSqliteFileLock(path, { waitMs: 0 }))();
     expect(elsewhere(path)).toBe("taken");
   });
 
