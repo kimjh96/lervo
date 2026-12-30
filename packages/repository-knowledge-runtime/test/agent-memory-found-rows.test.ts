@@ -238,6 +238,16 @@ it("adds rows for a new text's own words, however many texts hold them", async (
   expect(kept().size).toBe(before.size + 6);
 });
 
+/** Makes the text of `lost` one that cannot be read. */
+function loseText(storage: Store, lost: AgentMemoryEntry) {
+  const hash = sha256(serializeAgentMemoryEntry(lost)).slice(7);
+  const get = storage.artifacts.get.bind(storage.artifacts);
+  storage.artifacts.get = async (...asked) => {
+    if (JSON.stringify(asked).includes(hash)) throw new Error("gone");
+    return get(...asked);
+  };
+}
+
 /** What a search of every text of the agent answers, the newest version of each text once. */
 function searchedWhole(
   storage: Store,
@@ -319,7 +329,7 @@ it("answers as a search of every text does, after each kind of change", async ()
 });
 
 const middle = (of: string) => `(SELECT ${of} FROM found ORDER BY ${of} LIMIT 1 OFFSET 20)`;
-it.each([
+const damage = [
   ["a text of a word", `DELETE FROM found WHERE text = ${middle("text")}`],
   ["the newest text of the words", "DELETE FROM found WHERE text = (SELECT MAX(text) FROM found)"],
   ["the oldest text of the words", "DELETE FROM found WHERE next_version = 0"],
@@ -340,7 +350,9 @@ it.each([
   ["a version's agent", `UPDATE versions SET owner = '${other}'`],
   ["every version", "DELETE FROM versions"],
   ["what was looked at", "UPDATE versions SET searched = 0"],
-])("answers the same after losing %s", async (_name, sql) => {
+] as const;
+
+it.each(damage)("answers the same after losing %s", async (_name, sql) => {
   const { storage, first: answer } = await searched();
   const before = index(storage);
   for (const statement of sql.split("; ")) inRows(storage.directory, statement);
@@ -349,6 +361,37 @@ it.each([
   // The rows were made again and serve the next recall.
   expect(index(storage)).toEqual(before);
   expect((await recall(storage, "slowly ledger", 3)).opened).toBe(3);
+});
+
+it.each(damage)("answers the same after losing %s and then gaining a text", async (_name, sql) => {
+  const { storage, first: answer } = await searched();
+  for (const statement of sql.split("; ")) inRows(storage.directory, statement);
+  await publish(storage, [entry("zebra", "Zebra.")]);
+  // The new text is added before anything is searched, and must not hide what is lost.
+  expect((await recall(storage, "zebra")).found).toMatchObject([{ text: "Zebra." }]);
+  const again = await recall(storage, "slowly ledger", 3);
+  expect({ ...again, opened: 0 }).toEqual({ ...answer, opened: 0 });
+});
+
+it("answers the same after losing any one word and then gaining a text", async () => {
+  const words = ["fold", "ledger", "once", "slowly", "lesson"];
+  const few = [0, 1, 2, 3].map((count) =>
+    entry(`lesson/${count}`, `Fold ledger ${count % 2 === 0 ? "slowly" : "once"}.`),
+  );
+  for (let row = 1, rows = 1; row <= rows; row += 1) {
+    const storage = await store();
+    await publish(storage, few);
+    const answers = async () => {
+      const said = [];
+      for (const word of words) said.push((await recall(storage, word)).found);
+      return said;
+    };
+    const before = await answers();
+    rows = inRows(storage.directory, "SELECT number FROM words").length;
+    inRows(storage.directory, `DELETE FROM words WHERE number = ${row}`);
+    await publish(storage, [entry("zebra", "Zebra.")]);
+    expect(await answers(), `row ${row} of ${rows}`).toEqual(before);
+  }
 });
 
 it("does not take a new text for searched because its row says so", async () => {
@@ -362,12 +405,7 @@ it("does not take a new text for searched because its row says so", async () => 
 it("skips a found text it cannot read, counts it, and fills its place", async () => {
   const { storage, first: answer } = await searched();
   const lost = lessons.find(({ text }) => text === answer.found[0]!.text)!;
-  const lostHash = sha256(serializeAgentMemoryEntry(lost));
-  const get = storage.artifacts.get.bind(storage.artifacts);
-  vi.spyOn(storage.artifacts, "get").mockImplementation(async (...asked) => {
-    if (JSON.stringify(asked).includes(lostHash.slice(7))) throw new Error("gone");
-    return get(...asked);
-  });
+  loseText(storage, lost);
   const { results, ...missed } = await recallAgentMemory(storage, {
     agentId,
     query: "slowly ledger",
@@ -398,12 +436,17 @@ it(
       );
     for (const of of [entry("l/back", "Went."), back, entry("l/back", "Went again.")])
       await publish(storage, [of]);
-    const cameBack = { text: back.text, version: readKnowledgeStore(storage).version - 1 };
-    expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 5 });
+    const version = readKnowledgeStore(storage).version - 1;
+    // Their item's text in effect cannot be read, and its older one says whose both are.
+    const theirs = ["Theirs.", "Theirs now."].map((text) => entry("o", text, { agentId: other }));
+    for (const of of theirs) await publish(storage, [of]);
+    loseText(storage, theirs[1]!);
+    const cameBack = { text: back.text, version };
+    expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 6 });
     const next = await recall(storage, "one", RECALL_REPLACED_LIMIT);
     expect(next.missed).toEqual(nothingMissed);
     expect(next.found).toHaveLength(subjects.length);
-    expect(next.opened).toBeLessThanOrEqual(subjects.length + 5);
+    expect(next.opened).toBeLessThanOrEqual(subjects.length + 6);
     // The older version of a text that came back is looked at last, and does not take its place.
     expect((await recall(storage, "came")).found).toMatchObject([cameBack]);
   },
@@ -614,13 +657,20 @@ it("does not claim an unreadable text of an item whose newest text is another ag
   await publish(storage, [lost], [], risen);
   await publish(storage, [entry("risen/one", "Fold it twice.")], [], risen);
   await publish(storage, [entry("risen/one", "Fold it.", { agentId: other })], [], risen);
-  const lostHash = sha256(serializeAgentMemoryEntry(lost)).slice(7);
-  const get = storage.artifacts.get.bind(storage.artifacts);
-  vi.spyOn(storage.artifacts, "get").mockImplementation(async (...asked) => {
-    if (JSON.stringify(asked).includes(lostHash)) throw new Error("gone");
-    return get(...asked);
-  });
+  loseText(storage, lost);
   const { results, ...missed } = await ask(storage, "fold", 5);
   expect(results.map((item) => item.entry.text)).toEqual(["Fold it twice."]);
+  expect(missed).toEqual(nothingMissed);
+});
+
+it("looks at a text that came meanwhile beside another agent's that it could not read", async () => {
+  const storage = await store();
+  const theirs = ["Theirs.", "Theirs now."].map((text) => entry("o", text, { agentId: other }));
+  for (const of of [entry("mine", "Fold it."), ...theirs]) await publish(storage, [of]);
+  loseText(storage, theirs[1]!);
+  // The third text it opens is their older one, which says that the unread one is theirs.
+  beforeText(storage, 3, () => publish(storage, [entry("late", "Fold it rarely.")]));
+  const { results, ...missed } = await ask(storage, "rarely", 5);
+  expect(results.map((item) => item.entry.text)).toEqual(["Fold it rarely."]);
   expect(missed).toEqual(nothingMissed);
 });

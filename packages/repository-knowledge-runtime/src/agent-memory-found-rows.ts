@@ -6,14 +6,14 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { AgentMemoryRowsDamaged } from "./agent-memory-rows-database.js";
-import { all } from "./agent-memory-rows-draft.js";
+import { all, UNKNOWN_OWNER } from "./agent-memory-rows-draft.js";
 import {
-  hasWords,
   heldFields,
   isIn,
   newestFirst,
   newestTexts,
   readWord,
+  requireFirstWord,
   WordsDraft,
   type TextPlace,
 } from "./agent-memory-word-rows.js";
@@ -58,11 +58,7 @@ export function findAgentTexts(
   agentId: string,
   words: readonly Uint8Array[],
 ): FoundAgentTexts {
-  if (!hasWords(database, agentId)) {
-    const looked = "SELECT 1 FROM versions WHERE owner = ? AND searched = 1 LIMIT 1";
-    if (all(database, looked, agentId).length > 0)
-      throw new AgentMemoryRowsDamaged("The words of an agent's texts have lost their first row.");
-  }
+  requireFirstWord(database, agentId);
   const candidates = new Map<number, Candidate>();
   const cut: { word: NonNullable<ReturnType<typeof readWord>>; oldest: TextPlace }[] = [];
   for (const bytes of words) {
@@ -112,6 +108,33 @@ function* readTexts(
     const { contentHash, itemId, conversationId } = row;
     yield { contentHash, itemId, conversationId, ...candidate };
   }
+}
+
+/** A version of an item. */
+export interface AgentVersionPlace {
+  readonly itemId: string;
+  readonly version: number;
+}
+
+/**
+ * How many versions have a text that no recall of `agentId` looked at and may be the agent's, so the
+ * texts found cannot be from them, beside those of `unread`, which the asking recall tried to open.
+ * An unread one that its item's ID has given to another agent since is among neither.
+ */
+export function countUnsearched(
+  database: DatabaseSync,
+  agentId: string,
+  unread: readonly AgentVersionPlace[],
+): number {
+  const waiting = `SELECT COUNT(content_hash) AS count FROM versions
+    WHERE owner IN (?, ?) AND searched = 0`;
+  const count = (which = "", ...values: (string | number)[]) =>
+    all<{ count: number }>(database, waiting + which, agentId, UNKNOWN_OWNER, ...values)[0]!.count;
+  return unread.reduce(
+    (left, { itemId, version }) =>
+      left - count(" AND item_id = ? AND version = ?", itemId, version),
+    count(),
+  );
 }
 
 /** A version of an item, and the text it gave the item. */

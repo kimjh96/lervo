@@ -67,7 +67,11 @@ const heldWord = (agentId: string, { number, word, next, count, newest }: WordRo
     newest.text,
   );
 
-/** The row of the agent's last word up to `word`, or null while no text of the agent was added. */
+/**
+ * The row of the agent's last word up to `word`, or null while no text of the agent was added. A
+ * lost row shows here, to a search and to a new text alike: a word written over the gap would hide
+ * it for good.
+ */
 function lastUpTo(database: DatabaseSync, agentId: string, word: Uint8Array): WordRow | null {
   const [row] = all<
     Omit<WordRow, "newest"> & { held: string; newestVersion: number; newestText: number }
@@ -84,12 +88,19 @@ function lastUpTo(database: DatabaseSync, agentId: string, word: Uint8Array): Wo
   const kept = { ...rest, newest: { version: newestVersion, text: newestText } };
   if (heldWord(agentId, kept) !== held)
     throw new AgentMemoryRowsDamaged("A word of an agent's texts is not what was written.");
+  const itself = Buffer.compare(kept.word, word) === 0;
+  if (!itself && kept.next.length > 0 && Buffer.compare(kept.next, word) <= 0)
+    throw new AgentMemoryRowsDamaged("A word of an agent's texts has lost its row.");
   return kept;
 }
 
-/** Whether a text of `agentId` was ever added. */
-export const hasWords = (database: DatabaseSync, agentId: string): boolean =>
-  lastUpTo(database, agentId, NO_WORD) !== null;
+/** Refuses words without their first row once a text of `agentId` was looked at, which made it. */
+export function requireFirstWord(database: DatabaseSync, agentId: string): void {
+  if (lastUpTo(database, agentId, NO_WORD) !== null) return;
+  const looked = "SELECT 1 FROM versions WHERE owner = ? AND searched = 1 LIMIT 1";
+  if (all(database, looked, agentId).length > 0)
+    throw new AgentMemoryRowsDamaged("The words of an agent's texts have lost their first row.");
+}
 
 /** The row of `word`, or null when no text of `agentId` holds it. */
 export function readWord(
@@ -98,10 +109,7 @@ export function readWord(
   word: Uint8Array,
 ): WordRow | null {
   const row = lastUpTo(database, agentId, word);
-  if (row === null || Buffer.compare(row.word, word) === 0) return row;
-  if (row.next.length > 0 && Buffer.compare(row.next, word) <= 0)
-    throw new AgentMemoryRowsDamaged("A word of an agent's texts has lost its row.");
-  return null;
+  return row !== null && Buffer.compare(row.word, word) === 0 ? row : null;
 }
 
 const textLost = () => new AgentMemoryRowsDamaged("A word has lost one of the texts it is in.");
@@ -167,6 +175,7 @@ export class WordsDraft {
     this.#removeText = database.prepare(
       "DELETE FROM found WHERE word = ? AND version = ? AND text = ?",
     );
+    requireFirstWord(database, agentId);
     this.#wordOf(NO_WORD);
   }
 

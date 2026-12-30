@@ -17,6 +17,8 @@ import {
 import {
   addAgentTexts,
   type AgentTextVersion,
+  type AgentVersionPlace,
+  countUnsearched,
   findAgentTexts,
   type IndexedAgentText,
 } from "./agent-memory-found-rows.js";
@@ -302,12 +304,13 @@ function stillTheirs(
 
 /**
  * The first `count` texts of `agentId` that hold any of `words`, by how many of them and then the
- * newest first, those their items hold now before others of that version, of one conversation when it is named. With them, how many versions have a text no
+ * newest first, those their items hold now before others of that version, of one conversation when it is named. With them, how many versions beside `unread` have a text no
  * recall looked at, which these texts cannot be from, and how many texts of a word were passed over.
  */
 export function findAgentMemory(
   rows: AgentMemoryRowsPlace,
   asked: { agentId: string; words: readonly Uint8Array[]; conversationId: string | null },
+  unread: readonly AgentVersionPlace[],
   count: number,
 ): { found: FoundAgentMemory[]; unsearched: number; passedOver: number } {
   const { agentId, words, conversationId } = asked;
@@ -331,13 +334,8 @@ export function findAgentMemory(
         (left.itemId < right.itemId ? -1 : 1),
     );
     found.splice(count);
-    const [waiting] = all<{ count: number }>(
-      database,
-      `SELECT COUNT(content_hash) AS count FROM versions WHERE owner IN (?, ?) AND searched = 0`,
-      agentId,
-      UNKNOWN_OWNER,
-    );
-    return { found, unsearched: waiting?.count ?? 0, passedOver: passedOver(found[count - 1]) };
+    const unsearched = countUnsearched(database, agentId, unread);
+    return { found, unsearched, passedOver: passedOver(found[count - 1]) };
   });
 }
 

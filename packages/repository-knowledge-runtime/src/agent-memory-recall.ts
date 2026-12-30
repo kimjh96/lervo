@@ -59,7 +59,7 @@ interface Looked {
   /** Those whose agent nothing names. */
   readonly unowned: number;
   /** Both, and those of items known to be another agent's, which are not told. */
-  readonly unread: number;
+  readonly unread: readonly UnsearchedAgentMemory[];
   /** The replaced versions past the limit. */
   readonly past: number;
 }
@@ -73,7 +73,7 @@ interface Looked {
  */
 async function lookAtNew(rowsPlace: AgentMemoryRowsPlace, agentId: string): Promise<Looked> {
   const ownerOf = new Map<string, string>();
-  const unread: string[] = [];
+  const unread: UnsearchedAgentMemory[] = [];
   const open = async (rows: readonly UnsearchedAgentMemory[]) => {
     const texts = await readAgentMemoryTexts(
       rowsPlace.storage,
@@ -82,7 +82,7 @@ async function lookAtNew(rowsPlace: AgentMemoryRowsPlace, agentId: string): Prom
     const opened: (UnsearchedAgentMemory & { entry: AgentMemoryEntry })[] = [];
     for (const row of rows) {
       const entry = texts.get(row.contentHash) ?? null;
-      if (entry === null) unread.push(row.itemId);
+      if (entry === null) unread.push(row);
       else opened.push({ ...row, entry });
       // What is already known stands: an older text never takes an item from its agent.
       const owner = row.owner ?? (row.itemIsTheirs ? agentId : entry?.agentId);
@@ -96,9 +96,9 @@ async function lookAtNew(rowsPlace: AgentMemoryRowsPlace, agentId: string): Prom
     .sort((left, right) => right.version - left.version);
   await open(replaced.slice(0, RECALL_REPLACED_LIMIT));
   return {
-    unreadable: unread.filter((itemId) => ownerOf.get(itemId) === agentId).length,
-    unowned: unread.filter((itemId) => !ownerOf.has(itemId)).length,
-    unread: unread.length,
+    unreadable: unread.filter(({ itemId }) => ownerOf.get(itemId) === agentId).length,
+    unowned: unread.filter(({ itemId }) => !ownerOf.has(itemId)).length,
+    unread,
     past: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT),
   };
 }
@@ -107,12 +107,14 @@ async function lookAtNew(rowsPlace: AgentMemoryRowsPlace, agentId: string): Prom
 async function openFound(
   rowsPlace: AgentMemoryRowsPlace,
   asked: Parameters<typeof findAgentMemory>[1],
+  unread: Looked["unread"],
   limit: number,
 ): Promise<AgentMemoryFound> {
   const texts = new Map<string, AgentMemoryEntry | null>();
   for (;;) {
     const unreadable = [...texts.values()].filter((entry) => entry === null).length;
-    const { found, unsearched, passedOver } = findAgentMemory(rowsPlace, asked, limit + unreadable);
+    const count = limit + unreadable;
+    const { found, unsearched, passedOver } = findAgentMemory(rowsPlace, asked, unread, count);
     const unopened = found.map((item) => item.contentHash).filter((hash) => !texts.has(hash));
     if (unopened.length === 0) {
       const results = found.flatMap(({ itemId, contentHash, version, current, score }) => {
@@ -126,7 +128,7 @@ async function openFound(
   }
 }
 
-/** What the rows answer: `unsearched` counts every version with a text no recall looked at. */
+/** What the rows answer: `unsearched` counts the versions with a text no recall tried to open. */
 type AgentMemoryFound = Omit<AgentMemoryRecall, "unowned"> & { passedOver: number };
 
 export async function recallAgentMemory(
@@ -140,15 +142,14 @@ export async function recallAgentMemory(
   const rowsPlace = new AgentMemoryRowsPlace(storage);
   for (let looks = 1; ; looks += 1) {
     const { unreadable, unowned, unread, past } = await lookAtNew(rowsPlace, agentId);
-    const found = await openFound(rowsPlace, asked, limit);
-    const unsearched = Math.max(0, found.unsearched - unread);
+    const found = await openFound(rowsPlace, asked, unread, limit);
     // More than it left: the store or the rows changed. What stays so is told as unsearched.
-    if (unsearched > past && looks < LOOKS_LIMIT) continue;
+    if (found.unsearched > past && looks < LOOKS_LIMIT) continue;
     return {
       results: found.results,
       unreadable: unreadable + found.unreadable,
       unowned,
-      unsearched: unsearched + found.passedOver,
+      unsearched: found.unsearched + found.passedOver,
     };
   }
 }
