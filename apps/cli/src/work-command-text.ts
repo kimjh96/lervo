@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import {
   partyName,
+  sameParty,
   SEND_BACKS_WITHOUT_A_COMMIT,
   type WorkAgent,
   type WorkHold,
@@ -167,6 +168,17 @@ export function refusalText(code: WorkRefusalCode, involves: readonly string[]):
 }
 
 const who = (party: WorkParty): string => partyName(party);
+
+/** Where refused work stands now, so its caller stops instead of asking again (pli_5e788ca3). */
+export function standsText(record: WorkRecord): string {
+  const { worker, result } = record;
+  const works = sameParty(record.with, worker) ? "" : ` ${who(worker)} works on it.`;
+  const given =
+    result === null
+      ? ""
+      : ` ${who(worker)} gave its result${result.commit === null ? "" : ` at ${result.commit}`}.`;
+  return `It is with ${who(record.with)} now.${given === "" ? works : given}`;
+}
 
 /** One line for a record. */
 export function workLine(record: WorkRecord, what: string): string {

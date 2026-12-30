@@ -10,6 +10,7 @@ import {
   assignWork,
   dropWork,
   finishWork,
+  handWork,
   ownerWrote,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
@@ -270,6 +271,36 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
     );
     await launched("juno-new", party(JUNO, JUNO_ROLES));
     expect(await toolCall(checkout, "juno-new")).not.toContain(JUNO_FREEZE);
+  });
+
+  // pli_5e788ca3: a turn that works on a call it was told midway is for another record, so only
+  // these lines can tell it that the work went on to somebody else.
+  it("tells a running turn that work it was given midway was handed to another agent, once", async () => {
+    const checkout = await frozen();
+    const [release] = sessions;
+    const eren = party(EREN, MAIN);
+    await change(checkout, (ledger) =>
+      assignWork(ledger, {
+        itemId: MERGE_NOW,
+        by: yuna,
+        to: release.agent,
+        parentId: ROOT,
+        title: "Review the release",
+        doneWhen: "A verdict is given",
+        after: [],
+        now: tick(),
+      }),
+    );
+    await toolCall(checkout, release.id);
+    await change(checkout, (ledger) => handWork(ledger, { itemId: MERGE_NOW, by: yuna, to: eren }));
+    expect(await toolCall(checkout, release.id)).toContain(
+      `${MERGE_NOW} \\"Review the release\\" (in ${MAIN}): ${yuna.agentId} handed it to ${EREN}; leave it to them.`,
+    );
+    expect(await toolCall(checkout, release.id)).not.toContain(MERGE_NOW);
+    // Eren, who has it now, hears that it waits, never that it was handed away.
+    const told = await toolCall(checkout, "eren-ade");
+    expect(told).toContain(`${MERGE_NOW} \\"Review the release\\" (in ${MAIN}): it waits for you`);
+    expect(told).not.toContain("handed it");
   });
 
   // Bora, #1075: the lift came after Juno's session was launched but before its first tool call.

@@ -111,7 +111,8 @@ describe("freshness recovery key", () => {
         ]),
       );
     const key = freshnessRecoveryKey(entry, policy);
-    // ADR-0754, ADR-0780, ADR-0790, ADR-0791, and ADR-1070 each change the key, so a recovery recorded under
+    // ADR-0754, ADR-0780, ADR-0790, ADR-0791, ADR-1070, ADR-1119, and
+    // ADR-1134 each change the key, so a recovery recorded under
     // an earlier one is not found, and the finding is asked again.
     const decisions = [
       "lervo.document-freshness.request-pages.v1",
@@ -120,6 +121,7 @@ describe("freshness recovery key", () => {
       "lervo.document-freshness.pages-across-days.v1",
       "lervo.document-freshness.evidence-gaps.v1",
       "lervo.document-freshness.whole-diffs.v1",
+      "lervo.document-freshness.listed-folders.v1",
     ];
     for (let count = 0; count < decisions.length; count += 1)
       expect(key).not.toBe(keyBefore(...decisions.slice(0, count)));
