@@ -76,7 +76,9 @@ such a refresh. Once it was asked for 10 minutes ago, the resident's log says so
 as `health_refresh_slow`, with the repository that holds the process, for how
 long, and how many wait, and again when that time has doubled. A refresh whose process
 ended fails with `health_refresh_process_ended` and its exit code or signal, and
-the next one starts another process ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
+the next one starts another process. `apps/cli/src/resident-projection-process.ts` holds the
+process on the resident's side and `apps/cli/test/resident-projection-worker.test.ts` runs the
+refresh inside it ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
 
 launchd runs the resident as background work, which a busy Mac gives next to no
 core. On macOS the refresh process runs at utility priority, one band above that and below
