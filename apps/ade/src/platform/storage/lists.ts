@@ -3,6 +3,7 @@ import type { RepositorySummary, WorkspaceSummary } from "@lervo/session-host-co
 import type { ListCache } from "../../ports/lists";
 import { hasTexts, keptCopy } from "./kept-copy";
 
+const KEY = "lervo.lists";
 /** The contract's bound on each list. */
 const MAX_ITEMS = 1000;
 
@@ -31,7 +32,7 @@ const isRepository = (value: unknown): value is RepositorySummary =>
  * said. One copy is kept.
  */
 export const localLists = (storage: Storage = localStorage): ListCache =>
-  keptCopy(storage, "lervo.lists", ({ workspaces, repositories }) =>
+  keptCopy(storage, KEY, ({ workspaces, repositories }) =>
     Array.isArray(workspaces) &&
     Array.isArray(repositories) &&
     workspaces.length <= MAX_ITEMS &&
