@@ -2,25 +2,31 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, defaultDecisionTaxonomy } from "@lervo/project";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
+  createDocumentMoveLineage,
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
   createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
+  documentDerivations,
   inspectConfiguredDocumentNormalization,
   lintRepositoryKnowledge,
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
+  sha256,
   snapshotConfiguredKeepingFiles,
+  stableId,
+  type DocumentDerivations,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
 } from "../src/index.js";
 import { extractDocumentReferences } from "../src/document-references.js";
 import type { DocumentTextFactsReader } from "../src/document-text-facts.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
+import { layoutReadsText } from "../src/repository-layout-source-classification.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
 
@@ -47,6 +53,12 @@ const files = {
   "AGENTS.md": "# Agents\n\nRead `docs/guide.md` first.\n",
   "CLAUDE.md": "# Claude\n\n@AGENTS.md\n",
   "docs/guide.md": "# Guide\n\nSee `src/main.ts`.\n",
+  // Documents that their path keeps in place: each title and group follows from the text alone.
+  "docs/specs/plan.md": "# Plan\n\nSee [the choice](../adr/0003-choose.md).\n",
+  "docs/specs/korean.md": "# 계획\n",
+  "docs/specs/untitled.md": "No heading.\n",
+  "docs/specs/old.md": "# Old\n\nStatus: superseded\n",
+  "docs/instructions/quality.md": "---\npaths:\n  - src/**\n---\n\n# Quality\n",
   "docs/notes.txt": "Plain notes.\n",
   ".agents/skills/check/SKILL.md": "---\nname: check\ndescription: Checks.\n---\n\n# Check\n",
   ".codex/agents/reviewer.toml": 'name = "reviewer"\n',
@@ -78,15 +90,20 @@ async function answers(
   repositoryRoot: string,
   preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   documentFacts?: DocumentTextFactsReader,
+  derivations?: DocumentDerivations,
 ) {
-  const input = { repositoryRoot, preparedScan };
   const facts = documentFacts === undefined ? {} : { documentFacts };
+  const input = { repositoryRoot, preparedScan, ...facts, derivations };
   return {
-    bootstrap: await createKnowledgeInstructionBootstrapPlan(input),
+    bootstrap: await createKnowledgeInstructionBootstrapPlan({ repositoryRoot, preparedScan }),
     layout: await createRepositoryLayoutMigrationPlan(input),
     structural: await createKnowledgeMigrationPlan({ ...input, mode: "migrate" }),
     bridge: await createKnowledgeInstructionBridgePlan({ ...input, provider: "claude" }),
-    normalization: await inspectConfiguredDocumentNormalization({ ...input, ...facts }),
+    normalization: await inspectConfiguredDocumentNormalization({
+      repositoryRoot,
+      preparedScan,
+      ...facts,
+    }),
     lint: await lintRepositoryKnowledge(repositoryRoot, {
       preparedScan,
       ...facts,
@@ -105,8 +122,9 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
       whole.scan.snapshotId,
       whole.scan.contentSnapshotId,
     ]);
-    expect(await answers(root, scan, documentFacts)).toEqual(await answers(root, whole.scan));
-    return scan;
+    const value = await answers(root, scan, documentFacts, documentDerivations());
+    expect(value).toEqual(await answers(root, whole.scan));
+    return { sources: scan.sources, layout: value.layout };
   };
   await same();
   const held = (await same()).sources
@@ -116,15 +134,21 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
     expect.arrayContaining([
       "AGENTS.md",
       "docs/guide.md",
-      "docs/notes.txt",
+      "docs/instructions/quality.md",
       ".agents/skills/check/SKILL.md",
       ".codex/agents/reviewer.toml",
       ".claude/rules/style.md",
-      "test/readme.md",
-      "schemas/about.md",
     ]),
   );
-  for (const path of ["src/main.ts", "src/other.ts", "settings.json"])
+  for (const path of [
+    "src/main.ts",
+    "src/other.ts",
+    "settings.json",
+    "docs/specs/plan.md",
+    "docs/specs/korean.md",
+    "docs/specs/untitled.md",
+    "docs/specs/old.md",
+  ])
     expect(held).not.toContain(path);
 
   await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
@@ -133,6 +157,111 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
   await same();
   await rm(resolve(root, "src/other.ts"));
   await same();
+  await writeFile(resolve(root, "docs/specs/old.md"), "# Old, and in force again\n");
+  await same();
+
+  // A decision that moves, which a document left unread links to.
+  await mkdir(resolve(root, "docs/adr"), { recursive: true });
+  await writeFile(
+    resolve(root, "docs/adr/0003-choose.md"),
+    "---\nlervo:\n  decision:\n    route: development\n---\n\n# ADR-0003: Choose\n",
+  );
+  const { layout } = await same();
+  expect(layout.moves.map(({ fromPath }) => fromPath)).toContain("docs/adr/0003-choose.md");
+  expect(layout.referenceUpdates.map(({ path }) => path)).toContain("docs/specs/plan.md");
+  await same();
+});
+
+it("holds a decision below the decision root whose text may move it", async () => {
+  const root = await repository();
+  const routed = (title: string) =>
+    `---\nlervo:\n  decision:\n    route: development\n---\n\n# ${title}\n`;
+  const flat = "docs/decisions/0004-flat.md";
+  // Placed under the default taxonomy's removed fallback route, so its lineage may place it again.
+  const fallback = "docs/decisions/foundation/0008-doctor.md";
+  const content = routed("ADR-0008: Doctor");
+  const identity = { projectId: "prj_keptscan", path: "docs/adr/0008-doctor.md" };
+  const units = [
+    { unitKind: "file", locator: "file:/" },
+    { unitKind: "markdown_section", locator: "heading:ADR-0008: Doctor" },
+  ];
+  const lineage = createDocumentMoveLineage({
+    projectId: identity.projectId,
+    operationId: stableId("kdocop", { fixture: "removed-fallback" }),
+    fromPath: identity.path,
+    toPath: fallback,
+    identityPath: identity.path,
+    sourceId: stableId("src", identity),
+    sourceContentHash: sha256(content),
+    sourceUnitIds: units.map((unit) =>
+      stableId("unit", { ...identity, sourceKind: "documentation", ...unit }),
+    ),
+  });
+  const written = [
+    [flat, routed("ADR-0004: Flat")],
+    [fallback, content],
+    [lineage.file, lineage.content],
+  ] as const;
+  for (const [path, text] of written) {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), text);
+  }
+  await scanConfiguredKeepingFiles(root);
+  const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+  const { moves } = await createRepositoryLayoutMigrationPlan({
+    repositoryRoot: root,
+    preparedScan: scan,
+    documentFacts,
+  });
+  expect(moves.map(({ fromPath }) => fromPath)).toEqual(expect.arrayContaining([flat, fallback]));
+});
+
+it("asks for the text of a decision in a legacy root that a document tree holds", () => {
+  const legacyRoot = "docs/specs/decisions";
+  const taxonomy = { ...defaultDecisionTaxonomy, legacyRoots: [legacyRoot] };
+  expect(layoutReadsText(`${legacyRoot}/0004-flat.md`, taxonomy)).toBe(true);
+  expect(layoutReadsText(`${legacyRoot}/notes.md`, taxonomy)).toBe(false);
+});
+
+it("refuses a plan whose answer would follow from a text the scan left unread", async () => {
+  const root = await repository();
+  await scanConfiguredKeepingFiles(root);
+  const { scan, documentFacts } = await scanConfiguredKeepingFiles(root);
+  await expect(
+    createKnowledgeMigrationPlan({ repositoryRoot: root, preparedScan: scan }),
+  ).rejects.toThrow("and its facts were not given");
+  const unread = {
+    ...scan,
+    sources: scan.sources.map((source) => {
+      const { content: _content, ...named } = source;
+      return source.path === "docs/guide.md"
+        ? { ...named, contentRetention: "deferred" as const }
+        : source;
+    }),
+  };
+  await expect(
+    createRepositoryLayoutMigrationPlan({
+      repositoryRoot: root,
+      preparedScan: unread,
+      documentFacts,
+    }),
+  ).rejects.toThrow("The scan left docs/guide.md unread");
+});
+
+it("reads an unchanged document only when its place follows its text", async () => {
+  const root = await repository();
+  await scanConfiguredKeepingFiles(root);
+  const read = async () => {
+    vi.mocked(readRepositoryFile).mockClear();
+    await scanConfiguredKeepingFiles(root);
+    return vi
+      .mocked(readRepositoryFile)
+      .mock.calls.map(([, source]) => source.path)
+      .filter((path) => path.startsWith("docs/specs/"));
+  };
+  expect(await read()).toEqual([]);
+  await writeFile(resolve(root, "docs/specs/plan.md"), "# Another plan\n");
+  expect(await read()).toEqual(["docs/specs/plan.md"]);
 });
 
 it("takes the references of a document only when it changed", async () => {

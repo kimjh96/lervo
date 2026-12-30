@@ -1,9 +1,14 @@
-import type { DecisionTaxonomy } from "@lervo/project";
+import { removedFallbackRoute, type DecisionTaxonomy } from "@lervo/project";
 
-import { classifyFlatDecision, type DecisionLayoutBlockerCode } from "./decision-layout.js";
+import {
+  classifyFlatDecision,
+  flatDecisionName,
+  type DecisionLayoutBlockerCode,
+} from "./decision-layout.js";
 import {
   classifyClaudeRule,
   classifyRepositoryDocument,
+  structuralMigrationCandidate,
   type DocumentLayoutBlockerCode,
   type DocumentRolePlacement,
 } from "./document-layout.js";
@@ -61,6 +66,37 @@ export type RepositoryLayoutSourceOutcome =
   | { kind: "deferred"; deferral: DeferredDocumentRoute }
   | { kind: "retained"; retained: RetainedDocumentPlacement }
   | { kind: "none" };
+
+const providerRuleOrSkill = /(?:^|\/)\.claude\/(?:rules|skills)\//u;
+
+/**
+ * The route path of a decision placed under the decision root when a lineage repair may place it
+ * again: its route is retired, or is the default taxonomy's removed fallback.
+ */
+export function repairableDecisionRoute(
+  path: string,
+  taxonomy: DecisionTaxonomy,
+): { retired: boolean } | null {
+  const prefix = `${taxonomy.decisionRoot}/`;
+  if (!path.startsWith(prefix)) return null;
+  const below = path.slice(prefix.length);
+  const routePath = below.slice(0, below.lastIndexOf("/"));
+  const retired = !taxonomy.routes.some((route) => route.path === routePath);
+  return retired || removedFallbackRoute(taxonomy, routePath) ? { retired } : null;
+}
+
+/**
+ * Whether placing this file asks for its text. Every other file is placed by its path alone, so a
+ * scan may leave its text unread (ADR-1107).
+ */
+export function layoutReadsText(path: string, taxonomy: DecisionTaxonomy): boolean {
+  return (
+    providerRuleOrSkill.test(path) ||
+    flatDecisionName(path, taxonomy) !== null ||
+    repairableDecisionRoute(path, taxonomy) !== null ||
+    structuralMigrationCandidate(path, taxonomy)
+  );
+}
 
 export function includedRepositorySource(
   source: RepositorySource,

@@ -1,6 +1,5 @@
 import { relative, resolve, sep } from "node:path";
 
-import { documentConceptTitle } from "./document-concepts.js";
 import type { RepositoryPublicationMessages } from "./publication-language.js";
 import { structuralPublicationHeader } from "./structural-publication-ownership.js";
 import type { RepositorySource } from "./types.js";
@@ -46,14 +45,11 @@ function categoryPublication(input: {
 function sourceNavigationLine(
   path: string,
   source: RepositorySource,
-  language: string,
+  titleOf: (source: RepositorySource) => string,
   messages: RepositoryPublicationMessages,
   historical: boolean,
 ): string {
-  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(
-    0,
-    NAVIGATION_TITLE_LENGTH,
-  );
+  const title = titleOf(source).slice(0, NAVIGATION_TITLE_LENGTH);
   const label = historical ? ` — ${messages.historicalLabel}` : "";
   return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
 }
@@ -75,13 +71,13 @@ export function categoryPublications(input: {
   messages: RepositoryPublicationMessages;
   maxEntries: number;
   maxBytes: number;
-  language: string;
+  titleOf: (source: RepositorySource) => string;
   historical: boolean;
 }): StructuralNavigationPage[] {
   const direct = categoryPublication({
     title: input.label,
     lines: input.sources.map((source) =>
-      sourceNavigationLine(input.path, source, input.language, input.messages, input.historical),
+      sourceNavigationLine(input.path, source, input.titleOf, input.messages, input.historical),
     ),
     messages: input.messages,
   });
@@ -117,7 +113,7 @@ export function categoryPublications(input: {
     const line = sourceNavigationLine(
       pagePath(pages.length + 1),
       source,
-      input.language,
+      input.titleOf,
       input.messages,
       input.historical,
     );

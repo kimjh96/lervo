@@ -28,6 +28,7 @@ import type {
 import { RepositoryKnowledgeError } from "./types.js";
 import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import type { DocumentDerivations } from "./document-derivations.js";
+import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -45,7 +46,7 @@ import {
 } from "./publication-snapshot.js";
 import { SNAPSHOT_ID_SCHEME } from "./snapshot-groups.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
-import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
+import { archiveScopes, inArchiveScope } from "./historical-documents.js";
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
@@ -112,17 +113,28 @@ function profile(source: RepositorySource): ConceptSidecar["publicationProfile"]
   return "explanation";
 }
 
+/** What a plan asks of a document's text: its facts, whether the scan holds the text or not. */
+type PublishedDocumentFacts = (
+  source: RepositorySource,
+) => NonNullable<ReturnType<DocumentTextFactsReader>>;
+
+function publishedDocumentFacts(factsOf: DocumentTextFactsReader): PublishedDocumentFacts {
+  return (source) => {
+    const facts = factsOf(source);
+    if (facts === null)
+      throw new TypeError(`The scan left ${source.path} unread, and its facts were not given.`);
+    return facts;
+  };
+}
+
 function groupKey(
   source: RepositorySource,
   archiveScopePaths: readonly string[],
+  factsOf: PublishedDocumentFacts,
 ): RepositoryPublicationGroup | null {
   if (
     source.kind === "documentation" &&
-    historicalDocumentMarker({
-      path: source.path,
-      content: source.content,
-      archiveScopes: archiveScopePaths,
-    }) !== null
+    (inArchiveScope(source.path, archiveScopePaths) || factsOf(source).historicalMarker !== null)
   )
     return "historical";
   if (source.agentArtifact?.role === "behavioral_instruction" || source.kind === "instruction")
@@ -153,10 +165,11 @@ const groupDefinitions = [
 function documentGroups(
   documents: RepositorySource[],
   archiveScopePaths: readonly string[],
+  factsOf: PublishedDocumentFacts,
 ): Map<RepositoryPublicationGroup, RepositorySource[]> {
   const groups = new Map<RepositoryPublicationGroup, RepositorySource[]>();
   for (const source of documents) {
-    const key = groupKey(source, archiveScopePaths);
+    const key = groupKey(source, archiveScopePaths, factsOf);
     if (key === null) continue;
     const values = groups.get(key) ?? [];
     values.push(source);
@@ -307,27 +320,11 @@ function conceptOutput(
   return derivations?.derive("concept_file", JSON.stringify(concept), write) ?? write();
 }
 
-function desiredOutputs(input: {
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
-  projectName: string;
+/** What the plan does with each entrypoint: a user's own stays, an absent one can be generated. */
+function entrypointDispositions(input: {
+  scan: Pick<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, "sources">;
   generatedPaths: ReadonlySet<string>;
-  publicationRoot: string;
-  publication: {
-    language: import("./publication-language.js").RepositoryPublicationLanguage;
-    maxNavigationEntries: number;
-    maxNavigationBytes: number;
-  };
-  archiveScopes: readonly string[];
-  /** The policy hands the repository's knowledge to the Lervo store. */
-  rulesInStore: boolean;
-  derivations: DocumentDerivations | undefined;
-}): {
-  outputs: DesiredOutput[];
-  registeredUserDocuments: number;
-  generatedConcepts: number;
-  entrypoints: KnowledgeMigrationPlan["entrypoints"];
-} {
-  const messages = repositoryPublicationMessages(input.publication.language);
+}): KnowledgeMigrationPlan["entrypoints"] {
   const sourcePaths = new Set(input.scan.sources.map((source) => source.path));
   const disposition = (
     path: RepositoryEntrypointDisposition["path"],
@@ -361,15 +358,49 @@ function desiredOutputs(input: {
                 ? "Provider entrypoints are created only through an explicit, profiled bridge plan."
                 : "The canonical entrypoint is absent, so migration can create a bounded generated starting point.",
           };
-  const entrypoints: KnowledgeMigrationPlan["entrypoints"] = {
+  return {
     readme: disposition("README.md", "human", "create_generated"),
     agents: disposition("AGENTS.md", "agent", "create_generated"),
     claude: disposition("CLAUDE.md", "provider_agent", "provider_bridge_required"),
   };
+}
+
+function desiredOutputs(input: {
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  projectName: string;
+  generatedPaths: ReadonlySet<string>;
+  publicationRoot: string;
+  publication: {
+    language: import("./publication-language.js").RepositoryPublicationLanguage;
+    maxNavigationEntries: number;
+    maxNavigationBytes: number;
+  };
+  archiveScopes: readonly string[];
+  /** The policy hands the repository's knowledge to the Lervo store. */
+  rulesInStore: boolean;
+  derivations: DocumentDerivations | undefined;
+  documentFacts: DocumentTextFactsReader | undefined;
+}): {
+  outputs: DesiredOutput[];
+  registeredUserDocuments: number;
+  generatedConcepts: number;
+  entrypoints: KnowledgeMigrationPlan["entrypoints"];
+} {
+  const messages = repositoryPublicationMessages(input.publication.language);
+  const entrypoints = entrypointDispositions(input);
   const documents = input.scan.sources.filter(
     (source) =>
-      source.status === "included" && source.content !== undefined && isConceptDocument(source),
+      source.status === "included" &&
+      (source.content !== undefined || source.contentRetention === "deferred") &&
+      isConceptDocument(source),
   );
+  const factsOf = publishedDocumentFacts(input.documentFacts ?? heldTextFactsReader());
+  const titleOf = (source: RepositorySource): string =>
+    documentConceptTitle(
+      { path: source.path, firstHeading: factsOf(source).firstHeading },
+      input.publication.language,
+      messages.sourceTitleFallback,
+    );
   const instructionRouteBlock = instructionRouteBlockOf(input.scan, input.rulesInStore);
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(input.scan);
   const bundleId = stableId("bundle", {
@@ -377,7 +408,7 @@ function desiredOutputs(input: {
     purpose: "repository-knowledge",
   });
   const indexPath = posix.join(input.publicationRoot, "index.md");
-  const groups = documentGroups(documents, input.archiveScopes);
+  const groups = documentGroups(documents, input.archiveScopes, factsOf);
   const generatedConceptId = stableId("concept", {
     projectId: input.scan.projectId,
     role: "repository-index",
@@ -439,7 +470,7 @@ function desiredOutputs(input: {
         messages,
         maxEntries: input.publication.maxNavigationEntries,
         maxBytes: input.publication.maxNavigationBytes,
-        language: input.publication.language,
+        titleOf,
         historical: definition.key === "historical",
       }),
     );
@@ -454,7 +485,7 @@ function desiredOutputs(input: {
       type: conceptType(source),
       publicationProfile: profile(source),
       publicationLanguage: input.publication.language,
-      title: documentConceptTitle(source, input.publication.language, messages.sourceTitleFallback),
+      title: titleOf(source),
       path: source.path,
       ownership: "user",
       publicationStatus: "stable",
@@ -684,6 +715,8 @@ export async function createKnowledgeMigrationPlan(input: {
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   derivations?: DocumentDerivations | undefined;
+  /** The facts of a prepared scan's documents; needed where the scan left their text unread. */
+  documentFacts?: DocumentTextFactsReader | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   const { manifest, policy, scan, previous } = await configuredRepositoryKnowledgeScan(root, {
@@ -702,6 +735,7 @@ export async function createKnowledgeMigrationPlan(input: {
     repairMode: input.repairMode ?? "none",
     reconciliationMode: input.reconciliationMode ?? "full",
     derivations: input.derivations,
+    documentFacts: input.documentFacts,
   });
 }
 
@@ -733,6 +767,7 @@ async function buildKnowledgeMigrationPlan(input: {
   /** ADR-0713: held registry files this plan neither reads, writes, deletes, nor re-records. */
   heldOutputPaths?: ReadonlySet<string>;
   derivations: DocumentDerivations | undefined;
+  documentFacts: DocumentTextFactsReader | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const { root, manifest, policy, previous } = input;
   const scan = scanWithoutEvidence(input.scan);
@@ -748,6 +783,7 @@ async function buildKnowledgeMigrationPlan(input: {
     archiveScopes: archiveScopes(layout.taxonomy),
     rulesInStore: policy.knowledge?.authority === "store",
     derivations: input.derivations,
+    documentFacts: input.documentFacts,
   });
   const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
   const reconciliation = await summarizeIncrementalReconciliation({
@@ -868,6 +904,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   /** ADR-0713: held concept files the recompile leaves untouched and its manifest re-records. */
   heldOutputPaths?: ReadonlySet<string>;
   derivations?: DocumentDerivations | undefined;
+  documentFacts?: DocumentTextFactsReader | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
@@ -892,6 +929,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
     repairMode: "none",
     reconciliationMode: "full",
     derivations: input.derivations,
+    documentFacts: input.documentFacts,
     ...(input.heldOutputPaths === undefined ? {} : { heldOutputPaths: input.heldOutputPaths }),
   });
 }

@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5ef89ced5d370cc8f756aeb76a4e4a66931e8c91930270dea61b7f6fcc85ccfb",
+      "contentHash": "sha256:7c05f9359d466055dc39e38aa2dccea304b6711b108f2e89db5502212a4b9215",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical grouping, desired outputs, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included. A scan keeps its caller's unit type (ADR-1058).",
       "disposition": "cohesive"
@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:084d5b0d0ac58390a0938d8a5c9b784e445352ff00bb4597a2e7bf8ed133a9cb",
+      "contentHash": "sha256:4a215dc8200c278fc640027e28c490882ec46181a2efdad4102624f78c1a583d",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

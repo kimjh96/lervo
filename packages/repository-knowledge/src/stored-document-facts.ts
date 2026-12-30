@@ -11,7 +11,7 @@ import type { KeyedPreparationProjection, RepositorySource } from "./types.js";
  * Changes whenever a fact of `DocumentTextFacts`, the code that reads one, or the packed shape
  * changes, so facts an earlier version read never load.
  */
-const DOCUMENT_FACTS_SCHEMA_VERSION = 1;
+const DOCUMENT_FACTS_SCHEMA_VERSION = 2;
 
 type PackedReference = [
   kind: DocumentReferenceKind,
@@ -32,6 +32,7 @@ type PackedFacts = [
   sizeSplittable: boolean | null,
   generatedMarker: boolean | null,
   userRegionHash: string | null,
+  firstHeading: string | null,
 ];
 
 const referenceKinds = new Set<unknown>([
@@ -73,7 +74,7 @@ function validReferences(value: unknown): value is PackedReference[] {
 function validFacts(value: unknown): value is PackedFacts {
   return (
     Array.isArray(value) &&
-    value.length === 9 &&
+    value.length === 10 &&
     contentHash(value[0]) &&
     byteCount(value[1]) &&
     historicalMarkers.has(value[2]) &&
@@ -82,7 +83,8 @@ function validFacts(value: unknown): value is PackedFacts {
     typeof value[5] === "boolean" &&
     optionalBoolean(value[6]) &&
     optionalBoolean(value[7]) &&
-    (value[8] === null || contentHash(value[8]))
+    (value[8] === null || contentHash(value[8])) &&
+    (value[9] === null || typeof value[9] === "string")
   );
 }
 
@@ -119,6 +121,7 @@ function packFacts(facts: DocumentTextFacts): PackedFacts {
     facts.sizeSplittable,
     facts.generatedMarker,
     facts.userRegionHash,
+    facts.firstHeading,
   ];
 }
 
@@ -133,6 +136,7 @@ function unpackFacts(packed: PackedFacts): DocumentTextFacts {
     sizeSplittable: packed[6],
     generatedMarker: packed[7],
     userRegionHash: packed[8],
+    firstHeading: packed[9],
   };
 }
 

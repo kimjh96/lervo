@@ -6,12 +6,17 @@ import type { RepositorySource } from "../src/types.js";
 
 const messages = repositoryPublicationMessages("en");
 
-/** Documents whose lines differ in length and hold characters of one, two, and three bytes. */
 function sources(count: number): RepositorySource[] {
-  return Array.from({ length: count }, (_, index) => {
-    const title = `${"é".repeat(index % 7)}${"—".repeat(index % 3)} Document ${index}`;
-    return { path: `docs/guides/d-${index}.md`, content: `# ${title}\n` } as RepositorySource;
-  });
+  return Array.from(
+    { length: count },
+    (_, index) => ({ path: `docs/guides/d-${index}.md` }) as RepositorySource,
+  );
+}
+
+/** Titles that differ in length and hold characters of one, two, and three bytes. */
+function titleOf({ path }: RepositorySource): string {
+  const index = Number(/\d+/u.exec(path)![0]);
+  return `${"é".repeat(index % 7)}${"—".repeat(index % 3)} Document ${index}`.trim();
 }
 
 function publish(input: { count: number; maxEntries: number; maxBytes: number }) {
@@ -23,7 +28,7 @@ function publish(input: { count: number; maxEntries: number; maxBytes: number })
     messages,
     maxEntries: input.maxEntries,
     maxBytes: input.maxBytes,
-    language: "en",
+    titleOf,
     historical: false,
   });
 }

@@ -129,7 +129,7 @@ async function inspectAndRecord(
     const documentFacts = reading?.documentFacts;
     const inspected = { root, supplementalSources, preparedScan };
     return Promise.all([
-      inspectStructuralLifecycle(inspected),
+      inspectStructuralLifecycle({ ...inspected, documentFacts }),
       inspectValidationLifecycle({ ...inspected, stalenessGit, documentFacts, keepReadings }),
     ]);
   });

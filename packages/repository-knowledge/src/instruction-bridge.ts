@@ -11,6 +11,7 @@ import {
   type KnowledgeMaterializationCheckpoint,
 } from "./durable-apply.js";
 import type { DocumentDerivations } from "./document-derivations.js";
+import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
@@ -41,7 +42,9 @@ import {
   type RepositoryKnowledgePreparedScanOptions,
   type KnowledgeFileOperation,
   type KnowledgeMigrationPlan,
+  type RepositoryKnowledgeScan,
   type RepositoryKnowledgeScanOptions,
+  type RepositorySource,
   type RepositorySourceUnitIdentity,
 } from "./types.js";
 
@@ -122,12 +125,35 @@ function planBridgeRecordOperation(input: {
   return { ...record, action: "update", content, expectedCurrentHash };
 }
 
+/** The provider's entrypoint as the scan holds it, or undefined when it is absent. */
+function bridgeTargetSource(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  targetPath: string,
+): (RepositorySource & { content: string; contentHash: string }) | undefined {
+  const source = scan.sources.find((item) => item.path === targetPath);
+  if (source === undefined) return undefined;
+  const { status, kind, content, contentHash } = source;
+  if (
+    status !== "included" ||
+    kind !== "instruction" ||
+    contentHash === null ||
+    content === undefined
+  )
+    throw new RepositoryKnowledgeError(
+      "knowledge_reconciliation_conflict",
+      "The provider instruction target is not a safe included instruction.",
+    );
+  return { ...source, content, contentHash };
+}
+
 export async function createKnowledgeInstructionBridgePlan(input: {
   repositoryRoot: string;
   provider: InstructionBridgeProvider;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   derivations?: DocumentDerivations | undefined;
+  /** The facts of a prepared scan's documents; needed where the scan left their text unread. */
+  documentFacts?: DocumentTextFactsReader | undefined;
 }): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);
   const profile = instructionBridgeProfile(input.provider);
@@ -141,19 +167,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     loadStoredConcepts(root),
   ]);
   const canonical = await readBridgeCanonical({ root, scan, profile, policy });
-  const targetSource = scan.sources.find((item) => item.path === profile.targetPath);
-  if (
-    targetSource !== undefined &&
-    (targetSource.status !== "included" ||
-      targetSource.kind !== "instruction" ||
-      targetSource.contentHash === null ||
-      targetSource.content === undefined)
-  ) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The provider instruction target is not a safe included instruction.",
-    );
-  }
+  const targetSource = bridgeTargetSource(scan, profile.targetPath);
   // The bridge reads no concept: a held one, its target's included, binds only its digest part,
   // and the recompile leaves its file alone (ADR-0713).
   const held = await heldConceptRegistryItems(root, storedConcepts);
@@ -183,8 +197,8 @@ export async function createKnowledgeInstructionBridgePlan(input: {
         targetSource === undefined
           ? null
           : {
-              content: targetSource.content!,
-              contentHash: targetSource.contentHash!,
+              content: targetSource.content,
+              contentHash: targetSource.contentHash,
               byteCount: targetSource.byteCount,
             },
     });
@@ -217,6 +231,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     mode: "refresh",
     heldOutputPaths: heldConceptFiles(held),
     derivations: input.derivations,
+    documentFacts: input.documentFacts,
   });
   const structuralOperations = safeBridgeStructuralOperations(structural);
   const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
@@ -242,9 +257,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
           ownership: "user",
           mediaType: "text/markdown",
           content: target.content,
-          ...(targetSource?.contentHash === null || targetSource?.contentHash === undefined
-            ? {}
-            : { expectedCurrentHash: targetSource.contentHash }),
+          ...(targetSource === undefined ? {} : { expectedCurrentHash: targetSource.contentHash }),
           desiredHash: targetAfterHash,
         };
   const operations: Array<KnowledgeFileOperation | DurableKnowledgeUserFileOperation> = [

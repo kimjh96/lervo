@@ -24,6 +24,8 @@ import { sha256 } from "./integrity.js";
 import {
   classifyRepositoryLayoutSource,
   includedRepositorySource,
+  layoutReadsText,
+  repairableDecisionRoute,
   type RepositoryLayoutCandidate,
   type RepositoryLayoutSourceOutcome,
 } from "./repository-layout-source-classification.js";
@@ -98,7 +100,6 @@ async function lineageRepairs(input: {
       return included === null ? [] : [[source.path, included] as const];
     }),
   );
-  const allowedRoutePaths = new Set(taxonomy.routes.map((route) => route.path));
   const candidates: RepositoryLayoutCandidate[] = [];
   const deferred: DeferredDocumentRoute[] = [];
   const paths = new Set<string>();
@@ -107,14 +108,9 @@ async function lineageRepairs(input: {
     const cameFromLegacyFlatRoot = taxonomy.legacyRoots.some(
       (legacyRoot) => record.value.identityPath === `${legacyRoot}/${name}`,
     );
-    const canonicalPrefix = `${taxonomy.decisionRoot}/`;
-    if (!cameFromLegacyFlatRoot || !record.value.toPath.startsWith(canonicalPrefix)) continue;
-    const relativeDestination = record.value.toPath.slice(canonicalPrefix.length);
-    const currentRoutePath = relativeDestination.slice(0, relativeDestination.lastIndexOf("/"));
-    const isRetiredRoute = !allowedRoutePaths.has(currentRoutePath);
-    const isPreviousDefaultFallback =
-      taxonomy.taxonomyId === "decisions.default" && currentRoutePath === "foundation";
-    if (!isRetiredRoute && !isPreviousDefaultFallback) continue;
+    if (!cameFromLegacyFlatRoot) continue;
+    const repairable = repairableDecisionRoute(record.value.toPath, taxonomy);
+    if (repairable === null) continue;
     const source = sources.get(record.value.toPath);
     if (source === undefined) continue;
     const reclassified = classifyFlatDecision(
@@ -126,7 +122,7 @@ async function lineageRepairs(input: {
     );
     // A decision under a still-allowed route is validly placed; only a retired route must wait.
     if (reclassified.kind === "deferred") {
-      if (!isRetiredRoute) continue;
+      if (!repairable.retired) continue;
       deferred.push(reclassified.deferral);
       paths.add(source.path);
       continue;
@@ -180,6 +176,9 @@ export async function classifyRepositoryLayoutCandidates(input: {
 }): Promise<RepositoryLayoutCandidates> {
   const { root, scan, taxonomy } = input;
   const included = scan.sources.flatMap((source) => {
+    // A text left unread that decides a placement would pass as a file nobody has to place.
+    if (source.contentRetention === "deferred" && layoutReadsText(source.path, taxonomy))
+      throw new TypeError(`The scan left ${source.path} unread, and its place follows its text.`);
     const item = includedRepositorySource(source);
     return item === null ? [] : [item];
   });

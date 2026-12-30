@@ -6,6 +6,7 @@ import {
   createKnowledgeInstructionBridgePlan,
   createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
+  documentDerivations,
   documentDriftAttentionIssues,
   documentNormalizationProcedure,
   inspectConfiguredDocumentNormalization,
@@ -63,13 +64,17 @@ function sharedScan(scan: InspectionScan | undefined) {
 
 /**
  * What waits for a structural plan. A plan is made only once the one before it has nothing to do,
- * because each reads what the earlier one would write.
+ * because each reads what the earlier one would write. They share what a document came to, so none
+ * writes a concept file again (ADR-1045).
  */
 export async function inspectStructuralLifecycle(input: {
   root: string;
   supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
+  documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
+  const { documentFacts } = input;
+  const derivations = documentDerivations();
   const issues: LifecycleIssue[] = [];
   let instructionBootstrapStatus:
     Awaited<ReturnType<typeof createKnowledgeInstructionBootstrapPlan>>["status"] | null = null;
@@ -103,6 +108,8 @@ export async function inspectStructuralLifecycle(input: {
         repositoryRoot: input.root,
         supplementalSources: input.supplementalSources,
         ...sharedScan(input.preparedScan),
+        documentFacts,
+        derivations,
       });
     } catch (error) {
       issues.push(
@@ -136,6 +143,8 @@ export async function inspectStructuralLifecycle(input: {
         mode: "migrate",
         supplementalSources: input.supplementalSources,
         ...sharedScan(input.preparedScan),
+        documentFacts,
+        derivations,
       });
       structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
       if (!structuralCurrent) {
@@ -162,6 +171,8 @@ export async function inspectStructuralLifecycle(input: {
         provider: "claude",
         supplementalSources: input.supplementalSources,
         ...sharedScan(input.preparedScan),
+        documentFacts,
+        derivations,
       });
       if (bridge.status !== "current") {
         issues.push({

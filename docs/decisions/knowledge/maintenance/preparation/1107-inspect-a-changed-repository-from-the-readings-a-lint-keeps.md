@@ -10,7 +10,7 @@ Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.
 Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (the background recording keeps its readings)
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
-Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`
+Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`, `pli_047485cc`
 
 ## Context
 
@@ -22,9 +22,11 @@ In a profile of one such run, parsing every JavaScript and TypeScript file was t
 
 `lervo terminal status` inspects from the caches that a lint and a query keep, and stores its own readings there.
 
-- `scanConfiguredKeepingFiles` in `packages/repository-knowledge/src/configured-scan-kept-files.ts` makes the one scan of the inspection, and `apps/cli/src/terminal-knowledge-lifecycle-readings.ts` gives it and the histories below to every step. An unchanged file is not parsed. Its text is read only when a plan or the lint reads it from the scan: a document, an instruction, or a file of an agent's artifacts.
+- `scanConfiguredKeepingFiles` in `packages/repository-knowledge/src/configured-scan-kept-files.ts` makes the one scan of the inspection, and `apps/cli/src/terminal-knowledge-lifecycle-readings.ts` gives it and the histories below to every step. An unchanged file is not parsed. Its text is read only when a plan reads it from the scan: an instruction, a file of an agent's artifacts, or a document whose place follows its text (`layoutReadsText` in `packages/repository-knowledge/src/repository-layout-source-classification.ts`), for example a decision outside every route. Every other document is placed by its path.
 - All steps of the inspection share one set of the Git histories a lint keeps, under the same stamp (ADR-1058). A set stores only what its own run asked for. In a trial where the normalization inspection and the lint each kept a set, each dropped the other's histories, and Git was asked again on every status.
 - The lint and the normalization inspection judge an unchanged document by its kept facts (ADR-1081), and the lint brings the stored relation web to the checkout instead of building one to throw away. So an edit that Git was told not to name can stay unseen by the unconnected-document check for up to an hour, as in `lervo knowledge lint`.
+- The plans take a document's title and historical marker from its kept facts too, so they need no text of an unchanged document. A plan that is given a scan without a text it needs, and not its facts, stops with an error.
+- The layout plan, the structural plan, and the bridge share one set of derivations in memory (ADR-1045), so a concept file is written once for all three.
 - The structural plans take units that hold only their identities. None of them reads more of a unit.
 
 A scan whose text is deferred must give each plan what a full scan gives. Two places did not, and both are corrected where the difference arose:
@@ -87,29 +89,37 @@ The snapshot IDs were equal after all five. The first run, with nothing kept yet
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
+The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), in two clones of this repository with 2,308 documents. One line was added to the same TypeScript file in both, and a new process ran each version, in turns. Seven edits, load 33 to 61, CPU time without Git:
+
+| What runs          | Before, median | Range        | After, median | Range        |
+| ------------------ | -------------: | ------------ | ------------: | ------------ |
+| Scan               |          2.7 s | 2.1 to 2.9 s |         1.9 s | 1.6 to 2.2 s |
+| Layout plan        |         0.12 s | 0.11 to 0.15 |        0.11 s | 0.09 to 0.29 |
+| Structural plan    |         0.72 s | 0.58 to 0.94 |        0.72 s | 0.55 to 0.90 |
+| Instruction bridge |         0.37 s | 0.30 to 0.48 |        0.22 s | 0.19 to 0.26 |
+| All four           |          3.9 s | 3.1 to 4.4 s |         2.9 s | 2.5 to 3.6 s |
+
 These are builds in a checkout. The times of an installed release are unknown.
 
 ## What still follows the size of the repository
 
 - The walk looks at every file. Only that finds an edit that nobody announced.
-- The structural plan builds each concept again before it compares: 1.7 and 3.3 s of CPU time in two profiles.
-- An inspection reads the text of every document, because the layout plan decides each document's place from its text. In six pairs of scans of 2,297 documents that took 0.5 to 1.0 s of CPU time. No reference is taken from an unchanged document again.
-
-The last two need plans that keep what they decided of one file. `pli_047485cc` holds that.
+- Known defect, not accepted: the three plans still do work for every file, so their cost grows with the repository. They took 1.0 s of CPU time together at 2,308 documents (the table above). The structural plan and the bridge put each source in a group, write its line of a page, and compare the files they came to with the ones on disk; the layout plan looks at every path. No single step stands out. `pli_a5403572` holds the work that makes them do only what an edit changed. A plan depends on all documents through its pages, its collisions, and its capacity, so that work also needs a test that a patched plan equals a whole one.
 
 ## Alternatives
 
 - **Hold every text.** It needs neither correction above, but reads more than 9,000 files that no plan asks for.
+- **Keep the concept files on disk.** It was built and measured in one process, in turns, at load 36 to 42. Leaving out the first round, the medians of three rounds for the three plans were 0.59 s of CPU time from the disk, 0.69 s with derivations shared in memory, and 0.78 s with neither. About 0.1 s does not pay for 2 MB and another cache that can fail.
 - **Keep the last lifecycle and skip the inspection.** An edit can break a link or an instruction, which is what the command is asked for.
 
 ## Verification
 
-- `packages/repository-knowledge/test/configured-scan-kept-files.test.ts`: each plan, the normalization inspection, and the lint give the same answer from a kept scan and a full one, after an edit of code, an edit of a document, and a removal. Only the changed code file is read and parsed, references are taken only from a changed document, and a snapshot ID reads no unchanged file.
+- `packages/repository-knowledge/test/configured-scan-kept-files.test.ts`: each plan, the normalization inspection, and the lint give the same answer from a kept scan and a full one, after an edit of code, an edit of a document, and a removal. No text of an unchanged document is held unless its place follows it. Only the changed code file is read and parsed, references are taken only from a changed document, and a snapshot ID reads no unchanged file.
 - `packages/repository-knowledge/test/repository-layout-migration.test.ts`: a deferred file that names a moved document is rewritten as from a full scan.
 - `apps/cli/test/terminal-status-kept-readings.test.ts`: the inspection finds the same with and without kept readings, a second inspection asks Git for no document's authors, the recording in the background finds what a whole inspection finds after edits of code and of a document, and each cache that could not be stored is named once.
 - `apps/cli/test/terminal-declaration-kept-readings.test.ts`: a declaration through the real hooks stores its readings, and one that cannot names each cache once and finds the same.
 - `apps/cli/test/terminal-knowledge-snapshot.test.ts`, `apps/cli/test/resident-projection-prefetch.test.ts`, and `apps/cli/test/resident-projection-command.test.ts`: the snapshot from kept readings is that of a whole scan and keeps its own, the resident records the lifecycle from kept readings (`apps/cli/src/resident-projection-prefetch.ts`), and its log names what could not be kept.
 - `packages/repository-knowledge/test/stopped-preparation.test.ts`: a snapshot that completes or fails, and an inspection scan, record a cache they could not store, and a later one that stores it removes the record.
-- `apps/cli/test/terminal-knowledge-lifecycle-steps.test.ts`: the inspection names an instruction bootstrap that has something to do, and a lint that is partial or not valid.
+- `apps/cli/test/terminal-knowledge-lifecycle-steps.test.ts`: the inspection names an instruction bootstrap that has something to do, and a lint that is partial or not valid. It gives the three plans the kept facts and one set of derivations.
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: attention shows each cache and Git history that an inspection could not store, by the resident or by a command, until a later one stores it.
 - Ten faults were planted one at a time where the readings, the facts, and the web are handed over and named. The first run caught seven. The other three only made the inspection slower or silent, so `terminal-status-kept-readings.test.ts` now checks what each step is handed and that a web that was not stored is named. With that each of the ten is caught.

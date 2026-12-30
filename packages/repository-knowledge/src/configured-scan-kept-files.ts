@@ -1,14 +1,16 @@
 import { resolve } from "node:path";
 
-import { loadProjectManifest } from "@lervo/project";
+import { loadProjectManifest, type DecisionTaxonomy } from "@lervo/project";
 
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
+import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { documentPath } from "./document-layout-snapshot.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
+import { layoutReadsText } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
@@ -22,17 +24,16 @@ import type {
 } from "./types.js";
 
 /**
- * Whether a plan or a lint reads this file's text from the scan: a document, an instruction, or a
- * file of an agent's artifacts. The one plan that asks any other file reads it itself, and only
- * when a document moves (`repository-layout-references.ts`).
+ * Whether a plan reads this file's text from the scan although its facts are kept: an instruction,
+ * a file of an agent's artifacts, or a document whose place follows its text. The one plan that
+ * asks any other file reads it itself, and only when a document moves
+ * (`repository-layout-references.ts`). Without a readable layout every document's text is held.
  */
-function readByPlans(path: string): boolean {
-  const kind = repositorySourceKindForPath(path);
+function readByPlans(path: string, taxonomy: DecisionTaxonomy | null): boolean {
   return (
-    documentPath.test(path) ||
-    kind === "documentation" ||
-    kind === "instruction" ||
-    repositoryAgentArtifactForPath(path) !== undefined
+    repositorySourceKindForPath(path) === "instruction" ||
+    repositoryAgentArtifactForPath(path) !== undefined ||
+    (taxonomy === null ? documentPath.test(path) : layoutReadsText(path, taxonomy))
   );
 }
 
@@ -59,8 +60,9 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
 /**
  * The configured scan of a repository for one command that inspects it and plans without applying.
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
- * own there, so one edit costs the reading and the parse of one file (ADR-1058). The plans still
- * read every document's text; what a lint asks of one comes from the kept facts (ADR-1081).
+ * own there, so one edit costs the reading and the parse of one file (ADR-1058). What the plans and
+ * the lint ask of an unchanged document comes from its kept facts (ADR-1081), so they are given
+ * `documentFacts` with the scan.
  */
 export async function scanConfiguredKeepingFiles(
   repositoryRoot: string,
@@ -71,7 +73,10 @@ export async function scanConfiguredKeepingFiles(
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
   const root = resolve(repositoryRoot);
-  const input = await configuredScanInput(root, options);
+  const [input, { taxonomy }] = await Promise.all([
+    configuredScanInput(root, options),
+    loadDocumentLayoutContract(root),
+  ]);
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
@@ -79,7 +84,7 @@ export async function scanConfiguredKeepingFiles(
       input,
       store,
       new RepositoryScanObservations(Date.now),
-      readByPlans,
+      (path, contentHash) => readByPlans(path, taxonomy) || kept.needsText(path, contentHash),
     );
     const { factsOf, snapshot } = kept.settle(scan.sources);
     const unstoredFacts = await store.write([["document-facts", snapshot]]);

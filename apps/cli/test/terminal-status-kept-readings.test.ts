@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
+  createRepositoryLayoutMigrationPlan,
   inspectConfiguredDocumentNormalization,
   lintRepositoryKnowledge,
   type UnstoredPreparationCache,
@@ -23,6 +24,7 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const original = await importOriginal<typeof import("@lervo/repository-knowledge")>();
   return {
     ...original,
+    createRepositoryLayoutMigrationPlan: vi.fn(original.createRepositoryLayoutMigrationPlan),
     inspectConfiguredDocumentNormalization: vi.fn(original.inspectConfiguredDocumentNormalization),
     lintRepositoryKnowledge: vi.fn(original.lintRepositoryKnowledge),
   };
@@ -172,6 +174,9 @@ it("judges documents by their kept facts and the stored web, and tells when the 
   );
   expect(vi.mocked(inspectConfiguredDocumentNormalization)).toHaveBeenLastCalledWith(
     expect.objectContaining({ documentFacts }),
+  );
+  expect(vi.mocked(createRepositoryLayoutMigrationPlan)).toHaveBeenLastCalledWith(
+    expect.objectContaining({ documentFacts, derivations: expect.anything() as never }),
   );
 
   await rm(resolve(root, relationWeb));

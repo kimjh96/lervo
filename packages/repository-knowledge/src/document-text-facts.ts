@@ -1,4 +1,5 @@
 import { declaredContinuationSource } from "./continuation-source-declaration.js";
+import { documentFirstHeading } from "./document-concepts.js";
 import {
   extractDocumentReferences,
   type DocumentReference,
@@ -14,7 +15,7 @@ import { sha256 } from "./integrity.js";
 import type { RepositorySource } from "./types.js";
 
 /**
- * Everything a lint asks of one document's text (ADR-1081). Each fact is a pure function of the
+ * Everything a lint and the structural plan ask of one document's text (ADR-1081, ADR-1107). Each fact is a pure function of the
  * document's path and bytes, so facts kept under both stand in for the text.
  */
 export interface DocumentTextFacts {
@@ -22,6 +23,8 @@ export interface DocumentTextFacts {
   readonly textHash: string;
   readonly textBytes: number;
   readonly historicalMarker: Exclude<HistoricalDocumentMarker, "archive_scope"> | null;
+  /** The first top heading, which titles the document's concept; null when it has none. */
+  readonly firstHeading: string | null;
   readonly references: readonly Readonly<DocumentReference>[];
   /** The references of an entrypoint's user-owned prose; null for every other document. */
   readonly proseReferences: readonly Readonly<DocumentReference>[] | null;
@@ -60,6 +63,7 @@ export function documentTextFacts(
   const textHash = once(() => sha256(content));
   const textBytes = once(() => Buffer.byteLength(content));
   const historicalMarker = once(() => historicalTextMarker(content));
+  const firstHeading = once(() => documentFirstHeading(content));
   const references = once(() => referencesOf({ path, content }));
   const proseReferences = once(() =>
     referenceCheckedEntrypoint(path)
@@ -88,6 +92,9 @@ export function documentTextFacts(
     },
     get historicalMarker() {
       return historicalMarker();
+    },
+    get firstHeading() {
+      return firstHeading();
     },
     get references() {
       return references();

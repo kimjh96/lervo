@@ -5,6 +5,9 @@ import { resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   createKnowledgeInstructionBootstrapPlan,
+  createKnowledgeInstructionBridgePlan,
+  createKnowledgeMigrationPlan,
+  createRepositoryLayoutMigrationPlan,
   lintRepositoryKnowledge,
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
@@ -20,6 +23,9 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   return {
     ...actual,
     createKnowledgeInstructionBootstrapPlan: vi.fn(actual.createKnowledgeInstructionBootstrapPlan),
+    createKnowledgeInstructionBridgePlan: vi.fn(actual.createKnowledgeInstructionBridgePlan),
+    createKnowledgeMigrationPlan: vi.fn(actual.createKnowledgeMigrationPlan),
+    createRepositoryLayoutMigrationPlan: vi.fn(actual.createRepositoryLayoutMigrationPlan),
     lintRepositoryKnowledge: vi.fn(actual.lintRepositoryKnowledge),
   };
 });
@@ -44,6 +50,7 @@ async function structuralCodes(root: string): Promise<string[]> {
     root,
     supplementalSources: [],
     preparedScan: undefined,
+    documentFacts: undefined,
   });
   return issues.map(({ code }) => code).filter((code) => code.startsWith("instruction_"));
 }
@@ -76,6 +83,41 @@ it("names a failed bootstrap plan once, by its failure and by no status", async 
   const root = await repository();
   bootstrapPlan.mockRejectedValueOnce(new Error("the plan failed"));
   expect(await structuralCodes(root)).toEqual(["instruction_canonical_bootstrap_failed"]);
+});
+
+it("gives the facts and one set of derivations to each plan that reads documents", async () => {
+  const root = await repository();
+  const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+  const structural = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
+  const plans = [
+    vi.mocked(createRepositoryLayoutMigrationPlan),
+    vi.mocked(createKnowledgeMigrationPlan),
+    vi.mocked(createKnowledgeInstructionBridgePlan),
+  ];
+  for (const plan of plans) plan.mockClear();
+  // Each plan runs only once the one before it has nothing to do.
+  vi.mocked(createRepositoryLayoutMigrationPlan).mockResolvedValueOnce({
+    ...layout,
+    status: "current",
+  });
+  vi.mocked(createKnowledgeMigrationPlan).mockResolvedValueOnce({ ...structural, operations: [] });
+  const documentFacts = () => null;
+  await inspectStructuralLifecycle({
+    root,
+    supplementalSources: [],
+    preparedScan: undefined,
+    documentFacts,
+  });
+  const given = plans.map(({ mock }) => mock.calls.map(([input]) => input));
+  expect(given.map((calls) => calls.length)).toEqual([1, 1, 1]);
+  expect(given.flat().map((input) => input.documentFacts)).toEqual([
+    documentFacts,
+    documentFacts,
+    documentFacts,
+  ]);
+  const [derivations] = given.flat().map((input) => input.derivations);
+  expect(derivations).toBeDefined();
+  for (const input of given.flat()) expect(input.derivations).toBe(derivations);
 });
 
 it("fails the lint of a repository that is partly read, or read whole and not valid", async () => {
