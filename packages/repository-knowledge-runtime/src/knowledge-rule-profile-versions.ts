@@ -10,8 +10,13 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent } from "./knowledge-store.js";
+import { storedObjectFailure } from "./stored-object-failure.js";
 
-/** The profile one version of the store holds, or why it does not read. */
+/**
+ * The profile one version of the store holds, or why it holds none that reads: its content is gone,
+ * damaged, or no rule profile. Any other failure says nothing of the profile and throws, so what
+ * the store holds is not taken for lost and the caller's work is tried again.
+ */
 export async function readRuleProfileVersion(
   storage: KnowledgeStoreStorage,
   contentHash: string,
@@ -22,6 +27,7 @@ export async function readRuleProfileVersion(
       ? { profile, why: messageText("ownerRule.profileVersionNotAProfile") }
       : { profile };
   } catch (error) {
+    if (storedObjectFailure(error) === null) throw error;
     return { profile: null, why: error instanceof Error ? error.message : String(error) };
   }
 }
