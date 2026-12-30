@@ -1,4 +1,5 @@
 import { prepareTerminalInstructionPreamble } from "./terminal-instruction-context.js";
+import type { TurnLine } from "./terminal-turn-lines.js";
 import { extractTerminalFindAnchors, formatTerminalFindPointer } from "./terminal-find-anchors.js";
 import { documentIdForPath, observeContextPreparation } from "@lervo/context";
 import {
@@ -62,22 +63,24 @@ export {
  * `lervo knowledge freshness suspects` away.
  */
 function optionalTurnLines(
-  pointers: Parameters<typeof formatTerminalFindPointer>[0][],
+  pointers: readonly TurnLine[],
   { repeats, summary, stillSuspect, unlinked, turnEndUnread }: SessionTurnLines,
   governance: { readonly line: string } | null,
   learned: { readonly line: string } | null,
   work: readonly string[],
-): string[] {
+): TurnLine[] {
+  const of = (kind: TurnLine["kind"], texts: readonly (string | undefined)[]): TurnLine[] =>
+    texts.flatMap((text) => (text === undefined ? [] : [{ kind, text }]));
   return [
-    ...pointers.map(formatTerminalFindPointer),
-    ...repeats,
-    ...(governance === null ? [] : [governance.line]),
-    ...(unlinked === null ? [] : [unlinked.line]),
-    ...(turnEndUnread === null ? [] : [turnEndUnread]),
-    ...(summary === null ? [] : [summary]),
-    ...stillSuspect,
-    ...(learned === null ? [] : [learned.line]),
-    ...work,
+    ...pointers,
+    ...of("repeat", repeats),
+    ...of("governance", [governance?.line]),
+    ...of("unlinked", [unlinked?.line]),
+    ...of("turnEnd", [turnEndUnread ?? undefined]),
+    ...of("summary", [summary ?? undefined]),
+    ...of("suspect", stillSuspect),
+    ...of("learned", [learned?.line]),
+    ...of("work", work),
   ];
 }
 
@@ -200,24 +203,22 @@ export async function prepareCompactTerminalPromptContext(
   // ADR-0538: exact anchors point at named skills, decisions, and nested instructions. A prompt is
   // partial evidence of scope, so anchors never narrow owner-rule selection.
   const anchors = extractTerminalFindAnchors(input.prompt, repositorySnapshot.files);
+  const pointerLines = anchors.pointers.map((pointer) => ({
+    kind: "pointer" as const,
+    text: formatTerminalFindPointer(pointer),
+  }));
   const instructions = await prepareTerminalInstructionPreamble({
     root: input.root,
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    optionalLines: optionalTurnLines(
-      anchors.pointers,
-      session,
-      governance,
-      learned,
-      query.work.lines,
-    ),
+    turnLines: optionalTurnLines(pointerLines, session, governance, learned, query.work.lines),
     sourceSnapshotId,
     record: input.recordQuality ?? true,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.
   const selectedPointers = anchors.pointers
-    .slice(0, instructions.optionalLineCount)
+    .filter((_, index) => instructions.shownLines.includes(pointerLines[index]!))
     .map(({ path, contentHash, kind }) => ({ path, contentHash, kind }));
   const selected = selectedPointers.map((pointer) => ({
     sourceId: documentIdForPath(pointer.path),

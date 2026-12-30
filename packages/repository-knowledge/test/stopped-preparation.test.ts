@@ -1,4 +1,14 @@
-import { appendFile, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -29,7 +39,9 @@ import type { PreparationCacheName } from "../src/types.js";
 const STOPPED_PREPARATION_DIRECTORY = ".lervo/state/knowledge/stopped-preparation";
 
 const roots: string[] = [];
+const refusing = new Set<string>();
 afterEach(async () => {
+  await accept();
   vi.useRealTimers();
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -62,6 +74,24 @@ async function block(root: string, cache: PreparationCacheName) {
 
 const unblock = (root: string, cache: PreparationCacheName) =>
   rm(resolve(root, preparationCachePath(cache)), { recursive: true });
+
+/** Makes a folder refuse new files, as one without the right to write does. */
+async function refuse(folder: string) {
+  refusing.add(folder);
+  await chmod(folder, 0o500);
+}
+
+/** Lets every folder that refused take files again. */
+async function accept() {
+  for (const folder of refusing) await chmod(folder, 0o700);
+  refusing.clear();
+}
+
+/** Edits every code file, seen past the files' racy window. */
+async function editCode(root: string, name: string) {
+  for (const path of CODE) await appendFile(resolve(root, path), `export const ${name} = 2;\n`);
+  vi.setSystemTime(Date.now() + 60_000);
+}
 
 /** Moves the clock on, so what is tried next is a later try. */
 const later = () => vi.setSystemTime(Date.now() + 1_000);
@@ -236,6 +266,79 @@ describe("what a stopped preparation could not store", () => {
     await failLint(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
     await complete(root);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+  });
+
+  it("is forgotten by a query that finds the cache empty and can store it again", async () => {
+    const root = await repository();
+    await complete(root);
+    await editCode(root, "more");
+    await stopWhileReading(root);
+    later();
+    // This one empties what the stopped patch left, so the cache is there and holds nothing.
+    await complete(root);
+    await editCode(root, "again");
+    await refuse(dirname(resolve(root, preparationCachePath("patch-readings"))));
+    await stopWhileReading(root);
+    await accept();
+    expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
+    later();
+    await complete(root);
+    expect(await recorded(root)).toEqual([]);
+  });
+
+  it.each([
+    ["a lint", (root: string) => lintRepositoryKnowledge(root, { preparationCache: "reuse" })],
+    ["an inspection", (root: string) => scanConfiguredKeepingFiles(root)],
+  ] as const)(
+    "is forgotten by %s after the edit it could not keep was taken back",
+    async (_name, prepare) => {
+      const run = async (root: string) => (await prepare(root)).unstoredPreparationCaches ?? [];
+      const root = await repository();
+      await run(root);
+      const before = await readFile(resolve(root, "README.md"), "utf8");
+      await appendFile(resolve(root, "README.md"), "\nMore words.\n");
+      vi.setSystemTime(Date.now() + 60_000);
+      const shards = (["file-reads", "source-units", "document-facts"] as const).map((cache) =>
+        resolve(root, preparationCachePath(cache).replace(/\.cache$/u, ".shards")),
+      );
+      for (const folder of shards) await refuse(folder);
+      await run(root);
+      const failed = ["document-facts", "file-reads", "source-units"].map((cache) => [
+        cache,
+        FAILED,
+      ]);
+      expect((await recorded(root)).sort()).toEqual(failed);
+      // Taken back while the folders still refuse a write: it is tried, named, and recorded anew.
+      await writeFile(resolve(root, "README.md"), before);
+      vi.setSystemTime(Date.now() + 60_000);
+      const last = new Date().toISOString();
+      expect((await run(root)).map(({ cache }) => cache).sort()).toEqual(
+        failed.map(([cache]) => cache),
+      );
+      const { records } = await readStoppedPreparationRecords(root);
+      expect(new Set(records.map(({ at }) => at))).toEqual(new Set([last]));
+      await accept();
+      later();
+      expect(await run(root)).toEqual([]);
+      expect(await recorded(root)).toEqual([]);
+    },
+  );
+
+  it("stays when a scan stops before it learns whether what is stored is enough", async () => {
+    const root = await repository();
+    await scanConfiguredKeepingFiles(root);
+    await editCode(root, "more");
+    await refuse(resolve(root, preparationCachePath("file-reads").replace(/cache$/u, "shards")));
+    await scanConfiguredKeepingFiles(root);
+    await accept();
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    later();
+    const reads = vi
+      .spyOn(fileSource, "readRepositoryFile")
+      .mockRejectedValue(new Error("the scan stopped"));
+    await expect(scanConfiguredKeepingFiles(root)).rejects.toThrow("the scan stopped");
+    reads.mockRestore();
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 

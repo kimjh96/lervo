@@ -48,7 +48,25 @@ Limits of these numbers:
 - **Outside scope.** Lervo itself gives each call its kind, so 0 shows that selection follows the classification, not that the classification is right. In 0.106.7 the kind was unknown for 8 of the rules.
 - **Not in the 19.** 14 other breaks of the 0.106.7 window were not of owner rules: 10 of Lervo's requirement to record promises and 4 of agent instructions. Lines found broken in a commit, 186 in 0.106.7 and 12 in 0.107.0, carry no record of whether the rule was held, so that is unknown.
 
-The target of 0 is not met. This decision removes the cause of the first row. The second and third rows have another cause, below.
+In these windows the target of 0 was not met. This decision removes the cause of the first row. The second and third rows have another cause, below.
+
+### The installed build, 2026-12-29 and 2026-12-30
+
+Read on 2026-12-30 in the `lervo` project. The release that carries this decision was installed by 2026-12-28T10:05Z, and later ones after it, up to 0.111.5. Counted by pli_559d6eea87f5887062de9ae6 and pli_1c40903628c2a994cca0294b.
+
+| Measure                                               | Window (UTC)                         | Result                                      | Target |
+| ----------------------------------------------------- | ------------------------------------ | ------------------------------------------- | ------ |
+| Confirmed owner rule breaks, rule not in the context  | 2026-12-28T10:05 to 2026-12-30T08:00 | 0 of 64 read; 15 of 79 unknown              | 0      |
+| The same before this decision was installed           | 2026-12-27T00:00 to 2026-12-28T10:05 | 2 of 23 read; 18 of 41 unknown              | 0      |
+| Breaks found by grading writes made before their rule | 2026-12-29T09:40 to 2026-12-30T09:40 | 2 of 230 pairs, in 1 of 32 turns; 1 unknown | 0      |
+| Writing turns with a rule recorded missing            | 2026-12-29, the whole day            | 42 of 493                                   | falls  |
+| Rules brought whole outside their scope               | 2026-12-29T08:00 to 2026-12-30T08:00 | 0 of the 107 whose scope names an act       | 0      |
+
+- **How a reached rule is counted.** The rule's own text must stand in the transcript between the context's last emptying and the broken words. An earlier count read the time of each delivery instead and took a rule given at launch for lost at the next emptying. That rule stands in the system prompt, which an emptying does not remove. Its figures, 11 and 10 breaks a day without their rule, are withdrawn. A break whose session has no transcript left is unknown.
+- **The two graded breaks** are of `rule_26281f8c` and `rule_f6dcd179`, in one shell write. The first rule came 15 seconds after the write and the second 26 seconds after it. The second break was corrected 57 seconds after the write. 4 late turns have no transcript, 2 had written nothing the grading reads, and both votes come from one model.
+- **Writing turns with a rule missing** were 90 of 274 on 2026-12-24, 132 of 298 on 2026-12-26, 91 of 324 on 2026-12-27, and 73 of 421 on 2026-12-28. 32 of the 34 late turns read here had a context that was emptied before the write.
+- **Outside the scope.** 1,053 rules were brought whole. 946 of them have a scope that names no act, so this count cannot find them outside it.
+- **Not met.** The first row found no such break among the 64 it could read, and says nothing of the other 15. The third row does not meet its target: the order of ADR-0886, a possible write before its rules, still lets a break through.
 
 ## What this does not change
 
@@ -76,4 +94,4 @@ The target of 0 is not met. This decision removes the cause of the first row. Th
 - `apps/cli/test/turn-judgment-rules.test.ts`: a turn whose only act is a file tool write outside such a rule's scope is judged against it at `Stop`; a turn with no act is not.
 - `apps/cli/test/terminal-turn-rules.test.ts`, `apps/cli/test/written-rules-at-start.test.ts`, `apps/cli/test/terminal-rule-part-hook.test.ts`, and `apps/cli/test/hosted-session-block.test.ts`: the turn's record, the start's parts, and the hosted block.
 - Twelve defects were planted in the changed code. The first tests missed 4 of them, all in which acts hold; with the added tests all 12 fail a test.
-- **Not measured yet:** the installed build. `pli_1c40903628c2a994cca0294b` counts one installed day after the release that carries this change, by the first row of the table above.
+- The installed build: the [table above](#the-installed-build-2026-12-29-and-2026-12-30).

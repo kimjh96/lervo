@@ -381,7 +381,12 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
       before[1],
     ]);
 
-    // As JSON too: the event keeps only a hash, so the answer is the old text's only copy.
+    // The list goes on saying it, for a notice that was pushed out or never came (ADR-1124).
+    const listed = io(root);
+    await runAgentInstructionsCommand(["list", "--agent", agent.agentId], listed.value);
+    expect(listed.out.join("")).toContain(`): ${words}\n  It replaced ${id} (focus): ${old}\n`);
+
+    // As JSON too, since agents read that one.
     const taken = (await held())[0]!;
     const asJson = await change(
       ["replace", "--instruction", taken.instructionId, ...quoted(old), "--json"],

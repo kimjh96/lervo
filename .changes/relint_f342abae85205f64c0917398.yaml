@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f342abae85205f64c0917398"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "List what background knowledge upkeep asks about living documents with lervo knowledge freshness suspects --background, and answer it with confirm --background."

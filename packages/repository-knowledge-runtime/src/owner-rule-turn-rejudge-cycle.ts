@@ -231,7 +231,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
     return { status: "failed", reason: "call_failed" };
   };
   // One call at a time: the host admits one call per repository, so parallel checks would be
-  // held back and the turn never finished. Its calls are outside the cycle's provider quantum.
+  // held back and the turn never finished.
   const judgment = await judgeOwnerRuleTurn({
     rules,
     evidence: turnJudgmentEvidence({

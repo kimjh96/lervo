@@ -150,7 +150,8 @@ async function normalizeAgentRole(
   try {
     current = await resolveCapabilities({
       repositoryRoot: root,
-      inventory: await sources.loadInventory(),
+      // Most agents name no package, and the installed ones, old versions included, only add up.
+      inventory: agent.capabilityPackages.length === 0 ? [] : await sources.loadInventory(),
       projectId: agent.projectId,
       capabilityIds: agent.capabilityPackages.map((item) => item.capabilityId),
       provider: agent.provider,

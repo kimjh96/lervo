@@ -17,6 +17,7 @@ import {
   fail,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
+  validAgentInstructionCapture,
   validAgentInstructionSource,
   validAgentInstructionText,
 } from "./workforce-state-validation.js";
@@ -104,18 +105,20 @@ async function change(
 interface GivenInstruction {
   text: string;
   source: AgentInstructionSource;
+  captureId?: string;
 }
 
 function given(
   agentId: string,
   kind: AgentInstructionKind,
-  { text, source }: GivenInstruction,
+  { text, source, captureId }: GivenInstruction,
   now: Date,
 ): AgentInstruction {
   if (
     !KINDS.includes(kind) ||
     !validAgentInstructionText(text) ||
-    !validAgentInstructionSource(source)
+    !validAgentInstructionSource(source) ||
+    !validAgentInstructionCapture(captureId)
   )
     fail("agent_invalid", "The agent instruction is invalid.");
   const addedAt = now.toISOString();
@@ -125,6 +128,7 @@ function given(
     text,
     source: structuredClone(source),
     addedAt,
+    ...(captureId === undefined ? {} : { captureId }),
   };
 }
 
@@ -165,14 +169,19 @@ export async function addAgentInstruction(
 
 /**
  * Puts a new text in the place of one instruction the agent holds, of the same kind, in one write:
- * the agent never holds both or neither. Any refusal leaves the old one.
+ * the agent never holds both or neither, and the new one keeps the old text beside it. Any refusal
+ * leaves the old one.
  */
 export async function replaceAgentInstruction(
   input: InstructionChange & GivenInstruction & { instructionId: string },
 ): Promise<WorkforceAgent> {
   return change(input, (existing, now) => {
     const replaced = held(existing, input.instructionId);
-    const item = given(input.agentId, replaced.kind, input, now);
+    const { instructionId, text, source, addedAt } = replaced;
+    const item: AgentInstruction = {
+      ...given(input.agentId, replaced.kind, input, now),
+      replaced: { instructionId, text, source, addedAt },
+    };
     return {
       instructions: withinBudget(
         existing.map((candidate) => (candidate === replaced ? item : candidate)),
