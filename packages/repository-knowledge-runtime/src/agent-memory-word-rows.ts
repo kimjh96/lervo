@@ -27,15 +27,18 @@ const samePlace = (left: TextPlace, right: TextPlace) => newestFirst(left, right
 export interface WordRow {
   readonly number: number;
   readonly word: Uint8Array;
-  /** The agent's next word in order, empty for its last. */
+  /** The agent's next word in order, `NO_WORD` for its last. */
   readonly next: Uint8Array;
   /** How many texts it is in. */
   readonly count: number;
   /** The newest of them. */
   readonly newest: TextPlace;
 }
-/** Before every word and after every word: the row an agent's chain of words begins and ends with. */
-const NO_WORD = Buffer.alloc(0);
+/**
+ * The row an agent's chain of words begins with, and what its last word names. One zero byte stands
+ * before the eight of any word. No bytes would too, but Node 22 gives SQLite those as NULL.
+ */
+const NO_WORD = Buffer.of(0);
 
 /** A text of a word, which names the next older one. */
 type LinkedText = TextPlace & { readonly next: TextPlace };
@@ -89,7 +92,8 @@ function lastUpTo(database: DatabaseSync, agentId: string, word: Uint8Array): Wo
   if (heldWord(agentId, kept) !== held)
     throw new AgentMemoryRowsDamaged("A word of an agent's texts is not what was written.");
   const itself = Buffer.compare(kept.word, word) === 0;
-  if (!itself && kept.next.length > 0 && Buffer.compare(kept.next, word) <= 0)
+  const last = Buffer.compare(kept.next, NO_WORD) === 0;
+  if (!itself && !last && Buffer.compare(kept.next, word) <= 0)
     throw new AgentMemoryRowsDamaged("A word of an agent's texts has lost its row.");
   return kept;
 }
