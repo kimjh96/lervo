@@ -31,8 +31,8 @@ export interface ConvergenceSourceFingerprint {
    */
   earliestAvailableAt: number | null;
   /**
-   * ADR-0595: the earliest future moment a local time-based stage (practice, the daily skill
-   * usage window) falls due. Every host runs these, so a non-owner wakes for them too.
+   * ADR-0595: the earliest future moment a local time-based stage (the daily skill usage
+   * window) falls due. Every host runs these, so a non-owner wakes for them too.
    */
   localWakeAt?: number | null;
 }
@@ -267,7 +267,7 @@ export async function convergenceSourceFingerprint(input: {
 }): Promise<ConvergenceSourceFingerprint> {
   const sourceDigest = await residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
   const now = Date.now();
-  const { practiceDue, localWakeAt, exchange } = residentLocalWake(
+  const { localWakeAt, exchange } = residentLocalWake(
     input.repositoryRoot,
     now,
     input.wakeOffsetMilliseconds ?? 0,
@@ -287,10 +287,6 @@ export async function convergenceSourceFingerprint(input: {
       canonicalJson({
         sourceDigest,
         ...queue,
-        // ADR-0727: neither the terminal skill queue nor the practice state enters by metadata.
-        // Only the resident's own cycle writes the practice state, and `practiceDue` reads what in
-        // it is due; queued turns are due by time, through `localWakeAt` below.
-        practiceDue,
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.
         repositoryHolds: metadata(defaultRepositoryHoldPath()),

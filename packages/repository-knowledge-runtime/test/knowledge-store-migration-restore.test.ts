@@ -13,7 +13,6 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
-import { readPracticeState, writePracticeState } from "../src/practice-store.js";
 import { moveKnowledgeToHostStore } from "../src/knowledge-store-host-move.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
 import { knowledgeChangedSinceApply } from "../src/knowledge-store-migration-restore-carry.js";
@@ -652,40 +651,53 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
   });
 
   it("writes a moved skill the store renamed back to the path it moved from", async () => {
-    const setup = await fixture();
-    const { checkout, context, storage, remote } = setup;
+    const { storage } = await fixture();
     const path = ".agents/skills/tidy-imports/SKILL.md";
+    const skillId = knowledgeSkillItemId("tidy-imports");
     const moved = "---\nname: tidy-imports\ndescription: Sort imports.\n---\n\n# Tidy imports\n";
-    await write(checkout, path, moved);
-    git(checkout, "add", "-A");
-    git(checkout, "commit", "--quiet", "-m", "docs: learn a skill");
-    git(checkout, "push", "--quiet", "origin", "main");
-    // Only a skill a record proves Lervo generated moves.
-    const state = await readPracticeState(checkout);
-    state.generated.push({
-      name: "tidy-imports",
-      path,
-      versionHash: sha256(new TextEncoder().encode(moved)),
-      candidateId: "candidate",
-      commit: git(checkout, "rev-parse", "HEAD").trim(),
-      exposedAt: null,
-      reevaluatedAt: null,
-    });
-    await writePracticeState(checkout, state, new Date());
-    const { planId } = await applyKnowledgeStoreMigration(context);
-    mergeCleanup(setup, planId);
-    const renamed = new TextEncoder().encode(
-      moved.replace("name: tidy-imports", "name: tidy-sort"),
-    );
+    const bytes = new TextEncoder().encode(moved);
+    await storeWrite(storage, "lervo", [{ itemId: skillId, kind: "learned_skill", bytes }]);
+    const appliedVersion = readKnowledgeStore(storage).version;
+    const renamed = moved.replace("name: tidy-imports", "name: tidy-sort");
     await storeWrite(storage, "lervo", [
-      { itemId: knowledgeSkillItemId("tidy-imports"), kind: "learned_skill", bytes: renamed },
+      { itemId: skillId, kind: "learned_skill", bytes: new TextEncoder().encode(renamed) },
     ]);
-    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
-      state: "restore_opened",
-      carriedSkills: ["tidy-sort"],
-    });
-    const branch = `lervo/knowledge-store-restore-${planId}`;
-    expect(remoteFile(remote, branch, path)).toBe(new TextDecoder().decode(renamed));
-    expect(remoteFile(remote, branch, ".agents/skills/tidy-sort/SKILL.md")).toBeNull();
+    // A plan an earlier release applied, when a skill Lervo had learned still moved (ADR-1144).
+    const plan = {
+      planId: "kmp_test",
+      items: [
+        {
+          itemId: skillId,
+          kind: "learned_skill",
+          path,
+          contentHash: sha256(bytes),
+          byteCount: bytes.byteLength,
+          title: "tidy-imports",
+          from: { source: "base_tree" },
+          companions: [],
+        },
+      ],
+    } as unknown as KnowledgeStoreMigrationPlan;
+    const carry = await knowledgeChangedSinceApply(
+      storage,
+      readKnowledgeStore(storage),
+      plan,
+      appliedVersion,
+    );
+    expect(new TextDecoder().decode(carry.expected.get(path)?.bytes)).toBe(renamed);
+    expect(carry.expected.has(".agents/skills/tidy-sort/SKILL.md")).toBe(false);
+  });
+
+  it("leaves a skill in the repository when the knowledge moves (ADR-1144)", async () => {
+    const { checkout, context } = await fixture();
+    const path = ".agents/skills/tidy-imports/SKILL.md";
+    await write(checkout, path, "---\nname: tidy-imports\ndescription: Sort imports.\n---\n");
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: add a skill");
+    git(checkout, "push", "--quiet", "origin", "main");
+    await applyKnowledgeStoreMigration(context);
+    const items = [...readKnowledgeStore(context.storage).items.values()];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((item) => item.kind === "learned_skill")).toEqual([]);
   });
 });

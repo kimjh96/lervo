@@ -540,7 +540,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: canonicalRule("Allow a single writer", "Only one host writes."),
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: planItems("Fix the follower PATH"),
         },
       },
@@ -559,7 +558,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: canonicalRule("Allow a single writer", "Only one host writes."),
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: planItems("Repair the follower service PATH"),
         },
       },
@@ -610,7 +608,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: none,
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: [],
           closedPlanItems: [
             // The shown order is most recently changed first.

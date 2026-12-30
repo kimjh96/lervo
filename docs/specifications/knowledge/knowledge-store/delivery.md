@@ -46,7 +46,7 @@ The base block's handler answers, within 2,000 characters for its knowledge, in 
 
 1. The version line.
 2. The rules for every action, in full, only when the merged settings files run no part handler for the start's source; those that do not fit come with the first tool call. With part handlers, the base leaves these rules to them and never counts them as delivered.
-3. Counts of the rules with a narrower scope and the memories that later actions may bring, and the commands that read any of them now: `lervo knowledge rules show <rule-id>` and `lervo knowledge skills show <name>`.
+3. Counts of the rules with a narrower scope and the memories that later actions may bring, and the commands that read any of them now: `lervo knowledge rules show <rule-id>` and `lervo knowledge rules` (`packages/repository-knowledge/src/knowledge-delivery-lines.ts`).
 
 The same handler also carries the restored state and the room text. Its whole answer stays within the adapter's `contextCharacterLimit`, in whole sections ([ADR-0919](../../../decisions/knowledge/store/delivery-evidence/0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md)). When they do not fit, the room guide is left out first and the knowledge last. Knowledge is chosen within the limit less the longest closing line, so a rule for every action that does not fit comes with a later answer and is not recorded as delivered. A closing line names what was left out, why, and the file with its text, `.lervo/state/terminal-integration/session-start/<session key>.md`, or `session_start_omitted_unwritten` when that file could not be written.
 

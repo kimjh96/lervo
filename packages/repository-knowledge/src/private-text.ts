@@ -1,23 +1,16 @@
 import { redactDiagnosticText } from "@lervo/event-contract";
-import { secretCandidatePath } from "./repository-source-classification.js";
-import { safePracticePath } from "./practice-contract.js";
 
-/** Reuse scanner path exclusions and the shared credential classifier before retaining evidence. */
-export function practicePublicPath(path: string): boolean {
-  return (
-    safePracticePath(path) &&
-    !secretCandidatePath(path) &&
-    !/(?:^|\/)(?:\.aws|\.ssh|\.lervo|private)(?:\/|$)/u.test(path)
-  );
-}
-
-export function sanitizePracticeText(text: string): string {
+/**
+ * The text without what may be private: credentials, secret values under JSON keys, and lines that
+ * name a home folder. Text that comes back unchanged holds none that this knows.
+ */
+export function withoutPrivateText(text: string): string {
   try {
     const value: unknown = JSON.parse(text);
     let changed = false;
     const strip = (item: unknown): unknown => {
       if (typeof item === "string") {
-        const clean = sanitizePracticeText(item);
+        const clean = withoutPrivateText(item);
         changed ||= clean !== item;
         return clean;
       }

@@ -17,7 +17,6 @@ import {
 } from "./terminal-skill-queue.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
 import { transcriptSkillIdentifiers } from "./terminal-skill-transcript-adapters.js";
-import { observePracticeWork } from "./practice-observation.js";
 import { refreshTerminalSkillUsage } from "./terminal-skill-usage-state.js";
 import { withProcessCostScope } from "@lervo/repository-knowledge";
 
@@ -88,9 +87,6 @@ export async function runTerminalSkillObservationCycle(input: {
           );
     const transcript = await withProcessCostScope("transcript", () =>
       readVerifiedTerminalTranscript(turn),
-    );
-    await withProcessCostScope("practice_observation", () =>
-      observePracticeWork({ storage, turn, parent, transcript, now }),
     );
     const assessment =
       catalog === null || turn.provider === "codex"
