@@ -9,7 +9,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
-import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  updateDocumentFreshnessSuspicionSets,
+} from "../src/document-freshness-suspicion-store.js";
 import {
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
@@ -601,5 +604,38 @@ describe("ADR-0716 turn end", () => {
     ).toEqual({ summary: null, lines: [], unlinked: null });
     await repo.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now off.\n");
     expect(await still()).toEqual([]);
+  });
+
+  it("tells the next turn the summary change of every checkout the last one ended in", async () => {
+    const repo = await repository(living);
+    const ended = (digit: string, summaryNotice?: string, occurredAt = now) => ({
+      schemaVersion: 1 as const,
+      suspicionSetId: `kfsus_${digit.repeat(24)}`,
+      enforcementPoint: "turn_end" as const,
+      changeDigest: "sha256:change",
+      baseRevision: null,
+      headRevision: null,
+      workId: null,
+      occurredAt: occurredAt.toISOString(),
+      documents: [],
+      truncatedCount: 0,
+      sessionDigest: "sha256:session",
+      checkoutDigest: `sha256:${digit}`,
+      checkedCommits: [],
+      ...(summaryNotice === undefined ? {} : { summaryNotice }),
+    });
+    const summaryOf = async (...sets: ReturnType<typeof ended>[]) => {
+      await updateDocumentFreshnessSuspicionSets(repo.root, now, () => sets);
+      const { root } = repo;
+      const asked = { stateRoot: root, root, sessionDigest: "sha256:session", now };
+      return (await documentFreshnessTurnDelta(asked)).summary;
+    };
+    const [leaves, joins] = ["README.md leaves the summary set.", "docs/a.md joins it."];
+    expect(await summaryOf(ended("1", leaves), ended("2"))).toBe(leaves);
+    expect(await summaryOf(ended("2"), ended("1", leaves))).toBe(leaves);
+    expect(await summaryOf(ended("1", leaves), ended("2", joins))).toBe(`${leaves}\n${joins}`);
+    expect(await summaryOf(ended("1", leaves), ended("2", leaves))).toBe(leaves);
+    const earlier = new Date(now.getTime() - 1);
+    expect(await summaryOf(ended("1", leaves, earlier), ended("2"))).toBeNull();
   });
 });

@@ -327,17 +327,14 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
   }
 
   it("brings a written file's lesson on the first call allowed after a held one (ADR-1074)", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const call = await commandWroteUnderApps();
-      vi.setSystemTime(Date.now() + 15_000);
-      const land = { command: "sh land.sh" };
-      expect(await call("Bash", land)).toEqual({ denied: true, rule: true, lesson: false });
-      expect(await call("Bash", land)).toEqual({ denied: false, rule: false, lesson: true });
-      expect(await call("Bash", land)).toEqual({ denied: false, rule: false, lesson: false });
-    } finally {
-      vi.useRealTimers();
-    }
+    const call = await commandWroteUnderApps();
+    const commit = { command: "git add -A && git commit -m made" };
+    // The commit's own rule holds it first; the file's rule and lesson are still to come.
+    expect(await call("Bash", commit)).toEqual({ denied: true, rule: false, lesson: false });
+    // Another call than the held one runs next, and is not held for the file (ADR-1136).
+    const land = { command: "sh land.sh" };
+    expect(await call("Bash", land)).toEqual({ denied: false, rule: true, lesson: true });
+    expect(await call("Bash", land)).toEqual({ denied: false, rule: false, lesson: false });
   });
 
   it("keeps a written file's lesson off a held commit, and brings it when the commit runs (ADR-1074)", async () => {

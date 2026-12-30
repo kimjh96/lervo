@@ -17,7 +17,12 @@ import { healthNow, healthRevision, healthyProjection } from "./repository-healt
 
 vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
   ...(await original<typeof import("@lervo/repository-knowledge-runtime")>()),
-  inspectKnowledgeResidentHealth: vi.fn(async () => null),
+  inspectKnowledgeResidentHealth: vi.fn(async () => ({
+    status: "not_running",
+    state: null,
+    heartbeatAt: null,
+    reason: "knowledge_resident_absent",
+  })),
 }));
 const roots: string[] = [];
 async function root() {

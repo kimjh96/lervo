@@ -7,13 +7,13 @@ import { describe, expect, it } from "vitest";
 import {
   ownerRuleTurnJudgmentRequest,
   parseTurnPromiseCheck,
-  TURN_PROMISE_CHECK_RECORDS,
   TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
   turnPromiseCheckWork,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
+import { TURN_CHECK_RECORDS } from "../src/owner-rule-turn-check-work.js";
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -57,7 +57,7 @@ describe("the check of a promise (ADR-1131)", () => {
   });
 
   it("reads the agent's records changed last, newest first, and an older one the message names", () => {
-    const work = changed(TURN_PROMISE_CHECK_RECORDS + 5);
+    const work = changed(TURN_CHECK_RECORDS + 5);
     const newest = ids(work).slice(5).toReversed();
     expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(newest);
     expect(ids(turnPromiseCheckWork("Then `pli_00000002`.", work))).toEqual([...newest, id(2)]);
@@ -67,11 +67,11 @@ describe("the check of a promise (ADR-1131)", () => {
   it("reads another agent's record only where the message names it, beside the agent's own bound", () => {
     const others = { elsewhere: true, others: true } as const;
     const work = [
-      ...changed(TURN_PROMISE_CHECK_RECORDS),
+      ...changed(TURN_CHECK_RECORDS),
       record(100, { ...others, changedAt: "2026-12-20" }),
       record(101, { ...others, changedAt: "2026-12-21" }),
     ];
-    const own = ids(work).slice(0, TURN_PROMISE_CHECK_RECORDS).toReversed();
+    const own = ids(work).slice(0, TURN_CHECK_RECORDS).toReversed();
     expect(ids(turnPromiseCheckWork("Later.", work))).toEqual(own);
     expect(ids(turnPromiseCheckWork("Haru goes on (pli_00000064).", work))).toEqual([
       id(100),

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-0940](../0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md) (when a newer entry covers an open one), [ADR-1117](1117-read-the-views-settled-answers-from-its-checkouts-history.md) (what an answer keeps, and its limit on several suspicions), [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (decisions 2 and 11: a joined question makes way for a smaller one before its evidence is read a second time)
-Amended by: [ADR-1134](1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 8: what is left out is a reason, and the smaller question is asked in the same cycle)
+Amended by: [ADR-1134](1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 8: what is left out is a reason, and the smaller question is asked in the same cycle), [ADR-1137](1137-let-an-agent-answer-what-the-background-asks.md) (decision 1: reading the queue does not stop at an entry whose every reason is answered)
 Related: [ADR-0716](../0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the queue), [ADR-1064](../1064-let-an-agents-confirmation-answer-the-background.md) (each reason is answered alone), [ADR-1066](../1066-ask-about-a-document-that-states-a-removed-code-name.md) (names an answer carries on)
 
 ## Context

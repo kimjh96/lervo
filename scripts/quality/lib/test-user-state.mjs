@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 /**
@@ -27,14 +27,28 @@ function writeLoginPath(home) {
 }
 
 /**
- * Gives Git an identity in the new home. A test that commits otherwise needs the one the developer
- * or the CI job configured, which a private home does not have, and Git then refuses the commit
- * wherever it cannot make a name up from the host.
+ * Gives a new repository the folders Git's own template has, `hooks` and `info` with its `exclude`,
+ * and none of its sample hooks and texts. Git copies those 16 files into every repository a test
+ * makes, and macOS keeps each new file in its file event service (pli_9e094cf1).
  */
-function writeGitIdentity(home) {
+function writeGitTemplate(home) {
+  const template = resolve(home, "git-template");
+  mkdirSync(resolve(template, "hooks"), { recursive: true });
+  mkdirSync(resolve(template, "info"));
+  writeFileSync(resolve(template, "info/exclude"), "");
+  return template;
+}
+
+/**
+ * Gives Git its settings in the new home. A test that commits otherwise needs the identity the
+ * developer or the CI job configured, which a private home does not have, and Git then refuses the
+ * commit wherever it cannot make a name up from the host.
+ */
+function writeGitSettings(home) {
+  const init = `[init]\n\tdefaultBranch = main\n\ttemplateDir = "${writeGitTemplate(home)}"\n`;
   writeFileSync(
     resolve(home, ".gitconfig"),
-    "[user]\n\tname = Lervo test\n\temail = test@lervo.invalid\n[init]\n\tdefaultBranch = main\n",
+    `[user]\n\tname = Lervo test\n\temail = test@lervo.invalid\n${init}`,
   );
 }
 
@@ -103,7 +117,7 @@ export function isolateTestUserState(parent) {
   const home = isolate(parent, "HOME", "h-");
   if (home !== null) {
     writeLoginPath(home);
-    writeGitIdentity(home);
+    writeGitSettings(home);
     nameBuildToolFolders(developerHome);
   }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a

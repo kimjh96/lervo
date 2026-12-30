@@ -17,6 +17,7 @@ import {
 } from "./knowledge-proposal-offer.js";
 import { updateProposalGateState, withUncheckedGate } from "./knowledge-proposal-state.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
@@ -31,9 +32,6 @@ const contextOf = (answer: ProposalOfferAnswer): ProposalContext => ({
   text: answer.status === "none" ? null : answer.text,
   shown: answer.status === "offered" ? () => answer.shown() : nothing,
 });
-
-/** How long the gate may take, at a commit's `PreToolUse` and at `Stop` alike. */
-export const PROPOSAL_GATE_MS = 3000;
 
 /** The gate within `deadline`; one that runs past it is unchecked, never passed. */
 export async function proposalGateWithin(
@@ -89,7 +87,7 @@ export async function proposalContextBeforeTool(input: {
     ).catch(() => undefined);
     return { text: uncheckedProposalText(reason), shown: nothing };
   }
-  const answer = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
+  const answer = await proposalGateWithin(performance.now() + TERMINAL_HOOK_LIMITS.proposals, {
     ...roots,
     provider: input.provider,
     providerSessionId: input.providerSessionId,
@@ -113,7 +111,7 @@ export async function proposalContextAtPrompt(input: {
 }): Promise<ProposalContext> {
   const { deadline, ...checked } = input;
   const answer = await proposalGateWithin(
-    Math.min(deadline, performance.now() + PROPOSAL_GATE_MS),
+    Math.min(deadline, performance.now() + TERMINAL_HOOK_LIMITS.proposals),
     checked,
   );
   return contextOf(answer);

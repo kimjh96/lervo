@@ -1,7 +1,8 @@
 # ADR-1067: Hold a program Lervo does not read until the rules for written files are whole
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-28
+Superseded by: [ADR-1136](1136-let-a-program-lervo-does-not-read-run-while-rules-for-written-files-are-missing.md) (the first whole installed day passed the p95 limit below, so the hold and its looks are taken back)
 Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a command that may commit is held for the files earlier commands wrote, and looks for them at once), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
 Amends: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (after a context is emptied, the first command that may commit is held)
 Amends: [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) (another checkout is looked at when a program ran there, not only when a commit did)

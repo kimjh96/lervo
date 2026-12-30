@@ -7,6 +7,7 @@ import { messageText } from "@lervo/message-catalog";
 import { checkSlotStep } from "./check-slot-attention.js";
 import { conversationCleanupStep } from "./conversation-cleanup-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { ATTENTION_COMMAND, CONVERGENCE_DOCTOR_COMMAND } from "./attention-inspect-commands.js";
 import { everyReplyStep } from "./every-reply-attention.js";
 import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
@@ -23,6 +24,7 @@ import {
 } from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { failedStep } from "./failed-step-attention.js";
+import { unreadConvergenceSourceStep } from "./convergence-source-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import {
@@ -32,7 +34,6 @@ import {
 import { workStep } from "./work-attention-items.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
-const ATTENTION = "lervo application attention --json";
 /** What an item's holder does next, when no other module names that item's step. */
 const RECOVER_STEP = "Recover within the existing delegation";
 const RESTORE_CONTINUITY_STEP = "Restore continuity within the installed policy limits";
@@ -51,13 +52,13 @@ export function attributeOperatingAttention(
   let actor = "resident";
   let consequence: string | null = null;
   let recommendation = RECOVER_STEP;
-  let inspectCommand = ATTENTION;
+  let inspectCommand = ATTENTION_COMMAND;
   let waitingSince: string | null = null;
   switch (item.kind) {
     case "workstream_approval":
     case "workstream_decision":
     case "workstream_blocker":
-      ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation, ATTENTION));
+      ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation));
       break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
@@ -100,6 +101,7 @@ export function attributeOperatingAttention(
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
     case "repository_rule_set_missed":
+    case "hook_delivery_unfinished":
     case "linked_worktree_hooks_outdated":
       ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
@@ -233,17 +235,19 @@ function knowledgeResidentStep(
     // ADR-0852 decision 7: a stop found after it ended.
     case "knowledge_stop_unshown":
     case "knowledge_stop_unshown_unreadable":
-      return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
+      return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION_COMMAND };
     // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
     case "knowledge_convergence_continuity":
       // ADR-0708: this wait ends only with the move, which the resident never makes.
       if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
-      return {
-        actor: KNOWLEDGE_RESIDENT_ACTOR,
-        waitingSince: item.observedAt,
-        recommendation: RESTORE_CONTINUITY_STEP,
-        inspectCommand: "lervo knowledge convergence doctor --json",
-      };
+      return (
+        unreadConvergenceSourceStep(item) ?? {
+          actor: KNOWLEDGE_RESIDENT_ACTOR,
+          waitingSince: item.observedAt,
+          recommendation: RESTORE_CONTINUITY_STEP,
+          inspectCommand: CONVERGENCE_DOCTOR_COMMAND,
+        }
+      );
     // ADR-0708: publication is retired; this kind now carries held supersession and the
     // ADR-0704 local base items, which the resident works through itself.
     case "knowledge_publication":
@@ -256,12 +260,12 @@ function knowledgeResidentStep(
     case "knowledge_lifecycle":
       // ADR-0708: only a foreground upgrade writes the hook files, so the resident never ends that.
       if (isTerminalIntegrationItem(item))
-        return { ...terminalIntegrationStep(item), inspectCommand: ATTENTION };
+        return { ...terminalIntegrationStep(item), inspectCommand: ATTENTION_COMMAND };
       return {
         actor: "resident",
         waitingSince: null,
         recommendation: RECOVER_STEP,
-        inspectCommand: ATTENTION,
+        inspectCommand: ATTENTION_COMMAND,
       };
   }
 }

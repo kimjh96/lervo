@@ -7,7 +7,7 @@ import { stampedTextLine, type ResidentLogStamp } from "./resident-log-stamp.js"
 import type { SlowProjection } from "./slow-projection-watch.js";
 
 /** Stable classifier of the line; nothing failed, so it is no failure line's code. */
-const SLOW_REFRESH_CODE = "health_refresh_slow";
+export const SLOW_REFRESH_CODE = "health_refresh_slow";
 
 const minutes = (milliseconds: number) => Math.round(milliseconds / 60_000);
 
