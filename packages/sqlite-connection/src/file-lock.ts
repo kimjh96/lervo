@@ -44,15 +44,15 @@ export async function acquireSqliteFileLock(
 
 /**
  * Commits, so the first holder leaves the file with SQLite's first page. A file without one makes
- * every later holder create and delete a journal to write that page. The page is all a holder can
- * leave: when it cannot be written, for example because a waiter reads the file, closing lets the
- * lock go without it and the next holder writes it.
+ * every later holder create and delete a journal to write that page. While a waiter reads the file
+ * the page cannot be written: closing then lets the lock go without it, and the next holder writes
+ * it. Any other failure is thrown, after the lock is let go.
  */
 function letGo(database: DatabaseSync): void {
   try {
     database.exec("COMMIT;");
-  } catch {
-    // Nothing of the holder's is in the file; what it guarded is already written.
+  } catch (error) {
+    if (!isSqliteLockContention(error)) throw error;
   } finally {
     database.close();
   }

@@ -185,6 +185,15 @@ describe("a file lock", () => {
     expect(statSync(path).size).toBeGreaterThan(0);
   });
 
+  it("says when its page could not be written for another reason than a reader", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const release = await acquireSqliteFileLock(resolve(root, "state.lock"));
+    await rm(root, { recursive: true });
+    const failure = thrown(release);
+    expect(sqliteResultName(failure)).toBe("SQLITE_IOERR");
+  });
+
   it("is free again after its holder was killed", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
     roots.push(root);
