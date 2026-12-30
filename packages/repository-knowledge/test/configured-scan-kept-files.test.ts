@@ -399,6 +399,7 @@ it("reads no unchanged file for a snapshot ID, documents included", async () => 
 it("names the instructions a whole scan names and reads no other unchanged file", async () => {
   const root = await repository();
   const instruction = "docs/instructions/commits.md";
+  const instructions = ["AGENTS.md", instruction, "docs/instructions/quality.md"];
   await mkdir(dirname(resolve(root, instruction)), { recursive: true });
   await writeFile(resolve(root, instruction), "# Commits\n\nKeep each commit small.\n");
   const read = async () => {
@@ -407,16 +408,16 @@ it("names the instructions a whole scan names and reads no other unchanged file"
     const paths = vi.mocked(readRepositoryFile).mock.calls.map(([, source]) => source.path);
     const whole = inspectDurableInstructionCatalog(await scanConfiguredRepositoryKnowledge(root));
     expect(kept).toEqual(whole);
-    expect([...kept.fullTexts!.keys()]).toEqual(["AGENTS.md", instruction]);
+    expect([...kept.fullTexts!.keys()]).toEqual(instructions);
     return paths.sort();
   };
   vi.setSystemTime(Date.now() + 60_000);
   await read();
-  expect(await read()).toEqual(["AGENTS.md", instruction]);
+  expect(await read()).toEqual(instructions);
   await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
-  expect(await read()).toEqual(["AGENTS.md", instruction, "src/main.ts"]);
+  expect(await read()).toEqual([...instructions, "src/main.ts"]);
   await writeFile(resolve(root, instruction), "# Commits\n\nName the reason in each commit.\n");
-  expect(await read()).toEqual(["AGENTS.md", instruction]);
+  expect(await read()).toEqual(instructions);
 });
 
 it("tells whether the bytes a snapshot ID names are still there", async () => {
