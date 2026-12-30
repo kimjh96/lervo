@@ -28,7 +28,7 @@ it("names in the resident's log each reading a repository could not keep, and wh
     tellBundleRefresh(root, { status: "failed", code: "knowledge_plan_stale", detail: "moved on" });
     tellBundleRefresh(root, { status: "failed", code: "unclassified_failure", detail: null });
     tellBundleRefresh(root, { status: "left", folders: ["state/apply-1-a", "state/apply-2-b"] });
-    tellBundleRefresh(root, { status: "left_unread", code: "unclassified_failure", detail: null });
+    tellBundleRefresh(root, { status: "left_unread", code: "EACCES", detail: "not allowed" });
   });
   // The worker ends its process once the resident is gone.
   vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
@@ -75,7 +75,7 @@ it("names in the resident's log each reading a repository could not keep, and wh
   );
   expect(lines[7]).toMatch(
     new RegExp(
-      `${stamp}unclassified_failure: .* left in /work/shop forged line, .* not known`,
+      `${stamp}EACCES: .* left in /work/shop forged line, .* not known .* Detail: not allowed\\.\n$`,
       "u",
     ),
   );
