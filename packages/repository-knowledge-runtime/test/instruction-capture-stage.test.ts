@@ -1578,8 +1578,8 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     };
   }
 
-  /** One resident worker turn: one provider call (ADR-0752), a foreground turn running or not. */
-  function workerTurn(f: Awaited<ReturnType<typeof captureFixture>>, quantum = { remaining: 1 }) {
+  /** One resident worker turn, a foreground turn running or not. */
+  function workerTurn(f: Awaited<ReturnType<typeof captureFixture>>) {
     return (live: boolean) =>
       runInstructionCaptureCycle({
         storage: f.storage,
@@ -1588,7 +1588,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         admissionDirectory: f.admissionDirectory,
         signal: new AbortController().signal,
         liveWorkPending: async () => live,
-        providerQuantum: quantum,
         now: () => new Date(),
       });
   }
@@ -1596,7 +1595,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
   const tasksOf = async (f: Awaited<ReturnType<typeof captureFixture>>) =>
     (await f.calls()).map((call) => call.task);
 
-  it("assesses a turn and cross-checks its rule while another repository holds the share, outside the quantum (ADR-0755)", async () => {
+  it("assesses a turn and cross-checks its rule while another repository holds the share (ADR-0755)", async () => {
     const f = await captureFixture();
     await f.plan([rulePlan(ENGLISH_RULE, "agree")]);
     await f.enqueue({ ownerTurn: ENGLISH_RULE });
@@ -1621,8 +1620,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(share).not.toBeNull();
     const granted = shareGrants(f.admissionDirectory);
     expect(granted).toEqual([{ share_class: "owner_turns", granted_at: expect.any(Number) }]);
-    const quantum = { remaining: 1 };
-    const result = await workerTurn(f, quantum)(true);
+    const result = await workerTurn(f)(true);
     // The assessment and its cross-check run now, instead of waiting for a share every repository
     // and every class split.
     expect(result).toMatchObject({ instructionCandidateCount: 1, deferred: null });
@@ -1632,8 +1630,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ]);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect(await readdir(resolve(f.root, KEPT_ROOT)).catch(() => [])).toEqual([]);
-    // Neither spent the worker turn's call or took the share: convergence keeps both.
-    expect(quantum.remaining).toBe(1);
+    // Neither took the share: convergence keeps it.
     expect(shareGrants(f.admissionDirectory)).toEqual(granted);
     expect((await readInstructionCaptureState(f.root)).budget.assessmentsToday).toBe(1);
   });

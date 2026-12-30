@@ -332,6 +332,7 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
 
   it("sends back a break in a work record the agent wrote, at the record's own place (ADR-0877)", async () => {
     const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
+    const linkedWorktree = resolve(root, "worktree");
     const record = { title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 7 };
     const read: unknown[] = [];
     const fake = ports({
@@ -341,7 +342,10 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
         return [record];
       },
     });
-    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(
+      await checkRuleLine({ ...input(root, path), executionRoot: linkedWorktree }, fake.ports),
+    ).toBe("finished");
+    // The repository's records, not those of the worktree the session works in.
     expect(read).toEqual([[root, { agentId: "agt_noel", conversationId: "wsp_1" }]]);
     expect(await readSendBackRecord(root, session)).toMatchObject({
       unchecked: { stretches: 0, bytes: 0 },

@@ -1,7 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
-import { shownWorkRecord, workForCheck } from "./owner-rule-turn-check-work.js";
+import { shownWorkRecord } from "./owner-rule-turn-check-work.js";
 
 /**
  * ADR-1131: the independent check of one promise the turn judgment named (ADR-0747). The model reads
@@ -36,16 +36,6 @@ export const turnPromiseCheckInstruction = [
   "In why say in one short sentence what the promised work is and which words of the record hold it, or what no record holds.",
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
-
-/**
- * The records a check of `lastMessage` reads: the agent's own changed last, newest first, and every
- * record the message names, whoever holds it. An agent can hold hundreds, and it often tells what
- * another agent's record already plans. An ID only chooses what is shown; whether the record covers
- * the promise stays the check's to read.
- */
-export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): OpenWork {
-  return workForCheck(lastMessage, openWork, ({ others }) => others !== true);
-}
 
 /** The request of one check, with `openWork` as `turnPromiseCheckWork` gave it. */
 export function turnPromiseCheckRequest(input: {

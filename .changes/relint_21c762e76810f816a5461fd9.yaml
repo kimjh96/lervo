@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21c762e76810f816a5461fd9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Clear the notice that a knowledge cache could not be stored once the cache can be written again, also when the edit was taken back or the cache is empty."

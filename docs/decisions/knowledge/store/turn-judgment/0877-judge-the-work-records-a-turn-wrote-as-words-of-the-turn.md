@@ -46,4 +46,23 @@ Reading the records from a store of 4,366 took 7.1 ms at the median and 42.7 ms 
 
 - **The record that raised this would still pass.** Nothing in it, or in its turn's words, says that other languages have the same problem, so its words do not show that it is too narrow. A judge of words finds a narrowing that the words show. One that takes knowledge of the product to see stays with the reviewer.
 - A break goes back in its own turn only when tool calls follow the record: one starts the check and a later one carries the break back. Of 381 assigning calls since 2026-12-20, at most 269 had two or more later steps with a tool call in the same turn, 68 had one, and 44 had none. The rest go back at the first tool call of the next turn, because a served `Stop` answers before its judgment ends (ADR-0845).
-- How many breaks are missed and how many are named wrongly is counted over one day on the installed build.
+- How many breaks are missed and how many are named wrongly is counted over one day on the installed build. The records were first read there after the correction below.
+
+## Corrected on 2026-12-30: the records are the repository's
+
+From the release of this decision until this correction, a session in a linked worktree was judged without the records it wrote. Both hooks, the line check and the judgment at `Stop`, opened the store of the worktree the session works in. Work records stand only in the repository's own store. Opening made an empty one in the worktree, so the read ended well and said that no record was written, and item 6 never applied. The turns the resident judges again were read from the right store.
+
+- **What was missed.** Of the turns of Claude sessions that ended on 2026-12-28 and 2026-12-29 in `lervo` and `axli`, 1,614 were judged and still have a transcript. In 757 of them the agent had written records, 1,612 in all. For 449 other turns no transcript is left, so their records are not counted. None of the 1,120 breaks the two projects keep since 2026-12-23 names a work record.
+- **The fix.** Both hooks read the records from the evidence root, and only the paths of an action are still read against the worktree. A hook no longer makes a store in a worktree this way. Stores already made are left, because some hold events of other commands.
+- **What it changes, replayed.** 60 of the 757 turns, drawn at random, were judged twice by the installed judge's model on their whole words, without and with their 100 records. Rules and the independent check were the same, and open work was left out of both.
+
+| 60 turns                            | Without records | With records    |
+| ----------------------------------- | --------------- | --------------- |
+| Breaks in messages or actions       | 5               | 3               |
+| Breaks in records                   | none shown      | 2               |
+| Calls                               | 80              | 86              |
+| Input and output tokens             | 984,697         | 1,043,659 (+6%) |
+| First judgment, p50 and p95         | 15.4 s, 32.6 s  | 17.8 s, 30.9 s  |
+| Turns left unchecked, answer unread | 0               | 1               |
+
+One run each: two runs of the same turn also differ, so the difference in messages and actions says nothing. Whether the two breaks in records are real was not decided by an independent reader. The calls ran five at a time, so their times are not those of an installed hook. The line check was not replayed: it makes one more judgment for each stretch that holds a record and no message, and how often that is stays to be counted after the install.

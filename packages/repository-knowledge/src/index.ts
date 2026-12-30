@@ -238,7 +238,6 @@ export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,
   type StoppedPreparationRecord,
-  type UnstoredPreparationReport,
 } from "./stopped-preparation.js";
 export {
   documentDriftAttentionCodes,
@@ -556,7 +555,9 @@ export {
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./owner-rule-turn-check.js";
 export * from "./turn-promise-check.js";
+export * from "./turn-promise-older-work.js";
 export * from "./turn-promise-requirement.js";
+export * from "./turn-promise-work.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export {
