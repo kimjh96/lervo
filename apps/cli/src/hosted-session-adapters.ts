@@ -197,6 +197,12 @@ export function hostedProviderModels(provider: string): HostedModels | undefined
 }
 
 /**
+ * The code the core reports (`session_settings_unread`) for a session whose worktree Lervo does not
+ * find: nobody can tell which handlers it lacks.
+ */
+const SESSION_WORKTREE_UNKNOWN = "session_worktree_unknown";
+
+/**
  * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1076), or lacks
  * a hook handler that a launch now adds (ADR-1099). The session's file holds what its provider started
  * from (`writeLaunchSettings`). False for a provider that cannot tell, and for a session without a
@@ -215,10 +221,7 @@ export async function hostedSessionSettingsOutdated(
   if (adapter.settingsOutdated(started)) return true;
   const worktree = await worktreeOfSession(sessionId);
   if (worktree === null)
-    throw new CommandFailure(
-      "session_worktree_unknown",
-      "Lervo found no worktree for the session, so it cannot tell which hook handlers it lacks.",
-    );
+    throw Object.assign(new Error(SESSION_WORKTREE_UNKNOWN), { code: SESSION_WORKTREE_UNKNOWN });
   return lacksTerminalHandlers(adapter, worktree, started);
 }
 
