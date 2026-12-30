@@ -1,5 +1,5 @@
 // The reading check (ADE convention, "Testing"): what a reader's own scrolling meets in a long
-// conversation, on the page of `harness/main-area` in a headless WebKit. No row goes back up as
+// conversation, on the page of `test/harness/main-area` in a headless WebKit. No row goes back up as
 // earlier pages land, whatever the window's width was when a row was measured; a scroll draws only
 // the rows it mounts; a key moves the view; and the live end is left or kept as the reader chose,
 // however late the page tells a place. Each file named `*-checks.mjs` it imports says at its top

@@ -4,8 +4,9 @@ import type { FreshnessRegenerationEvidence } from "./freshness-evidence-bundle.
 
 /**
  * ADR-0561: the failure of the finding's latest candidate, as evidence for its regeneration. A
- * cross-check disagreement passes each contested replacement with the reviewer's reason; an answer
- * that could not determine the value passes its explanation.
+ * cross-check disagreement passes each contested replacement with the reviewer's reason, or for a
+ * no-change answer the reason alone (ADR-1119); an answer that could not determine the value passes
+ * its explanation.
  */
 export function freshnessRegenerationEvidence(
   candidates: readonly DocumentFreshnessCandidateV1[],
@@ -20,13 +21,18 @@ export function freshnessRegenerationEvidence(
     return {
       predecessorCandidateId: latest.candidateId,
       failure: "cross_check_disagreement",
-      items: (latest.crossCheckReview?.verdicts ?? [])
-        .filter((verdict) => verdict.verdict === "disagree")
-        .map((verdict) => ({
-          before: null,
-          after: replacements.get(verdict.hunkId) ?? null,
-          reason: verdict.reason,
-        })),
+      items: [
+        ...(latest.reviewDisagreement === undefined
+          ? []
+          : [{ before: null, after: null, reason: latest.reviewDisagreement }]),
+        ...(latest.crossCheckReview?.verdicts ?? [])
+          .filter((verdict) => verdict.verdict === "disagree")
+          .map((verdict) => ({
+            before: null,
+            after: replacements.get(verdict.hunkId) ?? null,
+            reason: verdict.reason,
+          })),
+      ],
     };
   }
   if (

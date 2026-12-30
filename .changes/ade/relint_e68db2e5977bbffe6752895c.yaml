@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e68db2e5977bbffe6752895c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Names of who speaks now stand at once, without opening their space, when an earlier page of one agent lands as the oldest message of another leaves the window."

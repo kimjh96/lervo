@@ -1,7 +1,7 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { pieces, reply } from "../harness/streaming/reply";
+import { pieces, reply } from "./harness/streaming/reply";
 import { ConversationController } from "../src/features/conversation/model/controller";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import { activityOf, onWorkingLine } from "../src/features/conversation/model/activity";

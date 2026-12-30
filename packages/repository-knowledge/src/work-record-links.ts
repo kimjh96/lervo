@@ -65,6 +65,14 @@ export function waitingFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[]
   return linkedTo(ledger, record).filter((item) => !workEnded(item));
 }
 
+/**
+ * Whether the record still waits for something its worker does not hold. What the worker holds
+ * itself moves only when the worker does, so a result from somebody else does not wait for it.
+ */
+export function waitsForOthers(ledger: WorkLedger, record: WorkRecord): boolean {
+  return waitingFor(ledger, record).some((item) => !sameParty(item.with, record.worker));
+}
+
 /** The record and those above it, nearest first; a broken or circular chain ends. */
 export function withAncestors(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const chain: WorkRecord[] = [];

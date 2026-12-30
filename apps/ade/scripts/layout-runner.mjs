@@ -1,4 +1,4 @@
-// Runs layout scenes on the page of `harness/layout` in a headless WebKit: each scene gets a fresh
+// Runs layout scenes on the page of `test/harness/layout` in a headless WebKit: each scene gets a fresh
 // page in one browser, and a page error fails the scene that raised it. Each scene's line says how
 // long it took, and a scene that outruns `SCENE_MS` fails with where its list stood: a scene once
 // ran silent until CI cancelled the job at its limit, four times, and left no evidence of where it

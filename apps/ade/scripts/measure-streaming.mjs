@@ -1,5 +1,5 @@
 // The streaming harness's driver (ADE motion, "A reply streams"; ADE performance, "Measurement").
-// It builds the page of `harness/streaming`, which mounts the real conversation and streams a long
+// It builds the page of `test/harness/streaming`, which mounts the real conversation and streams a long
 // Markdown reply into it, opens the page in a headless WebKit, and reports frame times, dropped
 // frames, the WebContent process's CPU, and how long streamed text trailed its arrival. It opens
 // no window, so it can run while the Mac is in use; a busy Mac still raises its figures, so it

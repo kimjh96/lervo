@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md) (a path whose whole evidence alone is over a page is not paged), [ADR-0780](0780-page-a-freshness-request-by-the-documents-sections.md) (a part that cannot carry every path goes alone with its paths)
+Amended by: [ADR-1119](answers/1119-give-a-repeated-document-question-the-change-and-the-reviewers-reason.md) (the 16 KiB bound of one path's diff)
 Related: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md)
 
 ## Context

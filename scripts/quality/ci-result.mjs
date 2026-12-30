@@ -118,6 +118,7 @@ const receipt = {
     build: plan.reuseBuild || null,
     tests: plan.reuseTests || null,
     distribution: plan.reuseDistribution || null,
+    ade: plan.reuseAde || null,
   },
   // `refused`: a null above may hide a verified run; `skipped`: no lookup was made (ADR-0718).
   reuseLookup: plan.reuseLookup || "unknown",

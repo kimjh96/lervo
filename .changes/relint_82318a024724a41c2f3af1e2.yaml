@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_82318a024724a41c2f3af1e2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tell a summary change once with a background notice instead of losing it when the notice's own turn leaves a newer set."

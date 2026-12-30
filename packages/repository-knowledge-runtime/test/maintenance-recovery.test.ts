@@ -104,7 +104,7 @@ it("keeps evidence for a large file and rejects binary and symlink data", async 
   const finding = await history(f, true);
   await f.write(
     "src/runtime.ts",
-    Array.from({ length: 1500 }, (_, i) => `export const count${i} = ${i};`).join("\n"),
+    Array.from({ length: 3_000 }, (_, i) => `export const count${i} = ${i};`).join("\n"),
   );
   await f.commit("large source change");
   const current = { ...finding, currentRevision: (await f.git(["rev-parse", "HEAD"])).trim() };

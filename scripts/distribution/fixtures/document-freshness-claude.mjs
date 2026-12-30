@@ -64,6 +64,10 @@ appendFileSync(
     task: request.task,
     document: documentPath,
     regeneration: request.untrustedSourceData?.regeneration?.failure ?? null,
+    // ADR-1119: the reasons the earlier reviewer gave, as this request carried them.
+    regenerationReasons: (request.untrustedSourceData?.regeneration?.items ?? []).map(
+      (item) => item.reason,
+    ),
     // ADR-0751: the top-level source fields the provider received.
     sourceFields: Object.keys(request.untrustedSourceData ?? {}).sort(),
     // ADR-0754: the page of a split request and the changed and deleted paths it carried.
@@ -160,7 +164,9 @@ const response = isCrossCheck
           agrees:
             (entry.assessmentSequence?.[priorAssessments] ??
               (entry.assessmentAgrees === false ? "disagree" : "agree")) === "agree",
-          explanation: "The complete supplied change leaves the cited document claim unchanged.",
+          explanation:
+            entry.assessmentExplanation ??
+            "The complete supplied change leaves the cited document claim unchanged.",
         }
     : {
         operation: entry.operation,

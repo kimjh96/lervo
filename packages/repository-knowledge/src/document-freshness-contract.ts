@@ -307,6 +307,12 @@ export interface DocumentFreshnessCandidateV1 {
    * not determine the new value, and Lervo recovers evidence instead of asking the owner.
    */
   explanation: string | null;
+  /**
+   * Additive (ADR-1119): why the independent review did not accept a `no_change_needed` answer, in
+   * the reviewer's words. It is evidence for the next question about the finding and never enters
+   * an event.
+   */
+  reviewDisagreement?: string;
   reasonsAddressed: DocumentFreshnessReason[];
   authorityRequired: DocumentFreshnessAuthority;
   state: DocumentFreshnessCandidateState;

@@ -40,11 +40,12 @@ import { loadProjectManifest, resolveProjectPaths } from "@lervo/project";
 import { knowledgeStoreViewOf } from "@lervo/repository-knowledge";
 import { runAutonomousKnowledgeWorker } from "@lervo/repository-knowledge-runtime";
 const root = ${JSON.stringify(f.root)};
+const writableEventSchemaVersion = ${f.storage.writableEventSchemaVersion};
 const manifest = await loadProjectManifest(root);
 const paths = resolveProjectPaths(root);
 // What runs in a view is recorded in its checkout, where the restarted worker reads it.
 const history = resolveProjectPaths((await knowledgeStoreViewOf(root)).checkoutRoot);
-const events = await SQLiteEventStore.open({path: history.eventDatabase, projectId: manifest.projectId, writableEventSchemaVersion: 4});
+const events = await SQLiteEventStore.open({path: history.eventDatabase, projectId: manifest.projectId, writableEventSchemaVersion});
 const artifacts = await FileSystemCas.open(history.cas);
 const append = events.append.bind(events);
 const appended = [];
@@ -53,7 +54,7 @@ events.append = (event) => {
   if (event.type === "knowledge.materialization.applied" && event.payload.operation === "canonicalize") process.kill(process.pid, "SIGKILL");
   return append(event);
 };
-const storage = {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()};
+const storage = {manifest, paths, events, artifacts, writableEventSchemaVersion, close: async () => events.close()};
 // A pass may end before the boundary as the resident's passes do: it yields its spent time
 // quantum, or a provider identity check that did not finish parks the stage until the next pass
 // readmits the provider (pli_58ca2e61). The child runs the next pass, as the resident would.

@@ -19,7 +19,7 @@ import {
   type DocumentFreshnessRejection,
 } from "@lervo/repository-knowledge";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
-import { reviewOverPages } from "./freshness-assessment-review.js";
+import { reviewOverPages, type FreshnessAssessmentVerdict } from "./freshness-assessment-review.js";
 import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
@@ -126,6 +126,42 @@ async function rejectFreshnessCandidate(
     occurredAt: next.updatedAt,
   });
   return next;
+}
+
+/**
+ * Rejects a no-change answer its review did not settle: the document or its evidence moved, the
+ * review disagreed, or an agreement came in over budget, which is unavailable and never a
+ * disagreement. ADR-1119: a disagreement keeps the reviewer's reason.
+ */
+function rejectReviewedAnswer(
+  context: FreshnessGenerationContext,
+  candidate: DocumentFreshnessCandidateV1,
+  verdict: FreshnessAssessmentVerdict,
+  current: boolean,
+): Promise<DocumentFreshnessCandidateV1> {
+  const reviewed = verdict.agrees
+    ? candidate
+    : { ...candidate, reviewDisagreement: verdict.explanation };
+  if (!current)
+    return rejectFreshnessCandidate(context, reviewed, "superseded", {
+      reasonCode: "source_changed",
+      rejectorKind: "deterministic",
+      contestedHunkIds: [],
+    });
+  return rejectFreshnessCandidate(context, reviewed, "rejected", {
+    reasonCode: verdict.agrees ? "freshness_budget_exhausted" : "cross_check_disagreement",
+    rejectorKind: verdict.agrees ? "budget" : "cross_check",
+    contestedHunkIds: [],
+  });
+}
+
+/**
+ * ADR-1119: what the independent review is asked about. An earlier reviewer's reasons are evidence
+ * for the new answer only: this review judges the document from the same evidence by itself.
+ */
+function reviewedEvidence(page: FreshnessEvidenceBundleV1): FreshnessEvidenceBundleV1 {
+  const { regeneration: _earlier, ...evidence } = page;
+  return evidence;
 }
 
 /** The assessment already recorded for the candidate's exact document and dependency bytes. */
@@ -251,7 +287,7 @@ export async function reviewPendingFreshnessAssessment(
   const progress = freshnessReviewProgress(context, candidate, recordSpend);
   const reviewed = await reviewOverPages({
     context,
-    pages,
+    pages: pages.map(reviewedEvidence),
     generationId,
     spent: candidate.tokensObserved,
     budget,
@@ -310,20 +346,11 @@ export async function reviewPendingFreshnessAssessment(
       reviewerIdentity: `${result.provider}/no-capability/${generationId}`,
     });
   else
-    next = await rejectFreshnessCandidate(
+    next = await rejectReviewedAnswer(
       context,
       { ...candidate, tokensObserved: candidate.tokensObserved + observed },
-      current ? "rejected" : "superseded",
-      // An agreement that came in over budget is unavailable, never a disagreement.
-      {
-        reasonCode: !current
-          ? "source_changed"
-          : answer!.agrees
-            ? "freshness_budget_exhausted"
-            : "cross_check_disagreement",
-        rejectorKind: !current ? "deterministic" : answer!.agrees ? "budget" : "cross_check",
-        contestedHunkIds: [],
-      },
+      answer!,
+      current,
     );
   if (next.state === "verified")
     recordFreshnessCandidateOutcome({

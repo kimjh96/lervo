@@ -20,7 +20,10 @@ import {
   type TerminalContextLanes,
   type TerminalContextServer,
 } from "../src/terminal-context-server.js";
-import { TerminalContextRunBlocked } from "../src/terminal-context-serving.js";
+import {
+  TerminalContextRunBlocked,
+  type TerminalContextRunner,
+} from "../src/terminal-context-serving.js";
 
 const runtimeHash = `sha256:${"a".repeat(64)}`;
 const environment = { HOME: "/home/owner", CODEX_HOME: undefined } as NodeJS.ProcessEnv;
@@ -118,7 +121,7 @@ it("answers a committed prompt with what the hook printed, over an owner-only so
     exitCode: 0,
     launches: [],
   });
-  expect(run).toHaveBeenCalledWith(request());
+  expect(run).toHaveBeenCalledWith(request(), expect.any(Function));
   // A client may send the request and its commit in one write.
   expect((await exchange(socketPath, JSON.stringify(request()), true, true)).slice(0, 1)).toBe("A");
   expect(run).toHaveBeenCalledTimes(2);
@@ -449,13 +452,13 @@ it("serves a Stop as it serves a prompt, and runs only the hook a request's kind
     ok: true,
     launches: [{ entry: "/cli/bin.js", args: ["settle-turns"], cwd: "/work", env: {} }],
   });
-  expect(run).toHaveBeenCalledWith(stop);
+  expect(run).toHaveBeenCalledWith(stop, expect.any(Function));
   const claimInput = '{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Edit"}';
   const claim = request({ kind: "tool", input: claimInput });
   expect(JSON.parse((await exchange(socketPath, JSON.stringify(claim))).slice(1))).toMatchObject({
     ok: true,
   });
-  expect(run).toHaveBeenCalledWith(claim);
+  expect(run).toHaveBeenCalledWith(claim, expect.any(Function));
   for (const mismatched of [
     request({ kind: "stop" }),
     request({ kind: "tool" }),
@@ -733,7 +736,7 @@ it("ends at the answer for a client that does not relay", async () => {
 
 /** A server that notes each request's whole time, and those notes. */
 async function timedServer(
-  run: () => Promise<TerminalContextAnswer>,
+  run: TerminalContextRunner["run"],
   options: Partial<
     Pick<
       Parameters<typeof startTerminalContextServer>[0],
@@ -894,6 +897,22 @@ it("times a committed client that left before its answer, until it left", async 
   // Its later answer finds no client and notes nothing again.
   await new Promise((done) => setTimeout(done, 20));
   expect(timed).toHaveLength(1);
+});
+
+it("tells a run whether the client that asked still waits", async () => {
+  let waits!: () => boolean;
+  const { socketPath } = await timedServer(async (_request, awaited) => {
+    waits = awaited!;
+    return new Promise<never>(() => undefined);
+  });
+  const socket = connect(socketPath);
+  socket.on("error", () => undefined);
+  socket.on("connect", () => socket.write(`${JSON.stringify(request())}\nG`));
+  await vi.waitFor(() => expect(waits).toBeTypeOf("function"));
+  expect(waits()).toBe(true);
+  // A hook process that is ended closes its connection.
+  socket.destroy();
+  await vi.waitFor(() => expect(waits()).toBe(false));
 });
 
 it("notes an unknown time when the client ran the hook itself, sent no start, or started later", async () => {
