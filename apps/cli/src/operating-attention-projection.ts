@@ -60,6 +60,10 @@ import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-at
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
 import { sessionBlockAttentionItems } from "./session-block-attention.js";
 import type { SessionBlockRecord } from "./session-block-size.js";
+import {
+  hookDeliveryUnfinishedAttentionItems,
+  type HookDeliveryMissesRead,
+} from "./hook-delivery-attention.js";
 import type { RepositoryRuleSetMiss } from "./repository-rule-set-misses.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
@@ -212,6 +216,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
   /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
   repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
+  /** What provider hooks could not finish telling. */
+  hookDeliveries?: HookDeliveryMissesRead | null;
   /** ADR-0728: the newest hosted launch's session block measure and provider support. */
   sessionBlock?: SessionBlockRecord | null;
   /**
@@ -302,6 +308,7 @@ export function createOperatingAttentionReport(
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
+        ...hookDeliveryUnfinishedAttentionItems(input.hookDeliveries, input.observedAt),
         ...sessionBlockAttentionItems(input.sessionBlock),
         ...(input.everyReply ?? []),
         ...(input.ownerRuleTurns ?? []),

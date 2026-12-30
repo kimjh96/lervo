@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 
 import { governingDocumentsNotice } from "../src/terminal-governing-documents.js";
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
+import { TERMINAL_HOOK_LIMITS } from "../src/terminal-hook-limits.js";
 import { checkedKnowledgeAnswer } from "../src/terminal-knowledge-checked-answer.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { governingAnswerCharacters, knowledgeReading } from "../src/terminal-knowledge-reading.js";
@@ -376,8 +377,7 @@ it("leaves the provider's answer room for the rules that end it and the lines th
       provider: "claude",
       workingDirectory: root,
       environment: {},
-      now: new Date(),
-      budgetMs: 60_000,
+      keeping: { at: new Date(), limits: TERMINAL_HOOK_LIMITS, tell: undefined },
       reading,
       ending: Promise.resolve({
         text: "e".repeat(endingCharacters),

@@ -128,6 +128,7 @@ export default defineConfig({
       "./scripts/quality/lib/test-compile-cache.mjs",
       "./scripts/quality/lib/test-user-state-isolation.mjs",
       "./scripts/quality/lib/test-worker-orphan-exit.mjs",
+      "./scripts/quality/lib/test-hook-limits.mjs",
     ],
     // One per-test deadline for every run, local and CI. Vitest's own 5 s default failed tests
     // that drive real Git and stores on a busy Mac while CI, which passed 30 s, ran them clean: at
