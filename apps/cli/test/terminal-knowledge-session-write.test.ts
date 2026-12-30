@@ -1,6 +1,6 @@
 // What a write of a session's knowledge delivery state does to its file: every hook of a session
 // calls it, so a state the file already holds must not replace it (pli_738a01fc).
-import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -60,4 +60,15 @@ it("writes an old file again, so a session at work is not pruned as the oldest",
   await utimes(path, old, old);
   await write(await read());
   expect((await stat(path)).mtimeMs).toBeGreaterThan(old.getTime());
+});
+
+it.each([
+  ["cannot be read", 0o000],
+  ["others may read", 0o644],
+])("replaces a file that %s, though the state is the same", async (_what, mode) => {
+  await write(DELIVERED);
+  await chmod(await stateFile(), mode);
+  await write(DELIVERED);
+  expect((await stat(await stateFile())).mode & 0o777).toBe(0o600);
+  expect((await read()).delivered).toEqual(DELIVERED.delivered);
 });

@@ -52,6 +52,8 @@ const KEPT_FILES = [
  * session at work keeps its file young, while its tool calls do not each replace it.
  */
 const SAME_STATE_RESTS_MS = 60 * 60 * 1_000;
+/** A state file is its owner's alone. */
+const STATE_FILE_MODE = 0o600;
 
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
@@ -176,18 +178,22 @@ async function prune(directory: string, keep: string): Promise<void> {
   }
 }
 
-/** Whether the file already holds `stored` and is young enough to stay as it is. */
+/**
+ * Whether the file already holds `stored`, for its owner alone, and is young enough to stay as it
+ * is. One that cannot be compared does not: replacing it mends a file that cannot be read, and
+ * throws when that fails too.
+ */
 async function holdsState(path: string, stored: string): Promise<boolean> {
   try {
     const stats = await lstat(path);
     return (
       stats.isFile() &&
+      (stats.mode & 0o777) === STATE_FILE_MODE &&
       Date.now() - stats.mtimeMs < SAME_STATE_RESTS_MS &&
       (await readFile(path, "utf8")) === stored
     );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
+  } catch {
+    return false;
   }
 }
 
@@ -215,6 +221,6 @@ export async function writeTerminalKnowledgeSession(
   const path = sessionFile(root, provider, providerSessionId, subagentKey);
   const stored = storedKnowledgeSession(session);
   if (await holdsState(path, stored)) return;
-  await replaceFile(path, stored, { mode: 0o600, syncDirectory: false });
+  await replaceFile(path, stored, { mode: STATE_FILE_MODE, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
 }
