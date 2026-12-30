@@ -21,6 +21,8 @@ A text never changes under its content hash, so the words it is found by never c
 6. The numbers that ADR-1116 decision 4 keeps over an agent's versions now cover only the versions no recall looked at. A version that was looked at is checked when it is found, against its text's row, its item, and the item's latest version. A lost or changed row of a word or a text breaks the chain or the number of the row that a search reads, and the rows are then made again.
 7. The file is now `agent-memory/rows-2.sqlite`, and making it removes `rows-1.sqlite`. Code that changes how a text becomes words must raise the number too, as ADR-1116 decision 5 asks of the form and of how events become rows.
 
+8. One recall keeps and searches one set of rows. When the file refuses a write, the recall goes on in memory to its end and looks there again at what those rows lack. Another process's write lock stops writes and not reads, so a recall that chose the rows anew for each step kept its texts in memory, searched the file, and answered with nothing or less.
+
 ## Rejected alternatives
 
 - **Keep each text's words in one row of that text.** It ends the opening, but a recall still reads a row for everything the agent wrote. This was built first.
@@ -32,6 +34,7 @@ A text never changes under its content hash, so the words it is found by never c
 
 - The first read after an upgrade makes the rows again and opens every agent's current texts to learn whose they are, as ADR-1116 describes. The first recall of each agent also keeps the words of its texts. On a copy of the owner's store that took 1.7 s of CPU time and 3.2 s in all, and the first recall of a second agent took 1.1 and 2.7 s, each measured once at a load average of about 40. Six processes that did it at once gave the same answers, twice over.
 - An unreadable text that is not among the results was counted by every recall before. Now a text that was read once and is lost later is noticed only when a recall would return it. A text that could not be read the first time is still counted each time.
+- While another process holds the file's write lock for over 2 s, the first recall of an agent waits that long, answers in full from memory, and keeps nothing in the file, so the next recall opens the same texts.
 - The file grows with the words of the texts: 6.8 MB with the index of one agent's 873 texts, against 3.9 MB before.
 - A row of `found` whose word is asked for, but which lies past the word's 1,024 newest, is checked only when another word leads to its text.
 - The order of texts that one version gave at once, when more of them match equally than are returned, is by whether they are in effect and then by item ID. Before, it was the order of the ledger.
@@ -39,6 +42,7 @@ A text never changes under its content hash, so the words it is found by never c
 
 ## Verification
 
-- `agent-memory-found-rows.test.ts` compares each answer with a search of every text over 80 changes of texts, conversations, and limits, counts the texts opened, and takes 20 kinds of damage. After each change and each repair, the whole index must equal the one made at once. Of 38 faults planted in the new code one at a time, the tests caught 37. The other, adding a word's texts in another order, changes only the cost.
+- `agent-memory-found-rows.test.ts` compares each answer with a search of every text over 80 changes of texts, conversations, and limits, counts the texts opened, and takes 20 kinds of damage. After each change and each repair, the whole index must equal the one made at once. Of 43 faults planted in the new code one at a time, the tests caught 42. The other, adding a word's texts in another order, changes only the cost.
+- The same file locks the rows from another connection at four moments of a first recall, and each answer is whole. On copies with ten times the texts, six agents' first recalls at once, six rounds in turns with the code before, gave the same counts of results and of texts not searched in all 36 pairs.
 - [Times before and after](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#an-index-of-words-for-recall), at the size of the owner's store and at ten times what the agent wrote.
 - Not yet verified: the time of the installed command, which needs a release that holds this change (`pli_8f6f8fcf`).

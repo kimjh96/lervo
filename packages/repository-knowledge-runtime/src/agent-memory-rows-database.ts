@@ -164,37 +164,51 @@ function damaged(error: unknown): boolean {
 }
 
 /**
- * Runs `use` on the rows kept beside `storage`, which are made again when they do not read. When
- * the file cannot be used at all, `use` runs on rows this process makes in memory, so the answer is
- * the same and only its cost is not, and why is noted beside the store until the file serves again.
+ * The rows of one store as one read uses them, however often it does: those kept beside the store,
+ * which are made again when they do not read, or, once that file could not be used, rows this process
+ * makes in memory. The answer is then the same and only its cost is not, and why is noted beside the
+ * store until the file serves again. A read that went on in memory stays there: another process's
+ * write lock stops writes and not reads, so the file would answer without what this read kept.
  */
-export function withAgentMemoryDatabase<T>(
-  storage: KnowledgeStoreStorage,
-  use: (database: DatabaseSync) => T,
-): T {
-  const { directory } = storage;
-  if (directory === undefined) return use(memoryDatabase(storage));
-  const note = join(directory, NOTE);
-  try {
-    let answer: T;
+export class AgentMemoryRowsPlace {
+  readonly storage: KnowledgeStoreStorage;
+  #inMemory: boolean;
+
+  constructor(storage: KnowledgeStoreStorage) {
+    this.storage = storage;
+    this.#inMemory = storage.directory === undefined;
+  }
+
+  run<T>(use: (database: DatabaseSync) => T): T {
+    const { storage } = this;
+    const { directory } = storage;
+    if (this.#inMemory || directory === undefined) return use(memoryDatabase(storage));
+    const note = join(directory, NOTE);
     try {
-      answer = inFile(directory, use);
+      const answer = inKeptFile(directory, use);
+      noteKeptFoldWrite(note, "kept", 0);
+      return answer;
     } catch (error) {
-      if (!damaged(error)) throw error;
-      for (const part of FILE_PARTS)
-        rmSync(join(directory, DIRECTORY, FILE + part), { force: true });
-      answer = inFile(directory, use);
+      this.#inMemory = true;
+      // A failure of the store itself is thrown again here, where the rows are made from it.
+      const answer = use(memoryDatabase(storage));
+      const reason = isSqliteLockContention(error)
+        ? refused("busy")
+        : refused("unwritable", { code: failureCode(error) });
+      noteKeptFoldWrite(note, reason, placeOf(memoryDatabase(storage)));
+      return answer;
     }
-    noteKeptFoldWrite(note, "kept", 0);
-    return answer;
+  }
+}
+
+/** Runs `use` on the file, and once more on a new one when it does not read. */
+function inKeptFile<T>(directory: string, use: (database: DatabaseSync) => T): T {
+  try {
+    return inFile(directory, use);
   } catch (error) {
-    // A failure of the store itself is thrown again here, where the rows are made from it.
-    const answer = use(memoryDatabase(storage));
-    const reason = isSqliteLockContention(error)
-      ? refused("busy")
-      : refused("unwritable", { code: failureCode(error) });
-    noteKeptFoldWrite(note, reason, placeOf(memoryDatabase(storage)));
-    return answer;
+    if (!damaged(error)) throw error;
+    for (const part of FILE_PARTS) rmSync(join(directory, DIRECTORY, FILE + part), { force: true });
+    return inFile(directory, use);
   }
 }
 

@@ -21,6 +21,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { AgentMemoryRowsPlace } from "../src/agent-memory-rows-database.js";
 import {
   readAgentMemoryRows,
   readKnowledgeStoreHead,
@@ -322,7 +323,7 @@ it.each([
   await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
   await readInNewProcess(storage, agentId);
   const versions = () =>
-    readUnsearchedAgentMemory(storage, agentId)
+    readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId)
       .map(({ itemId, version, contentHash }) => [itemId, version, contentHash])
       .filter(([itemId]) => itemId === mineId);
   const before = versions();
@@ -417,7 +418,9 @@ it("keeps whose a text is, not its item, where the item's ID does not prove it",
   );
   // So are the versions a recall reads; the other agent's text between is not among them.
   const versions = () =>
-    readUnsearchedAgentMemory(storage, agentId).flatMap((row) => (row.owner ? [row.version] : []));
+    readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId).flatMap((row) =>
+      row.owner ? [row.version] : [],
+    );
   const before = versions();
   inRows(storage.directory, "UPDATE versions SET owner = ? WHERE owner = ?", other, agentId);
   versions();
@@ -545,7 +548,7 @@ function bothSay(storage: KnowledgeStoreStorage & { directory: string }) {
   const memory = [...ledger.history].filter(([itemId]) => itemId.startsWith("memory_"));
   const rows = [agentId, other].map((agent) => ({
     items: readAgentMemoryRows(storage, agent, null),
-    versions: readUnsearchedAgentMemory(storage, agent),
+    versions: readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agent),
   }));
   const distinct = <T>(values: T[]) =>
     [...new Set(values.map((value) => JSON.stringify(value)))].sort();
@@ -708,7 +711,9 @@ it("keeps the last change of an item that one version changes twice", async () =
       expect.objectContaining(last),
     );
     expect(
-      readUnsearchedAgentMemory(storage, agentId).filter((row) => row.version === next.version),
+      readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId).filter(
+        (row) => row.version === next.version,
+      ),
       at,
     ).toEqual([expect.objectContaining(last)]);
   }

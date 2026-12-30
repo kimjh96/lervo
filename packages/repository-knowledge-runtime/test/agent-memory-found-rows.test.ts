@@ -24,6 +24,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WORD_TEXTS_LIMIT } from "../src/agent-memory-found-rows.js";
 import { readAgentMemoryItems } from "../src/agent-memory-read.js";
 import { RECALL_REPLACED_LIMIT, recallAgentMemory } from "../src/agent-memory-recall.js";
+import { readAgentMemoryRowsNote } from "../src/agent-memory-rows-database.js";
 import { readKnowledgeStoreHead } from "../src/agent-memory-rows.js";
 import { agentMemoryWords } from "../src/agent-memory-words.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
@@ -388,16 +389,23 @@ it(
       { length: RECALL_REPLACED_LIMIT / 2 + 1 },
       (_, count) => `l/${count}`,
     );
+    const back = entry("l/back", "Came back.");
+    await publish(storage, [back]);
     for (const take of ["one", "two", "three"])
       await publishMany(
         storage,
         subjects.map((subject) => entry(subject, `Take ${take} of the ledger.`)),
       );
-    expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 2 });
+    for (const of of [entry("l/back", "Went."), back, entry("l/back", "Went again.")])
+      await publish(storage, [of]);
+    const cameBack = { text: back.text, version: readKnowledgeStore(storage).version - 1 };
+    expect((await recall(storage, "one", 1)).missed).toEqual({ ...nothingMissed, unsearched: 5 });
     const next = await recall(storage, "one", RECALL_REPLACED_LIMIT);
     expect(next.missed).toEqual(nothingMissed);
     expect(next.found).toHaveLength(subjects.length);
-    expect(next.opened).toBeLessThanOrEqual(subjects.length + 2);
+    expect(next.opened).toBeLessThanOrEqual(subjects.length + 5);
+    // The older version of a text that came back is looked at last, and does not take its place.
+    expect((await recall(storage, "came")).found).toMatchObject([cameBack]);
   },
   MANY_TEXTS_TIMEOUT_MS,
 );
@@ -509,4 +517,110 @@ it("answers the same when the rows cannot be kept", async () => {
   } finally {
     chmodSync(storage.directory, 0o700);
   }
+});
+
+/** Runs `then` before the `count`th text from now is read. */
+function beforeText(storage: Store, count: number, then: () => unknown) {
+  const get = storage.artifacts.get.bind(storage.artifacts);
+  let left = count;
+  const spy = vi.spyOn(storage.artifacts, "get").mockImplementation(async (...asked) => {
+    left -= 1;
+    if (left === 0) await then();
+    return get(...asked);
+  });
+  cleanups.push(() => spy.mockRestore());
+}
+
+/** Holds the write lock of the kept rows, as another process that writes them does. */
+function holdRows(directory: string) {
+  const database = new DatabaseSync(rowsFile(directory));
+  database.exec("BEGIN IMMEDIATE");
+  let held = true;
+  const release = () => {
+    if (held) database.close();
+    held = false;
+  };
+  cleanups.push(release);
+  return release;
+}
+
+/** Texts in effect and replaced ones, in rows that no recall of their agent looked at. */
+async function unsearched() {
+  const storage = await store();
+  await publish(storage, lessons);
+  await publish(storage, [entry("lesson/1", "Fold it slowly.")]);
+  await recall(storage, "fold", 5, undefined, other);
+  return storage;
+}
+const ask = (storage: Store, query: string, limit: number) =>
+  recallAgentMemory(storage, { agentId, query, conversationId: null, limit });
+
+it.each([
+  ["before it begins", 0],
+  ["before it keeps the texts in effect", 1],
+  ["before it keeps the replaced ones", lessons.length + 1],
+])("answers whole when another process locks the rows %s", async (_when, text) => {
+  const storage = await unsearched();
+  let release = () => {};
+  const hold = () => {
+    release = holdRows(storage.directory);
+  };
+  if (text === 0) hold();
+  else beforeText(storage, text, hold);
+  const locked = await ask(storage, "fold ledger", lessons.length + 1);
+  expect(readAgentMemoryRowsNote(storage.directory)).toMatchObject({ reason: "busy" });
+  release();
+  // The file did not get the texts, so the next recall looks at them itself.
+  const free = await ask({ ...storage }, "fold ledger", lessons.length + 1);
+  expect(locked).toEqual(free);
+  expect(locked).toMatchObject(nothingMissed);
+  expect(locked.results).toHaveLength(lessons.length + 1);
+});
+
+it("answers whole when the rows are locked while it looks at a text that came meanwhile", async () => {
+  const storage = await unsearched();
+  const late = entry("lesson/late", "Fold the ledger at last.");
+  beforeText(storage, 1, async () => {
+    await publish(storage, [late]);
+    beforeText(storage, lessons.length + 2, () => holdRows(storage.directory));
+  });
+  const { results, ...missed } = await ask(storage, "fold ledger", lessons.length + 2);
+  expect(missed).toEqual(nothingMissed);
+  expect(results[0]?.entry).toEqual(late);
+  expect(results).toHaveLength(lessons.length + 2);
+  expect(readAgentMemoryRowsNote(storage.directory)).toMatchObject({ reason: "busy" });
+});
+
+it("puts a text in effect first among those of its version, whatever their items' IDs", async () => {
+  const storage = await store();
+  const pair = [entry("a/one", "Fold it."), entry("b/two", "Fold it too.")];
+  const [gone, stays] = pair.sort((left, right) => (itemIdOf(left) < itemIdOf(right) ? -1 : 1)) as [
+    AgentMemoryEntry,
+    AgentMemoryEntry,
+  ];
+  await publish(storage, [gone, stays]);
+  await publish(storage, [], [gone]);
+  expect((await recall(storage, "fold")).found.map(({ text }) => text)).toEqual([
+    stays.text,
+    gone.text,
+  ]);
+});
+
+it("does not claim an unreadable text of an item whose newest text is another agent's", async () => {
+  const storage = await store();
+  // A risen lesson's ID names no agent, so its texts may be of several.
+  const risen = () => `memory_${"f".repeat(24)}`;
+  const lost = entry("risen/one", "Fold it once.");
+  await publish(storage, [lost], [], risen);
+  await publish(storage, [entry("risen/one", "Fold it twice.")], [], risen);
+  await publish(storage, [entry("risen/one", "Fold it.", { agentId: other })], [], risen);
+  const lostHash = sha256(serializeAgentMemoryEntry(lost)).slice(7);
+  const get = storage.artifacts.get.bind(storage.artifacts);
+  vi.spyOn(storage.artifacts, "get").mockImplementation(async (...asked) => {
+    if (JSON.stringify(asked).includes(lostHash)) throw new Error("gone");
+    return get(...asked);
+  });
+  const { results, ...missed } = await ask(storage, "fold", 5);
+  expect(results.map((item) => item.entry.text)).toEqual(["Fold it twice."]);
+  expect(missed).toEqual(nothingMissed);
 });

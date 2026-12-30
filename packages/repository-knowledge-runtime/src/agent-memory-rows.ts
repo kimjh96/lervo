@@ -22,8 +22,8 @@ import {
 } from "./agent-memory-found-rows.js";
 import {
   AgentMemoryRowsDamaged,
+  AgentMemoryRowsPlace,
   transaction,
-  withAgentMemoryDatabase,
 } from "./agent-memory-rows-database.js";
 import {
   all,
@@ -117,10 +117,11 @@ function bringUp(database: DatabaseSync, storage: KnowledgeStoreStorage): Knowle
  * written, no lock is taken, so reads do not wait for each other.
  */
 function withRows<T>(
-  storage: KnowledgeStoreStorage,
+  rows: AgentMemoryRowsPlace,
   use: (database: DatabaseSync, head: KnowledgeStoreHead) => T,
 ): T {
-  return withAgentMemoryDatabase(storage, (database) => {
+  const { storage } = rows;
+  return rows.run((database) => {
     const current = transaction(database, "BEGIN", () => {
       const kept = keptHead(database);
       if (kept === undefined) return null;
@@ -136,11 +137,14 @@ function withRows<T>(
 
 /** The store's version, its rule set, and whether the store or the repository holds the rules. */
 export function readKnowledgeStoreHead(storage: KnowledgeStoreStorage): KnowledgeStoreHead {
-  return withRows(storage, (_database, { version, ruleSetDigest, authority }) => ({
-    version,
-    ruleSetDigest,
-    authority,
-  }));
+  return withRows(
+    new AgentMemoryRowsPlace(storage),
+    (_database, { version, ruleSetDigest, authority }) => ({
+      version,
+      ruleSetDigest,
+      authority,
+    }),
+  );
 }
 
 /** The items `owner` holds, or of them only those no ID proves, checked against what is kept. */
@@ -208,7 +212,7 @@ export function readAgentMemoryRows(
   agentId: string,
   itemId: string | null,
 ): AgentMemoryRow[] {
-  return withRows(storage, (database) => [
+  return withRows(new AgentMemoryRowsPlace(storage), (database) => [
     ...(itemId === null
       ? heldItems(database, agentId, false)
       : [...provenItem(database, agentId, itemId), ...heldItems(database, agentId, true)]),
@@ -221,7 +225,7 @@ export function readAgentMemoryItemRows(
   storage: KnowledgeStoreStorage,
   itemIds: readonly string[],
 ): { itemId: string; contentHash: string; version: number }[] {
-  return withRows(storage, (database) =>
+  return withRows(new AgentMemoryRowsPlace(storage), (database) =>
     itemIds.flatMap((itemId) => {
       const { contentHash = null, version = 0 } = itemNow(database, itemId) ?? {};
       return contentHash === null ? [] : [{ itemId, contentHash, version }];
@@ -244,10 +248,10 @@ export interface UnsearchedAgentMemory {
 
 /** What the store gained of `agentId`'s, or of no agent known yet, since a recall looked at it. */
 export function readUnsearchedAgentMemory(
-  storage: KnowledgeStoreStorage,
+  rows: AgentMemoryRowsPlace,
   agentId: string,
 ): UnsearchedAgentMemory[] {
-  return withRows(storage, (database) =>
+  return withRows(rows, (database) =>
     [agentId, UNKNOWN_OWNER].flatMap((owner) => {
       const rows = all<Omit<AgentMemoryRow, "proven"> & { itemIsTheirs: number }>(
         database,
@@ -302,12 +306,12 @@ function stillTheirs(
  * recall looked at, which these texts cannot be from, and how many texts of a word were passed over.
  */
 export function findAgentMemory(
-  storage: KnowledgeStoreStorage,
+  rows: AgentMemoryRowsPlace,
   asked: { agentId: string; words: readonly Uint8Array[]; conversationId: string | null },
   count: number,
 ): { found: FoundAgentMemory[]; unsearched: number; passedOver: number } {
   const { agentId, words, conversationId } = asked;
-  return withRows(storage, (database) => {
+  return withRows(rows, (database) => {
     const found: FoundAgentMemory[] = [];
     const { texts, passedOver } = findAgentTexts(database, agentId, words);
     for (const { score, ...text } of texts) {
@@ -342,7 +346,7 @@ export function keepLearnedAgentMemory(
   storage: KnowledgeStoreStorage,
   learned: readonly LearnedAgentMemory[],
 ): void {
-  if (learned.length > 0) learnInto(storage, learned, () => undefined);
+  if (learned.length > 0) learnInto(new AgentMemoryRowsPlace(storage), learned, () => undefined);
 }
 
 /**
@@ -350,13 +354,13 @@ export function keepLearnedAgentMemory(
  * found by, so no recall of the agent opens them again to search them.
  */
 export function keepSearchedAgentMemory(
-  storage: KnowledgeStoreStorage,
+  rows: AgentMemoryRowsPlace,
   agentId: string,
   looked: readonly AgentTextVersion[],
   learned: readonly LearnedAgentMemory[],
 ): void {
   if (looked.length === 0) return;
-  learnInto(storage, learned, (database, draft) => {
+  learnInto(rows, learned, (database, draft) => {
     const ownerOf = database.prepare(
       "SELECT owner FROM versions WHERE item_id = ? AND version = ?",
     );
@@ -374,11 +378,12 @@ export function keepSearchedAgentMemory(
 }
 
 function learnInto(
-  storage: KnowledgeStoreStorage,
+  rows: AgentMemoryRowsPlace,
   learned: readonly LearnedAgentMemory[],
   then: (database: DatabaseSync, draft: RowsDraft) => void,
 ): void {
-  withAgentMemoryDatabase(storage, (database) =>
+  const { storage } = rows;
+  rows.run((database) =>
     transaction(database, "BEGIN IMMEDIATE", () => {
       const head = keptHead(database) ?? rebuild(database, storage);
       const draft = new RowsDraft(database, storage.manifest.projectId, head);

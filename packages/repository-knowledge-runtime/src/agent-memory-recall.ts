@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { learnedAgentMemory } from "./agent-memory-read.js";
+import { AgentMemoryRowsPlace } from "./agent-memory-rows-database.js";
 import {
   findAgentMemory,
   keepSearchedAgentMemory,
@@ -37,17 +38,19 @@ export interface AgentMemoryRecall {
   /** Such versions of items whose agent neither the store's owners nor a text this recall read names. */
   unowned: number;
   /**
-   * Replaced versions past `RECALL_REPLACED_LIMIT`, which the next recall opens, and texts past the
-   * newest ones of a common word, when one of them could have been among the results.
+   * Replaced versions past `RECALL_REPLACED_LIMIT` and versions that kept coming while the recall
+   * ran, which the next recall opens, and texts past the newest ones of a common word, when one of
+   * them could have been among the results.
    */
   unsearched: number;
 }
 
 /**
- * How often one recall looks at what no recall looked at. Once does, unless the rows were made again
- * after it, because they were damaged, or the store gained versions meanwhile.
+ * How often one recall looks at what no recall looked at. Once does, unless the store gained versions
+ * meanwhile, or the rows are others than it wrote to: made again because they were damaged, or in
+ * memory since the file refused a write. The last happens once in a recall, also after another reason.
  */
-const LOOKS_LIMIT = 2;
+const LOOKS_LIMIT = 3;
 
 /** What a recall looked at for the first time and could not read, which the next one tries again. */
 interface Looked {
@@ -55,6 +58,8 @@ interface Looked {
   readonly unreadable: number;
   /** Those whose agent nothing names. */
   readonly unowned: number;
+  /** Both, and those of items known to be another agent's, which are not told. */
+  readonly unread: number;
   /** The replaced versions past the limit. */
   readonly past: number;
 }
@@ -66,12 +71,12 @@ interface Looked {
  * whose it is another agent's replaced texts are not opened. An item whose agent is not known, as
  * one removed before anything read it, says so only in those, which count toward the limit.
  */
-async function lookAtNew(storage: KnowledgeStoreStorage, agentId: string): Promise<Looked> {
+async function lookAtNew(rowsPlace: AgentMemoryRowsPlace, agentId: string): Promise<Looked> {
   const ownerOf = new Map<string, string>();
   const unread: string[] = [];
   const open = async (rows: readonly UnsearchedAgentMemory[]) => {
     const texts = await readAgentMemoryTexts(
-      storage,
+      rowsPlace.storage,
       rows.map(({ contentHash }) => contentHash),
     );
     const opened: (UnsearchedAgentMemory & { entry: AgentMemoryEntry })[] = [];
@@ -83,30 +88,31 @@ async function lookAtNew(storage: KnowledgeStoreStorage, agentId: string): Promi
       const owner = row.owner ?? (row.itemIsTheirs ? agentId : entry?.agentId);
       if (owner !== undefined && !ownerOf.has(row.itemId)) ownerOf.set(row.itemId, owner);
     }
-    keepSearchedAgentMemory(storage, agentId, opened, learnedAgentMemory(opened, rows));
+    keepSearchedAgentMemory(rowsPlace, agentId, opened, learnedAgentMemory(opened, rows));
   };
-  await open(readUnsearchedAgentMemory(storage, agentId).filter((row) => row.current));
-  const replaced = readUnsearchedAgentMemory(storage, agentId)
+  await open(readUnsearchedAgentMemory(rowsPlace, agentId).filter((row) => row.current));
+  const replaced = readUnsearchedAgentMemory(rowsPlace, agentId)
     .filter((row) => !row.current)
     .sort((left, right) => right.version - left.version);
   await open(replaced.slice(0, RECALL_REPLACED_LIMIT));
   return {
     unreadable: unread.filter((itemId) => ownerOf.get(itemId) === agentId).length,
     unowned: unread.filter((itemId) => !ownerOf.has(itemId)).length,
+    unread: unread.length,
     past: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT),
   };
 }
 
 /** The first `limit` found entries whose text can be read, and how many before them cannot. */
 async function openFound(
-  storage: KnowledgeStoreStorage,
+  rowsPlace: AgentMemoryRowsPlace,
   asked: Parameters<typeof findAgentMemory>[1],
   limit: number,
 ): Promise<AgentMemoryFound> {
   const texts = new Map<string, AgentMemoryEntry | null>();
   for (;;) {
     const unreadable = [...texts.values()].filter((entry) => entry === null).length;
-    const { found, unsearched, passedOver } = findAgentMemory(storage, asked, limit + unreadable);
+    const { found, unsearched, passedOver } = findAgentMemory(rowsPlace, asked, limit + unreadable);
     const unopened = found.map((item) => item.contentHash).filter((hash) => !texts.has(hash));
     if (unopened.length === 0) {
       const results = found.flatMap(({ itemId, contentHash, version, current, score }) => {
@@ -115,7 +121,7 @@ async function openFound(
       });
       return { results, unreadable, unsearched, passedOver };
     }
-    const opened = await readAgentMemoryTexts(storage, unopened);
+    const opened = await readAgentMemoryTexts(rowsPlace.storage, unopened);
     for (const hash of unopened) texts.set(hash, opened.get(hash) ?? null);
   }
 }
@@ -131,11 +137,12 @@ export async function recallAgentMemory(
   const terms = agentMemoryWords(input.query);
   if (terms.length === 0) return { results: [], unreadable: 0, unowned: 0, unsearched: 0 };
   const asked = { agentId, conversationId, words: terms.map(agentMemoryWordHash) };
+  const rowsPlace = new AgentMemoryRowsPlace(storage);
   for (let looks = 1; ; looks += 1) {
-    const { unreadable, unowned, past } = await lookAtNew(storage, agentId);
-    const found = await openFound(storage, asked, limit);
-    const unsearched = Math.max(0, found.unsearched - unreadable - unowned);
-    // More than it left: the rows are not the ones it wrote to. What stays so is told as unsearched.
+    const { unreadable, unowned, unread, past } = await lookAtNew(rowsPlace, agentId);
+    const found = await openFound(rowsPlace, asked, limit);
+    const unsearched = Math.max(0, found.unsearched - unread);
+    // More than it left: the store or the rows changed. What stays so is told as unsearched.
     if (unsearched > past && looks < LOOKS_LIMIT) continue;
     return {
       results: found.results,
