@@ -66,6 +66,12 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.review.disagreed": { reason: "The limit is 2 now." },
   "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
   "freshness.status.narrowed": { count: 2 },
+  "health.refresh": {
+    state: "failed",
+    code: "git_ignored_paths_unavailable",
+    ago: "42m",
+    took: "25m",
+  },
   "health.brokenLinks": { broken: 1, backlinks: 2 },
   "health.unlinked": {
     open: 9,

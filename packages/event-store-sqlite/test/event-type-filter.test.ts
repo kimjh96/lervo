@@ -297,8 +297,15 @@ describe("SQLite multi-type pages", () => {
           ),
       ).map((row) => String(row.detail));
       const searches = plan.filter((detail) => detail.startsWith("SEARCH events"));
-      expect(searches).toHaveLength(3);
-      expect(searches.every((detail) => detail.includes("events_type_seq"))).toBe(true);
+      const byType = searches.filter((detail) => detail.includes("events_type_seq"));
+      expect(byType).toHaveLength(3);
+      // The index alone chooses, so no type reads the events the page then drops (ADR-1126).
+      expect(byType.every((detail) => detail.includes("USING COVERING INDEX"))).toBe(true);
+      // The one other search takes each chosen event by its sequence, and nothing is scanned.
+      expect(searches.filter((detail) => !byType.includes(detail))).toEqual([
+        expect.stringContaining("(project_id=? AND seq=?)"),
+      ]);
+      expect(plan.filter((detail) => detail.startsWith("SCAN events"))).toEqual([]);
     }
     raw.close();
   });
