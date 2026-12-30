@@ -56,16 +56,17 @@ Read on 2026-12-30 in the `lervo` project. The release that carries this decisio
 
 | Measure                                               | Window (UTC)                         | Result                                      | Target |
 | ----------------------------------------------------- | ------------------------------------ | ------------------------------------------- | ------ |
-| Confirmed owner rule breaks, rule not in the context  | 2026-12-28T10:05 to 2026-12-30T08:00 | 0 of 64; 8 more unknown                     | 0      |
-| The same before this decision was installed           | 2026-12-27T00:00 to 2026-12-28T10:05 | 2 of 23; 10 more unknown                    | 0      |
+| Confirmed owner rule breaks, rule not in the context  | 2026-12-28T10:05 to 2026-12-30T08:00 | 0 of 64 read; 15 of 79 unknown              | 0      |
+| The same before this decision was installed           | 2026-12-27T00:00 to 2026-12-28T10:05 | 2 of 23 read; 18 of 41 unknown              | 0      |
 | Breaks found by grading writes made before their rule | 2026-12-29T09:40 to 2026-12-30T09:40 | 2 of 230 pairs, in 1 of 32 turns; 1 unknown | 0      |
 | Writing turns with a rule recorded missing            | 2026-12-29, the whole day            | 42 of 493                                   | falls  |
-| Rules brought whole outside their scope               | 2026-12-29T08:00 to 2026-12-30T08:00 | 0 of 1,053                                  | 0      |
+| Rules brought whole outside their scope               | 2026-12-29T08:00 to 2026-12-30T08:00 | 0 of the 107 whose scope names an act       | 0      |
 
-- **How a reached rule is counted.** The rule's own text must stand in the transcript between the context's last emptying and the broken words. An earlier count read the time of each delivery instead and took a rule given at launch for lost at the next emptying. That rule stands in the system prompt, which an emptying does not remove. Its figures, 11 and 10 breaks a day without their rule, are withdrawn. Words that are not found in a transcript, because the provider retold them or removed the file, are unknown.
-- **The two graded breaks** are of `rule_26281f8c` and `rule_f6dcd179`, in one shell write 15 seconds before the rules came. The second was corrected 58 seconds after the write. 4 late turns have no transcript, 2 had written nothing the grading reads, and both votes come from one model.
+- **How a reached rule is counted.** The rule's own text must stand in the transcript between the context's last emptying and the broken words. An earlier count read the time of each delivery instead and took a rule given at launch for lost at the next emptying. That rule stands in the system prompt, which an emptying does not remove. Its figures, 11 and 10 breaks a day without their rule, are withdrawn. A break whose session has no transcript left is unknown.
+- **The two graded breaks** are of `rule_26281f8c` and `rule_f6dcd179`, in one shell write. The first rule came 15 seconds after the write and the second 26 seconds after it. The second break was corrected 57 seconds after the write. 4 late turns have no transcript, 2 had written nothing the grading reads, and both votes come from one model.
 - **Writing turns with a rule missing** were 90 of 274 on 2026-12-24, 132 of 298 on 2026-12-26, 91 of 324 on 2026-12-27, and 73 of 421 on 2026-12-28. 32 of the 34 late turns read here had a context that was emptied before the write.
-- **Not met.** The first row meets its target. The third does not: the order of ADR-0886, a possible write before its rules, still lets a break through.
+- **Outside the scope.** 1,053 rules were brought whole. 946 of them have a scope that names no act, so this count cannot find them outside it.
+- **Not met.** The first row found no such break among the 64 it could read, and says nothing of the other 15. The third row does not meet its target: the order of ADR-0886, a possible write before its rules, still lets a break through.
 
 ## What this does not change
 
