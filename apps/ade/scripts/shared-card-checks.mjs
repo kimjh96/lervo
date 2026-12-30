@@ -7,6 +7,8 @@
 // The card also keeps its height, so the rows rest where they land. A row that landed while the view
 // still rose from 0.98 had the field measured at that scale, 45.08 px of 46, and the field then moved
 // to its own height, which lifted the rows by 1 px (Orin, pli_3802d98e).
+// The list's length says nothing of this: rows above the view are measured a batch per frame, so the
+// slower the frames, the more lengths it goes through while the rows in view rest.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -47,8 +49,6 @@ const followCard = (page, theme, messages, lands) =>
             fill: glass?.backgroundColor ?? null,
             // As laid out, without the scale the card is drawn at.
             height: card === undefined ? null : getComputedStyle(card).height,
-            length: card?.closest("main").querySelector(':not([data-leaving] *)[role="log"]')
-              ?.scrollHeight,
             moves: card
               ?.getAnimations({ subtree: true })
               .filter((motion) => motion.effect.pseudoElement !== null).length,
@@ -87,12 +87,5 @@ export const sharedCardChecks = (theme) =>
         assert.equal(moves, 0, `${theme}: at ${at} ms ${moves} motions move the card's glass`);
         assert.equal(frame.height, height, `${theme}: at ${at} ms the card's height moves`);
       }
-      // The list's length changes once more after the rows land, when those above the view are
-      // measured instead of estimated.
-      const lengths = new Set(frames.filter((frame) => frame.landed).map((frame) => frame.length));
-      assert.ok(
-        lengths.size <= 2,
-        `${theme}: the list's length moves through ${[...lengths].join(", ")} px`,
-      );
     },
   ]);
