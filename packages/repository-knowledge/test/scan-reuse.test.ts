@@ -14,6 +14,7 @@ import {
   withRepositoryKnowledgeScanReuse,
   type RepositoryKnowledgeScan,
 } from "../src/index.js";
+import { scannedBytesCheck } from "../src/scanned-bytes.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -195,6 +196,48 @@ describe("repository scan reuse (ADR-0582)", () => {
     expect(result.value[1]).toBe(result.value[0]);
     expect(result.scans).toBe(2);
     expect(content(result.value[2], "main.ts")).not.toBe(content(result.value[0], "main.ts"));
+  });
+
+  it("judges a file without a kept hash by what the scan decided it from", async () => {
+    const root = await repository();
+    const page = ".lervo/knowledge/index.md";
+    const policy = { ...defaultRepositoryKnowledgePolicy, publicationRoot: ".lervo/knowledge" };
+    const generated = "<!-- lervo:generated repository-knowledge-v1 -->\n";
+    await mkdir(resolve(root, ".lervo/knowledge"), { recursive: true });
+    const write = (path: string, content: string | Buffer) =>
+      writeFile(resolve(root, path), content);
+    // Each was just written, so its stamp vouches for nothing.
+    await write("shot.png", "one");
+    await write("big.txt", "a".repeat(policy.limits.maxFileBytes + 1));
+    await write("rows.dat", Buffer.from([1, 0, 2]));
+    await write("latin.txt", Buffer.from([0xe9, 0x41]));
+    await write(page, `${generated}one\n`);
+    const scanned = () =>
+      scanRepositoryKnowledge({ repositoryRoot: root, projectId: "prj_scanreusefixture", policy });
+    await withRepositoryKnowledgeScanReuse(async () => {
+      const first = await scanned();
+      const reasonOf = (path: string) => first.sources.find((item) => item.path === path)?.reason;
+      expect(["shot.png", "big.txt", "rows.dat", "latin.txt", page].map(reasonOf)).toEqual([
+        "binary_file",
+        "file_size_limit",
+        "binary_content",
+        "invalid_utf8",
+        undefined,
+      ]);
+      expect(await scanned()).toBe(first);
+    });
+
+    // Bytes that change the decision, under the stamp the scan saw.
+    const check = (sources: RepositoryKnowledgeScan["sources"]) =>
+      scannedBytesCheck(sources, policy.publicationRoot);
+    const { sources } = await scanned();
+    const text = Buffer.from("text\n");
+    for (const path of ["rows.dat", "latin.txt", page])
+      expect(check(sources)(path, text)).toBe(false);
+    expect(check(sources)("rows.dat", Buffer.from([0xe9]))).toBe(false);
+    expect(check(sources)("README.md", text)).toBe(false);
+    expect(check(sources)("README.md", Buffer.from("# Repository\n"))).toBe(true);
+    expect(check(sources)(page, Buffer.from(`${generated}two\n`))).toBe(true);
   });
 
   it("scans again after a file is added or a Git ignore rule changes", async () => {

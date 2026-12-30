@@ -6,6 +6,7 @@ import {
   readdir,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -103,6 +104,22 @@ describe("terminal knowledge snapshot persistence", () => {
     expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
       repositoryRevision: revision,
       sourceSnapshotId: whole,
+    });
+  });
+
+  it("caches an identity beside files whose bytes it does not name, however new they are", async () => {
+    const { root, target } = await repository();
+    const later = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const files = { "shot.png": "p", "big.txt": "a".repeat(1_100_000), "rows.dat": "1\x002" };
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(resolve(root, name), content);
+      if (name !== "shot.png") await utimes(resolve(root, name), later, later);
+    }
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const snapshotId = await terminalKnowledgeSnapshotId(root, revision);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      repositoryRevision: revision,
+      sourceSnapshotId: snapshotId,
     });
   });
 

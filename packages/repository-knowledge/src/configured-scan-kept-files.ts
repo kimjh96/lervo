@@ -14,6 +14,7 @@ import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { repositoryScanFingerprintHolds } from "./scan-fingerprint.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
+import { scannedBytesCheck } from "./scanned-bytes.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
@@ -122,7 +123,6 @@ export async function snapshotConfiguredKeepingFiles(
       new RepositoryScanObservations(Date.now),
       () => false,
     );
-    const hashes = new Map(scan.sources.map((source) => [source.path, source.contentHash]));
     return {
       snapshotId: scan.snapshotId,
       stillHolds: async () => {
@@ -134,7 +134,7 @@ export async function snapshotConfiguredKeepingFiles(
           repositoryScanInputsDigest(now) === repositoryScanInputsDigest(input) &&
           (await repositoryScanFingerprintHolds(
             fingerprint,
-            (path) => hashes.get(path) ?? null,
+            scannedBytesCheck(scan.sources, input.policy.publicationRoot),
             new RepositoryScanObservations(Date.now),
           ))
         );
