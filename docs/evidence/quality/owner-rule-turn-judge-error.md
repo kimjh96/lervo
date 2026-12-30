@@ -43,7 +43,7 @@ Wrong confirmations of the current text fell on `6521fb1a` (6.5) and `1bc7d2d1` 
 
 The first sample held four rules, chosen because most confirmations fell on them. A second one (pli_04c71520) took turns of the same two projects in a fixed random order, ran the installed first judgment on them again, and kept what it suspected of the rules in force, except `6521fb1a` and Lervo's promise requirement. 29 rules brought a case. Bora read the 247 suspected breaks without seeing an answer: 46 broke the rule, 195 did not, and 6 could not be told. Nari read 40 of the first 166 apart from that and agreed on 38 (kappa 0.84). The installed check then answered every case five times on each of `haiku`, `sonnet`, and `opus`, 3,705 answers, none failed. The cases, the readings, and the bar were fixed before any answer was opened.
 
-**Confirmations.** One pass of the installed check on `haiku` confirmed 65 of the 247, under 20 rules: 22 broke the rule, 42 did not, and 1 could not be told. The sentence Lervo shows states this first pass. The other four passes confirmed 73 to 79, of which 51 to 56 were wrong.
+**Confirmations.** One pass of the installed check on `haiku` confirmed 65 of the 247, under 20 rules: 22 broke the rule, 42 did not, and 1 could not be told. The sentence Lervo showed until 2026-12-30 states this first pass. The other four passes confirmed 73 to 79, of which 51 to 56 were wrong.
 
 **Methods.** The table leaves out the 7 cases of the conversation language, all true. Counts are the mean of the five answers; the last row takes what at least two of three answers say.
 
@@ -74,7 +74,7 @@ A model that is given the rest of the turn and the agent's open work records bes
 
 **Nothing was changed.** The bar asked for a third fewer wrong confirmations. On the new sample `opus` had none fewer (95% interval -10.5 to +11.0). It missed fewer true breaks there too, but on 11 true ones, below the 20 the plan asked for.
 
-**The first judgment suspects too much.** 39 of 234 suspects broke the rule in the first sample and 11 of 193 in the new one, 17% and 6%. A check can only sort what it is given, so the first judgment is looked at next.
+**The first judgment suspects too much.** 39 of 234 suspects broke the rule in the first sample and 11 of 193 in the new one, 17% and 6%. A check can only sort what it is given, so the first judgment is looked at next. A check that also copies its grounds met the bar on a third sample: [checking a suspected break in its turn](owner-rule-turn-check-in-turn.md).
 
 ## Turns longer than 1 MiB
 

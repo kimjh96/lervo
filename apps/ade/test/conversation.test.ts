@@ -53,6 +53,12 @@ describe("the conversation window", () => {
     expect(earlier.hasLater).toBe(false);
   });
 
+  it("puts an item it holds in its place, and one it does not at the end, each once", () => {
+    const window = { items: range(0, 3), hasEarlier: false, hasLater: false };
+    const again = applyAppended(window, [agent(1, "changed"), agent(3, "first"), agent(3, "last")]);
+    expect(again.items).toEqual([agent(0), agent(1, "changed"), agent(2), agent(3, "last")]);
+  });
+
   it("drops its oldest items at the live end, and keeps its newest while the user reads back", () => {
     let window = applyPage(
       emptyWindow,

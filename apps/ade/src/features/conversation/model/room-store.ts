@@ -29,6 +29,8 @@ interface RoomStore {
    * has not ended; the conversation shows once none is left (`stillOpens`).
    */
   readonly opening: ReadonlySet<string>;
+  /** Whether the conversation still waits for the names of who speaks in it (`openWithNames`). */
+  readonly naming: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ export const useRoomStore = create<RoomStore>(() => ({
   arrived: new Set(),
   grownAt: {},
   opening: new Set(),
+  naming: false,
 }));
 
 /** Keeps the core's `code` for the workspace's last turn, or forgets it with null: it routed. */

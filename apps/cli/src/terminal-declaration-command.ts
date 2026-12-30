@@ -235,6 +235,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
             io,
           }),
           keepReadings: unstoredPreparationCacheReport(io, "declaration"),
+          unstoredTo: "result",
         })
       : [];
     // ADR-0561: `pending_background` claims that lifecycle work remains for Lervo's background

@@ -56,7 +56,7 @@ function commitIdentity(root: string): string | null {
  * that failed after publishing throws only after both steps started.
  *
  * Both steps take the files and Git histories that did not change from kept readings (ADR-1107).
- * `keepReadings` is told which of the lifecycle's could not be stored; a snapshot records its own.
+ * `keepReadings` is told which of the lifecycle's could not be stored; both record theirs for attention.
  */
 export async function prefetchResidentProjections(
   root: string,

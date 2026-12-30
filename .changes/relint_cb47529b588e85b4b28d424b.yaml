@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb47529b588e85b4b28d424b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A command that runs a script is no longer stopped to read rules for files written earlier; a commit still is"

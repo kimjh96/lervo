@@ -59,6 +59,8 @@ export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordin
   summaryChange?: string;
   /** ADR-1088 documents the session's last turn left unlinked, told once this turn is delivered. */
   unlinkedDocuments?: DocumentUnlinkedLine;
+  /** ADR-0716 line that what the session's turns left open could not be read. */
+  turnEndUnread?: string;
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
   /**

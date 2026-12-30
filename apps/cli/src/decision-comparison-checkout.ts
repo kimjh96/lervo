@@ -30,14 +30,12 @@ import {
   type CommitPathScope,
 } from "./knowledge-freshness-gate.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 const run = promisify(execFile);
 
-/** What a commit may spend to ask, and what a push, a merge, or a turn end may spend to read. */
-const DECISION_REQUEST_MS = 1_000;
-const DECISION_READ_MS = 500;
 /** What a step before the request may take of the time left, so a slow one does not cost the request. */
 const EARLY_STEP_TIME_SHARE = 0.5;
 
@@ -131,7 +129,7 @@ export async function requestDecisionComparisons(input: {
   const { evidenceRoot, executionRoot } = roots;
   const deadline = Math.min(
     input.until ?? Number.POSITIVE_INFINITY,
-    performance.now() + (input.limitMs ?? DECISION_REQUEST_MS),
+    performance.now() + (input.limitMs ?? TERMINAL_HOOK_LIMITS.decisionRequest),
   );
   const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   try {
@@ -292,7 +290,7 @@ export async function decisionDifferencesAtStop(input: {
   limitMs?: number;
 }): Promise<string | null> {
   const toldAt = input.now.toISOString();
-  const deadline = performance.now() + (input.limitMs ?? DECISION_READ_MS);
+  const deadline = performance.now() + (input.limitMs ?? TERMINAL_HOOK_LIMITS.decisionRead);
   return withinTerminalDeadline(deadline, "decision_comparison", () =>
     readCheckout(input, deadline, (found) => {
       const { store } = found;
@@ -331,7 +329,7 @@ function decisionUnreadableText(error: unknown): string {
 function decisionStateText(
   workingDirectory: string,
   now: Date,
-  limitMs = DECISION_READ_MS,
+  limitMs = TERMINAL_HOOK_LIMITS.decisionRead,
 ): Promise<string | null> {
   const deadline = performance.now() + limitMs;
   return withinTerminalDeadline(deadline, "decision_comparison", () =>

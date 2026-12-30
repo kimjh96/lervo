@@ -51,7 +51,7 @@ export function usePageLanding(
   /** The words that fold under a held answer. */
   held: HeldWords,
   /** What the row of `items[at]` shows and at what width, which its height holds for. */
-  shows: (at: number) => string,
+  shows: (at: number) => number,
 ): {
   shown: readonly ConversationItem[];
   behind: number;
@@ -87,7 +87,7 @@ export function usePageLanding(
   if (viewHeight > 0 && shown !== last) setLast(shown);
 
   const [mounts, setMounts] = useState<ReadonlySet<string>>(NO_ROWS);
-  const ahead = useRef(new Map<string, { height: number; shows: string }>());
+  const ahead = useRef(new Map<string, { height: number; shows: number }>());
   const frame = useRef<number | null>(null);
   useEffect(
     () => () => {

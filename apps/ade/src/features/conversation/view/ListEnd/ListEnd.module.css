@@ -1,0 +1,9 @@
+/* Where the last row ends, which is how far the log scrolls. Only this mark moves as rows arrive and
+   grow. With the length as the list's height instead, WebKit drew every tile of the window again at
+   each change of it, 32 MB at 1920 by 985 points and 2x, though nothing there had changed
+   (pli_2e6bc861; conversation-scroll.md, "What an arriving message draws"). */
+.end {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+}

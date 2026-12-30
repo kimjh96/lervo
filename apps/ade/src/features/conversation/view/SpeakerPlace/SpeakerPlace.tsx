@@ -1,7 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { Presence } from "@lervo/ui";
 
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./SpeakerPlace.module.css";
 import { SpeakerLine } from "../SpeakerLine";
 
 /**

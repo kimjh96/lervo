@@ -63,6 +63,7 @@ export function WorkspaceConversation(props: {
   const hireFailure = props.hireFailure ?? null;
   const coordinationFailure = props.coordinationFailure ?? null;
   const pagesNameSequence = useAskHostKnows("pageSequence");
+  const holdsUnsynced = useAskHostKnows("syncedPages");
   const source = useMemo(
     () =>
       workspaceId === null || sessionId === null
@@ -72,11 +73,21 @@ export function WorkspaceConversation(props: {
             sessionId,
             reopenNatively,
             pagesNameSequence,
+            holdsUnsynced,
             running: isRunning(useWorkspaceStore.getState().statuses[sessionId]),
             ...(firstMessage === undefined ? {} : { firstMessage }),
             ...(firstImages === undefined ? {} : { firstImages }),
           }),
-    [host, workspaceId, sessionId, firstMessage, firstImages, reopenNatively, pagesNameSequence],
+    [
+      host,
+      workspaceId,
+      sessionId,
+      firstMessage,
+      firstImages,
+      reopenNatively,
+      pagesNameSequence,
+      holdsUnsynced,
+    ],
   );
   const commands = useApplicationCommands();
   const room = useRoom({ host, commands, workspaceId, sessionId });

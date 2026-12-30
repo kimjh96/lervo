@@ -10,14 +10,12 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
   loadRepositoryRuleSet,
   type RepositoryRuleSetPorts,
 } from "./terminal-repository-rule-set.js";
-
-/** How long an answer waits for its ending; the set is one file read on the usual path. */
-export const EVERY_REPLY_ENDING_BUDGET_MS = 1500;
 
 /** What a deadline that ended the reading names. */
 const EVERY_REPLY_ENDING_STAGE = "every_reply_rules";
@@ -60,7 +58,7 @@ export function everyReplyEndingFor(
   ports?: RepositoryRuleSetPorts,
 ): Promise<LoadedEveryReplyEnding | null> {
   return withinTerminalDeadline(
-    input.deadline ?? performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
+    input.deadline ?? performance.now() + TERMINAL_HOOK_LIMITS.everyReplyEnding,
     EVERY_REPLY_ENDING_STAGE,
     () => readEveryReplyEnding(input, ports),
   ).catch(() => null);
@@ -75,7 +73,7 @@ export function everyReplyEndingInTime(
   reading: Promise<LoadedEveryReplyEnding | null>,
 ): Promise<LoadedEveryReplyEnding | null> {
   return withinTerminalDeadline(
-    performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
+    performance.now() + TERMINAL_HOOK_LIMITS.everyReplyEnding,
     EVERY_REPLY_ENDING_STAGE,
     () => reading,
   ).catch(() => null);

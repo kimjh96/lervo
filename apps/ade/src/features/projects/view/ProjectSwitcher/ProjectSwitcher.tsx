@@ -20,6 +20,7 @@ import type { ProjectMenuContext } from "../project-menu";
 import type * as Surface from "../surface";
 import { useAddProject } from "../add-project";
 import { ProjectMark } from "../ProjectMark";
+import signs from "../row-signs.module.css";
 import styles from "./ProjectSwitcher.module.css";
 import { SwitcherFailure } from "../SwitcherFailure";
 
@@ -150,7 +151,7 @@ export function ProjectSwitcher() {
             </Presence>
           }
           trailing={
-            <span className={styles.trailing}>
+            <span className={signs.trailing}>
               <Presence as="span">
                 {elsewhere ? (
                   <StatusDot label={intl.formatMessage({ id: "projects.needsYou" })} />

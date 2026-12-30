@@ -695,6 +695,9 @@
         },
         "withSequence": {
           "type": "boolean"
+        },
+        "synced": {
+          "type": "boolean"
         }
       }
     },

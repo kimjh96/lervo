@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import type { SentImage } from "@lervo/session-host-contract";
 
 import type { ApplicationCommands, SessionHost } from "../../../../ports";
-import { useAgentStore } from "../../../agents";
+import { managesAgents, useAgentStore } from "../../../agents";
 import { useAskHostKnows } from "../../../connection";
 import { useWorkspaceStore } from "../../../workspaces";
 import { mentionablesOf } from "../../model/mentionables";
@@ -13,6 +13,7 @@ import { RoomMembers } from "../../model/room-members";
 import { roomPause } from "../../model/room-pause";
 import { routeTurn } from "../../model/room-routing";
 import { useRoomStore } from "../../model/room-store";
+import { openWithNames } from "../../model/speaker-names";
 import { useConversationStore } from "../../model/store";
 import { useMemberRows } from "../window-rows";
 
@@ -89,6 +90,14 @@ export function useRoom(input: {
     follows,
     pagesNameSequence,
   ]);
+
+  // Only a core that manages agents is asked for the list, so no other one is waited for.
+  const names = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
+  const projectId = workspace?.projectId;
+  useLayoutEffect(() => {
+    if (!names || projectId === undefined || sessionId === null) return;
+    return openWithNames(projectId);
+  }, [names, projectId, sessionId]);
 
   // The agents stand stopped in a loop until it resumes or the owner's next turn (Lervo ADE rooms,
   // "Bounds").

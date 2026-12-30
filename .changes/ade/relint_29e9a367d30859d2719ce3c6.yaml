@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_29e9a367d30859d2719ce3c6"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The light over the words that say what an agent is doing goes on where it was when those words change, instead of jumping back to its start."

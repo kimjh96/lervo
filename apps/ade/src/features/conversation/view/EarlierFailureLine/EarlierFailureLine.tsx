@@ -4,7 +4,7 @@ import { InlineAlert, Presence, TextButton } from "@lervo/ui";
 
 import { earlierRetryable, shownEarlierFailure } from "../../model/earlier-failure";
 import { useConversationStore } from "../../model/store";
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./EarlierFailureLine.module.css";
 
 /**
  * Where the list ends, why its earlier page could not be read, by its code, and "Try again" when

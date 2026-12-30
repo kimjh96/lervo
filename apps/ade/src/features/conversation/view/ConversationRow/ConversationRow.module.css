@@ -1,0 +1,109 @@
+/* One column that never grows past the row: a code block's long lines scroll inside the block
+   instead of widening the conversation past the window (2026-11-28).
+
+   A row holds only the room above it (`--row-room`), which follows what it is and what it follows,
+   both known when it mounts. So a row keeps its height when another arrives under it, and the room
+   under the newest row is the list's (`useConversationList`). A row that held room below it changed
+   height as the next one arrived, and the view moved for it (pli_7a1de43e).
+
+   Each mounted row is a layer of its own for as long as it is mounted, not
+   drawn into the scroller, which is as wide as the window. Drawn there, a conversation that
+   messages kept arriving in held about twice the graphics memory (pli_2e6bc861; conversation-scroll.md, "What
+   each row as a layer saves"). */
+.row {
+  will-change: transform;
+  --row-room: var(--space-28);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+/* The room above a row is a box in it, not the row's padding: a row that opens its space opens from
+   nothing, and padding keeps its size at any height (ADE motion, "A message arrives live"). */
+.row::before {
+  content: "";
+  block-size: var(--row-room);
+}
+
+/* A row above the view that is mounted only to be measured. It ends where the rows in view start and
+   reaches up from there, so its height moves none of them and never lengthens the list. While the
+   wheel runs, the virtualizer places a height a frame after it is laid out: in the flow, it moved
+   the rows in view for that frame (pli_e67cf4bc). */
+.row[data-aside] {
+  position: absolute;
+  inset-block-end: 100%;
+  visibility: hidden;
+}
+
+/* A row of the other place the view may stand at while a far write is on its way (`distanceScroll`).
+   It lies at its own place, over none of the rows in the flow. */
+.row[data-apart] {
+  position: absolute;
+}
+
+/* An agent's words, another session's message, which is its sender's (pli_2d319229), a question's
+   quiet line under the words that ask it (approved mockup "B", pli_bfbc69c6), and a run of tool
+   lines sit closer to what comes before them. */
+.row[data-kind="agent_message"],
+.row[data-kind="peer_message"],
+.row[data-kind="question"],
+.row[data-kind="tool_activity"] {
+  --row-room: var(--space-20);
+}
+
+/* A run of tool lines reads as one block: what follows it keeps the room the run keeps from the
+   message before it (2026-11-28, the owner found a message hugging the run above it and the run
+   below it far away). */
+.row[data-follows="tool_activity"] {
+  --row-room: var(--space-20);
+}
+
+/* Consecutive tool lines read as one run of steps. */
+.row[data-kind="tool_activity"][data-follows="tool_activity"] {
+  --row-room: var(--space-4);
+}
+
+/* Words after a held answer that open between two tool lines keep the room under them that anything
+   keeps from a run; the line below them holds only a run's, since the closed words show nothing
+   (`HeldMessage.module.css`). */
+.row:has(+ .row[data-kind="tool_activity"][data-follows="tool_activity"]) {
+  --row-room-after: calc(var(--space-20) - var(--space-4));
+}
+
+/* The conversation's first row has nothing above it to keep room from. */
+.row:not([data-follows]) {
+  --row-room: var(--space-14);
+}
+
+/* A reply that waits for the agent's next step says so, quietly, under its bubble. */
+.queued {
+  justify-self: end;
+  padding-block-start: var(--space-4);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+/* A Lervo notice about how the work started sits under the first message. */
+.lead {
+  padding-block-start: var(--space-14);
+}
+
+/* A run is one speaker's: another speaker's tool line after it keeps the room anything after a run
+   keeps, so every change of speaker reads alike. The room is the speaker line's, so it comes and
+   goes with the line when a joined agent's item lands between others (pli_d9d48b16,
+   `SpeakerPlace.module.css`). */
+.row[data-kind="tool_activity"][data-follows="tool_activity"] {
+  --row-speaker-room: calc(var(--space-20) - var(--space-4));
+}
+
+/* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
+   the line (ADE motion, "Disclosure"). */
+.row[data-ends="true"]::before {
+  content: none;
+}
+
+/* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
+.row[data-silent="true"]::before {
+  content: none;
+}

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d8d2458c0ec7b78507a8283c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation no longer moves by itself after it opens: it shows once its speakers' names are known, and a saved page shows only when it holds everything its session said"

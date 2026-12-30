@@ -11,7 +11,7 @@ use lervo_session_store::{ConversationStore, StoreError};
 
 use crate::diagnostics::Diagnostics;
 use crate::session::Reply;
-use crate::{index_damage, messages};
+use crate::{index_damage, messages, transcript_mark};
 
 /// One range a stopped session's index answers.
 pub(crate) struct StoredRange {
@@ -20,11 +20,15 @@ pub(crate) struct StoredRange {
     pub(crate) anchor: Option<String>,
     pub(crate) direction: Direction,
     pub(crate) limit: u64,
+    /// Whether only an index brought to its transcript answers.
+    pub(crate) synced: bool,
 }
 
 /// Answers `range` from the index in `directory` off the async workers. An index that is missing,
 /// damaged, or being rebuilt by a session that starts answers as no session would:
-/// `session_not_found`, which the interface already handles by opening the session. A damaged
+/// `session_not_found`, which the interface already handles by opening the session. So does one
+/// that was never brought to its transcript, when the range asks for a `synced` one: its session's
+/// open would put rows between those the page shows. A damaged
 /// segment it finds drops the index's transcript mark, so the session's next open rebuilds it. An
 /// index a starting session cuts meanwhile can look damaged too; that costs the next open a whole
 /// read, never an item.
@@ -41,9 +45,13 @@ pub(crate) fn answer(
             anchor,
             direction,
             limit,
+            synced,
         } = range;
         let found_in = session.as_str().to_owned();
         let read = tokio::task::spawn_blocking(move || {
+            if synced && !brought_to_transcript(&directory) {
+                return None;
+            }
             let range = (anchor.as_deref(), direction, limit);
             answered(&directory, &found_in, range, &diagnostics)
         })
@@ -57,6 +65,12 @@ pub(crate) fn answer(
             None => messages::failed(&request, RequestFailedMessageCode::SessionNotFound),
         });
     });
+}
+
+/// Whether the index in `directory` was brought to its session's transcript, which leaves a mark.
+/// The items after the mark came live, so the index holds what the transcript held then.
+fn brought_to_transcript(directory: &Path) -> bool {
+    matches!(transcript_mark::read(directory), Ok(Some(_)))
 }
 
 /// The page `range` reads from the index in `directory`, or `None` when it cannot answer; a

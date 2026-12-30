@@ -1,15 +1,15 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { memo, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { shallow } from "zustand/shallow";
 import { Presence } from "@lervo/ui";
 
 import { ArrivingRow } from "../ArrivingRow";
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./ConversationRow.module.css";
 import type { RowMarks } from "../conversation-list";
 import type { RowLies } from "../conversation-list";
 import { RowItem } from "../RowItem";
 import { type RowReads, sameReads } from "../row-reads";
+import { sameFields } from "../same-fields";
 
 interface RowProps {
   item: ConversationItem;
@@ -30,11 +30,15 @@ interface RowProps {
   lead: ReactNode;
 }
 
+const COMPARED_BY_VALUE = ["marks", "reads"] as const;
+
 /** Whether a row is given the same as before. Its marks and what it reads are compared by value. */
 function sameRow(before: RowProps, after: RowProps): boolean {
-  const { marks: marked, reads: read, ...was } = before;
-  const { marks, reads, ...now } = after;
-  return shallow(was, now) && shallow(marked, marks) && sameReads(read, reads);
+  return (
+    sameFields(before, after, COMPARED_BY_VALUE) &&
+    sameFields(before.marks, after.marks) &&
+    sameReads(before.reads, after.reads)
+  );
 }
 
 /**

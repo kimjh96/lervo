@@ -17,6 +17,7 @@ import {
 
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 
@@ -30,7 +31,6 @@ const run = promisify(execFile);
  */
 export type CommitPathScope = "staged" | "working_tree";
 
-const COMMIT_PATHS_TIMEOUT_MS = 1_000;
 const COMMIT_PATHS_MAX_BUFFER = 8 * 1024 * 1024;
 const UNTRACKED_PATHS = ["ls-files", "--others", "--exclude-standard", "-z"];
 
@@ -51,7 +51,7 @@ async function gitPaths(
 export async function commitPaths(
   executionRoot: string,
   scope: CommitPathScope,
-  timeoutMs: number = COMMIT_PATHS_TIMEOUT_MS,
+  timeoutMs: number = TERMINAL_HOOK_LIMITS.commitPaths,
 ): Promise<string[]> {
   if (scope === "staged")
     return gitPaths(
@@ -207,7 +207,7 @@ export async function freshnessNoticeAtCommit(input: {
     const { evidenceRoot, executionRoot } = roots;
     const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
     // `execFile` refuses a timeout that is not a whole number, and `left()` rarely is one.
-    const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
+    const listing = Math.floor(Math.min(TERMINAL_HOOK_LIMITS.commitPaths, left()));
     // Only Git's own hook runs where the commit starts. Before a command, HEAD says nothing about
     // it: the command may switch branches first. A miss without a start is kept, never cleared.
     const readStart = async () => {
@@ -261,9 +261,7 @@ export async function lervoCommitHookInstalled(workingDirectory: string): Promis
   }
 }
 
-/** The provider hook's own bound for the check, inside the knowledge hook's provider timeout. */
-const PROVIDER_HOOK_FRESHNESS_MS = 1500;
-/** Time kept back from that bound so a check past it records itself as unchecked before then. */
+/** Kept back from the check's limit, so a check past it records itself as unchecked before then. */
 const PROVIDER_HOOK_RECORD_MS = 250;
 
 /**
@@ -278,7 +276,7 @@ export async function freshnessContextBeforeCommit(input: {
 }): Promise<string | null> {
   if (!input.calls.some((call) => call.kind === "action" && call.action === "commit")) return null;
   if (await lervoCommitHookInstalled(input.workingDirectory)) return null;
-  const deadline = performance.now() + PROVIDER_HOOK_FRESHNESS_MS;
+  const deadline = performance.now() + TERMINAL_HOOK_LIMITS.commitFreshness;
   return withinTerminalDeadline(deadline, "commit_freshness", () =>
     freshnessNoticeAtCommit({
       ...input,

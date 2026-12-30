@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5dc6a55abf25db34f18f6812"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tell the next turn the summary change of every checkout the last turn ended in, and say with a background notice that the kept findings could not be read."
