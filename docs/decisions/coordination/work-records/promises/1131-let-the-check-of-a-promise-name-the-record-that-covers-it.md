@@ -47,7 +47,7 @@ A call read 9,700 to 12,200 tokens on average instead of 28,600, and took 7 to 8
 
 ## Side effects
 
-- **A day costs more money and fewer tokens.** At the rate the judgment named promises in a random sample, about 0.08 a turn, the 1,528 turn judgments of 2026-12-29 in two projects would bring about 125 checks: about 1.5 million tokens read instead of 3.6 million, and about 6 dollars instead of 0.4.
+- **A day costs more money and fewer tokens.** On 2026-12-29 the first judgment named a promise in 222 of 1,246 kept turns of two projects. One check for each would read about 2.7 million tokens instead of 6.3 million, and cost about 12 dollars instead of 0.7. A turn asked again brings more than one.
 - **A record of another agent can cover a promise.** The agent then has no record of its own that brings the work back to it. The words name who holds it.
 
 ## Limits
@@ -56,9 +56,10 @@ A call read 9,700 to 12,200 tokens on average instead of 28,600, and took 7 to 8
 - **The last step has no fresh sample.** Reading named records of others was chosen after the answers for all four samples were seen. It was then asked again only where its list differs, 67 promises.
 - **A covering record can still be left out.** One of the agent's own that is neither among the 40 changed last nor named, or one of another agent that the message does not name.
 - **Most real cases are close.** Of the 22, many got their record seconds to minutes after the turn ended.
+- **A model the owner chose for background work wins in the resident.** With a fast one, its checks are the arm that confirmed more wrong than the installed check, 86.0 where that had 79.5.
 - **The strong tier of Codex is not measured.**
 
 ## Verification
 
 - **Tests.** The request, which records reach it, and what each answer comes to (`packages/repository-knowledge/test/turn-promise-check.test.ts`). The `Stop` asks the check alone on the strong tier, and ends a turn whose promise another agent's named record covers (`apps/cli/test/turn-judgment-promise.test.ts`). The resident asks it there too (`packages/repository-knowledge-runtime/test/owner-rule-turn-rejudge-governed.test.ts`).
-- **After install.** On one installed day: the promises confirmed, each read by hand by an agent other than the author of this change, with the number of checks, their tokens, and their time.
+- **After install.** On one installed day: the promises confirmed, each read by hand by an agent other than the author of this change, with the number of checks, their models, tokens, dollars, and time.
