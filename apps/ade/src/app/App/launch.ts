@@ -11,6 +11,12 @@ import type { ConnectionState } from "../../ports";
  */
 export const launchLimitMs = 500;
 
+/** The launch view's element, which `index.html` draws before any script runs. */
+export const LAUNCH_VIEW_ID = "launch";
+
+/** The performance mark set as the first screen takes the launch view's place. */
+const LAUNCHED_MARK = "lervo:launched";
+
 export interface LaunchProgress {
   readonly connection: ConnectionState;
   /**
@@ -72,9 +78,9 @@ export function useLaunchViewLeaves(launched: boolean): void {
  * comes; a document without one is left as it is.
  */
 function leaveLaunchView(): void {
-  const view = document.getElementById("launch");
+  const view = document.getElementById(LAUNCH_VIEW_ID);
   if (view === null || view.dataset.leaving !== undefined) return;
-  performance.mark("lervo:launched");
+  performance.mark(LAUNCHED_MARK);
   view.dataset.leaving = "";
   void Promise.allSettled(fadesOf(view).map((fade) => fade.finished)).then(() => view.remove());
 }

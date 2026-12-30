@@ -1,0 +1,27 @@
+/* A name edited in place keeps the row's size, so nothing around it moves. */
+.renaming {
+  display: flex;
+  gap: var(--space-10);
+  align-items: center;
+  padding-block: var(--space-8);
+  padding-inline: var(--space-10);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-selected);
+}
+
+/* The row draws no ring while its name is edited. Choosing Rename moves the focus by the app,
+   which counts as a press however Rename was chosen, so the selected fill, the selected title, and
+   the caret show the edit (ADE patterns, "Focus is always visible"). A text field matches
+   `:focus-visible` on every press, which ringed the row each time (Orin, 2026-12-06). */
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  line-height: var(--type-list-line-height);
+  background: transparent;
+  outline: none;
+}
