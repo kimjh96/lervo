@@ -77,6 +77,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     const summary = writtenBreakSummary(
       { records: [{ ...record, dropped }, unlisted, old], unreadable: 1 },
       since,
+      { commits: 4, checkouts: 2, unread: 1 },
     );
     expect(summary).toMatchObject({
       checkouts: 3,
@@ -120,6 +121,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",
       "In 1 checkouts Git could not list the new commits; how many were not judged is unknown.",
       "In 1 checkouts Lervo could not read the work records that hold postponed breaks; whether those are still open is unknown.",
+      "Not looked at by any check: 4 commits made in 2 checkouts, whoever made them. 1 checkouts could not be read",
       "full records dropped 6 breaks, 5 of them never told and 1 told and still open, and 2 judged commits",
       "1 checkout records could not be read; what they hold is unknown",
       'rule_values a.ts (c1): "left" (told, still standing, and nothing said of it; told only as a number)',
@@ -138,11 +140,13 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     const summary = writtenBreakSummary(
       { records: [{ ...record, breaks }], unreadable: 0 },
       new Date(before),
+      null,
     );
     const lines = formatWrittenBreakSummary(summary).join("\n");
     expect(lines).toContain(
       "2 corrected in the turn it was told (1 of them told only as a number);",
     );
+    expect(lines).toContain("how many commits no check looked at is unknown");
     expect(lines).toContain('"shown" (corrected in the turn it was told)');
     expect(lines).toContain('"counted" (corrected in the turn it was told; told only as a number)');
   });

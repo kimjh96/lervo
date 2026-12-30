@@ -19,6 +19,7 @@ import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 import { writtenBreakSummary } from "./written-break-report.js";
+import { unjudgedCommits } from "./written-unjudged-commits.js";
 import { formatRuleViolations, ruleViolationsReport } from "./rule-violations-report.js";
 
 /** An ISO time, or a span back from `now` such as `6h` or `2d`. */
@@ -67,8 +68,12 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
           )
         : Promise.resolve(null),
       agentId === null
-        ? readWrittenRecords(roots.evidenceRoot, since).then((read) =>
-            writtenBreakSummary(read, since),
+        ? readWrittenRecords(roots.evidenceRoot, since).then(async (read) =>
+            writtenBreakSummary(
+              read,
+              since,
+              await unjudgedCommits(roots.evidenceRoot, read.records, since),
+            ),
           )
         : Promise.resolve(null),
     ]);

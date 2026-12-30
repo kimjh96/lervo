@@ -65,6 +65,8 @@ async function checkout() {
   const state = {
     head: "base" as string | null,
     commits: [] as NewCommit[],
+    reached: null as Date | null,
+    since: null as Date | null,
     now: new Date("2026-12-25T10:00:00.000Z"),
     ask: finds,
     opened: [] as unknown[][],
@@ -76,8 +78,10 @@ async function checkout() {
       return { judge: { provider: "claude", model: "sonnet" }, ask: (call) => state.ask(call) };
     },
     head: async () => state.head,
-    commits: async () => {
+    reached: async () => state.reached,
+    commits: async (_root, since) => {
       state.listed += 1;
+      state.since = since;
       return state.commits;
     },
     files: async () => [file("a.ts")],
@@ -107,6 +111,41 @@ describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
     for (let at = 0; at < 3; at += 1) expect(await check()).toBe("nothing_new");
     expect([state.listed, state.opened]).toEqual([0, []]);
     expect(await record()).toMatchObject({ head: "base", commits: [], breaks: [] });
+  });
+
+  it("judges at its first look what was committed there since the session reached it (ADR-1156)", async () => {
+    const { state, check, wrote, record } = await checkout();
+    state.reached = new Date("2026-12-25T09:50:00.000Z");
+    wrote("one", "two");
+    expect(await check()).toBe("finished");
+    expect(state.since).toEqual(state.reached);
+    expect(await record()).toMatchObject({
+      head: "two",
+      commits: [
+        { hash: "one", state: "done" },
+        { hash: "two", state: "done" },
+      ],
+    });
+    expect((await record()).breaks).toHaveLength(1);
+    expect(await check()).toBe("nothing_new");
+  });
+
+  it("records no first look when Git cannot list those commits, so the next one judges them", async () => {
+    const { root, state, check, wrote } = await checkout();
+    state.reached = new Date("2026-12-25T09:50:00.000Z");
+    wrote("one");
+    const silent = () => Promise.reject(new Error("Git gave no answer."));
+    expect(await check({ commits: silent })).toBe("commits_unknown");
+    expect(await readWrittenRecord(root, root)).toBeNull();
+    expect(await check()).toBe("finished");
+  });
+
+  it("looks for the first time as before when the notes cannot be read", async () => {
+    const { check, wrote, record } = await checkout();
+    wrote("one");
+    const damaged = () => Promise.reject(new Error("Damaged notes."));
+    expect(await check({ reached: damaged })).toBe("first_look");
+    expect((await record()).commits).toEqual([]);
   });
 
   it("records the break of a new commit once, with its place and rule", async () => {

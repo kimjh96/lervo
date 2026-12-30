@@ -34,12 +34,15 @@ import {
 import { writtenTextRules } from "./written-check-rules.js";
 import { checkedOutHead } from "./written-checkout.js";
 import { commitsMadeSince, writtenFilesOf, type NewCommit } from "./written-commit-files.js";
+import { reachedSince } from "./written-reached-checkouts.js";
 
 /** How long Git may take to say what the claimed commits wrote; the hook's slot waits for it. */
 const GIT_READS_MS = 5_000;
 
 export interface WrittenCheckPorts extends WrittenAskPorts {
   head(root: string): Promise<string | null>;
+  /** When the session first reached a checkout no check has looked at; null when nothing says. */
+  reached(input: WrittenCheckInput): Promise<Date | null>;
   commits(root: string, since: Date, deadlineAt: number): Promise<NewCommit[]>;
   files(root: string, commit: NewCommit, deadlineAt: number): Promise<WrittenFile[]>;
   rules: typeof writtenTextRules;
@@ -49,9 +52,12 @@ export interface WrittenCheckPorts extends WrittenAskPorts {
 export type WrittenCheckResult =
   /** HEAD could not be read, so whether it moved is not known; the next check looks again. */
   | "head_unknown"
-  /** Git could not say which commits are new; the record says so, and the next check looks again. */
+  /**
+   * Git could not say which commits are new. The record says so and the next check looks again; a
+   * checkout without a record gets none, so the next look at it is again its first.
+   */
   | "commits_unknown"
-  /** The checkout was seen for the first time, and nothing it held is judged. */
+  /** The checkout was seen for the first time, and the session made no commit there before. */
   | "first_look"
   /** No commit waits. */
   | "nothing_new"
@@ -149,12 +155,18 @@ export async function checkWrittenCommits(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   if (record?.head === head && !writtenCommitsWait(record, lookedAt, WRITTEN_CLAIM_EXPIRES_MS))
     return "nothing_new";
+  // A command can commit in a checkout before any call runs there. What was made since the session
+  // reached it is new; what it held before is not. Without a note, the report counts what is missed.
+  const since =
+    record === null
+      ? await ports.reached(input).catch(() => null)
+      : record.head === head
+        ? null
+        : new Date(record.lookedAt);
   const made =
-    record === null || record.head === head
+    since === null
       ? []
-      : await ports
-          .commits(executionRoot, new Date(record.lookedAt), ports.clock() + GIT_READS_MS)
-          .catch(() => null);
+      : await ports.commits(executionRoot, since, ports.clock() + GIT_READS_MS).catch(() => null);
   if (made === null) {
     await updateWrittenRecord(
       evidenceRoot,
@@ -168,14 +180,13 @@ export async function checkWrittenCommits(
     evidenceRoot,
     executionRoot,
     (current) => {
-      if (current === null)
-        return { record: firstWrittenRecord(executionRoot, head, lookedAt), result: null };
-      const next = claimWrittenCommits(
-        withNewCommits(current, head, made, lookedAt),
-        ports.now(),
-        WRITTEN_CLAIM_EXPIRES_MS,
-      );
-      return { record: next.record, result: next.claimed };
+      const looked =
+        current === null
+          ? firstWrittenRecord(executionRoot, head, lookedAt, made)
+          : withNewCommits(current, head, made, lookedAt);
+      const next = claimWrittenCommits(looked, ports.now(), WRITTEN_CLAIM_EXPIRES_MS);
+      const first = current === null && made.length === 0;
+      return { record: next.record, result: first ? null : next.claimed };
     },
     { waitMs: WRITTEN_CLAIM_LOCK_WAIT_MS },
   );
@@ -187,6 +198,7 @@ export async function checkWrittenCommits(
 
 const checkoutPorts = {
   head: checkedOutHead,
+  reached: (input: WrittenCheckInput) => reachedSince(input, input),
   commits: commitsMadeSince,
   files: writtenFilesOf,
   rules: writtenTextRules,

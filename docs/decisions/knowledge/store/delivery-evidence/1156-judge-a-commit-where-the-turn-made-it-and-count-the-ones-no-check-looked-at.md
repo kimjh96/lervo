@@ -1,0 +1,61 @@
+# ADR-1156: Judge a commit where the turn made it, and count the ones no check looked at
+
+Status: `accepted`
+Decision date: 2026-12-31
+Amends: [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (which checkouts are looked at, what a first look judges, and what the report counts), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Related: [ADR-0913](../../../execution/grounding/0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (the notes this reads), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), [ADR-1123](1123-follow-a-break-of-committed-text-where-its-agent-went.md), pli_1448c8b201e713e183b3ea38, pli_660604cbffeebdba0fcff110
+
+## Context
+
+ADR-0968 judges what a commit wrote. It looks at the checkout a session's shell stands in, once a call there has been answered. Its record was compared with Git's own log of `HEAD` in every checkout, on the installed CLI, from 2026-12-29T00:00Z to 2026-12-30T20:30Z:
+
+| Project | Commits made | Judged | Dropped by the record's bound | In no record |
+| ------- | ------------ | ------ | ----------------------------- | ------------ |
+| first   | 833          | 689    | 141                           | 3            |
+| second  | 373          | 315    | 0                             | 58           |
+
+Commits of checkouts that were removed are not in the table: Git still names 7 and 6 in the logs of their branches, and whether they were judged is unknown.
+
+- **Cause: the commit was made in a checkout where the shell did not stand.** An agent of the second project keeps several worktrees and commits with `cd <worktree> && git commit`. No later call may run there. Of 57 of the 58, a shell call that made the commit was found for 27, and 23 of those ran from another checkout. For 30 no call was found; a script that runs apart from the session may have made them, which was not confirmed.
+- **A first look hid the commit for good.** When a later call did run in that checkout, the check saw it for the first time and took everything there for old.
+- **The report said nothing of it.** `lervo knowledge rules violations` showed 0 commits waiting, because it counts only commits that are in a record.
+- For 37 of the 57, more than half of the added lines were in no judged commit. In 12 every added line was also in one, as when work is rebased.
+
+## Decision
+
+- **A turn's end also looks where the turn's calls reached.** Before each call runs, ADR-0913 already notes every checkout the call may change, such as the one a `cd` or a `git -C` names. After the answer of a `Stop`, the check of new commits runs in each of those, beside the session's own checkout and those with breaks to follow (`apps/cli/src/written-text-stop.ts`, `apps/cli/src/written-reached-checkouts.ts`). The notes of the turn before are read as well, for a command that committed after its turn had ended.
+- **A first look judges what was committed since the session reached the checkout.** The note's time comes before the command that commits. What the checkout held before it stays old, and a checkout no note names is looked at as before.
+- **The report counts what no record holds.** It compares Git's log of `HEAD` in each checkout with the records, and prints the number of commits, the number of checkouts, and how many could not be read (`apps/cli/src/written-unjudged-commits.ts`, `apps/cli/src/written-break-report.ts`). It counts commits of anyone, a person's included, since Git does not say who made one. Commits a full record dropped stay in that record's own count.
+- No tool call waits longer, and nothing new is kept.
+
+## Failure meaning
+
+- Notes that cannot be read add no checkout to a turn's end, and the hook's error output says `written_breaks_unsettled`. Commits missed that way are in the report's count.
+- When Git cannot list the commits at a first look, no record is written, so the next look is again a first one.
+- When Git cannot list the checkouts, the report says that the number is unknown. A checkout whose log cannot be read is counted as not read, never as having none.
+
+## Cost
+
+The count is made only when someone runs the report. With 560 worktrees in the second project it took 4.8 to 6.4 s, and with 24 in the first 0.3 s, at a load average between 27 and 40. A checkout whose log was not written in the period starts no Git process. The whole command took 100 s with the count and 110 s without it, one run each, in the second project; why it is that slow was not looked into here.
+
+A commit found this way costs the same model calls as any other judged commit. At the rate above that is about one more for every five or six the second project had judged.
+
+## Rejected alternatives
+
+- **Looking at every worktree of the repository at a turn's end.** It would cost a read for each of 560, and would ask one agent about another's commits (ADR-0913 gives the same reason).
+- **A Git hook that reports each commit.** The second project has its own hook directory, and Lervo leaves a user-owned hook alone.
+- **Reading commands for the scripts they start.** It would grow with every new way to commit.
+
+## Side effects and limits
+
+- A commit another agent made in a checkout this turn reached is judged for this session, and this session is asked about its breaks. ADR-0968 already has this for a shared checkout; it can now happen in more of them. How often is not known.
+- A commit made by a script in a checkout no call named, or in a directory only the shell knows, as in `cd "$X"`, is still not judged. The report counts it.
+- A commit made in the same second as the note may have come before it, since Git's log keeps whole seconds.
+
+## Verification
+
+- `apps/cli/test/written-session-checkouts.test.ts`: a command commits in another worktree and no call runs there, and the turn's end judges it; a first call that comes after the commit judges that commit and not the older one; damaged notes are said.
+- `apps/cli/test/written-check.test.ts`: the first look with a note, with a Git that gives no answer, and with notes that cannot be read.
+- `apps/cli/test/written-unjudged-commits.test.ts` and `apps/cli/test/written-break-report.test.ts`: the count, a full record, a checkout that cannot be read, and the words.
+- The count from source gave 61 and 3 commits for the two projects from 2026-12-29T00:00Z on, the same as a separate script that read the logs.
+- After install, count one day of the second project again beside 58 of 373, with the tokens of the check and the breaks that were asked of an agent that did not make the commit.
