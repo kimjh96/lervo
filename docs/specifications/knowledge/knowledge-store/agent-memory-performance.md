@@ -361,6 +361,21 @@ The next form checked every row of the asking agent also for one subject. The la
 
 The rows of the last line were added straight to the file. `show` of all titles took a median of 89 and 82 ms of CPU time in the landed form, against 78 and 71 ms in the one before, 7 runs each; a run a little earlier gave 71 and 73 against 75 and 82, so the two are not told apart. `recall` was not measured again: the form before the landed one took 126 and 130 ms. The time of the installed commands is unknown until a release holds this change.
 
+### An index of words for recall
+
+`recall` still opened every current text of the asking agent and up to 512 replaced ones to search them. It now reads an index from each word to the agent's texts, and opens only those it returns ([ADR-1135](../../../decisions/knowledge/store/ledger/1135-search-an-agents-memory-by-an-index-of-its-words.md)).
+
+Measured on 2026-12-30 from built code, on two copies of the owner's store on the owner's Mac, 10 cores. One is the store as it was, in which the agent has 873 versions. In the other each of them stands again nine times, under a subject and with a text of its own, 7,917 current texts in all. Old and new code read in turn, a new process each, with seven queries: rare words, a path, a word nobody wrote, and a sentence with common words. The times leave out starting the process, loading its modules, and opening the store. Median / p95:
+
+| Copy                        | Reads of each | Texts opened, before | after   | CPU, before    | CPU, after | Wall, before     | Wall, after |
+| --------------------------- | ------------- | -------------------- | ------- | -------------- | ---------- | ---------------- | ----------- |
+| The store as it was         | 21            | 873                  | 0 to 10 | 127 / 139 ms   | 16 / 20 ms | 160 / 268 ms     | 18 / 29 ms  |
+| Ten times the agent's texts | 14            | 7,917                | 0 to 10 | 926 / 1,011 ms | 18 / 60 ms | 1,305 / 1,977 ms | 20 / 243 ms |
+
+The load average was 45 to 56 for the first line and 36 to 44 for the second. The results were the same in all 35 pairs. In the second copy the old code also said each time that 727 replaced texts were past its limit. The new code opened those in its first three recalls, and then nothing was left to look at.
+
+The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once. The time of the installed command is unknown until a release holds this change.
+
 ## The Git hook gate
 
 Lervo's Git hooks run `lervo knowledge gate` in a new process at every commit and push, under a 2-second watchdog. Past it, the hook lets the action run and records `failed_open` (pli_6867c925). On a loaded host the gate often ran past it. A profile of that process put about 30% of its time in compiling the CLI, 24% in folding the ledger from its first event, and 23% in loading every event validator. Three changes address the first two and a defect found while measuring them:

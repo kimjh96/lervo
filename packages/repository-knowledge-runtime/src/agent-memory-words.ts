@@ -1,4 +1,4 @@
-// The words an agent's text is found by (ADR-WORDS). A text never changes under its content hash,
+// The words an agent's text is found by (ADR-1135). A text never changes under its content hash,
 // so its words are read from it once; what is kept are hashes of them, never the text. Code that
 // finds a text by other words must raise the number in the name of the rows' file
 // (agent-memory-rows-database), so it never reads words made by other rules.

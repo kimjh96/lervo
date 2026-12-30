@@ -1,4 +1,4 @@
-// The texts an agent's words lead to (ADR-WORDS): which of them hold the words a recall asks for,
+// The texts an agent's words lead to (ADR-1135): which of them hold the words a recall asks for,
 // and what adding a text keeps. How the words and their texts are kept is agent-memory-word-rows',
 // and when a text is added is agent-memory-rows' and recall's.
 import type { DatabaseSync } from "node:sqlite";

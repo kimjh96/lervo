@@ -1,5 +1,5 @@
 // The words of an agent's texts and, for each word, its texts in the order a recall answers in
-// (ADR-WORDS). Both orders are chains, in which each row names the one after it: reading a part of
+// (ADR-1135). Both orders are chains, in which each row names the one after it: reading a part of
 // one tells whether a row of that part was lost, and a new row touches its neighbours alone, so
 // neither costs what the agent wrote before. What a text is, and what a search does with the texts
 // of several words, is agent-memory-found-rows'.

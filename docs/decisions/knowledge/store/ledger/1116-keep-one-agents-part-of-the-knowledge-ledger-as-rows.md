@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
+Amended by: [ADR-1135](1135-search-an-agents-memory-by-an-index-of-its-words.md) (the rows also hold an index of words, the number over an agent's versions covers those no recall looked at, and the file is `rows-2.sqlite`)
 Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (agent memory in the store), [ADR-0969](0969-keep-each-codes-knowledge-ledger-fold-in-its-own-file.md) and [ADR-1017](1017-name-the-knowledge-ledger-fold-by-its-rules.md) (the kept fold), [the kept rows](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md#show-and-recall), `pli_2dcd4354`
 
 ## Context
@@ -47,4 +48,4 @@ Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge
 - `agent-memory-rows.test.ts` compares the rows with the ledger after each kind of write, added on and made at once. It covers a restored store, damage to the file, its tables, and its rows, a process killed before it made the tables, and a file that cannot be written. `agent-memory-recall.test.ts` covers replaced and unreadable texts.
 - On a copy of the owner's store, six processes made the rows at once, three times over: all 18 answers were right. A process was killed 12 times while it made them, and the next read was right each time.
 - [Times before and after](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#one-agents-rows-instead-of-the-ledger), at the size of the owner's store and at twice that size.
-- Not yet verified: the time of the installed commands, which needs a release that holds this change (`pli_2dcd4354`).
+- [Times of the installed commands](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#one-agents-rows-instead-of-the-ledger): 0.111.5, which holds this change, against 0.111.4.

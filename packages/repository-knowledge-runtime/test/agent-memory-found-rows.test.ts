@@ -93,20 +93,22 @@ function entry(
   };
 }
 
+const itemIdOf = (of: AgentMemoryEntry) => agentMemoryItemId(of.agentId, of.subject);
+
 /** Publishes one version that gives each entry its text, and takes `removed` away. */
 async function publish(
   storage: Store,
   entries: readonly AgentMemoryEntry[],
   removed: readonly AgentMemoryEntry[] = [],
+  idOf = itemIdOf,
 ) {
   const contents = new Map<string, Uint8Array>();
   const kind = "agent_memory" as const;
-  const itemIdOf = (of: AgentMemoryEntry) => agentMemoryItemId(of.agentId, of.subject);
   const changes = [
     ...entries.map((of) => {
       const bytes = serializeAgentMemoryEntry(of);
       contents.set(sha256(bytes), bytes);
-      return { itemId: itemIdOf(of), kind, contentHash: sha256(bytes) };
+      return { itemId: idOf(of), kind, contentHash: sha256(bytes) };
     }),
     ...removed.map((of) => ({ itemId: itemIdOf(of), kind, contentHash: null })),
   ];
@@ -138,11 +140,31 @@ function inRows(directory: string, sql: string) {
   }
 }
 
+/** What the index says, whatever numbers it gave its words and texts. */
+const index = (storage: Store) => [
+  inRows(
+    storage.directory,
+    `SELECT words.agent, hex(words.word) AS word, hex(next) AS next, count, newest_version,
+       found.version, content_hash, item_id, conversation, next_version
+     FROM words LEFT JOIN found ON found.word = words.number
+       LEFT JOIN texts ON texts.number = found.text
+     ORDER BY words.agent, words.word, found.version, content_hash`,
+  ),
+  inRows(storage.directory, "SELECT count(*) AS texts FROM texts"),
+  inRows(storage.directory, "SELECT * FROM versions ORDER BY version, item_id"),
+];
+
 /** A recall, and how many texts it opened. */
-async function recall(storage: Store, query: string, limit = 5, conversationId?: string) {
+async function recall(
+  storage: Store,
+  query: string,
+  limit = 5,
+  conversationId?: string,
+  agent = agentId,
+) {
   const get = vi.spyOn(storage.artifacts, "get");
   try {
-    const asked = { agentId, query, conversationId: conversationId ?? null, limit };
+    const asked = { agentId: agent, query, conversationId: conversationId ?? null, limit };
     const { results, ...missed } = await recallAgentMemory(storage, asked);
     return {
       found: results.map(({ entry: { text }, version, current, score }) => ({
@@ -270,6 +292,12 @@ it("answers as a search of every text does, after each kind of change", async ()
     compared += found.length;
   }
   expect(compared).toBeGreaterThan(50);
+  // Added on change by change, the index is the one that is made at once.
+  await recall(storage, "fold");
+  const added = index(storage);
+  inRows(storage.directory, "DELETE FROM head");
+  await recall(storage, "fold");
+  expect(index(storage)).toEqual(added);
 });
 
 const middle = (of: string) => `(SELECT ${of} FROM found ORDER BY ${of} LIMIT 1 OFFSET 20)`;
@@ -296,10 +324,12 @@ it.each([
   ["what was looked at", "UPDATE versions SET searched = 0"],
 ])("answers the same after losing %s", async (_name, sql) => {
   const { storage, first: answer } = await searched();
+  const before = index(storage);
   for (const statement of sql.split("; ")) inRows(storage.directory, statement);
   const again = await recall(storage, "slowly ledger", 3);
   expect({ ...again, opened: 0 }).toEqual({ ...answer, opened: 0 });
   // The rows were made again and serve the next recall.
+  expect(index(storage)).toEqual(before);
   expect((await recall(storage, "slowly ledger", 3)).opened).toBe(3);
 });
 
@@ -379,6 +409,49 @@ it("begins from a common word's newest texts and says when an older one could be
   expect(more.missed).toEqual({ ...nothingMissed, unsearched: 3 });
   // So could a text of a conversation that none of the newest is of.
   expect((await recall(storage, "fold", 1, conversations[1])).missed.unsearched).toBe(3);
+});
+
+it("sees a lost row past a word's newest texts when another word leads to its text", async () => {
+  const storage = await store();
+  await publish(storage, [entry("old/both", "Fold the ledger rarely.")]);
+  await publishMany(
+    storage,
+    Array.from({ length: WORD_TEXTS_LIMIT }, (_, count) => entry(`n/${count}`, "Fold it.")),
+  );
+  const found = (await recall(storage, "fold rarely", 1)).found;
+  expect(found).toMatchObject([{ text: "Fold the ledger rarely.", score: 2 }]);
+  inRows(storage.directory, "DELETE FROM found WHERE version = 1");
+  expect((await recall(storage, "fold rarely", 1)).found).toEqual(found);
+});
+
+it("finds a text in effect before another of its version that is not, also past the last", async () => {
+  const storage = await store();
+  const [gone, stays] = [entry("a/gone", "Fold it."), entry("b/stays", "Fold it too.")];
+  await publish(storage, [gone, stays]);
+  await publish(storage, [], [gone]);
+  expect((await recall(storage, "fold", 1)).found).toMatchObject([
+    { text: "Fold it too.", current: true },
+  ]);
+});
+
+it("leaves another agent's new texts for that agent's own recall to look at", async () => {
+  const { storage } = await searched();
+  const theirs = await recall(storage, "fold", 5, undefined, other);
+  expect(theirs.found).toMatchObject([{ text: "Fold it.", current: true }]);
+});
+
+it("finds no text of an item that its ID has proved another agent's since", async () => {
+  const storage = await store();
+  const theirs = entry("their/one", "Fold it.", { agentId: other });
+  const underTheirs = () => itemIdOf(theirs);
+  // A text of this agent under an ID that only the other agent's entry could have.
+  await publish(storage, [entry("mine/one", "Fold it as I do.")], [], underTheirs);
+  expect((await recall(storage, "fold")).found).toMatchObject([{ text: "Fold it as I do." }]);
+  await publish(storage, [theirs]);
+  expect((await recall(storage, "fold")).found).toEqual([]);
+  expect((await recall(storage, "fold", 5, undefined, other)).found).toMatchObject([
+    { text: "Fold it." },
+  ]);
 });
 
 it("answers the same when the rows cannot be kept", async () => {
