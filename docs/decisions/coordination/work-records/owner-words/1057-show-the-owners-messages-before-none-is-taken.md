@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0993](0993-name-the-owners-message-when-giving-work.md) (when `none` is taken, and which messages a refusal lists), [work commands](../../../../specifications/knowledge/work-records/commands.md), [Lervo rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
+Amended by: [ADR-1141](1141-show-the-owners-messages-for-each-work-given-with-none.md) (the digits after `none:` also come from the work's title)
 Related: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md), pli_06fcf30803d81607a68921f6, pli_4a87781eb6b64266fdc0ddc4, pli_b36f65575c7ea17330e2848b, pli_62ef8d1cf98041f1f9c19baa
 
 ## Context
