@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { getCompileCacheDir } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
@@ -41,12 +41,17 @@ it("keeps a CI job's files in its run", async () => {
 it.skipIf(process.platform === "win32" || process.getuid() === 0)(
   "keeps the files in the run where the checkout may not be written",
   async () => {
+    const choose = () => keptTestFiles(run, { kept, now: 0, env: {} });
     await mkdir(kept);
-    await chmod(kept, 0o500);
-    try {
-      expect(await keptTestFiles(run, { kept, env: {} })).toBe(resolve(run, "kept"));
-    } finally {
-      await chmod(kept, 0o700);
+    // First no folder can be made there; then there is one, and it may only be read.
+    for (const closed of [kept, resolve(kept, "0")]) {
+      await chmod(closed, 0o500);
+      try {
+        expect(await choose()).toBe(resolve(run, "kept"));
+      } finally {
+        await chmod(closed, 0o700);
+      }
+      expect(await choose()).toBe(resolve(kept, "0"));
     }
   },
 );
@@ -86,6 +91,20 @@ it("writes a module once for all runs, and anew only when its code changed", asy
   expect((await stat(a.id)).ino).toBe(written.ino);
   expect(await readFile((await later.vitenode.fetchResult("b", "ssr")).id, "utf8")).toBe("changed");
   expect(await readdir(kept)).toHaveLength(3);
+});
+
+it("writes a kept module again when its file no longer holds the code", async () => {
+  const project = () => projectOf({ a: { code: "one" } });
+  const read = async (vitest) => {
+    await shareModuleFiles(vitest, kept);
+    const { id } = await vitest.vitenode.fetchResult("a", "ssr");
+    return { id, code: await readFile(id, "utf8") };
+  };
+  const { id } = await read(project());
+  for (const damaged of ["", "onE"]) {
+    await writeFile(id, damaged);
+    expect(await read(project())).toEqual({ id, code: "one" });
+  }
 });
 
 it("leaves a module Node loads itself, and one without code, as they are", async () => {

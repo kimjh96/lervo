@@ -1,12 +1,25 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-/** The file in `directory` that holds exactly `code`, written only when no run wrote it before. */
+/** What `file` holds, or null when it is not there. */
+async function contentOf(file) {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * The file in `directory` that holds exactly `code`, written only when no run wrote it before. Its
+ * content is compared and not only its name: a host that loses power soon after a write can keep
+ * the name of an empty file, and an empty setup module would run tests without their private home.
+ */
 async function fileOf(directory, code) {
   const file = resolve(directory, createHash("sha256").update(code).digest("hex"));
-  if (existsSync(file)) return file;
+  if ((await contentOf(file)) === code) return file;
   // Another run may read or write the same file now, so it appears under its name only when whole.
   const partial = `${file}.${process.pid}`;
   await writeFile(partial, code);
