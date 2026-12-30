@@ -8,3 +8,9 @@ export {
   type InProcessCheckSlotPorts,
   underHostCheckSlot,
 } from "./check-slot-in-process.js";
+export {
+  hasBackgroundBand,
+  type ProgramCall,
+  programInBand,
+  type SchedulingBand,
+} from "./scheduling-band.js";

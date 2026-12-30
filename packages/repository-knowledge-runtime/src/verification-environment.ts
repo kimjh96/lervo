@@ -3,7 +3,11 @@ import { chmod, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 
-import { type InProcessCheckSlotPorts, underHostCheckSlot } from "@lervo/node-work-admission";
+import {
+  hostInProcessCheckSlotPorts,
+  type InProcessCheckSlotPorts,
+  underHostCheckSlot,
+} from "@lervo/node-work-admission";
 import {
   ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE,
   formatEnclosingKnowledgeTransaction,
@@ -11,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { runVerificationSuite } from "@lervo/verification";
 
+import { suiteJudgedOutsideTheBand } from "./suite-outside-the-band.js";
 import { toolEnvironment, type ToolEnvironmentDetection } from "./tool-environment.js";
 import { abandonUnpaidWorkOnUpgrade, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
@@ -96,13 +101,14 @@ async function enclosingTransactionVariables(
  * The wait for a slot yields to a waiting upgrade, as a background provider call does (ADR-0587):
  * the resident waits while it holds the host's full-cycle admission, and the cycle signal never
  * aborts for an upgrade. A yielded wait rejects with `knowledge_capacity_unavailable`, so the stage
- * waits for admission and runs again in a later cycle. Once admitted, the suite runs to its end.
+ * waits for admission and runs again in a later cycle. Once admitted, the suite runs to its end,
+ * under the same slot also when it is judged once more outside the background band (ADR-1151).
  */
 export async function runConvergenceVerificationSuite(
   input: Parameters<typeof runVerificationSuite>[0],
   environment: NodeJS.ProcessEnv,
   upgrade: UpgradePreemptionSource,
-  slots?: InProcessCheckSlotPorts,
+  slots: InProcessCheckSlotPorts = hostInProcessCheckSlotPorts(),
 ): ReturnType<typeof runVerificationSuite> {
   const yielded = new AbortController();
   const watch = abandonUnpaidWorkOnUpgrade(upgrade, (reason) => yielded.abort(reason));
@@ -118,10 +124,12 @@ export async function runConvergenceVerificationSuite(
     return await underHostCheckSlot(
       async () => {
         await stopWatching();
-        return runVerificationSuite(input, {
-          environment,
-          runnerVariables: await enclosingTransactionVariables(input.repositoryRoot),
-        });
+        const runnerVariables = await enclosingTransactionVariables(input.repositoryRoot);
+        return suiteJudgedOutsideTheBand(
+          input,
+          { environment, runnerVariables },
+          { run: runVerificationSuite, report: slots.report, platform: process.platform },
+        );
       },
       signal,
       slots,

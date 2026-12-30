@@ -334,6 +334,33 @@ describe("project verification", () => {
     ).rejects.toMatchObject({ code: "artifact_storage_failed" });
   });
 
+  it("starts each command through the call it is given, and records the command as declared", async () => {
+    const { root, artifacts } = await temporaryRepository();
+    const definition = suite([command("unit-tests", "process.exit(3)")]);
+    const input = {
+      suite: definition,
+      repositoryRoot: root,
+      repositoryRevision: REPOSITORY_REVISION,
+      captureRepositoryRevision: stableRepositoryRevision,
+      artifactStore: artifacts,
+    };
+    const plain = await runVerificationSuite(input);
+    const asked: unknown[] = [];
+    const started = await runVerificationSuite(input, {
+      startedAs: (program) => {
+        asked.push(program);
+        return { command: process.execPath, args: ["-e", "process.exit(0)"] };
+      },
+    });
+    const [declared] = definition.commands;
+    expect(asked).toEqual([{ command: declared!.executable, args: declared!.arguments }]);
+    expect(plain.result.commands[0]).toMatchObject({ status: "failed", exitCode: 3 });
+    expect(started.result.commands[0]).toMatchObject({
+      status: "passed",
+      commandDigest: plain.result.commands[0]!.commandDigest,
+    });
+  });
+
   it("tells every command what the runner itself knows, whatever the command declares", async () => {
     const { root, artifacts } = await temporaryRepository();
     const print = "process.stdout.write(`${process.env.RUNNER_NOTE}:${process.env.UNDECLARED}`)";
