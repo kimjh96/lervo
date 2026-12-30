@@ -17,6 +17,8 @@ const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** The records kept, one for each answered document; a file with more is not one Lervo wrote. */
 const MAXIMUM_KEPT_RECORDS = 4_096;
+/** The files one answer may cite as its evidence; a record with more is left out. */
+const MAXIMUM_CITED_EVIDENCE = 256;
 /** The form of the file that holds the records; a reader takes no other. */
 const KEPT_RECORDS_SCHEMA_VERSION = 1;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -105,7 +107,7 @@ async function keptRecords(root: string): Promise<Record[] | null> {
           a.dependency.unread.every((path) => typeof path === "string"))) &&
       (a.dependency.question === undefined || question(a.dependency.question)) &&
       Array.isArray(a.dependency.evidence) &&
-      a.dependency.evidence.length <= 256 &&
+      a.dependency.evidence.length <= MAXIMUM_CITED_EVIDENCE &&
       a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
       sha256(canonicalJson(a)) === record.receiptHash
     );
