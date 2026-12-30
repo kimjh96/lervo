@@ -32,6 +32,7 @@ import {
   type KnowledgeStoreHead,
   type LearnedAgentMemory,
 } from "./agent-memory-rows-draft.js";
+import { searchedTextNumber, type SearchedAgentText } from "./agent-memory-words.js";
 import { eventsSince } from "./knowledge-store-events-since.js";
 import { readKnowledgeStoreAtPlace } from "./knowledge-store.js";
 
@@ -206,18 +207,98 @@ export function readAgentMemoryVersionRows(
   storage: KnowledgeStoreStorage,
   agentId: string,
 ): AgentMemoryVersionRow[] {
-  return withRows(storage, (database) =>
-    [agentId, UNKNOWN_OWNER].flatMap((owner) => {
-      const rows = all<Omit<AgentMemoryVersionRow, "contentHash"> & { contentHash: string | null }>(
-        database,
-        `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, version, content_hash AS contentHash
+  return withRows(storage, (database) => heldVersions(database, agentId));
+}
+
+function heldVersions(database: DatabaseSync, agentId: string): AgentMemoryVersionRow[] {
+  return [agentId, UNKNOWN_OWNER].flatMap((owner) => {
+    const rows = all<Omit<AgentMemoryVersionRow, "contentHash"> & { contentHash: string | null }>(
+      database,
+      `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, version, content_hash AS contentHash
          FROM versions WHERE owner = ? ORDER BY version`,
-        owner,
-      );
-      requireHeld(database, versionsOf(owner), rows);
-      return rows.flatMap(({ contentHash, ...row }) =>
-        contentHash === null ? [] : [{ ...row, contentHash }],
-      );
+      owner,
+    );
+    requireHeld(database, versionsOf(owner), rows);
+    return rows.flatMap(({ contentHash, ...row }) =>
+      contentHash === null ? [] : [{ ...row, contentHash }],
+    );
+  });
+}
+
+/** What `agentId`'s texts are found by, by content hash, each row checked against its number. */
+function searchedTexts(database: DatabaseSync, agentId: string): Map<string, SearchedAgentText> {
+  const rows = all<SearchedAgentText & { held: string }>(
+    database,
+    `SELECT content_hash AS contentHash, conversation AS conversationId, words, held
+     FROM searched WHERE agent = ?`,
+    agentId,
+  );
+  return new Map(
+    rows.map(({ held, ...text }) => {
+      if (searchedTextNumber(agentId, text) !== held)
+        throw new AgentMemoryRowsDamaged("The words of an agent's text are not what was written.");
+      return [text.contentHash, text];
+    }),
+  );
+}
+
+/** A version as a search looks at it: `searched` is null until a recall opened its text. */
+export interface AgentMemorySearchRow extends AgentMemoryVersionRow {
+  /** Whether its text is the one its item holds now. */
+  readonly current: boolean;
+  readonly searched: SearchedAgentText | null;
+}
+
+/** The versions `readAgentMemoryVersionRows` gives, each with what a recall kept of its text. */
+export function readAgentMemorySearchRows(
+  storage: KnowledgeStoreStorage,
+  agentId: string,
+): AgentMemorySearchRow[] {
+  return withRows(storage, (database) => {
+    const texts = searchedTexts(database, agentId);
+    const now = new Map(
+      [agentId, UNKNOWN_OWNER].flatMap((owner) =>
+        heldItems(database, owner, false).map((item) => [item.itemId, item.contentHash] as const),
+      ),
+    );
+    return heldVersions(database, agentId).map((row) => ({
+      ...row,
+      current: now.get(row.itemId) === row.contentHash,
+      searched: texts.get(row.contentHash) ?? null,
+    }));
+  });
+}
+
+/**
+ * Keeps what `agentId`'s newly opened texts are found by, and drops what no recall of it looks at
+ * any more, so the rows stay within what one recall searches.
+ */
+export function keepSearchedAgentTexts(
+  storage: KnowledgeStoreStorage,
+  agentId: string,
+  opened: readonly SearchedAgentText[],
+  looked: readonly { readonly contentHash: string }[],
+): void {
+  if (opened.length === 0) return;
+  const wanted = new Set(looked.map(({ contentHash }) => contentHash));
+  withAgentMemoryDatabase(storage, (database) =>
+    transaction(database, "BEGIN IMMEDIATE", () => {
+      const drop = database.prepare("DELETE FROM searched WHERE agent = ? AND content_hash = ?");
+      for (const { contentHash } of all<{ contentHash: string }>(
+        database,
+        "SELECT content_hash AS contentHash FROM searched WHERE agent = ?",
+        agentId,
+      ))
+        if (!wanted.has(contentHash)) drop.run(agentId, contentHash);
+      const keep = database.prepare("INSERT OR REPLACE INTO searched VALUES (?, ?, ?, ?, ?)");
+      for (const text of opened)
+        keep.run(
+          agentId,
+          text.contentHash,
+          text.conversationId,
+          text.words,
+          searchedTextNumber(agentId, text),
+        );
     }),
   );
 }

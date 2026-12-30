@@ -131,6 +131,21 @@ async function readOneAgent(
   return { entries, unreadable };
 }
 
+/** The current entries of those of `itemIds` that are `agentId`'s; no other text is opened. */
+export async function readAgentMemoryItems(
+  storage: KnowledgeStoreStorage,
+  agentId: string,
+  itemIds: readonly string[],
+): Promise<StoredAgentMemory[]> {
+  if (itemIds.length === 0) return [];
+  const wanted = new Set(itemIds);
+  const items = readAgentMemoryRows(storage, agentId, null).flatMap(({ contentHash, ...row }) =>
+    contentHash === null || !wanted.has(row.itemId) ? [] : [{ ...row, contentHash }],
+  );
+  const { entries } = await readItems(storage, items);
+  return entries.filter(({ entry }) => entry.agentId === agentId);
+}
+
 /**
  * An agent's current entries, or every agent's for `null`, newest first. For one agent, only its own
  * rows of the store and texts are read, and texts no read opened yet to tell whose they are. An

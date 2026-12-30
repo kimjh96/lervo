@@ -25,15 +25,20 @@ import { failureCode } from "./work-ledger-fold-database.js";
 
 const DIRECTORY = "agent-memory";
 /**
- * The file, named by the form of its rows: code that keeps them in another form, or reads the
- * store's events into them by other rules, must name another, so it never reads these.
+ * The file, named by the form of its rows: code that keeps them in another form, reads the store's
+ * events into them by other rules, or finds a text by other words must name another, so it never
+ * reads these.
  */
-const FILE = "rows-1.sqlite";
+const FILE = "rows-2.sqlite";
 const FILE_PARTS = ["", "-wal", "-shm"] as const;
 /** Why the rows were last not kept, outside their directory, which may be what refused them. */
 const NOTE = "agent-memory-rows-unkept.json";
-/** What kept each item's agent before the rows did; making the rows removes it (rule_018e7ae8). */
-const REPLACED = [join(DIRECTORY, "owners.json"), "agent-memory-owners-unkept.json"] as const;
+/** What earlier code kept instead; making the rows removes it (rule_018e7ae8). */
+const REPLACED = [
+  join(DIRECTORY, "owners.json"),
+  "agent-memory-owners-unkept.json",
+  ...FILE_PARTS.map((part) => join(DIRECTORY, `rows-1.sqlite${part}`)),
+];
 /** How long a read waits for another process's write before it answers without the file. */
 const BUSY_TIMEOUT_MS = 2_000;
 
@@ -57,6 +62,9 @@ const FORM = [
   `CREATE TABLE rules (
     item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID`,
   "CREATE TABLE requests (request_id TEXT PRIMARY KEY) WITHOUT ROWID",
+  `CREATE TABLE searched (
+    agent TEXT NOT NULL, content_hash TEXT NOT NULL, conversation TEXT, words BLOB NOT NULL,
+    held TEXT NOT NULL, PRIMARY KEY (agent, content_hash)) WITHOUT ROWID`,
 ] as const;
 
 /** Runs `run` in one transaction that `begin` starts, and undoes it when `run` fails. */
