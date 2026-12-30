@@ -1,6 +1,6 @@
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,9 +26,8 @@ import { sha256 } from "../src/integrity.js";
 import { replacesOnlyLervoBytes } from "../src/knowledge-build-state.js";
 import { recordedGeneratedKnowledgePaths } from "../src/recorded-generations.js";
 import {
-  WRITE_RECORD_NAME,
-  WRITE_RECORD_VERSION,
-  writeFolderPrefix,
+  createStructuralWriteFolder,
+  recordStructuralWrite,
 } from "../src/unfinished-structural-writes.js";
 
 const STATE = lervoRelativePaths.knowledgeState;
@@ -73,11 +72,18 @@ async function copyOfBase(): Promise<string> {
   return root;
 }
 
-const WRITERS = [process.pid, process.ppid, ENDED_PID].map(writeFolderPrefix);
-const writeFolders = async (root: string) =>
-  (await readdir(resolve(root, STATE))).filter((name) =>
-    WRITERS.some((prefix) => name.startsWith(prefix)),
-  );
+/** The folders of writes: what a repository without an unfinished one does not hold. */
+async function writeFolders(root: string): Promise<string[]> {
+  const ended = await readdir(resolve(base, STATE));
+  return (await readdir(resolve(root, STATE))).filter((name) => !ended.includes(name));
+}
+
+/** Gives a folder of this process to another one, by the process ID in its name. */
+async function giveTo(pid: number, folder: string): Promise<string> {
+  const given = folder.replace(`-${process.pid}-`, `-${pid}-`);
+  await rename(folder, given);
+  return given;
+}
 
 /** Leaves the write as a kill right before its nth move leaves it. Answers its folder. */
 async function killedWrite(root: string, before: number): Promise<string> {
@@ -89,9 +95,7 @@ async function killedWrite(root: string, before: number): Promise<string> {
   await Promise.race([reached, ended.then(() => Promise.reject(new Error("not killed")))]);
   Object.assign(kill, { before: 0, moves: 0 });
   const [own] = (await writeFolders(root)).filter((name) => !earlier.includes(name));
-  const left = own!.replace(writeFolderPrefix(process.pid), writeFolderPrefix(ENDED_PID));
-  await rename(resolve(root, STATE, own!), resolve(root, STATE, left));
-  return resolve(root, STATE, left);
+  return giveTo(ENDED_PID, resolve(root, STATE, own!));
 }
 
 /** Every generated file with its bytes. The impact report also tells what the last write was. */
@@ -182,17 +186,16 @@ it("does not take a person's page for Lervo's because a killed write was to repl
 
 it("leaves a path that only the record names to a person's document", async () => {
   const root = await copyOfBase();
-  const [folder, page, ours] = [
-    `${writeFolderPrefix(ENDED_PID)}record`,
-    "docs/notes.md",
-    "# Lervo's page\n",
-  ];
-  const files = [{ path: page, hashes: [sha256(ours)] }];
-  await mkdir(resolve(root, STATE, folder));
-  await writeFile(
-    resolve(root, STATE, folder, WRITE_RECORD_NAME),
-    JSON.stringify({ schemaVersion: WRITE_RECORD_VERSION, files }),
-  );
+  const [page, ours] = ["docs/notes.md", "# Lervo's page\n"];
+  await recordStructuralWrite(await createStructuralWriteFolder(root), [
+    {
+      path: page,
+      action: "create",
+      ownership: "lervo_generated",
+      mediaType: "text/markdown",
+      desiredHash: sha256(ours),
+    },
+  ]);
   const isGenerated = async () => (await recordedGeneratedKnowledgePaths(root)).has(page);
   await writeFile(resolve(root, page), ours);
   expect(await isGenerated()).toBe(true);
@@ -211,14 +214,15 @@ it("keeps the folder of a killed write that holds a person's save", async () => 
 
 it("deletes a folder without a record, and keeps one that runs or cannot be read", async () => {
   const root = await copyOfBase();
-  const [staged, running, unreadable] = [
-    `${writeFolderPrefix(ENDED_PID)}staged`,
-    `${writeFolderPrefix(process.ppid)}running`,
-    `${writeFolderPrefix(ENDED_PID)}unread`,
-  ];
-  for (const name of [staged, running, unreadable])
-    await mkdir(resolve(root, STATE, name, "new"), { recursive: true });
-  await writeFile(resolve(root, STATE, unreadable, WRITE_RECORD_NAME), "{");
+  const unreadable = await killedWrite(root, 1);
+  const [record] = (await readdir(unreadable, { withFileTypes: true })).filter((entry) =>
+    entry.isFile(),
+  );
+  await writeFile(resolve(unreadable, record!.name), "{");
+  await giveTo(ENDED_PID, await createStructuralWriteFolder(root));
+  const running = await giveTo(process.ppid, await createStructuralWriteFolder(root));
   await write(root);
-  expect((await writeFolders(root)).sort()).toEqual([running, unreadable].sort());
+  expect((await writeFolders(root)).sort()).toEqual(
+    [running, unreadable].map((folder) => basename(folder)).sort(),
+  );
 });

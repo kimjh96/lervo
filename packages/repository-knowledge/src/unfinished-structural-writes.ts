@@ -11,9 +11,8 @@ import type { KnowledgeMigrationOperation } from "./types.js";
 /** The folder of one write names its process, so a later write knows whether it still runs. */
 const WRITE_FOLDER_PREFIX = "apply-";
 const WRITE_FOLDER = new RegExp(`^${WRITE_FOLDER_PREFIX}(?<pid>[1-9][0-9]*)-[^-]+$`, "u");
-/** Exported for the package's tests, which leave such a record as a killed write does. */
-export const WRITE_RECORD_NAME = "writes.json";
-export const WRITE_RECORD_VERSION = 1;
+const WRITE_RECORD_NAME = "writes.json";
+const WRITE_RECORD_VERSION = 1;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
 /** One file of a generation being written, with the hashes of the bytes in it that are Lervo's own. */
@@ -22,16 +21,11 @@ export interface StructuralWriteFile {
   hashes: string[];
 }
 
-/** What the folder name of a write by `pid` begins with. */
-export function writeFolderPrefix(pid: number): string {
-  return `${WRITE_FOLDER_PREFIX}${pid}-`;
-}
-
 /** Makes the folder one write stages its files in and moves the replaced ones to. */
 export async function createStructuralWriteFolder(root: string): Promise<string> {
   const parent = resolve(root, lervoRelativePaths.knowledgeState);
   await mkdir(parent, { recursive: true });
-  return mkdtemp(join(parent, writeFolderPrefix(process.pid)));
+  return mkdtemp(join(parent, `${WRITE_FOLDER_PREFIX}${process.pid}-`));
 }
 
 /**
