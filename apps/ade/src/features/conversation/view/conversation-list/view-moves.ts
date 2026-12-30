@@ -98,8 +98,9 @@ class ViewWatch {
   /** Whether the list holds the view at its end, and how it last let it go. */
   private held = true;
   private left: EndLeft | null = null;
-  /** When a wheel or a key last turned up. */
+  /** When a wheel or a key last turned up, and when one last turned down. */
   private turnedUpAt = -Infinity;
+  private turnedDownAt = -Infinity;
   private place = new Place();
   private spare = new Place();
   private readAt = 0;
@@ -148,10 +149,19 @@ class ViewWatch {
    * the list may have followed again.
    */
   readonly judged = (atEnd: boolean, up: boolean): void => {
-    if (this.held && !atEnd)
-      this.left = { up, turnedUp: performance.now() - this.turnedUpAt <= BEFORE_MS };
+    if (this.held && !atEnd) {
+      const since = performance.now() - BEFORE_MS;
+      const turnedUp = this.turnedUpAt >= since;
+      this.left = { up, turnedUp, turnedDown: this.turnedDownAt >= since };
+    }
     this.held = atEnd;
   };
+
+  /** Notes a wheel or a key heard at `at` that turns the list by `deltaY`, down when positive. */
+  private turns(deltaY: number, at: number): void {
+    if (deltaY < 0) this.turnedUpAt = at;
+    if (deltaY > 0) this.turnedDownAt = at;
+  }
 
   /** Takes "Jump to latest" as the page draws it, and null once it is gone. */
   readonly jump = (button: Element | null): void => {
@@ -201,7 +211,7 @@ class ViewWatch {
     const pressed = (event: KeyboardEvent) => {
       const at = performance.now();
       this.input = { kind: "key", at };
-      if ((turnOfKey(event, scroller)?.deltaY ?? 0) < 0) this.turnedUpAt = at;
+      this.turns(turnOfKey(event, scroller)?.deltaY ?? 0, at);
     };
     const pointed = () => {
       this.input = { kind: "pointer", at: performance.now() };
@@ -211,7 +221,7 @@ class ViewWatch {
     const turned = ({ timeStamp, deltaY }: WheelEvent) => {
       const at = performance.now();
       this.input = { kind: "wheel", at };
-      if (deltaY < 0) this.turnedUpAt = at;
+      this.turns(deltaY, at);
       this.scroll?.wheel({ at, ageMs: at - timeStamp, delta: deltaY }, Date.now());
       // A wheel that moves nothing still ends with the frames after it.
       this.wake();

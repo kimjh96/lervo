@@ -58,6 +58,8 @@ export interface JumpShown {
    */
   readonly up: boolean;
   readonly turnedUp: boolean;
+  /** Whether one that turns down was heard in the same time. */
+  readonly turnedDown: boolean;
   /** How far the view had just scrolled by the list's writes, and by anything else; down is positive. */
   readonly written: number;
   readonly read: number;
