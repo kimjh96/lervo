@@ -70,6 +70,31 @@ describe("a live page over saved rows that lack some of its own (pli_c8d06525)",
     expect(landed(saved, live).rows.slice(2)).toEqual(["a", "b", "ok"]);
   });
 
+  it("gives a saved row to one message, when two say the same", () => {
+    const { rows, names, added } = landed(["a", "ok"], ["a", "ok", "ok"]);
+    expect(rows).toEqual(["a", "ok", null]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(added).toEqual(["item_2"]);
+  });
+
+  it("gives no row to an item of another kind at the same moment", () => {
+    const saved = withSavedPage(
+      page([
+        { text: "a", at: 1 },
+        { text: "b", at: 2 },
+      ]),
+    );
+    const live = page([
+      { text: "a", at: 1 },
+      { text: "b", at: 2 },
+    ]);
+    const [first, last] = live.items;
+    if (first === undefined || last === undefined) throw new Error("two items");
+    const asked = { ...last, kind: "user_message" as const, text: "c" };
+    const { window } = withLivePage(saved, { ...live, items: [first, asked] }, "saved", true);
+    expect(window.items.map(rowOf)).toEqual(["saved:item_0", "item_1"]);
+  });
+
   it("lets nothing arrive above the first saved row, before a person watches, or without a shared row", () => {
     expect(landed(["b", "c"], ["a", "b", "c"]).added).toEqual([]);
     expect(landed(["a", "c"], ["a", "b", "c"], false).added).toEqual([]);

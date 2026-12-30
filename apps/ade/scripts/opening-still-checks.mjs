@@ -18,6 +18,15 @@ const WATCHED_MS = 700;
 /** How many rows the live page holds after the saved ones. */
 const ADDED = 3;
 
+/** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
+const LANDED_MS = 900;
+const SCROLLED_MS = 300;
+/** How far up the reader stands as the live page lands: at the end, and most of a view above it. */
+const UP_PX = [0, 600];
+/** The frames within which the rows of a live page have mounted. */
+const MOUNT_FRAMES = 5;
+/** The fewest rows that must stay in view for a check to judge them. */
+const LEAST_ROWS = 4;
 /** How far a row in view may stand from its place while no arriving row has opened yet, in px. */
 const STILL_PX = 1;
 
@@ -57,7 +66,7 @@ const pagesThatDiffer = ({ missing, changed }) => {
  */
 const landOver = (page, theme, { saved, live }, up) =>
   page.evaluate(
-    async ([mode, before, after, back, watched]) => {
+    async ([mode, before, after, back, waits]) => {
       const driver = globalThis.__mainArea;
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -72,16 +81,16 @@ const landOver = (page, theme, { saved, live }, up) =>
       };
       driver.open(mode);
       driver.bringLanes([before]);
-      await pause(900);
+      await pause(waits.landed);
       if (back > 0) {
         log().scrollBy(0, -back);
-        await pause(300);
+        await pause(waits.scrolled);
       }
       const first = inView();
       driver.resumeWith(after);
       // The rows mount within these frames, and each entrance is put back to its start.
       const moves = new Set();
-      for (let count = 0; count < 5; count += 1) {
+      for (let count = 0; count < waits.frames; count += 1) {
         await frame();
         for (const move of log().getAnimations({ subtree: true })) moves.add(move);
         for (const move of moves) {
@@ -95,7 +104,7 @@ const landOver = (page, theme, { saved, live }, up) =>
       );
       const stayed = first.filter(([name]) => held.has(name)).length;
       for (const move of moves) move.play();
-      await pause(watched);
+      await pause(waits.watched);
       return {
         went: Math.max(...went),
         stayed,
@@ -105,7 +114,13 @@ const landOver = (page, theme, { saved, live }, up) =>
           .map(([name]) => name),
       };
     },
-    [theme, saved, live, up, WATCHED_MS],
+    [
+      theme,
+      saved,
+      live,
+      up,
+      { landed: LANDED_MS, scrolled: SCROLLED_MS, frames: MOUNT_FRAMES, watched: WATCHED_MS },
+    ],
   );
 
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
@@ -171,7 +186,7 @@ export const openingStillChecks = (theme) =>
     ],
   ]).concat(
     Object.entries(DIFFERS).flatMap(([what, differs]) =>
-      [0, 600].map((up) => [
+      UP_PX.map((up) => [
         `a live page with ${what} carries no row in view at once, ${up} px above the end, in ${theme}`,
         async (page) => {
           const { went, stayed, before, after } = await landOver(
@@ -181,7 +196,7 @@ export const openingStillChecks = (theme) =>
             up,
           );
           const told = `${theme}: ${JSON.stringify({ went, stayed, before, after })}`;
-          assert.ok(stayed > 3, `${told}: too few rows in view to judge`);
+          assert.ok(stayed >= LEAST_ROWS, `${told}: too few rows in view to judge`);
           assert.equal(new Set(after).size, after.length, `${told}: a row shows twice`);
           const numbers = after.map((name) => Number(name.slice(4)));
           assert.deepEqual(

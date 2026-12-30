@@ -49,3 +49,10 @@ it("does not count a window that shares no row with the one before", () => {
 it("counts a page that lands after the window dropped items", () => {
   expect(counts([50, 150], [60, 160], [10, 160])).toEqual([0, 0, 1]);
 });
+
+it("counts no page when the first row keeps its name and its item has another ID", () => {
+  const named = items(5, 8).map((item, at) => ({ ...item, rowId: `saved:item_${at}` }));
+  expect(
+    countsOf([items(0, 3).map((item) => ({ ...item, rowId: `saved:${item.itemId}` })), named]),
+  ).toEqual([0, 0]);
+});
