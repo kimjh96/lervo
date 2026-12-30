@@ -280,7 +280,8 @@ export function observationHealth(
  * count, a pending cross-check, a cross-check disagreement (whose finding regenerates once), and
  * documents whose names are not dated yet (ADR-1066) or whose history is half read (ADR-1152) keep the
  * stage running, and so does a question given up now, in whose place the next observation may raise
- * a smaller one (ADR-1125).
+ * a smaller one (ADR-1125). A finding closed from its receipt may have stood before another question
+ * of its document (ADR-1148).
  */
 export function nothingLeftToRun(cycle: {
   deferred: string | null;
@@ -288,6 +289,7 @@ export function nothingLeftToRun(cycle: {
   crossChecks: { pending: boolean; disagreements: number };
   findingWork: { disagreements: number; standbyTaken: number; givenUp: number };
   observation: Pick<DocumentFreshnessObservation, "codeNames" | "pathHistory">;
+  closed: number;
 }): boolean {
   const { codeNames, pathHistory } = cycle.observation;
   const namesWait = codeNames?.status === "read" && codeNames.waitingDocuments > 0;
@@ -298,6 +300,7 @@ export function nothingLeftToRun(cycle: {
     !cycle.crossChecks.pending &&
     !namesWait &&
     !historyLeft &&
+    cycle.closed === 0 &&
     cycle.findingWork.givenUp === 0 &&
     cycle.crossChecks.disagreements + cycle.findingWork.disagreements === 0
   );

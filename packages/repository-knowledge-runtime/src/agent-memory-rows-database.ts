@@ -25,15 +25,20 @@ import { failureCode } from "./work-ledger-fold-database.js";
 
 const DIRECTORY = "agent-memory";
 /**
- * The file, named by the form of its rows: code that keeps them in another form, or reads the
- * store's events into them by other rules, must name another, so it never reads these.
+ * The file, named by the form of its rows: code that keeps them in another form, reads the store's
+ * events into them by other rules, or finds a text by other words must name another, so it never
+ * reads these.
  */
-const FILE = "rows-1.sqlite";
+const FILE = "rows-2.sqlite";
 const FILE_PARTS = ["", "-wal", "-shm"] as const;
 /** Why the rows were last not kept, outside their directory, which may be what refused them. */
 const NOTE = "agent-memory-rows-unkept.json";
-/** What kept each item's agent before the rows did; making the rows removes it (rule_018e7ae8). */
-const REPLACED = [join(DIRECTORY, "owners.json"), "agent-memory-owners-unkept.json"] as const;
+/** What earlier code kept instead; making the rows removes it (rule_018e7ae8). */
+const REPLACED = [
+  join(DIRECTORY, "owners.json"),
+  "agent-memory-owners-unkept.json",
+  ...FILE_PARTS.map((part) => join(DIRECTORY, `rows-1.sqlite${part}`)),
+];
 /** How long a read waits for another process's write before it answers without the file. */
 const BUSY_TIMEOUT_MS = 2_000;
 
@@ -51,12 +56,24 @@ const FORM = [
   "CREATE INDEX items_owner ON items (owner, proven)",
   `CREATE TABLE versions (
     item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT, owner TEXT NOT NULL,
-    PRIMARY KEY (item_id, version)) WITHOUT ROWID`,
-  "CREATE INDEX versions_owner ON versions (owner)",
+    searched INTEGER NOT NULL, PRIMARY KEY (item_id, version)) WITHOUT ROWID`,
+  "CREATE INDEX versions_owner ON versions (owner, searched)",
   "CREATE TABLE owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID",
   `CREATE TABLE rules (
     item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID`,
   "CREATE TABLE requests (request_id TEXT PRIMARY KEY) WITHOUT ROWID",
+  `CREATE TABLE texts (
+    number INTEGER PRIMARY KEY, agent TEXT NOT NULL, content_hash TEXT NOT NULL,
+    item_id TEXT NOT NULL, version INTEGER NOT NULL, conversation TEXT, held TEXT NOT NULL,
+    UNIQUE (agent, content_hash))`,
+  `CREATE TABLE words (
+    number INTEGER PRIMARY KEY, agent TEXT NOT NULL, word BLOB NOT NULL, next BLOB NOT NULL,
+    count INTEGER NOT NULL, newest_version INTEGER NOT NULL, newest_text INTEGER NOT NULL,
+    held TEXT NOT NULL, UNIQUE (agent, word))`,
+  `CREATE TABLE found (
+    word INTEGER NOT NULL, version INTEGER NOT NULL, text INTEGER NOT NULL,
+    next_version INTEGER NOT NULL, next_text INTEGER NOT NULL,
+    PRIMARY KEY (word, version, text)) WITHOUT ROWID`,
 ] as const;
 
 /** Runs `run` in one transaction that `begin` starts, and undoes it when `run` fails. */
@@ -147,37 +164,51 @@ function damaged(error: unknown): boolean {
 }
 
 /**
- * Runs `use` on the rows kept beside `storage`, which are made again when they do not read. When
- * the file cannot be used at all, `use` runs on rows this process makes in memory, so the answer is
- * the same and only its cost is not, and why is noted beside the store until the file serves again.
+ * The rows of one store as one read uses them, however often it does: those kept beside the store,
+ * which are made again when they do not read, or, once that file could not be used, rows this process
+ * makes in memory. The answer is then the same and only its cost is not, and why is noted beside the
+ * store until the file serves again. A read that went on in memory stays there: another process's
+ * write lock stops writes and not reads, so the file would answer without what this read kept.
  */
-export function withAgentMemoryDatabase<T>(
-  storage: KnowledgeStoreStorage,
-  use: (database: DatabaseSync) => T,
-): T {
-  const { directory } = storage;
-  if (directory === undefined) return use(memoryDatabase(storage));
-  const note = join(directory, NOTE);
-  try {
-    let answer: T;
+export class AgentMemoryRowsPlace {
+  readonly storage: KnowledgeStoreStorage;
+  #inMemory: boolean;
+
+  constructor(storage: KnowledgeStoreStorage) {
+    this.storage = storage;
+    this.#inMemory = storage.directory === undefined;
+  }
+
+  run<T>(use: (database: DatabaseSync) => T): T {
+    const { storage } = this;
+    const { directory } = storage;
+    if (this.#inMemory || directory === undefined) return use(memoryDatabase(storage));
+    const note = join(directory, NOTE);
     try {
-      answer = inFile(directory, use);
+      const answer = inKeptFile(directory, use);
+      noteKeptFoldWrite(note, "kept", 0);
+      return answer;
     } catch (error) {
-      if (!damaged(error)) throw error;
-      for (const part of FILE_PARTS)
-        rmSync(join(directory, DIRECTORY, FILE + part), { force: true });
-      answer = inFile(directory, use);
+      this.#inMemory = true;
+      // A failure of the store itself is thrown again here, where the rows are made from it.
+      const answer = use(memoryDatabase(storage));
+      const reason = isSqliteLockContention(error)
+        ? refused("busy")
+        : refused("unwritable", { code: failureCode(error) });
+      noteKeptFoldWrite(note, reason, placeOf(memoryDatabase(storage)));
+      return answer;
     }
-    noteKeptFoldWrite(note, "kept", 0);
-    return answer;
+  }
+}
+
+/** Runs `use` on the file, and once more on a new one when it does not read. */
+function inKeptFile<T>(directory: string, use: (database: DatabaseSync) => T): T {
+  try {
+    return inFile(directory, use);
   } catch (error) {
-    // A failure of the store itself is thrown again here, where the rows are made from it.
-    const answer = use(memoryDatabase(storage));
-    const reason = isSqliteLockContention(error)
-      ? refused("busy")
-      : refused("unwritable", { code: failureCode(error) });
-    noteKeptFoldWrite(note, reason, placeOf(memoryDatabase(storage)));
-    return answer;
+    if (!damaged(error)) throw error;
+    for (const part of FILE_PARTS) rmSync(join(directory, DIRECTORY, FILE + part), { force: true });
+    return inFile(directory, use);
   }
 }
 

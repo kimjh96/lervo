@@ -1,8 +1,10 @@
 import {
   observeDocumentFreshnessFindings,
+  type DocumentFreshnessCandidateV1,
   type GivenUpFreshnessQuestion,
 } from "@lervo/repository-knowledge";
 
+import { closeAnsweredFindings } from "./freshness-answered-findings.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";
@@ -12,7 +14,7 @@ import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemp
  * abandons it. It records nothing before its scans finish, and the abandonment rejects so the cycle yields. A pending
  * materialization transaction or unreadable policy answers undefined, deferring freshness to a later cycle.
  */
-export async function observeFreshnessUnlessUpgradeWaits(
+async function observeFreshnessUnlessUpgradeWaits(
   context: FreshnessGenerationContext,
   root: string,
   now: Date,
@@ -35,4 +37,23 @@ export async function observeFreshnessUnlessUpgradeWaits(
     if (isUpgradePreemption(error)) throw error;
     return undefined;
   }
+}
+
+/**
+ * The findings that are still open, for the stage: what the repository raises now, without what a
+ * candidate's own receipt answers (ADR-1148). Undefined when it could not be observed.
+ */
+export async function openFreshnessFindings(input: {
+  context: FreshnessGenerationContext;
+  now: Date;
+  givenUp: GivenUpFreshnessQuestion;
+  candidates: readonly DocumentFreshnessCandidateV1[];
+}) {
+  const { context, now, givenUp, candidates } = input;
+  const { storage } = context;
+  const root = storage.paths.repositoryRoot;
+  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now, givenUp);
+  return observation?.status === "observed"
+    ? closeAnsweredFindings({ storage, observation, candidates })
+    : undefined;
 }

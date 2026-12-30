@@ -1,6 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { unwritten } from "./shown-items";
+import { withRows } from "./row-begins";
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { applyAppended, applyDelta, type ConversationWindow } from "./window";
 
@@ -14,7 +14,7 @@ export interface LiveAppend {
 
 /**
  * The items of `ids` that have a row in `after` and had none in `before`: new ones, and replies
- * whose first words came. A reply without words has no row (`unwritten`), so it arrives with them.
+ * that got theirs, as with their first words (`hasRow`).
  */
 export function rowsBegun(
   before: ConversationWindow,
@@ -23,7 +23,7 @@ export function rowsBegun(
 ): string[] {
   const asked = new Set(ids);
   const rows = (window: ConversationWindow) =>
-    window.items.filter((item) => asked.has(item.itemId) && !unwritten(item));
+    withRows(window.items).filter((item) => asked.has(item.itemId));
   const had = new Set(rows(before).map((item) => item.itemId));
   return rows(after)
     .map((item) => item.itemId)

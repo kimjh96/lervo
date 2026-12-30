@@ -426,6 +426,7 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
     admission: { skippedForCycleLimit: 0 },
     crossChecks: { pending: false, disagreements: 0 },
     findingWork: { disagreements: 0, standbyTaken: 0, givenUp: 0 },
+    closed: 0,
   };
   const waiting = (waitingDocuments: number) => ({
     codeNames: { status: "read" as const, waitingDocuments, undatedNames: 0 },
@@ -456,6 +457,10 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
       waitingDocuments: 1,
     } as const;
     expect(unread(failed)).toBe(true);
+  });
+
+  it("runs again after a kept answer closed a finding, because another may take its place", () => {
+    expect(nothingLeftToRun({ ...finished, closed: 1, observation: waiting(0) })).toBe(false);
   });
 
   it("runs again after a question was given up, because a smaller one may stand in its place", () => {

@@ -31,7 +31,7 @@ import {
   invalidateProviderCliFailures,
   tryInvalidateProviderCliFailures,
 } from "../src/provider-cli-invalidation.js";
-import { openSqliteDatabase } from "@lervo/sqlite-connection";
+import { acquireSqliteFileLock } from "@lervo/sqlite-connection";
 import { KnowledgeProviderAvailabilityError } from "@lervo/repository-knowledge-compiler";
 import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";
 import { providerCliFindings, readProviderCliProjection } from "../src/provider-cli-findings.js";
@@ -1010,34 +1010,55 @@ it("keeps the hourly backoff when the provider fails again after an explicit pro
 it("waits briefly for an admission holding the host cache lock, then reports instead of failing", async () => {
   const f = await fixture();
   await resolveAdmittedProviderCli(f.input);
-  // Another process's admission holds the host cache lock; this process is alive, so it counts.
-  const lock = openSqliteDatabase(resolve(f.input.directory, "cache-lock.sqlite"), {
-    busyTimeoutMs: 1000,
-  });
-  const hold = () =>
-    lock
-      .prepare("INSERT OR REPLACE INTO holder(id,pid,nonce) VALUES(1,?,?)")
-      .run(process.ppid, "x");
-  hold();
+  // Another connection holds the host cache lock, as another process's admission does.
+  const release = await acquireSqliteFileLock(resolve(f.input.directory, "cache-lock.sqlite"));
   const input = {
     provider: "claude" as const,
     repositoryRoots: [f.home],
     directory: f.input.directory,
   };
-  try {
-    await expect(tryInvalidateProviderCliFailures(input, [5, 5])).resolves.toEqual({
-      invalidated: null,
-      reason: "knowledge_capacity_unavailable",
+  await expect(tryInvalidateProviderCliFailures(input, [5, 5])).resolves.toEqual({
+    invalidated: null,
+    reason: "knowledge_capacity_unavailable",
+  });
+  // A holder that finishes within the bound lets the cleanup run.
+  setTimeout(release, 20);
+  await expect(tryInvalidateProviderCliFailures(input, [200])).resolves.toMatchObject({
+    invalidated: { hostCacheEntries: 0 },
+    reason: null,
+  });
+});
+
+it("writes its records again only when it saw something else, and their time once a minute", async () => {
+  const f = await fixture();
+  const cache = resolve(f.input.directory, "current.json");
+  const projection = resolve(f.home, ".lervo/state/knowledge/provider-clis.json");
+  // A replaced file is another inode, also when its content is the same.
+  const files = async () => [(await stat(cache)).ino, (await stat(projection)).ino];
+  const admit = (seconds: number) =>
+    resolveAdmittedProviderCli({
+      ...f.input,
+      now: new Date(f.input.now.getTime() + seconds * 1000),
     });
-    // A holder that finishes within the bound lets the cleanup run.
-    setTimeout(() => lock.prepare("DELETE FROM holder WHERE id=1").run(), 20);
-    await expect(tryInvalidateProviderCliFailures(input, [200])).resolves.toMatchObject({
-      invalidated: { hostCacheEntries: 0 },
-      reason: null,
-    });
-  } finally {
-    lock.close();
-  }
+  await admit(0);
+  const first = await files();
+  await admit(59);
+  expect(await files()).toEqual(first);
+  expect((await readProviderCliProjection(f.home))?.observedAt).toBe(f.input.now.toISOString());
+
+  const paused = await resolveAdmittedProviderCli({
+    ...f.input,
+    now: new Date(f.input.now.getTime() + 59_000),
+    providerPaused: async () => true,
+  });
+  expect(paused.selected).toBeNull();
+  expect((await readProviderCliProjection(f.home))?.waiting).toBe(true);
+
+  await admit(59);
+  await admit(130);
+  expect((await readProviderCliProjection(f.home))?.observedAt).toBe(
+    new Date(f.input.now.getTime() + 130_000).toISOString(),
+  );
 });
 
 it("records a quota pause as no admitted provider, and a foreground yield as nothing at all", async () => {

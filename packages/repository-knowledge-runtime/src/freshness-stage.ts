@@ -8,6 +8,7 @@ import {
   documentFreshnessHeld,
   loadRepositoryKnowledgePolicy,
   stableId,
+  type DocumentFreshnessPolicy,
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
@@ -69,6 +70,15 @@ const reviewDueAmong = (
   policy: Parameters<typeof freshnessReviewDue>[2],
 ) => candidates.some((candidate) => freshnessReviewDue(candidate, state.budget.tokensUsed, policy));
 
+/** The policy with at most the caller's count of candidates in one cycle, and at least one. */
+const boundedToCycle = (policy: DocumentFreshnessPolicy, maximum: number | undefined) => ({
+  ...policy,
+  maximumCandidatesPerCycle: Math.min(
+    policy.maximumCandidatesPerCycle,
+    Math.max(1, maximum ?? policy.maximumCandidatesPerCycle),
+  ),
+});
+
 /** Whether the finding's evidence was given up, so it takes no place in the queue. */
 function evidenceGivenUp(
   entry: Parameters<typeof freshnessRecoveryKey>[0],
@@ -95,13 +105,7 @@ export async function runDocumentFreshnessCycle(input: {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
   const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
-  const cyclePolicy = {
-    ...policy,
-    maximumCandidatesPerCycle: Math.min(
-      policy.maximumCandidatesPerCycle,
-      Math.max(1, input.maximumCandidates ?? policy.maximumCandidatesPerCycle),
-    ),
-  };
+  const cyclePolicy = boundedToCycle(policy, input.maximumCandidates);
   if (!policy.enabled) return { status: "disabled" };
   if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < FRESHNESS_EVENT_SCHEMA_VERSION)
     return { status: "unavailable" };
@@ -219,8 +223,9 @@ export async function runDocumentFreshnessCycle(input: {
   candidates = await stageCandidates(root);
   state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
   const { givenUp, passed } = givenUpFreshnessQuestions(state, policy);
-  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now, givenUp);
-  if (observation?.status !== "observed") return { status: "unavailable" };
+  const open = await openFreshnessFindings({ context, now, givenUp, candidates });
+  if (open === undefined) return { status: "unavailable" };
+  const { observation } = open;
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const turns = freshnessTurnsSoFar(state, candidates, day);
   const prioritize = (findings: typeof observation.findings) =>
@@ -234,7 +239,7 @@ export async function runDocumentFreshnessCycle(input: {
       admitDocumentFreshnessFindings({
         ...{
           ordered: entries,
-          candidates,
+          candidates: open.answering,
           holds,
           debt: state.debt ?? [],
           policy: cyclePolicy,
@@ -316,7 +321,7 @@ export async function runDocumentFreshnessCycle(input: {
     ...{ storage, state, findingsDigest, payload, deferred, candidateCount, tokensObserved },
   });
   // The fence is recorded after this cycle's own writes, so only a later change runs the stage.
-  const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, observation });
+  const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, ...open });
   next.observationKey = idle
     ? await stageFence(root, {
         policy,
@@ -357,4 +362,4 @@ import { recordCycleOutcome } from "./freshness-cycle-outcome.js";
 import { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
 import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
-import { observeFreshnessUnlessUpgradeWaits } from "./freshness-stage-observation.js";
+import { openFreshnessFindings } from "./freshness-stage-observation.js";

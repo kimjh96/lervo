@@ -2,7 +2,9 @@ import { constants } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
-export const GENERATED_DURABLE_INSTRUCTION_DIRECTORY = "docs/instructions/generated";
+/** Where a repository keeps its instructions beside the entrypoint. */
+export const INSTRUCTION_DIRECTORY = "docs/instructions";
+export const GENERATED_DURABLE_INSTRUCTION_DIRECTORY = `${INSTRUCTION_DIRECTORY}/generated`;
 
 /** The path that names a generated rule: its file, or its former file once the store holds it. */
 export const generatedRulePath = (ruleId: string): string =>

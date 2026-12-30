@@ -21,10 +21,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { AgentMemoryRowsPlace } from "../src/agent-memory-rows-database.js";
 import {
   readAgentMemoryRows,
-  readAgentMemoryVersionRows,
   readKnowledgeStoreHead,
+  readUnsearchedAgentMemory,
 } from "../src/agent-memory-rows.js";
 import { appendKnowledgeStoreEvent } from "../src/knowledge-store-events.js";
 import {
@@ -131,7 +132,7 @@ async function readInNewProcess(
 const mine = ["mine/one", "mine/two"];
 /** With `mine`, more than are asked for at once. */
 const theirs = Array.from({ length: 64 }, (_, count) => `theirs/${count}`);
-const rowsFile = (directory: string) => join(directory, "agent-memory", "rows-1.sqlite");
+const rowsFile = (directory: string) => join(directory, "agent-memory", "rows-2.sqlite");
 const note = (directory: string) => join(directory, "agent-memory-rows-unkept.json");
 
 /** Runs `sql` on the kept rows and answers what `all` finds, as another process would. */
@@ -322,7 +323,7 @@ it.each([
   await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
   await readInNewProcess(storage, agentId);
   const versions = () =>
-    readAgentMemoryVersionRows(storage, agentId)
+    readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId)
       .map(({ itemId, version, contentHash }) => [itemId, version, contentHash])
       .filter(([itemId]) => itemId === mineId);
   const before = versions();
@@ -417,7 +418,9 @@ it("keeps whose a text is, not its item, where the item's ID does not prove it",
   );
   // So are the versions a recall reads; the other agent's text between is not among them.
   const versions = () =>
-    readAgentMemoryVersionRows(storage, agentId).flatMap((row) => (row.owner ? [row.version] : []));
+    readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId).flatMap((row) =>
+      row.owner ? [row.version] : [],
+    );
   const before = versions();
   inRows(storage.directory, "UPDATE versions SET owner = ? WHERE owner = ?", other, agentId);
   versions();
@@ -511,13 +514,15 @@ it("finishes a file whose process was killed before it made the tables", async (
   expect(inRows(storage.directory, "PRAGMA journal_mode")).toEqual([{ journal_mode: "wal" }]);
 });
 
-it("removes the file of agents that the rows replace", async () => {
+it("removes the files that the rows replace", async () => {
   const storage = await filled();
   mkdirSync(join(storage.directory, "agent-memory"));
-  const replaced = join(storage.directory, "agent-memory", "owners.json");
-  writeFileSync(replaced, "{}");
+  const replaced = ["owners.json", "rows-1.sqlite", "rows-1.sqlite-wal", "rows-1.sqlite-shm"].map(
+    (name) => join(storage.directory, "agent-memory", name),
+  );
+  for (const file of replaced) writeFileSync(file, "{}");
   await readInNewProcess(storage, agentId);
-  expect(existsSync(replaced)).toBe(false);
+  expect(replaced.filter((file) => existsSync(file))).toEqual([]);
   expect(existsSync(rowsFile(storage.directory))).toBe(true);
 });
 
@@ -543,7 +548,7 @@ function bothSay(storage: KnowledgeStoreStorage & { directory: string }) {
   const memory = [...ledger.history].filter(([itemId]) => itemId.startsWith("memory_"));
   const rows = [agentId, other].map((agent) => ({
     items: readAgentMemoryRows(storage, agent, null),
-    versions: readAgentMemoryVersionRows(storage, agent),
+    versions: readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agent),
   }));
   const distinct = <T>(values: T[]) =>
     [...new Set(values.map((value) => JSON.stringify(value)))].sort();
@@ -706,7 +711,9 @@ it("keeps the last change of an item that one version changes twice", async () =
       expect.objectContaining(last),
     );
     expect(
-      readAgentMemoryVersionRows(storage, agentId).filter((row) => row.version === next.version),
+      readUnsearchedAgentMemory(new AgentMemoryRowsPlace(storage), agentId).filter(
+        (row) => row.version === next.version,
+      ),
       at,
     ).toEqual([expect.objectContaining(last)]);
   }

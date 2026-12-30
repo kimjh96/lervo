@@ -4,7 +4,7 @@
 import { ANSWER_HELD, type ConversationItem, TURN_ENDED } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 
-import { appendLive } from "../../../src/features/conversation/model/live-append";
+import { appendLive, growLive } from "../../../src/features/conversation/model/live-append";
 import { useConversationStore } from "../../../src/features/conversation/model/store";
 
 /** The turn's items are created after every item a harness conversation holds. */
@@ -110,3 +110,29 @@ export const answerIsHeld = (): void => append([...HELD]);
 /** Appends the next message after the hold, as it arrives live. */
 export const saysAfterHold = (place: number, itemId: string, text: string): void =>
   append([says(HELD.length + place, itemId, text)]);
+
+/** Opens the next message after the hold, which the agent has written nothing of yet. */
+export const beginsAfterHold = (place: number, itemId: string): void =>
+  append([
+    {
+      itemId,
+      createdAtMs: CREATED_AFTER + HELD.length + place,
+      kind: "agent_message",
+      state: "streaming",
+      text: "",
+    },
+  ]);
+
+/** Adds `text` to the message being written, as a delta of the session host does. */
+export function writesAfterHold(itemId: string, text: string): void {
+  flushSync(() =>
+    useConversationStore.setState(({ window, arrived, grownAt }) => {
+      const next = growLive(window, arrived, new Map([[itemId, text]]), true);
+      return {
+        window: next.window,
+        arrived: next.arrived,
+        grownAt: { ...grownAt, [itemId]: performance.now() },
+      };
+    }),
+  );
+}

@@ -17,6 +17,7 @@ import {
   nextDecisionComparisonPass,
   startResidentDecisionComparison,
 } from "../src/resident-decision-comparison.js";
+import type { RunResidentJudgment } from "../src/resident-judgments.js";
 import { watchResidentInputs } from "../src/resident-input-watch.js";
 
 vi.mock("../src/decision-comparison-pass.js", () => ({ runDecisionComparisonPass: vi.fn() }));
@@ -51,7 +52,7 @@ function request(root: string, blob: string) {
   store.close();
 }
 
-function resident(root: string) {
+function resident(root: string, judge?: RunResidentJudgment) {
   const deadlines: number[] = [];
   const failures: unknown[] = [];
   const told: DecisionComparisonPassResult[] = [];
@@ -59,6 +60,7 @@ function resident(root: string) {
     {
       storage: { paths: { repositoryRoot: root } },
       provider: "claude",
+      judge,
       onFailure: (error: unknown) => void failures.push(error),
       onDecisionComparison: (value: DecisionComparisonPassResult) => void told.push(value),
     } as unknown as AutonomousKnowledgeWorkerInput,
@@ -115,6 +117,34 @@ describe("the comparison beside the resident's cycles (ADR-1065)", () => {
     work.hurry();
     expect(deadlines).toHaveLength(2);
     expect(failures).toEqual([]);
+  });
+
+  it("knows the requests a pass read in another process, also after one that read none", async () => {
+    const root = repository();
+    request(root, "1");
+    const looked = [
+      { checkout: root, path: "a.md", blob: "1", requestedAt: "2026-12-28T12:00:00Z" },
+    ];
+    const judge = vi
+      .fn()
+      .mockResolvedValueOnce({ result: result(), looked })
+      .mockResolvedValueOnce({ result: result(), looked: null });
+    const { work, deadlines, failures } = resident(root, judge as RunResidentJudgment);
+    await work.run();
+    work.hurry();
+    await work.run();
+    work.hurry();
+    expect(deadlines).toEqual([]);
+    request(root, "2");
+    work.hurry();
+    expect(deadlines).toHaveLength(1);
+    expect(failures).toEqual([]);
+    expect(vi.mocked(runDecisionComparisonPass)).not.toHaveBeenCalled();
+    expect(judge).toHaveBeenLastCalledWith(
+      "decision_comparison",
+      { repositoryRoot: root, provider: "claude" },
+      { signal: expect.any(AbortSignal), onFailure: expect.any(Function) },
+    );
   });
 
   it("tells a pass that called or could not work, and not one with nothing due", async () => {

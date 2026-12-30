@@ -5,6 +5,7 @@
 // A proposal pending 7 days or more is offered to every agent session once, touched or not, so a
 // document no pull request touches does not keep its proposal forever (pli_3d433ef4).
 // A check that cannot finish says so and is kept as Lervo debt; it never passes (rule_71ba2fb3).
+import { messageText } from "@lervo/message-catalog";
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeAuthority,
@@ -42,6 +43,7 @@ import {
   withUncheckedGate,
 } from "./knowledge-proposal-state.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
+import { failureIdentity } from "./work-save-failures.js";
 
 export type ProposalOfferAnswer =
   | { status: "none" }
@@ -73,6 +75,8 @@ export function defaultProposalOfferPorts(
 }
 
 const NONE = { status: "none" } as const;
+/** An unchecked look that could not be kept, when the failure has no code of its own. */
+const PROPOSAL_CHECK_UNRECORDED = "proposal_check_unrecorded";
 
 class UncheckedProposalCheck extends Error {
   constructor(readonly reason: string) {
@@ -80,9 +84,28 @@ class UncheckedProposalCheck extends Error {
   }
 }
 
-/** The text of a check that did not finish: nothing was offered, and nothing passed as checked. */
-export function uncheckedProposalText(reason: string): string {
-  return `Lervo could not check stored document proposals for this change (${reason}). None was offered, and the check is kept as Lervo debt until one finishes; \`lervo knowledge proposal list\` shows what waits.`;
+/**
+ * Keeps a check that did not finish as Lervo debt, and returns what the answer says of it: nothing
+ * was offered, and nothing passed as checked. Without the repository, or when its record cannot be
+ * written, nothing is kept, and the text says so.
+ */
+export async function keptUncheckedProposals(
+  evidenceRoot: string | null,
+  reason: string,
+  now: Date,
+): Promise<string> {
+  if (evidenceRoot === null)
+    return messageText("proposal.uncheckedUnkept", { reason, cause: reason });
+  return updateProposalGateState(evidenceRoot, (state) =>
+    withUncheckedGate(state, reason, now),
+  ).then(
+    () => messageText("proposal.unchecked", { reason }),
+    (error: unknown) =>
+      messageText("proposal.uncheckedUnkept", {
+        reason,
+        cause: failureIdentity(error).code ?? PROPOSAL_CHECK_UNRECORDED,
+      }),
+  );
 }
 
 /**
@@ -326,10 +349,8 @@ export async function offerDocumentProposals(input: {
         : error instanceof DocumentProposalBaseUnresolved
           ? error.code
           : "knowledge_proposal_check_failed";
-    await updateProposalGateState(input.evidenceRoot, (state) =>
-      withUncheckedGate(state, reason, input.now),
-    ).catch(() => undefined);
-    return { status: "unchecked", text: uncheckedProposalText(reason), reason };
+    const text = await keptUncheckedProposals(input.evidenceRoot, reason, input.now);
+    return { status: "unchecked", text, reason };
   }
   // A finished check clears the debt an earlier one left.
   if ((await readProposalGateState(input.evidenceRoot).catch(() => null))?.unchecked != null)
