@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c212677d2e620607b0c14fad"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the reply card whole when you change conversations: it no longer loses its glass and shows it again as the next conversation's messages arrive."
