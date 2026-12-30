@@ -19,7 +19,8 @@ import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js
  *
  * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
  * is never written over, and is removed only by a try later than its name says, so whatever order
- * they end in, the last failure stays.
+ * they end in, the last failure stays. A name that says a time still to come is of a clock that has
+ * been set back, and any later try removes it.
  */
 const directoryParts = [".lervo", "state", "knowledge", "stopped-preparation"];
 const RECORD_SCHEMA_VERSION = 1;
@@ -61,6 +62,8 @@ export interface PreparationCacheTry {
 
 /** The last write of each cache that a preparation tried to write. */
 interface PreparationCacheTries {
+  /** The clock that says when each write ended. */
+  readonly now: () => number;
   tried(): ReadonlyMap<PreparationCacheName, PreparationCacheTry>;
 }
 
@@ -98,7 +101,7 @@ async function recordUnstoredPreparation(input: {
   const told = new Map<PreparationCacheName, number>();
   for (const [cache, { at, unstored }] of input.store.tried())
     if (unstored === null || (await record(input.root, at, unstored))) told.set(cache, at);
-  await forgetEarlier(input.root, told);
+  await forgetEarlier(input.root, told, input.store.now);
 }
 
 /**
@@ -131,21 +134,28 @@ async function record(
 }
 
 /**
- * Removes the records of tries before the given time of each cache. It creates no folder and
+ * Removes the records of tries before the given time of each cache, and those that name a time
+ * still to come, which no try on this clock can have written. It creates no folder and
  * follows no link, and it never fails the preparation: a record it cannot remove is warned of, and
  * whoever reads the records sees it.
  */
 async function forgetEarlier(
   root: string,
   tried: ReadonlyMap<PreparationCacheName, number>,
+  now: () => number,
 ): Promise<void> {
   const folder = directoryParts.join("/");
   const warn = (record: string, failure: RecordFailure) =>
     warnOf(failure, (reason) => messageText("preparation.stoppedUnremoved", { record, reason }));
   try {
-    const earlier = (await readdir(resolve(root, folder))).filter((file) => {
+    const files = await readdir(resolve(root, folder));
+    // Read after the listing: a record of an overlapping try is in the list only if it ended by now.
+    const listedAt = now();
+    const earlier = files.filter((file) => {
       const named = recordNamed(file);
-      return named !== null && named.at < (tried.get(named.cache) ?? 0);
+      const at = named === null ? undefined : tried.get(named.cache);
+      if (named === null || at === undefined || named.at === at) return false;
+      return named.at < at || named.at > listedAt;
     });
     if (earlier.length === 0) return;
     const directory = await cacheDirectory(root, directoryParts);
