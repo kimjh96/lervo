@@ -475,6 +475,14 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
+  "records.inRepository": {
+    "defaultMessage": "This linked worktree keeps no Lervo records of its own. Its repository keeps them: run the command again with --root {root}.",
+    "description": "A command that reads Lervo's records was run in a Git worktree that has none. root is the folder of the repository that has them."
+  },
+  "records.none": {
+    "defaultMessage": "Lervo has recorded nothing in this project yet, and reading makes no store.",
+    "description": "A command that reads Lervo's records was run in a project where Lervo never made its store."
+  },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."

@@ -76,6 +76,8 @@ export const doctorReportSchema = {
           status: doctorStatusSchema,
           observedCount: { type: "integer", minimum: 0 },
           version: { type: "string", minLength: 1 },
+          /** Present when the source the check reads was never made, so its count is of nothing. */
+          source: { type: "string", const: "never_made" },
         },
         required: ["checkId", "status", "observedCount"],
         additionalProperties: true,

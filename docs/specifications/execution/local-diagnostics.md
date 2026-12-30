@@ -1,9 +1,11 @@
 # Local diagnostics
 
 Status: `active`
-As of: 2026-12-29
+As of: 2026-12-31
 
 `lervo doctor` and `lervo trace` read one repository's local sources and report what they find. Neither repairs, writes, or sends anything. `@lervo/diagnostics` owns the report contracts, and the CLI modules `doctor-command.ts` and `trace-command.ts` render them.
+
+Reading makes no store. A project in which Lervo never recorded anything has no event store, and none is made by `lervo doctor`, `lervo trace`, a knowledge query or lint, or the look at the terminal lifecycle outside a turn. `apps/cli/src/recorded-storage.ts` opens the records for a command that has nothing to say without them. It fails with `project_records_missing`, and in a linked worktree the message names the repository that keeps the records. `lervo doctor` still runs its other checks: its event check is `healthy` with a count of 0 and `source: "never_made"`, which a store that holds no event does not have. A query in such a project records no `knowledge.query.answered`.
 
 ## `lervo doctor`
 

@@ -46,7 +46,7 @@ type CreateDoctorReportInput = {
   projectId: string;
   inspections: readonly DoctorInspection[];
 } & (
-  | { scope?: "all" | "knowledge"; events: EventStore }
+  | { scope?: "all" | "knowledge"; events: EventStore | null }
   | { scope: "documents" | "skills" | "providers" | "search" }
 );
 

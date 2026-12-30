@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { createDoctorReport, type DoctorReport, type DoctorScope } from "@lervo/diagnostics";
+import { messageText } from "@lervo/message-catalog";
 import { loadProjectManifest } from "@lervo/project";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
@@ -11,6 +12,7 @@ import {
   doctorScopeValues,
   parseDoctorScope,
 } from "./doctor-scope.js";
+import { openRecordedStorage } from "./recorded-storage.js";
 import type { CliIo, CliServices } from "./types.js";
 import {
   formatDeliberationInspection,
@@ -71,7 +73,7 @@ export function formatDoctorReport(report: DoctorReport): string {
       (check) =>
         `  ${statusLabel(check.status)}  ${checkLabel(check.checkId)} (${check.observedCount})${
           check.version === undefined ? "" : ` · ${check.version}`
-        }`,
+        }${check.source === "never_made" ? ` · ${messageText("records.none", {})}` : ""}`,
     ),
   ];
   if (report.issues.length > 0) {
@@ -96,7 +98,7 @@ export function formatDoctorReport(report: DoctorReport): string {
 export async function runDoctorCommand(
   args: string[],
   io: CliIo,
-  services: Pick<CliServices, "openProjectStorage" | "inspectDoctorEnvironment">,
+  services: Pick<CliServices, "openExistingProjectStorage" | "inspectDoctorEnvironment">,
 ): Promise<number> {
   let parsed;
   try {
@@ -139,7 +141,7 @@ export async function runDoctorCommand(
   try {
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (parsed.values.deliberation !== undefined) {
-      storage = await services.openProjectStorage(repositoryRoot);
+      storage = await openRecordedStorage(repositoryRoot, services);
       const inspection = await inspectManagedDeliberation({
         storage,
         deliberationId: parsed.values.deliberation,
@@ -152,8 +154,8 @@ export async function runDoctorCommand(
       return inspection.sourceStatus === "consistent" ? 0 : 1;
     }
     let report: DoctorReport;
+    const manifest = await loadProjectManifest(repositoryRoot);
     if (!doctorScopeUsesProjectStorage(scope)) {
-      const manifest = await loadProjectManifest(repositoryRoot);
       const inspections = await services.inspectDoctorEnvironment({
         repositoryRoot,
         projectId: manifest.projectId,
@@ -165,18 +167,18 @@ export async function runDoctorCommand(
         scope,
       });
     } else {
-      storage = await services.openProjectStorage(repositoryRoot);
+      storage = await services.openExistingProjectStorage(repositoryRoot);
       const inspections =
         scope === "knowledge"
           ? []
           : await services.inspectDoctorEnvironment({
-              repositoryRoot: storage.paths.repositoryRoot,
-              projectId: storage.manifest.projectId,
+              repositoryRoot,
+              projectId: manifest.projectId,
               scope,
             });
       report = await createDoctorReport({
-        projectId: storage.manifest.projectId,
-        events: storage.events,
+        projectId: manifest.projectId,
+        events: storage?.events ?? null,
         inspections,
         scope,
       });
