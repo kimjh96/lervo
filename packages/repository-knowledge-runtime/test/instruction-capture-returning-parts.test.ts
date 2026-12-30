@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
 import {
+  captureContentWaits,
   changeKnowledgeRule,
   enqueueInstructionCapture,
   listQueuedInstructionCaptures,
@@ -26,6 +27,7 @@ import {
   storePlanReaders,
   writeOwnerKnowledgeRule,
 } from "../src/index.js";
+import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
 import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
@@ -47,6 +49,7 @@ import {
 
 captureStoreScene();
 
+const ASSESSMENT = "instruction_capture_assessment";
 const OVER = "Start every hook in the old mode.";
 const KEPT = "Keep hooks under one second.";
 const HOOKS = { title: "Hooks", statement: `${OVER} ${KEPT}` };
@@ -892,13 +895,108 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       expect(replacedParts).toBeUndefined();
     });
 
-    it("does not settle a turn whose words it could not compare", async () => {
+    const MINUTE = 60_000;
+    const CLOSED_CYCLES = 5;
+    /** Later than any wait a cycle at `at` can have set. */
+    const nextHour = (at: Date) => new Date(at.getTime() + 61 * MINUTE);
+    const assessments = async (f: { calls: () => Promise<Array<Record<string, unknown>>> }) =>
+      (await f.calls()).filter(({ task }) => task === ASSESSMENT).length;
+
+    const everyRead: Read[] = [...reads, "a covered rule"];
+    const whole = endings.flatMap((over) =>
+      everyRead.map((read) => ({ over, read, ending: `a ${over} rule` })),
+    );
+    const parts = everyRead.map((read) => ({
+      over: "parts" as const,
+      read,
+      ending: "some sentences",
+    }));
+    it.each([...whole, ...parts])(
+      "keeps the words of $read through many closed cycles, and brings back $ending",
+      async ({ over, read }) => {
+        const f = await scene({ over: "ended", read });
+        if (over !== "parts") await f.endWhole(over);
+        const closed = (await versionsOf(f))[0]!.contentHash;
+        let at = new Date();
+        const waits: QueuedInstructionCapture[] = [];
+        await whileClosed(closed, async () => {
+          await f.capture({ turn: AGAIN });
+          for (let cycle = 1; cycle < CLOSED_CYCLES; cycle += 1) {
+            at = nextHour(at);
+            expect(await f.cycle(at)).toMatchObject({ assessedCount: 0, deferred: null });
+            waits.push(...(await listQueuedInstructionCaptures(f.root)));
+          }
+        });
+
+        expect(waits.map(({ attempts }) => attempts)).toEqual([0, 0, 0, 0]);
+        expect(waits.at(-1)?.contentWait).toMatchObject({ cause: "EACCES", tries: CLOSED_CYCLES });
+        expect(captureContentWaits([waits.at(-1)!])).toMatchObject({
+          queuedCount: 1,
+          causes: ["EACCES"],
+          since: waits[0]!.contentWait!.since,
+        });
+        expect(Date.parse(waits.at(-1)!.expiresAt)).toBeGreaterThan(
+          at.getTime() + 24 * 60 * MINUTE,
+        );
+        // The assessment made first is kept, so no closed cycle asks for another.
+        expect(await assessments(f)).toBe(1);
+        expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+
+        // The words the reading called covered are read again, now that the rule is known to be over.
+        await f.plan({
+          [digest(AGAIN)]: captureAnswer(HOOKS),
+          [digest(HOOKS.statement)]: captureAnswer(HOOKS),
+        });
+        for (let cycle = 0; cycle < 2; cycle += 1) await f.cycle((at = nextHour(at)));
+        expect(await listDurableInstructionCandidates(f.root)).toHaveLength(1);
+        expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+        expect(await assessments(f)).toBe(over !== "parts" && read === "a covered rule" ? 2 : 1);
+      },
+    );
+
+    it("settles the other turns, and tries the waiting one only when its time comes", async () => {
       const f = await placed();
       await f.endWhole("superseded");
+      const other = "Date every note you keep.";
+      await f.plan({
+        [digest(AGAIN)]: captureAnswer(HOOKS),
+        [digest(other)]: captureAnswer({ title: "Dated notes", statement: other }),
+      });
 
-      const cycle = await whileClosed(await f.newest(), () => f.capture({ turn: AGAIN }));
-      expect(cycle).toMatchObject({ assessedCount: 0, instructionCandidateCount: 0 });
-      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+      await whileClosed(await f.newest(), async () => {
+        await enqueueInstructionCapture({
+          repositoryRoot: f.root,
+          source: "terminal_prompt",
+          provider: "claude",
+          ownerTurn: AGAIN,
+          precedingAgentTurn: null,
+          messageId: messageOf(AGAIN),
+          saidAt: AFTER_LATER,
+          now: new Date(),
+        });
+        // One cycle reads both, the turn that waits first.
+        expect(await f.capture({ turn: other })).toMatchObject({ instructionCandidateCount: 1 });
+        const waiting = await listQueuedInstructionCaptures(f.root);
+        expect(waiting).toMatchObject([
+          { ownerTurn: AGAIN, attempts: 0, contentWait: { tries: 1 } },
+        ]);
+
+        await f.cycle();
+        expect(await listQueuedInstructionCaptures(f.root)).toEqual(waiting);
+      });
+    });
+
+    it("counts a failed attempt as one again once the record opens", async () => {
+      const f = await placed();
+      await f.endWhole("superseded");
+      await whileClosed(await f.newest(), () => f.capture({ turn: AGAIN }));
+      await f.plan({ [digest(AGAIN)]: { ...captureAnswer(HOOKS), crossCheck: "fail" } });
+
+      await f.cycle(nextHour(new Date()));
+
+      const [turn] = await listQueuedInstructionCaptures(f.root);
+      expect(turn).toMatchObject({ attempts: 1 });
+      expect(turn).not.toHaveProperty("contentWait");
     });
   });
 

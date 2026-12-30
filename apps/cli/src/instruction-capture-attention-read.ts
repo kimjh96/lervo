@@ -4,6 +4,7 @@ import {
   listGeneratedDurableInstructions,
 } from "@lervo/repository-knowledge";
 import {
+  captureContentWaits,
   CONVERGENCE_OWNER_HOST_INVALID,
   divergedCitedRules,
   generatedInstructionCapacity,
@@ -91,6 +92,7 @@ async function heldBySource(root: string, sources: SourceReads) {
   return {
     held: heldCaptures(state?.held ?? [], rules.rules, queue.captures),
     authorityBlocked: state?.authorityBlocked ?? null,
+    contentWaits: captureContentWaits(queue.captures),
   };
 }
 
@@ -117,7 +119,7 @@ export async function readInstructionCaptureAttention(
   const sources = new SourceReads();
   const [
     candidates,
-    { held, authorityBlocked },
+    { held, authorityBlocked, contentWaits },
     applied,
     authority,
     applyFailures,
@@ -161,6 +163,7 @@ export async function readInstructionCaptureAttention(
     applied,
     ...authority,
     authorityBlocked,
+    contentWaits,
     terminalTexts,
     droppedWords,
     longTurns,

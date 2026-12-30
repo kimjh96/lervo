@@ -631,6 +631,10 @@ export {
 } from "./instruction-capture-queue.js";
 export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
 export {
+  captureContentWaits,
+  type CaptureContentWaits,
+} from "./instruction-capture-content-wait.js";
+export {
   readUnreadOwnerTurns,
   UNREAD_OWNER_TURNS_PATH,
   type UnreadOwnerTurns,

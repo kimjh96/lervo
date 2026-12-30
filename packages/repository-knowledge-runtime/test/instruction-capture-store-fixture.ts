@@ -102,7 +102,7 @@ export async function storeCaptureFixture(
   await plan(answers);
   /** Runs before each call of the cycle, as another writer can. */
   let beforeCall = async (): Promise<void> => {};
-  const cycle = () =>
+  const cycle = (now = new Date()) =>
     runInstructionCaptureCycle({
       storage: base.storage,
       provider: "claude",
@@ -113,7 +113,7 @@ export async function storeCaptureFixture(
         await beforeCall();
         return false;
       },
-      now: () => new Date(),
+      now: () => now,
     });
   return {
     ...base,

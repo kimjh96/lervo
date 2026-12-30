@@ -23,6 +23,7 @@ import {
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { StoredContentUnreadNow } from "./stored-object-failure.js";
 import {
   knowledgeHeldAsFiles,
   knowledgeOwnerWriteRoute,
@@ -31,6 +32,11 @@ import {
 
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
 
+/**
+ * A rule whose profile did not open now is in a state nobody knows: `readTarget`, `readTargetState`,
+ * and `partsOver` throw `StoredContentUnreadNow` for it, so nothing is decided on its state and
+ * the other rules are planned as ever.
+ */
 export interface StoreInstructionPlanning {
   /** A rule a statement may replace, by its former path: an active or dormant rule's text. */
   readRule(path: string): Promise<string | null>;
@@ -83,6 +89,12 @@ export interface StoreInstructionPlanning {
  */
 export type PlannedWords = "said_now" | "said_before";
 
+/** Null for a profile that is gone, damaged, or none; one that did not open now is thrown. */
+function unlessUnreadNow(error: unknown): null {
+  if (error instanceof StoredContentUnreadNow) throw error;
+  return null;
+}
+
 /**
  * The rule's state, or `unreadable` for a stored profile that cannot be read, with its profile when
  * one can be.
@@ -96,11 +108,11 @@ async function planningProfile(
   if (item !== undefined) {
     const stored = await readKnowledgeContent(storage, item.contentHash).then(
       parseKnowledgeRuleProfile,
-      () => null,
+      unlessUnreadNow,
     );
     if (stored === null) return { state: "unreadable", profile: null };
   }
-  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
+  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(unlessUnreadNow);
   return { state: profile?.state ?? "active", profile };
 }
 
@@ -165,9 +177,16 @@ export async function storeInstructionPlanning(
   const partsNotes = new Map<string, string>();
   const partsOver = new Map<string, string>();
   const replacedPartsBy = new Map<string, string[]>();
+  const unreadNow = new Map<string, StoredContentUnreadNow>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
-    const { state, profile } = await planningProfile(storage, ledger, item.itemId);
+    const { state, profile } = await planningProfile(storage, ledger, item.itemId).catch(
+      (error: unknown) => {
+        if (!(error instanceof StoredContentUnreadNow)) throw error;
+        unreadNow.set(item.itemId, error);
+        return { state: "unreadable", profile: null };
+      },
+    );
     const profileVersion = contentVersion(ledger, knowledgeRuleProfileItemId(item.itemId));
     if (state !== "active") outOfForce.set(item.itemId, `${state}@${profileVersion}`);
     if (state === "superseded" || state === "retired") continue;
@@ -196,12 +215,18 @@ export async function storeInstructionPlanning(
     const ruleId = generatedRuleIdOf(path);
     return ruleId === undefined ? undefined : replaceable.get(ruleId);
   };
+  /** The rule's ID; throws for one whose profile did not open now, as its state is not known. */
+  const stateKnown = (path: string): string => {
+    const ruleId = generatedRuleIdOf(path) ?? "";
+    const failure = unreadNow.get(ruleId);
+    if (failure !== undefined) throw failure;
+    return ruleId;
+  };
   return {
     readRule: async (path) => read(path) ?? null,
-    readTarget: async (path) =>
-      active.has(generatedRuleIdOf(path) ?? "") ? (read(path) ?? null) : null,
+    readTarget: async (path) => (active.has(stateKnown(path)) ? (read(path) ?? null) : null),
     inactiveRuleIds: new Set(outOfForce.keys()),
-    readTargetState: async (path) => outOfForce.get(generatedRuleIdOf(path) ?? "") ?? null,
+    readTargetState: async (path) => outOfForce.get(stateKnown(path)) ?? null,
     rules: [...replaceable].map(([ruleId, content]) => ({
       path: generatedRulePath(ruleId),
       content,
@@ -211,7 +236,7 @@ export async function storeInstructionPlanning(
     heldKept,
     partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
     partsNote: (path) => partsNotes.get(generatedRuleIdOf(path) ?? "") ?? "",
-    partsOver: (path) => partsOver.get(generatedRuleIdOf(path) ?? "") ?? null,
+    partsOver: (path) => partsOver.get(stateKnown(path)) ?? null,
     replacedPartsBy: (path) => replacedPartsBy.get(generatedRuleIdOf(path) ?? "") ?? [],
   };
 }
