@@ -400,6 +400,12 @@ export interface WorkLedger {
    * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
    */
   readonly deliveredFrom: ReadonlyMap<string, string>;
+  /**
+   * By record: the agents whose work on it was handed to another agent, each once with its newest
+   * such hand-over, oldest first (pli_5e788ca3). The record names only its present worker, so
+   * without this nobody could tell a running turn that its work went on to somebody else.
+   */
+  readonly handedFrom: ReadonlyMap<string, readonly WorkHandedFrom[]>;
   /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
   readonly causes: ReadonlyMap<string, WorkCause>;
   /**
@@ -466,6 +472,17 @@ export interface WorkLedger {
    * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
    */
   readonly planItems: IndexedMap<PlanItem>;
+}
+
+/** A hand-over that took a record from its worker: whose it was, and when and by whom it went. */
+export interface WorkHandedFrom {
+  readonly worker: WorkAgent;
+  readonly by: WorkParty;
+  /** `by` handed it over for the owner (ADR-0765). */
+  readonly forOwner: boolean;
+  /** Its place in the store's order, and its time, as `changedOrder` and `changedAt` give them. */
+  readonly order: number;
+  readonly at: string;
 }
 
 /** The change one of the owner's messages made: its record, and the revision it gave it. */
@@ -567,6 +584,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   forOwner: LayeredSet.empty(),
   writtenBy: LayeredMap.empty(plainShape<WorkParty>()),
   deliveredFrom: LayeredMap.empty(plainShape<string>()),
+  handedFrom: LayeredMap.empty(plainShape<readonly WorkHandedFrom[]>()),
   causes: LayeredMap.empty(plainShape<WorkCause>()),
   actedRevision: LayeredMap.empty(plainShape<number>()),
   askedRevision: LayeredMap.empty(plainShape<number>()),
@@ -700,6 +718,7 @@ export function foldWorkLedger(
   const forOwner = derivedSet(base.forOwner);
   const writtenBy = derivedMap(base.writtenBy, plainShape());
   const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
+  const handedFrom = derivedMap(base.handedFrom, plainShape());
   const causes = derivedMap(base.causes, plainShape());
   const actedRevision = derivedMap(base.actedRevision, plainShape());
   const askedRevision = derivedMap(base.askedRevision, plainShape());
@@ -774,7 +793,7 @@ export function foldWorkLedger(
     }
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
     const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
-    const standing = { answered, problemsGiven };
+    const standing = { answered, problemsGiven, handedFrom };
     const judged = { resultsGiven, resultOfVerdict, verdictsNaming };
     const writes = { ...fold, ...said, ...standing, ...judged };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
@@ -792,6 +811,7 @@ export function foldWorkLedger(
     forOwner,
     writtenBy,
     deliveredFrom,
+    handedFrom,
     causes,
     actedRevision,
     askedRevision,
@@ -835,6 +855,7 @@ type RecordChangeFold = {
       | "messages"
       | "answered"
       | "problemsGiven"
+      | "handedFrom"
   ]: Mutable<WorkLedger[Key]>;
 } & { readonly [Key in "questions" | "forOwner"]: LayeredSet };
 
@@ -887,6 +908,13 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   if (change.cause === "asked") ledger.askedRevision.set(record.itemId, record.revision);
   const at = change.occurredAt ?? record.createdAt;
   changedAt.set(record.itemId, at);
+  if (current !== undefined)
+    noteHandedFrom(ledger.handedFrom, current, record, {
+      by: change.by,
+      forOwner: forOwner.has(record.itemId),
+      order,
+      at,
+    });
   const agentId = calledAgent(record, change.by);
   if (agentId !== null) {
     const key = partyKey(change.by);
@@ -910,6 +938,20 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   if (message !== undefined)
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
   return true;
+}
+
+/** Notes the worker a hand-over took the record from; a hand-over that keeps the agent took nothing. */
+function noteHandedFrom(
+  handedFrom: Mutable<WorkLedger["handedFrom"]>,
+  { worker }: WorkRecord,
+  record: WorkRecord,
+  handed: Omit<WorkHandedFrom, "worker">,
+): void {
+  if (sameAgent(worker, record.worker)) return;
+  const others = (handedFrom.get(record.itemId) ?? []).filter(
+    (earlier) => !sameAgent(earlier.worker, worker),
+  );
+  handedFrom.set(record.itemId, [...others, { worker, ...handed }]);
 }
 
 /** Notes each verdict the record was given since its first `known` ones, by the commit it named. */

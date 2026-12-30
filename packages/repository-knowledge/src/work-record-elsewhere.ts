@@ -2,6 +2,7 @@ import {
   sameAgent,
   sameParty,
   type WorkAgent,
+  type WorkHandedFrom,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
@@ -21,9 +22,12 @@ import { answeredBy } from "./work-record-questions.js";
  */
 export type WorkReadFrom = { readonly after: number } | { readonly since: string };
 
-/** `answered`: another agent answered a question the agent asked (pli_d1c21572). */
+/**
+ * `answered`: another agent answered a question the agent asked (pli_d1c21572). `handed`: the
+ * agent's work on it went to another agent (pli_5e788ca3).
+ */
 export type WorkElsewhereChange =
-  "dropped" | "aside" | "stopped" | "waits" | "finished" | "answered";
+  "dropped" | "aside" | "stopped" | "waits" | "finished" | "answered" | "handed";
 
 export interface WorkElsewhere {
   readonly record: WorkRecord;
@@ -46,6 +50,26 @@ export function finishedByOwnSession(record: WorkRecord, by: WorkParty, agent: W
     record.result !== null
   );
 }
+
+/**
+ * The hand-over by somebody else that took the record from the agent, which does not have it back;
+ * null for none. It is read from the hand-over itself, never from the last change, since the new
+ * worker may have changed the record before the session reads (pli_5e788ca3).
+ */
+export function handedAway(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  agent: WorkAgent,
+): WorkHandedFrom | null {
+  if (sameAgent(record.worker, agent)) return null;
+  const handed = ledger.handedFrom
+    .get(record.itemId)
+    ?.find(({ worker }) => sameAgent(worker, agent));
+  return handed === undefined || sameParty(handed.by, agent) ? null : handed;
+}
+
+const comesAfter = ({ order, at }: WorkHandedFrom, from: WorkReadFrom): boolean =>
+  "after" in from ? order > from.after : at > from.since;
 
 /** What became of the agent's record, or null when the session need not be told. */
 function changeOf(
@@ -101,10 +125,22 @@ export function workChangedElsewhere(
     if (itemId === input.turnItemId) continue;
     const record = ledger.records.get(itemId)!;
     const by = ledger.causedBy.get(itemId);
-    if (by === undefined || sameParty(by, agent)) continue;
-    const change = changeOf(ledger, record, by, agent);
-    const forOwner = ledger.forOwner.has(itemId);
-    if (change !== null) changed.push({ record, change, by, forOwner, order });
+    const change =
+      by === undefined || sameParty(by, agent) ? null : changeOf(ledger, record, by, agent);
+    if (change !== null) {
+      const forOwner = ledger.forOwner.has(itemId);
+      changed.push({ record, change, by: by!, forOwner, order });
+      continue;
+    }
+    const handed = handedAway(ledger, record, agent);
+    if (handed !== null && comesAfter(handed, from))
+      changed.push({
+        record,
+        change: "handed",
+        by: handed.by,
+        forOwner: handed.forOwner,
+        order: handed.order,
+      });
   }
   return changed
     .toSorted((left, right) => left.order - right.order)

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkMove } from "../src/work-record-draft.js";
 import { workChangedElsewhere, type WorkReadFrom } from "../src/work-record-elsewhere.js";
 import { dropWork } from "../src/work-record-drop.js";
+import { handWork } from "../src/work-record-moves.js";
 import { ownerStopped } from "../src/work-record-owner-acts.js";
 import { foldWorkLedger, type WorkAgent, type WorkLedger } from "../src/work-record.js";
 import { agent, Room } from "./work-record-fixture.js";
@@ -80,6 +81,48 @@ describe("what changed of an agent's records elsewhere (pli_98646d07)", () => {
     room.done(junoMain, held, "a".repeat(40));
     room.done(junoMain, theirs, "b".repeat(40));
     expect(told(room.ledger, from)).toEqual([[held, "finished"]]);
+  });
+
+  // pli_5e788ca3: Bora went on with a review that had been handed to Orin, and it ran twice.
+  it("tells the earlier worker of a hand-over, also after the new worker changed the record", () => {
+    const eren = agent("eren", main);
+    const room = new Room();
+    const root = room.owner(yuna);
+    const review = room.given(yuna, junoMain, root, "review");
+    const from = read(room.ledger);
+    const hand = (by: WorkAgent, to: WorkAgent) =>
+      handWork(room.ledger, { itemId: review, by, to, changedFiles: true });
+    const changes = () =>
+      workChangedElsewhere(room.ledger, { agent: junoSub, turnItemId: null, from });
+    write(room, hand(yuna, eren), time(1));
+    expect(changes()).toMatchObject([
+      { change: "handed", by: yuna, record: { worker: eren, itemId: review } },
+    ]);
+    // Told once, and read by time as by place.
+    expect(told(room.ledger, read(room.ledger))).toEqual([]);
+    expect(told(room.ledger, { since: time(0) })).toEqual([[review, "handed"]]);
+    expect(told(room.ledger, { since: time(1) })).toEqual([]);
+    const afterHand = read(room.ledger);
+    room.done(eren, review, "a".repeat(40));
+    expect(changes()).toMatchObject([{ change: "handed", by: yuna }]);
+    // The new worker's own result is no hand-over: a session told of that one hears nothing.
+    expect(told(room.ledger, afterHand)).toEqual([]);
+  });
+
+  it("tells no hand-over the agent made itself, nor one whose work came back to it", () => {
+    const eren = agent("eren", main);
+    const room = new Room();
+    const root = room.owner(yuna);
+    const mine = room.given(yuna, junoSub, root, "mine");
+    const back = room.given(yuna, junoSub, root, "back");
+    const from = read(room.ledger);
+    const hand = (itemId: string, by: WorkAgent, to: WorkAgent) =>
+      handWork(room.ledger, { itemId, by, to, changedFiles: true });
+    write(room, hand(mine, junoSub, eren), time(1));
+    write(room, hand(back, yuna, eren), time(2));
+    write(room, hand(back, yuna, junoSub), time(3));
+    expect(told(room.ledger, from)).toEqual([]);
+    expect(room.ledger.handedFrom.get(back)?.map(({ worker }) => worker)).toEqual([junoSub, eren]);
   });
 
   // Bora, #1075: a drop whose writer read the clock first but was stored after the session read.

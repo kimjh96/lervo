@@ -17,6 +17,7 @@ import {
   ownerStopped,
   ownerWrote,
   returnWork,
+  type WorkAgent,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -90,7 +91,22 @@ function haruWorks(): WorkLedger {
   );
 }
 
+/** The record's new worker gives its result. */
+function resultBy(ledger: WorkLedger, by: WorkAgent): WorkLedger {
+  const result = { commit: "b".repeat(40), branch: null, verdict: null, messageDigest: null };
+  return apply(ledger, finishWork(ledger, { itemId: work, by, turnItemId: work, result, now }));
+}
+
 describe("a running worker told its work changed (ADR-0700)", () => {
+  // pli_5e788ca3: read at the next tool call, the new worker's result must not hide who handed it.
+  it("says who handed the turn's work on, and to whom, also after the new worker's result", () => {
+    const ledger = haruWorks();
+    const handed = apply(ledger, handWork(ledger, { itemId: work, by: yuna, to: juno }));
+    const said = `${yuna.agentId} handed it to ${juno.agentId}; leave it to them.`;
+    expect(workChangeOf(handed, session, haru)?.text).toContain(said);
+    expect(workChangeOf(resultBy(handed, juno), session, haru)?.text).toContain(said);
+  });
+
   it("says what somebody else did to the record the turn is for", () => {
     const ledger = haruWorks();
     expect(workChangeOf(ledger, session, haru)).toBeNull();
@@ -141,6 +157,8 @@ describe("a running worker told its work changed (ADR-0700)", () => {
     // Haru hands it on itself: the turn knows.
     const handed = apply(ledger, handWork(ledger, { itemId: work, by: haru, to: juno }));
     expect(workChangeOf(handed, session, haru)).toBeNull();
+    // Nor is the new worker's result a hand-over by somebody else.
+    expect(workChangeOf(resultBy(handed, juno), session, haru)).toBeNull();
     // Haru asks Yuna: the turn knows; only Yuna's answer is said (pli_d1c21572).
     const asked = apply(ledger, askWork(ledger, { itemId: work, by: haru, to: yuna }));
     expect(workChangeOf(asked, session, haru)).toBeNull();
