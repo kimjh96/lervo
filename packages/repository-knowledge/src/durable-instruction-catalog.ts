@@ -1,5 +1,9 @@
-import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
+import {
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  INSTRUCTION_DIRECTORY,
+} from "./generated-durable-instructions.js";
 import { canonicalJson, sha256 } from "./integrity.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
 import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
@@ -35,7 +39,7 @@ export const MAXIMUM_CATALOG_TEXT_BYTES = 256 * 1024;
 
 /** Whether a catalog names the file at this path, and so reads its text from the scan. */
 export function isInstructionCatalogPath(path: string): boolean {
-  return path === "AGENTS.md" || path.startsWith("docs/instructions/");
+  return path === INSTRUCTION_ENTRYPOINT_PATH || path.startsWith(`${INSTRUCTION_DIRECTORY}/`);
 }
 
 /** The rule or instruction file a catalog names. */

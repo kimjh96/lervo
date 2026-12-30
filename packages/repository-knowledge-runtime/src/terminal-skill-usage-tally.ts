@@ -1,5 +1,7 @@
 import type { EventEnvelope } from "@lervo/schemas";
 
+import { transcriptNamesSkills } from "./terminal-skill-transcript-adapters.js";
+
 export const TERMINAL_SKILL_USAGE_EVENT_TYPES = [
   "terminal.skill.observed",
   "terminal.skill.turn_assessed",
@@ -24,7 +26,8 @@ interface Count {
   evidence: Evidence[];
 }
 
-/** The four counts of assessed turns. A Codex turn is `unknown` whatever else it is. */
+/** The four counts of assessed turns. A turn of a provider whose
+ * transcript names no skill is `unknown` whatever else it is. */
 const OUTCOMES = ["observed", "unavailable", "truncated", "unknown"] as const;
 type Outcome = (typeof OUTCOMES)[number];
 
@@ -63,9 +66,10 @@ function add(count: Count, eventId: string, hour: number): void {
 
 function outcomesOf(event: SkillUsageEvent): Outcome[] {
   const { skillTelemetry, provider } = event.payload;
+  const namesSkills = transcriptNamesSkills(provider);
   return OUTCOMES.filter((outcome) => {
-    if (outcome === "observed") return skillTelemetry === outcome && provider === "claude";
-    if (outcome === "unknown") return skillTelemetry === outcome || provider === "codex";
+    if (outcome === "observed") return skillTelemetry === outcome && namesSkills === true;
+    if (outcome === "unknown") return skillTelemetry === outcome || namesSkills === false;
     return skillTelemetry === outcome;
   });
 }

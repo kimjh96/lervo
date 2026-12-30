@@ -34,6 +34,7 @@ Which turns are captured, which skills are observed, and what counts toward reti
 - A cursor that is missing, damaged, of another version, or names an event this log does not have costs one full read. An older CLI reads schema 2 as no cursor, and reads everything once.
 - A cache of file readings that could not be stored leaves the record of [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), and the next scan reads those files again.
 - A skill tree that Git could not read stays `unknown` for that turn. It is not kept, so the next turn at the same commit asks Git again.
+- When the skills of the checkout's own commit cannot be read, the queued turns are still assessed, and the step then ends as failed, with its error in the record of failing steps. Before, the usage was left as it was and nothing said so.
 
 ## Measurements
 
@@ -49,4 +50,4 @@ MEASURE
 
 - `packages/repository-knowledge/test/configured-scan-kept-files.test.ts`: a catalog from kept readings is that of a full scan after an edit of code and of an instruction, and no other unchanged file is read.
 - `packages/repository-knowledge-runtime/test/terminal-skill-usage-state.test.ts`: unchanged inputs read nothing, a new event is read alone, and over 90 days of a moving window every refresh equals a projection from all events. A turn kept on this host is not counted twice, and a damaged, older, or foreign cursor reads everything once.
-- `packages/repository-knowledge-runtime/test/terminal-installed-skill-catalogs.test.ts`: twelve queued turns at three commits read each commit that exists once for the turns, a commit that does not exist stays `unknown`, and a failed read is asked again.
+- `packages/repository-knowledge-runtime/test/terminal-installed-skill-catalogs.test.ts`: twelve queued turns at three commits read each commit that exists once for the turns, a commit that does not exist stays `unknown`, a failed read is asked again, and a failure to read the checkout's own skills fails the step after the turns are assessed.

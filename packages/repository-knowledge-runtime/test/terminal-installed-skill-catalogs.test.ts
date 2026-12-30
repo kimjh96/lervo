@@ -102,48 +102,43 @@ it("asks Git again after a read that failed", async () => {
   expect((await catalogs.at(revision)).skills).toMatchObject([{ skillId: "deploy" }]);
 });
 
-it("assesses every queued turn from one reading of each commit they ended at", async () => {
-  const revisions = [
-    await commit({ deploy: "# Deploy\n" }),
-    await commit({ deploy: "# Deploy again\n" }),
-    // No such commit: what its skills were stays unknown.
-    "0".repeat(40),
-  ];
+/** Queues `count` turns that ended at each commit, with the storage that recorded them. */
+async function queueTurns(revisions: readonly string[], count: number) {
   const now = new Date();
   const recorded = new Map<string, Partial<EventEnvelope>>();
-  const TURNS_A_REVISION = 4;
-  const turns = revisions.flatMap((repositoryRevision, revision) =>
-    Array.from({ length: TURNS_A_REVISION }, (_, index) => {
-      const name = `${revision}${index}`.padStart(24, "0");
-      return { repositoryRevision, contextEventId: `evt_c${name}`, turnEventId: `evt_t${name}` };
-    }),
-  );
-  for (const turn of turns) {
-    const event = {
-      actor: { kind: "agent" as const, provider: "claude" },
-      occurredAt: now.toISOString(),
-    } as Partial<EventEnvelope>;
-    const provider = { providerSessionDigest: PROVIDER_SESSION, providerTurnDigest: null };
-    recorded.set(turn.contextEventId, {
-      ...event,
-      type: "terminal.context.prepared",
-      payload: { ...provider, selectedPointers: [] },
-    });
-    recorded.set(turn.turnEventId, {
-      ...event,
-      type: "terminal.turn.observed",
-      payload: { ...provider, contextEventId: turn.contextEventId },
-    });
-    await enqueueTerminalSkillTurn(f.root, {
-      ...turn,
-      ...provider,
-      provider: "claude",
-      start: null,
-      end: null,
-      enqueuedAt: new Date(now.getTime() - 20 * 60_000).toISOString(),
-    });
-  }
   const appended: EventEnvelope[] = [];
+  for (const [revision, repositoryRevision] of revisions.entries())
+    for (let index = 0; index < count; index++) {
+      const name = `${revision}${index}`.padStart(24, "0");
+      const turn = {
+        repositoryRevision,
+        contextEventId: `evt_c${name}`,
+        turnEventId: `evt_t${name}`,
+      };
+      const event = {
+        actor: { kind: "agent" as const, provider: "claude" },
+        occurredAt: now.toISOString(),
+      } as Partial<EventEnvelope>;
+      const provider = { providerSessionDigest: PROVIDER_SESSION, providerTurnDigest: null };
+      recorded.set(turn.contextEventId, {
+        ...event,
+        type: "terminal.context.prepared",
+        payload: { ...provider, selectedPointers: [] },
+      });
+      recorded.set(turn.turnEventId, {
+        ...event,
+        type: "terminal.turn.observed",
+        payload: { ...provider, contextEventId: turn.contextEventId },
+      });
+      await enqueueTerminalSkillTurn(f.root, {
+        ...turn,
+        ...provider,
+        provider: "claude",
+        start: null,
+        end: null,
+        enqueuedAt: new Date(now.getTime() - 20 * 60_000).toISOString(),
+      });
+    }
   const storage = {
     ...f.storage,
     writableEventSchemaVersion: 9,
@@ -157,21 +152,41 @@ it("assesses every queued turn from one reading of each commit they ended at", a
   } as unknown as ProjectStorage;
   git.calls = [];
   // A second ahead, so the last records written are not left as written in the future.
-  const { assessedCount } = await runTerminalSkillObservationCycle({
-    storage,
-    now: new Date(Date.now() + 1_000),
-  });
+  const cycle = () =>
+    runTerminalSkillObservationCycle({ storage, now: new Date(Date.now() + 1_000) });
+  return { appended, cycle };
+}
 
-  expect(assessedCount).toBe(turns.length);
+const TURNS_A_COMMIT = 4;
+
+it("assesses every queued turn from one reading of each commit they ended at", async () => {
+  const revisions = [
+    await commit({ deploy: "# Deploy\n" }),
+    await commit({ deploy: "# Deploy again\n" }),
+    // No such commit: what its skills were stays unknown.
+    "0".repeat(40),
+  ];
+  const { appended, cycle } = await queueTurns(revisions, TURNS_A_COMMIT);
+  expect((await cycle()).assessedCount).toBe(revisions.length * TURNS_A_COMMIT);
+
   const outcomes = appended.map(({ payload }) => payload.skillTelemetry);
-  expect(outcomes.filter((outcome) => outcome === "unavailable")).toHaveLength(
-    2 * TURNS_A_REVISION,
-  );
-  expect(outcomes.filter((outcome) => outcome === "unknown")).toHaveLength(TURNS_A_REVISION);
+  expect(outcomes.filter((outcome) => outcome === "unavailable")).toHaveLength(2 * TURNS_A_COMMIT);
+  expect(outcomes.filter((outcome) => outcome === "unknown")).toHaveLength(TURNS_A_COMMIT);
   const trees = reads("ls-tree").map((call) => call.find((word) => /^[0-9a-f]{40}$/u.test(word)));
+  const treesOf = (revision: string | undefined) => trees.filter((read) => read === revision);
   // The second commit once as the checkout's own, and the missing one for each turn that names it.
-  expect(trees.filter((commitId) => commitId === revisions[0])).toHaveLength(1);
-  expect(trees.filter((commitId) => commitId === revisions[1])).toHaveLength(2);
-  expect(trees.filter((commitId) => commitId === revisions[2])).toHaveLength(TURNS_A_REVISION);
+  expect(treesOf(revisions[0])).toHaveLength(1);
+  expect(treesOf(revisions[1])).toHaveLength(2);
+  expect(treesOf(revisions[2])).toHaveLength(TURNS_A_COMMIT);
   expect(reads("cat-file")).toHaveLength(2);
+});
+
+it("assesses the queued turns and then fails when the checkout's own skills cannot be read", async () => {
+  const { appended, cycle } = await queueTurns([await commit({ deploy: "# Deploy\n" })], 2);
+  git.failsOnce = "rev-parse";
+  await expect(cycle()).rejects.toThrow("git was stopped");
+  expect(appended.map(({ payload }) => payload.skillTelemetry)).toEqual([
+    "unavailable",
+    "unavailable",
+  ]);
 });

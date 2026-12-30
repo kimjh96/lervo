@@ -4,6 +4,15 @@ const object = (value: unknown): RecordValue | null =>
     ? (value as RecordValue)
     : null;
 
+const TRANSCRIPT_NAMES_SKILLS: ReadonlyMap<unknown, boolean> = new Map([
+  ["claude", true],
+  ["codex", false],
+]);
+
+/** Whether a provider's transcript names the skills a turn used; undefined for another provider. */
+export const transcriptNamesSkills = (provider: unknown): boolean | undefined =>
+  TRANSCRIPT_NAMES_SKILLS.get(provider);
+
 /** Native entries only. Tool output and strings mentioning Skill are never invocation evidence. */
 export function transcriptSkillIdentifiers(provider: "claude" | "codex", entry: unknown): string[] {
   const record = object(entry);
