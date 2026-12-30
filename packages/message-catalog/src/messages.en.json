@@ -496,7 +496,7 @@
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
   "proposal.aged": {
-    "defaultMessage": "Lervo debt: {count, plural, one {1 stored document proposal} other {{count} stored document proposals}} unapplied for {days} days or more (oldest stored {since}). One agent at a time is handed a few of them at its next prompt or commit, and what it leaves goes to another after {hours} hours; `lervo knowledge proposal list` shows them, and nothing waits for the owner.",
+    "defaultMessage": "Lervo debt: {count, plural, one {1 stored document proposal} other {{count} stored document proposals}} unapplied for {days} days or more (oldest stored {since}). Each is handed to one agent at a time, a few to an agent in {hours} hours at its next prompt or commit, and what one leaves goes to another; `lervo knowledge proposal list` shows them, and nothing waits for the owner.",
     "description": "In the report of what needs attention. A proposal is a reviewed change to a repository document that an agent applies. since is a time, days how long one waits before it is handed over, hours how long an agent has for it."
   },
   "proposal.agedStep": {

@@ -5,16 +5,22 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import type { InspectedDocumentProposal } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import {
   MAXIMUM_HANDED_PROPOSALS,
   PROPOSAL_HOLD_HOURS,
+  proposalsToHand,
 } from "../src/knowledge-proposal-handing.js";
 import { offerDocumentProposals } from "../src/knowledge-proposal-offer.js";
 import { PROPOSAL_OFFER_CHARACTERS } from "../src/knowledge-proposal-offer-text.js";
-import { proposalGateStatePath } from "../src/knowledge-proposal-state.js";
+import {
+  proposalGateStatePath,
+  readProposalGateState,
+  updateProposalGateState,
+} from "../src/knowledge-proposal-state.js";
 import {
   at,
   checkoutWithProposal,
@@ -76,8 +82,45 @@ async function agedCheckout(count: number) {
   return made;
 }
 
+describe("which aged proposals an agent may be handed", () => {
+  const proposal = (
+    index: number,
+    kinds: InspectedDocumentProposal["kinds"] = ["normalization"],
+  ) => ({
+    itemId: `item-${index}`,
+    itemContentHash: "sha256:a",
+    storedAt: new Date(at.getTime() + index).toISOString(),
+    kinds,
+  });
+
+  it("puts what corrects a document before what rewords one", () => {
+    const aged = [proposal(0), proposal(1), proposal(2, ["freshness", "normalization"])];
+    const handed = proposalsToHand({ applications: [], handings: [] }, aged, first.id, AGED);
+    expect(handed.map(({ itemId }) => itemId)).toEqual(["item-2", "item-0", "item-1"]);
+  });
+
+  it("remembers every proposal a week of batches applied", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-proposal-applied-"));
+    roots.push(root);
+    const aged = Array.from({ length: 9 * 7 * MAXIMUM_HANDED_PROPOSALS }, (_, index) =>
+      proposal(index),
+    );
+    await updateProposalGateState(root, (state) => ({
+      ...state,
+      applications: aged.map(({ itemId, itemContentHash }) => ({
+        itemId,
+        itemContentHash,
+        path: `docs/${itemId}.md`,
+        appliedHash: "sha256:b",
+        at: AGED.toISOString(),
+      })),
+    }));
+    expect(proposalsToHand(await readProposalGateState(root), aged, first.id, AGED)).toEqual([]);
+  });
+});
+
 describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () => {
-  it("gives 160 aged proposals to one agent a few at a time, within one length", async () => {
+  it("gives each of 160 aged proposals to one agent, a few at a time, within one length", async () => {
     const { root, proposalIds } = await agedCheckout(160);
     // Both ask at once, as two prompts do.
     const answers = await Promise.all([gate(root, first), gate(root, second)]);
@@ -88,19 +131,20 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
     expect(answer.proposalIds).toHaveLength(MAXIMUM_HANDED_PROPOSALS);
     expect(answer.text.length).toBeLessThanOrEqual(PROPOSAL_OFFER_CHARACTERS);
     await answer.shown();
-    expect(await shown(root, first)).toEqual([]);
-    expect(await shown(root, second)).toEqual([]);
-    expect(await shown(root, third, later(HOLD_MS - 1))).toEqual([]);
+    // The other agent is handed others at its next prompt, and neither more within a day.
+    const [one, other] = answers[0]?.status === "offered" ? [first, second] : [second, first];
+    const handed = [...answer.proposalIds, ...(await shown(root, other))];
+    expect(await shown(root, one)).toEqual([]);
+    expect(await shown(root, one, later(HOLD_MS - 1))).toEqual([]);
     // Left alone, its time ends, and the ones nobody has had yet come first.
-    const next = await shown(root, third, later(HOLD_MS));
-    expect(next).toHaveLength(MAXIMUM_HANDED_PROPOSALS);
-    expect(next.filter((id) => answer.proposalIds.includes(id))).toEqual([]);
-    expect(proposalIds).toEqual(expect.arrayContaining(next));
+    handed.push(...(await shown(root, one, later(HOLD_MS))));
+    handed.push(...(await shown(root, third, later(HOLD_MS))));
+    expect(handed).toHaveLength(4 * MAXIMUM_HANDED_PROPOSALS);
+    expect(new Set(handed).size).toBe(handed.length);
+    expect(proposalIds).toEqual(expect.arrayContaining(handed));
     // The store says only of those that they were offered.
     const events = await proposalEvents(root);
-    expect(events.map((event) => event.proposalId).toSorted()).toEqual(
-      [...answer.proposalIds, ...next].toSorted(),
-    );
+    expect(events.map((event) => event.proposalId).toSorted()).toEqual(handed.toSorted());
   });
 
   it("hands every proposal on until none is left out, and an ignored one again", async () => {
@@ -116,7 +160,7 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
     expect(again).toContain(seen[MAXIMUM_HANDED_PROPOSALS - 1]);
   });
 
-  it("hands the next batch to another agent once this one is applied or declined", async () => {
+  it("hands neither what was applied nor another batch to the agent that finished one", async () => {
     const { root } = await agedCheckout(MAXIMUM_HANDED_PROPOSALS + 2);
     const batch = await shown(root, first);
     const run = async (args: string[]) => {
@@ -135,7 +179,6 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
       expect({ code, errors }).toEqual({ code: 0, errors: [] });
     };
     for (const id of batch.slice(1)) await run(["apply", id]);
-    expect(await shown(root, second)).toEqual([]);
     await run(["decline", batch[0]!, "--reason", "incorrect"]);
     // The agent that finished is not given the next one in the same day: committing what it
     // applied would otherwise bring batch after batch into its own work.
@@ -188,6 +231,19 @@ describe("handing aged proposals over", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_
       handings: { agentId: string }[];
     };
     expect(handings.map(({ agentId }) => agentId)).toEqual([first.id]);
+  });
+
+  it("keeps an agent's batch its batch when its other session touches the documents", async () => {
+    const { root, proposalIds } = await agedCheckout(MAXIMUM_HANDED_PROPOSALS + 1);
+    const batch = await shown(root, first);
+    for (const path of documents(MAXIMUM_HANDED_PROPOSALS + 1))
+      if (batch.includes(proposalIds[documents(proposalIds.length).indexOf(path)]!))
+        await writeFile(join(root, path), STAGED);
+    git(root, "add", ".");
+    const sibling = agent("4");
+    await launchAgent(sibling.session, first.id);
+    expect((await shown(root, sibling)).toSorted()).toEqual(batch.toSorted());
+    expect(await shown(root, first, later(HOLD_MS - 1))).toEqual([]);
   });
 
   it("brings the rest of what a change touches at a later prompt when one text is full", async () => {

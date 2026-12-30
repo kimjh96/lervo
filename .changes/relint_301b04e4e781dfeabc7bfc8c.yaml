@@ -2,4 +2,4 @@
 "intentId": "relint_301b04e4e781dfeabc7bfc8c"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "Hand reviewed document proposals left unapplied for 7 days to one agent at a time, five at most, instead of offering all of them to every agent session at once."
+"summary": "Hand reviewed document proposals left unapplied for 7 days to one agent at a time, at most five to an agent in 24 hours, instead of offering all of them to every agent session at once."

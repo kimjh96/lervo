@@ -45,8 +45,11 @@ export interface ProposalGateState {
   handings: ProposalHanding[];
 }
 
-/** The newest applications kept; an older one settles as hand-applied or ages instead. */
-const MAXIMUM_APPLICATIONS = 64;
+/**
+ * The newest applications kept; an older one settles as hand-applied or ages instead. Each must
+ * outlast its pull request's week: 29 agents that apply a batch of 5 every day make 1,015 in one.
+ */
+const MAXIMUM_APPLICATIONS = 1_024;
 
 const EMPTY: ProposalGateState = {
   schemaVersion: 1,

@@ -1,5 +1,6 @@
 // Who works on which stored document proposal (ADR-1154). A proposal no pull request touches is
-// handed to one agent at a time, a few at once, and handed on when that agent leaves it. The hold
+// handed to one agent at a time, a few at once, and handed on when that agent leaves it. Agents have
+// their batches beside each other, so one that leaves its own keeps nobody else waiting. The hold
 // lives in the gate's private state, so two sessions asking at once never get the same one.
 import type { InspectedDocumentProposal } from "@lervo/repository-knowledge-runtime";
 
@@ -26,7 +27,10 @@ export interface ProposalHolder {
   readonly sessionDigest: string;
 }
 
-type Proposal = Pick<InspectedDocumentProposal, "itemId" | "itemContentHash" | "storedAt">;
+type Proposal = Pick<
+  InspectedDocumentProposal,
+  "itemId" | "itemContentHash" | "storedAt" | "kinds"
+>;
 
 const isSame = (
   left: { itemId: string; itemContentHash: string },
@@ -46,10 +50,13 @@ function isLanding(
 
 const isHeld = (handing: ProposalHanding, now: Date) => Date.parse(handing.until) > now.getTime();
 
+/** Whether it corrects what a document says, which goes before a change of its wording or place. */
+const corrects = (proposal: Proposal) => proposal.kinds.includes("freshness");
+
 /**
- * The aged proposals `agentId` may be handed now, the ones handed longest ago last, so one that
- * every agent leaves never keeps the others waiting. Empty while another batch is being worked on,
- * and for an agent handed a batch within the hold: applying one batch must not bring the next.
+ * The aged proposals `agentId` may be handed now: those no agent has, the ones handed longest ago
+ * last, so one that every agent leaves never keeps the others waiting. Empty for an agent that was
+ * handed a batch within the hold, whatever became of it: applying one must not bring the next.
  */
 export function proposalsToHand<P extends Proposal>(
   state: Pick<ProposalGateState, "applications" | "handings">,
@@ -57,31 +64,20 @@ export function proposalsToHand<P extends Proposal>(
   agentId: string,
   now: Date,
 ): P[] {
-  const open = state.handings.filter((handing) => handing.batch);
-  const working = open.some(
-    (handing) =>
-      isHeld(handing, now) &&
-      aged.some((proposal) => isSame(proposal, handing)) &&
-      !isLanding(state.applications, handing, now),
-  );
-  const rested = open.every(
-    (handing) =>
-      handing.agentId !== agentId ||
-      handing.shownAt === null ||
-      now.getTime() - Date.parse(handing.shownAt) >= PROPOSAL_HOLD_MS,
-  );
-  if (working || !rested) return [];
+  const held = state.handings.filter((handing) => isHeld(handing, now));
+  if (held.some((handing) => handing.batch && handing.agentId === agentId)) return [];
   const lastShown = (proposal: P) =>
     state.handings.find((handing) => isSame(handing, proposal))?.shownAt ?? "";
   return aged
     .filter(
       (proposal) =>
         !isLanding(state.applications, proposal, now) &&
-        !state.handings.some((handing) => isSame(handing, proposal) && isHeld(handing, now)),
+        !held.some((handing) => isSame(handing, proposal)),
     )
     .toSorted(
       (left, right) =>
         lastShown(left).localeCompare(lastShown(right)) ||
+        Number(corrects(right)) - Number(corrects(left)) ||
         left.storedAt.localeCompare(right.storedAt),
     );
 }
@@ -96,9 +92,8 @@ function withHandings(
   const kept = state.handings.filter(
     (handing) =>
       !handed.some((item) => item.itemId === handing.itemId) &&
-      // A settled proposal's hold still says when its agent was last handed a batch.
-      (pending.some((proposal) => isSame(proposal, handing)) ||
-        now.getTime() - Date.parse(handing.shownAt ?? handing.until) < PROPOSAL_HOLD_MS),
+      // A settled proposal's hold still says that its agent had a batch.
+      (pending.some((proposal) => isSame(proposal, handing)) || isHeld(handing, now)),
   );
   return { ...state, handings: [...kept, ...handed] };
 }
@@ -154,15 +149,14 @@ export async function keepShownProposals(
   const { shown, pending, holder, now } = input;
   const until = new Date(now.getTime() + PROPOSAL_HOLD_MS).toISOString();
   await updateProposalGateState(evidenceRoot, (state) => {
-    // A session whose change touches a document another agent was handed leaves it that agent's.
-    const heldByAnother = (proposal: Proposal) =>
-      state.handings.some(
-        (item) => isSame(item, proposal) && isHeld(item, now) && item.agentId !== holder.agentId,
-      );
+    // A session whose change touches a document that was handed over leaves that hold as it is,
+    // its own agent's too: the batch it belongs to is still that agent's for the day.
+    const held = (proposal: Proposal) =>
+      state.handings.some((item) => isSame(item, proposal) && isHeld(item, now));
     return withHandings(
       state,
       shown
-        .filter((proposal) => proposal.batch || !heldByAnother(proposal))
+        .filter((proposal) => proposal.batch || !held(proposal))
         .map((proposal) => ({
           itemId: proposal.itemId,
           itemContentHash: proposal.itemContentHash,
