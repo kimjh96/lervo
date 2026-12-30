@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useResizeSpace } from "../motion";
-import { Presence } from "../Presence";
+import { Presence, SpaceAround } from "../Presence";
 import { DisclosureOpen } from "./disclosure-open";
 
 /**
@@ -20,7 +20,8 @@ export function Disclosure(props: {
   children: ReactNode;
   /**
    * The details show their beginning while closed, such as a long message's first two lines: they
-   * stay mounted, the view folds them, and only their height moves.
+   * stay mounted, the view folds them, and only their height moves. What comes, goes, or changes
+   * among them, such as the whole message once it is read, fades and moves no space of its own.
    */
   folds?: boolean | undefined;
 }) {
@@ -31,7 +32,9 @@ export function Disclosure(props: {
       {props.line}
       {/* motion: Fixed parts */}
       {folds ? (
-        <div ref={space}>{props.children}</div>
+        <SpaceAround value>
+          <div ref={space}>{props.children}</div>
+        </SpaceAround>
       ) : (
         <Presence dwell={false} enterOnMount={false}>
           {/* A caret among the details, as beside each opened footer notice, stays as it was while

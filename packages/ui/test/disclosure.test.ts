@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { Disclosure } from "../src/Disclosure";
 import { DisclosureCaret } from "../src/DisclosureCaret";
+import { Presence } from "../src/Presence";
 
 const caret = createElement(DisclosureCaret);
 const drawn = (open: boolean, details: ReactNode, folds = false) =>
@@ -25,6 +26,12 @@ describe("a disclosure", () => {
   it("keeps details that fold drawn while closed", () => {
     expect(drawn(false, "beginning", true)).toContain("beginning");
     expect(carets(drawn(false, "beginning", true))).toEqual([false]);
+  });
+
+  it("moves the space of details that fold alone, whatever comes and goes among them", () => {
+    const place = createElement(Presence, null, "whole");
+    expect(drawn(true, place, true)).toContain("data-space-around");
+    expect(drawn(true, place)).not.toContain("data-space-around");
   });
 
   it("points a caret among its details down, and one of a disclosure inside by its own state", () => {

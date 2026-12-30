@@ -28,7 +28,10 @@ import { ToolLine } from "../../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../../src/features/connection/view/NoticeLine";
-import { WholeMessages } from "../../../src/features/conversation/view/whole-messages";
+import {
+  type ReadMessage,
+  WholeMessages,
+} from "../../../src/features/conversation/view/whole-messages";
 import { useWorkspaceStore } from "../../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
@@ -162,20 +165,26 @@ const CONVERSATION = {};
 
 /**
  * Shows a message nobody can tell the agent got, as wide as a narrow conversation, opened or not
- * as the conversation last left it (Lervo ADE sessions, "Messages").
+ * as the conversation last left it (Lervo ADE sessions, "Messages"). `whole` reads all of it, under
+ * a number each scene takes for itself.
  */
-function unsure(text: string, opened: boolean): void {
+function unsure(
+  text: string,
+  opened: boolean,
+  whole?: { message: string; read: ReadMessage },
+): void {
+  const line = whole?.message ?? "n1";
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ width: "320px", paddingBlockStart: "40vh" }}>
-          <WholeMessages value={undefined}>
+          <WholeMessages value={whole?.read}>
             <ToolLinesProvider
-              key={String(opened)}
+              key={`${line} ${String(opened)}`}
               conversation={CONVERSATION}
-              opened={opened ? ["n1"] : []}
+              opened={opened ? [line] : []}
             >
-              <UnsureMessage line="n1" text={text} message={undefined} />
+              <UnsureMessage line={line} text={text} message={whole?.message} />
             </ToolLinesProvider>
           </WholeMessages>
         </div>

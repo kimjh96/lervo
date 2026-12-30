@@ -1,54 +1,26 @@
-import { type ReactNode, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 import { LineButton, Presence } from "@lervo/ui";
 
-import type { ReadMessage } from "../whole-messages";
 import styles from "../notice-details.module.css";
+import type { WholeMessageRead } from "./use-whole-message";
 
 /**
  * The beginning until the line opens, then the whole message once it is read. A failed reading
- * keeps the beginning and says so under it; pressing that tries again.
+ * keeps the beginning and says so under it; pressing that tries again. The disclosure around it
+ * moves the space of it all, so the two cross in one place.
  */
-export function WholeMessage(props: {
-  read: NonNullable<ReadMessage>;
-  message: string;
-  opened: boolean;
-  start: ReactNode;
-}) {
-  const { read, message, opened } = props;
-  const [whole, setWhole] = useState<string | "failed" | null>(null);
-  const [tries, setTries] = useState(0);
-  useEffect(() => {
-    if (!opened) return;
-    let current = true;
-    read(message).then(
-      (text) => current && setWhole(text),
-      () => current && setWhole("failed"),
-    );
-    return () => {
-      current = false;
-    };
-  }, [read, message, opened, tries]);
-  const shown = opened && whole !== null && whole !== "failed";
+export function WholeMessage(props: { whole: WholeMessageRead; start: ReactNode }) {
+  const { words, failed, retry } = props.whole;
   return (
     <>
-      <Presence dwell={false} enterOnMount={false}>
-        {shown ? null : props.start}
+      <Presence contentKey={words === null ? "start" : "whole"} dwell={false} enterOnMount={false}>
+        {words === null ? props.start : <p className={styles.words}>{words}</p>}
       </Presence>
       <Presence dwell={false} enterOnMount={false}>
-        {shown ? <p className={styles.words}>{whole}</p> : null}
-      </Presence>
-      <Presence dwell={false} enterOnMount={false}>
-        {opened && whole === "failed" ? (
+        {failed ? (
           <div className={styles.retry}>
-            <LineButton
-              room="hover"
-              width="content"
-              onClick={() => {
-                setWhole(null);
-                setTries((count) => count + 1);
-              }}
-            >
+            <LineButton room="hover" width="content" onClick={retry}>
               <FormattedMessage id="notice.work_message_unsure.unread" />
             </LineButton>
           </div>
