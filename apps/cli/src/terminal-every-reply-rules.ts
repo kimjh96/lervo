@@ -3,6 +3,7 @@
 // session block. They come from the same built set the part handlers of ADR-0719 read, so a hook
 // never carries part of them: a set that cannot be read or built ends the answer with nothing.
 // ADR-0822: the prompt answer carries them in full, a tool answer by title.
+import { messageText } from "@lervo/message-catalog";
 import {
   everyReplyEnding,
   type EveryReplyEnding,
@@ -11,7 +12,7 @@ import {
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { terminalRootsWithin, type TerminalRoots } from "./terminal-roots.js";
 import {
   loadRepositoryRuleSet,
   type RepositoryRuleSetPorts,
@@ -79,17 +80,27 @@ export function everyReplyEndingInTime(
   ).catch(() => null);
 }
 
-/** The titles that end a tool answer in the checkout at `workingDirectory`, or null. Never throws. */
-export function everyReplyEndingAt(
+/**
+ * The titles that end a tool answer in the checkout at `workingDirectory`, or null. Never throws;
+ * `say` hears that the checkout's repository could not be found, so its rules were not looked for.
+ */
+export async function everyReplyEndingAt(
   workingDirectory: string,
   hook: string,
   now: Date,
+  say: (line: string) => void,
 ): Promise<LoadedEveryReplyEnding | null> {
-  return resolveTerminalRoots(workingDirectory).then(
-    ({ evidenceRoot, executionRoot }) =>
-      everyReplyEndingFor({ evidenceRoot, executionRoot, hook, form: "titles", now }),
-    () => null,
-  );
+  let roots: TerminalRoots | null;
+  try {
+    roots = await terminalRootsWithin(workingDirectory);
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : String(error);
+    say(`${messageText("everyReply.unread", { failure })}\n`);
+    return null;
+  }
+  if (roots === null) return null;
+  const { evidenceRoot, executionRoot } = roots;
+  return everyReplyEndingFor({ evidenceRoot, executionRoot, hook, form: "titles", now });
 }
 
 /** `text` with the ending after it, or `text` alone when there is none. */

@@ -79,22 +79,24 @@ function inspect(root: string) {
   return resolveRepositoryCoordinationHome(root, { readOnly: true });
 }
 
-/** Asserts that resolution asks Git again: without Git on PATH it gets no answer and is rejected. */
+/** Asserts that resolution asks Git again: while Git refuses, it is rejected. */
 async function asksGit(root: string) {
-  await withoutGit(() =>
+  await whileGitRefuses(() =>
     expect(inspect(root)).rejects.toMatchObject({ code: "coordination_git_unanswered" }),
   );
 }
 
-/** Asserts that resolution reuses the remembered coordinates even without Git on PATH. */
+/** Asserts that resolution reuses the remembered coordinates while Git refuses. */
 async function reusesCoordinates(root: string, home: unknown) {
-  await withoutGit(() => expect(inspect(root)).resolves.toEqual(home));
+  await whileGitRefuses(() => expect(inspect(root)).resolves.toEqual(home));
 }
 
-/** Runs `operation` with a PATH that cannot reach Git, so any Git observation fails. */
-async function withoutGit<T>(operation: () => Promise<T>): Promise<T> {
+/** Runs `operation` with a Git that refuses to answer, which the checkout's files never overrule. */
+async function whileGitRefuses<T>(operation: () => Promise<T>): Promise<T> {
   const path = process.env.PATH;
-  process.env.PATH = await temporaryDirectory();
+  const directory = await temporaryDirectory();
+  await writeFile(resolve(directory, "git"), "#!/bin/sh\nexit 128\n", { mode: 0o755 });
+  process.env.PATH = directory;
   try {
     return await operation();
   } finally {

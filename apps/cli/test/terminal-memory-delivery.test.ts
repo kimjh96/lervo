@@ -1212,7 +1212,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     ).toBe(0);
     expect(JSON.parse(output.stdout.join("")).results).toEqual([]);
     expect(output.stderr.join("")).toMatch(
-      /^agent_memory_recall_incomplete: .* 1 of this agent's could not be read, 3 more .* may be another agent's, and 2 older/u,
+      /^agent_memory_recall_incomplete: .* 1 of this agent's could not be read, 3 more .* may be another agent's, and 2 others are past/u,
     );
   });
 
