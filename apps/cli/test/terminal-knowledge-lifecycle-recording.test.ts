@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -105,6 +105,20 @@ it("records an inspection that read a file the revision leaves out", async () =>
   expect(
     await readRecordedKnowledgeLifecycle({ root, repositoryRevision: repository.revision }),
   ).toMatchObject({ current: true });
+});
+
+it("does not call a file changed that it could not look at", async () => {
+  const root = await inspectedRepository();
+  const folder = resolve(root, ".vercel");
+  mkdirSync(folder);
+  writeFileSync(resolve(folder, "notes.md"), "# Notes\n");
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  try {
+    const close = () => chmodSync(folder, 0o000);
+    expect(await recordRepositoryKnowledgeLifecycle(root, revision, close)).toBe("not_recorded");
+  } finally {
+    chmodSync(folder, 0o700);
+  }
 });
 
 async function inspectedRepository(): Promise<string> {

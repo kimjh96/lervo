@@ -134,15 +134,9 @@ async function readOnlyTheRevision(
     ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
   );
   // The capture leaves out paths that a scan may read, so only a file that is gone tells.
-  const there = await Promise.all(
-    others.map(({ path }) =>
-      lstat(resolve(root, path)).then(
-        () => true,
-        () => false,
-      ),
-    ),
-  );
-  return there.every(Boolean) ? "recorded" : "repository_changed";
+  const looks = await Promise.all(others.map(({ path }) => lookedAt(resolve(root, path))));
+  if (looks.includes("gone")) return "repository_changed";
+  return looks.includes("unseen") ? "not_recorded" : "recorded";
 }
 
 /** Lifecycle gates only; drift advisories never block a turn, declaration, or checkpoint. */
@@ -157,6 +151,15 @@ export async function inspectTerminalRepositoryKnowledge(
   input: TerminalRepositoryKnowledgeInput,
 ): Promise<TerminalKnowledgeLifecycleCacheEntry> {
   return (await inspectAndRecord(input)).entry;
+}
+
+/** `unseen` when the look itself failed, which says nothing of the file. */
+function lookedAt(path: string): Promise<"there" | "gone" | "unseen"> {
+  return lstat(path).then(
+    () => "there",
+    (error: NodeJS.ErrnoException) =>
+      error.code === "ENOENT" || error.code === "ENOTDIR" ? "gone" : "unseen",
+  );
 }
 
 /** One inspection, and what became of its record: `recorded` when the entry is on disk. */
