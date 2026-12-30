@@ -3,9 +3,19 @@
 // at a private directory, so this test never waits in the host's line.
 import { expect, it, vi } from "vitest";
 
-import { defaultCheckSlotDirectory, openHostCheckSlots } from "@lervo/node-work-admission";
+import {
+  defaultCheckSlotDirectory,
+  hostInProcessCheckSlotPorts,
+  openHostCheckSlots,
+} from "@lervo/node-work-admission";
 
 const holding: number[] = [];
+const PASSED = { result: { status: "passed", commands: [] } };
+const FAILED = {
+  result: { status: "failed", commands: [{ status: "failed", exitCode: 1 }] },
+  resultArtifact: { contentHash: "sha256:first" },
+};
+const answers: unknown[] = [];
 vi.mock("@lervo/verification", () => ({
   runVerificationSuite: vi.fn(async () => {
     const store = openHostCheckSlots();
@@ -14,7 +24,7 @@ vi.mock("@lervo/verification", () => ({
     } finally {
       store.close();
     }
-    return { result: "observed" };
+    return answers.shift() ?? PASSED;
   }),
 }));
 
@@ -34,4 +44,22 @@ it("runs each convergence suite under one host check slot and gives it back", as
   } finally {
     store.close();
   }
+});
+
+it("judges a failed suite again under the same slot, and says so in the resident's log (ADR-1151)", async () => {
+  holding.length = 0;
+  answers.push(FAILED);
+  const slots = { ...hostInProcessCheckSlotPorts(), report: vi.fn(), every: vi.fn(() => vi.fn()) };
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+  try {
+    const input = { suite: { suiteId: "gate" }, repositoryRoot: "/repository" } as never;
+    expect(await runConvergenceVerificationSuite(input, {}, {}, slots)).toBe(PASSED);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+  expect(holding).toEqual([1, 1]);
+  // One slot was taken and kept fresh for both runs.
+  expect(slots.every).toHaveBeenCalledTimes(1);
+  expect(slots.report).toHaveBeenCalledWith(expect.stringContaining("verification_judged_again"));
 });

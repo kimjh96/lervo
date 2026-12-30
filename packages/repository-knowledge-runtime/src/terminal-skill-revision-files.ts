@@ -11,7 +11,12 @@ interface TreeEntry {
 }
 
 /** Bounded Git object reads. No working-tree file can supply historical skill evidence. */
-export async function terminalSkillRevisionFiles(root: string, revision?: string) {
+export async function terminalSkillRevisionFiles(
+  root: string,
+  revision?: string,
+  /** The blobs read so far, by their object ID. A caller of several revisions shares them. */
+  blobs: Map<string, Buffer> = new Map(),
+) {
   const commit =
     revision ??
     (
@@ -33,9 +38,8 @@ export async function terminalSkillRevisionFiles(root: string, revision?: string
     const match = /^(\d+) blob ([a-f0-9]+)\t(.+)$/u.exec(line);
     if (match) tree.set(match[3]!, { mode: match[1]!, hash: match[2]! });
   }
-  const cache = new Map<string, Buffer>();
   async function bytes(entry: TreeEntry): Promise<Buffer> {
-    const cached = cache.get(entry.hash);
+    const cached = blobs.get(entry.hash);
     if (cached) return cached;
     const { stdout } = await execute("git", ["-C", root, "cat-file", "blob", entry.hash], {
       encoding: "buffer",
@@ -43,7 +47,7 @@ export async function terminalSkillRevisionFiles(root: string, revision?: string
       maxBuffer: MAXIMUM_BYTES + 1,
     });
     if (stdout.length > MAXIMUM_BYTES) throw new Error("Skill blob exceeds its bound.");
-    cache.set(entry.hash, stdout);
+    blobs.set(entry.hash, stdout);
     return stdout;
   }
   async function follow(path: string): Promise<string | null> {

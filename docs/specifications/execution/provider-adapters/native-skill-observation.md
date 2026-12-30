@@ -30,11 +30,13 @@ The resident records `terminal.skill.turn_assessed` after the closing turn. Requ
 
 ## Daily usage and retirement review
 
-One current projection at `.lervo/state/knowledge/terminal-skills/usage.json` counts each installed skill's invocation evidence in the trailing 30 days. `lervo terminal status --json` exposes it as `skillUsage`. Human status reports the observed turn count and number of retirement candidates.
+One current projection at `.lervo/state/knowledge/terminal-skills/usage.json` counts each installed skill's invocation evidence in the trailing 30 days. The window begins at the start of an hour. `lervo terminal status --json` exposes it as `skillUsage`. Human status reports the observed turn count and number of retirement candidates.
 
 A skill with no invocation in the window becomes a retirement candidate after 20 fully observed assessments. Unavailable, truncated, unknown, and all Codex turns do not satisfy that threshold. The projection retains current skill coordinates, counts, and at most 20 supporting event IDs per evidence set. Its reviewer is `principal_proxy`; it creates no owner decision or approval. Removal still requires the normal repository publication path. The current source has no autonomous principal-proxy review loop. This implementation exposes review candidates without claiming that review or removal occurred.
 
 The usage projection merges canonical events and bounded host-private invocation observations by event ID. Only canonical Claude assessments count toward the retirement threshold. Private assessments cannot establish retirement coverage. It refreshes after each resident cycle, using the current date for expiry. Deleting it loses no canonical evidence. Deleting private observations loses that unactivated evidence; lost observations never establish zero use. No transcript bytes are retained or sent to a provider.
+
+A refresh reads only the skill events recorded since the last one ([ADR-1143](../../../decisions/knowledge/maintenance/preparation/1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md)). `usage-cursor.json` beside the projection keeps the counts by the hour, the last event they include, and at most 20 event IDs for each count, with skill IDs and paths and no turn content. When it is missing, damaged, or of another version, or names an event this log does not have, the next refresh reads every skill event once.
 
 ## Verification boundary
 

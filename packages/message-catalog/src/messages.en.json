@@ -155,6 +155,10 @@
     "defaultMessage": "Lervo could not read {path} ({cause}), so whether a knowledge resident runs for this checkout is unknown, not no. The next report reads it again; if it fails again, look at the file its code is about.",
     "description": "What to do when the record of the background knowledge process does not read. path is a file relative to the repository, cause the failure's fixed code."
   },
+  "everyReply.unread": {
+    "defaultMessage": "every_reply_rules_unread: Lervo could not find this checkout''s repository, so this answer ends without the owner rules for every reply ({failure}). Read them with `lervo knowledge rules`.",
+    "description": "In a tool hook's error output. failure is the system's own message."
+  },
   "freshness.background.confirmed": {
     "defaultMessage": "Confirmed {path} still holds for what the background asked: {reasons}",
     "description": "Line of `lervo knowledge freshness confirm --background` for one question. reasons lists what the document names and what became of it."
@@ -491,6 +495,14 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
+  "proposal.unchecked": {
+    "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change. None was offered, and the check is kept as Lervo debt until one finishes; `lervo knowledge proposal list` shows what waits.",
+    "description": "In a hook's answer to an agent that commits. reason is a fixed code."
+  },
+  "proposal.uncheckedUnkept": {
+    "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change, and none was offered. {cause}: Lervo could not record that this check is missing, so nothing repeats it. `lervo knowledge proposal list` shows what waits.",
+    "description": "In a hook's answer to an agent that commits. reason and cause are fixed codes. Nothing reminds of this check later."
+  },
   "residentJudgment.slow": {
     "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",
     "description": "Log line of the resident when the process that judges lessons and decision records has left a request without an answer for long. Nothing failed yet. repository is a path."
@@ -498,6 +510,10 @@
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
+  },
+  "turn.afterHoldUnjudged": {
+    "defaultMessage": "after_hold_not_judged: Lervo could not judge what this turn did after its first Stop ({failure}). Its record stays without that part until the background check reads it.",
+    "description": "In the Stop hook's error output, of the last Stop of a turn an earlier Stop held. failure is the system's own message."
   },
   "turn.heldUnended": {
     "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
@@ -634,6 +650,10 @@
   "turnLines.work": {
     "defaultMessage": "your work records (`lervo work list`)",
     "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "verification.judgedAgain": {
+    "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
+    "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

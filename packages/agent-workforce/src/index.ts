@@ -36,6 +36,10 @@ export { SupervisionArtifactReviewJournal } from "./supervision-artifact-review.
 export { topologyAssignmentObservation } from "./assignment-topology-observation.js";
 export { createConvergenceAssignment } from "./assignment-convergence-creation.js";
 export { archiveConvergenceAssignment } from "./assignment-convergence-archive.js";
+export {
+  archiveConversationAssignments,
+  overConversationAssignments,
+} from "./conversation-assignment-archive.js";
 export * from "./workforce-source-paths.js";
 export { createPinnedAssignment } from "./assignment-pinned-creation.js";
 export { recordAgentOrigins } from "./agent-origin.js";

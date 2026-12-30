@@ -22,6 +22,14 @@ export interface RunVerificationSuiteOptions {
   environment?: Readonly<Record<string, string | undefined>>;
   /** What the runner itself tells every command, whatever variables the command declares. */
   runnerVariables?: Readonly<Record<string, string>>;
+  /** The call that starts a command's program, such as one that schedules it otherwise. */
+  startedAs?: (program: VerificationProgram) => VerificationProgram;
+}
+
+/** A program and its arguments, as `spawn` takes them. */
+export interface VerificationProgram {
+  command: string;
+  args: string[];
 }
 
 export interface RunVerificationSuiteResult {
