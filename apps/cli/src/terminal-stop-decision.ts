@@ -38,7 +38,7 @@ import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 import { keepHeldTurn } from "./terminal-held-turns.js";
 import { heldTurnUnended } from "./terminal-stopped-turn-notices.js";
 import { hookCalledAt } from "./terminal-hook-called-at.js";
-import { turnBeganAt } from "./terminal-open-turns.js";
+import { markTurnStopped, turnBeganAt } from "./terminal-open-turns.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
@@ -231,7 +231,7 @@ export async function answerReenteredStop(
     provider,
     providerSessionId: input.providerSessionId,
   });
-  await endHeldTurn(input, provider, io.cwd).catch((error: unknown) =>
+  await endHeldTurn(input, provider, io.cwd, hookCalledAt(startedAt)).catch((error: unknown) =>
     io.stderr(`${heldTurnUnended(error)}\n`),
   );
   // The turn ends either way; a look that left no record of itself says so where the hook is heard.
@@ -265,18 +265,23 @@ export async function answerReenteredStop(
   return 0;
 }
 
-/** The turn its first `Stop` held ends now, so the next prompt starts one of its own (pli_eaab4a96). */
+/**
+ * The turn its first `Stop` held ends now, so the next prompt starts one of its own (pli_eaab4a96):
+ * neither the file of the hold nor the marker of a prompt that came inside the turn, which took the
+ * turn's start from that file, reaches it.
+ */
 async function endHeldTurn(
   { providerSessionId }: Pick<ParsedTerminalHookInput, "providerSessionId">,
   provider: TerminalIntegrationProvider,
   workingDirectory: string,
+  calledAt: Date,
 ): Promise<void> {
   const { evidenceRoot } = await resolveTerminalRoots(workingDirectory);
-  await keepHeldTurn(
-    evidenceRoot,
-    terminalProviderSessionDigest(provider, providerSessionId),
-    null,
-  );
+  const session = terminalProviderSessionDigest(provider, providerSessionId);
+  await Promise.all([
+    keepHeldTurn(evidenceRoot, session, null),
+    markTurnStopped(evidenceRoot, session, calledAt.toISOString()),
+  ]);
 }
 
 /**

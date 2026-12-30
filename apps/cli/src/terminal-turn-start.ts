@@ -41,7 +41,8 @@ function carriedJudgeFrom(
  * What a new prompt's marker keeps of an unclosed `previous`: where it is judged from
  * ({@link carriedJudgeFrom}), and, unless its `Stop` came (`stopped`), when it opened, because this
  * prompt then came inside it: its words and its changes start together. A turn its first `Stop` held
- * goes on, so a prompt inside it keeps when it opened (`heldSince`), though its marker is gone.
+ * goes on, so a prompt inside it keeps when it opened (`heldSince`), and nothing of `previous`: that
+ * `Stop` read the words before it, whether or not it has removed the marker yet.
  */
 export function carriedTurnStart(
   previous: OpenTerminalTurn | null,
@@ -49,9 +50,8 @@ export function carriedTurnStart(
   stopped: boolean,
   heldSince: string | null,
 ): Pick<OpenTerminalTurn, "judgeFrom" | "turnOpenedAt"> {
+  if (heldSince !== null) return { turnOpenedAt: heldSince };
   const judgeFrom = carriedJudgeFrom(previous, transcript);
-  if (heldSince !== null)
-    return { ...(judgeFrom === undefined ? {} : { judgeFrom }), turnOpenedAt: heldSince };
   if (previous === null || judgeFrom === undefined) return {};
   if (stopped) return { judgeFrom };
   return { judgeFrom, turnOpenedAt: previous.turnOpenedAt ?? previous.openedAt };

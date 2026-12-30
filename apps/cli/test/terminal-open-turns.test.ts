@@ -158,10 +158,8 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(carriedTurnStart(open, at(900), true, null)).toEqual({ judgeFrom: at(100) });
   // One its first Stop held goes on, whether or not that Stop removed its marker yet (pli_eaab4a96).
   expect(carriedTurnStart(null, at(900), false, opened)).toEqual({ turnOpenedAt: opened });
-  expect(carriedTurnStart(open, at(900), true, opened)).toEqual({
-    judgeFrom: at(100),
-    turnOpenedAt: opened,
-  });
+  // That Stop read the words before this prompt, so they are not read again.
+  expect(carriedTurnStart(open, at(900), true, opened)).toEqual({ turnOpenedAt: opened });
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
