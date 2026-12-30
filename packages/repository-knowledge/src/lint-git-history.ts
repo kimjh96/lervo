@@ -20,12 +20,12 @@ import { wholeHistoryStamp } from "./whole-history-stamp.js";
  *
  * Kept histories are neither used nor written where a commit's name does not decide its history.
  * When that could have changed while the lint read, what it read is not written, and it is named.
- * A history that could not be written is recorded too when `unstoredTo` says so (ADR-0838).
+ * `unstoredTo` is "result" for a command that names what was not stored (ADR-0838).
  */
 export async function withKeptGitHistory<T>(
   root: string,
   run: (stalenessGit: DocumentStalenessGitPort) => Promise<T>,
-  unstoredTo: UnstoredPreparationReport = "result",
+  unstoredTo?: UnstoredPreparationReport,
 ): Promise<{ value: T; unstoredHistories: UnstoredPreparationCache[] }> {
   const git = gitDocumentStalenessPort(root);
   const before = await wholeHistoryStamp(root);

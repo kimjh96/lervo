@@ -6,6 +6,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import {
   inspectTerminalIntegration,
   type KnowledgeMaterializationSettlement,
+  type UnstoredPreparationReport,
 } from "@lervo/repository-knowledge";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -54,6 +55,8 @@ interface LifecycleInspectionReads {
   repositoryCapture?: Promise<RepositorySnapshot>;
   /** For a foreground command: an inspection keeps what each file came to for the next one. */
   keepReadings?: KeepReadings;
+  /** "result" when `keepReadings` names in the command's output what could not be stored. */
+  unstoredTo?: UnstoredPreparationReport;
 }
 
 /**
@@ -102,6 +105,7 @@ export async function inspectTerminalLifecycle(
     knowledgeEvidence = "collected",
     repositoryCapture,
     keepReadings,
+    unstoredTo,
   }: LifecycleInspectionReads = {},
 ): Promise<TerminalLifecycleInspection> {
   // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
@@ -210,6 +214,7 @@ export async function inspectTerminalLifecycle(
             repositoryRevision: currentRepository.revision,
             materialization,
             keepReadings,
+            unstoredTo,
           },
           root,
           knowledgeEvidence,

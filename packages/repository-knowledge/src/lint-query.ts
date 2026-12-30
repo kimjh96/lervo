@@ -35,7 +35,10 @@ import {
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { settlingStoppedPreparation } from "./stopped-preparation.js";
+import {
+  settlingStoppedPreparation,
+  type UnstoredPreparationReport,
+} from "./stopped-preparation.js";
 import { recordOfPublication } from "./legacy-snapshot-ids.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
@@ -464,6 +467,8 @@ export type RepositoryKnowledgeLintOptions = {
    * The default reads every file and writes nothing.
    */
   preparationCache?: LintPreparationCache;
+  /** "result" for a caller whose output names the caches that were not stored (ADR-0838). */
+  unstoredTo?: UnstoredPreparationReport;
   /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
   stalenessGit?: DocumentStalenessGitPort;
   /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
@@ -485,13 +490,15 @@ export async function lintRepositoryKnowledge(
       options.stalenessGit ?? gitDocumentStalenessPort(root),
     );
   const store = new PreparationCacheStore(root, Date.now);
-  const { stalenessGit: given } = options;
+  const { stalenessGit: given, unstoredTo } = options;
   const { value, unstoredHistories } = await settlingStoppedPreparation(
-    { root, store, unstoredTo: "result" },
+    { root, store, unstoredTo },
     async () =>
       given === undefined
-        ? withKeptGitHistory(root, (stalenessGit) =>
-            lintRepositoryOnce(root, options, stalenessGit, store),
+        ? withKeptGitHistory(
+            root,
+            (stalenessGit) => lintRepositoryOnce(root, options, stalenessGit, store),
+            unstoredTo,
           )
         : { value: await lintRepositoryOnce(root, options, given, store), unstoredHistories: [] },
   );

@@ -69,6 +69,7 @@ it("leaves for attention what it could not store, until a later try stores or na
         repositoryRevision,
         supplementalSources: [],
         keepReadings,
+        unstoredTo: "result",
       });
     return told.sort();
   };

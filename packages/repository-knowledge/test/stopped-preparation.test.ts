@@ -17,6 +17,7 @@ import {
   snapshotConfiguredKeepingFiles,
 } from "../src/index.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import * as sourceUnits from "../src/repository-source-units.js";
 import * as fileSource from "../src/scanner-file-source.js";
 import { settlingStoppedPreparation } from "../src/stopped-preparation.js";
@@ -65,7 +66,9 @@ const unblock = (root: string, cache: PreparationCacheName) =>
 /** Moves the clock on, so what is tried next is a later try. */
 const later = () => vi.setSystemTime(Date.now() + 1_000);
 
-const complete = (root: string) => RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+/** A query whose caller names what it could not store, as `lervo knowledge query` does. */
+const complete = (root: string) =>
+  RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, unstoredTo: "result" });
 
 /** Stops a query as a deadline does while it reads its third file. */
 async function stopWhileReading(root: string) {
@@ -311,7 +314,10 @@ describe("what a stopped preparation could not store", () => {
       ["patch-readings", FAILED],
     ]);
     later();
-    const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
+    const lint = await lintRepositoryKnowledge(root, {
+      preparationCache: "reuse",
+      unstoredTo: "result",
+    });
     expect(lint.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "file-reads", code: FAILED }),
       expect.objectContaining({ cache: "document-facts", code: FAILED }),
@@ -337,19 +343,63 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([]);
   });
 
-  it("is recorded by a completed scan of an inspection that nobody asked for", async () => {
-    const root = await repository();
-    await block(root, "file-reads");
-    const unstored = [expect.objectContaining({ cache: "file-reads", code: FAILED })];
+  it.each<[string, (root: string, unstoredTo?: "result") => Promise<{ cache: string }[]>]>([
+    [
+      "query",
+      async (repositoryRoot, unstoredTo) => {
+        const named = unstoredTo === undefined ? {} : { unstoredTo };
+        const index = await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot, ...named });
+        return index.query({ query: "umberstop" }).unstoredPreparationCaches;
+      },
+    ],
+    [
+      "lint",
+      async (root, unstoredTo) => {
+        const named = unstoredTo === undefined ? {} : { unstoredTo };
+        const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse", ...named });
+        return lint.unstoredPreparationCaches ?? [];
+      },
+    ],
+    [
+      "inspection's scan",
+      async (root, unstoredTo) =>
+        (await scanConfiguredKeepingFiles(root, { unstoredTo })).unstoredPreparationCaches,
+    ],
+  ])("is recorded by a completed %s unless its caller names it", async (_name, run) => {
     for (const [unstoredTo, records] of [
-      ["record", [["file-reads", FAILED]]],
+      [undefined, [["file-reads", FAILED]]],
       ["result", []],
     ] as const) {
-      const scanned = await scanConfiguredKeepingFiles(root, { unstoredTo });
-      expect(scanned.unstoredPreparationCaches).toEqual(unstored);
-      expect(await recorded(root)).toEqual(records);
+      const root = await repository();
+      await block(root, "file-reads");
+      await snapshotConfiguredKeepingFiles(root);
+      expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
       later();
+      expect((await run(root, unstoredTo)).map(({ cache }) => cache)).toEqual(["file-reads"]);
+      expect(await recorded(root)).toEqual(records);
     }
+  });
+
+  it("is recorded when a query is stopped while it stores its caches", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    const controller = new AbortController();
+    const write = PreparationCacheStore.prototype.write;
+    const writes = vi
+      .spyOn(PreparationCacheStore.prototype, "write")
+      .mockImplementation(async function (this: PreparationCacheStore, projections) {
+        if (projections.some(([cache]) => cache === "corpus-witness")) controller.abort();
+        return write.call(this, projections);
+      });
+    await expect(
+      RepositoryKnowledgeQueryIndex.prepare({
+        repositoryRoot: root,
+        signal: controller.signal,
+        unstoredTo: "result",
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    writes.mockRestore();
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 
   it("is recorded by a snapshot ID's scan that completes, which names it to nobody", async () => {

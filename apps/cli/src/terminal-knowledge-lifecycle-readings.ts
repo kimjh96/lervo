@@ -25,7 +25,7 @@ interface InspectionReadings {
   supplementalSources: RepositorySupplementalSource[];
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
-  /** "record" when nobody asked for the inspection, so that attention shows what it left. */
+  /** "result" for a command that names what could not be stored; else attention shows it. */
   unstoredTo?: UnstoredPreparationReport | undefined;
 }
 

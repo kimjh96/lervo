@@ -64,12 +64,12 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
  * own there, so one edit costs the reading and the parse of one file (ADR-1058). The plans still
  * read every document's text; what a lint asks of one comes from the kept facts (ADR-1081).
- * `unstoredTo` is "record" for an inspection that nobody asked for (ADR-0838).
+ * `unstoredTo` is "result" for a command that names what was not stored (ADR-0838).
  */
 export async function scanConfiguredKeepingFiles(
   repositoryRoot: string,
   {
-    unstoredTo = "result",
+    unstoredTo,
     ...options
   }: ConfiguredScanOptions & { unstoredTo?: UnstoredPreparationReport | undefined } = {},
 ): Promise<{
@@ -108,7 +108,7 @@ export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Pr
   const root = resolve(repositoryRoot);
   const input = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
-  return settlingStoppedPreparation({ root, store, unstoredTo: "record" }, async () => {
+  return settlingStoppedPreparation({ root, store }, async () => {
     const { scan } = await scanKeepingFileCaches(
       input,
       store,

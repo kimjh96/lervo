@@ -36,7 +36,7 @@ interface TerminalRepositoryKnowledgeInput {
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
-  /** Where what could not be stored is said besides `keepReadings`; "result" by default. */
+  /** "result" for a command whose `keepReadings` names what could not be stored in its output. */
   unstoredTo?: UnstoredPreparationReport | undefined;
 }
 
@@ -87,7 +87,6 @@ export async function recordRepositoryKnowledgeLifecycle(
     repositoryRevision,
     supplementalSources: [],
     keepReadings,
-    unstoredTo: "record",
   });
   if (recorded) return "recorded";
   // A file that vanished mid-run can also fail the inspection, so the revision decides.
