@@ -26,7 +26,7 @@ export interface FreshnessDirectoryListing {
   lines: string[];
   /**
    * The names the document writes that a file below the folder has, each with what became of every
-   * file that has it; left out when there is none.
+   * such file; left out when there is none.
    */
   named?: FreshnessNamedFiles[];
   /** How many more names of changed files `named` has no room for, left out when there is none. */
@@ -40,20 +40,18 @@ export interface FreshnessDirectoryListing {
   notRead?: string[];
 }
 
-/** One name the document writes, with what became of each file that has it. */
+/** One name the document writes, with what became of each file below the folder that has it. */
 export interface FreshnessNamedFiles {
   name: string;
   files: string[];
 }
 
 /** Behind a file whose change neither the list nor the evidence beside it tells. */
-const NOT_READ = "(change not read)";
+const NOT_READ = " (change not read)";
 /** Between the old and the new place of a file. */
 const MOVED_TO = " → ";
-/** The path in what `whatBecameOf` says of a file whose change is not read. */
-const NOT_READ_PATH = /^(?:added |modified |moved and changed .* → )(.*) \(change not read\)$/u;
 /** The most bytes of names a list tells of: with the counts they fit one reviewer's excerpt. */
-const MAXIMUM_NAMED_FILES_BYTES = 2_800;
+const MAXIMUM_NAMED_FILES_BYTES = 2_600;
 /** The most files told of one name. */
 const MAXIMUM_FILES_OF_A_NAME = 4;
 
@@ -76,7 +74,9 @@ export function freshnessListingText(path: string, listing: FreshnessDirectoryLi
       : [`${unchangedMore} more names in the document whose files did not change`]),
     ...(named.length === 0
       ? []
-      : ["names in the document, each with what became of every file that has it:"]),
+      : [
+          "names in the document, each with what became of every file below this folder that has it; one elsewhere is not told of, so a place given for it that none of these had is not shown wrong:",
+        ]),
     ...named.map(namedLine),
   ].join("\n");
 }
@@ -94,7 +94,7 @@ export function freshnessListingBeside(
   const kept = named.filter(({ name }) => isNamed(name));
   const notRead = named
     .filter((entry) => !kept.includes(entry))
-    .flatMap(({ files }) => files.flatMap((file) => NOT_READ_PATH.exec(file)?.[1] ?? []));
+    .flatMap(({ files }) => files.flatMap(notReadPath));
   return {
     ...rest,
     ...(kept.length === 0 ? {} : { named: kept }),
@@ -113,21 +113,24 @@ const ONLY_MOVED = "R100";
 /** The status of a file that did not change, which Git does not tell of. */
 const STANDS = "";
 
-/** What became of `file`, which stands below `folder` or elsewhere in the repository. */
-function whatBecameOf(
-  { status, path, renamedTo }: FreshnessChangedFile,
-  folder: string,
-  isRead: boolean,
-): string {
-  if (status === STANDS)
-    return path.startsWith(`${folder}/`)
-      ? `not changed ${path}`
-      : `stands at ${path}, outside this folder`;
+/** What became of a file. Behind it stands whether its change is read. */
+function whatBecameOf({ status, path, renamedTo }: FreshnessChangedFile, isRead: boolean): string {
+  if (status === STANDS) return `not changed ${path}`;
   const kind = freshnessChangeKind(status);
   if (kind === "deleted") return `gone from ${path}`;
   const place = kind === "moved" ? `${path}${MOVED_TO}${renamedTo}` : (renamedTo ?? path);
   if (status === ONLY_MOVED) return `moved ${place}`;
-  return `${kind === "moved" ? "moved and changed" : kind} ${place}${isRead ? "" : ` ${NOT_READ}`}`;
+  return `${kind === "moved" ? "moved-and-changed" : kind} ${place}${isRead ? "" : NOT_READ}`;
+}
+
+/** The path a file has now, when `told` by `whatBecameOf` says that its change is not read. */
+function notReadPath(told: string): string[] {
+  if (!told.endsWith(NOT_READ)) return [];
+  const [place = ""] = told
+    .slice(told.indexOf(" ") + 1, -NOT_READ.length)
+    .split(MOVED_TO)
+    .slice(-1);
+  return [place];
 }
 
 /**
@@ -137,11 +140,8 @@ function whatBecameOf(
  */
 function namedFiles(
   named: ReadonlyMap<string, readonly FreshnessChangedFile[]>,
-  folder: string,
   read: ReadonlySet<string>,
 ): Pick<FreshnessDirectoryListing, "named" | "namedMore" | "unchangedMore"> {
-  const isBelow = ({ status, path }: FreshnessChangedFile) =>
-    status !== STANDS || path.startsWith(`${folder}/`);
   const rank = (files: readonly FreshnessChangedFile[]) => {
     const kinds = files.filter(({ status }) => status !== STANDS).map((file) => file.status);
     if (kinds.length === 0) return 2;
@@ -153,7 +153,6 @@ function namedFiles(
   const more = { changed: 0, unchanged: 0 };
   let bytes = 0;
   const ranked = [...named]
-    .filter(([, files]) => files.some(isBelow))
     .map(([name, files]) => ({ name, files, rank: rank(files) }))
     .sort((left, right) => left.rank - right.rank);
   for (const { name, files, rank } of ranked) {
@@ -161,7 +160,7 @@ function namedFiles(
     const entry = {
       name,
       files: [
-        ...shown.map((file) => whatBecameOf(file, folder, read.has(file.path))),
+        ...shown.map((file) => whatBecameOf(file, read.has(file.path))),
         ...(files.length === shown.length ? [] : [`and ${files.length - shown.length} more files`]),
       ],
     };
@@ -179,13 +178,16 @@ function namedFiles(
   };
 }
 
-/** The files of the repository at `revision` that may be read and are none of `changed`. */
+/** The files below `path` at `revision` that may be read and are none of `changed`. */
 async function standingFiles(
   root: string,
   revision: string,
+  path: string,
   changed: ReadonlySet<string>,
 ): Promise<FreshnessChangedFile[]> {
-  const raw = await freshnessGit(root, ["ls-tree", "-r", "-z", "--name-only", revision]);
+  const raw = await freshnessGit(root, [
+    ...["ls-tree", "-r", "-z", "--name-only", revision, "--", `${path}/`],
+  ]);
   return raw
     .split("\0")
     .filter((name) => name !== "" && !changed.has(name) && freshnessEvidenceFileAllowed(name))
@@ -293,7 +295,7 @@ export async function listedDirectoryChange(input: {
     before: await foldersBelow(root, input.verifiedRevision, path),
     after: await foldersBelow(root, finding.currentRevision, path),
   });
-  const standing = await standingFiles(root, finding.currentRevision, input.changed);
+  const standing = await standingFiles(root, finding.currentRevision, path, input.changed);
   return {
     near,
     listing: {
@@ -301,7 +303,6 @@ export async function listedDirectoryChange(input: {
       lines,
       ...namedFiles(
         names.named([...files, ...standing]),
-        path,
         new Set(near.map((change) => change.path)),
       ),
     },

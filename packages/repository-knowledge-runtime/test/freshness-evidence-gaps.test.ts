@@ -218,7 +218,7 @@ describe("the changes of a folder (ADR-1070)", () => {
         const places = `src/core/${name}.ts → src/bulk/${name}.ts`;
         const files =
           name === "wait-clock"
-            ? [`moved and changed ${places} (change not read)`]
+            ? [`moved-and-changed ${places} (change not read)`]
             : [`moved ${places}`];
         return { name: `${name}.ts`, files };
       }),
@@ -299,9 +299,8 @@ describe("the changes of a folder (ADR-1070)", () => {
         for (const name of ["list-keeper", "stays-one", "queue", "read-token", "stays-token"])
           await f.write(`src/core/${name}.ts`, `export const name = "${name.repeat(9)}";\n`);
         await f.write("src/core/wait-clock.ts", "export const waits = 60;\n");
-        // The same names where nothing changed, below the folder and outside it.
+        // The same name where nothing changed.
         await f.write("src/web/queue.ts", "export const web = 1;\n");
-        await f.write("packages/desk/list-keeper.ts", "export const desk = 1;\n");
         await f.write("src/bulk/stays.ts", "export {};\n");
         for (const place of ["core", "bulk"]) await f.write(`src/${place}/alike-one.ts`, "\n");
       },
@@ -320,7 +319,6 @@ describe("the changes of a folder (ADR-1070)", () => {
         // "In core: `list-keeper.ts`" points to this one, so it comes first.
         "gone from src/core/list-keeper.ts",
         "added src/bulk/list-keeper.ts (change not read)",
-        "stands at packages/desk/list-keeper.ts, outside this folder",
       ],
       "wait-clock.ts": ["gone from src/core/wait-clock.ts"],
       queue: ["moved src/core/queue.ts → src/bulk/queue.ts", "not changed src/web/queue.ts"],

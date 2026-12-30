@@ -285,7 +285,7 @@ describe("freshness document pages", () => {
         { name: "wait-clock.ts", files: ["gone from src/core/wait-clock.ts"] },
         {
           name: "history-reader.mjs",
-          files: ["moved and changed src/a.mjs → src/history-reader.mjs (change not read)"],
+          files: ["moved-and-changed src/a.mjs → src/history-reader.mjs (change not read)"],
         },
         {
           name: "queue",
