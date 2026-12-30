@@ -27,6 +27,8 @@ it("names in the resident's log each reading a repository could not keep, and wh
     tellBundleRefresh(root, { status: "held", code: "knowledge_plan_blocked" });
     tellBundleRefresh(root, { status: "failed", code: "knowledge_plan_stale", detail: "moved on" });
     tellBundleRefresh(root, { status: "failed", code: "unclassified_failure", detail: null });
+    tellBundleRefresh(root, { status: "left", folders: ["state/apply-1-a", "state/apply-2-b"] });
+    tellBundleRefresh(root, { status: "left_unread", code: "unclassified_failure", detail: null });
   });
   // The worker ends its process once the resident is gone.
   vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
@@ -43,7 +45,7 @@ it("names in the resident's log each reading a repository could not keep, and wh
     expect.any(Function),
     expect.any(Function),
   );
-  expect(lines).toHaveLength(6);
+  expect(lines).toHaveLength(8);
   const stamp = String.raw`^\S+Z pid ${process.pid} lervo \S+ `;
   expect(lines[0]).toMatch(new RegExp(`${stamp}preparation_cache_write_failed: .*file-reads`, "u"));
   expect(lines[1]).toMatch(
@@ -64,6 +66,18 @@ it("names in the resident's log each reading a repository could not keep, and wh
   );
   expect(lines[5]).toMatch(
     new RegExp(`${stamp}unclassified_failure: .*${untouched}, .* in about an hour\\.\n$`, "u"),
+  );
+  expect(lines[6]).toMatch(
+    new RegExp(
+      `${stamp}checkout_bundle_write_left: .*${untouched}, .*: state/apply-1-a, state/apply-2-b\\. .*\n$`,
+      "u",
+    ),
+  );
+  expect(lines[7]).toMatch(
+    new RegExp(
+      `${stamp}unclassified_failure: .* left in /work/shop forged line, .* not known`,
+      "u",
+    ),
   );
   for (const line of lines.slice(0, 2))
     expect(line).toMatch(

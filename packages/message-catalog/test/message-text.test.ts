@@ -161,6 +161,17 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     repository: "/repositories/example",
   },
   "knowledgeBundle.held": { code: "knowledge_plan_blocked", repository: "/repositories/example" },
+  "knowledgeBundle.left": {
+    count: 1,
+    folders: ".lervo/state/knowledge/apply-1-a",
+    repository: "/repositories/example",
+  },
+  "knowledgeBundle.leftUnread": {
+    code: "EACCES",
+    detail: "",
+    known: "false",
+    repository: "/repositories/example",
+  },
   "knowledgeBundle.rebuilt": { files: 26, repository: "/repositories/example" },
   "knowledgeCycleSlot.summary": {
     holder: "named",
