@@ -95,6 +95,14 @@ describe("a live page over saved rows that lack some of its own (pli_c8d06525)",
     expect(window.items.map(rowOf)).toEqual(["saved:item_0", "item_1"]);
   });
 
+  it("still tells that the conversation has earlier messages", () => {
+    const earlier = (said: Said) => ({ ...page(said), hasEarlier: true });
+    const saved = withSavedPage(earlier(["a", "c"]));
+    expect(saved.hasEarlier).toBe(true);
+    const { window } = withLivePage(saved, earlier(["a", "b", "c"]), "saved", true);
+    expect(window.hasEarlier).toBe(true);
+  });
+
   it("lets nothing arrive above the first saved row, before a person watches, or without a shared row", () => {
     expect(landed(["b", "c"], ["a", "b", "c"]).added).toEqual([]);
     expect(landed(["a", "c"], ["a", "b", "c"], false).added).toEqual([]);

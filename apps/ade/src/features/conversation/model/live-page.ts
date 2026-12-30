@@ -64,7 +64,7 @@ function rowsAdded(saved: ConversationWindow, joined: ConversationWindow): strin
  * - Saved rows stay too, and what the page holds after them arrives when the person `watches`. The
  *   page used to take the window's place whole, and its new rows carried the ones in view up by
  *   their height in one frame (pli_064d5f30). A page that does not go on from them (`goesOnFrom`)
- *   still does.
+ *   still does, and its items stand in the rows of the saved ones they are (`inSavedRows`).
  * - Otherwise the page is the window.
  */
 export function withLivePage(
