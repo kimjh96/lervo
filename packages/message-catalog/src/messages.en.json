@@ -91,6 +91,50 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "freshness.background.confirmed": {
+    "defaultMessage": "Confirmed {path} still holds for what the background asked: {reasons}",
+    "description": "Line of `lervo knowledge freshness confirm --background` for one document. reasons lists what the document names and what became of it."
+  },
+  "freshness.background.missing": {
+    "defaultMessage": "freshness_document_missing: Lervo could not read {path} in this checkout, so nothing was recorded for it.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a document that is not in the checkout."
+  },
+  "freshness.background.more": {
+    "defaultMessage": "{count, plural, one {1 more reason} other {{count} more reasons}}",
+    "description": "Ends the reasons listed for one document when there are more than the line shows. The JSON output holds them all."
+  },
+  "freshness.background.noView": {
+    "defaultMessage": "This project has no knowledge store view, so the background asks from the same suspicions as this checkout. Run the command without --background.",
+    "description": "Failure of the same two commands, after the code freshness_no_background_view."
+  },
+  "freshness.background.none": {
+    "defaultMessage": "The background asks about no living document.",
+    "description": "Output of `lervo knowledge freshness suspects --background` when nothing is open."
+  },
+  "freshness.background.notAsked": {
+    "defaultMessage": "freshness_not_asked: the background asks nothing about {path} that a confirmation answers. A missing link or a removed name ends when the document no longer states it.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a document without an open question. Nothing was recorded for it."
+  },
+  "freshness.background.pathRequired": {
+    "defaultMessage": "Freshness confirm --background requires at least one document path.",
+    "description": "A wrong command line of `lervo knowledge freshness confirm --background`."
+  },
+  "freshness.background.pathsUnreadable": {
+    "defaultMessage": "confirmed_paths_unreadable: Lervo could not read what the paths behind {path} hold. The confirmation is kept, and the background asks about this document again.",
+    "description": "Follows the confirmation line when the confirmation lacks what the named paths held."
+  },
+  "freshness.background.stillAsked": {
+    "defaultMessage": "{path}: {count, plural, one {1 reason names} other {{count} reasons name}} no path, so no confirmation answers it and the background asks again.",
+    "description": "Follows the confirmation line when some reasons, such as a command removed from the CLI, cannot be answered this way."
+  },
+  "freshness.background.subject": {
+    "defaultMessage": "a change on the main branch",
+    "description": "Stands for the change in a reason such as \"names src/a.ts, which a change on the main branch changes\", in the lines of `lervo knowledge freshness suspects --background`."
+  },
+  "freshness.background.unreadable": {
+    "defaultMessage": "Lervo could not read what the background asks, so it is unknown which documents wait. Nothing was recorded.",
+    "description": "Failure of `lervo knowledge freshness suspects --background` and of `confirm --background`, after the code freshness_suspicions_unreadable."
+  },
   "freshness.review.disagreed": {
     "defaultMessage": "reviewer disagreed: {reason}",
     "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept the answer that a document needs no change. reason is the reviewer's own sentence."
