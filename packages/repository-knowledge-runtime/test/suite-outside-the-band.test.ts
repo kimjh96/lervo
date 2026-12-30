@@ -35,7 +35,11 @@ function suite(answers: unknown[], platform: NodeJS.Platform = "darwin") {
     suiteJudgedOutsideTheBand(
       { suite: { suiteId: "gate" }, signal: stop.signal } as never,
       OPTIONS,
-      { run, report: (text) => void told.push(text), platform } as unknown as SuiteJudgmentPorts,
+      {
+        run,
+        report: (text: string) => void told.push(text),
+        platform,
+      } as unknown as SuiteJudgmentPorts,
     );
   return { judged, programs, told, stop };
 }

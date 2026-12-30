@@ -28,7 +28,7 @@ ADR-0793 met the same failure of the same repository and capped how many heavy c
 3. **It is once.** A command that could not start, a program that was missing, a cancelled suite, and a cycle that was stopped are not tried again. Both runs hold the same check slot, on the same bytes: the runner refuses the second when the sources changed.
 4. **The resident's log says so**, in one line that starts with `verification_judged_again`: the suite, the first failure's code, the content hash of its result, the verdict of the second run, and its seconds.
 
-`packages/repository-knowledge-runtime/src/suite-outside-the-band.ts` holds the decision. `packages/node-work-admission/src/scheduling-band.ts` is the one place that knows how a program leaves the band, for this and for ADR-1126.
+`packages/repository-knowledge-runtime/src/suite-outside-the-band.ts` holds the decision. `packages/node-work-admission/src/scheduling-band.ts` is the one place that knows how a program leaves the band, for this and for ADR-1126; its package gives it out through `packages/node-work-admission/src/index.ts`. `packages/verification/src/types.ts` lets a caller start a suite's commands through another call, and `packages/verification/src/command-executor.ts` does so and records the command as the suite declares it.
 
 No event, state, or failure code is added. `knowledge_verification_failed` and `knowledge_verification_timed_out` now mean that the suite failed outside the band too.
 
