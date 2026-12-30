@@ -2,7 +2,7 @@ import { type ReactNode, type Ref, useMemo } from "react";
 import { FormattedMessage } from "react-intl";
 import { FloatingButton, Presence } from "@lervo/ui";
 
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./ConversationDock.module.css";
 import { LatestFailureCard } from "../LatestFailureCard";
 
 /**

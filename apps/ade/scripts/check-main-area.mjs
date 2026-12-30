@@ -33,8 +33,10 @@ import { liveEndChecks } from "./live-end-checks.mjs";
 import { ENDED, runMainAreaChecks, show } from "./main-area-page.mjs";
 import { mountedRowsChecks } from "./mounted-rows-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
+import { openingStillChecks } from "./opening-still-checks.mjs";
 import { MEASURING_LIMIT_MS } from "./page-settle.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
+import { sharedCardChecks } from "./shared-card-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 import { workingLineChecks } from "./working-line-checks.mjs";
@@ -275,6 +277,7 @@ const checks = Object.fromEntries([
     ],
     ...openingChecks(theme, ENDED),
     ...cutOpeningChecks(theme, ENDED),
+    ...openingStillChecks(theme),
     ...mountedRowsChecks(theme),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
@@ -283,6 +286,7 @@ const checks = Object.fromEntries([
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
     ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
     ...heldAnswerChecks(theme, (page) => show(page, ENDED, theme)),
+    ...sharedCardChecks(theme),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...workingLineChecks(theme, (page, ending) => show(page, ENDED, theme, ending)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),

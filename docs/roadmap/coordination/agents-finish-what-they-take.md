@@ -13,7 +13,7 @@ A part is complete only when the owner can observe it in installed use, as the [
 
 [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md) replaces the `Stop` gate and the waits. Its stage 1 removes them (piece 2, Haru):
 
-- [ ] Lervo asks GitHub nothing about agents' work or memory, and a test names the few modules that may ask it.
+- [ ] Lervo asks GitHub nothing about agents' work or memory, except why the settled checks of a commit an agent pushed failed ([ADR-0896](../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)), and a test names the few modules that may ask it.
 - [ ] No turn's end is refused for work an agent holds, and no captured commitment wakes its holder.
 - [ ] A pull request proves and closes nothing. An entry that already names one keeps it as text.
 - [ ] After the upgrade, a repository's provider settings hold no `--observe` handler Lervo wrote, and the user's commands and comments are unchanged.

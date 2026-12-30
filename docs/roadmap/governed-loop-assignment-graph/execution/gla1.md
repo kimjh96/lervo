@@ -1,5 +1,7 @@
 # GLA1: First vertical slice
 
+> Historical: [ADR-0560](../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the governed loop decision and `lervo loop`; the graph, attempt, and resource projections stay. This page records the slice as it was delivered.
+
 The first slice provides:
 
 - A graph projection over current-workstream assignments: roots, parallel ready nodes, joins, exact approval-requirement digests, leases, and attempt counts.

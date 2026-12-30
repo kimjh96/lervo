@@ -1,5 +1,8 @@
 import { documentFreshnessCurrentHash } from "./document-freshness-unresolved.js";
-import { documentFreshnessUncheckedNotice } from "./document-freshness-notice.js";
+import {
+  documentFreshnessUncheckedNotice,
+  documentUnlinkedBacklogNotice,
+} from "./document-freshness-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   documentFreshnessSuspicionSetId,
@@ -15,6 +18,7 @@ import {
 } from "./document-freshness-unchecked-store.js";
 import { clearMissesOfCheckedCommits } from "./document-freshness-commit-misses.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
+import { takeUnlinkedForTurnEnd } from "./document-unlinked-backlog.js";
 import { keptOfUnlinkedNotice, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
 import {
   failureOf,
@@ -40,6 +44,8 @@ export type DocumentFreshnessTurnEnd =
       /** Documents the turn moved into or out of the summary set, or null. */
       summaryNotice: string | null;
       suspicionSetId: string | null;
+      /** Why the turn could not be asked about older unlinked documents (ADR-1108), or null. */
+      backlogFailure: string | null;
     }
   | {
       status: "unchecked";
@@ -123,6 +129,7 @@ export async function checkDocumentFreshnessAtTurnEnd(
       blockReason,
       summaryNotice: summary,
       suspicionSetId: null,
+      backlogFailure: null,
     };
   const occurredAt = input.now.toISOString();
   const set: DocumentFreshnessSuspicionSetV1 = {
@@ -173,13 +180,34 @@ export async function checkDocumentFreshnessAtTurnEnd(
     turnStartedAt: input.turnStartedAt,
     now: input.now,
   });
+  const backlog = await askAboutBacklog(input, unlinked);
   return {
     status: "checked",
     suspicions,
-    blockReason,
+    blockReason: [blockReason, backlog.notice].filter(Boolean).join("\n") || null,
     summaryNotice: summary,
     suspicionSetId: set.suspicionSetId,
+    backlogFailure: backlog.failure,
   };
+}
+
+/**
+ * ADR-1108: what the turn is asked about documents that were unlinked before it, if anything. It
+ * comes after the turn's own findings are recorded, so a failure here costs none of them: nothing was
+ * marked as asked, and the caller says what failed.
+ */
+async function askAboutBacklog(
+  input: TurnEndInput,
+  named: readonly string[],
+): Promise<{ notice: string | null; failure: string | null }> {
+  try {
+    stopPastDeadline(input.deadlineAt);
+    const { root, stateRoot = root, now } = input;
+    const taken = await takeUnlinkedForTurnEnd({ root, stateRoot, named, now });
+    return { notice: documentUnlinkedBacklogNotice(taken), failure: null };
+  } catch (error) {
+    return { notice: null, failure: failureOf(error) };
+  }
 }
 
 /**

@@ -1,0 +1,13 @@
+/* The marks inside a line of Markdown, wherever a line shows them (`inline.tsx`): code in the mono
+   face on a code surface, and a link in its color. */
+.inlineCode {
+  padding-inline: var(--space-4);
+  border-radius: calc(var(--radius-sm) / 2);
+  font-family: var(--font-family-mono);
+  font-size: var(--type-meta-size);
+  background: var(--color-surface-code);
+}
+
+.link {
+  color: var(--color-text-link);
+}

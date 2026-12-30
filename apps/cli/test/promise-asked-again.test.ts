@@ -37,6 +37,7 @@ import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { parkedTerminalWorkSettled } from "../src/terminal-parked-work.js";
 import { defaultTurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { repository, useSessionFixture } from "./agent-session-fixture.js";
+import { toldBy } from "./hook-delivery-fixture.js";
 import { assistant } from "./turn-judgment-fixture.js";
 
 useSessionFixture();
@@ -127,14 +128,14 @@ async function promised(
     const { untrustedQuote, untrustedLastMessage, untrustedOpenWork } = request as unknown as {
       untrustedQuote: string;
       untrustedLastMessage: string;
-      untrustedOpenWork: { title: string }[];
+      untrustedOpenWork: { itemId: string; title: string }[];
     };
     expect(untrustedLastMessage).toBe(MESSAGE);
     const titles = untrustedOpenWork.map(({ title }) => title);
     asked.push({ quote: untrustedQuote, titles });
     const work = untrustedQuote === RECOUNT ? "Count again" : "Report";
-    const verdict = titles.includes(work) ? "no_violation" : "violation";
-    return { status: "answered", value: { schemaVersion: 1, verdict } };
+    const record = untrustedOpenWork.find(({ title }) => title === work)?.itemId ?? null;
+    return { status: "answered", value: { schemaVersion: 1, promise: true, why: work, record } };
   };
   const ports = (ask: OwnerRuleTurnAsk = covers): PromiseCheckPorts => ({
     openAsk: async () => ({ judge: { provider: "claude", model: "haiku" }, ask }),
@@ -149,9 +150,11 @@ async function promised(
     asked,
     /** The denial of the session's next tool call, or null when the call runs. */
     call: (asksPromises = true) =>
-      sendBackWithinHook(
-        { ...session, evidenceRoot: root, transcriptPath: path, now: now(), asksPromises },
-        () => true,
+      toldBy(
+        sendBackWithinHook(
+          { ...session, evidenceRoot: root, transcriptPath: path, now: now(), asksPromises },
+          () => true,
+        ),
       ),
     check: (ask?: OwnerRuleTurnAsk) =>
       askPromisesAgain({ ...session, evidenceRoot: root, reading: claudeKnowledge }, ports(ask)),
@@ -181,7 +184,7 @@ async function promised(
         { cwd: root, stdout: say, ...(served ? { answer: (text) => void serve(text) } : {}) },
         now(),
         {},
-        20_000,
+        undefined,
         ports().openAsk,
       );
       await parkedTerminalWorkSettled();
@@ -418,7 +421,7 @@ describe("a promise at a tool call's hook (ADR-1118)", () => {
 });
 
 describe("the records a Stop judges a promise with (ADR-1118)", () => {
-  it("holds the agent's records of every conversation, each once, and marks another's", async () => {
+  it("holds the agent's records of every conversation, each once, then other agents', and marks both", async () => {
     const { root, assign, store } = await promised();
     await assign("Count again", agent("agt_yuna", "wsp_elsewhere"), haru);
     await assign("Not hers", orin, haru);
@@ -427,9 +430,24 @@ describe("the records a Stop judges a promise with (ADR-1118)", () => {
       { agentId: yuna.agentId, conversationId: "wsp_here" },
       null,
     );
-    expect(read!.records.map(({ title, elsewhere }) => [title, elsewhere])).toEqual([
-      ["Watch the hooks", undefined],
-      ["Count again", true],
+    expect(
+      read!.records.map(({ title, elsewhere, others, state, changedAt }) => ({
+        title,
+        elsewhere,
+        others,
+        state,
+        dated: typeof changedAt === "string",
+      })),
+    ).toEqual([
+      { title: "Watch the hooks", state: expect.any(String), dated: true },
+      { title: "Count again", elsewhere: true, state: `given to ${haru.agentId}`, dated: true },
+      {
+        title: "Not hers",
+        elsewhere: true,
+        others: true,
+        state: `held by ${haru.agentId}`,
+        dated: true,
+      },
     ]);
     expect(read!.through).toBe(await store(lastWorkChange));
   });

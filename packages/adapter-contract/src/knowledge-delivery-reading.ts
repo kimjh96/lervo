@@ -29,11 +29,6 @@ export type KnowledgeToolCall =
        * but none of its paths counts as written.
        */
       readonly possible?: true;
-      /**
-       * The absolute directories, other than the call's working directory, that such a program runs
-       * in, so what it wrote there can be looked for.
-       */
-      readonly directories?: readonly string[];
     }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
@@ -258,6 +253,11 @@ export interface KnowledgeDeliveryReading {
    * where a turn's prompt is: such a turn is judged on its last message alone.
    */
   turnPrompt?(transcriptLine: string): string | null;
+  /**
+   * The words of a line that `turnPrompt` names as a turn's prompt, without what is no text; null
+   * for any other line. A provider that has `turnPrompt` has it too.
+   */
+  turnPromptText?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /**

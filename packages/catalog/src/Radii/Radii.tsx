@@ -1,5 +1,5 @@
 import tokens from "@lervo/design-tokens/tokens.json";
-import styles from "../Catalog/Catalog.module.css";
+import styles from "../swatches.module.css";
 
 export function Radii() {
   return (

@@ -3,7 +3,7 @@ import { FormattedList, FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
 import { type Notice, noticeKey } from "../../model/notices";
-import styles from "../FooterNotices/FooterNotices.module.css";
+import styles from "./NoticeDetail.module.css";
 
 /**
  * What a footer notice's line leaves out, in two lines or fewer unless it names a

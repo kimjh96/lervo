@@ -1,4 +1,5 @@
-import styles from "../Catalog/Catalog.module.css";
+import rows from "../labelled-rows.module.css";
+import swatches from "../swatches.module.css";
 
 /** A fill that takes a step of the primary text color by `opacity.tint.hover`, as controls do. */
 const step = (fill: string) =>
@@ -40,19 +41,19 @@ const STATES = [
 
 export function States() {
   return (
-    <div className={styles.stack}>
+    <div className={rows.stack}>
       {STATES.map((row) => (
-        <div key={row.name} className={styles.spaceRow}>
-          <span className={styles.label}>{row.name}</span>
-          <div className={styles.swatches}>
+        <div key={row.name} className={rows.spaceRow}>
+          <span className={rows.label}>{row.name}</span>
+          <div className={swatches.swatches}>
             {(
               [
                 ["rest", row.rest],
                 ["hover and held", row.hover],
               ] as const
             ).map(([state, fill]) => (
-              <figure key={state} className={styles.swatch}>
-                <span className={styles.chip} style={{ background: fill }} />
+              <figure key={state} className={swatches.swatch}>
+                <span className={swatches.chip} style={{ background: fill }} />
                 <figcaption>{state}</figcaption>
               </figure>
             ))}

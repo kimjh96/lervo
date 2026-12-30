@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnMessagesContract } from "../../adapter-contract/test/knowledge-turn-messages.contract.js";
 import { claudeKnowledge } from "../src/knowledge-reading.js";
-import { claudeTurnMessages, claudeTurnPrompt } from "../src/transcript-turn-messages.js";
+import {
+  claudeTurnMessages,
+  claudeTurnPrompt,
+  claudeTurnPromptText,
+} from "../src/transcript-turn-messages.js";
 
 const line = (value: unknown) => JSON.stringify(value);
 const assistant = (id: string, block: unknown, extra: Record<string, unknown> = {}) =>
@@ -144,6 +148,20 @@ describe("Claude Code turn messages (ADR-0738)", () => {
       ).toBe("u-3");
     });
 
+    it("reads a prompt's text, its blocks on lines of their own and its images left out", () => {
+      const content = [
+        { type: "text", text: "확인해 주세요." },
+        { type: "image", source: { data: "AAAA" } },
+        { type: "text", text: "급해요." },
+      ];
+      expect(claudeTurnPromptText(line({ ...prompt, message: { content } }))).toBe(
+        "확인해 주세요.\n급해요.",
+      );
+      expect(claudeTurnPromptText(line({ ...prompt, message: { content: "Fix it" } }))).toBe(
+        "Fix it",
+      );
+    });
+
     it("names no prompt for a tool result, hook feedback, summary, subagent, or other line", () => {
       for (const other of [
         {
@@ -157,11 +175,14 @@ describe("Claude Code turn messages (ADR-0738)", () => {
         { ...prompt, message: { content: "   " } },
         { ...prompt, turnPromptId: "", promptId: "", uuid: "" },
         { type: "assistant", promptId: "p-1", message: { content: "user" } },
-      ])
+      ]) {
         expect(claudeTurnPrompt(line(other))).toBeNull();
+        expect(claudeTurnPromptText(line(other))).toBeNull();
+      }
       expect(claudeTurnPrompt('{"type":"user"')).toBeNull();
       expect(claudeTurnPrompt('"user"')).toBeNull();
       expect(claudeKnowledge.turnPrompt).toBe(claudeTurnPrompt);
+      expect(claudeKnowledge.turnPromptText).toBe(claudeTurnPromptText);
     });
   });
 });

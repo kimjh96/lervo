@@ -12,11 +12,10 @@ import type {
   WrittenPlaces,
 } from "@lervo/repository-knowledge-runtime";
 
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { commitsOutside, uncarriedCommits } from "./written-carried-commits.js";
 
-/** How long Git may take to name HEAD where the repository's files do not. */
-const HEAD_GIT_MS = 200;
 /** The largest file read for a written line; whether a larger one still holds it is unknown. */
 const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
 /** The most lines kept of those that hold one quote, and the most characters kept of each. */
@@ -56,7 +55,9 @@ function isAbsence(error: unknown): boolean {
 }
 
 async function askGit(root: string, args: string[]): Promise<string | null> {
-  const output = await unlessGitFails(turnGit(root, args, performance.now() + HEAD_GIT_MS));
+  const output = await unlessGitFails(
+    turnGit(root, args, performance.now() + TERMINAL_HOOK_LIMITS.writtenHeadGit),
+  );
   return output?.trim() || null;
 }
 
@@ -89,6 +90,8 @@ interface Standing {
   readonly outside: Set<string>;
   /** Git's new answers of commits outside HEAD, for the record to keep; null when it gave none. */
   said: OutsideHead | null;
+  /** Git was asked where some commits stand and did not say. */
+  gitSilent: boolean;
 }
 
 const onBranch = ({ branch }: WrittenBreak, standing: Standing) =>
@@ -106,17 +109,25 @@ async function standsOn(
 ): Promise<Standing> {
   const [branch, head] = await Promise.all([checkedOutBranch(root), checkedOutHead(root)]);
   const outside = new Set(known !== undefined && known.head === head ? known.commits : []);
-  const standing: Standing = { branch, head, outside, said: null };
+  const standing: Standing = { branch, head, outside, said: null, gitSilent: false };
   const elsewhere = items.filter((item) => !onBranch(item, standing)).map(({ commit }) => commit);
   const unasked = [...new Set(elsewhere)].filter((commit) => !outside.has(commit));
   if (unasked.length === 0) return standing;
   const found =
     head === null
       ? null
-      : await unlessGitFails(commitsOutside(root, head, unasked, performance.now() + HEAD_GIT_MS));
+      : await unlessGitFails(
+          commitsOutside(
+            root,
+            head,
+            unasked,
+            performance.now() + TERMINAL_HOOK_LIMITS.writtenHeadGit,
+          ),
+        );
   // Where Git does not say, a commit is on no HEAD that is known to hold it.
   for (const commit of found ?? unasked) outside.add(commit);
   if (head !== null && found !== null) standing.said = { head, commits: found };
+  else standing.gitSilent = true;
   return standing;
 }
 
@@ -138,15 +149,20 @@ async function noteUncarried(
   const tip = head === null ? null : { ref: `refs/heads/${branch}`, tip: head };
   const lost =
     tip &&
-    (await unlessGitFails(uncarriedCommits(root, tip, unasked, performance.now() + HEAD_GIT_MS)));
+    (await unlessGitFails(
+      uncarriedCommits(root, tip, unasked, performance.now() + TERMINAL_HOOK_LIMITS.writtenHeadGit),
+    ));
   for (const commit of lost ?? unasked) outside.add(commit);
   if (head !== null && lost !== null)
     standing.said = { head, commits: [...(standing.said?.commits ?? []), ...lost] };
+  else standing.gitSilent = true;
 }
 
 /** How the lines of some breaks stand now, and what Git newly said of HEAD, for the record to keep. */
 export interface WrittenLinesLook extends WrittenPlaces {
   said: OutsideHead | null;
+  /** Git did not say where some commits stand, so a `not_looked` line may stand here all the same. */
+  readonly gitSilent: boolean;
   /** The branch the checkout is on; null for a detached HEAD. */
   readonly branch: string | null;
 }
@@ -156,21 +172,26 @@ export const REMOVED_CHECKOUT_LOOK: WrittenLinesLook = {
   presence: () => "not_looked",
   lines: () => null,
   said: null,
+  gitSilent: false,
   branch: null,
 };
 
-/** The whole lines of `text` that `quote` stands on, each as often as it does. */
-export function linesHolding(text: string, quote: string): string[] {
+/** The whole lines of `text` that `quote` stands on, each as often as it does, however long. */
+export function wholeLinesHolding(text: string, quote: string): string[] {
   const lines: string[] = [];
   for (let at = text.indexOf(quote); at >= 0 && lines.length < KEPT_LINES;) {
     const from = text.lastIndexOf("\n", at) + 1;
     const end = text.indexOf("\n", at + quote.length);
     const until = end < 0 ? text.length : end;
-    lines.push(text.slice(from, until).trim().slice(0, KEPT_LINE_CHARACTERS));
+    lines.push(text.slice(from, until).trim());
     at = text.indexOf(quote, until);
   }
   return lines;
 }
+
+/** The same lines, each cut to what a record keeps of it. */
+export const linesHolding = (text: string, quote: string): string[] =>
+  wholeLinesHolding(text, quote).map((line) => line.slice(0, KEPT_LINE_CHARACTERS));
 
 /**
  * Whether the line of each of `items` stands in its file now. Where the checkout does not stand on
@@ -210,5 +231,6 @@ export async function writtenLinesNow(
     const text = looked.has(id) ? texts.get(path) : undefined;
     return typeof text === "string" ? linesHolding(text, quote) : null;
   };
-  return { presence, lines, said: standing.said, branch: standing.branch };
+  const { said, gitSilent, branch } = standing;
+  return { presence, lines, said, gitSilent, branch };
 }

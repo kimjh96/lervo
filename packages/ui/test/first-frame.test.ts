@@ -53,6 +53,7 @@ class FakeAnimation {
       getTiming: () => ({ delay }),
       getComputedTiming: () => ({
         iterations,
+        duration,
         localTime: this.currentTime,
         endTime: delay + duration * iterations,
       }),
@@ -208,6 +209,19 @@ describe("a stylesheet motion a change to the page started", () => {
     change();
     frames.frame(400);
     expect([settled.startTime, loop.startTime, loop.pending]).toEqual([10, null, true]);
+  });
+
+  it("puts a sweep where the page's clock says it is, and leaves one that runs", () => {
+    const { frames, motion, change } = bound();
+    frames.timeline.currentTime = 4_100;
+    const sweeps = ["lervo-sweep", "lervo-sweep-still"].map((name) =>
+      motion({ name, iterations: Infinity, duration: 1_800 }),
+    );
+    change();
+    expect(sweeps.map((sweep) => sweep.currentTime)).toEqual([500, 500]);
+    frames.timeline.currentTime = 4_600;
+    change();
+    expect(sweeps.map((sweep) => sweep.startTime)).toEqual([3_600, 3_600]);
   });
 
   it("is let go with its element once it was cancelled and the page changed again", () => {

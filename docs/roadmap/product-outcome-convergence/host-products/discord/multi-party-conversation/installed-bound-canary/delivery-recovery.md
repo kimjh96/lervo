@@ -1,5 +1,7 @@
 # Delivery recovery and bound peer observation
 
+> Historical: [ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord and the Node-hosted conversation service. This page records the installed observations made before that.
+
 ## Historical Elio outbox repair
 
 On 2026-09-19, an independent live inspection found Elio outbound `cvo_533a9d6f3e1c1eb309d760485e0421da08d7eb7923e9404937906adb46fad578` pending after 143,000-plus attempts with `adapter_delivery_failed`. Its source was Tarin's 2026-09-10 message `1547498867006767124`.

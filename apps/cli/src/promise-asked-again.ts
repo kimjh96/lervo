@@ -239,6 +239,7 @@ async function askClaimed(
         const ask = recordedJudgmentAsk({
           root: evidenceRoot,
           ask: bound.ask,
+          strongModel: bound.strongModel,
           call: {
             source: "promise_check",
             ...bound.judge,

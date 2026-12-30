@@ -177,20 +177,21 @@ function stillSuspectReason(reason: DocumentFreshnessSuspicionEvidence): string 
 }
 
 /**
- * The summary-set change the session's newest turn end reported without blocking, while that set
- * is the session's newest and younger than the grace period; a later turn end with a change
- * records a newer set and so ends it.
+ * The summary-set changes the session's newest turn end reported without blocking, while it is
+ * younger than the grace period: of each checkout the turn changed, and once where they are the
+ * same. A later turn end with a change records newer sets and so ends them.
  */
 function summaryChangeLine(
-  ofSession: readonly DocumentFreshnessSuspicionSetV1[],
-  now: Date,
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  { sessionDigest, now }: { sessionDigest: string; now: Date },
 ): string | null {
-  const newest = [...ofSession].sort((left, right) =>
-    left.occurredAt < right.occurredAt ? 1 : -1,
-  )[0];
-  if (newest?.summaryNotice === undefined) return null;
-  const age = now.getTime() - Date.parse(newest.occurredAt);
-  return age < DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS ? newest.summaryNotice : null;
+  const notices = newestTurnEnd(sets, sessionDigest).flatMap(({ summaryNotice, occurredAt }) =>
+    summaryNotice !== undefined &&
+    now.getTime() - Date.parse(occurredAt) < DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS
+      ? [summaryNotice]
+      : [],
+  );
+  return notices.length === 0 ? null : [...new Set(notices)].join("\n");
 }
 
 /** ADR-1088: the line of the documents a turn left unlinked, and those of each set it lists. */
@@ -257,7 +258,7 @@ export async function markDocumentUnlinkedTold(
 
 /** What a session's next turn is told of its earlier ones. */
 export interface DocumentFreshnessTurnDelta {
-  /** The summary-set change the newest turn end reported without blocking. */
+  /** The summary-set changes the newest turn end reported without blocking. */
   summary: string | null;
   /** The documents still suspect. */
   lines: string[];
@@ -283,10 +284,13 @@ export async function documentFreshnessTurnDelta(input: {
 }): Promise<DocumentFreshnessTurnDelta> {
   const { sets, unreadable } = await readDocumentFreshnessSuspicionStore(input.stateRoot);
   if (unreadable !== null) throw new Error(`the suspicion sets cannot be read: ${unreadable}`);
-  const sessionSets = sets.filter(
-    (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
+  const ofSession = new Map(
+    sets
+      .filter(
+        (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
+      )
+      .map((set) => [set.suspicionSetId, set]),
   );
-  const ofSession = new Map(sessionSets.map((set) => [set.suspicionSetId, set]));
   const waiting = openDocumentFreshnessSuspicions(sets).flatMap(({ suspicionSetId, document }) => {
     const set = ofSession.get(suspicionSetId);
     return set !== undefined &&
@@ -321,7 +325,7 @@ export async function documentFreshnessTurnDelta(input: {
       `Lervo: ${more} more document${more === 1 ? " is" : "s are"} still suspect; see lervo knowledge freshness suspects.`,
     );
   return {
-    summary: summaryChangeLine(sessionSets, input.now),
+    summary: summaryChangeLine(sets, input),
     lines,
     unlinked: await unlinkedLine(sets, input),
   };

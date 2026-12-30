@@ -40,7 +40,7 @@ import {
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
-import { freshnessTurnDelta } from "./terminal-freshness-turn-end.js";
+import { freshnessTurnDelta, NO_FRESHNESS_TURN_DELTA } from "./terminal-freshness-turn-delta.js";
 import {
   OWNER_RULE_REPEATS_UNREAD,
   ownerRuleRepeatPromptLines,
@@ -63,7 +63,7 @@ export {
  */
 function optionalTurnLines(
   pointers: Parameters<typeof formatTerminalFindPointer>[0][],
-  { repeats, summary, stillSuspect, unlinked }: SessionTurnLines,
+  { repeats, summary, stillSuspect, unlinked, turnEndUnread }: SessionTurnLines,
   governance: { readonly line: string } | null,
   learned: { readonly line: string } | null,
   work: readonly string[],
@@ -73,6 +73,7 @@ function optionalTurnLines(
     ...repeats,
     ...(governance === null ? [] : [governance.line]),
     ...(unlinked === null ? [] : [unlinked.line]),
+    ...(turnEndUnread === null ? [] : [turnEndUnread]),
     ...(summary === null ? [] : [summary]),
     ...stillSuspect,
     ...(learned === null ? [] : [learned.line]),
@@ -252,6 +253,7 @@ export async function prepareCompactTerminalPromptContext(
     ...(learned === null || learned.shows === null ? {} : { learnedNotice: learned.shows }),
     ...(session.summary === null ? {} : { summaryChange: session.summary }),
     ...(session.unlinked === null ? {} : { unlinkedDocuments: session.unlinked }),
+    ...(session.turnEndUnread === null ? {} : { turnEndUnread: session.turnEndUnread }),
     ...(governance === null || governance.shows === null ? {} : { governance: governance.shows }),
     grounding: abstainedGrounding(requestDigest, query.queryProjection.receipt),
     durableInstruction: { ...IGNORED_DURABLE_INSTRUCTION, reasonIds: [...RETRIEVAL_ONLY] },
@@ -292,6 +294,8 @@ interface SessionTurnLines {
   readonly stillSuspect: readonly string[];
   /** ADR-1088: documents that turn left unlinked; told once. */
   readonly unlinked: DocumentUnlinkedLine | null;
+  /** ADR-0716: what the session's turns left open could not be read. */
+  readonly turnEndUnread: string | null;
   /** ADR-0744, the second step: the agent's repeats of a rule today, with their quotes. */
   readonly repeats: readonly string[];
 }
@@ -304,11 +308,11 @@ async function sessionTurnLines(
   const repeats = ownerRuleRepeatPromptLines(input.root, input.workSession, now).catch(() => [
     OWNER_RULE_REPEATS_UNREAD,
   ]);
-  const [{ summary, lines: stillSuspect, unlinked }, repeatLines] = await Promise.all([
+  const [{ summary, lines: stillSuspect, unlinked, unread }, repeatLines] = await Promise.all([
     freshnessDelta(input, checkout, now),
     repeats,
   ]);
-  return { summary, stillSuspect, unlinked, repeats: repeatLines };
+  return { summary, stillSuspect, unlinked, turnEndUnread: unread, repeats: repeatLines };
 }
 
 /**
@@ -338,7 +342,7 @@ function freshnessDelta(
   now: Date,
 ): ReturnType<typeof freshnessTurnDelta> {
   return input.providerSessionId === undefined
-    ? Promise.resolve({ summary: null, lines: [], unlinked: null })
+    ? Promise.resolve(NO_FRESHNESS_TURN_DELTA)
     : freshnessTurnDelta({
         root: input.root,
         executionRoot: checkout,

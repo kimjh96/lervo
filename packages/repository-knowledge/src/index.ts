@@ -387,10 +387,36 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  everyUnlinkedDocument,
+  keepDocumentAlone,
+  MAXIMUM_ALONE_REASON_LENGTH,
+  nextUnlinked,
+  UNLINKED_ASK_INTERVAL_MILLISECONDS,
+  UNLINKED_RECORD_BATCH,
+  UNLINKED_TURN_END_BATCH,
+  unlinkedAskDue,
+  unlinkedStanding,
+  withAsked,
+  withoutReason,
+  withoutSettled,
+  type UnlinkedStanding,
+} from "./document-unlinked-backlog.js";
+export {
+  readUnlinkedBacklog,
+  UNLINKED_BACKLOG_PATH,
+  UNLINKED_ROUTES,
+  UnlinkedBacklogUnreadableError,
+  unlinkedUnreadCode,
+  updateUnlinkedBacklog,
+  type UnlinkedBacklog,
+  type UnlinkedRoute,
+} from "./document-unlinked-backlog-store.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
 export {
   documentText,
   namingDocuments,
+  partsNaming,
   type DocumentText,
   type NamingDocument,
   type NamingDocuments,
@@ -527,6 +553,8 @@ export {
   OWNER_RULE_JUDGMENT_ERROR_TEXT,
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
+export * from "./owner-rule-turn-check.js";
+export * from "./turn-promise-check.js";
 export * from "./turn-promise-requirement.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";

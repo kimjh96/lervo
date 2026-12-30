@@ -142,13 +142,15 @@ export type KnowledgeWorkerCycleOutcome =
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */
       freshness?: DocumentFreshnessCycleResult;
       /**
-       * Every third cycle's step before the other stages, which applies only in the store view;
-       * absent on the others and when it did not finish. It is kept apart from `freshness`: while a
+       * The reserved step of every third cycle, which applies only in the store view; absent on the
+       * others and when it did not finish. It is kept apart from `freshness`: while a
        * backlog held convergence open, each line said only `yielded`, although preparation had
        * checked the repository.
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;
+      /** As in a busy cycle: only when the preparation ended the turn between two of their parts. */
+      ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
       /**
        * Why this cycle could not keep how its skill observation ended, so no attention item shows it
        * (pli_eab4a2b1); absent when it was kept.
@@ -158,7 +160,7 @@ export type KnowledgeWorkerCycleOutcome =
 
 /**
  * What a cycle's earlier steps found, each written once its step finished. Every outcome after them
- * carries this, `ownerTurnsUnkept` only when it is busy; a cycle that a later stage fails has no
+ * carries this, `ownerTurnsUnkept` only without the whole result of that work; a cycle that a later stage fails has no
  * outcome, only its error.
  */
 export type KeptFindings = Omit<

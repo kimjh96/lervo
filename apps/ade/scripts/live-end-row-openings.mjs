@@ -26,12 +26,12 @@ const ARRIVES = {
 };
 
 /**
- * Brings one row to the live end with `calls`, a few frames apart, and holds its entrance at each of
- * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether the row was there
+ * Brings rows to the live end with `calls`, a few frames apart, and holds their entrances at each of
+ * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether a row was there
  * before the last call, and for each part how far the newest row there before has risen and how tall
- * the arriving row stands.
+ * the arriving rows stand together.
  */
-const holdArrival = (page, calls) =>
+export const holdArrival = (page, calls) =>
   page.evaluate(
     async ([arriving, rows, parts]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -50,8 +50,10 @@ const holdArrival = (page, calls) =>
       const [call, ...given] = last;
       globalThis.__mainArea[call](...given);
       while (newest() === before) await frame();
-      const row = newest();
-      const moves = row.getAnimations();
+      const arrived = [...document.querySelectorAll(rows)].filter(
+        (row) => Number(row.dataset.index) > Number(before.dataset.index),
+      );
+      const moves = arrived.flatMap((row) => row.getAnimations());
       // A motion waits paused for the frame that first shows it, and one paused before is let run.
       while (moves.some(({ startTime }) => startTime === null)) await frame();
       for (const move of moves) move.pause();
@@ -64,13 +66,32 @@ const holdArrival = (page, calls) =>
         held.push({
           part,
           rose: rested - before.getBoundingClientRect().top,
-          height: row.getBoundingClientRect().height,
+          height: arrived.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
         });
       }
       return { early, moves: moves.length, held };
     },
     [calls, ROWS, HELD_AT],
   );
+
+/** Asserts of what `holdArrival` answered that the arriving rows opened their space as they came. */
+export function openedTheirSpace(name, { early, moves, held }) {
+  const told = `${name}: ${JSON.stringify(held)}`;
+  assert.ok(!early, `${told}: the row was there before it had anything to show`);
+  assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+  const [start, , half, end] = held;
+  assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
+  assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
+  assert.ok(
+    half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
+    `${told}: the rows were not on their way halfway through`,
+  );
+  for (const { rose, height } of held)
+    assert.ok(
+      Math.abs(rose - height) <= DOWN_TOLERANCE,
+      `${told}: the rows rose by another height than the row's`,
+    );
+}
 
 /**
  * What makes a reply's row taller while it opens, the least it must add to judge, in px, and what
@@ -91,14 +112,23 @@ const TALLER_WHILE_OPENING = {
   },
 };
 
+/** One frame of a 60 Hz screen, in ms. */
+const FRAME_MS = 1000 / 60;
+/**
+ * The most of its whole height a row may open by in one frame: the fade easing's steepest frame of
+ * `enter` opens 0.13 of it, and growth on the way makes what is left steeper.
+ */
+const MOST_A_FRAME = 0.25;
+
 /**
  * Brings a reply to the live end, holds its entrance halfway, makes its row taller there with
- * `calls`, and then lets the entrance end. Answers how tall the row stood before and after that, at
- * the entrance's last moment, and once the entrance was over.
+ * `calls`, and then takes the entrance to its end a frame's time at a time. Answers how tall the row
+ * stood before and after the change, at each of those moments, and once the entrance was over, and
+ * whether the entrance still ends when it would have.
  */
 const tallerWhileOpening = (page, calls) =>
   page.evaluate(
-    async ([rows, changes]) => {
+    async ([rows, changes, step]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       const { arrive } = globalThis.__mainArea;
       const newest = () =>
@@ -127,18 +157,29 @@ const tallerWhileOpening = (page, calls) =>
       at(0.5);
       await settled();
       const before = height();
+      const times = () => moves.map(({ currentTime }) => currentTime);
+      const were = times();
       for (const [call, ...given] of changes) globalThis.__mainArea[call](...given);
       await settled();
       const grown = height();
-      at(0.999);
-      await frame();
-      const ending = height();
+      const onTime = times().every((time, at) => time === were[at]);
+      // Each of the row's own motions goes on from where it stands, so what the growth moved counts.
+      const left = () =>
+        Math.max(
+          ...moves.map((move) => move.effect.getComputedTiming().endTime - move.currentTime),
+        );
+      const heights = [grown];
+      while (left() > step) {
+        for (const move of moves) move.currentTime += step;
+        await frame();
+        heights.push(height());
+      }
       for (const move of moves) move.finish();
       await frame();
       await frame();
-      return { moves: moves.length, before, grown, ending, after: height() };
+      return { moves: moves.length, onTime, before, grown, heights, after: height() };
     },
-    [ROWS, calls],
+    [ROWS, calls, FRAME_MS],
   );
 
 /** Each check of a row's opening by its name; `open` shows a conversation at rest at its end. */
@@ -147,41 +188,35 @@ export const rowOpeningChecks = (theme, open) => [
     `a ${kind} that arrives at the live end opens its space as it fades in, in ${theme}`,
     async (page) => {
       await open(page);
-      const { early, moves, held } = await holdArrival(page, calls);
-      const told = `${theme}, ${kind}: ${JSON.stringify(held)}`;
-      assert.ok(!early, `${told}: the row was there before it had anything to show`);
-      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
-      const [start, , half, end] = held;
-      assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
-      assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
-      assert.ok(
-        half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
-        `${told}: the rows were not on their way halfway through`,
-      );
-      for (const { rose, height } of held)
-        assert.ok(
-          Math.abs(rose - height) <= DOWN_TOLERANCE,
-          `${told}: the rows rose by another height than the row's`,
-        );
+      openedTheirSpace(`${theme}, ${kind}`, await holdArrival(page, calls));
     },
   ]),
   ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
-    `${what} while its row opens shows then, not as the opening ends, in ${theme}`,
+    `${what} while its row opens takes the opening on, without a step, in ${theme}`,
     async (page) => {
       await open(page);
       await page.evaluate((named) => {
         for (const [call, ...given] of named) globalThis.__mainArea[call](...given);
       }, first);
       await settle(page);
-      const { moves, before, grown, ending, after } = await tallerWhileOpening(page, calls);
-      const told = `${theme}: ${JSON.stringify({ before, grown, ending, after })}`;
-      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
-      assert.ok(after - before > least, `${told}: the row grew too little to judge`);
-      assert.ok(grown - before > least / 2, `${told}: the opening row kept its growth back`);
-      assert.ok(
-        Math.abs(after - ending) <= DOWN_TOLERANCE,
-        `${told}: the row changed its height in the frame its opening ended`,
+      const { moves, onTime, before, grown, heights, after } = await tallerWhileOpening(
+        page,
+        calls,
       );
+      const told = `${theme}: ${JSON.stringify({ before, grown, heights, after })}`;
+      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      assert.ok(onTime, `${told}: the growth put off the end of the opening`);
+      assert.ok(after - before > least, `${told}: the row grew too little to judge`);
+      assert.ok(
+        Math.abs(grown - before) <= DOWN_TOLERANCE,
+        `${told}: the growth showed at once, in one step`,
+      );
+      const steps = [...heights, after].slice(1).map((height, at) => height - heights[at]);
+      assert.ok(
+        Math.max(...steps) <= after * MOST_A_FRAME,
+        `${told}: the row opened by ${Math.max(...steps).toFixed(1)} px in one frame`,
+      );
+      assert.ok(Math.min(...steps) >= -DOWN_TOLERANCE, `${told}: the row closed as it opened`);
     },
   ]),
 ];

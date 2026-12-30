@@ -1,0 +1,7 @@
+/* The signs at the row's end sit the signs' gap apart (ADE craft rules, 24). */
+.trailing {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-6);
+  align-items: center;
+}

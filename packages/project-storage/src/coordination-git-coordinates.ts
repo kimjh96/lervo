@@ -10,6 +10,7 @@ import {
   effectiveDiscovery,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
+import { filesShowRepository } from "./coordination-git-marker.js";
 import { ProjectStorageError } from "./types.js";
 
 export type { GitDiscovery } from "./coordination-git-checkout-inputs.js";
@@ -26,7 +27,7 @@ export interface GitCoordinates {
 export interface GitCoordinatesOptions {
   /** How Git finds the repository; `environment` unless given. */
   discovery?: GitDiscovery;
-  /** How long one Git process may run before it is stopped and the root reads as outside Git. */
+  /** How long one Git process may run before it is stopped, which leaves Git without an answer. */
   timeoutMs?: number;
 }
 
@@ -51,11 +52,25 @@ function invalid(message: string, cause?: unknown): never {
   );
 }
 
+/** Why which repository a checkout is in is unknown, and what to do. */
+const UNANSWERED_MESSAGES = {
+  filesShowOne: (root: string) =>
+    `Git did not say which repository ${root} belongs to, and its files show one. Run git status there, and try again once it answers.`,
+  filesUnread: (root: string) =>
+    `Git did not say which repository ${root} belongs to, and its files could not be read. Try again once both can be.`,
+  namedByVariable: (root: string) =>
+    `Git did not say which repository ${root} belongs to, and a Git variable of this process names one. Correct or remove it, and try again.`,
+} as const;
+
+const unanswered = (message: string, cause: unknown) =>
+  new ProjectStorageError("coordination_git_unanswered", message, { cause });
+
+/** Git's coordinates of `root`, or why it gave none. */
 async function observeGit(
   root: string,
   discovery: GitDiscovery,
   timeoutMs: number | undefined,
-): Promise<GitCoordinates | null> {
+): Promise<GitCoordinates | { readonly failure: unknown }> {
   try {
     const arguments_ = [
       "-C",
@@ -87,7 +102,7 @@ async function observeGit(
       (error as { stdout: string }).stdout.trim().length > 0
     )
       invalid("Git returned incomplete repository coordinates.", error);
-    return null;
+    return { failure: error };
   }
 }
 
@@ -146,6 +161,32 @@ async function namesInputs(
 }
 
 /**
+ * The coordinates Git gave, or null outside Git. When Git gave none, the checkout's files say whether
+ * there is a repository: where they show one, or a variable names one, the answer is unknown and
+ * this throws. Taken for "outside Git", it would open a second, empty coordination home beside the
+ * repository's own.
+ */
+async function answeredCoordinates(
+  root: string,
+  discovery: GitDiscovery,
+  timeoutMs: number | undefined,
+): Promise<GitCoordinates | null> {
+  let answer = await observeGit(root, discovery, timeoutMs);
+  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git.
+  if ("failure" in answer && (await restoreBareCheckout(root)))
+    answer = await observeGit(root, discovery, timeoutMs);
+  if (!("failure" in answer)) return answer;
+  const { failure } = answer;
+  if (discovery === "environment")
+    throw unanswered(UNANSWERED_MESSAGES.namedByVariable(root), failure);
+  const shown = await filesShowRepository(root).catch((error: unknown) => {
+    throw unanswered(UNANSWERED_MESSAGES.filesUnread(root), new AggregateError([failure, error]));
+  });
+  if (shown) throw unanswered(UNANSWERED_MESSAGES.filesShowOne(root), failure);
+  return null;
+}
+
+/**
  * Git's coordinates of the checkout at `root`, or null outside Git. A warm call for a plain
  * checkout or a linked worktree whose inputs did not change spawns no Git.
  */
@@ -159,10 +200,7 @@ export async function gitCoordinates(
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
-  let coordinates = await observeGit(root, discovery, options.timeoutMs);
-  // A project checkout Git reads as bare is restored, not taken for a checkout outside Git.
-  if (coordinates === null && (await restoreBareCheckout(root)))
-    coordinates = await observeGit(root, discovery, options.timeoutMs);
+  const coordinates = await answeredCoordinates(root, discovery, options.timeoutMs);
   if (
     inputs === null ||
     coordinates === null ||

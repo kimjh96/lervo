@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae73d85b8fd3bb6d1a0ba373"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check a suspected owner rule break within its whole turn, on the strong model, with copied grounds: in 201 read cases it caught 43 of 61 real breaks instead of 21.5 and confirmed 34 wrongly instead of 62."

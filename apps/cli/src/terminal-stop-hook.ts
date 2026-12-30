@@ -24,6 +24,7 @@ import {
   checkpointTerminalWorkspace,
   pauseTerminalWorkspace,
 } from "./terminal-workspace-lifecycle.js";
+import { settledTerminalTurnEventId } from "./terminal-turn-settlement.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
@@ -161,7 +162,7 @@ export async function completeTerminalHookTurn({
     timing,
   });
   failure ??= checkpoint.failure;
-  // ADR-0669: a turn already recorded without its Stop keeps that record, so this Stop adds no
+  // ADR-0669: a turn recorded without its Stop, before it or beside it, keeps that record: the Stop adds no
   // observation, governance, or outcome; it still inspects and gates above and below.
   const observation =
     expectation.settledTurnEventId === undefined
@@ -216,7 +217,7 @@ export async function completeTerminalHookTurn({
       result: blockReason === null ? "completion_allowed" : "completion_blocked",
       occurredAt,
       ...(observation === null
-        ? { observationEventId: expectation.settledTurnEventId! }
+        ? { observationEventId: settledTerminalTurnEventId(expectation.contextEventId) }
         : {
             observationEventId: observation.eventId,
             referenceCount: observation.referenceCount,
@@ -294,11 +295,13 @@ async function recordStopObservation({
       hookInput: input,
       lifecycle,
       workspaceCheckpointEventId,
+      contextEventId: expectation.contextEventId,
       occurredAt,
       // A served Stop runs with the server's environment; it only locates the launch records.
       environment: process.env,
     }),
   );
+  if (observation === null) return null;
   // ADR-0852, section 5: selected canon naming a changed path that the turn did not read before
   // editing it, or a change canon names made without a query, is shown next turn. A failure loses
   // only this observation, and the stage's own outcome records it as failed.

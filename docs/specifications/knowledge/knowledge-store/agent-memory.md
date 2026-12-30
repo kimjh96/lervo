@@ -57,7 +57,7 @@ Two further choices follow from Lervo's invariants rather than from the referenc
 - **A turn** keeps its context event as `key`, `trialId`, `arm` (`ask` or `control`), `openedAt`, `provider`, the digest of its `session`, `agentId`, `transcriptPath`, its `places`, and two counts of answers it did not name: `pastLimit`, past its 4 places, and `noRoom`, when the provider's limit left the request no room.
 - **A place** keeps the `entry` (`kind`, `id`, `title`, and `contentHash`), the `toolUseId` of the call it answered, `at`, the `decision` (`context` or `deny`), and the `duties` the agent wrote with their time, or null.
 - **Privacy:** the state is private to the host. It holds the agent's own words about the duties, at most 16 KiB for each place, and never the text of the rule or lesson.
-- **Failure:** the answer goes out without the request when the state does not read or 300 ms have passed. `lervo knowledge duties report` counts files that do not read. It never says whether a turn broke a text.
+- **Failure:** the answer goes out without the request when the state does not read or 300 ms have passed. The miss is recorded as `duty_check` in the [record of unfinished deliveries](delivery.md) and not said in the answer, which would tell a control turn of its trial. `lervo knowledge duties report` counts files that do not read. It never says whether a turn broke a text.
 
 ## Hosts
 

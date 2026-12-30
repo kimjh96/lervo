@@ -39,6 +39,7 @@ import {
   hostResidentCandidates,
   type ResidentProvider,
 } from "./knowledge-host-resident-candidates.js";
+import { residentHealthRefresh } from "./resident-health-refresh.js";
 import type { HostResidentFailureSubject } from "./knowledge-worker-failure.js";
 import type { RefreshProjections } from "./resident-projection-process.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
@@ -111,15 +112,6 @@ function residentReports(
     onMemoryGround: (result) => host.onMemoryGround?.(root, result),
     onFailure: (error, subject) => host.onFailure(root, error, subject),
   };
-}
-
-/** How a resident of this host refreshes its projections; a host without a way refreshes none. */
-function residentRefresh(
-  root: string,
-  refresh: RefreshProjections | undefined,
-): Pick<Parameters<typeof startAutonomousKnowledgeWorker>[0], "refreshHealth"> {
-  if (refresh === undefined) return {};
-  return { refreshHealth: (movedAt, ended) => refresh(root, movedAt, ended) };
 }
 
 interface HostKnowledgeResidentsInput {
@@ -213,7 +205,7 @@ export function startHostKnowledgeResidents(
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      ...residentRefresh(root, input.refreshProjections),
+      ...residentHealthRefresh({ root, storage, now, refresh: input.refreshProjections }),
       ...residentReports(root, input),
     });
     residents.set(root, { storage, stop });
