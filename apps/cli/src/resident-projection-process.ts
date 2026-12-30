@@ -4,6 +4,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
 import { KNOWLEDGE_BACKGROUND_TEXT as TEXT } from "./knowledge-background-text.js";
+import { projectionWorkerCall } from "./resident-projection-launch.js";
 import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
 import type {
   ProjectionAnswer,
@@ -54,14 +55,16 @@ const endedProcess = (code: number | null, signal: string | null) =>
     TEXT.refreshProcessEnded(code, signal),
   );
 
-/** A process of this CLI, at the scheduling its resident has, whose errors reach the same log. */
+/** A process of this CLI that gets a core on a busy host, whose errors reach the resident's log. */
 function startProjectionWorker(): ChildProcess {
   const entry = process.env.LERVO_CLI_ENTRY;
   if (entry === undefined)
     throw new HealthRefreshProcessError("health_refresh_entry_unknown", TEXT.refreshWithoutCommand);
-  return spawn(process.execPath, [entry, "knowledge", "worker", PROJECTION_WORKER_FLAG], {
-    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  const { command, args } = projectionWorkerCall({
+    command: process.execPath,
+    args: [entry, "knowledge", "worker", PROJECTION_WORKER_FLAG],
   });
+  return spawn(command, args, { stdio: ["ignore", "ignore", "inherit", "ipc"] });
 }
 
 /** The failure as the refresh met it, for the resident's log line to read. */

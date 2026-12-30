@@ -25,7 +25,7 @@ In a profile of one such run, parsing every JavaScript and TypeScript file was t
 - `scanConfiguredKeepingFiles` in `packages/repository-knowledge/src/configured-scan-kept-files.ts` makes the one scan of the inspection, and `apps/cli/src/terminal-knowledge-lifecycle-readings.ts` gives it and the histories below to every step. An unchanged file is not parsed. Its text is read only when a plan reads it from the scan: an instruction, a file of an agent's artifacts, or a document whose place follows its text (`layoutReadsText` in `packages/repository-knowledge/src/repository-layout-source-classification.ts`), for example a decision outside every route. Every other document is placed by its path.
 - All steps of the inspection share one set of the Git histories a lint keeps, under the same stamp (ADR-1058). A set stores only what its own run asked for. In a trial where the normalization inspection and the lint each kept a set, each dropped the other's histories, and Git was asked again on every status.
 - The lint and the normalization inspection judge an unchanged document by its kept facts (ADR-1081), and the lint brings the stored relation web to the checkout instead of building one to throw away. So an edit that Git was told not to name can stay unseen by the unconnected-document check for up to an hour, as in `lervo knowledge lint`.
-- The plans take a document's title and historical marker from its kept facts too, so they need no text of an unchanged document. A plan that is given a scan without a text it needs, and not its facts, stops with an error. A caller that hands a plan its scan has to say where the facts are, or that the scan holds every text: `PreparedScanWithFacts` in `packages/repository-knowledge/src/document-text-facts.ts` refuses the one without the other when it is compiled. Before, two calls inside the plans of a repository with a recorded Claude bridge forgot the facts, and an inspection failed where it had answered (found by Orin's review).
+- The plans take a document's title and historical marker from its kept facts too, so they need no text of an unchanged document. A plan that is given a scan without a text it needs, and not its facts, stops with an error. `PreparedScanWithFacts` in `packages/repository-knowledge/src/document-text-facts.ts` makes each caller that hands over a scan name its facts, or say that the scan holds every text.
 - The layout plan, the structural plan, and the bridge share one set of derivations in memory (ADR-1045), so a concept file is written once for all three.
 - The structural plans take units that hold only their identities. None of them reads more of a unit.
 
@@ -89,27 +89,28 @@ The snapshot IDs were equal after all five. The first run, with nothing kept yet
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
-The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), in two clones of this repository with 2,308 documents. One line was added to the same TypeScript file in both, and a new process ran each version, in turns. Seven edits, load 33 to 61, CPU time without Git:
+The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), ran in turns in two clones of this repository (2,308 documents, checkout builds). After each of seven one-line edits of the same TypeScript file, at load 33 to 61, the median CPU time without Git went from 3.9 to 2.9 s (ranges 3.1 to 4.4 and 2.5 to 3.6 s): the scan from 2.7 to 1.9 s, the layout plan from 0.12 to 0.11 s, the structural plan stayed at 0.72 s, and the instruction bridge went from 0.37 to 0.22 s. Installed times are unknown.
 
-| What runs          | Before, median | Range        | After, median | Range        |
-| ------------------ | -------------: | ------------ | ------------: | ------------ |
-| Scan               |          2.7 s | 2.1 to 2.9 s |         1.9 s | 1.6 to 2.2 s |
-| Layout plan        |         0.12 s | 0.11 to 0.15 |        0.11 s | 0.09 to 0.29 |
-| Structural plan    |         0.72 s | 0.58 to 0.94 |        0.72 s | 0.55 to 0.90 |
-| Instruction bridge |         0.37 s | 0.30 to 0.48 |        0.22 s | 0.19 to 0.26 |
-| All four           |          3.9 s | 3.1 to 4.4 s |         2.9 s | 2.5 to 3.6 s |
+These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
 
-These are builds in a checkout. The times of an installed release are unknown.
+`lervo terminal status` was compared in two installed releases on 2026-12-30: 0.111.4, without the kept readings, and 0.111.5, with them. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
+
+| Installed release | Wall time, median | Range          | CPU time, median | Range          |
+| ----------------- | ----------------: | -------------- | ---------------: | -------------- |
+| 0.111.4           |            44.6 s | 30.7 to 49.4 s |           20.7 s | 19.7 to 21.1 s |
+| 0.111.5           |            10.2 s | 7.6 to 32.8 s  |            6.4 s | 6.1 to 13.6 s  |
+
+The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could not store the Git histories, because the Git directory changed while it read them, and the second prepared them again. The answers were equal after four of the eight edits and differed only in `activation` and `runtimeActivation` after the other four. The target of 1 s for a frequent command is still missed.
 
 ## What still follows the size of the repository
 
 - The walk looks at every file. Only that finds an edit that nobody announced.
-- Known defect, not accepted: the three plans still do work for every file, so their cost grows with the repository. They took 1.0 s of CPU time together at 2,308 documents (the table above). The structural plan and the bridge put each source in a group, write its line of a page, and compare the files they came to with the ones on disk; the layout plan looks at every path. No single step stands out. `pli_a5403572` holds the work that makes them do only what an edit changed. A plan depends on all documents through its pages, its collisions, and its capacity, so that work also needs a test that a patched plan equals a whole one.
+- Known defect, not accepted: the three plans still do work for every file, so their cost grows with the repository. They took 1.0 s of CPU time together at 2,308 documents (measured above). The structural plan and the bridge put each source in a group, write its line of a page, and compare the files they came to with the ones on disk; the layout plan looks at every path. `pli_a5403572` holds the work that makes them do only what an edit changed. Pages, collisions, and capacity depend on all documents, so it also needs a test that a patched plan equals a whole one.
 
 ## Alternatives
 
 - **Hold every text.** It needs neither correction above, but reads more than 9,000 files that no plan asks for.
-- **Keep the concept files on disk.** It was built and measured in one process, in turns, at load 36 to 42. Leaving out the first round, the medians of three rounds for the three plans were 0.59 s of CPU time from the disk, 0.69 s with derivations shared in memory, and 0.78 s with neither. About 0.1 s does not pay for 2 MB and another cache that can fail.
+- **Keep the concept files on disk.** In one process at load 36 to 42, the three plans took 0.59 s of CPU time from the disk, 0.69 s with derivations shared in memory, and 0.78 s with neither (medians of three rounds). About 0.1 s does not pay for 2 MB and one more cache.
 - **Keep the last lifecycle and skip the inspection.** An edit can break a link or an instruction, which is what the command is asked for.
 
 ## Verification

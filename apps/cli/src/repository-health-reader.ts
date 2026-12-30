@@ -6,6 +6,7 @@ import {
   unknownRepositoryHealth,
 } from "./repository-health-measure.js";
 export { unknownHealthMeasure, unknownRepositoryHealth } from "./repository-health-measure.js";
+import { healthRefreshCause } from "./repository-health-refresh-record.js";
 import { validHealthProjection } from "./repository-health-validation.js";
 import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
 import { expireHealthFreshness } from "./repository-health-freshness.js";
@@ -43,20 +44,22 @@ export async function readRepositoryHealth(input: {
       ),
     ) as RepositoryHealthProjectionV1;
     if (!validHealthProjection(value)) return fallback("projection_invalid");
+    const age = input.now.getTime() - Date.parse(value.observedAt);
+    // ADR-1126: whatever else an old projection is refused for, its reader hears why it is old.
+    const refused = async (reason: string) => ({
+      ...fallback(reason),
+      observedAt: value.observedAt,
+      ...(age > HEALTH_MAXIMUM_AGE_MS
+        ? { refresh: await healthRefreshCause(input.root, input.now) }
+        : {}),
+    });
     if (
       value.repositoryRevision !== input.repositoryRevision &&
       input.acceptEarlierRevision !== true
-    ) {
-      const result = fallback("projection_revision_changed");
-      result.observedAt = value.observedAt;
-      return result;
-    }
-    const age = input.now.getTime() - Date.parse(value.observedAt);
-    if (age < 0 || age > HEALTH_MAXIMUM_AGE_MS) {
-      const result = fallback(age < 0 ? "projection_clock_skew" : "projection_stale");
-      result.observedAt = value.observedAt;
-      return result;
-    }
+    )
+      return await refused("projection_revision_changed");
+    if (age < 0 || age > HEALTH_MAXIMUM_AGE_MS)
+      return await refused(age < 0 ? "projection_clock_skew" : "projection_stale");
     for (const key of HEALTH_MEASURES) {
       const measure = value.measures[key];
       if (key === "freshness") {
@@ -94,6 +97,9 @@ export async function readRepositoryHealth(input: {
     }
     return value;
   } catch {
-    return fallback("projection_missing_or_unreadable");
+    return {
+      ...fallback("projection_missing_or_unreadable"),
+      refresh: await healthRefreshCause(input.root, input.now),
+    };
   }
 }
