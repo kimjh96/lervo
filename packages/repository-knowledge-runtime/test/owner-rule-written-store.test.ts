@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { TURN_JUDGMENT_STATE_ROOT } from "../src/owner-rule-turn-judgments.js";
 import { firstWrittenRecord, withNewCommits } from "../src/owner-rule-written-record.js";
 import {
+  findWrittenRecord,
   readWrittenRecord,
   readWrittenRecords,
   updateWrittenRecord,
@@ -52,6 +53,31 @@ describe("where a checkout's written breaks are kept (ADR-0968)", () => {
     const read = await readWrittenRecord(at, "/a");
     expect(read!.commits.map(({ hash }) => hash).sort()).toEqual(["1", "2", "3", "4"]);
     expect((await readWrittenRecord(at, "/b"))!.commits).toEqual([]);
+  });
+
+  it("finds a record from the most recently changed on, and reads none past it", async () => {
+    const at = await root();
+    for (const [index, checkout] of ["/new", "/middle", "/old"].entries()) {
+      const before = new Set(await readdir(directory(at)).catch(() => []));
+      await first(at, checkout);
+      const name = (await readdir(directory(at))).find((each) => !before.has(each))!;
+      const changedAt = new Date(now.getTime() - index * 60_000);
+      await utimes(resolve(directory(at), name), changedAt, changedAt);
+    }
+    const looked: string[] = [];
+    const looking = (wanted: string) =>
+      findWrittenRecord(at, ({ checkout }) => {
+        looked.push(checkout);
+        return checkout === wanted;
+      });
+    expect(await looking("/middle")).toMatchObject({ record: { checkout: "/middle" } });
+    expect(looked).toEqual(["/new", "/middle"]);
+    await writeFile(resolve(directory(at), `${"0".repeat(32)}.json`), "{");
+    expect(await looking("/none")).toEqual({ record: null, unreadable: 1 });
+    expect(await findWrittenRecord(await root(), () => true)).toEqual({
+      record: null,
+      unreadable: 0,
+    });
   });
 
   it("never writes over a record it cannot read, and a report counts it", async () => {

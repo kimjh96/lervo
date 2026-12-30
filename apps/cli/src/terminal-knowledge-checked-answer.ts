@@ -80,6 +80,7 @@ export async function checkedKnowledgeAnswer({
   reading,
   ending,
   recordedEnding,
+  asksPromises,
   call: { calls, classified, namedPaths, home },
 }: {
   input: ParsedPreToolUseInput;
@@ -93,6 +94,8 @@ export async function checkedKnowledgeAnswer({
   ending: ReturnType<typeof everyReplyEndingAt>;
   /** The rules for every reply its record names: `ending`, or what ends the call's batch. */
   recordedEnding: ReturnType<typeof everyReplyEndingAt>;
+  /** Whether the call starts the check of the session's promises once it is answered (ADR-1118). */
+  asksPromises: boolean;
   /** The call's actions, whether its reading could tell them, the paths its fields name (null when unread), and the home they resolve against. */
   call: {
     calls: readonly TerminalKnowledgeCall[];
@@ -107,7 +110,11 @@ export async function checkedKnowledgeAnswer({
   unrecorded: readonly string[];
 }> {
   let answering = true;
-  const sendBack = sendBackBefore(input, provider, workingDirectory, now, () => answering);
+  const sendBack = sendBackBefore(
+    input,
+    { provider, workingDirectory, now, asksPromises },
+    () => answering,
+  );
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const deadline = performance.now() + budgetMs;
   const occasion = input.toolUseId ?? now.toISOString();
@@ -132,6 +139,7 @@ export async function checkedKnowledgeAnswer({
       reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
     const written = await writtenBefore(
       input,
+      provider,
       { evidenceRoot, executionRoot },
       now,
       wholeCharacterLimit,
@@ -249,16 +257,24 @@ async function callSession({
  */
 function sendBackBefore(
   { transcriptPath, subagentId, providerSessionId }: ParsedPreToolUseInput,
-  provider: TerminalIntegrationProvider,
-  workingDirectory: string,
-  now: Date,
+  {
+    provider,
+    workingDirectory,
+    now,
+    asksPromises,
+  }: {
+    provider: TerminalIntegrationProvider;
+    workingDirectory: string;
+    now: Date;
+    asksPromises: boolean;
+  },
   answering: () => boolean,
 ): Promise<string | null> {
   if (transcriptPath === undefined || subagentId !== undefined) return Promise.resolve(null);
   return resolveTerminalRoots(workingDirectory).then(
     ({ evidenceRoot }) =>
       sendBackWithinHook(
-        { evidenceRoot, provider, providerSessionId, transcriptPath, now },
+        { evidenceRoot, provider, providerSessionId, transcriptPath, now, asksPromises },
         answering,
       ),
     () => null,
@@ -267,7 +283,8 @@ function sendBackBefore(
 
 /** ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told. */
 async function writtenBefore(
-  { subagentId }: ParsedPreToolUseInput,
+  { subagentId, providerSessionId }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
   roots: Parameters<typeof writtenSendBackWithinHook>[0],
   now: Date,
   room: number,
@@ -275,7 +292,7 @@ async function writtenBefore(
 ): Promise<string | null> {
   if (subagentId !== undefined) return null;
   return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, room, answering),
+    writtenSendBackWithinHook(roots, { provider, providerSessionId }, now, room, answering),
   );
 }
 

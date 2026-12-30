@@ -22,7 +22,15 @@ const POSTPONED_LOOK_MS = 30 * 60_000;
 
 /** An agent's own answer. */
 export type SpokenWrittenAnswer =
-  | { kind: "not_a_break" | "corrected"; words: string; see: string[]; rules: string[] }
+  | { kind: "not_a_break"; words: string; see: string[]; rules: string[] }
+  | {
+      kind: "corrected";
+      words: string;
+      see: string[];
+      rules: string[];
+      /** The commit that holds the correction, when that is not on the line's own branch. */
+      correctedIn?: string;
+    }
   | { kind: "later"; item: string };
 
 export type WrittenAnswerResult =
@@ -85,6 +93,9 @@ export function answerWrittenBreak(
             kind: answer.kind,
             words: answer.words,
             at,
+            ...(answer.kind === "not_a_break" || answer.correctedIn === undefined
+              ? {}
+              : { correctedIn: answer.correctedIn }),
             ...(answer.see.length === 0 ? {} : { see: [...answer.see] }),
             ...(answer.rules.length === 0 ? {} : { rules: [...answer.rules] }),
           },

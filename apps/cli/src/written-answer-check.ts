@@ -18,8 +18,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
-import { answerSources, checkoutText, placeSource } from "./written-answer-sources.js";
-import { reviewedLinesNow } from "./written-branch-lines.js";
+import { answerSources, checkoutText, placeSource, textAround } from "./written-answer-sources.js";
+import { reviewedLinesNow, type ReviewedLinesLook } from "./written-branch-lines.js";
 import {
   WRITTEN_CLAIM_EXPIRES_MS,
   WRITTEN_CLAIM_LOCK_WAIT_MS,
@@ -56,17 +56,20 @@ export const writtenAnswerPorts: Omit<WrittenAnswerPorts, "openAsk"> = {
 
 /** What an answer is reviewed against; null when its rule or its file cannot be read. */
 async function subjectOf(
-  root: string,
   item: ClaimedWrittenAnswer,
   rules: ReadonlyMap<string, AnsweredRule> | null,
-  revisionText: string | null,
+  look: ReviewedLinesLook,
 ): Promise<OwnerRuleWrittenAnswerSubject | null> {
+  const { root } = look;
   const rule = rules?.get(item.ruleId);
-  const text = rule === undefined ? null : (revisionText ?? (await checkoutText(root, item.path)));
+  const text =
+    rule === undefined ? null : (look.revisionText(item) ?? (await checkoutText(root, item.path)));
   if (rules === null || rule === undefined || text === null) return null;
   const { path, quote, ruleWords, reason, lines, answer } = item;
   const sources = await answerSources(root, rule.documents, answer.see ?? []);
   const named = answer.rules ?? [];
+  const written = look.writtenText(item);
+  const { correctedIn } = answer;
   return {
     rule: rule.text,
     ...sources,
@@ -75,11 +78,24 @@ async function subjectOf(
       return other === undefined ? [] : [{ ruleId, text: other.text }];
     }),
     notRead: [...sources.notRead, ...named.filter((ruleId) => !rules.has(ruleId))],
-    place: { path, quote, ruleWords, reason, ...(lines === undefined ? {} : { linesThen: lines }) },
-    file: placeSource(path, text, quote),
+    place: {
+      ...{ path, quote, ruleWords, reason },
+      ...(lines === undefined ? {} : { linesThen: lines }),
+      ...(correctedIn === undefined || written === null
+        ? {}
+        : { written: textAround(written, quote) }),
+    },
+    file: {
+      ...placeSource(path, text, quote, written),
+      ...(correctedIn === undefined
+        ? {}
+        : { inCommit: correctedIn, lineHistory: look.lineHistory(item) }),
+      ...(correctedIn !== undefined && text === "" ? { absent: true } : {}),
+    },
     answer: {
       kind: answer.kind,
       ...(answer.words === undefined ? {} : { words: answer.words }),
+      ...(correctedIn === undefined ? {} : { correctedIn }),
     },
   };
 }
@@ -125,7 +141,7 @@ async function reviewWaiting(
   const { evidenceRoot, executionRoot } = input;
   const waiting = waitingWrittenReviews(record, ports.now(), WRITTEN_CLAIM_EXPIRES_MS);
   if (waiting.length === 0) return "nothing_waits";
-  const look = await ports.lines(executionRoot, waiting, record.outside);
+  const look = await ports.lines({ evidenceRoot, executionRoot }, waiting, record.outside);
   const claimed = await updateWrittenRecord(
     evidenceRoot,
     executionRoot,
@@ -145,17 +161,14 @@ async function reviewWaiting(
     standing.length === 0
       ? [null, null]
       : await Promise.all([
-          ports.rules(input).catch(() => null),
+          ports.rules({ evidenceRoot, executionRoot: look.root }).catch(() => null),
           ports.standings(evidenceRoot, ruleIds).catch(() => null),
         ]);
   const subjects = await Promise.all(
     claimed.map(async (item) => ({
       item,
       ended: stands?.(item.ruleId) === "ended",
-      subject:
-        look.presence(item) === "present"
-          ? await subjectOf(executionRoot, item, rules, look.revisionText(item))
-          : null,
+      subject: look.presence(item) === "present" ? await subjectOf(item, rules, look) : null,
     })),
   );
   const ask = subjects.some(({ subject, ended }) => subject !== null && !ended)

@@ -33,6 +33,8 @@ export interface OutputMarkMemory {
    * several worktrees. One other entry may be the only copy, so the whole directory stays then.
    */
   covers(path: string): Promise<boolean>;
+  /** The remembered paths that stand here and are covered, none inside another. */
+  covered(): Promise<readonly string[]>;
   /** Writes what was learned, when it changed. */
   keep(): Promise<void>;
 }
@@ -60,8 +62,17 @@ async function remembered(file: string): Promise<Remembered> {
   }
 }
 
-/** The memory of the repository the worktree belongs to. */
-export async function outputMarkMemory(worktree: string): Promise<OutputMarkMemory> {
+const isAbsent = (error: unknown) =>
+  ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+/**
+ * The memory of the repository `worktree` belongs to. It judges the directories under `base`: the
+ * worktree itself, or where the files of a closed one were carried, at the same paths.
+ */
+export async function outputMarkMemory(
+  worktree: string,
+  base: string = worktree,
+): Promise<OutputMarkMemory> {
   const directories = await runGit(worktree, [
     "rev-parse",
     "--path-format=absolute",
@@ -74,9 +85,20 @@ export async function outputMarkMemory(worktree: string): Promise<OutputMarkMemo
   const witness = basename(own);
   const known = await remembered(file);
   let changed = false;
+  const covers = async (path: string) => {
+    const entries = known.get(path);
+    if (entries === undefined) return false;
+    const directory = resolve(base, path);
+    const found = await readdir(directory);
+    return (
+      found.length > 0 &&
+      found.every((name) => (entries.get(name)?.length ?? 0) >= WITNESSES) &&
+      (await holdsNoRepository(directory))
+    );
+  };
   return {
     async learn(path) {
-      const found = await readdir(resolve(worktree, path));
+      const found = await readdir(resolve(base, path));
       const entries = new Map(known.get(path));
       const news = found.filter((name) => {
         const seen = entries.get(name) ?? [];
@@ -89,16 +111,18 @@ export async function outputMarkMemory(worktree: string): Promise<OutputMarkMemo
       for (const oldest of [...known.keys()].slice(0, -MAXIMUM_PATHS)) known.delete(oldest);
       changed = true;
     },
-    async covers(path) {
-      const entries = known.get(path);
-      if (entries === undefined) return false;
-      const directory = resolve(worktree, path);
-      const found = await readdir(directory);
-      return (
-        found.length > 0 &&
-        found.every((name) => (entries.get(name)?.length ?? 0) >= WITNESSES) &&
-        (await holdsNoRepository(directory))
-      );
+    covers,
+    async covered() {
+      const paths: string[] = [];
+      for (const path of [...known.keys()].sort()) {
+        if (paths.some((outer) => path.startsWith(outer))) continue;
+        const stands = await covers(path).catch((error: unknown) => {
+          if (isAbsent(error)) return false;
+          throw error;
+        });
+        if (stands) paths.push(path);
+      }
+      return paths;
     },
     async keep() {
       if (changed)

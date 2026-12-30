@@ -30,6 +30,7 @@ import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigge
 import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-rule-forms.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { applyCarriedRules } from "./terminal-carried-rules.js";
+import type { LaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   DELIVERY_UNRECORDED_NOTICE,
   knowledgeDeliveryRecorder,
@@ -37,7 +38,7 @@ import {
 } from "./terminal-knowledge-delivery-record.js";
 
 import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
-import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import type { HoldDeliveredMark, TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
@@ -91,6 +92,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
    * so nothing it would have carried is recorded as delivered or kept in the session's state.
    */
   answering?: () => boolean;
+  /**
+   * A prompt's: receives the write that marks what this answer carries. Without it the mark is
+   * written before this returns.
+   */
+  holdMark?: HoldDeliveredMark;
   /**
    * The hook's environment, which names the launch whose session block the system prompt carries
    * (ADR-0728); the process's own by default.
@@ -214,6 +220,23 @@ function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowl
   return everyReplyRecorded === undefined ? session : rest;
 }
 
+/** Keeps what an answer marks as given: now, or as it goes out where the caller holds its marks. */
+async function keepMarks(
+  kept: KeptSession,
+  session: TerminalKnowledgeSession,
+  launched: Pick<LaunchCarriedRules, "told"> | null,
+  holdMark: HoldDeliveredMark | undefined,
+): Promise<void> {
+  const told = () => step("told", async () => launched?.told());
+  if (holdMark !== undefined)
+    return holdMark(async () => {
+      await kept.add(session);
+      await told();
+    });
+  await kept.keep(session);
+  await told();
+}
+
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
@@ -272,6 +295,8 @@ export async function deliverTerminalKnowledge(
     );
     const carried = { storage: opened, rules, session, starts, record };
     const launched = await applyCarriedRules(input, carried);
+    // Kept now, whatever comes of this answer; a write that fails fails the delivery, as any step's.
+    await kept.carry(session, launched.session);
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
@@ -342,13 +367,11 @@ export async function deliverTerminalKnowledge(
       : await governingStep(room, triggers, session, [...texts, ...after]);
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
-    await kept.keep(answering() ? session : adjusted);
+    if (!answering()) await kept.keep(kept.adjusted);
+    else await keepMarks(kept, session, denied ? null : launched, input.holdMark);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
-    if (launched.notice !== null && !denied && answering()) {
-      texts.push(launched.notice);
-      await step("told", () => launched.told());
-    }
+    if (launched.notice !== null && !denied && answering()) texts.push(launched.notice);
     if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
     texts.push(...recordNotices);

@@ -60,7 +60,7 @@ describe("a told break whose checkout moved to another branch (ADR-1020)", () =>
     const removed = told(made, { path: "gone.ts" });
     const unnamable = told(made, { path: "a\nb.ts" });
     const items = [stands, unnamable, corrected, removed];
-    const look = await toldLinesNow(root, items);
+    const look = await toldLinesNow({ evidenceRoot: root, executionRoot: root }, items);
     expect(items.map(look.presence)).toEqual(["present", "not_looked", "gone", "gone"]);
     expect(look.lines(stands)).toEqual(["wait(500); // 대표님 — é"]);
     expect(look.revisionText(stands)).toBe("  wait(500); // 대표님 — é\n");
@@ -73,14 +73,15 @@ describe("a told break whose checkout moved to another branch (ADR-1020)", () =>
     git(root, "merge", "--quiet", "--ff-only", "feat");
     await write(root, "a.ts", "wait(SOON);\n");
     const item = told(made);
-    const look = await toldLinesNow(root, [item]);
+    const look = await toldLinesNow({ evidenceRoot: root, executionRoot: root }, [item]);
     expect([look.presence(item), look.revisionText(item)]).toEqual(["gone", null]);
   });
 
   it("is not looked for when its branch is gone, was never known, or Git does not say", async () => {
     const { root, made } = await left({ "a.ts": "wait(500);\n" });
     const items = [told(made), told(made, { branch: null }), told(made, {}, "corrected")];
-    const seen = async () => items.map((await toldLinesNow(root, items)).presence);
+    const seen = async () =>
+      items.map((await toldLinesNow({ evidenceRoot: root, executionRoot: root }, items)).presence);
     expect(await seen()).toEqual(["present", "not_looked", "present"]);
     git(root, "branch", "--quiet", "-D", "feat");
     expect(await seen()).toEqual(["not_looked", "not_looked", "not_looked"]);
@@ -125,7 +126,7 @@ describe("an answer Git did not give", () => {
 describe("a line that is not on its branch (ADR-1020)", () => {
   const LINE = { "a.ts": "wait(500);\n" };
   const standing = async (root: string, item: WrittenBreak) =>
-    (await toldLinesNow(root, [item])).presence(item);
+    (await toldLinesNow({ evidenceRoot: root, executionRoot: root }, [item])).presence(item);
   /** `feat` after `steps` ran on it, and what a told break of its commit reads then. */
   async function after(
     steps: (root: string, made: string) => unknown,
@@ -263,10 +264,11 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     });
     await lose(root, made);
     const sent = told(other, { path: "b.ts", quote: "send(900)" });
-    expect([item, sent].map((await toldLinesNow(root, [item, sent])).presence)).toEqual([
-      "not_looked",
-      "gone",
-    ]);
+    expect(
+      [item, sent].map(
+        (await toldLinesNow({ evidenceRoot: root, executionRoot: root }, [item, sent])).presence,
+      ),
+    ).toEqual(["not_looked", "gone"]);
   });
 
   it("stays unknown while Git does not give the branch's steps, and is asked again", async () => {
@@ -274,7 +276,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     await replaceGit(root, "reflog", () => "exit 1");
     expect(await standing(root, item)).toBe("not_looked");
     git(root, "checkout", "--quiet", "feat");
-    const look = await toldLinesNow(root, [item]);
+    const look = await toldLinesNow({ evidenceRoot: root, executionRoot: root }, [item]);
     expect([look.presence(item), look.said]).toEqual(["not_looked", null]);
     vi.unstubAllEnvs();
     expect(await standing(root, item)).toBe("gone");
@@ -319,7 +321,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     git(root, "branch", "other", "feat");
     const items = [item, told(made, { branch: "other" })];
     const seen = async (asked: WrittenBreak[]) =>
-      asked.map((await toldLinesNow(root, asked)).presence);
+      asked.map((await toldLinesNow({ evidenceRoot: root, executionRoot: root }, asked)).presence);
     expect(await seen(items)).toEqual(["gone", "not_looked"]);
     expect(await seen(items.toReversed())).toEqual(["not_looked", "gone"]);
   });
@@ -337,7 +339,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     git(root, "checkout", "--quiet", "feat");
     git(root, "reset", "--quiet", "--hard", "main");
     const items = [told(made), told(elsewhere, { branch: "other", path: "b.ts" })];
-    const { said } = await toldLinesNow(root, items);
+    const { said } = await toldLinesNow({ evidenceRoot: root, executionRoot: root }, items);
     expect(said?.commits.toSorted()).toEqual([made, elsewhere].toSorted());
   });
 
@@ -363,7 +365,10 @@ describe("a line that is not on its branch (ADR-1020)", () => {
       await write(root, "a.ts", fixed["a.ts"]);
       expect(await standing(root, item)).toBe("not_looked");
       const answered = told(made, {}, "not_a_break");
-      const { presence, revisionText } = await reviewedLinesNow(root, [answered]);
+      const { presence, revisionText } = await reviewedLinesNow(
+        { evidenceRoot: root, executionRoot: root },
+        [answered],
+      );
       expect([presence(answered), revisionText(answered)]).toEqual(["present", LINE["a.ts"]]);
     },
   );
@@ -379,7 +384,7 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     }
     git(root, "checkout", "--quiet", "main");
     const items = names.map((branch) => told(made, { branch }));
-    const { presence } = await toldLinesNow(root, items);
+    const { presence } = await toldLinesNow({ evidenceRoot: root, executionRoot: root }, items);
     expect(items.map(presence)).toEqual(
       names.map((_, index) => (index % 2 === 0 ? "gone" : "not_looked")),
     );
@@ -392,7 +397,10 @@ describe("an answer under review whose checkout moved (ADR-1020)", () => {
     const disputed = told(made, {}, "not_a_break");
     const detached = told(made, { branch: null }, "not_a_break");
     const items = [disputed, detached, told(made, {}, "corrected"), told(made, {}, "changed")];
-    const seen = async () => items.map((await reviewedLinesNow(root, items)).presence);
+    const seen = async () =>
+      items.map(
+        (await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, items)).presence,
+      );
     expect(await seen()).toEqual(["present", "present", "present", "present"]);
     git(root, "checkout", "--quiet", "feat");
     await commit(root, { "a.ts": "wait(SOON);\n" });
@@ -410,6 +418,8 @@ describe("an answer under review whose checkout moved (ADR-1020)", () => {
     const { root, made } = await left({ "a.ts": "wait(500);\n" });
     git(root, "branch", "--quiet", "-D", "feat");
     const item = told(made, { quote: "wait(900)" }, "not_a_break");
-    expect((await reviewedLinesNow(root, [item])).presence(item)).toBe("not_looked");
+    expect(
+      (await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, [item])).presence(item),
+    ).toBe("not_looked");
   });
 });
