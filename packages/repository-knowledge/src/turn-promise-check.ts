@@ -10,11 +10,6 @@ import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.
  */
 export const TURN_PROMISE_CHECK_TASK = "turn_promise_check";
 
-/** The most recently changed records of the agent a check reads, beside those the message names. */
-export const TURN_PROMISE_CHECK_RECORDS = 40;
-/** How much of a record's ID, from its start, a message gives at least when it names the record. */
-const NAMED_ID_CHARACTERS = 12;
-
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
 export const turnPromiseCheckResponseSchema = providerOutputSchema({
@@ -40,24 +35,6 @@ export const turnPromiseCheckInstruction = [
   "In why say in one short sentence what the promised work is and which words of the record hold it, or what no record holds.",
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
-
-/**
- * The records a check of `lastMessage` reads: the agent's own changed last, newest first, and every
- * record the message names, whoever holds it. An agent can hold hundreds, and it often tells what
- * another agent's record already plans. An ID only chooses what is shown; whether the record covers
- * the promise stays the check's to read.
- */
-export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): OpenWork {
-  const isNamed = ({ itemId }: OpenWork[number]) =>
-    lastMessage.includes(itemId.slice(0, NAMED_ID_CHARACTERS));
-  const own = openWork
-    .filter(({ others }) => others !== true)
-    .toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
-  return [
-    ...openWork.filter((record) => record.others === true && isNamed(record)),
-    ...own.filter((record, at) => at < TURN_PROMISE_CHECK_RECORDS || isNamed(record)),
-  ];
-}
 
 /** The request of one check, with `openWork` as `turnPromiseCheckWork` gave it. */
 export function turnPromiseCheckRequest(input: {

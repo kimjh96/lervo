@@ -1,5 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
+import { turnJudgmentWork } from "./turn-promise-work.js";
+
 /**
  * ADR-0738: the provider contract of a turn's judgment against the owner rules it selected. One
  * no-capability session judges every rule against the turn's words, actions, and open work; an
@@ -52,11 +54,11 @@ export interface OwnerRuleTurnEvidence {
   /**
    * The agent's open work records at the turn's end, as `lervo work list` shows them: what it holds
    * and what it gave out, each with its done-when cut to 300 characters (ADR-0747). One marked
-   * `elsewhere` is of another conversation of the agent. An agent can hold hundreds of those, so
-   * only the check of a promise reads them, never the judgment (ADR-1118). One marked `others` too
-   * is held and given out by other agents alone, which that check reads where the message names it.
-   * `changedAt` is when the record last changed, by which the check takes the newest (ADR-1131); no
-   * call is shown it.
+   * `elsewhere` is of another conversation of the agent, which only the check of a promise reads,
+   * never the judgment (ADR-1118). One marked `others` too is held and given out by other agents
+   * alone, which that check reads where the message names it. An agent can hold hundreds, so each
+   * call is shown the newest and the named ones (`turn-promise-work.ts`). `changedAt` is when the
+   * record last changed, by which the newest are told (ADR-1131); no call is shown it.
    */
   openWork: {
     itemId: string;
@@ -178,9 +180,8 @@ export function ownerRuleTurnJudgmentRequest(input: {
       actionsNotShown: evidence.actionsNotShown,
       earlierTurnNotRead: evidence.earlierTurnNotRead,
       records: evidence.records.map((record, position) => ({ position, ...record })),
-      openWork: evidence.openWork.flatMap(
-        ({ elsewhere, others: _others, changedAt: _changedAt, ...record }) =>
-          elsewhere === true ? [] : [record],
+      openWork: turnJudgmentWork(evidence.messages, evidence.openWork).map(
+        ({ elsewhere: _elsewhere, others: _others, changedAt: _changedAt, ...record }) => record,
       ),
       ...(evidence.turnRunning === true ? { turnRunning: true } : {}),
     },
