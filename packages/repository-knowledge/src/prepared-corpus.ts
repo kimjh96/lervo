@@ -120,10 +120,10 @@ export async function keptPreparedCorpus(input: {
   if (witness === null || !evidenceHolds(witness.evidence, input.evidence)) return null;
   const [readsHold, changes] = await Promise.all([
     queryReadsHold(witness.reads, input.signal),
-    // A stored fingerprint names no racy file, so no content hash is ever asked for.
+    // A stored fingerprint names no racy file, so no bytes are ever judged.
     repositoryScanFingerprintChanges(
       restoredRepositoryScanFingerprint(witness.fingerprint, input.policy),
-      () => null,
+      () => false,
       input.observations,
       input.signal,
     ),

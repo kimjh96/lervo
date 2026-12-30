@@ -118,26 +118,8 @@ export async function readRepositoryKnowledgeSources(
     const path = step.path;
     const identityPath = sourceLineages.identityPathByCurrentPath.get(path);
     const fields = walkedPathFields({ projectId: input.projectId, path, identityPath });
-    if (step.kind === "excluded") {
-      sources.push({
-        ...fields,
-        status: "excluded",
-        classification: "ordinary",
-        byteCount: 0,
-        contentHash: null,
-        reason: "policy_excluded",
-      });
-      continue;
-    }
-    if (step.kind === "symbolic_link") {
-      sources.push({
-        ...fields,
-        status: "unsupported",
-        classification: "unsupported",
-        byteCount: 0,
-        contentHash: null,
-        reason: "symbolic_link",
-      });
+    if (step.kind === "excluded" || step.kind === "symbolic_link") {
+      sources.push({ ...fields, ...entryNotFollowed(step.kind) });
       continue;
     }
     visitedFiles += 1;
@@ -149,8 +131,6 @@ export async function readRepositoryKnowledgeSources(
       generatedPathsLeftOut.push(path);
       continue;
     }
-    fingerprint?.file(path, absolute, exactStats, stat.observedAtMilliseconds);
-    if (await isPublicationPage(path, absolute, input.policy.publicationRoot)) continue;
     const byteCount = Number(exactStats.size);
     const walkedFile = walkedFileSource({
       projectId: input.projectId,
@@ -159,6 +139,15 @@ export async function readRepositoryKnowledgeSources(
       byteCount,
       limits: input.policy.limits,
     });
+    const { publicationRoot } = input.policy;
+    fingerprint?.file(
+      path,
+      absolute,
+      exactStats,
+      stat.observedAtMilliseconds,
+      !("decided" in walkedFile) || holdsPublicationPage(path, publicationRoot),
+    );
+    if (await isPublicationPage(path, absolute, publicationRoot)) continue;
     if ("decided" in walkedFile) {
       sources.push(walkedFile.decided);
       continue;
@@ -215,6 +204,21 @@ export async function readRepositoryKnowledgeSources(
     retention: admitted.retention,
     generatedPathsLeftOut,
   };
+}
+
+/** What the scan holds of an entry the walk names and neither opens nor follows. */
+function entryNotFollowed(
+  kind: "excluded" | "symbolic_link",
+): Pick<RepositorySource, "status" | "classification" | "byteCount" | "contentHash" | "reason"> {
+  const unread = { byteCount: 0, contentHash: null };
+  return kind === "excluded"
+    ? { ...unread, status: "excluded", classification: "ordinary", reason: "policy_excluded" }
+    : {
+        ...unread,
+        status: "unsupported",
+        classification: "unsupported",
+        reason: "symbolic_link",
+      };
 }
 
 function fileLimitExceeded(): RepositoryKnowledgeError {
