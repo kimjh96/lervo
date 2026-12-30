@@ -1,5 +1,7 @@
 # Pre-store knowledge code removal
 
+> Historical: This page is the removal map of [ADR-0708](../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md). The code it lists as removed is gone; [the migration](migration.md) describes the one-way move that stays.
+
 Status: `active`
 As of: 2026-12-04
 

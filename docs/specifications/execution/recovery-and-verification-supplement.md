@@ -98,7 +98,7 @@ Compiler, keyword adapter, generator and artifact-verification changes require r
 
 ### Failures and evidence limits
 
-The change adds no event, repository state, user configuration or telemetry claim. Failure codes include `schema_validator_source_limit`, `schema_validator_source_invalid`, `schema_validator_artifact_invalid`, `schema_validator_artifact_stale`, `schema_validator_artifact_limit`, `schema_validator_selection_invalid` and `schema_coordinate_discriminator_invalid`. Filesystem, parsing and compilation failures stop the build. Aggregate artifact checks reject missing or changed distribution members before installation.
+The change adds no event, repository state, user configuration or telemetry claim. Failure codes include `schema_validator_source_limit`, `schema_validator_source_invalid`, `schema_validator_artifact_invalid`, `schema_validator_artifact_stale`, `schema_validator_artifact_limit`, `schema_validator_name_invalid`, `schema_validator_output_invalid` and `schema_coordinate_discriminator_invalid`. Filesystem, parsing and compilation failures stop the build. Aggregate artifact checks reject missing or changed distribution members before installation.
 
 Required verification includes exact-error differential comparisons across the catalog and fixtures, exact selected-function bodies, every-schema distribution lookup and fallback loading, property-key coercion, execution with string code generation forbidden, clean builds and reproducibility across absolute roots. Artifact tests cover links, drift, missing members and coordinate-version mismatch. Parser comparisons cover all six versions, malformed nested JSON, file guards and rejected branch proofs; parser-only shared bundles must not import the full map.
 

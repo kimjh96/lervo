@@ -4,7 +4,7 @@
 
 ## Recording
 
-When a replay conflict supersedes the selected commits, the owner first appends them to `.lervo/state/knowledge/knowledge-supersession.json`. It computes patch ids with `git diff-tree --stdin -p` piped to `git patch-id --stable`, and records the observed remote base as each entry's `base`. Recording happens before the pull request state or the local branch changes, so a failed reset never loses the record.
+No new entry is recorded since publication was removed ([Owner publication](#owner-publication)). When a replay conflict superseded the selected commits, the owner first appended them to `.lervo/state/knowledge/knowledge-supersession.json`. It computed patch ids with `git diff-tree --stdin -p` piped to `git patch-id --stable`, and recorded the observed remote base as each entry's `base`.
 
 ## Reconciliation
 
@@ -35,7 +35,7 @@ A merge whose result equals the peer's snapshot reports `pulled`. This covers th
 
 ## Owner publication
 
-`publishKnowledgeOutputs` reconciles the owner's own ledger after the ownership check and before its inventory. A failed reconciliation does not block publication. Ledger commit ids join `supersededCommits` in the exclusion set, so no ledger commit is ever selected.
+[ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) removed publication, which was the only writer of new ledger entries. Entries recorded before stay in the ledger, and the replica cycle still reconciles them.
 
 ## Attention
 
@@ -47,4 +47,4 @@ A checkout whose ledger has `held` shows one `knowledge_publication` item with f
 | `not_on_branch`     | Finish or abort the Git operation and check out the branch                                                       |
 | `worktree_conflict` | Commit or stash the uncommitted edits that touch the superseded commits' paths                                   |
 
-The next replica cycle or publication drops the commits once the condition clears, and the item disappears.
+The next replica cycle drops the commits once the condition clears, and the item disappears.
