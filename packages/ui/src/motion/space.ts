@@ -122,14 +122,12 @@ export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.
  * slides instead of jumping (ADE motion, "Space"). What overflows the moving space along its axis
  * is clipped only while it moves. `hold` keeps the last size until the caller cancels the
  * animation, as a place whose old content still lays out at its full size needs; otherwise the
- * element returns to its natural size when the motion ends. `grows` is for a space that opens: what
- * its content grows by meanwhile is added to the whole move at once, as it is added once the space
- * is open. An opening that kept its first target clipped a reply that grew in it, and showed all of
- * that growth, 132 px, in the frame it ended (pli_8f19fa2d). An element that opens or closes moves
- * its margins with its size, so they never jump when it mounts or unmounts. `keeps` names what it
- * holds along a line: each keeps the width it has now until the move ends, so words that shorten to
- * their room are uncovered whole instead of being cut anew in every frame. Nothing moves under
- * reduced motion, without the Web Animations API, or when the sizes match.
+ * element returns to its natural size when the motion ends. `grows` is for a space that opens and
+ * goes on to what its content grows to meanwhile, from the size on screen (`growsWith`). An element
+ * that opens or closes moves its margins with its size, so they never jump when it mounts or
+ * unmounts. `keeps` names what it holds along a line: each keeps the width it has now until the move
+ * ends, so words that shorten to their room are uncovered whole instead of being cut anew in every
+ * frame. Nothing moves under reduced motion, without the Web Animations API, or when the sizes match.
  */
 export function moveSpace(
   element: HTMLElement,
@@ -162,23 +160,14 @@ export function moveSpace(
   const kept = move.keeps?.map((held) => [held, sizeOf(held, move.axis)] as const) ?? [];
   element.style.setProperty(clipped, "clip");
   for (const [held, size] of kept) held.style.setProperty("min-width", `${size}px`);
-  const frames = (grown: number) => [
-    frame(Math.max(0, move.from + grown), move.margins?.from),
-    frame(move.to + grown, move.margins?.to),
-  ];
-  const animation = startMotion(element, frames(0), {
+  const ends = [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)];
+  const animation = startMotion(element, ends, {
     duration: move.duration,
     easing: motion.fadeEasing,
     fill: "forwards",
   });
   latestMove.set(element, animation);
-  if (move.grows === true)
-    onContentResize(element, animation, () => {
-      const effect = animation.effect as KeyframeEffect;
-      // Without its keyframes the element lays out at the size its content has now.
-      effect.setKeyframes([]);
-      effect.setKeyframes(frames(sizeOf(element, move.axis) - move.to));
-    });
+  if (move.grows === true) growsWith(element, animation, move, frame);
   // A cancelled move reports it later, after the move that replaced it has begun: only the
   // element's latest move ends the clipping, so the content never shows outside a space that
   // still moves, as a mark that came back did outside its row's working ring (2026-11-30).
@@ -191,6 +180,35 @@ export function moveSpace(
     if (!move.hold) animation.cancel();
   });
   return animation;
+}
+
+/**
+ * Takes an opening space on to what its content grows to while it opens: from the size on screen, over
+ * the time the opening has left, so it ends when it would have. An opening that kept its first target
+ * showed all of the growth in the frame it ended, 132 px (pli_8f19fa2d). One that added the growth to
+ * both its ends showed it all in the next frame instead, 55 px for a reply whose lines came in its
+ * first moments (pli_e47fb490).
+ */
+function growsWith(
+  element: HTMLElement,
+  animation: Animation,
+  move: { axis: SpaceAxis; to: number; duration: number; margins?: { to: Margins } },
+  frame: (size: number, margins: Margins | undefined) => Keyframe,
+): void {
+  let to = move.to;
+  onContentResize(element, animation, () => {
+    const effect = animation.effect as KeyframeEffect;
+    const running = effect.getKeyframes();
+    const stands = frame(sizeOf(element, move.axis), move.margins && marginsOf(element, move.axis));
+    // Without its keyframes the element lays out at the size its content has now.
+    effect.setKeyframes([]);
+    const natural = sizeOf(element, move.axis);
+    if (natural === to) return effect.setKeyframes(running);
+    to = natural;
+    // Offsets count along the move's own easing, so the way that is left goes on along the same curve.
+    const gone = effect.getComputedTiming().progress ?? 0;
+    effect.setKeyframes([stands, { ...stands, offset: gone }, frame(to, move.margins?.to)]);
+  });
 }
 
 /**
