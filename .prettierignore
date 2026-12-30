@@ -388,7 +388,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/improvement/0348-measure-exact-repeated-verification-failures.md
 # sha256:454591ae7711a1aae3cde24b9e6ee0b6da7c4c16b0ba3dc1d0d9a7dada20d3f7
 /docs/decisions/execution/orchestration/improvement/0349-expose-local-improvement-observations-through-an-explicit-cli-host.md
-# sha256:c011f72c52c23af453c24037c02358db011811ffcd4dc44aba0c00060f1efbf6
+# sha256:08d9a8e28797ddd625b6c16070f7a2e568c3b694dafd529bfddb533be474d5bb
 /docs/decisions/execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md
 # sha256:4e851517595e229ca5dac6d7593ffa0bec11ee4a5af3692b00dc7f554b734e39
 /docs/decisions/execution/orchestration/improvement/0459-measure-context-hits-and-usage-on-every-channel.md
