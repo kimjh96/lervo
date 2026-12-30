@@ -13,6 +13,8 @@ import {
   repositoryScanFingerprintRacy,
 } from "../src/scan-fingerprint.js";
 import { RepositoryScanObservations } from "../src/scan-observations.js";
+import type { ScannedBytesCheck } from "../src/scan-moved-files.js";
+import { scannedBytesCheck } from "../src/scanned-bytes.js";
 import { scanRepositoryKnowledgeFingerprinted } from "../src/scanner.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
 
@@ -54,6 +56,9 @@ const scanned = (root: string, observations: RepositoryScanObservations) =>
     new SourceUnitCache(),
   );
 
+const bytesOf = (scan: Pick<RepositoryKnowledgeScan, "sources">) =>
+  scannedBytesCheck(scan.sources, defaultRepositoryKnowledgePolicy.publicationRoot);
+
 type ScannedSources = Pick<RepositoryKnowledgeScan, "sources">;
 
 const paths = (scan: ScannedSources) => scan.sources.map((source) => source.path);
@@ -65,7 +70,7 @@ it("scans with what a missed reuse check observed, and the next check sees what 
   const first = await scanned(root, new RepositoryScanObservations(settled));
   await appendFile(resolve(root, "docs/guide.md"), "Second version.\n");
   const observations = new RepositoryScanObservations(settled);
-  expect(await repositoryScanFingerprintHolds(first.fingerprint!, () => null, observations)).toBe(
+  expect(await repositoryScanFingerprintHolds(first.fingerprint!, () => false, observations)).toBe(
     false,
   );
   // Written after the check listed docs/, so only a scan that lists docs/ again reads it.
@@ -83,7 +88,7 @@ it("scans with what a missed reuse check observed, and the next check sees what 
     contentHash(first.scan, "docs/guide.md"),
   );
   const again = new RepositoryScanObservations(settled);
-  expect(await repositoryScanFingerprintHolds(second.fingerprint!, () => null, again)).toBe(false);
+  expect(await repositoryScanFingerprintHolds(second.fingerprint!, () => false, again)).toBe(false);
 });
 
 it("observes the repository anew when a scan attempt meets a change under it", async () => {
@@ -123,19 +128,42 @@ it("reads every racy file, so one with the same stamp but other bytes counts as 
   // The changed file is in a later group than the first.
   const { fingerprint, scan } = await scannedInGroups();
   const files = [...fingerprint!.files.keys()];
-  const holds = (contentHashOf: (path: string) => string | null) =>
+  const holds = (bytesHold: ScannedBytesCheck) =>
     repositoryScanFingerprintHolds(
       fingerprint!,
-      contentHashOf,
+      bytesHold,
       new RepositoryScanObservations(justWritten),
     );
 
-  expect(await holds((path) => contentHash(scan, path) ?? null)).toBe(true);
+  const scannedBytes = bytesOf(scan);
+  expect(await holds(scannedBytes)).toBe(true);
   // A stamp's change time cannot be put back, so the scanned side is what differs here.
   for (const changed of [files[0]!, files.at(-1)!])
     expect(
-      await holds((path) => (path === changed ? "other bytes" : (contentHash(scan, path) ?? null))),
+      await holds((path, bytes) =>
+        scannedBytes(path, path === changed ? Buffer.from("other bytes") : bytes),
+      ),
     ).toBe(false);
+});
+
+it("asks for the bytes of a racy file only when the scan read them", async () => {
+  const root = await repository();
+  await writeFile(resolve(root, "shot.png"), "picture");
+  const limit = defaultRepositoryKnowledgePolicy.limits.maxFileBytes;
+  await writeFile(resolve(root, "big.txt"), "a".repeat(limit + 1));
+  await writeFile(resolve(root, "rows.dat"), Buffer.from([1, 0, 2]));
+  const { fingerprint, scan } = await scanned(root, new RepositoryScanObservations(justWritten));
+  const asked: string[] = [];
+  const holds = await repositoryScanFingerprintHolds(
+    fingerprint!,
+    (path, bytes) => {
+      asked.push(path);
+      return bytesOf(scan)(path, bytes);
+    },
+    new RepositoryScanObservations(justWritten),
+  );
+  expect(holds).toBe(true);
+  expect(asked.sort()).toEqual(["README.md", "docs/guide.md", "rows.dat"]);
 });
 
 it("reads no further group of racy files once it is aborted", async () => {
@@ -147,10 +175,10 @@ it("reads no further group of racy files once it is aborted", async () => {
   await expect(
     repositoryScanFingerprintHolds(
       fingerprint!,
-      (path) => {
+      (path, bytes) => {
         compared.add(path);
         controller.abort(reason);
-        return contentHash(scan, path) ?? null;
+        return bytesOf(scan)(path, bytes);
       },
       new RepositoryScanObservations(justWritten),
       controller.signal,
@@ -285,7 +313,7 @@ it("ends its walk before it reports a Git observation that failed or changed", a
     });
     const holds = await repositoryScanFingerprintHolds(
       first.fingerprint!,
-      () => null,
+      () => false,
       observations,
     );
     return { holds, ended };
@@ -309,7 +337,7 @@ it("rethrows an abort instead of calling the repository changed", async () => {
   await expect(
     repositoryScanFingerprintHolds(
       first.fingerprint!,
-      () => null,
+      () => false,
       new RepositoryScanObservations(settled),
       AbortSignal.abort(reason),
     ),

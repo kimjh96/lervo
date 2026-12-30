@@ -14,9 +14,11 @@ Each measure carries `value`, `observedAt`, `validUntil`, `source`, `coverage`
 and a nullable reason. An unknown measure has a null value. Partial observations
 retain only verified portions and explicitly name missing evidence.
 
-CLI resident reconciliation computes health without
-providers or lint. Resident refresh follows successful, skipped and failed
-cycles, after their heartbeat write. The background path reads the current
+The resident computes health without providers or lint, in a process of its own,
+`lervo knowledge worker --projections`
+([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
+Successful, skipped and failed cycles offer a refresh after their heartbeat write,
+and none waits for it. The background path reads the current
 workstream file within its 64 KiB bound and at most 10,001 typed
 `workstream.snapshot.recorded` events. The overflow read cannot establish complete
 provenance. Missing state, missing artifacts, mismatched committed snapshot

@@ -72,6 +72,7 @@
     "@lervo/node-runtime": "workspace:*",
     "@lervo/node-work-admission": "workspace:*",
     "@lervo/orchestrator": "workspace:*",
+    "@lervo/prepared-folder": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",
     "@lervo/provider-writing-evaluator": "workspace:*",

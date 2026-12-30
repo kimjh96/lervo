@@ -54,7 +54,7 @@ export type FreshnessFindingOutcome =
         | FreshnessRequestDeferral;
       receiptHash: string;
       nextCursor: string | null;
-      /** ADR-1070: what could not be observed, with an unavailable reason. */
+      /** ADR-1070, ADR-1134: what could not be observed, and what nothing tells of. */
       gaps?: FreshnessEvidenceGap[];
     }
   | { status: "candidate"; candidate: DocumentFreshnessCandidateV1; tokensObserved: number }
@@ -136,7 +136,14 @@ export async function admitRequest(input: {
         ? "freshness_evidence_unavailable"
         : "freshness_evidence_incomplete",
       bundle.coverage.nextCursor,
-      bundle.coverage.gaps,
+      [
+        ...(bundle.coverage.gaps ?? []),
+        // Which paths they are tells which of several joined suspicions to leave out (ADR-1134).
+        ...(bundle.withoutEvidence?.paths ?? []).map((path) => ({
+          reason: "changed_path_without_evidence" as const,
+          path,
+        })),
+      ],
     );
   if (dependencies.witness === null)
     return withheld("freshness_evidence_unavailable", null, [dependencies.gap]);
@@ -165,6 +172,7 @@ async function proposeWithinBudget(input: {
     context: input.context,
     source: input.bundle,
     generationId: input.generationId,
+    prompt: input.bundle.instructions,
   });
   if (generated.status === "deferred")
     return {

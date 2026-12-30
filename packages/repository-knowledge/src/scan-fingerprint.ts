@@ -11,7 +11,7 @@ import type { GitIgnoredPaths } from "./git-ignored-paths.js";
 import type { GitRevisionObservation } from "./git-revision-source.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
-import { movedFiles, type FileStamp } from "./scan-moved-files.js";
+import { movedFiles, type FileStamp, type ScannedBytesCheck } from "./scan-moved-files.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
@@ -119,11 +119,18 @@ export class RepositoryScanFingerprintRecorder {
   }
 
   /** `observedAtMilliseconds` is when the stat was asked for, not when the scan replays it. */
-  file(path: string, absolute: string, stats: BigIntStats, observedAtMilliseconds: number): void {
+  file(
+    path: string,
+    absolute: string,
+    stats: BigIntStats,
+    observedAtMilliseconds: number,
+    bytesRead: boolean,
+  ): void {
     this.files.set(path, {
       absolute,
       stamp: fileStamp(stats),
       racy: fileStampRacy(stats, observedAtMilliseconds),
+      bytesRead,
     });
   }
 
@@ -159,7 +166,7 @@ export class RepositoryScanFingerprintRecorder {
 /** What the walk of a fingerprinted scan read, observed again; null when more than files moved. */
 async function walkedInputChanges(
   fingerprint: RepositoryScanFingerprint,
-  contentHashOf: (path: string) => string | null,
+  bytesHold: ScannedBytesCheck,
   observations: RepositoryScanObservations,
   signal: AbortSignal | undefined,
 ): Promise<{
@@ -175,7 +182,7 @@ async function walkedInputChanges(
     return null;
   for (const absolute of fingerprint.nestedWorkingTrees)
     if (!(await isNestedGitWorkingTree(absolute))) return null;
-  const moved = await movedFiles(fingerprint.files, contentHashOf, observations, signal);
+  const moved = await movedFiles(fingerprint.files, bytesHold, observations, signal);
   for (const [directory, contentHash] of fingerprint.skillPackages)
     if ((await hashSkillPackage(directory)) !== contentHash) return null;
   const lineages = await loadDocumentMoveLineages({
@@ -208,14 +215,14 @@ export interface RepositoryScanChanges {
  */
 export async function repositoryScanFingerprintHolds(
   fingerprint: RepositoryScanFingerprint,
-  /** The scanned content hash of a racy file, whose bytes are compared instead of its stamp. */
-  contentHashOf: (path: string) => string | null,
+  /** Judges a racy file, whose bytes are compared instead of its stamp. */
+  bytesHold: ScannedBytesCheck,
   observations: RepositoryScanObservations,
   signal?: AbortSignal,
 ): Promise<boolean> {
   const changes = await repositoryScanFingerprintChanges(
     fingerprint,
-    contentHashOf,
+    bytesHold,
     observations,
     signal,
   );
@@ -233,7 +240,7 @@ export function repositoryScanChanged(changes: RepositoryScanChanges): boolean {
  */
 export async function repositoryScanFingerprintChanges(
   fingerprint: RepositoryScanFingerprint,
-  contentHashOf: (path: string) => string | null,
+  bytesHold: ScannedBytesCheck,
   observations: RepositoryScanObservations,
   signal?: AbortSignal,
 ): Promise<RepositoryScanChanges | null> {
@@ -244,7 +251,7 @@ export async function repositoryScanFingerprintChanges(
     // meanwhile (ADR-1043). Both end before this returns, whatever either finds.
     const [ignored, walked] = await Promise.allSettled([
       opening.observeIgnoredPaths(),
-      walkedInputChanges(fingerprint, contentHashOf, observations, signal),
+      walkedInputChanges(fingerprint, bytesHold, observations, signal),
     ]);
     if (ignored.status === "rejected") throw ignored.reason;
     if (walked.status === "rejected") throw walked.reason;
@@ -335,7 +342,10 @@ export function restoredRepositoryScanFingerprint(
     directories: new Map(stored.directories),
     nestedWorkingTrees: [...stored.nestedWorkingTrees],
     files: new Map(
-      stored.files.map(([path, absolute, stamp]) => [path, { absolute, stamp, racy: false }]),
+      stored.files.map(([path, absolute, stamp]) => [
+        path,
+        { absolute, stamp, racy: false, bytesRead: true },
+      ]),
     ),
     skillPackages: new Map(stored.skillPackages),
   };

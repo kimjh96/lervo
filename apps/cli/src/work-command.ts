@@ -120,7 +120,7 @@ export async function runWorkCommand(
           json,
           warnings,
         ).catch((error: unknown) => {
-          throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
+          throw isWaitRefused(error) ? refusalFailure(error.move, context) : error;
         });
         io.stdout(answer);
         return 0;
@@ -147,7 +147,7 @@ export async function runWorkCommand(
         environment,
       );
       const move = await change(context, action as MoveAction, words);
-      if (!move.ok) throw refusalFailure(move, context.misses);
+      if (!move.ok) throw refusalFailure(move, context);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
         return 0;

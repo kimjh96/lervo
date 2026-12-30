@@ -1,5 +1,4 @@
 import {
-  keptGroupPublication,
   keptGroupSources,
   keptGroupUnits,
   keptScanGroup,
@@ -7,7 +6,6 @@ import {
   type KeptScanGroup,
   type KeptUnit,
 } from "./kept-scan-group.js";
-import { legacySnapshotIdOfParts } from "./legacy-snapshot-ids.js";
 import { observedOnlySource } from "./scan-retention.js";
 import { snapshotGroupOf, snapshotIdOfGroups } from "./snapshot-groups.js";
 import type {
@@ -158,21 +156,6 @@ export class KeptScanIndex {
       [...this.groups].flatMap(([name, { publicationDigest }]) =>
         publicationDigest === null ? [] : [[name, publicationDigest] as const],
       ),
-    );
-  }
-
-  /** What `legacyPublicationSnapshotId` gives this scan; it passes over every group. */
-  legacyPublicationSnapshotId(): string {
-    const parts = [...this.groups.values()].map(keptGroupPublication);
-    return legacySnapshotIdOfParts(
-      parts
-        .flatMap(({ sources }) => sources)
-        .sort((left, right) => left.path.localeCompare(right.path))
-        .map(({ json }) => json),
-      parts
-        .flatMap(({ units }) => units)
-        .sort(byUnit)
-        .map(({ unitVersionId }) => unitVersionId),
     );
   }
 

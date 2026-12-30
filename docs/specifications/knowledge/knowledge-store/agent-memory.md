@@ -30,7 +30,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 
    Nothing waits for the owner: the entry already reaches the whole team. It becomes an owner rule only when the owner states it, because an owner rule is what the owner said. An entry that stops holding goes dormant with its evidence. Hermes refines the skills one agent wrote; in Lervo, memory is also the path by which agents' lessons become the team's canon.
 
-3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget and once per session, the agent gets them before it thinks to search. Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
+3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget, the agent gets them before it thinks to search. A text comes once per session, and some come again at the next look after a compaction ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
    - The turns an entry reached are compared with what followed: did their checks pass, and was the work corrected or redone?
@@ -45,7 +45,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 Two further choices follow from Lervo's invariants rather than from the references:
 
 - **Bound to live state.** An entry can anchor to a pull request head, a plan item, a tag, or a file hash. Delivery checks the anchor and marks a moved one stale. A validity window only says when a fact stopped holding; an anchor checks it against the repository now.
-- **Outside the turn.** Entries come from work records as they change ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)), and curation runs in the knowledge resident after the turn. They never spend the working agent's context or time. In Letta, by contrast, the agent spends its own context managing its memory.
+- **One sentence in the turn, the rest outside it.** The agent says what it learned in its own words, in the same command that changes its work ([ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md)), so no turn is added, and no AI reads its turn ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)). Curation runs in the knowledge resident after the turn. In Letta, by contrast, the agent spends its own context managing its memory.
 
 ## Recording a text's duties before the next step (trial)
 
@@ -73,13 +73,13 @@ ADR-0693 measured against [core outcomes](../../../product/vision/core-outcomes.
   - [ADR-0458](../../../decisions/execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md)'s single-observation candidate, for agent memory.
 - **Goes beyond the references:** [what Lervo does better](#what-lervo-does-better).
 - **Does not close:**
-  - Recall over the raw messages of a conversation. ADR-0458's message corpus stays open: message text stays in the providers' transcripts, and entries carry what later work needs.
+  - Recall over the raw messages of a conversation. ADR-0458's message corpus stays open: Lervo keeps the text of each message handed over with work, for as long as the work is open, and the other messages stay in the providers' transcripts (ADR-0726).
   - Portable skill learning ([ADR-0543](../../../decisions/knowledge/repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md)), which this reuses the `Stop` work record from but does not change.
   - Progressive disclosure of documents, skills, and tools, beyond rules and memory.
 
 ## Kept from the earlier conditions
 
-- An entry is written when the work record that shows it changes, from one observation (ADR-0458), not by an AI reading the turn (ADR-0701).
+- An entry is written at the moment the agent learned it, from one observation (ADR-0458): when the agent changes a work record, or after a correction or a check that failed and later passed (ADR-0726). No AI reads the turn for it (ADR-0701).
 - Every entry names its source, changes only on evidence, and can be restored or retired.
 - Delivery, reach, and use are measured.
 - A real session of one agent in the product team's room shows the result before the conversation note stops.

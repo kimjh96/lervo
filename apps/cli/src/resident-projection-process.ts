@@ -83,6 +83,7 @@ export function residentProjectionProcess(
           return answer.ok ? { value: undefined } : { error: receivedFailure(answer.failure) };
         },
       }),
+    // A bundle that a stopped process leaves half written is ended by the next look (ADR-1139).
     stop: worker.stop,
   };
 }
