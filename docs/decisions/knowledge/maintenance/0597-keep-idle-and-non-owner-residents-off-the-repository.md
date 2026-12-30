@@ -110,8 +110,7 @@ The owner still scans the repository several times in each full cycle. A per-cyc
   - a non-owner cycle opens no `scan` cost scope;
   - it writes no staleness or lifecycle record and appends no knowledge event;
   - its observation names the holder with null debt;
-  - with nothing queued, only the Hub exchange runs;
-  - accepted candidates and generated skills count as practice work, and settled candidates do not.
+  - its owner-turn work runs in every cycle, also with nothing queued, and judges a turn whose `Stop` could not finish its check ([ADR-1149](../store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md)).
 - **`packages/repository-knowledge-runtime/test/convergence-owner-resident.test.ts`:** the resident's non-owner cycle reports null debt with the owner-elsewhere reason.
 - **`packages/repository-knowledge-runtime/test/resident-projection-fence.test.ts`:**
   - the key never decodes the latest event;
@@ -126,5 +125,4 @@ The owner still scans the repository several times in each full cycle. A per-cyc
   - a foreign anchor reads from zero.
 - **Wake offsets:**
   - `resident-wake-offset.test.ts`: the offset is stable, bounded and spread, and the day wake moves by it;
-  - `source-fingerprint.test.ts`: the day key rolls over at the offset;
-  - `practice-schedule.test.ts`: the daily usage wake moves by it.
+  - `source-fingerprint.test.ts`: the day key rolls over at the offset.
