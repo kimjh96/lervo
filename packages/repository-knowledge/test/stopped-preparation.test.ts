@@ -411,11 +411,11 @@ describe("what a stopped preparation could not store", () => {
   it("is recorded by a snapshot ID's scan that completes, which names it to nobody", async () => {
     const root = await repository();
     await block(root, "file-reads");
-    const snapshotId = await snapshotConfiguredKeepingFiles(root);
+    const { snapshotId } = await snapshotConfiguredKeepingFiles(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
     later();
     await unblock(root, "file-reads");
-    expect(await snapshotConfiguredKeepingFiles(root)).toBe(snapshotId);
+    expect(await snapshotConfiguredKeepingFiles(root)).toMatchObject({ snapshotId });
     expect(await recorded(root)).toEqual([]);
   });
 

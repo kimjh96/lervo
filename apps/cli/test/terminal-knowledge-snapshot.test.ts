@@ -12,14 +12,25 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { scanConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  scanConfiguredRepositoryKnowledge,
+  snapshotConfiguredKeepingFiles,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { terminalKnowledgeSnapshotId } from "../src/terminal-knowledge-snapshot.js";
 import {
   captureTerminalRepositorySnapshot,
   withTerminalSnapshotDeadline,
 } from "../src/terminal-repository-snapshot.js";
+
+vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@lervo/repository-knowledge")>();
+  return {
+    ...original,
+    snapshotConfiguredKeepingFiles: vi.fn(original.snapshotConfiguredKeepingFiles),
+  };
+});
 
 const roots: string[] = [];
 const cachePath = ".lervo/state/cache/terminal-knowledge-snapshot.json";
@@ -70,6 +81,40 @@ describe("terminal knowledge snapshot persistence", () => {
         sourceSnapshotId: whole,
       });
     }
+  });
+
+  it("does not cache the identity of bytes that were put back during the scan", async () => {
+    const { root, target } = await repository();
+    const main = resolve(root, "main.ts");
+    await writeFile(main, "export const first = 1;\n");
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const whole = (await scanConfiguredRepositoryKnowledge(root)).scan.snapshotId;
+    const scan = vi.mocked(snapshotConfiguredKeepingFiles).getMockImplementation()!;
+    vi.mocked(snapshotConfiguredKeepingFiles).mockImplementationOnce(async (path) => {
+      await writeFile(main, "export const between = 2;\n");
+      const snapshot = await scan(path);
+      await writeFile(main, "export const first = 1;\n");
+      return snapshot;
+    });
+    expect(await terminalKnowledgeSnapshotId(root, revision)).not.toBe(whole);
+    await expect(access(target)).rejects.toThrow();
+
+    expect(await terminalKnowledgeSnapshotId(root, revision)).toBe(whole);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      repositoryRevision: revision,
+      sourceSnapshotId: whole,
+    });
+  });
+
+  it("caches the first identity of a checkout that has no Lervo state yet", async () => {
+    const { root, target } = await repository();
+    await rm(resolve(root, ".lervo/state"), { recursive: true, force: true });
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    await rm(resolve(root, ".lervo/state"), { recursive: true, force: true });
+    const snapshotId = await terminalKnowledgeSnapshotId(root, revision);
+    expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+      sourceSnapshotId: snapshotId,
+    });
   });
 
   it("does not follow an existing temporary symlink into unrelated bytes", async () => {

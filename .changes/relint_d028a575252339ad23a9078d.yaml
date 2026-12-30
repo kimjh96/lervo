@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d028a575252339ad23a9078d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge snapshot ID is cached only when no file the scan read was written since, so an edit that is put back during the scan leaves no wrong ID."
