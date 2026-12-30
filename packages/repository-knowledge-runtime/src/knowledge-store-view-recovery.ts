@@ -26,7 +26,8 @@ import { materializationTransactionState } from "./materialization-transaction.j
  * - `reset`: the record could not, so every file went back to the view's base. What was finished
  *   and not harvested is derived again: normalization is read from the documents themselves,
  *   canonical integration from its own ref, and freshness from candidates that no longer say they
- *   are applied.
+ *   are applied. A normalization that had ended as `current` waits for the base's next change
+ *   (ADR-1146).
  */
 export type KnowledgeStoreViewRecovery = "settled" | "reset";
 
