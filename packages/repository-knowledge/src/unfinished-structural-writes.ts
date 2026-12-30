@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { join, posix, resolve } from "node:path";
+import { join, posix, relative, resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 import { lervoRelativePaths } from "@lervo/project";
@@ -131,13 +131,26 @@ async function holdsOnlyLervoBytes(folder: string): Promise<boolean> {
   return true;
 }
 
+/** The folders of writes whose process ended before it could delete them. */
+async function endedWriteFolders(root: string): Promise<string[]> {
+  return (await writeFolders(root)).flatMap(({ folder, pid }) =>
+    pid === process.pid || materializationOwnerAlive(pid) ? [] : [folder],
+  );
+}
+
 /**
  * Deletes the folders of writes whose process ended before it could. One that holds anything else
  * than Lervo's bytes stays, because it may be the only place of a person's save.
  */
 export async function discardUnfinishedStructuralWrites(root: string): Promise<void> {
-  for (const { folder, pid } of await writeFolders(root)) {
-    if (pid === process.pid || materializationOwnerAlive(pid)) continue;
+  for (const folder of await endedWriteFolders(root))
     if (await holdsOnlyLervoBytes(folder)) await rm(folder, { recursive: true, force: true });
-  }
+}
+
+/** The folders that stay for what they may hold of a person's, by their paths in the repository. */
+export async function keptStructuralWriteFolders(root: string): Promise<string[]> {
+  const kept: string[] = [];
+  for (const folder of await endedWriteFolders(root))
+    if (!(await holdsOnlyLervoBytes(folder))) kept.push(relative(root, folder));
+  return kept.sort();
 }

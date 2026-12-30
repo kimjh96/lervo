@@ -16,7 +16,7 @@ import { resolveProjectPaths } from "@lervo/project";
 import { holdRepository, releaseRepositoryHold } from "@lervo/repository-registry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refreshCheckoutBundle } from "../src/checkout-bundle-refresh.js";
+import { leftByKilledWrites, refreshCheckoutBundle } from "../src/checkout-bundle-refresh.js";
 import { runCli } from "../src/main.js";
 
 const STATE = ".lervo/state/knowledge";
@@ -24,6 +24,8 @@ const PAGE = "docs/knowledge/index.md";
 const SOURCE = "docs/guide.md";
 const UNFINISHED_WRITE = ".lervo/state/knowledge/materialization-transaction";
 const WHOLE_REFRESH_MS = 120_000;
+/** No process has it: macOS and Linux both end below. */
+const ENDED_PID = 999_999_999;
 
 let root: string;
 beforeEach(async () => {
@@ -115,6 +117,26 @@ describe("the generated knowledge of a checkout (ADR-1139)", () => {
     },
     WHOLE_REFRESH_MS,
   );
+
+  it("names the folder of a killed write that may hold a person's save, and says when it cannot look", async () => {
+    expect(await leftByKilledWrites(root)).toEqual({ status: "left", folders: [] });
+    const folder = `${STATE}/apply-${ENDED_PID}-killed`;
+    await mkdir(resolve(root, folder, "aside"), { recursive: true });
+    await writeFile(
+      resolve(root, folder, "writes.json"),
+      JSON.stringify({ schemaVersion: 1, files: [{ path: PAGE, hashes: [] }] }),
+    );
+    await writeFile(resolve(root, folder, "aside/0"), "# My own notes\n");
+    expect(await leftByKilledWrites(root)).toEqual({ status: "left", folders: [folder] });
+
+    // A folder where the record's file belongs cannot be read as one.
+    await rm(resolve(root, folder, "writes.json"));
+    await mkdir(resolve(root, folder, "writes.json"));
+    expect(await leftByKilledWrites(root)).toMatchObject({
+      status: "left_unread",
+      detail: expect.stringContaining("EISDIR") as string,
+    });
+  });
 
   it(
     "changes nothing when it would replace a person's edit or a file that Git tracks",
