@@ -145,6 +145,7 @@ export async function worktreeHookSettings(
  * adapter's tools when no merged file runs it (Lervo ADE coordination, "Where the handler runs").
  * Each of Lervo's other handlers joins when no merged file runs it, and names the worktree, so that
  * it stands back once the worktree's own settings run it too (ADR-1099).
+ * With `started`, the plan holds what a session that started from that file still lacks.
  */
 export async function hostedTerminalHooks(
   adapter: HostedSessionAdapter,
@@ -156,16 +157,19 @@ export async function hostedTerminalHooks(
     platform?: NodeJS.Platform;
     /** Whether the worktree's conversation claims its paths. */
     claims?: boolean;
+    /** The settings file a running session started from, which its provider merges too. */
+    started?: string;
   } = {},
 ): Promise<HostedTerminalHookPlan | undefined> {
   const provider = terminalProvider(adapter.provider);
   if (!adapter.capabilities.hooks || provider === null) return undefined;
   const platform = options.platform ?? process.platform;
-  const { settings, launcher: repositoryLauncher } = await worktreeHookSettings(
+  const { settings: merged, launcher: repositoryLauncher } = await worktreeHookSettings(
     provider,
     worktree,
     options,
   );
+  const settings = options.started === undefined ? merged : [...merged, options.started];
   const events: HostedTerminalHookEvent[] = missingTerminalHookEvents(
     provider,
     settings,

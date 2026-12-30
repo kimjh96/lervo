@@ -1,7 +1,7 @@
 /* The state, in the status ring's language: blue and breathing while work runs, amber and still
-   while something waits on the person, and blue and still at the breath's faintest while only work
-   left in the background runs. A status is not a control, so its color and strength change over
-   `change`; `useStrength` names the strength and moves it from the one on screen. */
+   while something waits on the person, and gone from its place while neither is so. A status is not
+   a control, so its color and strength change over `change`; `useStrength` names the strength and
+   moves it from the one on screen. */
 .dot {
   display: block;
   width: var(--size-dot-default);
@@ -15,8 +15,13 @@
   background: var(--color-status-needs-you);
 }
 
-.dot[data-strength="faint"] {
-  opacity: var(--motion-breathe-min-opacity);
+/* The dot goes in the color it had, and lets go of it once it is gone. */
+.dot[data-tone="none"] {
+  transition-delay: var(--motion-duration-change);
+}
+
+.dot[data-strength="none"] {
+  opacity: 0;
 }
 
 /* The breath starts from full strength once the change to it is over. */

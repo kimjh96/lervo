@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cae61169e6ed52c2c8763cdd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After a file changes, the next lervo terminal status reads the documents and only the other files that changed. It takes about a third of the CPU time, and its answer does not change."

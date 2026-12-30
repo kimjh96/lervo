@@ -1,5 +1,7 @@
 # Core health signal slice 1: delivery evidence
 
+> Historical: This page is the delivery evidence of one slice, bound to the revision it names. The code has moved on since then.
+
 Label: `wired`. Installed acceptance remains open.
 
 ## Evidence boundary

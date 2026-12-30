@@ -35,7 +35,7 @@ Read-only query preparation owns projections under `.lervo/state/knowledge/index
 
 [ADR-1081](../../decisions/knowledge/maintenance/preparation/1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) adds `document-facts` under the same rules: for each document its path, hashes, sizes, and the targets and lines of its references, and no other text. The lint also refreshes the stored relation web, and names `relation-web` in `unstoredPreparationCaches` when it cannot.
 
-[ADR-1107](../../decisions/knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) lets `lervo terminal status` use the same four caches when it has no recorded inspection of the present revision. It names each cache it could not store once on the error output, with the same codes. The Stop hook, the settlement worker, attention, and the background recording use none of them.
+[ADR-1107](../../decisions/knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) lets `lervo terminal status` and `lervo terminal declare` use the same five caches, and the stored relation web, when no inspection of the present revision is recorded, and the resident for the lifecycle it records and the knowledge snapshot it takes. Each cache that could not be stored is named once with the same codes, by a command on the error output and by the resident in its log. The Stop hook, the settlement worker, and attention use none of them.
 
 ## Reset and reconstruction
 

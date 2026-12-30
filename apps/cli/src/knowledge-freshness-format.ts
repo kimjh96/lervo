@@ -141,6 +141,13 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
           ...(Object.keys(status.technicalRecovery.gapCounts).length === 0
             ? []
             : [EVIDENCE_GAPS_TEXT(status.technicalRecovery.gapCounts)]),
+          ...(status.technicalRecovery.narrowed
+            ? [
+                messageText("freshness.status.narrowed", {
+                  count: status.technicalRecovery.narrowed,
+                }),
+              ]
+            : []),
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),

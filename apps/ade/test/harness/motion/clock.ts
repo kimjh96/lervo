@@ -27,10 +27,12 @@ const tracks = new WeakMap<Animation, Track>();
  * loaded runner that took longer than a fade between a change and its first frame read the fade
  * as finished and gone, so the launch scene read the arriving frame whole with the leaving mark
  * (CI, #1451). A harness holds them right after each change and each rendering update it waits for.
+ * One paused until its first frame (`@lervo/ui` motion) is held as well: that frame lets it go
+ * between two calls of the driver, and at real speed a loaded host found it over at the next.
  */
 export function hold(): void {
   for (const animation of document.getAnimations()) {
-    if (animation.playState === "paused" || animation.playState === "finished") continue;
+    if (animation.playState === "finished") continue;
     const rate = animation.playbackRate;
     if (Math.abs(rate) !== STILL) animation.playbackRate = (rate < 0 ? -1 : 1) * STILL;
   }

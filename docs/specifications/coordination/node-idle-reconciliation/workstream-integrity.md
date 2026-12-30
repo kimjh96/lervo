@@ -1,5 +1,7 @@
 # Workstream integrity and capacity
 
+> Historical: [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the workstream replication this cache served, and removed it.
+
 ## Verification and cache
 
 The verified workstream cache contains database identity, event anchor, latest binding, verified ancestry, and audit time. It is rebuildable process memory only; validation failure clears it and reports existing `local_state_invalid`.

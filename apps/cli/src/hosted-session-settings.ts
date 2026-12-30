@@ -5,11 +5,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import {
-  type HostedSessionAdapter,
-  type HostedSessionHooks,
-  readsSettings,
-} from "@lervo/adapter-contract";
+import type { HostedSessionAdapter, HostedSessionHooks } from "@lervo/adapter-contract";
 import { writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
@@ -91,35 +87,17 @@ export async function hostedSessionSettingsText(
 }
 
 /**
- * Writes a launch's settings file, unless the session `runs` on settings no launch writes any more:
- * the file is all that says so (`hostedSettingsOutdated`), and a launch that only names a running
- * session starts nothing from it. `runs` is asked only then.
+ * Writes a launch's settings file, unless the session `runs` on another one: the file is all that
+ * says what its provider started from (`hostedSessionSettingsOutdated`), and a launch that only names
+ * a running session starts nothing from it. `runs` is asked only then.
  */
 export async function writeLaunchSettings(
-  adapter: HostedSessionAdapter,
   file: { readonly path: string; readonly content: string },
   runs: () => Promise<boolean>,
 ): Promise<void> {
-  if (readsSettings(adapter)) {
-    const started = await readSettings(file.path);
-    if (started !== null && adapter.settingsOutdated(started) && (await runs())) return;
-  }
+  const started = await readSettings(file.path);
+  if (started !== null && started !== file.content && (await runs())) return;
   await writeHostedSessionSettings(file);
-}
-
-/**
- * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1076). The
- * session's file holds what its provider started from (`writeLaunchSettings`).
- * False for a provider that cannot tell, and for a session with no file, which started from none.
- */
-export async function hostedSettingsOutdated(
-  adapter: HostedSessionAdapter,
-  sessionId: string,
-  environment: NodeJS.ProcessEnv = process.env,
-): Promise<boolean> {
-  if (!readsSettings(adapter)) return false;
-  const started = await hostedSessionSettingsText(sessionId, environment);
-  return started !== null && adapter.settingsOutdated(started);
 }
 
 /** Removes the settings and session block files of sessions that no kept launch record names. */

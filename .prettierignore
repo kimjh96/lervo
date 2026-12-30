@@ -34,8 +34,6 @@ apps/ade/src/i18n/generated/
 /docs/architecture/repository-knowledge.md
 # sha256:ebf1984ed009180a2d67b6399d6f448ba9fd6b248558017296afcb6fc582cccd
 /docs/architecture/repository-knowledge/document-ownership.md
-# sha256:8926e9b0e2b8581a50a75b0e42a351a5a105e31a510b5f99e73e60e2f2afe6ff
-/docs/architecture/repository-knowledge/knowledge-pipeline.md
 # sha256:11858d58a6560edbc3f377ed680b51e2ad90d8dfe93b0f16c35b33a13157001d
 /docs/architecture/search-and-context.md
 # sha256:99e48988aa877e38866f65620c19345d8494ea83783705b74bc54210590d79df
@@ -516,8 +514,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md
 # sha256:66a72bef205f7b8df17eb5d9299b2e962cc4ff1e72d3f540fa174e6e8b94c4ca
 /docs/decisions/knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md
-# sha256:ad64305c3de1c727459d05bccba0530cf03e1c38ad889e6497eda476e819d960
-/docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md
 # sha256:dc4f3b1e8e7005559701b0fbc8d63056bf08309065dbea42e0af701e43bbab4c
 /docs/decisions/knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md
 # sha256:8104b917bc3ed802075870ce1e6ac1c0b19a1ba61a6791468c85d2f65bd38b28
@@ -1528,12 +1524,6 @@ apps/ade/src/i18n/generated/
 /docs/research/repository-knowledge-systems.md
 # sha256:66fe6f96f4799329c0aeb2f7f942ff6e34d38cc0cba051e0ee4a545060f2eafd
 /docs/roadmap/context-grounding-coverage.md
-# sha256:5aaec5360f28a03bfddf84b8304a1cdb658be2da808fde8daba273ec5f9f11b3
-/docs/roadmap/coordination/repository-node-fleet.md
-# sha256:f0c49d3831eecb580a990f1536f32e1a05324097f0a0bd102a491dec8bb4245c
-/docs/roadmap/coordination/repository-node-fleet/fleet.md
-# sha256:480068a60e965ae68c6a5a0076c8c964e6d3cde74cebd4ae130ecfa545d58017
-/docs/roadmap/coordination/repository-node-fleet/idle-runtime.md
 # sha256:49396767d9950b062050b3732f4544937ed64bd5b4fdad05e499af3aa724053d
 /docs/roadmap/foundation-hardening.md
 # sha256:a66a59244b26e0626df2f834d0fc27b0be7dbcc7f1a627110e63d04a05f25129
@@ -1552,18 +1542,12 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/governed-loop-assignment-graph/collaboration/gla18.md
 # sha256:555dfceadcc2d33d9986de692bf7999217e9e40d0c20a987d5ab82946554e375
 /docs/roadmap/governed-loop-assignment-graph/collaboration/gla6.md
-# sha256:e478778427cad7069d187b21717490385975f0fee38df491f8c4ebd8e8474196
-/docs/roadmap/governed-loop-assignment-graph/collaboration/gla7.md
 # sha256:725ea08468b7234dd063d53ce5af627105a9b03cb88c7a50ef5f4b25ea449ec1
 /docs/roadmap/governed-loop-assignment-graph/collaboration/gla8.md
 # sha256:d61616e376b74b2101034e96457d728beaec0de481d5c1c17f6a53e2e9813e3d
 /docs/roadmap/governed-loop-assignment-graph/execution.md
-# sha256:cd75e68e965cf7ba05bb9442348d396395441f4d0ccefd0f94ba29a3045a214c
-/docs/roadmap/governed-loop-assignment-graph/execution/gla1.md
 # sha256:7d8601f8a4dda2696f2e344b674b213eff7a8c4abeeed6754b2d8d7ce3815a87
 /docs/roadmap/governed-loop-assignment-graph/execution/gla17.md
-# sha256:bac9b35ffda7e249d33ca8cf2b9c4ee54971a80a069948fdbdffe6d0a7e0d534
-/docs/roadmap/governed-loop-assignment-graph/execution/gla2.md
 # sha256:ebb47f11ef95b2be04a8d9f555bfbeffc682b7a27b5cc6de6009b242b4a6672f
 /docs/roadmap/governed-loop-assignment-graph/execution/gla3.md
 # sha256:381b2c5b4de25047123c9dc3ea1298d85b7296f92d778d42386e898a2a32f9ce
@@ -1606,8 +1590,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/cross-host-ownership.md
 # sha256:ce944745cf7c876235487188323d28f76941a5d68dc2fa12f8ad1cea969a559c
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/fleet-continuity.md
-# sha256:8b5e0ab3d7675e92531fd0cd17dfb0e87bd22a742cc3b0aa711aa3b0084f6883
-/docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/owner-publication.md
 # sha256:64b4a10b52a64eab460ebb852c73c0537d69a4048c8b09fd1bd34085ec7db44f
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/source-capture.md
 # sha256:0957859a703865f49332beb6829c992027eb463fb390baf6cb934284b43cc97f
@@ -1640,26 +1622,18 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/natural-language-grounding-quality/evaluation-history/provider-shadow-managed-context-canaries.md
 # sha256:9dbc6c3697672b03e997d3ca5cc2abee2d80faee1c258d1d42c2b7f536d16761
 /docs/roadmap/natural-language-terminal-flow.md
-# sha256:38c48a434cc39993b2a1721e285a9a82b5aadaa0fcc3cc5725067d23e396286c
-/docs/roadmap/onboarding/agent-workforce.md
 # sha256:254b0d6e4559f99c1e62bb39452b78720361df0bd049e15002215a7bc735c70c
 /docs/roadmap/onboarding/agent-workspace-lifecycle.md
 # sha256:5e9d285beddd2218719abbaf787f0b78edc94b27a7e3cb6c1e7e1abb9186444d
 /docs/roadmap/onboarding/provider-entrypoint-bootstrap.md
 # sha256:40ea42e94d23e6c9b72fcaf120ec90eb7658262229becfb9bdb818943e4e87d0
 /docs/roadmap/open-collaboration-platform.md
-# sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
-/docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
 # sha256:19041477ab06c77d86baecbdda1edfdad425455814b15543f8356de83e9d09be
 /docs/roadmap/open-collaboration-platform/strengths-matrix.md
 # sha256:fd5861a5fdca76f64b0287ebaba2fc641ee2b321bdf482f979af68411e828fcb
 /docs/roadmap/open-collaboration-platform/strengths-matrix/paperclip-audit.md
 # sha256:d720bfc15e6e45cb85833ef0b42e9778fc99f074ace969d9ca51a35cf9550014
 /docs/roadmap/open-collaboration-platform/strengths-matrix/rejected-behaviours.md
-# sha256:2342d8f5f0adb24fcb6174af1aa0f6ff6f0f9ebaeca90f7b07ff0d754b91ccc1
-/docs/roadmap/operations/organization-deployment-policy.md
-# sha256:c8b43b915fd12b6f6d755468a79d3eedeffdda4f8f290b24e97932e43e19c770
-/docs/roadmap/operations/organization-node-fleet-rollout.md
 # sha256:58b8ae0a8c497bbd0a0c0a30dbaeadc2ab66f904cfb190148c834d34b29bd4fd
 /docs/roadmap/operations/state-retention.md
 # sha256:195f7b401003680d50ce1e01cfd5514c3c490f18f415ab2b809f4d162b4585be
@@ -1766,14 +1740,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation.md
 # sha256:65c2255cd59f4b9e9cc55421148ca3155133e83eb2d3008c8ab6a511351803be
 /docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary.md
-# sha256:a10cea52cab89ebd6d117e832b054b67d5beb4ee705417b41593f90f3bf9b0a9
-/docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary/bound-workstream.md
-# sha256:73395f6ace657371a09c7212962ecd69a1476af794cbc0385c7c738035b7cffb
-/docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary/delivery-recovery.md
-# sha256:a201ad601ca597da1efa28fcf8065b7e39105b39789d6446c2c1732c4fe46cb0
-/docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary/human-acceptance.md
-# sha256:17188879bbbad207ed684a27ec51c04eab7661dce551cc00619a7f90d83a3272
-/docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary/kael-admission.md
 # sha256:6ec16beea9bc85e2a9ad61112545ab51593d273148f89aa123d8d794e48d02f6
 /docs/roadmap/product-outcome-convergence/host-products/discord/multi-party-conversation/installed-bound-canary/product-owner-rollout.md
 # sha256:fd8382c302454791f0f33a49e3d6ae6c82c5d480ac824783591ec89fe066a207
@@ -1874,8 +1840,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/release/version-management-automation.md
 # sha256:728df42eedb8fda9bf00a774ff2692c8bc5489ba8e552f0b756143678eb2b127
 /docs/roadmap/v0-acceptance-gates.md
-# sha256:55e3f202cc96cdfabb51a16352d1a0f1b7bc301afb415c56858b191d404cd558
-/docs/roadmap/v0.md
 # sha256:7848be514d9512bdf242e08e62a040d88e5bb819cdd9b6988e0a1eeed77c988e
 /docs/roadmap/v0/completed-follow-up.md
 # sha256:3a21a686613a30abe8e2ded1b9601232397ccf20304c8cd568aa987eb7de35bd
@@ -1906,16 +1870,10 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/conversation-runtime-composition.md
 # sha256:ce3ff94fda787a022d3091cbb8c73fa7908de003dfa7399783627591e1b89b68
 /docs/specifications/coordination/conversation-runtime-composition/change-loop.md
-# sha256:defc994ef03a828883b88b0bff53c60b5ab923609c895bad882ebd32abbdec31
-/docs/specifications/coordination/hub-and-node.md
-# sha256:56ff71abcde4cfd7dde2ed539d6ae3065a9671400330150532a5350890eb681a
-/docs/specifications/coordination/hub-and-node/agent-workspaces.md
 # sha256:3a89a0f1fa446b194df96a8032710f15f59e7976d360f9a10e2215a6a14c79b2
 /docs/specifications/coordination/hub-and-node/authentication.md
 # sha256:f81485a47bfab8510e70b57d23851a39c3e5d45fe4688f40d3a10b4040c00ae7
 /docs/specifications/coordination/hub-and-node/authentication/remote-execution.md
-# sha256:063aec1aa49dc06e32de19fa2fcbbc7e0b667c2f881044aa0e208c0dd55aa9b1
-/docs/specifications/coordination/hub-and-node/capability-packages.md
 # sha256:179265d9d71784cc71587a2cf3c58866895a65e11d37fa885445cc29db763b13
 /docs/specifications/coordination/hub-and-node/event-streams.md
 # sha256:b4a990d3cec5c47f927f3e8984e6e06b30eaa11a562869101db875ba95c30a7a
@@ -1948,14 +1906,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/snapshot-capture.md
 # sha256:e7882681985d54daf8c4356b7cd834b42d08a2b1fcb17cf0e8abfa2a19a36f4d
 /docs/specifications/coordination/node-change-driven-work/validation.md
-# sha256:b60a405c588c92faf3981faf915a0a97835cfccb0eae2f70c2029af64d6afb64
-/docs/specifications/coordination/node-idle-reconciliation.md
-# sha256:5bcd6ca0f22ecf8712776a0438ce31ccdd97d1cbea8337522245874358dec2d5
-/docs/specifications/coordination/node-idle-reconciliation/hint-protocol.md
-# sha256:47879a931e296491d8c017324a19dcb0ba09bda5c0bfd54a7f6cedc58ec93318
-/docs/specifications/coordination/node-idle-reconciliation/workstream-integrity.md
-# sha256:03665d9dc627cf36a560581bce20d008af3ea4aba93474261b9805bc5b8309f2
-/docs/specifications/execution.md
 # sha256:fd9313b5a2f7990961eab1970d1180c281f6986e66885d7fa2a9654addd9c4cb
 /docs/specifications/execution/adverse-condition-safety.md
 # sha256:cd4d8e8fae59c28c9742cdc3ec88ac19d011559a7191d505e43b398b9bec5d47
@@ -2028,12 +1978,8 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy.md
 # sha256:8186f7452164e435d20ee1d3fb2f77a7f75414588916f62339eedcd3cbe7bc5b
 /docs/specifications/execution/events-and-privacy/agent-workspace-events.md
-# sha256:7f03ee10995f7951354b6eb0ad1e59be4113361d22b5e16de8724c8e0cce45a3
-/docs/specifications/execution/events-and-privacy/agent-workspace-events/capability-and-skill-observations.md
 # sha256:e7ec589b6ad9163836a45481c6e41fdde85a15186dafb1290bd02aaed2cb3bdc
 /docs/specifications/execution/events-and-privacy/agent-workspace-events/hub-audit-transitions.md
-# sha256:73cb4f042cf8a3a1dc1233ffedf4262169fcef552af8c322ce825e949fe5e3f4
-/docs/specifications/execution/events-and-privacy/agent-workspace-events/workspace-lifecycle.md
 # sha256:976799fbfb6746a5597f565cc2936201be8dacc9bdaaa8f5ebe093645c1d8af8
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts.md
 # sha256:df13f76fb8218f2abb0ccf8e00e0fad3d2b5ff4d7e83c95373b7a0adb1120672
@@ -2050,8 +1996,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/validation-and-evidence.md
 # sha256:8a2873a6cc036a29d5eec3affd66a366b24e5d4456097aa584afc0e9ccd7f4fa
 /docs/specifications/execution/events-and-privacy/knowledge-and-terminal-integration.md
-# sha256:1846cfb878193f998ced8a3866d91208a1ad30efe4b92c51e5919581cc4a40e0
-/docs/specifications/execution/events-and-privacy/knowledge-and-terminal-integration/conversation-knowledge-jobs.md
 # sha256:425c84c7394ffeebbcca95ea6f6018d196c3012d4da8f0fdd2a35cb074ed3f4d
 /docs/specifications/execution/events-and-privacy/knowledge-and-terminal-integration/development-patterns.md
 # sha256:a5714770787f38a9f434202702ac655d407d44543c203b57924ba26bc1af9ca8
@@ -2118,8 +2062,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/managed-linked-evidence-canary.md
 # sha256:38ba42cd598dbf79e6e3f4098f1a31bb54e291febb2b40ad50204269b16652f2
 /docs/specifications/execution/operating-attention.md
-# sha256:c11f6f73da71b6f7dc5552a605e8958924113b3e30c6ce17315289cc9de82ca8
-/docs/specifications/execution/operating-attention/replica-receipts.md
 # sha256:418732392faa4eca4e1bd3019d5c73e48eebef633463857e077f748dbafa4f4c
 /docs/specifications/execution/operations-and-recovery.md
 # sha256:e98e93695576e7b9f3a94fef3a8c168e1a72e1f7da64206c132895580c07ba65
@@ -2298,8 +2240,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/outcome-supervision/implementation/owner-reasoning/results/usage.md
 # sha256:9491eb9a2dbe672790433df556e9d36b066118bbda4d09d596986d9e6d92e022
 /docs/specifications/execution/outcome-supervision/implementation/owner-reasoning/verification.md
-# sha256:51db1eda71b980799762c6a7566f365efd0fa20f191230b76bc693554b201fbf
-/docs/specifications/execution/outcome-supervision/implementation/path-readiness.md
 # sha256:a6de90d3484274c91c1f071c9d9cba7154927f5fdbaf2f5a6ba755c31b0b8bf6
 /docs/specifications/execution/outcome-supervision/implementation/readiness.md
 # sha256:c8516c52494a510eed945135829856d34a12e9ab630d07294483f84c56d26dde
@@ -2446,8 +2386,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/product-surfaces/deliberation/surface-behavior.md
 # sha256:5cd66dcb7df7680f2fb1570793720b89d482fb975965acebcd224fa9ab1d427c
 /docs/specifications/execution/product-surfaces/deliberation/surface-behavior/artifact-projection.md
-# sha256:2c4f718862e444820a0f9a1e7b9fa9847c171fbf0afe5cbc3460a46afc10c346
-/docs/specifications/execution/product-surfaces/deliberation/surface-behavior/origin-and-delivery.md
 # sha256:909aada903aecfe87e35ee79c8bfdcf2eb50fd6278bf04aefac62cb476da4deb
 /docs/specifications/execution/product-surfaces/deliberation/surface-behavior/presentation-and-repair.md
 # sha256:d583d519b2a621e01044ca7f94642851611afa8f128041427af8287ce1ac7ddb
@@ -2504,8 +2442,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/resource-and-performance-budgets.md
 # sha256:a6526de9bfa9985a9df6037cc2ba796aaa97568b4d000264b56dc7adffd1f7e3
 /docs/specifications/execution/resource-and-performance-budgets/direct-terminal-performance.md
-# sha256:93087cf83cbd48278cb0a65c01af24a04965e94725815a976c5f84d3fe948729
-/docs/specifications/execution/resource-and-performance-budgets/managed-resource-accounting.md
 # sha256:ad2a1f79ec5c95d3cf5c81ab3cc2adaa1a59b04f040b9fe45ccf946033aaa0e7
 /docs/specifications/execution/resource-and-performance-budgets/privacy-and-evidence.md
 # sha256:b92e3eb072752959dabe8937e66c089bacbcd407beb462f362c5526d15902add
@@ -2516,8 +2452,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context.md
 # sha256:5b6d80ed5bccc10c5ae3283251b7a0386ab6ff514f2ef3286256cc6ea0c7af7a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/compact-assembly.md
-# sha256:e697bbd835c42b2cc785f03a93bff0d652f78a0cda4d213eb7dafb991cd355f8
-/docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/knowledge-snapshot-cache.md
 # sha256:85b167dfaea468dcc3f93861b1a76788d4819b26c696249869f61a7a2301e75a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/runtime-dispatch.md
 # sha256:7ddabd90e4f0baad131b6806904eb7895812ba289cb59ac09c4bac3f49f548a1
@@ -2526,8 +2460,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly.md
 # sha256:2953d9b8e546bd62e6c07706353693242a7ee7cfe072516cb80146739287be57
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly/instructions.md
-# sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530
-/docs/specifications/knowledge/instruction-capture/host-convergence.md
 # sha256:b26c28e7851c974875aeb9ac26f2e97de0372a72d876dd95130ad9a4c5246df1
 /docs/specifications/managed-deliberation-budget-and-runner.md
 # sha256:95527e09d65de9e10d6f01f046b2fb5af19e37d5020856500e07a1a3fb44e7f2
@@ -2548,8 +2480,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/scoped-writes-and-integration.md
 # sha256:16c637a63708d063cc945e97e9dc297f1a051cf131e65a1f2bb1104eb31636ac
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment.md
-# sha256:7ba77f9fec0b6b1b722ed04560247692554b65b4fdb60c60ec8646a10adc894f
-/docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment/assets.md
 # sha256:31dfcb58134ee1ce50bad5670d3ce01ca60ebe4babcd9aacdf42cb281644f56b
 /docs/specs/background-knowledge-convergence/authority-and-completion/authority-and-integration/source-and-assessment/source-validation.md
 # sha256:4585f1b21d34103cc6a3c7beab24796151a1faf3216c09619d835f3d37469d81

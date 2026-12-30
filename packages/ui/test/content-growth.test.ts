@@ -50,6 +50,10 @@ function openingRow(grows: boolean) {
     },
   );
   vi.stubGlobal("requestAnimationFrame", (next: () => void) => (page.next = next));
+  vi.stubGlobal("getComputedStyle", () => ({
+    boxSizing: "border-box",
+    height: `${page.natural}px`,
+  }));
   const element = {
     children: [child],
     style: { setProperty() {}, removeProperty() {} },

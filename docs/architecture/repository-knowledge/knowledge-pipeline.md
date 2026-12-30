@@ -4,7 +4,7 @@ A bounded scanner discovers sources without assuming folder structure. Adapters 
 
 ## Routing and storage
 
-Human documentation stays under `docs/`, including `docs/knowledge`; `.lervo` holds policy, provenance, manifests, and rebuildable state. `.lervo/knowledge/document-layout.yaml` routes decisions, documents, and canonical instructions through explicit metadata or recorded semantic classification, never title keywords. Unclassified documents defer to the background resident instead of blocking. Markdown consumed by its own workspace package is never moved.
+Human documentation stays under `docs/`; `.lervo` holds policy, provenance, manifests, and rebuildable state. `.lervo/knowledge/document-layout.yaml` routes decisions, documents, and canonical instructions through explicit metadata or recorded semantic classification, never title keywords. Unclassified documents defer to the background resident instead of blocking. Markdown consumed by its own workspace package is never moved.
 
 Provider-neutral behavior belongs in `docs/instructions/<route>` and portable Agent Skills in `.agents/skills`. Machine registries use deterministic two-hex fan-out while retaining legacy flat-path reads. `foundation` is never an implicit fallback.
 

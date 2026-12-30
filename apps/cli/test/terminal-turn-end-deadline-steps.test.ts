@@ -93,6 +93,11 @@ const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepar
 const { captureTerminalRepositorySnapshot } =
   await import("../src/terminal-repository-snapshot.js");
 
+/** No look for older unlinked documents fails in these scenes. */
+const unreported = (line: string): never => {
+  throw new Error(line);
+};
+
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -149,14 +154,17 @@ async function turnWithChange() {
     forgetFreshnessHandover();
     git.on = true;
     try {
-      return await freshnessBlockAtStop({
-        workingDirectory: root,
-        providerSessionId: "session-steps",
-        terminalSessionDigest: terminalProviderSessionDigest("claude", "session-steps"),
-        observationId,
-        turnStartedAt,
-        now: new Date(),
-      });
+      return await freshnessBlockAtStop(
+        {
+          workingDirectory: root,
+          providerSessionId: "session-steps",
+          terminalSessionDigest: terminalProviderSessionDigest("claude", "session-steps"),
+          observationId,
+          turnStartedAt,
+          now: new Date(),
+        },
+        unreported,
+      );
     } finally {
       git.on = false;
     }

@@ -185,31 +185,46 @@ function newestPerDocument<Entry>(
 }
 
 /**
- * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
- * once (commits no turn end checked) and those a turn left unresolved after their work's grace
- * period. The newest entry that decides a document wins, so a later update, confirmation, or open
- * turn keeps an older suspicion away from the provider.
+ * ADR-0716 section 5: the suspicions the freshness stage reads: those queued at once (commits no
+ * turn end checked) and those a turn left unresolved after their work's grace period. A document
+ * has every one that waits, newest first (ADR-1125): a later one about something else answers
+ * nothing. A later update, confirmation, or open turn keeps the older ones away from the provider;
+ * sets of one time, one for each checkout of a turn, do not hide each other's.
  */
 export function queuedDocumentFreshnessSuspicions(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   now: Date,
 ): QueuedDocumentFreshnessSuspicion[] {
-  const queued = newestPerDocument(sets, (set, document) => {
-    if (!documentFreshnessEntryDecides(set, document)) return undefined;
-    if (!documentFreshnessEntryQueued(set, document, now)) return null;
-    return {
-      suspicionSetId: set.suspicionSetId,
-      occurredAt: set.occurredAt,
-      baseRevision: set.baseRevision,
-      headRevision: set.headRevision,
-      document: {
-        ...document,
-        reasons: document.reasons.filter((reason) => reason.answeredAt === undefined),
-      },
-    };
-  });
+  const queued: QueuedDocumentFreshnessSuspicion[] = [];
+  const closedAt = new Map<string, string>();
+  const newestFirst = [...sets].sort((left, right) =>
+    left.occurredAt === right.occurredAt ? 0 : left.occurredAt < right.occurredAt ? 1 : -1,
+  );
+  for (const set of newestFirst)
+    for (const document of set.documents) {
+      if (!documentFreshnessEntryDecides(set, document)) continue;
+      if ((closedAt.get(document.documentPath) ?? set.occurredAt) !== set.occurredAt) continue;
+      if (!documentFreshnessEntryQueued(set, document, now)) {
+        closedAt.set(document.documentPath, set.occurredAt);
+        continue;
+      }
+      queued.push({
+        suspicionSetId: set.suspicionSetId,
+        occurredAt: set.occurredAt,
+        baseRevision: set.baseRevision,
+        headRevision: set.headRevision,
+        document: {
+          ...document,
+          reasons: document.reasons.filter((reason) => reason.answeredAt === undefined),
+        },
+      });
+    }
   return queued.sort((left, right) =>
-    left.document.documentPath < right.document.documentPath ? -1 : 1,
+    left.document.documentPath === right.document.documentPath
+      ? 0
+      : left.document.documentPath < right.document.documentPath
+        ? -1
+        : 1,
   );
 }
 

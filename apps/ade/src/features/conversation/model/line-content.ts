@@ -2,17 +2,18 @@
 // 2026-12-06 and 2026-12-07): one dot that says the line's state, then one sentence of clauses. Each
 // clause has a key that stays while its words change, so the line changes only the clause that
 // changed.
-import type { BackgroundLine } from "./background-line";
+import type { SessionWait } from "@lervo/session-host-contract";
+
 import type { LineAgent } from "./working-line";
 
 /**
- * The dot's state: someone works, only background work runs, or someone, or a stopped loop, waits
- * on the owner.
+ * The dot's state: someone works, someone, or a stopped loop, waits on the owner, or none, where
+ * agents only wait for a time or a merge.
  */
-export type LineTone = "working" | "background" | "attention";
+export type LineTone = "working" | "attention" | "none";
 
 /** What a part of the sentence is about, which sets how it reads. */
-export type ClauseKind = "needs" | "retry" | "work" | "background" | "paused";
+export type ClauseKind = "needs" | "retry" | "work" | "waits" | "paused";
 
 /** One part of one form of the sentence. */
 export interface SentencePart {
@@ -26,7 +27,7 @@ export interface LineContent {
   readonly tone: LineTone;
   /** The sentence, fullest first: the line shows the first that fits. */
   readonly forms: readonly (readonly SentencePart[])[];
-  /** Whether pressing the line opens more than it says: two agents or more, or background work. */
+  /** Whether pressing the line opens more than it says: two agents or more, or any task or wait. */
   readonly opens: boolean;
 }
 
@@ -43,8 +44,10 @@ export interface LineWords {
   readonly working: string;
   readonly workingCount: (count: number) => string;
   readonly retrying: string;
-  readonly inBackground: string;
-  readonly backgroundCount: (count: number) => string;
+  /** What an agent waits for, such as "Waiting until 8:24 PM". */
+  readonly waiting: (wait: SessionWait) => string;
+  readonly moreWaiting: (count: number) => string;
+  readonly waitingCount: (count: number) => string;
 }
 
 /** The pause where no work runs: its words, and its short form where those do not fit. */
@@ -53,8 +56,8 @@ export interface LinePause {
   readonly short: string;
 }
 
-/** What shortens first: the background part, then who works, who needs the owner, and retries. */
-const SHORTENS: readonly ClauseKind[] = ["background", "work", "needs", "retry"];
+/** What shortens first: who works, then who needs the owner, then retries. */
+const SHORTENS: readonly ClauseKind[] = ["work", "needs", "retry"];
 
 interface Clause {
   readonly key: string;
@@ -65,30 +68,29 @@ interface Clause {
 
 /**
  * The line's content, or null when it has nothing to say. It names everyone on it, each part in a
- * fixed order: who needs the owner, who retries, who works, and whose work runs in the background.
- * One agent at work reads as its name and activity; two or more read as their names and "Working",
- * never each one's activity. Only the lead with no name yet, as while the workspace is created,
- * reads as its activity alone.
+ * fixed order: who needs the owner, who retries, and who works, in a turn or not. One agent at work
+ * reads as its name and activity; two or more read as their names and "Working", never each one's
+ * activity. Only the lead with no name yet, as while the workspace is created, reads as its
+ * activity alone. Who only waits shows where nobody works or needs the owner and no loop stopped.
  */
 export function lineContentOf(
   agents: readonly LineAgent[],
-  background: BackgroundLine | null,
   pause: LinePause | null,
   words: LineWords,
 ): LineContent | null {
-  const named = agents.filter((agent) => agent.name !== null);
+  const all = agents.filter((agent) => agent.name !== null);
+  const named = all.filter((agent) => agent.state !== "waiting");
   const lead = agents.find((agent) => agent.lead);
-  const left = background?.agents ?? [];
-  if (named.length === 0 && left.length === 0) {
-    if (lead !== undefined) {
-      const kind = lead.needsYou ? "needs" : "work";
+  if (named.length === 0) {
+    if (lead !== undefined && lead.name === null && lead.state !== "waiting") {
+      const kind = lead.state === "needsYou" ? "needs" : "work";
       return {
-        tone: lead.needsYou ? "attention" : "working",
+        tone: lead.state === "needsYou" ? "attention" : "working",
         forms: [[{ key: "work", kind, text: lead.activity }]],
         opens: false,
       };
     }
-    if (pause === null) return null;
+    if (pause === null) return waitingContent(all, words);
     const forms = [[{ key: "paused", kind: "paused" as const, text: pause.full }]];
     // Where the whole sentence does not fit, the short one keeps what the owner can do.
     if (pause.short !== pause.full)
@@ -96,11 +98,10 @@ export function lineContentOf(
     // A stopped loop waits on the owner's reply, so the dot is still and amber.
     return { tone: "attention", forms, opens: false };
   }
-  const needs = named.filter((agent) => agent.needsYou);
-  const retries = named.filter((agent) => !agent.needsYou && agent.retrying);
-  const works = named.filter((agent) => !agent.needsYou && !agent.retrying);
-  const tone: LineTone =
-    works.length + retries.length > 0 ? "working" : needs.length > 0 ? "attention" : "background";
+  const needs = named.filter((agent) => agent.state === "needsYou");
+  const retries = named.filter((agent) => agent.state === "working" && agent.retrying);
+  const works = named.filter((agent) => agent.state === "working" && !agent.retrying);
+  const tone: LineTone = works.length + retries.length > 0 ? "working" : "attention";
   const names = (list: readonly string[], most: number): string =>
     words.list(
       list.length <= most ? list : [...list.slice(0, most - 1), words.more(list.length - most + 1)],
@@ -136,23 +137,6 @@ export function lineContentOf(
       full: words.clause(names(works.map(nameOf), 3), words.working),
       short: words.workingCount(works.length),
     });
-  const [leaver] = left;
-  if (leaver !== undefined)
-    clauses.push({
-      key: "background",
-      kind: "background",
-      full: words.clause(
-        names(
-          left.map((agent) => agent.name),
-          2,
-        ),
-        words.inBackground,
-      ),
-      short:
-        left.length === 1
-          ? words.clause(leaver.name, words.inBackground)
-          : words.backgroundCount(left.length),
-    });
   const short = new Set<ClauseKind>();
   const formOf = () =>
     clauses.map((clause) => ({
@@ -166,7 +150,37 @@ export function lineContentOf(
     short.add(kind);
     forms.push(formOf());
   }
-  return { tone, forms, opens: named.length > 1 || left.length > 0 };
+  return { tone, forms, opens: opensMore(all) };
+}
+
+/** Whether the opened list says more than the line: two agents or more, or any task or wait. */
+const opensMore = (agents: readonly LineAgent[]): boolean =>
+  agents.length > 1 || agents.some((agent) => agent.tasks.length + agent.waits.length > 0);
+
+/**
+ * The line where agents only wait: what each waits for first, the earliest first. Where not all
+ * fit, the first keeps its words beside how many more wait, and then only the count stands.
+ */
+function waitingContent(agents: readonly LineAgent[], words: LineWords): LineContent | null {
+  const [first, ...later] = agents
+    .flatMap(({ agentId, name, waits: [wait] }) =>
+      wait === undefined ? [] : [{ agentId, name: name ?? "", wait }],
+    )
+    .sort((left, right) => Date.parse(left.wait.until) - Date.parse(right.wait.until))
+    .map(({ agentId, name, wait }) => ({
+      key: `waits:${agentId}`,
+      kind: "waits" as const,
+      text: words.clause(name, words.waiting(wait)),
+    }));
+  if (first === undefined) return null;
+  const count = (key: string, text: string) => ({ key, kind: "waits" as const, text });
+  const forms: SentencePart[][] = [[first, ...later]];
+  if (later.length > 0)
+    forms.push(
+      [first, count("waits:more", words.moreWaiting(later.length))],
+      [count("waits:count", words.waitingCount(later.length + 1))],
+    );
+  return { tone: "none", forms, opens: true };
 }
 
 /** Whether the line says only that a loop stopped, with no one on it. */

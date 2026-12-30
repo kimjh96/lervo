@@ -322,7 +322,7 @@ async function continueSession(
   );
   const starts = arguments_.renewsSessionId === sessionId || !running.anywhere(sessionId);
   if (launch.settingsFile !== null)
-    await writeLaunchSettings(adapter, launch.settingsFile, async () => !starts);
+    await writeLaunchSettings(launch.settingsFile, async () => !starts);
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);

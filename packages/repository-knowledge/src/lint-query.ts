@@ -1,5 +1,5 @@
 import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
-import { heldTextFactsReader } from "./document-text-facts.js";
+import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -26,6 +26,7 @@ import {
 } from "./document-staleness-git.js";
 import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
+import type { LintRelationWeb } from "./document-unconnected-lint.js";
 import {
   leavesOutRecordedGenerations,
   scanForLint,
@@ -465,6 +466,10 @@ export type RepositoryKnowledgeLintOptions = {
   preparationCache?: LintPreparationCache;
   /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
   stalenessGit?: DocumentStalenessGitPort;
+  /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
+  documentFacts?: DocumentTextFactsReader;
+  /** Where the relation web comes from; by default a lint that keeps its readings refreshes it. */
+  relationWeb?: LintRelationWeb;
 } & RepositoryKnowledgeScanOptions &
   RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
@@ -532,7 +537,9 @@ async function lintRepositoryOnce(
         )
       : {
           scan: options.preparedScan,
-          factsOf: heldTextFactsReader(documentReferenceReader(options.derivations)),
+          factsOf:
+            options.documentFacts ??
+            heldTextFactsReader(documentReferenceReader(options.derivations)),
           unstoredPreparationCaches: [],
         };
   if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
@@ -612,7 +619,7 @@ async function lintRepositoryOnce(
         : (options.documentStaleness ?? "evaluate"),
     stalenessGit,
     factsOf,
-    relationWeb: options.preparationCache === "reuse" ? "refresh" : "read",
+    relationWeb: options.relationWeb ?? (options.preparationCache === "reuse" ? "refresh" : "read"),
   });
   issues.push(...drift.issues);
   const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];

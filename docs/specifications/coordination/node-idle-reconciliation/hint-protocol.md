@@ -1,5 +1,7 @@
 # Node idle hint protocol
 
+> Historical: [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, which served this protocol. Every wake of a Node is local now.
+
 ## Requests and authentication
 
 `GET /v1/runtime-changes/projects/<projectId>` accepts exactly one `destinationId`, `repositoryIdentityHash`, and `topic=workstream|command`, with optional `cursor`. Command subscriptions also require exactly one `nodeId` matching the authenticated principal; workstream requests exclude `nodeId`. Unknown or duplicated query keys are invalid.

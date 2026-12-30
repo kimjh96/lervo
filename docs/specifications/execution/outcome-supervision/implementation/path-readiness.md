@@ -22,7 +22,7 @@ The observer rereads every inspected entry's device, inode, mode, owner/group ID
 
 Successful checks combine the original application evidence hash with a digest of the mode, workspace coordinates, exact paths, and bounded filesystem observations. Readiness retains no file content, absolute path, account identity, raw error, or permission listing. No credential is read; no event or persistent filesystem-access projection is added. The original application observation time is preserved.
 
-An unavailable, denied, unsafe, unsupported, or changing filesystem scope changes only an already passed corresponding scope check with evidence to `unobserved` with null evidence. Access observations never promote failed, unobserved, not-required, or missing-evidence checks. A surrounding repository authority or workspace failure also invalidates scope admission. Existing `readiness_read_scope_unobserved` and `readiness_write_scope_unobserved` reasons block admission. Failure after a durable decision follows the existing uncertain-result inspection contract without invoking the effect.
+An unavailable, denied, unsafe, unsupported, or changing filesystem scope changes only an already passed corresponding scope check with evidence to `unobserved` with null evidence. Access observations never promote failed, unobserved, not-required, or missing-evidence checks. A surrounding repository authority or workspace failure also invalidates scope admission. An `unobserved` check that the responsibility requires blocks execution, and the preflight names its kind in `unobservedCheckKinds`. Failure after a durable decision follows the existing uncertain-result inspection contract without invoking the effect.
 
 ## Verification and remaining work
 

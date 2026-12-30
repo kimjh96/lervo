@@ -23,7 +23,12 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true })));
 });
 
-type Entry = [path: string, settlement: DocumentFreshnessSettlement | null, reason?: string];
+type Entry = [
+  path: string,
+  settlement: DocumentFreshnessSettlement | null,
+  reason?: string,
+  target?: string,
+];
 let next = 0;
 
 /** A set recorded `age` milliseconds before `now`. */
@@ -42,10 +47,12 @@ function set(
     headRevision: null,
     workId: null,
     occurredAt,
-    documents: entries.map(([documentPath, settlement, reason = "path_changed"]) => ({
+    documents: entries.map(([documentPath, settlement, reason = "path_changed", target = "a"]) => ({
       documentPath,
       summary: false,
-      reasons: [{ reason: reason as "path_changed", target: "path:src/a.ts", line: 3, via: null }],
+      reasons: [
+        { reason: reason as "path_changed", target: `path:src/${target}.ts`, line: 3, via: null },
+      ],
       settlement: settlement === null ? null : { settlement, documentHash: null, occurredAt },
     })),
     truncatedCount: 0,
@@ -137,6 +144,40 @@ describe("ADR-0940 retention of suspicion sets", () => {
     ).toEqual([queued.suspicionSetId]);
   });
 
+  it("keeps an older question a newer one does not ask, and counts it when it has to go", () => {
+    const other = set(4 * MINUTE, [["docs/a.md", "queued", "path_changed", "b"]]);
+    const same = set(3 * MINUTE, [["docs/a.md", "queued"]]);
+    const newest = set(2 * MINUTE, [["docs/a.md", "queued"]]);
+    const kept = (open: number) =>
+      retainDocumentFreshnessSuspicionSets(
+        [other, same, newest, ...others(open, MINUTE, null)],
+        now,
+      );
+    const one = kept(BOUND - 2);
+    expect(one).toMatchObject({ dropped: 1, droppedOpenSuspicions: 0 });
+    expect(
+      queuedDocumentFreshnessSuspicions(one.kept, now).map((item) => item.suspicionSetId),
+    ).toEqual([newest.suspicionSetId, other.suspicionSetId]);
+    expect(kept(BOUND - 1)).toMatchObject({ dropped: 2, droppedOpenSuspicions: 1 });
+  });
+
+  it("keeps the set that settled an older question behind a newer open one", () => {
+    const older = set(4 * MINUTE, [
+      ["docs/a.md", "queued", "path_changed", "b"],
+      ["docs/open.md", "queued"],
+    ]);
+    const settling = set(3 * MINUTE, [["docs/a.md", "updated"]]);
+    const newest = set(2 * MINUTE, [["docs/a.md", "queued"]]);
+    const retained = retainDocumentFreshnessSuspicionSets(
+      [older, settling, newest, ...others(BOUND - 2, MINUTE, "updated")],
+      now,
+    );
+    expect(retained).toMatchObject({ dropped: 1, droppedOpenSuspicions: 0 });
+    expect(
+      queuedDocumentFreshnessSuspicions(retained.kept, now).map((item) => item.suspicionSetId),
+    ).toEqual([newest.suspicionSetId, older.suspicionSetId]);
+  });
+
   it("keeps the open set of a turn that settled the document in another checkout at that time", () => {
     const settled = set(2 * MINUTE, [["docs/a.md", "updated"]]);
     const left = set(2 * MINUTE, [["docs/a.md", "unresolved"]]);
@@ -180,6 +221,7 @@ describe("ADR-0940 retention of suspicion sets", () => {
             `docs/${pick(documents)}-${index}.md`,
             settlements[pick(settlements.length)]!,
             pick(5) === 0 ? "target_amended" : "path_changed",
+            ["a", "b", "c"][pick(3)]!,
           ]),
           points[pick(points.length)],
         ),
@@ -194,7 +236,9 @@ describe("ADR-0940 retention of suspicion sets", () => {
         new Set(openDocumentFreshnessSuspicions(from).map((item) => item.document.documentPath));
       const queuedKeys = (from: readonly DocumentFreshnessSuspicionSetV1[]) =>
         new Set(
-          queuedDocumentFreshnessSuspicions(from, now).map((item) => item.document.documentPath),
+          queuedDocumentFreshnessSuspicions(from, now).map(
+            ({ document }) => `${document.documentPath} ${document.reasons[0]!.target}`,
+          ),
         );
       for (const keys of [openKeys, queuedKeys]) {
         const before = keys(sets);

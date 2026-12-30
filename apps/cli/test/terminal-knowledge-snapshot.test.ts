@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { scanConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { terminalKnowledgeSnapshotId } from "../src/terminal-knowledge-snapshot.js";
@@ -52,6 +53,23 @@ describe("terminal knowledge snapshot persistence", () => {
     expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
       repositoryRevision: revision,
     });
+  });
+
+  it("caches from kept readings the identity a scan of every file has", async () => {
+    const { root, target } = await repository();
+    for (const content of ["export const first = 1;\n", "export const second = 2;\n"]) {
+      await writeFile(resolve(root, "main.ts"), content);
+      const { revision } = await captureTerminalRepositorySnapshot(root);
+      const whole = (await scanConfiguredRepositoryKnowledge(root)).scan.snapshotId;
+      expect(await terminalKnowledgeSnapshotId(root, revision)).toBe(whole);
+      await access(
+        resolve(root, ".lervo/state/knowledge/indexes/query-preparation/file-reads.cache"),
+      );
+      expect(JSON.parse(await readFile(target, "utf8"))).toMatchObject({
+        repositoryRevision: revision,
+        sourceSnapshotId: whole,
+      });
+    }
   });
 
   it("does not follow an existing temporary symlink into unrelated bytes", async () => {

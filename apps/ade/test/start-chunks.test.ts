@@ -167,7 +167,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   it("shows the footer's failure in the notices' place, since no notice can show (pli_2eaeeac4)", async () => {
     cutOff("../src/features/connection/view/FooterNotices/FooterNotices");
     const footer = await import("../src/features/connection/view/FooterNotices/LazyFooterNotices");
-    const shown = () => text(() => footer.FooterNotices({ knowledgeEmpty: false, turns: 0 }));
+    const shown = () => text(() => footer.FooterNotices({ knowledgeEmpty: false, stops: 0 }));
     expect(await shown()).toBe("");
     footer.preloadFooterNotices();
     await settle();

@@ -230,7 +230,10 @@ export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
-export { scanConfiguredKeepingFiles } from "./configured-scan-kept-files.js";
+export {
+  scanConfiguredKeepingFiles,
+  snapshotConfiguredKeepingFiles,
+} from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,
@@ -260,6 +263,7 @@ export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
 export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
+  answeredQuestions,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -364,6 +368,7 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
+export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -382,7 +387,40 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  everyUnlinkedDocument,
+  keepDocumentAlone,
+  MAXIMUM_ALONE_REASON_LENGTH,
+  nextUnlinked,
+  UNLINKED_ASK_INTERVAL_MILLISECONDS,
+  UNLINKED_RECORD_BATCH,
+  UNLINKED_TURN_END_BATCH,
+  unlinkedAskDue,
+  unlinkedStanding,
+  withAsked,
+  withoutReason,
+  withoutSettled,
+  type UnlinkedStanding,
+} from "./document-unlinked-backlog.js";
+export {
+  readUnlinkedBacklog,
+  UNLINKED_BACKLOG_PATH,
+  UNLINKED_ROUTES,
+  UnlinkedBacklogUnreadableError,
+  unlinkedUnreadCode,
+  updateUnlinkedBacklog,
+  type UnlinkedBacklog,
+  type UnlinkedRoute,
+} from "./document-unlinked-backlog-store.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export {
+  documentText,
+  namingDocuments,
+  partsNaming,
+  type DocumentText,
+  type NamingDocument,
+  type NamingDocuments,
+} from "./document-place.js";
 export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
@@ -515,6 +553,7 @@ export {
   OWNER_RULE_JUDGMENT_ERROR_TEXT,
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
+export * from "./turn-promise-check.js";
 export * from "./turn-promise-requirement.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
@@ -570,6 +609,7 @@ export * from "./work-record-turns.js";
 export * from "./work-record-owner-acts.js";
 export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
+export { heldHandedWaits, type HeldHandedWait } from "./work-record-waits-shown.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
 export {

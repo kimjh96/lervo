@@ -29,6 +29,9 @@ export const KNOWLEDGE_BACKGROUND_TEXT = {
     askedMinutes: number;
   }) =>
     `Repository health refreshes are slow: ${slow.code} (the one in ${slow.root} has run for ${slow.heldMinutes} min and was asked for ${slow.askedMinutes} min ago; ${slow.waiting} more wait behind it)`,
+  /** `line` is the preparation cache's own, its fixed code first. */
+  readingsUnstored: ({ root, line }: { root: string; line: string }) =>
+    `${line} The repository is ${root}.`,
   refreshStopped: "The resident stopped before its health refresh ended.",
   projectionsWithoutResident:
     "Knowledge worker --projections serves the resident that starts it, and no resident did.",

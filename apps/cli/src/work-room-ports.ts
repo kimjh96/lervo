@@ -15,7 +15,6 @@ import {
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
-  resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
@@ -38,7 +37,7 @@ import { DefaultBranchAnswers } from "./work-default-branch-answers.js";
 import { LandedJudgments } from "./work-landed-judgments.js";
 import { landedBy, landedFollows, type LandedKept, onDefaultBranch } from "./work-landed.js";
 import { sessionPushes } from "./work-pushed-marker.js";
-import { worktreeOfRecord } from "./workspace-worktree.js";
+import { worktreeOfSession } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
 import { HandedRunners } from "./work-wait-runners.js";
 import { turnCommits } from "./work-turn-commits.js";
@@ -84,16 +83,6 @@ export async function messageIn(
 
 export function newWorkItemId(): string {
   return `pli_${randomBytes(12).toString("hex")}`;
-}
-
-async function worktreeOf(sessionId: string): Promise<string | null> {
-  const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
-  if (record === null) return null;
-  const repository = await resolveRegisteredRepository({
-    registryPath: defaultRepositoryRegistryPath(),
-    projectId: record.projectId,
-  });
-  return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
 }
 
 /** A conversation as any of its sessions knows it. */
@@ -195,11 +184,11 @@ export function workRoomPorts(
       clear: (digest) => offers.clear(digest),
       failed: offerFailed,
     },
-    changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
+    changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOfSession, sessionId, sinceMs),
     landedFollows,
     landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
-    pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),
+    pushed: (sessionId) => sessionPushes(worktreeOfSession, sessionId),
     keepPushed: (root, pushed) => keepPushedHeads(root, { ...pushed, at: new Date(now()) }),
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,

@@ -44,6 +44,7 @@ import type { ConversationSource } from "../../../src/features/conversation/mode
 import { Conversation } from "../../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../../src/features/conversation/view/ConversationPane";
 import { PaneFrame } from "../../../src/features/conversation/view/PaneFrame";
+import type { LineAgent } from "../../../src/features/conversation/model/working-line";
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
@@ -81,15 +82,18 @@ const ASK = "What should Lervo do?";
 const REPLY = "Reply";
 
 /** The agent at work on the working line. */
-const AT_WORK = [
+const AT_WORK: LineAgent[] = [
   {
     agentId: "agt_harness",
     name: "Ada",
     lead: true,
-    needsYou: false,
+    state: "working",
     retrying: false,
     activity: "Thinking",
     startedAtMs: null,
+    tasks: [],
+    unconfirmed: false,
+    waits: [],
   },
 ];
 
@@ -127,6 +131,12 @@ const quiet: unknown = new Proxy(() => "", {
 const moves: ViewMove[] = [];
 /** The times it recorded "Jump to latest" showing. */
 const jumps: JumpShown[] = [];
+/** Answers as `quiet` does, but gives each of `names`, which a view follows, a way to end it. */
+const followed = (...names: readonly string[]) =>
+  new Proxy(Object.fromEntries(names.map((name) => [name, () => nothing])), {
+    get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
+  });
+
 /** Adapters that do nothing but keep those two, and keep no scroll. */
 const ADAPTERS = new Proxy(
   {
@@ -135,6 +145,8 @@ const ADAPTERS = new Proxy(
       jumpShown: (shown) => void jumps.push(shown),
     },
     pageScrolls: noPageScrolls,
+    drafts: followed("watch") as unknown as Adapters["drafts"],
+    files: followed("watchDrags") as unknown as Adapters["files"],
   } satisfies Partial<Adapters> as object,
   { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
 ) as Adapters;
@@ -164,9 +176,7 @@ function Workspace(props: { working: boolean }) {
             queuedSince={queuedSince}
             dock={() => (
               <>
-                {props.working ? (
-                  <WorkingRow line={AT_WORK} background={null} paused={null} live />
-                ) : null}
+                {props.working ? <WorkingRow line={AT_WORK} paused={null} live /> : null}
                 <ReplyCard />
               </>
             )}
@@ -191,12 +201,23 @@ const SOURCE = new Proxy({} as ConversationSource, {
       : quiet,
 });
 
+/** A source that also takes the store as it opens, as a conversation of the app does. */
+const TAKES_STORE = new Proxy(SOURCE, {
+  get: (source, key) =>
+    key === "open"
+      ? () => {
+          holdConversationStore().set({ sessionId: null, window: windowOf(0), arrived: new Set() });
+          return Promise.resolve();
+        }
+      : (Reflect.get(source, key) as unknown),
+});
+
 /** A workspace's view in the app's own pane, as a conversation opens in it. */
-function Opening() {
+function Opening(props: { source: ConversationSource }) {
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
-      <ConversationPane source={SOURCE} line={[]} continues={false} />
+      <ConversationPane source={props.source} line={[]} continues={false} />
     </MainView>
   );
 }
@@ -275,7 +296,17 @@ function open(theme: "light" | "dark", joined = 0): void {
   earlierAsked = 0;
   awaitJoined(joined);
   useConversationStore.setState({ sessionId: null, window: windowOf(0), arrived: new Set() });
-  render("opening", <Opening />);
+  render("opening", <Opening source={SOURCE} />);
+}
+
+/**
+ * Changes to the conversation `view` in the app's own pane, in `theme`, as choosing it in the
+ * sidebar would: the store holds the conversation left until this one opens. `deliver` brings its
+ * first window.
+ */
+function change(view: string, theme: "light" | "dark"): void {
+  document.documentElement.dataset.theme = theme;
+  render(view, <Opening source={TAKES_STORE} />);
 }
 
 /** Brings the items of a conversation `show` opened `later`, or `open` opened. */
@@ -344,6 +375,7 @@ const page = {
   showAfterHold,
   saysAfterHold,
   open,
+  change,
   asked,
   deliver,
   deliverPage,

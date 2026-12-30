@@ -13,7 +13,7 @@ export function StatusAnnouncement(props: {
 }) {
   const intl = useIntl();
   const entries = announcedAgents(props.agents).map((agent) =>
-    agent.needsYou
+    agent.state === "needsYou"
       ? intl.formatMessage(
           { id: "conversation.working.agent" },
           {

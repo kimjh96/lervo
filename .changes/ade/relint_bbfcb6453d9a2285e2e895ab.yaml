@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bbfcb6453d9a2285e2e895ab"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A long conversation title and the long title of its parent no longer lie over each other; each ends in an ellipsis."

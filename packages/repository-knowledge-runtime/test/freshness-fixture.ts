@@ -110,7 +110,12 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
       target: string | readonly string[],
       via: string | null = null,
       line = 3,
-      reason: "path_changed" | "linked_summary_changed" = "path_changed",
+      reason:
+        | "path_changed"
+        | "linked_summary_changed"
+        | "linked_document_suspect"
+        | "amended"
+        | "target_superseded" = "path_changed",
     ) {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const baseRevision = (await git(["rev-parse", "HEAD^"])).trim();

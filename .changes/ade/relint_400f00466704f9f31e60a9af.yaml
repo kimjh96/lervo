@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_400f00466704f9f31e60a9af"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Zooming the window no longer leaves an opened conversation blank or stops Jump to latest short of the end."
