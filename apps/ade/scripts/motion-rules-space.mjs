@@ -35,8 +35,8 @@ export const measure = (frame, probe) => {
 export function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
-  // Content that came back rests where it stands without motion: a value its leaving held and
-  // never let go kept a row low after its room returned (Bora, pli_65b9760e).
+  // Content that came back rests where it stands without motion, as a row whose room returned
+  // does: level with the room, its space open.
   const last = all.at(-1);
   for (const [probe, pair] of scene.rests ?? []) {
     if ([probe, pair].some((each) => last.boxes[each.split(".")[0]] === undefined))
