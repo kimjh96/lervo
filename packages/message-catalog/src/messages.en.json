@@ -15,6 +15,30 @@
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
   },
+  "attention.hookDelivery.actor": {
+    "defaultMessage": "provider hook",
+    "description": "Who acts on that line: the hook Lervo runs at an agent's next tool call."
+  },
+  "attention.hookDelivery.instruction": {
+    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {The next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the broken rules, and `lervo work list` the agent''s work.}}",
+    "description": "What the attention report says of the messages Lervo's hooks could not finish giving an agent in the last day. causes lists what was to be told and why it was not, with a count each. untold counts those no later hook tells."
+  },
+  "attention.hookDelivery.next": {
+    "defaultMessage": "{untold, plural, =0 {None: the next hook looks again} other {Read what no answer told with `lervo knowledge rules violations` and `lervo work list`}}",
+    "description": "Next step of that line. untold as above."
+  },
+  "attention.hookDelivery.summary": {
+    "defaultMessage": "{count} unfinished · {causes} · counted from {countedFrom}",
+    "description": "That line in one row. causes as above."
+  },
+  "attention.hookDelivery.summaryUnknown": {
+    "defaultMessage": "how many is unknown · the record cannot be read",
+    "description": "The row when the file that counts them cannot be read."
+  },
+  "attention.hookDelivery.unreadable": {
+    "defaultMessage": "Lervo could not read {path}, so how many deliveries its hooks left unfinished is unknown. The next one a hook leaves starts the file over.",
+    "description": "The same line when the file that counts them cannot be read."
+  },
   "attention.linkedWorktreeHooks.instruction": {
     "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether the hooks of one need a repair is unknown.} other {{interrupted, plural, =0 {} one {A write of Lervo was cut off in one linked worktree, and its hooks are stale or blocked, so its sessions can miss the owner''s rules. } other {A write of Lervo was cut off in {interrupted} linked worktrees, and their hooks are stale or blocked, so their sessions can miss the owner''s rules. }}{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hooks of one linked worktree, or whether a write was cut off there. } other {Lervo could not read the hooks of {unreadable} linked worktrees, or whether a write was cut off there. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
     "description": "Explains the attention item about linked Git worktrees whose hooks need a repair. listing is unlisted when Git could not list the worktrees; interrupted, outdated and unreadable are counts."
@@ -45,26 +69,26 @@
   },
   "attention.stoppedPreparation.detail": {
     "defaultMessage": "{cache} · {cause} · last tried at {at}",
-    "description": "One cache a stopped knowledge query or lint could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+    "description": "One cache that a stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
   },
   "attention.stoppedPreparation.directoryUnsafeNext": {
-    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
     "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
   },
   "attention.stoppedPreparation.oversizeNext": {
-    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, each query and lint prepares again what this cache would hold",
+    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, whatever uses this cache prepares again what it would hold",
     "description": "Next step when a preparation cache is over the size Lervo keeps."
   },
   "attention.stoppedPreparation.unreadDetail": {
     "defaultMessage": "{path} · {reason}",
-    "description": "A record of a stopped query or lint, or the folder of such records, that does not read. path is absolute, reason a fixed code."
+    "description": "A record of a cache that was not stored, or the folder of such records, that does not read. path is absolute, reason a fixed code."
   },
   "attention.stoppedPreparation.unreadNext": {
-    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, what stopped queries and lints could not store is unknown",
-    "description": "Next step when a record of a stopped query or lint does not read."
+    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, which caches could not be stored is unknown",
+    "description": "Next step when a record of a cache that was not stored does not read."
   },
   "attention.stoppedPreparation.writeFailedNext": {
-    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
     "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
@@ -126,6 +150,26 @@
   "health.unlinked": {
     "defaultMessage": "Lervo health: no other document links {open, plural, one {{open} canonical document} other {{open} canonical documents}}{alone, plural, =0 {} one { ({alone} more stands alone for a stated reason)} other { ({alone} more stand alone for a stated reason)}}; {asked, select, batch {{itemId} holds {held}, the others wait for the next batch} record {the owner''s delegate gets up to {limit} a day} turn_end {turns that change a file here are asked about up to {limit} a day} nobody {nobody is asked yet} other {who is asked is unknown}}{cause, select, none {} failed { (last look failed: {code})} other { ({code})}}.",
     "description": "One line of the health section: documents that no other document leads to, and who is asked to link, retire, or explain them. open and alone are counts, held is how many the open work record itemId still asks about, limit is a daily bound, and code is a fixed reason code."
+  },
+  "hookDelivery.missUnrecorded": {
+    "defaultMessage": "hook_delivery_miss_unrecorded ({reason}): Lervo could not record what this hook left untold ({deliveries}).",
+    "description": "Error line of a hook that could not even keep the count of what it left untold. deliveries lists each with its cause."
+  },
+  "hookDelivery.unfinished.repositoryHooks": {
+    "defaultMessage": "{code}: Lervo could not read whether this checkout runs its repository''s own hooks, so it let this push without them run.",
+    "description": "As above, for a push that skips Git's hooks."
+  },
+  "hookDelivery.unfinished.sendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that your words broke. The next tool call looks again.",
+    "description": "Told an agent beside a tool call's result. code names what was not finished and why."
+  },
+  "hookDelivery.unfinished.workChange": {
+    "defaultMessage": "{code}: Lervo could not finish looking for changes of your work. {cause, select, deadline {The next tool call goes on from there. While reading all of it takes several calls, this line may come only once.} other {The next tool call looks again.}}",
+    "description": "As above, for changes others made to the agent's work records. cause is deadline when the time ran out, as it does while a new process reads a long history over many calls; the line then comes once."
+  },
+  "hookDelivery.unfinished.writtenSendBack": {
+    "defaultMessage": "{code}: Lervo could not finish looking for owner rules that this checkout''s commits broke. The next tool call looks again.",
+    "description": "As above, for the text the agent committed."
   },
   "hookTimes.band.none": {
     "defaultMessage": "{band}: none answered",
@@ -308,16 +352,28 @@
     "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."
   },
   "preparation.stoppedUnrecorded": {
-    "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
+    "description": "Process warning. A stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
-    "defaultMessage": "Lervo could not remove {record}, which says that a stopped preparation left a cache unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
+    "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
+  },
+  "turn.heldUnended": {
+    "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnread": {
+    "defaultMessage": "held_turn_unread: Lervo could not read whether this prompt came inside a turn that a Stop hook held ({failure}). Work that turn did before this prompt does not count for its end.",
+    "description": "In the prompt hook's error output. failure is the system's own message."
+  },
+  "turn.heldUnrecorded": {
+    "defaultMessage": "held_turn_not_recorded: Lervo could not record that it held this turn ({failure}). If a notification comes before the turn ends, work done before it may not count.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
   },
   "turn.stoppedUnread": {
     "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",

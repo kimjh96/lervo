@@ -79,6 +79,7 @@ async function settleTurn(
       });
     return false;
   }
+  const readSeq = storage.events.latestSeq?.() ?? context.seq;
   if (terminalTurnAlreadyObserved(storage, context)) return false;
   const payload = context.payload as Record<string, unknown>;
   const { turn: request, untold } = await settledTurnCheckout(requested);
@@ -131,7 +132,9 @@ async function settleTurn(
     request.knowledgeLink ?? null,
     writerEventSchemaVersion(storage.writableEventSchemaVersion),
   );
-  storage.events.transact((transaction) => {
+  const recorded = storage.events.transact((transaction) => {
+    // Read again under the write lock: the turn's own late Stop may have recorded it meanwhile.
+    if (terminalTurnAlreadyObserved(storage, context, readSeq)) return false;
     const draft = terminalEventDraft({
       eventId,
       projectId: storage.manifest.projectId,
@@ -185,7 +188,9 @@ async function settleTurn(
         change,
         admission,
       });
+    return true;
   });
+  if (!recorded) return false;
   // The practice-usage projection needs a skill assessment for every observed turn.
   await enqueueTerminalSkillTurn(root, {
     provider: request.provider,

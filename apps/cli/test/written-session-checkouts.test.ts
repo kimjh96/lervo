@@ -30,6 +30,7 @@ import {
   writtenSendBackWithinHook,
 } from "../src/written-send-back-delivery.js";
 import { writtenTextAtStop } from "../src/written-text-stop.js";
+import { toldBy } from "./hook-delivery-fixture.js";
 import { storeCommandIo } from "./knowledge-store-command-fixture.js";
 import { git, write } from "./knowledge-store-fixture.js";
 import {
@@ -67,7 +68,9 @@ async function movedTo(root: string) {
 /** Tells the breaks of `root` to its agent, which then moves on to another worktree. */
 async function toldAndMoved() {
   const { root, checkout } = await broken();
-  expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).not.toBeNull();
+  expect(
+    await toldBy(writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)),
+  ).not.toBeNull();
   return { root, checkout, elsewhere: await movedTo(root) };
 }
 const change = (root: string, fields: Partial<WrittenBreak>) =>
@@ -409,7 +412,9 @@ describe("a break that no tool call can tell any more (ADR-1123)", () => {
     const { root, checkout } = await broken();
     await change(root, fields);
     git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
-    expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).toBeNull();
+    expect(
+      await toldBy(writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)),
+    ).toBeNull();
     const held = await unansweredBreaksAtStop(checkout, session, minutesLater(1));
     expect(held).toContain('on branch main: "wait(500)"');
     expect(await states(root)).toEqual(["delivered"]);

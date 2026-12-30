@@ -64,6 +64,7 @@ beforeEach(() => {
   useAgentStore.setState({
     projectId: "prj_axli",
     asks: 0,
+    answered: {},
     agents: [agent("Elio"), agent("Ciel")],
     roles: [],
     loaded: true,
@@ -130,6 +131,21 @@ describe("listing a project's agents", () => {
     expect(asked).toEqual(["prj_argo", "prj_axli"]);
     expect(names()).toEqual(["Elio"]);
     expect(useAgentStore.getState()).toMatchObject({ projectId: "prj_axli", failure: null });
+  });
+
+  // A conversation opened there waited for the core to name its speakers again (pli_064d5f30).
+  it("shows a project asked before with its last list at once, until the new one arrives", async () => {
+    const lists = { prj_argo: [agent("Nova")], prj_axli: [agent("Elio")] };
+    const { commands } = core(lists, {});
+    await showProjectAgents(commands, "prj_argo", immediate([]));
+    await showProjectAgents(commands, "prj_axli", immediate([]));
+    lists.prj_argo = [agent("Nova"), agent("Rhea")];
+    const again = showProjectAgents(commands, "prj_argo", immediate([]));
+    expect(names()).toEqual(["Nova"]);
+    expect(useAgentStore.getState()).toMatchObject({ projectId: "prj_argo", loaded: true });
+    await again;
+    expect(names()).toEqual(["Nova", "Rhea"]);
+    expect([...useAgentStore.getState().arrived]).toEqual([agent("Rhea").agentId]);
   });
 
   it("keeps the shown project's agents when a later list of it fails", async () => {

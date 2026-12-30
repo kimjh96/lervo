@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
+import { TERMINAL_HOOK_LIMITS } from "../src/terminal-hook-limits.js";
 import { contextRoom } from "../src/heavy-check-hook.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository } from "./knowledge-delivery-fixture.js";
@@ -41,7 +42,7 @@ async function answer(
     { cwd: root, stdout: (line) => output.push(line) },
     now,
     hookEnvironment,
-    0,
+    { ...TERMINAL_HOOK_LIMITS, knowledge: 0 },
   );
   const text = output.join("");
   return text === ""

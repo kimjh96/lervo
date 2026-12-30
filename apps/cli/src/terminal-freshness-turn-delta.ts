@@ -24,6 +24,23 @@ export function checkoutRootOf(
 }
 
 /**
+ * What a session's next turn is told of its earlier ones, or in `unread` the line that says it cannot
+ * be read. That line comes apart, because the next turn end sets a damaged store aside, and the
+ * prompt after it could not say so any more.
+ */
+export interface FreshnessTurnDelta extends DocumentFreshnessTurnDelta {
+  readonly unread: string | null;
+}
+
+/** The delta of a context no session asked for, and of one that cannot be read. */
+export const NO_FRESHNESS_TURN_DELTA: FreshnessTurnDelta = {
+  summary: null,
+  lines: [],
+  unlinked: null,
+  unread: null,
+};
+
+/**
  * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
  * suspect and the summary-set change it reported, or one line that says they cannot be read; the
  * queue takes the suspicions after their grace either way. The documents it left unlinked are for
@@ -34,22 +51,22 @@ export async function freshnessTurnDelta(input: {
   executionRoot: string;
   providerSessionId: string;
   now: Date;
-}): Promise<DocumentFreshnessTurnDelta> {
+}): Promise<FreshnessTurnDelta> {
   return documentFreshnessTurnDelta({
     stateRoot: input.root,
     root: input.executionRoot,
     checkoutRoot: checkoutRootOf(input.executionRoot),
     sessionDigest: sha256(input.providerSessionId),
     now: input.now,
-  }).catch((error: unknown) => ({
-    summary: null,
-    lines: [
-      documentFreshnessTurnDeltaUnreadNotice(
+  }).then(
+    (delta) => ({ ...delta, unread: null }),
+    (error: unknown) => ({
+      ...NO_FRESHNESS_TURN_DELTA,
+      unread: documentFreshnessTurnDeltaUnreadNotice(
         error instanceof Error ? error.message : String(error),
       ),
-    ],
-    unlinked: null,
-  }));
+    }),
+  );
 }
 
 /** Keeps a delivered line of unlinked documents from the session's later prompts. */

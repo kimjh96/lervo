@@ -24,7 +24,7 @@ const NEXT = {
 } as const satisfies Record<StoppedPreparationRecord["unstored"]["code"], string>;
 
 /**
- * One issue per cache a stopped preparation left unstored, and one per record that does not read.
+ * One issue per cache recorded as not stored, and one per record that does not read.
  * A lint keeps its caches in the checkout it runs in, so each of these checkouts is read once.
  */
 export async function readStoppedPreparationAttention(
