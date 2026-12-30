@@ -46,10 +46,10 @@ export interface FoundAgentTexts {
   /** Those that hold the most of the words first, and of those with as many the newest first. */
   readonly texts: Iterable<IndexedAgentText & Candidate>;
   /**
-   * How many texts of one word were passed over that could stand before the text `last` was, or
-   * after it when there are fewer than asked for: 0 when none could.
+   * How many texts of one word were passed over, when one of them could stand before `last`, the
+   * last text answered with, or among fewer than were asked for: 0 when none could.
    */
-  passedOver(last: Candidate | null): number;
+  passedOver(last: Pick<Candidate, "version" | "score"> | undefined): number;
 }
 
 /** The agent's texts that hold any of `words`. */
@@ -89,14 +89,11 @@ export function findAgentTexts(
     passedOver(last) {
       if (cut.length === 0) return 0;
       // A text passed over is past the newest ones of every word it holds, so it holds none of the
-      // words read whole, and one that holds all of the others is older than each word's oldest.
-      const least = cut
-        .map(({ oldest }) => oldest)
-        .sort(newestFirst)
-        .at(-1)!;
+      // words read whole, and one that holds all of the others is no newer than each word's oldest.
+      const newest = Math.min(...cut.map(({ oldest }) => oldest.version));
       const before =
-        last !== null &&
-        (last.score > cut.length || (last.score === cut.length && newestFirst(last, least) <= 0));
+        last !== undefined &&
+        (last.score > cut.length || (last.score === cut.length && last.version > newest));
       return before ? 0 : Math.max(...cut.map(({ word }) => word.count - WORD_TEXTS_LIMIT));
     },
   };

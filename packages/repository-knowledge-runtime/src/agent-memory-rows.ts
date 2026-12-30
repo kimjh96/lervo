@@ -294,7 +294,7 @@ function stillTheirs(
 
 /**
  * The first `count` texts of `agentId` that hold any of `words`, by how many of them and then the
- * newest first, of one conversation when it is named. With them, how many versions have a text no
+ * newest first, those their items hold now before others of that version, of one conversation when it is named. With them, how many versions have a text no
  * recall looked at, which these texts cannot be from, and how many texts of a word were passed over.
  */
 export function findAgentMemory(
@@ -306,23 +306,30 @@ export function findAgentMemory(
   return withRows(storage, (database) => {
     const found: FoundAgentMemory[] = [];
     const { texts, passedOver } = findAgentTexts(database, agentId, words);
-    let last: Parameters<typeof passedOver>[0] = null;
-    for (const { text: number, score, ...text } of texts) {
+    for (const { score, ...text } of texts) {
+      const last = found.at(-1);
+      // Texts of one version and as many words stand together, so all of them are read to order them.
+      if (found.length >= count && (last!.score !== score || last!.version !== text.version)) break;
       if (conversationId !== null && text.conversationId !== conversationId) continue;
       const item = itemNow(database, text.itemId);
       if (!stillTheirs(database, agentId, text, item)) continue;
       found.push({ ...text, score, current: item?.contentHash === text.contentHash });
-      if (found.length < count) continue;
-      last = { version: text.version, text: number, score };
-      break;
     }
+    found.sort(
+      (left, right) =>
+        right.score - left.score ||
+        right.version - left.version ||
+        Number(right.current) - Number(left.current) ||
+        (left.itemId < right.itemId ? -1 : 1),
+    );
+    found.splice(count);
     const [waiting] = all<{ count: number }>(
       database,
       `SELECT COUNT(content_hash) AS count FROM versions WHERE owner IN (?, ?) AND searched = 0`,
       agentId,
       UNKNOWN_OWNER,
     );
-    return { found, unsearched: waiting?.count ?? 0, passedOver: passedOver(last) };
+    return { found, unsearched: waiting?.count ?? 0, passedOver: passedOver(found[count - 1]) };
   });
 }
 
@@ -358,12 +365,11 @@ export function keepSearchedAgentMemory(
       const kept = ownerOf.get(itemId, version) as { owner: string } | undefined;
       return kept?.owner === agentId;
     });
-    const written = theirs.filter(({ entry }) => entry.agentId === agentId);
-    // Of one version, the item whose ID is first gets the greater number, and so is found first.
-    written.sort(
-      (left, right) => left.version - right.version || (left.itemId < right.itemId ? 1 : -1),
+    addAgentTexts(
+      database,
+      agentId,
+      theirs.filter(({ entry }) => entry.agentId === agentId),
     );
-    addAgentTexts(database, agentId, written);
     for (const { itemId, version } of theirs) draft.searched(itemId, version);
   });
 }
