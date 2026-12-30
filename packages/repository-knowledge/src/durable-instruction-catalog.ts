@@ -1,6 +1,14 @@
-import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
+import {
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  INSTRUCTION_DIRECTORY,
+} from "./generated-durable-instructions.js";
 import { canonicalJson, sha256 } from "./integrity.js";
-import type { RepositoryKnowledgePolicy, RepositoryKnowledgeScan } from "./types.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
+import type {
+  RepositoryKnowledgePolicy,
+  RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 /** The bounded canonical-instruction catalog that durable-instruction grounding and capture see. */
 export interface DurableInstructionCatalogInspection {
@@ -29,6 +37,11 @@ export const MAXIMUM_CATALOG_ENTRIES = 256;
  */
 export const MAXIMUM_CATALOG_TEXT_BYTES = 256 * 1024;
 
+/** Whether a catalog names the file at this path, and so reads its text from the scan. */
+export function isInstructionCatalogPath(path: string): boolean {
+  return path === INSTRUCTION_ENTRYPOINT_PATH || path.startsWith(`${INSTRUCTION_DIRECTORY}/`);
+}
+
 /** The rule or instruction file a catalog names. */
 export interface DurableInstructionCatalogSource {
   path: string;
@@ -56,7 +69,7 @@ function titleLine(content: string): string {
  */
 export function inspectDurableInstructionCatalog(input: {
   policy: RepositoryKnowledgePolicy;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   ownerRules?: readonly DurableInstructionCatalogSource[];
 }): DurableInstructionCatalogInspection {
   const generated = `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`;
@@ -65,7 +78,7 @@ export function inspectDurableInstructionCatalog(input: {
       (source): source is typeof source & { content: string } =>
         source.status === "included" &&
         source.content !== undefined &&
-        (source.path === "AGENTS.md" || source.path.startsWith("docs/instructions/")) &&
+        isInstructionCatalogPath(source.path) &&
         (input.ownerRules === undefined || !source.path.startsWith(generated)),
     ),
     ...(input.ownerRules ?? []),

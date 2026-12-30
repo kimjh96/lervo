@@ -1,3 +1,5 @@
+import { isInstructionCatalogPath } from "./durable-instruction-catalog.js";
+
 export type CanonicalizationResponsibility =
   | "behavioral_instruction"
   | "architecture_or_specification"
@@ -8,8 +10,7 @@ export type CanonicalizationResponsibility =
 export function canonicalResponsibilityForPath(
   path: string,
 ): CanonicalizationResponsibility | null {
-  if (path === "AGENTS.md" || path.startsWith("docs/instructions/"))
-    return "behavioral_instruction";
+  if (isInstructionCatalogPath(path)) return "behavioral_instruction";
   if (
     path.startsWith("docs/specs/") ||
     path.startsWith("docs/specifications/") ||
