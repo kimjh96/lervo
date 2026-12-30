@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { returnWork } from "../src/work-record-answers.js";
 import { WorkDraft } from "../src/work-record-draft.js";
 import { dropWork } from "../src/work-record-drop.js";
-import { handedWaitEnded, handWait } from "../src/work-record-waits.js";
+import { workEnded } from "../src/work-record-links.js";
+import { handedWaitEnded, handWait, waitForRecord } from "../src/work-record-waits.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const A = "a".repeat(40);
@@ -131,6 +132,35 @@ describe("a call that brings more than the result its worker took", () => {
     dropped(second);
     expect(room.calls()).toEqual([`haru:${work}`]);
   });
+
+  // Yuna takes Orin's result, so the work stays open after the wait for it is over (Nari, #3169).
+  it.each(["ends a step of its own", "drops a step of its own", "takes another result"])(
+    "still goes out for a result another agent takes, when the worker %s",
+    (act) => {
+      const room = new Room();
+      const work = room.given(yuna, haru, room.owner(yuna), "release");
+      const build = room.given(yuna, orin, null, "build");
+      room.calls();
+      room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: build }));
+      const part = room.given(haru, juno, work, "a part");
+      room.calls();
+      room.done(juno, part, A, null, part);
+      room.done(orin, build, A, null, build);
+      if (act === "takes another result") room.done(haru, part, null, null, work);
+      else {
+        const step = room.given(haru, haru, work, "a step");
+        if (act === "ends a step of its own") room.done(haru, step, A, null, work);
+        else
+          room.apply(
+            dropWork(room.ledger, { by: haru, itemId: step, aside: false, turnItemId: work }),
+          );
+      }
+      room.end(haru, work);
+      expect(workEnded(room.record(build)) && room.record(build).state === "open").toBe(true);
+      expect(room.calls()).toContain(`haru:${work}`);
+      expect(room.ledger.causes.get(work)).toBe("ready");
+    },
+  );
 
   it("still goes out for a push that landed", () => {
     const { room, work, first, second, dropped } = halves();
