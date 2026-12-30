@@ -482,6 +482,14 @@ export type {
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 export {
+  residentJudgmentsIn,
+  type ResidentJudgmentCall,
+  type ResidentJudgmentControl,
+  type ResidentJudgmentKind,
+  type ResidentJudgmentResults,
+  type RunResidentJudgment,
+} from "./resident-judgments.js";
+export {
   residentActivity,
   type ResidentActivity,
   type ResidentActivityReading,

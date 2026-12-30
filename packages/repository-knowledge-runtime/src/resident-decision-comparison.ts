@@ -5,8 +5,8 @@ import { openDecisionComparisonStore } from "@lervo/repository-knowledge";
 
 import type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 import { seenDecisionRequests } from "./decision-comparison-requests.js";
-import { foregroundWorkPending } from "./foreground-admission.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
+import { residentJudgment } from "./resident-judgments.js";
 import { residentPasses, type NextPass, type ResidentPasses } from "./resident-passes.js";
 
 /** A pause, a missing delegation, or a relation web that could not be rebuilt lasts minutes. */
@@ -57,22 +57,8 @@ export function startResidentDecisionComparison(
       }
     },
     async pass() {
-      // Loaded only here, so the hook bundle never carries the comparison (ADR-0542).
-      const { runDecisionComparisonPass } = await import("./decision-comparison-pass.js");
-      const result = await runDecisionComparisonPass(
-        {
-          storage: worker.storage,
-          provider: worker.provider,
-          ...(worker.executable === undefined ? {} : { executable: worker.executable }),
-          ...(worker.admissionDirectory === undefined
-            ? {}
-            : { admissionDirectory: worker.admissionDirectory }),
-          signal,
-          liveWorkPending: foregroundWorkPending(root),
-          now: () => new Date(),
-        },
-        seen,
-      );
+      const { result, looked } = await residentJudgment(worker, "decision_comparison", signal);
+      if (looked !== null) seen.look(looked);
       if (tellsSomething(result)) worker.onDecisionComparison?.(result);
       return nextDecisionComparisonPass(result, Date.now());
     },
