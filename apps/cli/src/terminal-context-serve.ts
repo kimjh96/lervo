@@ -149,8 +149,11 @@ function onStopRequest(stop: () => void): void {
   };
   process.on("SIGTERM", once);
   process.on("SIGINT", once);
-  // A server whose parent died must not outlive it and serve beside the next one.
-  if (process.send !== undefined) process.once("disconnect", once);
+  // A server whose parent died must not outlive it and serve beside the next one. The parent can
+  // die before this listens, and `disconnect` is told only once.
+  if (process.send === undefined) return;
+  process.once("disconnect", once);
+  if (!process.connected) once();
 }
 
 /**
