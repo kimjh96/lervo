@@ -4,7 +4,7 @@ import type { ConversationItem, ConversationPageMessage } from "@lervo/session-h
 import { shownItem } from "./delivered";
 import type { LiveAppend } from "./live-append";
 import type { Shown } from "./open-failure";
-import { unwritten } from "./shown-items";
+import { withRows } from "./row-begins";
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { inSavedRows, namedRows, rowOf, type WindowItem } from "./row-names";
 import { applyLatest, applyPage, type ConversationWindow, emptyWindow } from "./window";
@@ -47,12 +47,13 @@ export function withSavedPage(page: ConversationPageMessage): ConversationWindow
  * their own. A page that holds no saved row adds none: it is another part of the conversation.
  */
 function rowsAdded(saved: ConversationWindow, joined: ConversationWindow): string[] {
-  const had = new Set(saved.items.filter((item) => !unwritten(item)).map(rowOf));
-  const first = joined.items.findIndex((item) => had.has(rowOf(item)));
+  const had = new Set(withRows(saved.items).map(rowOf));
+  const rows = withRows(joined.items);
+  const first = rows.findIndex((item) => had.has(rowOf(item)));
   if (first === -1) return [];
-  return joined.items
+  return rows
     .slice(first)
-    .filter((item) => !unwritten(item) && !had.has(rowOf(item)))
+    .filter((item) => !had.has(rowOf(item)))
     .map(({ itemId }) => itemId);
 }
 

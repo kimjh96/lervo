@@ -1,4 +1,8 @@
-import type { ConversationItem, ConversationPageMessage } from "@lervo/session-host-contract";
+import {
+  ANSWER_HELD,
+  type ConversationItem,
+  type ConversationPageMessage,
+} from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { withLivePage, withSavedPage } from "../src/features/conversation/model/live-page";
@@ -101,6 +105,27 @@ describe("a live page over saved rows that lack some of its own (pli_c8d06525)",
     expect(saved.hasEarlier).toBe(true);
     const { window } = withLivePage(saved, earlier(["a", "b", "c"]), "saved", true);
     expect(window.hasEarlier).toBe(true);
+  });
+
+  it("brings no row for a line still being written after a held answer, until it has one", () => {
+    const hold = {
+      kind: "lervo_notice",
+      itemId: "item_1",
+      createdAtMs: 2,
+      code: ANSWER_HELD,
+      parameters: {},
+    } as ConversationItem;
+    const written = (text: string) =>
+      ({ ...item(text, 2), state: "streaming" }) as ConversationItem;
+    const added = (text: string) =>
+      withLivePage(
+        withSavedPage(page(["a"])),
+        { ...page([]), items: [item("a", 0), hold, written(text)] },
+        "saved",
+        true,
+      ).added;
+    expect(added("One line")).not.toContain("item_2");
+    expect(added("One line\nand another")).toContain("item_2");
   });
 
   it("lets nothing arrive above the first saved row, before a person watches, or without a shared row", () => {
