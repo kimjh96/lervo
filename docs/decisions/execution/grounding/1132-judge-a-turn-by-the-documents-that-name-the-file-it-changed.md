@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (a document that names only a folder governs no turn), [ADR-0874](../../knowledge/store/0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (the part that names the file counts for that file)
-Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 5), [ADR-1130](1130-say-where-a-document-speaks-of-a-file-and-name-two-at-most.md) (the place Lervo points at), [ADR-1023](1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md), [ADR-1039](../../knowledge/store/delivery-evidence/1039-leave-a-source-shown-only-in-cut-lines-possibly-read.md)
+Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (a document that names only a folder governs no turn), [ADR-0874](../../knowledge/store/0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (the part that names the file counts for that file), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 5: what governs a change, and what reads it)
+Related: [ADR-1130](1130-say-where-a-document-speaks-of-a-file-and-name-two-at-most.md) (the place Lervo points at), [ADR-1023](1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md), [ADR-1039](../../knowledge/store/delivery-evidence/1039-leave-a-source-shown-only-in-cut-lines-possibly-read.md)
 
 ## Context
 
