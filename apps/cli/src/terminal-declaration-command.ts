@@ -20,7 +20,7 @@ import {
   newTerminalIdentifier,
   terminalEventDraft,
 } from "./terminal-event-coordinates.js";
-import { unstoredPreparationCacheLine } from "./knowledge-query-output.js";
+import { unstoredPreparationCacheReport } from "./knowledge-query-output.js";
 import { inspectTerminalRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
 import {
   readPreparedRepositorySnapshot,
@@ -234,10 +234,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
             repositoryRoot: root,
             io,
           }),
-          keepReadings: (unstored) => {
-            for (const cache of unstored)
-              io.stderr(`${unstoredPreparationCacheLine(cache, "declaration")}\n`);
-          },
+          keepReadings: unstoredPreparationCacheReport(io, "declaration"),
         })
       : [];
     // ADR-0561: `pending_background` claims that lifecycle work remains for Lervo's background
