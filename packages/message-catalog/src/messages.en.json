@@ -147,6 +147,14 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "continuity.residentHealthDamaged.remediation": {
+    "defaultMessage": "Lervo could not read {path} ({cause}): the file is damaged, so whether a knowledge resident runs for this checkout is unknown, not no. Reading it again fails the same way. Move it, with any file beside it whose name starts with the same name, out of the folder; the resident makes a new one at its next write.",
+    "description": "What to do when the record of the background knowledge process is damaged. path is a file relative to the repository, cause SQLite's name for the failure."
+  },
+  "continuity.residentHealthUnread.remediation": {
+    "defaultMessage": "Lervo could not read {path} ({cause}), so whether a knowledge resident runs for this checkout is unknown, not no. The next report reads it again; if it fails again, look at the file its code is about.",
+    "description": "What to do when the record of the background knowledge process does not read. path is a file relative to the repository, cause the failure's fixed code."
+  },
   "freshness.background.confirmed": {
     "defaultMessage": "Confirmed {path} still holds for what the background asked: {reasons}",
     "description": "Line of `lervo knowledge freshness confirm --background` for one question. reasons lists what the document names and what became of it."
@@ -291,6 +299,26 @@
     "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
     "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
   },
+  "instructionCapture.contentWait": {
+    "defaultMessage": "{count, plural, one {# owner message waits} other {# owner messages wait}} to be read for rules, because Lervo could not open a stored rule record ({causes}). The messages stay queued, and Lervo tries again within the hour.",
+    "description": "Attention item, health line, and command line while queued owner messages wait for a stored record that did not open. count is how many wait; causes are the codes the reads failed with, separated by commas."
+  },
+  "instructionCapture.contentWait.step": {
+    "defaultMessage": "Read the stored record again at the next try",
+    "description": "What the knowledge resident does next about owner messages that wait for a stored record that did not open."
+  },
+  "knowledgeBundle.failed": {
+    "defaultMessage": "{code}: Lervo could not rebuild the generated knowledge of {repository}, and it is as it was. Lervo tries again in about an hour.{known, select, true { Detail: {detail}.} other {}}",
+    "description": "Log line of the resident when rebuilding the generated knowledge files failed. code is the fixed failure code and detail is Lervo's own text about it, shown when known is true. repository is a path."
+  },
+  "knowledgeBundle.held": {
+    "defaultMessage": "{code}: Lervo left the generated knowledge of {repository} as it was, because {code, select, repository_owner_hold {the owner holds the repository} knowledge_plan_blocked {its plan is blocked; lervo knowledge refresh names each blocker} other {rebuilding it would change a file that Git tracks or that someone edited; lervo knowledge refresh names each file}}.",
+    "description": "Log line of the resident when the generated knowledge files do not match their sources and Lervo may not rebuild them alone. repository is a path."
+  },
+  "knowledgeBundle.rebuilt": {
+    "defaultMessage": "Rebuilt the generated knowledge of {repository}: {files, plural, one {# file} other {# files}} changed, none of them for Git.",
+    "description": "Log line of the resident when it brought the generated knowledge files, which Git ignores, to the repository's present files. repository is a path."
+  },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
     "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."
@@ -316,7 +344,7 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push."
   },
   "knowledgeGate.hook.gateFailed.person": {
-    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} If this comes back, report this code.",
+    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} If this comes back, report this code.",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push."
   },
   "knowledgeGate.hook.lervoMissing": {
@@ -324,8 +352,12 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push, hook the path of the hook file."
   },
   "knowledgeGate.hook.lervoMissing.person": {
-    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
+    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
+  },
+  "knowledgeStore.contentUnreadNow": {
+    "defaultMessage": "Lervo could not open a stored knowledge record now ({code}). The record may be whole; try again.",
+    "description": "Error when stored knowledge is there and did not open, such as when no file handle is left. code is the fixed code the read failed with."
   },
   "landedReview.findReviewer.doneWhen": {
     "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",

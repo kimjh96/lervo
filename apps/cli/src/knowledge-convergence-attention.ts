@@ -63,7 +63,7 @@ export async function readKnowledgeConvergenceAttention(
       ),
       readConvergenceSource("stage_holds", readConvergenceStageHoldDebt(root)),
       readLocalBaseRecord(root),
-      // A store that does not read is reported by convergence itself.
+      // A store that does not read is reported as `owner_rule_store_unreadable`.
       knowledgeStoreMovePending(root).catch(() => false),
     ]);
   return {

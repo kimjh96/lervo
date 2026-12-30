@@ -31,7 +31,12 @@ export const became = {
   finished: (by: WorkParty) =>
     `you gave its result from ${by.kind === "agent" ? by.workspaceId : "another session"}; stop working on it.`,
   answered: (by: WorkParty) => `${who(by)} answered your question`,
-} as const satisfies Record<WorkElsewhereChange, (by: WorkParty, forOwner?: boolean) => string>;
+  handed: (by: WorkParty, forOwner: boolean | undefined, worker: WorkParty) =>
+    `${actor(by, forOwner)} handed it to ${who(worker)}; leave it to them.`,
+} as const satisfies Record<
+  WorkElsewhereChange,
+  (by: WorkParty, forOwner: boolean | undefined, worker: WorkParty) => string
+>;
 
 /** The conversation the change concerns: where the record waits, or where its worker works. */
 function whereOf({ record, change }: WorkElsewhere): string {
@@ -44,7 +49,7 @@ function line(item: WorkElsewhere, agent: WorkAgent, words: AnswerWords): string
   const record: WorkRecord = item.record;
   const where = whereOf(item);
   const place = where === agent.workspaceId ? "" : ` (in ${where})`;
-  const what = became[item.change](item.by, item.forOwner);
+  const what = became[item.change](item.by, item.forOwner, record.worker);
   const said =
     item.change === "answered" ? answerText(what, words.get(record.itemId) ?? null) : what;
   return `- ${record.itemId} "${record.title}"${place}: ${said}`;

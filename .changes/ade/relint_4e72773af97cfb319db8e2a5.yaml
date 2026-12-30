@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4e72773af97cfb319db8e2a5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Lervo allocates less memory for each message that arrives in a long conversation."

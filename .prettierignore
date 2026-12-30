@@ -2456,8 +2456,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly.md
 # sha256:2953d9b8e546bd62e6c07706353693242a7ee7cfe072516cb80146739287be57
 /docs/specifications/execution/stage-observation-and-performance/prompt-assembly/instructions.md
-# sha256:342bfa4c8328fa881ef9b367ae54f5456c268f7e2c4c6473559cb36b82f75a68
-/docs/specifications/knowledge/instruction-capture/review-and-evaluation.md
 # sha256:b26c28e7851c974875aeb9ac26f2e97de0372a72d876dd95130ad9a4c5246df1
 /docs/specifications/managed-deliberation-budget-and-runner.md
 # sha256:95527e09d65de9e10d6f01f046b2fb5af19e37d5020856500e07a1a3fb44e7f2

@@ -58,6 +58,7 @@ It wins over the values of ADR-1064, because it covers every question. The value
 
 ## Verification
 
+- `packages/repository-knowledge/test/document-freshness-kept-answers.test.ts`: 4,096 kept answers are read, and a file with more is unread.
 - `packages/repository-knowledge-runtime/test/freshness-settled-answers.test.ts`: answered documents in a view are not asked again, also after a linked file changed; a new question about one is asked, also one raised while an earlier answer waited for its review; the same question recorded again, before or after its answer, is closed and asked once; for `linked_document_suspect`, `amended`, and `target_superseded`, an amended commit with the same content is closed and one with other content is asked again; unreadable history, one unreadable receipt, and a damaged registration are reported, and nothing is deleted.
 - With the old lookup put back, the first 3 tests fail, and so do 3 older ones that passed only because of the fixture.
 - `packages/repository-knowledge/test/document-freshness-question.test.ts`: which question an answer closes, which paths a reason names, and that other content there is another finding.

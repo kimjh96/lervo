@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { messageText } from "@lervo/message-catalog";
 import {
+  captureContentWaits,
   requestKnowledgeResidentCycle,
   dismissHeldCapture,
   listQueuedInstructionCaptures,
@@ -87,6 +89,7 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     instructionCandidateApplyAuthority(repositoryRoot),
   ]);
   // ADR-0467: every host assesses its own turns; only the convergence owner applies candidates.
+  const contentWaits = captureContentWaits(queue);
   const report = {
     schemaVersion: 1 as const,
     queuedCount: queue.length,
@@ -99,6 +102,9 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
       enqueuedAt: capture.enqueuedAt,
       attempts: capture.attempts,
       retained: capture.retained === true,
+      ...(capture.contentWait === undefined
+        ? {}
+        : { contentWait: capture.contentWait, nextAttemptAt: capture.nextAttemptAt ?? null }),
     })),
     budget: state.budget,
     lastCycleAt: state.lastCycleAt,
@@ -120,6 +126,14 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
             ? []
             : [
                 `Assessment is blocked: this host has no knowledge convergence delegation (${state.authorityBlocked.queuedCount} queued since ${state.authorityBlocked.since}).`,
+              ]),
+          ...(contentWaits === null
+            ? []
+            : [
+                messageText("instructionCapture.contentWait", {
+                  count: contentWaits.queuedCount,
+                  causes: contentWaits.causes.join(", "),
+                }),
               ]),
           `budget: ${state.budget.assessmentsThisHour} this hour, ${state.budget.assessmentsToday} today, ${state.budget.tokensToday} tokens today`,
           ...(held.length === 0

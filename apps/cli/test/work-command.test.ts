@@ -36,6 +36,7 @@ import { markMemoryShown } from "../src/agent-memory-seen.js";
 import { runPlanCommand } from "../src/plan-command.js";
 import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { standsText } from "../src/work-command-text.js";
 import { checkLearnedFirst } from "../src/work-learned-command.js";
 import type { StartRunner } from "../src/work-wait.js";
 import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-files.js";
@@ -2077,7 +2078,22 @@ describe("lervo work (ADR-0700)", () => {
     );
     expect(titled.code).toBe(1);
     const notTheirs = await at.run(at.orin, "drop", record.itemId);
-    expect(notTheirs).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
+    // Who has it now, so the earlier worker stops (pli_5e788ca3).
+    expect(notTheirs).toMatchObject({
+      code: 1,
+      error: {
+        code: "work_not_yours",
+        message: `It is not your move on this work. It is with ${haru} now.`,
+      },
+    });
+    const taken = handed.record!;
+    const result = { commit: "c".repeat(40), branch: null, verdict: null, messageDigest: null };
+    expect(standsText({ ...taken, with: party(at.juno), result })).toBe(
+      `It is with ${at.juno} now. ${haru} gave its result at ${result.commit}.`,
+    );
+    expect(standsText({ ...taken, with: { kind: "owner" } })).toBe(
+      `It is with the owner now. ${haru} works on it.`,
+    );
     expect(await at.run(at.juno, "drop", record.itemId, "--aside")).toMatchObject({
       code: 0,
       record: { state: "aside" },
@@ -2275,7 +2291,11 @@ describe("lervo work (ADR-0700)", () => {
     ).toMatchObject({ code: 1, error: { code: "work_worker_unknown" } });
     expect(await refused(at.orin, "drop", record.itemId)).toMatchObject({
       code: 1,
-      error: { code: "work_not_yours", message: expect.stringContaining("not your move") },
+      error: {
+        code: "work_not_yours",
+        // Orin holds it and may not drop it, so nobody else is named.
+        message: "It is not your move on this work.",
+      },
     });
   });
 
