@@ -117,6 +117,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
         ...{ createdCommits: [], commitStarts: [] },
       },
       ...{ turnStartedAt: hour(1), sessionDigest: sha256("session"), workId: null, now: hour(3) },
+      ...{ checkoutDigest: sha256("checkout"), record: true },
     });
     expect(end).toMatchObject({
       suspicions: [{ documentPath: DOCUMENT, reasons: [{ target: `path:${RUNTIME}` }] }],
