@@ -263,6 +263,7 @@ export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
 export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
+  answeredQuestions,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -367,6 +368,7 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
+export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,

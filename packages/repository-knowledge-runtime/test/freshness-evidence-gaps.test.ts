@@ -240,7 +240,9 @@ describe("what a judgment is bound to (ADR-1070)", () => {
   });
 
   it("binds a changed file to its bytes although the document links it too", async () => {
-    const { f } = await linkedWitness("See [the runtime](../../src/runtime.ts).");
+    const f = await documented({ says: "See [the runtime](../../src/runtime.ts)." });
+    await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+    await f.commit("add a counter");
     const finding = await findingOf(f, "src/runtime.ts", null);
     expect(finding.connectedPathChanges.map((item) => item.path)).toEqual(["src/runtime.ts"]);
     expect(finding.references.map((item) => item.target)).toContain("src/runtime.ts");

@@ -11,6 +11,7 @@ import {
   confirmDocumentFreshnessSuspicion,
   type DocumentFreshnessConfirmation,
 } from "../src/document-freshness-confirmation.js";
+import type { DocumentFreshnessFindingV1 } from "../src/document-freshness-contract.js";
 import { observeDocumentFreshnessFindings } from "../src/document-freshness-observation.js";
 import { committedPathStates, workingPathStates } from "../src/document-freshness-path-state.js";
 import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-suspicion-files.js";
@@ -51,6 +52,12 @@ function asking(...targets: string[]): DocumentFreshnessSuspectDocument {
     })),
   };
 }
+
+/** The targets a finding asks about, each once: two reasons may name one, as ADR-1125 joins them. */
+const targetsOf = (finding: DocumentFreshnessFindingV1 | undefined) =>
+  finding?.suspicions === undefined
+    ? null
+    : [...new Set(finding.suspicions.map(({ target }) => target.slice("path:".length)))];
 
 /** The agents' checkout and the background's own worktree of the same repository. */
 async function checkoutAndView() {
@@ -96,10 +103,7 @@ async function checkoutAndView() {
       answers: observed.suspicionQueue?.answers,
       complete: observed.complete,
       /** The targets asked about, or null when the document has no suspicion. */
-      asked:
-        observed.findings
-          .find((finding) => finding.documentPath === DOCUMENT)
-          ?.suspicions?.map((reason) => reason.target.slice("path:".length)) ?? null,
+      asked: targetsOf(observed.findings.find((finding) => finding.documentPath === DOCUMENT)),
     };
   };
   let sets = 0;
