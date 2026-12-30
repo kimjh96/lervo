@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d9106b4686a87e34a1e12259"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Take the fixed versions of two Linux libraries, one of which could be cut off from the session bus by a single message"
