@@ -26,11 +26,12 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
-import { shownSources } from "./terminal-turn-shown-text.js";
+import { type ShownIn, shownSources } from "./terminal-turn-shown-text.js";
 
 /**
- * A call showed a part of a source that names a changed path, from the line that names it, or may
- * have shown it cut short or inside other text (ADR-1132). It is no read of the source.
+ * A call showed the whole of a source's part that names a changed path and says something of it, or
+ * may have shown it: cut short, inside other text, only the line that names the path, or a part that
+ * only introduces or lists (ADR-1132). It is no read of the source.
  */
 export interface PartReadStep {
   readonly kind: "part_read" | "possible_part_read";
@@ -89,16 +90,20 @@ export async function turnFileSteps(input: {
   const texts = await Promise.all(
     [...new Set(input.sources)].map(async (path) => ({ path, text: await sourceText(path) })),
   );
-  // A part stands under a key of its own, so its lines never count for its source. Both are looked
-  // for in one pass over what the calls returned.
-  const parts = new Map<string, Omit<PartReadStep, "kind">>();
+  // A part stands under a key of its own, so its lines never count for its source, and the line of it
+  // that names the path under another. All are looked for in one pass over what the calls returned.
+  const parts = new Map<string, LookedForPart>();
   const looked = texts.flatMap(({ path, text }) => {
     if (text === null) return [];
     const named = input.changed.flatMap((names) =>
-      partsNaming(text, names).map((part) => {
-        const key = `${path}\n${parts.size}`;
-        parts.set(key, { source: path, names });
-        return { path: key, text: part };
+      partsNaming(text, names).flatMap((part) => {
+        const looksFor = (looked: string, proves: boolean, all: boolean) => {
+          const key = `${path}\n${parts.size}`;
+          parts.set(key, { source: path, names, proves, all });
+          return { path: key, text: looked, whole: true };
+        };
+        const whole = looksFor(part.text, part.says, true);
+        return part.line === part.text ? [whole] : [whole, looksFor(part.line, false, false)];
       }),
     );
     return [{ path, text }, ...named];
@@ -123,10 +128,7 @@ export async function turnFileSteps(input: {
           else if (call.kind === "write" && result.error === false)
             steps.push({ kind: "write", paths: call.paths });
         const found = shown.shownIn(result.output);
-        steps.push(
-          ...shownSteps(found.shown, "read", "part_read", parts),
-          ...shownSteps(found.possible, "possible_read", "possible_part_read", parts),
-        );
+        steps.push(...shownSteps(found, parts));
       }
     },
   );
@@ -134,25 +136,49 @@ export async function turnFileSteps(input: {
   if (!read.whole) return { status: "unknown", reason: "transcript_truncated" };
   const unjudged = new Set([
     ...unreadable,
-    ...shown.unjudged.map((key) => parts.get(key)?.source ?? key),
+    ...shown.unjudged.flatMap((key) => {
+      const part = parts.get(key);
+      if (part === undefined) return [key];
+      return part.all ? [part.source] : [];
+    }),
   ]);
   return { status: "observed", steps, unjudged: [...unjudged].sort() };
 }
 
-/** The steps of what one result showed: its sources together, then each part apart. */
-function shownSteps(
-  keys: readonly string[],
-  whole: "read" | "possible_read",
-  part: PartReadStep["kind"],
-  parts: ReadonlyMap<string, Omit<PartReadStep, "kind">>,
-): TurnFileStep[] {
-  const paths = keys.filter((key) => !parts.has(key));
+/** A part of a source that calls are searched for. */
+interface LookedForPart {
+  readonly source: string;
+  readonly names: string;
+  /** Whether showing it shows what the source says there of the path. */
+  readonly proves: boolean;
+  /** Whether it is all of the part, and not only its line that names the path. */
+  readonly all: boolean;
+}
+
+/** The steps of what one result showed: its sources together, then each part it names once. */
+function shownSteps(found: ShownIn, parts: ReadonlyMap<string, LookedForPart>): TurnFileStep[] {
+  const sources = (keys: readonly string[], kind: "read" | "possible_read"): TurnFileStep[] => {
+    const paths = keys.filter((key) => !parts.has(key));
+    return paths.length === 0 ? [] : [{ kind, paths }];
+  };
+  const named = new Map<string, PartReadStep>();
+  for (const [keys, whole] of [
+    [found.shown, true],
+    [found.possible, false],
+  ] as const)
+    for (const key of keys) {
+      const part = parts.get(key);
+      if (part === undefined) continue;
+      const { source, names } = part;
+      const read = whole && part.proves;
+      const known = `${source}\n${names}`;
+      if (read || !named.has(known))
+        named.set(known, { kind: read ? "part_read" : "possible_part_read", source, names });
+    }
   return [
-    ...(paths.length === 0 ? [] : [{ kind: whole, paths }]),
-    ...keys.flatMap((key) => {
-      const found = parts.get(key);
-      return found === undefined ? [] : [{ kind: part, ...found }];
-    }),
+    ...sources(found.shown, "read"),
+    ...sources(found.possible, "possible_read"),
+    ...named.values(),
   ];
 }
 

@@ -103,8 +103,43 @@ it("counts lines once and finds each file's own line in one text", () => {
   expect(lines.map((place) => place?.line)).toEqual([1, 3, 4]);
 });
 
-it("gives every part that names the file, from the line that names it", () => {
-  const text = `Start.\nNow \`${FILE}\` owns\nit.\n\n- ${FILE}x\n- ${FILE}\n- other\n`;
-  expect(partsNaming(text, FILE)).toEqual([`Now \`${FILE}\` owns\nit.`, `- ${FILE}`]);
+it("gives the whole of every part that names the file, with the line that does", () => {
+  const text = `Start.\nNow \`${FILE}\` owns\nit.\n\n- ${FILE}x\n- ${FILE} is\n  one.\n- other\n`;
+  expect(partsNaming(text, FILE)).toEqual([
+    { text: `Start.\nNow \`${FILE}\` owns\nit.`, line: `Now \`${FILE}\` owns`, says: true },
+    { text: `- ${FILE} is\n  one.`, line: `- ${FILE} is`, says: true },
+  ]);
   expect(partsNaming("Nothing.\n", FILE)).toEqual([]);
+});
+
+it("ends a part at a heading or a table row, however close they stand", () => {
+  const row = `| ${FILE} | Owns it. |`;
+  const text = `# Title\nIt is ${FILE}.\n${row}\n| b | c |\nAnd ${FILE}\nagain.\n## ${FILE} alone\nWords.\n`;
+  expect(partsNaming(text, FILE).map((part) => part.text)).toEqual([
+    `It is ${FILE}.`,
+    row,
+    `And ${FILE}\nagain.`,
+    `## ${FILE} alone`,
+  ]);
+});
+
+it("finds a long part whole, past what a place's words hold", () => {
+  const lines = Array.from({ length: 20 }, (_, at) => `Line ${at} of a wrapped paragraph.`);
+  const text = [...lines, `It names ${FILE}.`, ...lines].join("\n");
+  expect(partsNaming(`Before.\n\n${text}\n\nAfter.\n`, FILE)[0]?.text).toBe(text);
+});
+
+it.each([
+  ["a sentence", `Only \`${FILE}\` opens the store.`, true],
+  ["a table row", `| \`${FILE}\` | Opens the store. |`, true],
+  ["a table row of names", `| \`${FILE}\` | \`dist/store.js\` |`, true],
+  ["a table row of the path alone", `| \`${FILE}\` |  |`, false],
+  ["a heading", `## What \`${FILE}\` opens`, false],
+  ["an item that introduces others", `- \`${FILE}\` has two rules:`, false],
+  ["an item that introduces others in bold", `- **\`${FILE}\` has two rules:**`, false],
+  ["a path alone", `- \`${FILE}\``, false],
+  ["a bare path", FILE, false],
+  ["paths alone", `- \`${FILE}\`, [the other](../src/b.ts)`, false],
+])("tells whether %s says something of the file", (_what, part, says) => {
+  expect(partsNaming(part, FILE)).toMatchObject([{ says }]);
 });

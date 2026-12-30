@@ -636,6 +636,74 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
     expect(await seen(`docs/storage.md names ${changed}`)).toMatchObject({ steps: [] });
   });
 
+  describe("a part whose rule stands on another line than the path (ADR-1132)", () => {
+    const changed = "apps/cli/src/store.ts";
+    const rule = "Never open the store twice from any other place,";
+    const seen = async (body: string, content: string, changes = changed) => {
+      const repo = await checkout();
+      await writeFile(repo.storage, `${storageText}\n\n${body}\n`);
+      const { start, end } = await transcript(
+        "",
+        called("msg_1", "Bash", { command: "grep -rn store.ts docs" }, { content }),
+      );
+      const steps = await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: repo.root,
+        sources: [repo.storage],
+        changed: [changes],
+      });
+      return steps.status === "observed"
+        ? {
+            kinds: steps.steps
+              .map((step) => step.kind)
+              .filter((kind) => kind.endsWith("part_read")),
+            unjudged: steps.unjudged.length,
+          }
+        : steps;
+    };
+    it.each([
+      ["a wrapped paragraph", [rule, "says the owner of the file", `\`${changed}\`.`], 2],
+      ["a wrapped item", [`- ${rule}`, `  than \`${changed}\`.`], 1],
+      ["an item over its rules", [`- \`${changed}\`:`, `  - ${rule}`], 0],
+      ["a heading over its rule", [`## \`${changed}\``, "", rule], 0],
+    ])("does not know whether %s was read from the line of the path", async (_what, body, at) => {
+      const line = `docs/storage.md:9:${body[at]}`;
+      expect(await seen(body.join("\n"), line)).toEqual({
+        kinds: ["possible_part_read"],
+        unjudged: 0,
+      });
+    });
+    it("takes a wrapped part as read once all of it was shown, and not before", async () => {
+      const body = [
+        rule,
+        "and close it before the lease ends,",
+        "as every writer of it does",
+        `in ${changed}.`,
+      ];
+      const shown = (lines: readonly string[]) => seen(body.join("\n"), lines.join("\n"));
+      expect(await shown(body)).toEqual({ kinds: ["part_read"], unjudged: 0 });
+      expect(await shown(body.slice(0, 3))).toEqual({ kinds: [], unjudged: 0 });
+      expect(await shown(body.slice(1))).toEqual({ kinds: ["possible_part_read"], unjudged: 0 });
+    });
+    it("takes a part as read whose first line names the path, once the rest was shown too", async () => {
+      const body = [
+        `Only ${changed} may open the store,`,
+        "and it closes it before the lease ends.",
+      ];
+      expect(await seen(body.join("\n"), body.join("\n"))).toEqual({
+        kinds: ["part_read"],
+        unjudged: 0,
+      });
+    });
+    it("does not leave a source unjudged for a short line of a part it can judge", async () => {
+      const body = `${rule} says the owner of\n\`src/a.ts\`.`;
+      expect(await seen(body, "nothing of it", "src/a.ts")).toEqual({ kinds: [], unjudged: 0 });
+      expect(await seen("- `src/a.ts`", "", "src/a.ts")).toEqual({ kinds: [], unjudged: 1 });
+    });
+  });
+
   it("keeps a source unjudged when its part is too short to be told from other text", async () => {
     const repo = await checkout();
     await writeFile(repo.storage, `${storageText}\n\n- \`src/a.ts\`\n`);
