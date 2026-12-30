@@ -48,12 +48,21 @@ function resident(root: string, admissionDirectory: string, turn: () => Promise<
       verdict: () => null,
     },
   );
-  const step = { moved: vi.fn(), waiting: vi.fn(), end: () => undefined };
+  let wait: "none" | "waits" | "over" = "none";
+  const step = { moved: () => undefined, waiting: vi.fn(), end: () => undefined };
   return {
     turns,
-    cycle: () => cycle.run(step, turns.whileCycleWorks),
-    /** A cycle moves when it starts and again once it has the slot. */
-    hasSlot: () => step.moved.mock.calls.length > 1,
+    cycle: () =>
+      cycle.run(step, (work, ends) =>
+        turns.whileCycleWorks(work, (turn) => {
+          const ended = ends(turn);
+          wait = "waits";
+          void ended.then(() => (wait = "over"));
+          return ended;
+        }),
+      ),
+    /** The cycle's wait for the turn in flight; its bound counts from "waits" on. */
+    turnWait: () => wait,
     waits: () => step.waiting.mock.calls.length > 0,
   };
 }
@@ -105,11 +114,14 @@ it("gives the host's slot to another repository when its own turn does not end",
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const heldOff = hung.cycle();
-  await until(hung.hasSlot);
+  await until(() => hung.turnWait() === "waits");
   const waiting = other.cycle();
   await until(other.waits);
-  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
+  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS - 1);
+  expect(hung.turnWait()).toBe("waits");
   expect(worked).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  await until(() => hung.turnWait() === "over");
 
   await expect(passUntilSettled(heldOff)).resolves.toEqual({
     status: "busy",
