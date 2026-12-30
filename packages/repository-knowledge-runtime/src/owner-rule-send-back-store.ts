@@ -10,6 +10,7 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
   MAXIMUM_SEND_BACKS,
+  PROMISE_UNASKED_REASONS,
   type RuleSendBack,
   type RuleSendBackRecord,
 } from "./owner-rule-send-back-record.js";
@@ -40,8 +41,22 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const OUTCOMES = new Set<unknown>(["pending", "kept", "broken_again"]);
 const SOURCES = new Set<unknown>(["line_check", "turn_judgment"]);
 const PARTS = new Set<unknown>(["turn", "after_hold"]);
+const UNASKED = new Set<unknown>(PROMISE_UNASKED_REASONS);
 const isRange = (value: unknown): value is { start: number; end: number } =>
   isObject(value) && Number.isSafeInteger(value.start) && Number.isSafeInteger(value.end);
+
+const isTime = (value: unknown) => value === undefined || typeof value === "string";
+const isPromise = (value: unknown): boolean =>
+  isObject(value) &&
+  typeof value.agentId === "string" &&
+  typeof value.endedAt === "string" &&
+  Number.isSafeInteger(value.through) &&
+  Array.isArray(value.quotes) &&
+  value.quotes.length > 0 &&
+  value.quotes.every((quote) => typeof quote === "string") &&
+  isTime(value.asking) &&
+  (value.checks === undefined || Number.isSafeInteger(value.checks)) &&
+  (value.unasked === undefined || UNASKED.has(value.unasked));
 
 function sendBackOf(value: unknown): RuleSendBack | null {
   if (
@@ -68,7 +83,9 @@ function sendBackOf(value: unknown): RuleSendBack | null {
     (value.deliveredAt !== undefined && typeof value.deliveredAt !== "string") ||
     (value.deliveredOffset !== undefined && !Number.isSafeInteger(value.deliveredOffset)) ||
     (value.at !== undefined && !Number.isSafeInteger(value.at)) ||
-    (value.endedAt !== undefined && typeof value.endedAt !== "string")
+    !isTime(value.endedAt) ||
+    !isTime(value.coveredAt) ||
+    (value.promise !== undefined && !isPromise(value.promise))
   )
     return null;
   return value as unknown as RuleSendBack;

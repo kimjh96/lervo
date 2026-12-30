@@ -1,3 +1,4 @@
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +16,7 @@ import {
   undeliveredRuleIds,
   withJudgedWords,
   type JudgedWords,
+  type RuleSendBack,
   type RuleSendBackRecord,
 } from "../src/owner-rule-send-back-record.js";
 
@@ -445,5 +447,46 @@ describe("the line check's cursor (ADR-0854)", () => {
       start: 0,
       end: 400,
     });
+  });
+});
+
+describe("a send-back of promises (ADR-1118)", () => {
+  const work = { agentId: "agt_noel", endedAt: now.toISOString(), through: 7 };
+  const promised = (record: RuleSendBackRecord, quote: string, at: number) => {
+    const found = broke(TURN_PROMISE_REQUIREMENT_ID, quote, at);
+    return withJudgedWords(
+      record,
+      judged({
+        subjects: new Map([[TURN_PROMISE_REQUIREMENT_ID, "Every promise has a record."]]),
+        violations: [found],
+        send: [found],
+        promise: { ...work, quotes: [quote] },
+      }),
+    );
+  };
+
+  it("stands for its own promise alone, since a record may cover it before it is told", () => {
+    const one = promised(emptySendBackRecord("claude", now), "I will count again.", 40);
+    const two = promised(one, "I will report tomorrow.", 400);
+    expect(two.sendBacks.map(({ quote }) => quote)).toEqual([
+      "I will count again.",
+      "I will report tomorrow.",
+    ]);
+    // The same promise judged again adds nothing.
+    expect(promised(two, "I will report tomorrow.", 400).sendBacks).toHaveLength(2);
+  });
+
+  it("takes no other break's place in a denial while it waits to be asked again", () => {
+    let record = emptySendBackRecord("claude", now);
+    for (let at = 1; at <= SEND_BACKS_PER_DENIAL; at += 1)
+      record = promised(record, `Promise ${at}.`, at);
+    const found = broke(LANGUAGE, "Now the diffs.", 500);
+    record = withJudgedWords(record, judged({ violations: [found], send: [found] }));
+    const waits = ({ promise }: RuleSendBack) => promise !== undefined;
+    const { record: told, taken } = takeUndelivered(record, later(1_000), 600, noneEnded, waits);
+    expect(taken.map(({ ruleId }) => ruleId)).toEqual([LANGUAGE]);
+    const again = takeUndelivered(told, later(2_000), 700, noneEnded, waits);
+    expect(again).toEqual({ record: told, taken: [] });
+    expect(takeUndelivered(told, later(3_000), 800, noneEnded).taken).toHaveLength(3);
   });
 });

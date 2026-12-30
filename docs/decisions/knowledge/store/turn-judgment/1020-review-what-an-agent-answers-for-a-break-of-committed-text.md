@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0968](0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (what a told break asks for, what a turn's end does, and what became of a break), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
-Amended by: [ADR-1041](1041-tell-every-open-break-of-committed-text-in-one-denied-call.md) (the command that names the breaks a text only counts)
+Amended by: [ADR-1041](1041-tell-every-open-break-of-committed-text-in-one-denied-call.md) (the command that names the breaks a text only counts), [ADR-1123](../delivery-evidence/1123-follow-a-break-of-committed-text-where-its-agent-went.md) (the end asks in other checkouts)
 Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), [the encapsulation convention](../../../../foundation/code-convention/encapsulation.md), pli_df357e76bbf6eb5c1d0c41eb
 
 ## Context

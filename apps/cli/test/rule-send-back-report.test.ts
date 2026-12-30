@@ -60,7 +60,7 @@ describe("the send-back report (ADR-0854)", () => {
     expect(summary.sendBacks.map((sent) => sent.quote)).toEqual(["a", "b", "e", "c", "d"]);
     const lines = formatSendBackSummary(summary);
     expect(lines[0]).toBe(
-      "Rule send-backs (ADR-0854): 5 in 2 sessions: 1 kept after, 1 broken again after, 1 delivered with no judged words since, 1 not delivered: no tool call since, 1 not delivered: their rule has ended.",
+      "Rule send-backs (ADR-0854): 5 in 2 sessions: 1 kept after, 1 broken again after, 1 delivered with no judged words since, 1 not delivered: no tool call since, 1 not delivered: their rule has ended, 0 not delivered: a record opened since covers them.",
     );
     expect(lines[1]).toContain("1 session records could not be read; their send-backs are unknown");
     expect(lines[2]).toContain("2 stretches (600 bytes) of words were not judged");

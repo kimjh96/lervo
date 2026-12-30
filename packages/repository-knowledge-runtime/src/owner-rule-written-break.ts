@@ -57,6 +57,8 @@ export interface WrittenAnswer {
   at: string;
   /** Its reason, or how it was corrected. */
   words?: string;
+  /** The commit it named as holding the correction, when that is not on the line's own branch. */
+  correctedIn?: string;
   /** Files it named as showing that. */
   see?: string[];
   /** Other owner rules it named as asking for what the place does. */
