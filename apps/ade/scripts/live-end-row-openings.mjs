@@ -26,12 +26,12 @@ const ARRIVES = {
 };
 
 /**
- * Brings one row to the live end with `calls`, a few frames apart, and holds its entrance at each of
- * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether the row was there
+ * Brings rows to the live end with `calls`, a few frames apart, and holds their entrances at each of
+ * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether a row was there
  * before the last call, and for each part how far the newest row there before has risen and how tall
- * the arriving row stands.
+ * the arriving rows stand together.
  */
-const holdArrival = (page, calls) =>
+export const holdArrival = (page, calls) =>
   page.evaluate(
     async ([arriving, rows, parts]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -50,8 +50,10 @@ const holdArrival = (page, calls) =>
       const [call, ...given] = last;
       globalThis.__mainArea[call](...given);
       while (newest() === before) await frame();
-      const row = newest();
-      const moves = row.getAnimations();
+      const arrived = [...document.querySelectorAll(rows)].filter(
+        (row) => Number(row.dataset.index) > Number(before.dataset.index),
+      );
+      const moves = arrived.flatMap((row) => row.getAnimations());
       // A motion waits paused for the frame that first shows it, and one paused before is let run.
       while (moves.some(({ startTime }) => startTime === null)) await frame();
       for (const move of moves) move.pause();
@@ -64,13 +66,32 @@ const holdArrival = (page, calls) =>
         held.push({
           part,
           rose: rested - before.getBoundingClientRect().top,
-          height: row.getBoundingClientRect().height,
+          height: arrived.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
         });
       }
       return { early, moves: moves.length, held };
     },
     [calls, ROWS, HELD_AT],
   );
+
+/** Asserts of what `holdArrival` answered that the arriving rows opened their space as they came. */
+export function openedTheirSpace(name, { early, moves, held }) {
+  const told = `${name}: ${JSON.stringify(held)}`;
+  assert.ok(!early, `${told}: the row was there before it had anything to show`);
+  assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+  const [start, , half, end] = held;
+  assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
+  assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
+  assert.ok(
+    half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
+    `${told}: the rows were not on their way halfway through`,
+  );
+  for (const { rose, height } of held)
+    assert.ok(
+      Math.abs(rose - height) <= DOWN_TOLERANCE,
+      `${told}: the rows rose by another height than the row's`,
+    );
+}
 
 /**
  * What makes a reply's row taller while it opens, the least it must add to judge, in px, and what
@@ -147,22 +168,7 @@ export const rowOpeningChecks = (theme, open) => [
     `a ${kind} that arrives at the live end opens its space as it fades in, in ${theme}`,
     async (page) => {
       await open(page);
-      const { early, moves, held } = await holdArrival(page, calls);
-      const told = `${theme}, ${kind}: ${JSON.stringify(held)}`;
-      assert.ok(!early, `${told}: the row was there before it had anything to show`);
-      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
-      const [start, , half, end] = held;
-      assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
-      assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
-      assert.ok(
-        half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
-        `${told}: the rows were not on their way halfway through`,
-      );
-      for (const { rose, height } of held)
-        assert.ok(
-          Math.abs(rose - height) <= DOWN_TOLERANCE,
-          `${told}: the rows rose by another height than the row's`,
-        );
+      openedTheirSpace(`${theme}, ${kind}`, await holdArrival(page, calls));
     },
   ]),
   ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
