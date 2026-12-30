@@ -41,6 +41,7 @@ Writing them had a cost. Each `Stop` of an agent queued its turn. The resident r
 - Judging a lesson by its effect is not built. ADR-0693 said that already; now no record suggests otherwise. How often a mistake is repeated after its lesson is still measured from send-backs ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)).
 - The private files of turns that were queued at the upgrade stay in `.lervo/state/knowledge/agent-memory/queue/` of a checkout. Nothing reads them, and nothing adds to them. On 2026-12-31 the largest of six repositories on the owner's Mac held 80, and all six together 488 KB. An earlier release that is installed again removes them a day after they were written.
 - A host that does not own convergence does more in a cycle in which nothing is due: it looks at each part. How long that takes was not measured. On 2026-12-31 the latest cycle of each of the eight repositories on the owner's Mac ran as the owner.
+- On such a host, a worker lock file that names no process now ends every cycle with that error. Before, it did so only when a turn waited in a queue.
 
 ## Code
 
