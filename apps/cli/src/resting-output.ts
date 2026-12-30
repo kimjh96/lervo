@@ -14,12 +14,15 @@ export const RESTING_OUTPUT_LIMITS: RestingOutputLimits = {
   restMs: 6 * 60 * 60 * 1000,
 };
 
-/** A worktree Lervo made for an agent, with the worktrees that agent made inside it. */
+/**
+ * A worktree Lervo made for an agent, with the worktrees that agent made inside it, or the files a
+ * close carried out of one (ADR-1122).
+ */
 export interface OutputPlace {
   readonly worktree: string;
   /** The place itself and every registered worktree inside it. */
   readonly worktrees: readonly string[];
-  /** When a session was last prepared in it, or its coordination record last changed. */
+  /** When a session was last prepared in it, its coordination record last changed, or it closed. */
   readonly usedAt: number;
 }
 
@@ -38,12 +41,12 @@ export interface PlaceLook {
   readonly marked: readonly Omit<PlaceOutput, "bytes">[];
 }
 
-export interface RestingOutputPort {
-  /** Every place on this host; `unread` counts the projects whose places could not be read. */
-  places(): Promise<{ readonly places: readonly OutputPlace[]; readonly unread: number }>;
+export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
+  /** Every place on this host; `unread` counts what of its places could not be read. */
+  places(): Promise<{ readonly places: readonly Place[]; readonly unread: number }>;
   /** Tells whether a process works in a place, from one reading of the process table. */
   processes(): Promise<(worktree: string) => boolean>;
-  look(place: OutputPlace): Promise<PlaceLook>;
+  look(place: Place): Promise<PlaceLook>;
   measure(output: Omit<PlaceOutput, "bytes">): Promise<number>;
   /** Removes the directory; throws when it stayed. */
   clear(output: PlaceOutput): Promise<void>;
@@ -69,20 +72,21 @@ export interface RestingOutputOutcome {
   readonly restsAt: number | null;
 }
 
-interface RestingPlace {
-  readonly place: OutputPlace;
+interface RestingPlace<Place extends OutputPlace> {
+  readonly place: Place;
   readonly usedAt: number;
   readonly outputs: readonly PlaceOutput[];
 }
 
-type Resting = RestingPlace | "in_use" | { readonly restsAt: number };
+type Resting<Place extends OutputPlace> =
+  RestingPlace<Place> | "in_use" | { readonly restsAt: number };
 
-async function restingPlace(
-  port: RestingOutputPort,
-  place: OutputPlace,
+async function restingPlace<Place extends OutputPlace>(
+  port: RestingOutputPort<Place>,
+  place: Place,
   works: (worktree: string) => boolean,
   restMs: number,
-): Promise<Resting> {
+): Promise<Resting<Place>> {
   if (works(place.worktree)) return "in_use";
   // A time ahead of the clock counts as now, so that no place is waited for longer than the rest.
   const recent = (usedAt: number) => ({ restsAt: Math.min(usedAt, port.now()) + restMs });
@@ -96,9 +100,9 @@ async function restingPlace(
 }
 
 /** What is still marked in the place, or null once something used it since it was looked at. */
-async function stillMarked(
-  port: RestingOutputPort,
-  { place, usedAt }: RestingPlace,
+async function stillMarked<Place extends OutputPlace>(
+  port: RestingOutputPort<Place>,
+  { place, usedAt }: RestingPlace<Place>,
 ): Promise<ReadonlySet<string> | null> {
   const look = await port.look(place);
   if (Math.max(place.usedAt, look.usedAt) !== usedAt) return null;
@@ -115,9 +119,9 @@ const bytesOf = (outputs: readonly PlaceOutput[]) =>
  * Clears a place's output, the largest first, while `over` bytes are to go. `used` says it
  * turned out to be in use, and nothing more of it was touched.
  */
-async function clearPlace(
-  port: RestingOutputPort,
-  resting: RestingPlace,
+async function clearPlace<Place extends OutputPlace>(
+  port: RestingOutputPort<Place>,
+  resting: RestingPlace<Place>,
   over: number,
 ): Promise<{ freed: number; cleared: number; failed: number; used: boolean }> {
   const done = { freed: 0, cleared: 0, failed: 0, used: false };
@@ -146,13 +150,13 @@ async function clearPlace(
  * Clears marked output until what is left in resting places is within the bound: the place at rest
  * longest first, and its largest directory first. What cannot be read is left and counted.
  */
-export async function boundRestingOutput(
-  port: RestingOutputPort,
+export async function boundRestingOutput<Place extends OutputPlace>(
+  port: RestingOutputPort<Place>,
   limits: RestingOutputLimits = RESTING_OUTPUT_LIMITS,
 ): Promise<RestingOutputOutcome> {
   const { places, unread } = await port.places();
   const count = { cleared: 0, inUse: 0, recent: 0, unread, failed: 0 };
-  const resting: RestingPlace[] = [];
+  const resting: RestingPlace<Place>[] = [];
   let restsAt: number | null = null;
   const works = await port.processes();
   for (const place of places) {

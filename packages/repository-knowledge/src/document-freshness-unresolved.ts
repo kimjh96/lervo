@@ -255,14 +255,24 @@ export async function markDocumentUnlinkedTold(
   );
 }
 
+/** What a session's next turn is told of its earlier ones. */
+export interface DocumentFreshnessTurnDelta {
+  /** The summary-set change the newest turn end reported without blocking. */
+  summary: string | null;
+  /** The documents still suspect. */
+  lines: string[];
+  /** The documents the newest turn end left unlinked; told once. */
+  unlinked: DocumentUnlinkedLine | null;
+}
+
 /**
  * ADR-0716 section 6: the next turn's delta after a turn end. For a turn that ended with open
  * suspicions it lists the session's `unresolved` turn-end entries no later set decided and whose
  * document has not changed since, such as "README.md is still suspect (links
  * docs/architecture/system.md)"; once the queue takes an entry, it is the freshness stage's, and
- * its line drops. A summary-set change the turn end reported without blocking comes first. The
- * documents the turn left unlinked come apart, because their line is told once. A store that cannot
- * be read throws, so that what it holds is unknown and not none.
+ * its line drops. The summary-set change the turn end reported without blocking and the documents it
+ * left unlinked come apart, because only the session's newest turn end holds them. A store that
+ * cannot be read throws, so that what it holds is unknown and not none.
  */
 export async function documentFreshnessTurnDelta(input: {
   stateRoot: string;
@@ -270,7 +280,7 @@ export async function documentFreshnessTurnDelta(input: {
   checkoutRoot?: CheckoutRootOf;
   sessionDigest: string;
   now: Date;
-}): Promise<{ lines: string[]; unlinked: DocumentUnlinkedLine | null }> {
+}): Promise<DocumentFreshnessTurnDelta> {
   const { sets, unreadable } = await readDocumentFreshnessSuspicionStore(input.stateRoot);
   if (unreadable !== null) throw new Error(`the suspicion sets cannot be read: ${unreadable}`);
   const sessionSets = sets.filter(
@@ -296,8 +306,7 @@ export async function documentFreshnessTurnDelta(input: {
     const root = rootOf(set);
     return root === null || changedSinceSuspected(root, document) ? [] : [{ root, document }];
   });
-  const summary = summaryChangeLine(sessionSets, input.now);
-  const lines = summary === null ? [] : [summary];
+  const lines: string[] = [];
   for (const { root, document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {
     const reason =
       document.reasons.find((item) => item.reason !== "target_amended") ?? document.reasons[0]!;
@@ -311,5 +320,9 @@ export async function documentFreshnessTurnDelta(input: {
     lines.push(
       `Lervo: ${more} more document${more === 1 ? " is" : "s are"} still suspect; see lervo knowledge freshness suspects.`,
     );
-  return { lines, unlinked: await unlinkedLine(sets, input) };
+  return {
+    summary: summaryChangeLine(sessionSets, input.now),
+    lines,
+    unlinked: await unlinkedLine(sets, input),
+  };
 }
