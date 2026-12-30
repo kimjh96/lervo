@@ -4,6 +4,7 @@ import type { AgentSummary, ConversationItem } from "@lervo/session-host-contrac
 import { useAgentStore } from "../../../src/features/agents/model";
 import { useRoomStore } from "../../../src/features/conversation/model/room-store";
 import { PAGE_ITEMS } from "../../../src/features/conversation/model/window";
+import { forgetArrivals, withoutArrivals } from "../../../src/features/workspaces/model";
 
 import { itemsOf, words } from "./conversation-items";
 
@@ -41,9 +42,11 @@ function nameAgents(): void {
 
 /**
  * Brings a reply another agent of the conversation wrote `at`, which may be before the rows already
- * there: `roomView` orders every session's items by when they were made.
+ * there: `roomView` orders every session's items by when they were made. It joins what that agent
+ * wrote before, and `watched` marks its row as arriving until it has entered, as the app does for a
+ * session it watches.
  */
-function join(at: number): void {
+function join(at: number, watched = false): void {
   const reply: ConversationItem = {
     kind: "agent_message",
     itemId: `item_${at}`,
@@ -51,8 +54,15 @@ function join(at: number): void {
     state: "complete",
     text: words(1),
   };
-  const lane = { ...MEMBER, window: { items: [reply], hasEarlier: false, hasLater: false } };
-  useRoomStore.setState({ members: { [MEMBER.sessionId]: lane } });
+  const arriving = watched ? [`${MEMBER.sessionId}:${reply.itemId}`] : [];
+  useRoomStore.setState(({ members, arrived }) => {
+    const items = [...(members[MEMBER.sessionId]?.window.items ?? []), reply];
+    const lane = { ...MEMBER, window: { items, hasEarlier: false, hasLater: false } };
+    return { members: { [MEMBER.sessionId]: lane }, arrived: new Set([...arrived, ...arriving]) };
+  });
+  forgetArrivals(arriving, (done) =>
+    useRoomStore.setState(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
+  );
 }
 
 /**

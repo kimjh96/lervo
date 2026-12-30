@@ -26,7 +26,14 @@ import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { useRowKeys } from "./row-keys";
 import { type RowRooms, rowRooms } from "./row-marks";
-import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
+import {
+  firstInFlow,
+  opensItsSpace,
+  OVERSCAN_ROWS,
+  type RowLies,
+  rowLies,
+  withRowsTold,
+} from "./rows-to-mount";
 import { startRoomOf } from "./start-room";
 import { knowsItsPlace, rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
@@ -97,6 +104,8 @@ interface ListView {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
+  /** Whether a row that arrives there opens its space. */
+  opens: (index: number) => boolean;
   /** The marks of a row (`rowMarks`), the same while they stay. */
   marks: RowRooms["marks"];
   /** Measures a row of the list, and one of a page that waits to land. */
@@ -225,6 +234,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     (node: HTMLDivElement | null) => measureMounted(virtualizer, node),
     [virtualizer],
   );
+  const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
   return {
     shown,
     behind,
@@ -233,7 +243,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     rows,
     measure,
     measureWaiting: landing.measure,
-    lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
+    lies,
+    opens: (index) => opensItsSpace(lies(index), index, range, live),
     marks: (index) => rooms.marks(index + behind),
     live,
     placed,

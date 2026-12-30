@@ -48,6 +48,20 @@ export function rowLies(
   return index < first ? "aside" : "flow";
 }
 
+/**
+ * Whether a row that arrives opens its space, as every item that comes to a list does, or takes it
+ * at once. What opens above the first row in view would move the rows being read in each frame until
+ * the list corrected it, and nobody sees it open, so it does so only where the view follows the end.
+ */
+export function opensItsSpace(
+  lies: RowLies,
+  index: number,
+  view: { readonly startIndex: number } | null,
+  live: boolean,
+): boolean {
+  return lies === "flow" && (live || index >= (view?.startIndex ?? 0));
+}
+
 /** The rows as the list was last drawn: those the view showed, and where each mounted one starts. */
 export interface DrawnRows {
   readonly view: { readonly startIndex: number; readonly endIndex: number } | null;

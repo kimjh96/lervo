@@ -21,8 +21,8 @@ interface RowProps {
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
-  /** Whether the view stands at the live end, which it keeps as an arriving row opens. */
-  live: boolean;
+  /** Whether it opens its space as it arrives. */
+  opens: boolean;
   reads: RowReads;
   history: string;
   queued: boolean;
@@ -61,7 +61,7 @@ export const ConversationRow = memo(function ConversationRow(props: RowProps) {
       data-apart={props.lies === "apart" || undefined}
       style={props.lies === "apart" ? { insetBlockStart: props.fromFlow } : undefined}
       arrived={props.arrived}
-      opens={props.live && props.lies === "flow"}
+      opens={props.opens}
     >
       <RowItem item={props.item} reads={props.reads} history={props.history} />
       <Presence className={styles.queued} enterOnMount={false}>

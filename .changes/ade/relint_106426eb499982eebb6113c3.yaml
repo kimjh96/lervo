@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_106426eb499982eebb6113c3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "While you read above the end of a conversation, another agent's message that joins the rows in view opens its space smoothly instead of pushing the rows below it down at once."
