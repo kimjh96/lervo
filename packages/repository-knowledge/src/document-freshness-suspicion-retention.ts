@@ -1,4 +1,5 @@
 import {
+  documentFreshnessEntryAnswered,
   documentFreshnessEntryDecides,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspectDocument,
@@ -64,6 +65,8 @@ function weigh(newestFirst: readonly DocumentFreshnessSuspicionSetV1[]): Weighed
       return !open(document) || !asked(document).every((item) => newer(entries.asks.get(item)));
     });
     for (const document of set.documents) {
+      // It settles nothing else about its document (ADR-1137), so it covers nothing either.
+      if (documentFreshnessEntryAnswered(document)) continue;
       const entries: NewerEntries = byDocument.get(document.documentPath) ?? { asks: new Map() };
       byDocument.set(document.documentPath, entries);
       entries.named ??= set.occurredAt;

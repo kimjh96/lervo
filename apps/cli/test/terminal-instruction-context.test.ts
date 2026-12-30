@@ -42,30 +42,37 @@ it("leaves owner rules to knowledge delivery and reports that the prompt prepare
     preamble: "Lervo compact terminal context.",
     maximumBytes: 4096,
     prompt: "status",
-    optionalLines: ["Find pointer one.", "Find pointer two."],
+    turnLines: [
+      { kind: "pointer", text: "Find pointer one." },
+      { kind: "pointer", text: "Find pointer two." },
+    ],
     sourceSnapshotId: "ksnap_fixture",
   });
   expect(prepared.report.preparedCount).toBe(0);
   expect(prepared.report.status).not.toBe("complete");
   for (const text of ["Respond to the owner in Korean.", "Keep hosts aligned", "omitted for space"])
     expect(prepared.preamble).not.toContain(text);
-  expect(prepared.optionalLineCount).toBe(2);
+  expect(prepared.shownLines).toHaveLength(2);
   expect(prepared.preamble).toBe(
     "Lervo compact terminal context.\n\nFind pointer one.\nFind pointer two.",
   );
 });
 
-it("adds optional lines whole and only while they fit", async () => {
+it("adds a turn's lines whole, only while they fit, and says what it left out (pli_8abcee9f)", async () => {
   const root = await repositoryWithRules(rules);
   const prepared = await prepareTerminalInstructionPreamble({
     root,
     preamble: `Lervo compact terminal context.\n${"Declare the turn last. ".repeat(160)}`,
     maximumBytes: 4096,
     prompt: "status",
-    optionalLines: ["x".repeat(200), "y".repeat(200)],
+    turnLines: [
+      { kind: "summary", text: "x".repeat(200) },
+      { kind: "work", text: "y".repeat(200) },
+    ],
     sourceSnapshotId: "ksnap_fixture",
   });
-  expect(prepared.optionalLineCount).toBe(1);
+  expect(prepared.shownLines).toHaveLength(1);
+  expect(prepared.preamble).toContain("`lervo work list`");
   expect(Buffer.byteLength(prepared.preamble)).toBeLessThanOrEqual(4096);
 });
 
