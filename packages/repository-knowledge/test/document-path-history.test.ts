@@ -23,12 +23,25 @@ vi.mock("../src/document-code-name-history.js", async (original) => {
   };
 });
 
+const failing = vi.hoisted(() => ({ with: null as unknown }));
+vi.mock("../src/document-freshness-resident-git.js", async (original) => {
+  const real = await original<typeof import("../src/document-freshness-resident-git.js")>();
+  return {
+    ...real,
+    residentGit: async (...call: Parameters<typeof real.residentGit>) => {
+      if (failing.with !== null && call[1].includes("rev-list")) throw failing.with;
+      return real.residentGit(...call);
+    },
+  };
+});
+
 const KEPT = ".lervo/state/knowledge/freshness-suspicions/path-history.sqlite";
 const NEVER = "fixtures/never.json";
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
+  failing.with = null;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -217,6 +230,31 @@ describe("reading which paths history held", () => {
     } finally {
       store.close();
     }
+  });
+
+  it.each([
+    [{ killed: true, code: null, signal: "SIGTERM" }, "git_timed_out"],
+    [
+      { killed: true, code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" },
+      "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+    ],
+    [{ killed: false, code: 128 }, "128"],
+    [{ name: "TypeError" }, "TypeError"],
+  ])("keeps what it knows and names the failure (%o)", async (failure, detail) => {
+    const r = await repository(2);
+    await r.ask([NEVER]);
+    await r.commit("new.ts");
+    failing.with = Object.assign(new Error("git failed"), failure);
+    expect(await r.ask(["0/file.ts", "new.ts", NEVER])).toEqual({
+      never: [],
+      undecided: [NEVER, "new.ts"],
+      health: {
+        status: "unavailable",
+        reasonCode: "freshness_path_history_unreadable",
+        detail,
+        waitingDocuments: 0,
+      },
+    });
   });
 
   it("tells a folder from a name that only begins like it", async () => {

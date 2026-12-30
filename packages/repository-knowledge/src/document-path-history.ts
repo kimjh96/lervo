@@ -31,7 +31,8 @@ type Reading = Pick<PathsInHistory, "status" | "detail">;
 /** The code of a failure; its message names folders of this computer, so it is left out. */
 function failureCode(error: unknown): string {
   const { killed, code, name } = error as { killed?: unknown; code?: unknown; name?: unknown };
-  if (killed === true) return TIMED_OUT;
+  // A command stopped for its time has no code; one stopped for its output names that.
+  if (killed === true && (code ?? null) === null) return TIMED_OUT;
   return String(code ?? name ?? "unknown");
 }
 
