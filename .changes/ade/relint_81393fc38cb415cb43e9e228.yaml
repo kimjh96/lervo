@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_81393fc38cb415cb43e9e228"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Show a report an agent writes after its answer in full, where it was folded away behind the answer. One-line closing messages still fold."

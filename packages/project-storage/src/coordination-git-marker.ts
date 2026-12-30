@@ -33,21 +33,21 @@ async function namesDirectory(gitFile: string): Promise<boolean> {
 }
 
 /**
- * Whether Git's discovery from `root` meets a repository: a `.git` directory that holds one, or a
- * `.git` file whose directory still exists. It looks upward on one filesystem, as Git does. A
- * worktree whose Git directory was removed is in none. What cannot be read throws, so that it never
- * reads as outside Git.
+ * The `.git` by which Git's discovery from `root` meets a repository, or null when it meets none: a
+ * directory that holds one, or a file whose directory still exists. It looks upward on one
+ * filesystem, as Git does. A worktree whose Git directory was removed is in none. What cannot be
+ * read throws, so that it never reads as outside Git.
  */
-export async function filesShowRepository(root: string): Promise<boolean> {
+export async function repositoryMarker(root: string): Promise<string | null> {
   let current = await realpath(root);
   const { dev } = await stat(current);
   for (;;) {
     const marker = resolve(current, ".git");
     const found = await present(stat(marker));
-    if (found?.isFile()) return namesDirectory(marker);
-    if (found?.isDirectory() && (await holdsRepository(marker))) return true;
+    if (found?.isFile()) return (await namesDirectory(marker)) ? marker : null;
+    if (found?.isDirectory() && (await holdsRepository(marker))) return marker;
     const parent = dirname(current);
-    if (parent === current || (await stat(parent)).dev !== dev) return false;
+    if (parent === current || (await stat(parent)).dev !== dev) return null;
     current = parent;
   }
 }

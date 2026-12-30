@@ -64,6 +64,24 @@ export function watchTimers(page) {
 }
 
 /**
+ * Gives the page `__until(met, what)`, which waits frame by frame until `met` answers true. What
+ * never comes fails the check after `SETTLE_LIMIT_MS`, naming `what`, instead of holding it for good
+ * (pli_b05b49a2). Call it before the page opens.
+ */
+export function boundWaits(page, limit = SETTLE_LIMIT_MS) {
+  return page.addInitScript((limit) => {
+    globalThis.__until = async (met, what) => {
+      const start = performance.now();
+      while (!met()) {
+        if (performance.now() - start > limit)
+          throw new Error(`waited ${limit} ms in vain for ${what}`);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    };
+  }, limit);
+}
+
+/**
  * Waits until no animation with an end still runs and no timer is due within `within`, for
  * `QUIET_FRAMES` frames in a row. A breath or a sweep, which never ends, does not count, nor does
  * a timer or an animation's end set past `within`. A page that still has work after `limit` fails,

@@ -32,7 +32,7 @@ import {
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { terminalRootsWithin } from "./terminal-roots.js";
 
 const run = promisify(execFile);
 
@@ -123,10 +123,6 @@ export async function requestDecisionComparisons(input: {
     timeoutMs: number,
   ) => Promise<string[]>;
 }): Promise<string | null> {
-  const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-  // Outside a Lervo repository nothing is compared.
-  if (roots === null) return null;
-  const { evidenceRoot, executionRoot } = roots;
   const deadline = Math.min(
     input.until ?? Number.POSITIVE_INFINITY,
     performance.now() + (input.limitMs ?? TERMINAL_HOOK_LIMITS.decisionRequest),
@@ -134,6 +130,10 @@ export async function requestDecisionComparisons(input: {
   const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   try {
     return await withinTerminalDeadline(deadline, "decision_comparison", async () => {
+      const roots = await terminalRootsWithin(input.workingDirectory);
+      // Outside a Lervo repository nothing is compared.
+      if (roots === null) return null;
+      const { evidenceRoot, executionRoot } = roots;
       const paths = decisionPaths(
         executionRoot,
         await (input.listPaths ?? commitPaths)(executionRoot, input.scope, left()),
@@ -245,7 +245,7 @@ async function readCheckout<T>(
   deadline: number,
   use: (found: CheckoutRead) => T,
 ): Promise<T | null> {
-  const roots = await resolveTerminalRoots(workingDirectory).catch(() => null);
+  const roots = await terminalRootsWithin(workingDirectory);
   if (roots === null) return null;
   const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   const store = openDecisionComparisonStore(roots.evidenceRoot, "existing", {

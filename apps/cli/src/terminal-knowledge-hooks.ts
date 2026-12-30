@@ -227,7 +227,7 @@ async function knowledgeHookAnswer(
   const workingDirectory = input.workingDirectory ?? cwd;
   // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
   // read beside the rest.
-  const { ending, recordedEnding } = callEndings(input, provider, workingDirectory, now);
+  const { ending, recordedEnding } = callEndings(input, provider, workingDirectory, now, tell);
   const deny = async (reason: string) =>
     only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
