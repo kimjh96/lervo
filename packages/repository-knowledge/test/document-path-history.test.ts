@@ -279,6 +279,27 @@ describe("reading which paths history held", () => {
     expect(await r.ask(targets)).toEqual(moved);
   });
 
+  it("says what kept the reading from its end, also when another process moved the history", async () => {
+    const r = await repository(3);
+    const targets = ["0/file.ts", NEVER];
+    await r.ask(targets);
+    const next = await r.commit("new.ts");
+    const move = () =>
+      r.inKept((database) => database.exec(`UPDATE read_to SET "commit" = 'other'`));
+    failing.with = { killed: false, code: 128 };
+    between.run = move;
+    expect(await r.ask(targets)).toMatchObject({
+      ...{ never: [], undecided: targets, health: { status: "unavailable", detail: "128" } },
+    });
+    failing.with = null;
+    expect((await r.ask(targets)).never).toEqual([NEVER]);
+    await r.commit("newer.ts");
+    await writeFile(resolve(r.root, ".git/shallow"), `${next}\n`);
+    shallow.askedBeforeTheCut = 1;
+    between.run = move;
+    expect((await r.ask(targets)).health).toMatchObject({ status: "shallow" });
+  });
+
   it("goes on in the next observation when another process added a step first", async () => {
     const r = await repository(2);
     failing.during = () => {

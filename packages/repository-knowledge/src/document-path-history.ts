@@ -139,8 +139,11 @@ export async function pathsInHistory(input: {
     store = openPathHistoryStore(root);
     const { reached, ...reading } = await readUpTo(root, store, target, until);
     const held = store.heldAt(reached, asked);
-    if (held === null) return { held: new Set(inOwn(own)), status: "reading" };
-    return { held: new Set([...held, ...inOwn(own)]), ...reading };
+    const found = new Set([...(held ?? []), ...inOwn(own)]);
+    // The kept history moved since, so nothing here says that a path was never held. What kept the
+    // reading from its end stands, with its code.
+    if (held === null && reading.status === "read") return { held: found, status: "reading" };
+    return { held: found, ...reading };
   } catch (error) {
     return { held: new Set(), status: "unavailable", detail: failureCode(error) };
   } finally {
