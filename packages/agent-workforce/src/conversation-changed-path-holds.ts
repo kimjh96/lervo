@@ -6,7 +6,7 @@ import { lstat } from "node:fs/promises";
 import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import type { ChangedPathHolder } from "./assignment-path-conflict.js";
-import { listAssignments } from "./assignment-state.js";
+import { readAssignment } from "./assignment-state.js";
 import {
   CHANGED_PATHS_HOLD_AFTER_LEASE_MS,
   changesFolder,
@@ -24,14 +24,20 @@ import {
 } from "./conversation-held-change-review.js";
 import { isConversationWorkspace } from "./conversation-workspace.js";
 import { PathScopeIndex } from "./path-scope-index.js";
-import type { WorkforceAssignment } from "./types.js";
-import { readWorkspace } from "./workspace-store.js";
+import { AgentWorkforceError, type WorkforceAssignment } from "./types.js";
+import { readTogetherThenAlone } from "./usable-record.js";
+import { readUsableWorkspaces } from "./workspace-store.js";
 import type { AgentWorkspace } from "./workspace-types.js";
 
-async function directoryExists(path: string | undefined): Promise<boolean> {
+/** Whether a worktree may still stand: true also when nobody could look. */
+async function mayExist(path: string | undefined): Promise<boolean> {
   if (path === undefined) return false;
-  const info = await lstat(path).catch(() => null);
-  return info !== null && info.isDirectory();
+  try {
+    return (await lstat(path)).isDirectory();
+  } catch (error) {
+    // Only a path known to be gone frees what its generation holds.
+    return !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+  }
 }
 
 /**
@@ -51,7 +57,7 @@ async function holds(
     record.baseCommit === workspace.baseCommit &&
     lease !== null &&
     Date.parse(lease.expiresAt) > now.getTime() - CHANGED_PATHS_HOLD_AFTER_LEASE_MS &&
-    (await directoryExists(workspace.ownerWorkspacePath))
+    (await mayExist(workspace.ownerWorkspacePath))
   );
 }
 
@@ -75,6 +81,20 @@ function idleOwnGeneration(
   );
 }
 
+/** An assignment on its own, or undefined when the repository has none of that ID. */
+async function storedAssignment(
+  repositoryRoot: string,
+  assignmentId: string,
+): Promise<WorkforceAssignment | undefined> {
+  try {
+    return await readAssignment(repositoryRoot, assignmentId);
+  } catch (error) {
+    if (error instanceof AgentWorkforceError && error.code === "assignment_not_found")
+      return undefined;
+    throw error;
+  }
+}
+
 /** Who reads the records: the claimant, whose own generations and idle ones never hold. */
 interface HoldingRecordsInput {
   repositoryRoot: string;
@@ -84,49 +104,59 @@ interface HoldingRecordsInput {
   claimantConversationId: string | null;
   /** The claimant's agent, whose idle generations never hold against it; null for none. */
   claimantAgentId: string | null;
-  /** Every assignment, as the claim read them. */
-  assignments: readonly WorkforceAssignment[];
+  /** The assignment a workspace record names, or undefined when there is none. */
+  assignmentOf: (assignmentId: string) => Promise<WorkforceAssignment | undefined>;
+  /** Whether a record's held entries matter to the reader; the others cost only their own file. */
+  concerns: (held: readonly string[]) => boolean;
   now: Date;
+}
+
+interface HoldingRecord {
+  workspace: AgentWorkspace;
+  record: ConversationChangedPaths;
+  held: string[];
 }
 
 /**
  * Each other conversation's generation whose recorded changes hold now, with the entries they
- * hold. It reads only the generations that have a changes file, so a repository where no
- * conversation ever reconciled pays one directory read. A record or file it cannot use holds
- * nothing, and neither does an idle generation of the claimant's own agent.
+ * hold. It reads the changes files first, and then only the workspaces and assignments of the
+ * records that hold an entry the reader is concerned with: a claim that meets no record pays for
+ * the changes files alone, however many generations and assignments the repository ever had. A
+ * record or file it read and cannot use holds nothing, and neither does an idle generation of the
+ * claimant's own agent. One it could not read is read again on its own, and then fails the reader.
  */
-async function holdingRecords(input: HoldingRecordsInput): Promise<
-  {
-    workspace: AgentWorkspace;
-    record: ConversationChangedPaths;
-    held: string[];
-  }[]
-> {
+async function holdingRecords(input: HoldingRecordsInput): Promise<HoldingRecord[]> {
   const folder = changesFolder(input.workforceDirectory);
-  const found: { workspace: AgentWorkspace; record: ConversationChangedPaths; held: string[] }[] =
-    [];
-  for (const workspaceId of await recordIds(folder)) {
-    const workspace = (await readWorkspace(input.repositoryRoot, workspaceId).catch(() => null))
-      ?.workspace;
-    if (
-      workspace === undefined ||
-      !isConversationWorkspace(workspace) ||
-      workspace.conversationId === input.claimantConversationId
-    )
-      continue;
-    const record = await readRecord(folder, workspaceId);
-    const assignment = input.assignments.find(
-      (item) => item.assignmentId === workspace.assignmentId,
-    );
-    if (
-      record === null ||
-      idleOwnGeneration(workspace, assignment, input.claimantAgentId, input.now) ||
-      !(await holds(workspace, record, assignment, input.now))
-    )
-      continue;
-    found.push({ workspace, record, held: heldUncommittedPaths(record).paths });
-  }
-  return found;
+  const records = await readTogetherThenAlone(await recordIds(folder), (workspaceId) =>
+    readRecord(folder, workspaceId),
+  );
+  const concerned = records.flatMap((record) => {
+    if (record === null) return [];
+    const held = heldUncommittedPaths(record).paths;
+    return input.concerns(held) ? [{ record, held }] : [];
+  });
+  if (concerned.length === 0) return [];
+  const workspaces = await readUsableWorkspaces(
+    input.repositoryRoot,
+    concerned.map(({ record }) => record.workspaceId),
+  );
+  const found = await Promise.all(
+    concerned.map(async ({ record, held }): Promise<HoldingRecord | null> => {
+      const workspace = workspaces.get(record.workspaceId);
+      if (
+        workspace === undefined ||
+        !isConversationWorkspace(workspace) ||
+        workspace.conversationId === input.claimantConversationId
+      )
+        return null;
+      const assignment = await input.assignmentOf(workspace.assignmentId);
+      return idleOwnGeneration(workspace, assignment, input.claimantAgentId, input.now) ||
+        !(await holds(workspace, record, assignment, input.now))
+        ? null
+        : { workspace, record, held };
+    }),
+  );
+  return found.filter((item) => item !== null);
 }
 
 /**
@@ -136,13 +166,21 @@ async function holdingRecords(input: HoldingRecordsInput): Promise<
  * worktree no longer changes and names what it saw for the rest.
  */
 export async function readUnsealedChangedPathHolders(
-  input: HoldingRecordsInput & {
+  input: Omit<HoldingRecordsInput, "assignmentOf" | "concerns"> & {
+    /** Every assignment, as the claim read them. */
+    assignments: readonly WorkforceAssignment[];
     /** What the holders' worktrees showed for the entries this claim meets. */
     heldChangeReviews?: readonly HeldChangeReview[];
   },
 ): Promise<ChangedPathHolder[]> {
   const holders: ChangedPathHolder[] = [];
-  for (const { workspace, record, held } of await holdingRecords(input))
+  const records = await holdingRecords({
+    ...input,
+    assignmentOf: async (assignmentId) =>
+      input.assignments.find((item) => item.assignmentId === assignmentId),
+    concerns: (held) => held.length !== 0,
+  });
+  for (const { workspace, record, held } of records)
     for (const entry of reviewedEntries(held, record, input.heldChangeReviews))
       holders.push({
         path: entry.path,
@@ -161,7 +199,7 @@ export async function readUnsealedChangedPathHolders(
  * it; a record rewritten since carries another `recordedAt`, and its review then applies to nothing.
  */
 export async function readHeldChangeCandidates(
-  input: Omit<HoldingRecordsInput, "workforceDirectory" | "assignments"> & {
+  input: Omit<HoldingRecordsInput, "workforceDirectory" | "assignmentOf" | "concerns"> & {
     paths: readonly string[];
   },
 ): Promise<HeldChangeCandidate[]> {
@@ -173,7 +211,8 @@ export async function readHeldChangeCandidates(
   const records = await holdingRecords({
     ...input,
     workforceDirectory: home.workforce,
-    assignments: await listAssignments(input.repositoryRoot, { readOnly: true }),
+    assignmentOf: async (assignmentId) => storedAssignment(input.repositoryRoot, assignmentId),
+    concerns: (held) => overlappingEntries(held, claimed).length !== 0,
   });
   for (const { workspace, record, held } of records) {
     const paths = overlappingEntries(held, claimed);
