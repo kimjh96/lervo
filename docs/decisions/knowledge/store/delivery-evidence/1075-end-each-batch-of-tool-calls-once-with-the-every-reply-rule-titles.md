@@ -51,6 +51,20 @@ A batch's hook input holds every result of its calls. No handler reads them, so 
 
 Limits: the language runs used stand-in hooks that print the installed text, on one short task. A second set by the reviewer started from an English history, 6 runs for each arm. Text in Korean was 0 of 26 without titles, 6 of 12 with titles per call, and 6 of 12 with titles per batch. The two arms with titles wrote no progress lines there, so progress lines after an English history are unknown. The batch hook itself was not measured on an installed release.
 
+## Installed days
+
+Counted from the recorded context of hosted Claude sessions, for each batch after the first one in which the batch hook ran:
+
+| UTC day                         | Batches | One set of titles | None | Two or more |
+| ------------------------------- | ------- | ----------------- | ---- | ----------- |
+| 2026-12-29, the first whole day | 8,156   | 8,112             | 27   | 17          |
+| 2026-12-30, to 12:20Z           | 7,671   | 7,661             | 6    | 4           |
+
+- **54 of 15,827 batches (0.34%) did not have exactly one set.** Most came within minutes of a worktree moving to a commit with other settings, where the batch hook is missing or registered twice. About 10 without titles had no such move, and their cause is unknown.
+- **Language.** Of the lines after a tool result in this project, 2,468 of 2,478 (99.6%) and 1,210 of 1,212 (99.8%) were Korean, above the bar of 90%.
+- **Time.** The `batch` kind ran 10,029 times on 12-29, with a 95th percentile of 300 to 350 ms, over the 200 ms target. The handler's own work took 40 to 50 ms there; the rest is starting the process and asking the server. Tool hooks had the same 95th percentile that day. Putting the titles back on each call would start no fewer processes, so the titles stay here, and the time of every hook is followed in `pli_a7d83800`.
+- **Not counted.** 11,550 batches in sessions where no batch hook was ever seen, among them those of 22 worktrees whose settings lacked it on 12-29 (ADR-1099).
+
 ## Rejected alternatives
 
 - **Tell the handlers with an option, after a release that knows it.** Any CLI from before that release would still refuse the settings.

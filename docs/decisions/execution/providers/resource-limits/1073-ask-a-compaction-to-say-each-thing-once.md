@@ -47,6 +47,23 @@ The last text is chosen. An earlier text asked to leave out what a file or a rec
 
 Limits: one run for each session and text, on one provider version. Of the 20 sessions 19 compacted near 170,000 tokens. Of 272 compactions that day from 10:00 UTC, 26 came past 250,000, up to about 375,000, and that size is hardly measured. The review compacted the same sessions a second time, from each text's own first summary: 231 and 229 of 380 later facts were held, a difference of −0.5 points (95% −3.4 to +2.9). The differences between two runs of the same text were not measured. The blind comparison is a model's judgment, and its count for the same summaries moved between 3 and 11 major items.
 
+## Installed days
+
+Counted on 2026-12-30 over 2,067 compactions of hosted sessions, with the facts used defined as above and a 95% interval over conversations. The size is the session's context when it compacts.
+
+| When                                                   | Up to 250,000 tokens: compactions, facts held | Past 250,000: compactions, facts held |
+| ------------------------------------------------------ | --------------------------------------------- | ------------------------------------- |
+| No instruction (12-27T20:00Z to 12-28T18:30Z)          | 1,066, 74.7% (70.5 to 77.7)                   | 28, 55.3% (41.5 to 65.0)              |
+| This decision's text (to 12-29T04:47Z)                 | 222, 80.8% (77.9 to 84.4)                     | 88, 62.1% (57.3 to 65.8)              |
+| 12-29, the first whole UTC day, mostly ADR-1095's text | 66, 81.6% (76.6 to 90.7)                      | 409, 63.6% (58.8 to 67.6)             |
+| ADR-1095's text, 24 hours                              | 0                                             | 479, 64.4% (58.6 to 68.6)             |
+
+- **The instruction stays.** Within one size, this text held 6.1 points more than none (+2.0 to +11.8) up to 250,000 tokens and 6.8 more (-4.1 to +21.0) past it. For 12-29 the differences are +6.9 (+0.9 to +17.4) and +8.2 (-2.8 to +22.5). No interval lies below zero.
+- **Both sizes together went the other way**, from 73.3% on 12-28 to 65.0% on 12-29, 8.2 points fewer (-14.8 to -0.9). Read without the split, that meets the condition below for taking the instruction back. It is not taken back, because the mix of sizes changed and neither size fell. The share of compactions past 250,000 tokens rose from 6% to 86% between the two days (ADR-1055), and those held fewer facts before the instruction too. Whether the size itself loses facts, or sessions of that size do other work, this count cannot tell.
+- **Sizes and time**, 12-28 beside 12-29, all compactions: the first request wrote 61,412 (53,445 to 66,100) and 61,754 (55,165 to 67,147) tokens; the summary, estimated from its text, had 21,141 (16,073 to 25,038) and 19,212 (14,043 to 23,393); a compaction took 159 (119 to 189) and 152 (111 to 186) seconds.
+- **Within one size the summaries are not shorter.** Beside the time without an instruction, 12-29 had 30,808 tokens against 19,879 up to 250,000, in only 4 sessions, and 17,340 (13,343 to 21,095) against 9,933 (6,574 to 13,110) past it, where a compaction took 138 seconds against 73. The replay above had shown fewer tokens for the same context. Why the installed days differ is not known: they are other sessions at other points of their work.
+- **Limits.** Sessions were observed, not assigned. A lost fact that no agent used later is not counted. No whole UTC day ran on this text alone, because ADR-1095 replaced it after 10 hours and 17 minutes.
+
 ## Rejected alternatives
 
 - **The shorter text.** It would save twice as much, but it lost more facts on both measures.
