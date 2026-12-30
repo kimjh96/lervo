@@ -6,6 +6,7 @@ import { messageText } from "@lervo/message-catalog";
 
 import {
   HOOK_DELIVERY_MISSES,
+  countedSince,
   readHookDeliveryMisses,
   type HookDeliveryMisses,
 } from "./hook-delivery-misses.js";
@@ -64,22 +65,28 @@ export function hookDeliveryUnfinishedAttentionItems(
   const misses = read.kept.misses.filter(({ at }) => Date.parse(at) >= from);
   if (misses.length === 0) return [];
   const causes: Record<string, number> = {};
-  for (const { delivery, cause } of misses) {
+  let all = 0;
+  let untold = 0;
+  for (const { delivery, cause, count } of misses) {
     const name = `${delivery}: ${cause}`;
-    causes[name] = (causes[name] ?? 0) + 1;
+    causes[name] = (causes[name] ?? 0) + count;
+    all += count;
+    if (cause === "not_taken_back") untold += count;
   }
-  const untold = misses.filter(({ cause }) => cause === "not_taken_back").length;
-  const countedFrom = new Date(Math.max(from, Date.parse(read.kept.countedFrom))).toISOString();
+  const countedFrom = countedSince(from, { countedFrom: read.kept.countedFrom, misses });
   return [
     item({
-      count: misses.length,
+      count: all,
       countedFrom,
-      firstAt: misses[0]!.at,
+      firstAt: misses.reduce(
+        (first, each) => (each.firstAt < first ? each.firstAt : first),
+        misses[0]!.firstAt,
+      ),
       since: misses.at(-1)!.at,
       causes,
       untold,
       instruction: messageText("attention.hookDelivery.instruction", {
-        count: misses.length,
+        count: all,
         countedFrom,
         causes: causesText(causes),
         untold,

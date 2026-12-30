@@ -324,8 +324,7 @@ it("leaves the provider's answer room for the rules that end it and the lines th
       provider: "claude",
       workingDirectory: root,
       environment: {},
-      now: new Date(),
-      limits: TERMINAL_HOOK_LIMITS,
+      keeping: { at: new Date(), limits: TERMINAL_HOOK_LIMITS, tell: undefined },
       reading,
       ending: Promise.resolve({
         text: "e".repeat(endingCharacters),

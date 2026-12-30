@@ -34,6 +34,7 @@ import { TERMINAL_HOOK_LIMITS } from "../src/terminal-hook-limits.js";
 import { clockOfTheTest } from "./hook-delivery-fixture.js";
 
 const at = new Date("2026-12-29T09:00:00.000Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
 const later = (ms: number) => new Date(at.getTime() + ms);
 const miss = (cause: UnfinishedCause = "deadline"): UnfinishedDelivery => ({
   delivery: "send_back",
@@ -110,6 +111,7 @@ describe("what a tool call's answer says of it", () => {
     }));
     expect(unfinishedDeliveriesText(own)).toBeNull();
     expect(unfinishedDeliveriesText([])).toBeNull();
+    expect(unfinishedDeliveriesText([{ ...failed, repeated: true }])).toBeNull();
   });
 });
 
@@ -123,8 +125,8 @@ describe("the record of what hooks left unfinished", () => {
     expect(await readHookDeliveryMisses(root)).toEqual({
       countedFrom: at.toISOString(),
       misses: [
-        { at: at.toISOString(), ...miss() },
-        { at: later(1).toISOString(), ...miss("lock") },
+        { firstAt: at.toISOString(), at: at.toISOString(), ...miss(), count: 1 },
+        { firstAt: later(1).toISOString(), at: later(1).toISOString(), ...miss("lock"), count: 1 },
       ],
     });
   });
@@ -138,12 +140,37 @@ describe("the record of what hooks left unfinished", () => {
       countedFrom: later(60_000).toISOString(),
       misses: [{ cause: "lock" }],
     });
-    const many = Array.from({ length: MAXIMUM_HOOK_DELIVERY_MISSES }, () => miss());
-    await record(root, many, new Date(past.getTime() + 1));
-    const full = (await readHookDeliveryMisses(root))!;
-    expect(full.misses).toHaveLength(MAXIMUM_HOOK_DELIVERY_MISSES);
-    expect(full.countedFrom).toBe(full.misses[0]!.at);
-    expect(full.countedFrom).toBe(new Date(past.getTime() + 1).toISOString());
+  });
+
+  it("counts the same miss of one hour in one entry", async () => {
+    const root = await directory();
+    for (const minutes of [0, 10, 59, 60]) await record(root, [miss()], later(minutes * 60_000));
+    expect((await readHookDeliveryMisses(root))!.misses).toMatchObject([
+      { firstAt: at.toISOString(), at: later(59 * 60_000).toISOString(), count: 3 },
+      { firstAt: later(60 * 60_000).toISOString(), count: 1 },
+    ]);
+  });
+
+  // Orin on #3046: 520 misses of a record nobody could read pushed out what no call tells any more.
+  it("drops the oldest past its bound, and what no later call tells last of all", async () => {
+    const root = await directory();
+    await record(root, [miss("not_taken_back"), miss()]);
+    const many = Array.from({ length: MAXIMUM_HOOK_DELIVERY_MISSES }, (_, n) => ({
+      ...miss("failed"),
+      kind: `Error:${n}`,
+    }));
+    await record(root, many, later(1));
+    const { misses, countedFrom } = (await readHookDeliveryMisses(root))!;
+    expect(misses).toHaveLength(MAXIMUM_HOOK_DELIVERY_MISSES);
+    expect(misses[0]).toMatchObject({ cause: "not_taken_back", at: at.toISOString() });
+    // Two were dropped, the last of them at `later(1)`.
+    expect(misses.filter(({ cause }) => cause === "deadline")).toEqual([]);
+    expect(countedFrom).toBe(later(2).toISOString());
+    const [item] = hookDeliveryUnfinishedAttentionItems(
+      await readHookDeliveryAttention(root),
+      later(1_000),
+    );
+    expect(item).toMatchObject({ count: MAXIMUM_HOOK_DELIVERY_MISSES, untold: 1 });
   });
 
   it("starts over from a file nobody can read, counting from then", async () => {
@@ -167,12 +194,13 @@ describe("the record of what hooks left unfinished", () => {
       waited.push(waitMs);
       return withSqliteFileLock(path, async () => undefined, { waitMs });
     };
-    await takeBackUntold(root, "send_back", takeBack, { at, limits });
+    const keeping = { at, limits, tell: undefined };
+    await takeBackUntold(root, "send_back", takeBack, keeping);
     expect(await readHookDeliveryMisses(root)).toBeNull();
-    await whileHeld(path, () => takeBackUntold(root, "send_back", takeBack, { at, limits }));
+    await whileHeld(path, () => takeBackUntold(root, "send_back", takeBack, keeping));
     expect(waited).toEqual([20, 20]);
-    expect((await readHookDeliveryMisses(root))!.misses).toEqual([
-      { at: at.toISOString(), delivery: "send_back", cause: "not_taken_back", kind: "lock" },
+    expect((await readHookDeliveryMisses(root))!.misses).toMatchObject([
+      { delivery: "send_back", cause: "not_taken_back", kind: "lock", count: 1 },
     ]);
   });
 
@@ -185,6 +213,19 @@ describe("the record of what hooks left unfinished", () => {
     await keepHookDeliveryMisses(noRoot, [miss()], keep);
     expect(said).toHaveLength(1);
     expect(said[0]).toMatch(/^hook_delivery_miss_unrecorded \(Error\): .*send_back: deadline/u);
+    expect(said[0]).not.toContain("secret");
+  });
+
+  // Orin on #3046: with both writes failing, the break stayed told and nothing named it.
+  it("is said to be missing for what could not be marked untold, too", async () => {
+    const root = await directory();
+    await mkdir(resolve(root, HOOK_DELIVERY_MISSES), { recursive: true });
+    const said: string[] = [];
+    const keeping = { at, limits: TERMINAL_HOOK_LIMITS, tell: (line: string) => said.push(line) };
+    const failing = () => Promise.reject(new Error("/a/secret/path"));
+    await takeBackUntold(root, "written_send_back", failing, keeping);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^hook_delivery_miss_unrecorded .*written_send_back: not_taken_back/u);
     expect(said[0]).not.toContain("secret");
   });
 });
@@ -221,6 +262,14 @@ describe("the attention report's item for it", () => {
     expect(item!.instruction).not.toContain("lervo knowledge rules violations");
     expect(await reported(root, later(1_000))).toContain("send_back: deadline 2");
     expect(await items(root, later(HOOK_DELIVERY_MISS_RETENTION_MS / 2))).toEqual([]);
+  });
+
+  it("counts an hour that began before the last day whole, and from its first miss", async () => {
+    const root = await directory();
+    await record(root, [miss()]);
+    await record(root, [miss()], later(30 * 60_000));
+    const [item] = await items(root, later(DAY_MS + 60_000));
+    expect(item).toMatchObject({ count: 2, countedFrom: at.toISOString() });
   });
 
   it("names where to read what no later call tells", async () => {

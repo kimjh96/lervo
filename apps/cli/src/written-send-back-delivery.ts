@@ -28,7 +28,7 @@ import {
 
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
 import { hookWentOn, deliverWithin, type HookDelivery } from "./hook-delivery.js";
-import { takeBackUntold } from "./hook-delivery-misses.js";
+import { takeBackUntold, type MissKeeping } from "./hook-delivery-misses.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import {
@@ -71,8 +71,7 @@ const keepSaid = (
 const takeBack = (
   { evidenceRoot, executionRoot }: WrittenCheckout,
   told: readonly ToldWrittenBreak[],
-  at: Date,
-  limits: TerminalHookLimits,
+  keeping: MissKeeping,
 ) =>
   takeBackUntold(
     evidenceRoot,
@@ -84,12 +83,13 @@ const takeBack = (
         (current) => ({ record: current && returnWrittenBreaks(current, told), result: undefined }),
         { waitMs },
       ),
-    { at, limits },
+    keeping,
   );
 
 /** How a delivery or a question goes on: its limits, and whether its hook still waits for it. */
 interface WrittenRun {
   readonly limits: TerminalHookLimits;
+  readonly tell: MissKeeping["tell"];
   waiting(): boolean;
 }
 
@@ -98,7 +98,7 @@ async function deliver(
   session: SendBackSession,
   now: Date,
   room: number,
-  { limits, waiting }: WrittenRun,
+  { limits, tell, waiting }: WrittenRun,
 ): Promise<string | null> {
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const undelivered = record === null ? [] : untoldWrittenBreaks(record);
@@ -149,7 +149,7 @@ async function deliver(
   );
   if (denied === null) return nothingHere();
   if (waiting()) return denied.text;
-  await takeBack({ evidenceRoot, executionRoot }, denied.taken, now, limits);
+  await takeBack({ evidenceRoot, executionRoot }, denied.taken, { at: now, limits, tell });
   throw hookWentOn();
 }
 
@@ -166,6 +166,7 @@ export function writtenSendBackWithinHook(
   room: number,
   answering: () => boolean,
   limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+  tell?: MissKeeping["tell"],
 ): Promise<HookDelivery<string>> {
   return deliverWithin(
     {
@@ -176,6 +177,7 @@ export function writtenSendBackWithinHook(
     (abandoned) =>
       deliver(checkout, session, now, room, {
         limits,
+        tell,
         waiting: () => !abandoned.aborted && answering(),
       }),
   );
@@ -192,7 +194,7 @@ async function askOne(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   now: Date,
   most: number,
-  { limits, waiting }: WrittenRun,
+  { limits, waiting }: Omit<WrittenRun, "tell">,
 ): Promise<Asked | null> {
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const open = record === null ? [] : askableWrittenBreaks(record);
@@ -241,13 +243,13 @@ async function ask(
   checkout: WrittenCheckout,
   session: SendBackSession,
   now: Date,
-  { limits, waiting }: WrittenRun,
+  { limits, tell, waiting }: WrittenRun,
 ): Promise<string | null> {
   const { evidenceRoot } = checkout;
   const asked: Asked[] = [];
   const takeAllBack = async () => {
     for (const { root, taken } of asked)
-      await takeBack({ evidenceRoot, executionRoot: root }, taken, now, limits);
+      await takeBack({ evidenceRoot, executionRoot: root }, taken, { at: now, limits, tell });
   };
   let room = WRITTEN_BREAKS_PER_ASK;
   try {
@@ -282,11 +284,12 @@ export function unansweredBreaksAtStop(
   session: SendBackSession,
   now: Date,
   limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+  tell?: MissKeeping["tell"],
 ): Promise<string | null> {
   return withinTerminalDeadline(
     performance.now() + limits.writtenAsk,
     "written_send_back",
-    (abandoned) => ask(checkout, session, now, { limits, waiting: () => !abandoned.aborted }),
+    (abandoned) => ask(checkout, session, now, { limits, tell, waiting: () => !abandoned.aborted }),
   ).catch(uncheckedWrittenBreaks);
 }
 

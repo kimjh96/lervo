@@ -32,7 +32,8 @@ import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { OutgrownCommands } from "../src/outgrown-commands.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
-import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
+import { workChangeBeforeTool } from "../src/terminal-work-change.js";
+import { workChangeOf } from "../src/terminal-work-own.js";
 import { workToldPath } from "../src/terminal-work-told.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { clockOfTheTest, limitedTo } from "./hook-delivery-fixture.js";
@@ -242,7 +243,7 @@ describe("the pre-tool hook's line of changed work", () => {
       await storage.close();
     }
     /** Haru's next tool call, or its subagent's when one is named. */
-    const toolCall = async (subagentId?: string) => {
+    const toolCall = async (subagentId?: string, workingDirectory = checkout) => {
       const out: string[] = [];
       await answerKnowledgeHook(
         {
@@ -251,17 +252,23 @@ describe("the pre-tool hook's line of changed work", () => {
           toolName: "Bash",
           toolInput: { command: "ls" },
           toolUseId: null,
-          workingDirectory: checkout,
+          workingDirectory,
           ...(subagentId === undefined ? {} : { subagentId }),
         },
         "claude",
-        { cwd: checkout, stdout: (line) => out.push(line) },
+        { cwd: workingDirectory, stdout: (line) => out.push(line) },
         new Date(now),
       );
       return out.join("");
     };
     return { checkout, toolCall };
   }
+
+  /** How often, by cause, the hook could not finish telling a change of work. */
+  const missesIn = async (checkout: string) =>
+    ((await readHookDeliveryMisses(checkout))?.misses ?? [])
+      .filter(({ delivery }) => delivery === "work_change")
+      .map(({ cause, count }) => [cause, count]);
 
   it("names the record somebody dropped at the next tool call, once", async () => {
     const { checkout, toolCall } = await haruRunning();
@@ -326,10 +333,10 @@ describe("the pre-tool hook's line of changed work", () => {
   });
 
   it.each([
-    ["a change it told", true],
+    ["a change", true],
     ["how far it read with nothing to tell", false],
   ])(
-    "records that it could not keep %s, and the next tool call reads it again",
+    "says and records that it could not claim %s; the next tool call reads it",
     async (_, tells) => {
       const { checkout, toolCall } = await haruRunning();
       if (tells) {
@@ -340,16 +347,95 @@ describe("the pre-tool hook's line of changed work", () => {
       await rm(inTheWay, { force: true });
       await mkdir(inTheWay);
       const said = await toolCall();
-      expect(said.includes(side)).toBe(tells);
-      expect(said).not.toContain("hook_delivery_unfinished");
-      const misses = async () => (await readHookDeliveryMisses(checkout))?.misses;
-      expect(await misses()).toMatchObject([{ delivery: "work_change", cause: "not_marked" }]);
+      expect(said).toContain("hook_delivery_unfinished (work_change: failed");
+      expect(said).not.toContain(side);
+      expect(await missesIn(checkout)).toEqual([["failed", 1]]);
       await rm(inTheWay, { recursive: true });
       expect((await toolCall()).includes(side)).toBe(tells);
       expect(await toolCall()).not.toContain(side);
-      expect(await misses()).toHaveLength(1);
+      expect(await missesIn(checkout)).toEqual([["failed", 1]]);
     },
   );
+
+  // Orin on #3046: one place for all repositories kept the larger count of another one's changes.
+  it("tells its own repository's changes after a call in one with more of them", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const elsewhere = await storeRepository(directories);
+    for (const n of [1, 2, 3, 4, 5])
+      await answerSide(elsewhere, `pli_00000000000000000000001${n}`, `Check part ${n}`);
+    await toolCall(undefined, elsewhere);
+    await answerSide(checkout);
+    expect(await toolCall()).toContain(side);
+    expect(await toolCall()).not.toContain(side);
+  });
+
+  // Orin on #3046: calls made side by side each read the change before one of them kept it as told.
+  it("tells a change in one of the tool calls made side by side", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const answers = await Promise.all([toolCall(), toolCall(), toolCall(), toolCall()]);
+    expect(answers.filter((answer) => answer.includes(side))).toHaveLength(1);
+    expect(await missesIn(checkout)).toEqual([]);
+  });
+
+  it("still tells the call it took when another tool call claims the change first", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    await offerSide();
+    await answerSide(checkout, other, "Check the notes");
+    const take = WorkOffers.prototype.take;
+    let first = "";
+    const between = vi.spyOn(WorkOffers.prototype, "take").mockImplementationOnce(async function (
+      this: WorkOffers,
+      ...args
+    ) {
+      const taken = await take.apply(this, args);
+      first = await toolCall();
+      return taken;
+    });
+    const second = await toolCall();
+    between.mockRestore();
+    expect([first.includes(CALL), first.includes("Check the notes")]).toEqual([false, true]);
+    expect([second.includes(CALL), second.includes("Check the notes")]).toEqual([true, false]);
+  });
+
+  it("puts an offered call back when it could not claim the change beside it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    await offerSide();
+    await answerSide(checkout, other, "Check the notes");
+    const inTheWay = `${workToldPath()}.lock`;
+    await rm(inTheWay, { force: true });
+    await mkdir(inTheWay);
+    expect(await toolCall()).not.toContain(CALL);
+    await rm(inTheWay, { recursive: true });
+    const next = await toolCall();
+    expect(next).toContain(CALL);
+    expect(next).toContain("Check the notes");
+  });
+
+  // Orin on #3046: a cold process took 34 calls to read this repository's history.
+  it("says once that the work is not read yet, counts each time, and says it anew after a read", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    const inNoTime = async () => {
+      const ample = limitedTo({ workChange: 0 });
+      try {
+        return (await toolCall()).includes("hook_delivery_unfinished (work_change: deadline)");
+      } finally {
+        ample();
+      }
+    };
+    expect([await inNoTime(), await inNoTime(), await inNoTime()]).toEqual([true, false, false]);
+    expect(await missesIn(checkout)).toEqual([["deadline", 3]]);
+    await toolCall();
+    expect(await inNoTime()).toBe(true);
+  });
 
   it("tells an offered call first, once, in place of its record's line elsewhere", async () => {
     const { checkout, toolCall } = await haruRunning();
@@ -561,7 +647,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(lines?.text).toContain("earlier changes are not listed");
     expect(lines?.text).not.toContain(CALL);
     expect(lines?.text).not.toContain("END-OF-ANSWER");
-    expect(lines!.text!.length).toBeLessThanOrEqual(characters);
+    expect(lines!.text.length).toBeLessThanOrEqual(characters);
     await lines!.shown();
     expect(await offers.told(session)).toEqual([]);
     expect((await offers.of(session)).has(sideCall)).toBe(true);
@@ -662,7 +748,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await crowded("2026-12-03T04:00:59.000Z")).toBeNull();
     const late = await crowded("2026-12-03T04:01:00.000Z");
     expect(late?.text).toContain(call.brief);
-    await late!.withheld();
+    await late!.withheld(1_000);
     expect(contextOf(await toolCall())).toContain(call.text);
   });
 

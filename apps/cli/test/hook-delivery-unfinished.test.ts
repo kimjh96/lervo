@@ -1,9 +1,10 @@
 // pli_203e3eab: a break that a hook could not tell in time read as nothing to tell. The real hook
 // now says so, keeps it, and its next call tells the break.
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { readHookDeliveryMisses } from "../src/hook-delivery-misses.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -24,7 +25,12 @@ import {
 
 useWrittenBreaksHome();
 
-async function call(root: string, command: string, limits: Partial<TerminalHookLimits> = {}) {
+async function call(
+  root: string,
+  command: string,
+  limits: Partial<TerminalHookLimits> = {},
+  stderr: (line: string) => void = () => undefined,
+) {
   const out: string[] = [];
   await answerKnowledgeHook(
     {
@@ -33,10 +39,11 @@ async function call(root: string, command: string, limits: Partial<TerminalHookL
       toolName: "Bash",
       toolInput: { command },
       toolUseId: "toolu_1",
+      transcriptPath: resolve(root, "transcript.jsonl"),
       workingDirectory: root,
     },
     "claude",
-    { cwd: root, stdout: (line) => out.push(line) },
+    { cwd: root, stdout: (line) => out.push(line), stderr },
     now,
     process.env,
     { ...TERMINAL_HOOK_LIMITS, ...limits },
@@ -51,26 +58,42 @@ const missesOf = async (root: string) =>
 
 describe("a tool call whose hook could not finish telling a break", () => {
   it.each([
-    ["its record is held", "lock", { recordLock: 20 }],
-    ["its time is over", "deadline", { writtenSendBack: 0 }],
-    ["the whole hook's time is over", "deadline", { knowledge: 0 }],
+    ["its record is held", "lock", { recordLock: 20 }, ["written_send_back"]],
+    ["its time is over", "deadline", { writtenSendBack: 0 }, ["written_send_back"]],
+    // The session is not known then either, so its work is not looked for.
+    [
+      "the whole hook's time is over",
+      "deadline",
+      { knowledge: 0 },
+      ["send_back", "written_send_back", "work_change"],
+    ],
   ] as const)(
     "says and records it when %s, and the next call tells it",
-    async (_, cause, limits) => {
+    async (_, cause, limits, deliveries) => {
       const { root } = await broken();
-      const unfinished = `hook_delivery_unfinished (written_send_back: ${cause}): `;
       const said = await whileBreaksHeld(root, () => call(root, "ls", limits));
-      expect(said).toContain(unfinished);
+      for (const delivery of deliveries)
+        expect(said).toContain(`hook_delivery_unfinished (${delivery}: ${cause}): `);
       expect(said).not.toContain('"permissionDecision":"deny"');
-      expect(await missesOf(root)).toEqual([["written_send_back", cause]]);
+      const all = deliveries.map((delivery) => [delivery, cause]);
+      expect(await missesOf(root)).toEqual(all);
       expect(await states(root)).toEqual(["undelivered"]);
       const next = await call(root, "ls");
       expect(next).toContain('"permissionDecision":"deny"');
       expect(next).toContain("ADR-0968");
       expect(await call(root, "ls")).not.toContain("hook_delivery_unfinished");
-      expect(await missesOf(root)).toHaveLength(1);
+      expect(await missesOf(root)).toEqual(all);
     },
   );
+
+  it("says and records nothing outside every Lervo repository", async () => {
+    const outside = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-hook-outside-")));
+    onTestFinished(() => rm(outside, { recursive: true, force: true }));
+    const said: string[] = [];
+    expect(await call(outside, "ls", {}, (line) => said.push(line))).toBe("");
+    expect(said).toEqual([]);
+    expect(await readdir(outside)).toEqual([]);
+  });
 
   it("says that it let a push without hooks run when it could not read the opt-in", async () => {
     const { root } = await broken();

@@ -1060,14 +1060,14 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     );
     return output.join("");
   };
-  /** The one line such an answer holds: the checkout's commits were not looked at either. */
-  const onlyCommitsUnread =
-    /"additionalContext":"hook_delivery_unfinished \(written_send_back: deadline\): [^\\"]*"/u;
+  /** All such an answer holds: neither the checkout's commits nor the agent's work were looked at. */
+  const onlyUnlooked =
+    /"additionalContext":"hook_delivery_unfinished \(written_send_back: deadline\): [^\\"]*\\nhook_delivery_unfinished \(work_change: deadline\): [^\\"]*"/u;
 
   it("lets a merge whose deadline passed run, and records it as failed open", async () => {
     const root = await repository();
     await launched();
-    expect(await answer(root, merge(root))).toMatch(onlyCommitsUnread);
+    expect(await answer(root, merge(root))).toMatch(onlyUnlooked);
     expect(await checks(root)).toMatchObject([
       {
         actor: "unmanaged",
@@ -1269,7 +1269,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     const root = await repository(19);
     await blockMarker(root);
     const read = { toolName: "Read", toolInput: { file_path: "apps/a.ts" } };
-    expect(await answer(root, { ...merge(root), ...read })).toMatch(onlyCommitsUnread);
+    expect(await answer(root, { ...merge(root), ...read })).toMatch(onlyUnlooked);
   });
 });
 

@@ -87,7 +87,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "hookDelivery.missUnrecorded": { reason: "r", deliveries: "d" },
   "hookDelivery.unfinished.repositoryHooks": { code: "c" },
   "hookDelivery.unfinished.sendBack": { code: "c" },
-  "hookDelivery.unfinished.workChange": { code: "c" },
+  "hookDelivery.unfinished.workChange": { code: "c", cause: "deadline" },
   "hookDelivery.unfinished.writtenSendBack": { code: "c" },
   "hookTimes.band.none": { band: "1 to 2" },
   "hookTimes.beside.heading": {},

@@ -28,6 +28,7 @@ import {
   settleFreshnessAtReenteredStop,
 } from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
@@ -145,7 +146,7 @@ export async function stopBlockReason(
     readonly contextEventId: string;
   } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
-  io?: Pick<CliIo, "cwd">,
+  io?: Pick<CliIo, "cwd"> & Partial<Pick<CliIo, "stderr">>,
 ): Promise<string | null> {
   const sessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
   const since = expectation === null ? null : await turnBeganAt(root, sessionDigest, expectation);
@@ -195,6 +196,8 @@ export async function stopBlockReason(
               checkout,
               { provider, providerSessionId: input.providerSessionId },
               new Date(),
+              TERMINAL_HOOK_LIMITS,
+              io.stderr,
             ),
           uncheckedWrittenBreaks,
         );

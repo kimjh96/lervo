@@ -17,13 +17,13 @@ const SAID = {
   duty_check: null,
 } as const satisfies Record<HookDeliveryName, MessageId | null>;
 
-/** One line for each delivery left unfinished, or null when the agent has nothing to know. */
+/** One line for each delivery left unfinished, or null when the agent has nothing new to know. */
 export function unfinishedDeliveriesText(missed: readonly UnfinishedDelivery[]): string | null {
-  const lines = missed.flatMap(({ delivery, cause, kind }) => {
+  const lines = missed.flatMap(({ delivery, cause, kind, repeated }) => {
     const said = SAID[delivery];
     const why = kind === null ? cause : `${cause}, ${kind}`;
     const code = `${HOOK_DELIVERY_UNFINISHED} (${delivery}: ${why})`;
-    return said === null ? [] : [messageText(said, { code })];
+    return said === null || repeated === true ? [] : [messageText(said, { code, cause })];
   });
   return lines.length === 0 ? null : lines.join("\n");
 }

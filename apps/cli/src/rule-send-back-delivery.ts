@@ -27,7 +27,7 @@ import {
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
 import { hookWentOn, deliverWithin, type HookDelivery } from "./hook-delivery.js";
-import { takeBackUntold } from "./hook-delivery-misses.js";
+import { takeBackUntold, type MissKeeping } from "./hook-delivery-misses.js";
 import { promiseStandings } from "./promise-asked-again.js";
 import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
@@ -72,7 +72,7 @@ class TranscriptMissingError extends Error {
 
 async function deliver(
   input: SendBackDeliveryInput,
-  limits: TerminalHookLimits,
+  { limits, tell }: Pick<MissKeeping, "limits" | "tell">,
   waiting: () => boolean,
 ): Promise<string | null> {
   const session = { provider: input.provider, providerSessionId: input.providerSessionId };
@@ -113,7 +113,7 @@ async function deliver(
     input.evidenceRoot,
     "send_back",
     (waitMs) => takeBack(input, session, taken, waitMs),
-    { at: input.now, limits },
+    { at: input.now, limits, tell },
   );
   throw hookWentOn();
 }
@@ -152,9 +152,10 @@ export function sendBackWithinHook(
   input: SendBackDeliveryInput,
   answering: () => boolean,
   limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+  tell?: MissKeeping["tell"],
 ): Promise<HookDelivery<string>> {
   return deliverWithin(
     { delivery: "send_back", work: "send_back", limitMs: limits.sendBack },
-    (abandoned) => deliver(input, limits, () => !abandoned.aborted && answering()),
+    (abandoned) => deliver(input, { limits, tell }, () => !abandoned.aborted && answering()),
   );
 }

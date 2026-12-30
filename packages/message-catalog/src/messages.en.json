@@ -20,11 +20,11 @@
     "description": "Who acts on that line: the hook Lervo runs at an agent's next tool call."
   },
   "attention.hookDelivery.instruction": {
-    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {The next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the breaks.}}",
+    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {The next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the broken rules, and `lervo work list` the agent''s work.}}",
     "description": "What the attention report says of the messages Lervo's hooks could not finish giving an agent in the last day. causes lists what was to be told and why it was not, with a count each. untold counts those no later hook tells."
   },
   "attention.hookDelivery.next": {
-    "defaultMessage": "{untold, plural, =0 {None: the next hook looks again} other {Read the breaks no answer told with `lervo knowledge rules violations`}}",
+    "defaultMessage": "{untold, plural, =0 {None: the next hook looks again} other {Read what no answer told with `lervo knowledge rules violations` and `lervo work list`}}",
     "description": "Next step of that line. untold as above."
   },
   "attention.hookDelivery.summary": {
@@ -140,8 +140,8 @@
     "description": "Told an agent beside a tool call's result. code names what was not finished and why."
   },
   "hookDelivery.unfinished.workChange": {
-    "defaultMessage": "{code}: Lervo could not finish looking for changes of your work. The next tool call looks again.",
-    "description": "As above, for changes others made to the agent's work records."
+    "defaultMessage": "{code}: Lervo could not finish looking for changes of your work. {cause, select, deadline {The next tool call goes on from there. While reading all of it takes several calls, this line may come only once.} other {The next tool call looks again.}}",
+    "description": "As above, for changes others made to the agent's work records. cause is deadline when the time ran out, as it does while a new process reads a long history over many calls; the line then comes once."
   },
   "hookDelivery.unfinished.writtenSendBack": {
     "defaultMessage": "{code}: Lervo could not finish looking for owner rules that this checkout''s commits broke. The next tool call looks again.",

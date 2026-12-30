@@ -16,7 +16,7 @@ import {
 import type { SessionAgent } from "./session-agent.js";
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { hookWentOn, deliverWithin, NOTHING_TO_TELL, type HookDelivery } from "./hook-delivery.js";
-import { takeBackUntold } from "./hook-delivery-misses.js";
+import { takeBackUntold, type MissKeeping } from "./hook-delivery-misses.js";
 import { TERMINAL_HOOK_LIMITS, type TerminalHookLimits } from "./terminal-hook-limits.js";
 import type { TerminalKnowledgeAnswer } from "./terminal-knowledge-delivery.js";
 import { sessionOpenTerminalTurn } from "./terminal-open-turns.js";
@@ -48,6 +48,7 @@ export async function dutyCheckAfterAnswer(
   provider: TerminalIntegrationProvider,
   { answer, session, now, room }: GivenDelivery,
   limits: TerminalHookLimits = TERMINAL_HOOK_LIMITS,
+  tell?: MissKeeping["tell"],
 ): Promise<HookDelivery<string>> {
   const entry = answer?.given ?? null;
   const agent = session?.agent ?? null;
@@ -107,7 +108,7 @@ export async function dutyCheckAfterAnswer(
           (current) => ({ turn: current && withoutUnsentPlace(current, given), result: null }),
           waitMs,
         ),
-      { at: now, limits },
+      { at: now, limits, tell },
     );
     throw hookWentOn();
   };

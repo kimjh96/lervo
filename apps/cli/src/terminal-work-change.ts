@@ -9,8 +9,6 @@
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   answeredBy,
-  finishedByOwnSession,
-  sameParty,
   stillToTell,
   workChangedElsewhere,
   type TerminalIntegrationProvider,
@@ -27,78 +25,22 @@ import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-
 import { hookWentOn } from "./hook-delivery.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type { SessionAgent } from "./session-agent.js";
-import { answerText, readAnswer } from "./work-answer-words.js";
-import { workLine } from "./work-command-text.js";
+import { readAnswer } from "./work-answer-words.js";
+import { workElsewhereText, type AnswerWords } from "./terminal-work-elsewhere.js";
+import { workChangeOf } from "./terminal-work-own.js";
 import {
-  actor,
-  became,
-  who,
-  workElsewhereText,
-  type AnswerWords,
-} from "./terminal-work-elsewhere.js";
-import { keepWorkTold, workToldPath, workToldSoFar } from "./terminal-work-told.js";
+  claimWorkTold,
+  returnWorkTold,
+  workToldPath,
+  workToldPlace,
+  workToldSoFar,
+} from "./terminal-work-told.js";
 import { callForms, type CallForm } from "./work-call-forms.js";
 import { WorkOffers, type OfferTake, type WorkOffer } from "./work-turn-offers.js";
 
 /** What heads the calls that came for the agent while its turn runs (ADR-0700). */
 const CALLS_HEAD =
   "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
-
-/** A change somebody else made to the record a session's turn is for, not told yet. */
-export interface ChangedWork {
-  readonly itemId: string;
-  readonly revision: number;
-  readonly text: string;
-}
-
-/** What became of the record, said to the agent whose turn is for it; null when nothing left it. */
-function whatBecame(
-  ledger: WorkLedger,
-  itemId: string,
-  agent: WorkAgent,
-  words: AnswerWords,
-): string | null {
-  const record = ledger.records.get(itemId)!;
-  const by = ledger.causedBy.get(itemId) ?? { kind: "owner" };
-  const forOwner = ledger.forOwner.has(itemId);
-  // pli_9659098b: the agent's other session gave the result, not somebody else.
-  if (finishedByOwnSession(record, by, agent)) return became.finished(by);
-  if (record.state === "cancelled") return became.dropped(by, forOwner);
-  if (record.state === "aside") return became.aside(by, forOwner);
-  if (record.state === "done")
-    return `${actor(by, forOwner)} closed it; nothing more is asked of it.`;
-  if (record.stopped !== null) return became.stopped();
-  const worker = record.worker.agentId;
-  // A turn for a result is its requester's; only the worker's turn loses the work to another.
-  if (!sameParty(record.worker, agent) && !sameParty(record.requester, agent))
-    return `${actor(by, forOwner)} handed it to ${worker}; leave it to them.`;
-  if (!sameParty(record.with, agent)) return `it is with ${who(record.with)} now.`;
-  const answerer = answeredBy(ledger, record);
-  if (answerer !== null) return answerText(became.answered(answerer), words.get(itemId) ?? null);
-  return null;
-}
-
-/** The change to tell the session's agent, read from one copy of the ledger. */
-export function workChangeOf(
-  ledger: WorkLedger,
-  sessionDigest: string,
-  agent: WorkAgent,
-  words: AnswerWords = new Map(),
-): ChangedWork | null {
-  const call = ledger.sessions.get(sessionDigest);
-  const record = call === undefined ? undefined : ledger.records.get(call.itemId);
-  if (record === undefined || record.revision <= call!.revision) return null;
-  const by = ledger.causedBy.get(record.itemId);
-  if (by !== undefined && sameParty(by, agent)) return null;
-  const what = whatBecame(ledger, record.itemId, agent, words);
-  return what === null
-    ? null
-    : {
-        itemId: record.itemId,
-        revision: record.revision,
-        text: `Lervo work changed while you work on it:\n${workLine(record, what)}`,
-      };
-}
 
 /**
  * The session and what it was told: its digest, where its launch left the records, the file, the
@@ -112,6 +54,8 @@ interface Told {
    */
   readonly launched: WorkReadFrom | null;
   readonly path: string;
+  /** Where the file keeps what the session was told in this repository. */
+  readonly place: string;
   readonly offers: WorkOffers;
   readonly now: string;
   /** Past it, on `performance.now()`'s clock, the take waits no longer for the offers' file. */
@@ -132,24 +76,22 @@ interface ToldForm extends Pick<WorkOffer, "itemId" | "revision">, CallForm {}
 
 /** How long a call waits for an answer with room to tell it before one gives notice of it. */
 const NOTICE_WAIT_MS = 60_000;
+/** How long a call without a deadline waits for another writer of what the session was told. */
+const TOLD_WAIT_MS = 5_000;
 
 /** What parts the lines a hook adds: each part counts it toward the room. */
 const LINES_SEPARATOR = "\n\n";
 
 /** The lines a pre-tool hook adds, and what to keep once its answer is out. */
 export interface WorkChangeLines {
-  /** Null when what it read changed nothing to tell, which is kept too, for the next call. */
-  readonly text: string | null;
-  /**
-   * Keeps how far it read and what the text tells as told; called only after the answer is out (ADR-0700), so an answer
-   * that went out without the text leaves all of it for the next hook.
-   */
+  readonly text: string;
+  /** Keeps the calls the text tells as told; called only after the answer is out (ADR-0700). */
   shown(): Promise<void>;
   /**
-   * Puts the calls the text tells back for the next hook; called when the answer went out without
-   * the text (pli_fe059a9c).
+   * Gives all the text tells back for the next hook, waiting at most `waitMs` for another writer;
+   * called when the answer went out without the text (pli_fe059a9c).
    */
-  withheld(): Promise<void>;
+  withheld(waitMs: number): Promise<void>;
 }
 
 /**
@@ -227,18 +169,22 @@ function linesText(
   return parts.length === 0 ? null : parts.join(LINES_SEPARATOR);
 }
 
-/**
- * The lines for the calls that came for the agent, for the turn's own record, and for the agent's
- * other records, each told once; a record a call told is not said again beside it.
- */
-async function linesOf(
-  ledger: WorkLedger,
-  self: WorkAgent,
-  told: Told,
-): Promise<WorkChangeLines | null> {
-  const { digest, path } = told;
+/** What the session was not told yet, besides the calls, and the claim that this answer tells it. */
+interface Untold {
+  /** The change of the turn's own record. */
+  readonly own: string | null;
+  /** The changes of the agent's other records. */
+  readonly read: readonly WorkElsewhere[];
+  readonly words: AnswerWords;
+  /** False when a call beside this one took some of it first. */
+  claim(): Promise<boolean>;
+  giveBack(waitMs: number): Promise<void>;
+}
+
+async function untoldOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<Untold> {
+  const { digest, path, place } = told;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
-  const before = await workToldSoFar(path, digest);
+  const before = await workToldSoFar(path, place);
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
   const from = before.seen === undefined ? told.launched : { after: before.seen };
   const read =
@@ -252,22 +198,60 @@ async function linesOf(
   const change = workChangeOf(ledger, digest, self, words);
   const key = change === null ? undefined : `${change.itemId}@${change.revision}`;
   const own = change === null || key === before.key ? null : change.text;
-  // One builder both measures the calls and makes the text, so what is counted is what is said.
-  const textOf = (calls: readonly ToldForm[]) => linesText(calls, own, read, self, words);
-  const taken = await callsTaken(ledger, told, textOf);
-  const text = textOf(taken);
-  if (text === null && before.seen === ledger.changes) return null;
+  const step = { before, now: { key: own === null ? before.key : key, seen: ledger.changes } };
+  const moved = own !== null || before.seen !== ledger.changes || before.behind;
   return {
-    text,
-    shown: async () => {
-      const reached = { ...(own === null ? {} : { key }), seen: ledger.changes };
-      await Promise.all([
-        keepWorkTold(path, digest, reached),
-        told.offers.shown(digest, taken, told.now),
-      ]);
-    },
-    withheld: () => told.offers.putBack(digest, taken),
+    own,
+    read,
+    words,
+    claim: async () => !moved || claimWorkTold(path, place, step, waitLeft(told)),
+    giveBack: async (waitMs) => (moved ? returnWorkTold(path, place, step, waitMs) : undefined),
   };
+}
+
+/** What is left of the hook's share, for a file another call holds. */
+const waitLeft = ({ deadlineMs }: Told): number =>
+  Number.isFinite(deadlineMs) ? Math.max(0, deadlineMs - performance.now()) : TOLD_WAIT_MS;
+
+/**
+ * The lines for the calls that came for the agent, for the turn's own record, and for the agent's
+ * other records, each told once; a record a call told is not said again beside it. They are claimed
+ * before the answer, since calls made side by side read the same changes; where one took some first,
+ * the rest is read again.
+ */
+async function linesOf(
+  ledger: WorkLedger,
+  self: WorkAgent,
+  told: Told,
+): Promise<WorkChangeLines | null> {
+  for (;;) {
+    if (told.answeredWithout?.aborted === true) throw hookWentOn();
+    const { own, read, words, claim, giveBack } = await untoldOf(ledger, self, told);
+    // One builder both measures the calls and makes the text, so what is counted is what is said.
+    const textOf = (calls: readonly ToldForm[]) => linesText(calls, own, read, self, words);
+    const taken = await callsTaken(ledger, told, textOf);
+    const putBack = () => told.offers.putBack(told.digest, taken);
+    let claimed: boolean;
+    try {
+      claimed = await claim();
+    } catch (error) {
+      await putBack();
+      throw error;
+    }
+    if (!claimed) {
+      await putBack();
+      continue;
+    }
+    const text = textOf(taken);
+    if (text === null) return null;
+    return {
+      text,
+      shown: () => told.offers.shown(told.digest, taken, told.now),
+      withheld: async (waitMs) => {
+        await Promise.all([giveBack(waitMs), putBack()]);
+      },
+    };
+  }
 }
 
 /**
@@ -355,6 +339,7 @@ export async function workChangeBeforeTool(input: {
       digest,
       launched,
       path,
+      place: workToldPlace(digest, input.evidenceRoot),
       offers: input.offers ?? new WorkOffers(),
       now: input.now.toISOString(),
       deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,

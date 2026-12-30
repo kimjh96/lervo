@@ -49,6 +49,8 @@ export interface UnfinishedDelivery {
   readonly cause: UnfinishedCause;
   /** The failure's name and code, never its message, which can name a path; null for a limit. */
   readonly kind: string | null;
+  /** The session was told so by an earlier call, so the answer does not say it again. */
+  readonly repeated?: true;
 }
 
 export type HookDelivery<Told> =
