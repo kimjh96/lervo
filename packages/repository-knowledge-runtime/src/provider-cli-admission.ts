@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { ProviderCliProbeResult } from "@lervo/repository-knowledge-compiler";
 import type {
@@ -29,14 +28,13 @@ import {
   readProviderCliCache,
   readProviderCliOverrides,
 } from "./provider-cli-store.js";
-import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
+import { providerCliProjection, recordProviderCliProjection } from "./provider-cli-projection.js";
 export { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
 import {
   retainedProviderCliCache,
   writeProviderCliCache,
   type ProviderCliCache,
 } from "./provider-cli-store.js";
-import { writePrivateJsonFile } from "./private-state-file.js";
 import { recordProviderCliAdmission } from "./provider-cli-events.js";
 import { withProviderCliCacheLock } from "./provider-cli-cache-lock.js";
 import { probeOnce } from "./provider-cli-probe-guard.js";
@@ -308,9 +306,6 @@ async function admitDetectedProviderCli(
     selected === null,
   );
   if (input.admissionMode !== "cached")
-    await writePrivateJsonFile(
-      resolve(input.storage.paths.repositoryRoot, PROVIDER_CLI_STATE_PATH),
-      projection,
-    );
+    await recordProviderCliProjection(input.storage.paths.repositoryRoot, projection);
   return { selected, projection };
 }
