@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-10
 Updated: 2026-10-11
+Amended by: [ADR-0844](../execution/verification/0844-load-each-schema-validator-on-first-use.md) (the runtime inventory's limits on files and on the manifest)
 
 ## Context
 
@@ -28,7 +29,7 @@ Windows archive verification decodes native tar line endings before path checks.
 
 ## Complete internal runtime identity
 
-CLI release schema 9 and standalone Node schema 5 add one bounded runtime inventory at `dist/repository-runtime.json`; their readers retain earlier schemas. Runtime-security owns regular-file capture and pure inventory validation, build tooling owns emitted output membership, and application composition owns installation. The manifest requires schema version 1, the `repository-runtime.js` entry and sorted unique file records containing `name`, `size` and `sha256`. Only that entry and private flat `repository-runtime-*.js` or `.cjs` files are allowed; names must also be unique without case distinctions. There are at most 128 code files, the manifest is at most 64 KiB, and the entire set is at most 64 MiB.
+CLI release schema 9 and standalone Node schema 5 add one bounded runtime inventory at `dist/repository-runtime.json`; their readers retain earlier schemas. Runtime-security owns regular-file capture and pure inventory validation, build tooling owns emitted output membership, and application composition owns installation. The manifest requires schema version 1, the `repository-runtime.js` entry and sorted unique file records containing `name`, `size` and `sha256`. Only that entry and private flat `repository-runtime-*.js` or `.cjs` files are allowed; names must also be unique without case distinctions. There are at most 1,152 code files, the manifest is at most 256 bytes for each of them, and the entire set is at most 64 MiB. [ADR-0844](../execution/verification/0844-load-each-schema-validator-on-first-use.md) raised the first two from 128 files and 64 KiB.
 
 The manifest digest binds every code digest. CLI SBOM generator version 5 and Node generation bind this inventory as one runtime component, separate from native assets. Archive validation compares exact expanded membership and canonical manifest bytes; package globs cannot admit additional files. Build metadata must resolve every emitted dependency within the graph or the existing built-in/external package boundary. A loader-only hash cannot establish the shared implementation identity.
 
