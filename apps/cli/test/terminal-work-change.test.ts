@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { readHookDeliveryMisses } from "../src/hook-delivery-misses.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -32,6 +33,7 @@ import { OutgrownCommands } from "../src/outgrown-commands.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
+import { workToldPath } from "../src/terminal-work-told.js";
 import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { clockOfTheTest, limitedTo } from "./hook-delivery-fixture.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
@@ -323,6 +325,32 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(told).not.toContain(HEAD);
   });
 
+  it.each([
+    ["a change it told", true],
+    ["how far it read with nothing to tell", false],
+  ])(
+    "records that it could not keep %s, and the next tool call reads it again",
+    async (_, tells) => {
+      const { checkout, toolCall } = await haruRunning();
+      if (tells) {
+        await toolCall();
+        await answerSide(checkout);
+      }
+      const inTheWay = `${workToldPath()}.lock`;
+      await rm(inTheWay, { force: true });
+      await mkdir(inTheWay);
+      const said = await toolCall();
+      expect(said.includes(side)).toBe(tells);
+      expect(said).not.toContain("hook_delivery_unfinished");
+      const misses = async () => (await readHookDeliveryMisses(checkout))?.misses;
+      expect(await misses()).toMatchObject([{ delivery: "work_change", cause: "not_marked" }]);
+      await rm(inTheWay, { recursive: true });
+      expect((await toolCall()).includes(side)).toBe(tells);
+      expect(await toolCall()).not.toContain(side);
+      expect(await misses()).toHaveLength(1);
+    },
+  );
+
   it("tells an offered call first, once, in place of its record's line elsewhere", async () => {
     const { checkout, toolCall } = await haruRunning();
     await toolCall();
@@ -533,7 +561,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(lines?.text).toContain("earlier changes are not listed");
     expect(lines?.text).not.toContain(CALL);
     expect(lines?.text).not.toContain("END-OF-ANSWER");
-    expect(lines!.text.length).toBeLessThanOrEqual(characters);
+    expect(lines!.text!.length).toBeLessThanOrEqual(characters);
     await lines!.shown();
     expect(await offers.told(session)).toEqual([]);
     expect((await offers.of(session)).has(sideCall)).toBe(true);

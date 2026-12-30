@@ -18,6 +18,7 @@ import { dutyCheckAfterAnswer } from "./duty-check-delivery.js";
 import {
   deliverWithin,
   hookWentOn,
+  markTold,
   NOTHING_TO_TELL,
   toldOf,
   type HookDelivery,
@@ -89,12 +90,15 @@ export async function answerKnowledgeHook(
     // commits wrote starts the same way (ADR-0968).
     if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
   }
-  await shown();
-  await keepHookDeliveryMisses(
-    async () => (await resolveTerminalRoots(input.workingDirectory ?? io.cwd)).evidenceRoot,
-    missed,
-    { at: now, limits, tell: io.stderr },
-  );
+  try {
+    await shown();
+  } finally {
+    await keepHookDeliveryMisses(
+      async () => (await resolveTerminalRoots(input.workingDirectory ?? io.cwd)).evidenceRoot,
+      missed,
+      { at: now, limits, tell: io.stderr },
+    );
+  }
 }
 
 /**
@@ -318,17 +322,14 @@ async function knowledgeHookAnswer(
     decisionStatus,
   ]);
   const letsRun = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
-  const answerText = pausedWhenOffered(letsRun, reading, input, provider, environment, tell);
-  return context.length === 0
-    ? only(answerText)
-    : {
-        answer: answerText,
-        shown: async () => {
-          await outgrown?.shown();
-          await proposals.shown();
-          await work?.shown();
-        },
-      };
+  return {
+    answer: pausedWhenOffered(letsRun, reading, input, provider, environment, tell),
+    shown: async () => {
+      if (work !== null) await markTold("work_change", () => work.shown(), missed);
+      await outgrown?.shown();
+      await proposals.shown();
+    },
+  };
 }
 
 /**

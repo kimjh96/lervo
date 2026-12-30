@@ -19,6 +19,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "agentMemory.lessonFiles.reviewer": {},
   "agentMemory.lessonFiles.undo": { version: 7 },
   "attention.canonicalReview.next": {},
+  "attention.hookDelivery.actor": {},
   "attention.hookDelivery.instruction": { count: 2, countedFrom: "t", causes: "c", untold: 1 },
   "attention.hookDelivery.next": { untold: 1 },
   "attention.hookDelivery.summary": { count: 2, causes: "c", countedFrom: "t" },

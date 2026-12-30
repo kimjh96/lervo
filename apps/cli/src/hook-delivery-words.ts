@@ -1,5 +1,6 @@
 // What a tool call's answer says of the deliveries its hook could not finish (rule_71ba2fb3): what
 // may be left untold, why, and when Lervo looks again. The agent has nothing to do for it.
+import { HOOK_DELIVERY_UNFINISHED } from "@lervo/application-contract";
 import { messageText, type MessageId } from "@lervo/message-catalog";
 
 import type { HookDeliveryName, UnfinishedDelivery } from "./hook-delivery.js";
@@ -21,7 +22,7 @@ export function unfinishedDeliveriesText(missed: readonly UnfinishedDelivery[]):
   const lines = missed.flatMap(({ delivery, cause, kind }) => {
     const said = SAID[delivery];
     const why = kind === null ? cause : `${cause}, ${kind}`;
-    const code = `hook_delivery_unfinished (${delivery}: ${why})`;
+    const code = `${HOOK_DELIVERY_UNFINISHED} (${delivery}: ${why})`;
     return said === null ? [] : [messageText(said, { code })];
   });
   return lines.length === 0 ? null : lines.join("\n");

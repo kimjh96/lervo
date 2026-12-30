@@ -32,9 +32,16 @@ export type HookDeliveryName = (typeof HOOK_DELIVERIES)[number];
 /**
  * Why a delivery did not finish: its time ran out, another writer held its record, or a read or a
  * write failed. `not_taken_back`: the answer went out without it, and it could not be marked untold
- * again, so no later call tells it.
+ * again, so no later call tells it. `not_marked`: how far the answer told could not be kept, so the
+ * next call reads the same again, and may tell it twice.
  */
-export const UNFINISHED_CAUSES = ["deadline", "lock", "failed", "not_taken_back"] as const;
+export const UNFINISHED_CAUSES = [
+  "deadline",
+  "lock",
+  "failed",
+  "not_taken_back",
+  "not_marked",
+] as const;
 export type UnfinishedCause = (typeof UNFINISHED_CAUSES)[number];
 
 export interface UnfinishedDelivery {
@@ -79,6 +86,20 @@ export async function deliverWithin<Told>(
     return told === null ? NOTHING_TO_TELL : { status: "told", told };
   } catch (error) {
     return { status: "unfinished", unfinished: unfinishedDelivery(delivery, error) };
+  }
+}
+
+/** Keeps what an answer that is out told; a mark that cannot be kept is added to `missed`. */
+export async function markTold(
+  delivery: HookDeliveryName,
+  mark: () => Promise<void>,
+  missed: UnfinishedDelivery[],
+): Promise<void> {
+  try {
+    await mark();
+  } catch (error) {
+    const { kind, cause } = unfinishedDelivery(delivery, error);
+    missed.push({ delivery, cause: "not_marked", kind: kind ?? cause });
   }
 }
 

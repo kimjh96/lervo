@@ -65,19 +65,14 @@ export async function keepWorkTold(
   path: string,
   digest: string,
   { key, seen }: WorkTold,
-  options: { readonly waitMs?: number } = {},
 ): Promise<void> {
-  await withPrivateFileLock(
-    path,
-    async () => {
-      const file = await readTold(path);
-      const place = Math.max(seen ?? 0, file.seen[digest] ?? 0);
-      const next = {
-        told: key === undefined ? file.told : keptLast(file.told, digest, key),
-        seen: seen === undefined ? file.seen : keptLast(file.seen, digest, place),
-      };
-      await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
-    },
-    options,
-  );
+  await withPrivateFileLock(path, async () => {
+    const file = await readTold(path);
+    const place = Math.max(seen ?? 0, file.seen[digest] ?? 0);
+    const next = {
+      told: key === undefined ? file.told : keptLast(file.told, digest, key),
+      seen: seen === undefined ? file.seen : keptLast(file.seen, digest, place),
+    };
+    await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
+  });
 }

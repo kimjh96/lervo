@@ -15,8 +15,12 @@
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
   },
+  "attention.hookDelivery.actor": {
+    "defaultMessage": "provider hook",
+    "description": "Who acts on that line: the hook Lervo runs at an agent's next tool call."
+  },
   "attention.hookDelivery.instruction": {
-    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {Each stays untold and the next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the breaks.}}",
+    "defaultMessage": "Provider hooks could not finish {count, plural, one {1 delivery} other {{count} deliveries}} since {countedFrom} ({causes}). {untold, plural, =0 {The next hook looks again; nothing needs doing.} other {{untold} of them stay marked told though no answer carried them; `lervo knowledge rules violations` lists the breaks.}}",
     "description": "What the attention report says of the messages Lervo's hooks could not finish giving an agent in the last day. causes lists what was to be told and why it was not, with a count each. untold counts those no later hook tells."
   },
   "attention.hookDelivery.next": {

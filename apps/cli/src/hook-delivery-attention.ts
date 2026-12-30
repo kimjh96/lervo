@@ -1,4 +1,7 @@
-import type { HookDeliveryUnfinishedAttentionItemV1 } from "@lervo/application-contract";
+import {
+  HOOK_DELIVERY_UNFINISHED,
+  type HookDeliveryUnfinishedAttentionItemV1,
+} from "@lervo/application-contract";
 import { messageText } from "@lervo/message-catalog";
 
 import {
@@ -27,8 +30,8 @@ const item = (
   >,
 ): HookDeliveryUnfinishedAttentionItemV1 => ({
   schemaVersion: 1,
-  kind: "hook_delivery_unfinished",
-  itemId: "hook_delivery_unfinished",
+  kind: HOOK_DELIVERY_UNFINISHED,
+  itemId: HOOK_DELIVERY_UNFINISHED,
   state: "observed",
   actionOwner: "agent",
   requiresUserAction: false,
@@ -106,7 +109,7 @@ export const hookDeliverySummary = ({
 
 /** Who acts on the item, and how: the next hook, unless no hook tells some of it any more. */
 export const hookDeliveryStep = ({ since, untold }: HookDeliveryUnfinishedAttentionItemV1) => ({
-  actor: "provider hook",
+  actor: messageText("attention.hookDelivery.actor"),
   waitingSince: since,
   recommendation: messageText("attention.hookDelivery.next", { untold }),
 });

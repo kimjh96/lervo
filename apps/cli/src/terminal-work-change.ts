@@ -138,9 +138,10 @@ const LINES_SEPARATOR = "\n\n";
 
 /** The lines a pre-tool hook adds, and what to keep once its answer is out. */
 export interface WorkChangeLines {
-  readonly text: string;
+  /** Null when what it read changed nothing to tell, which is kept too, for the next call. */
+  readonly text: string | null;
   /**
-   * Keeps what the text tells as told; called only after the answer is out (ADR-0700), so an answer
+   * Keeps how far it read and what the text tells as told; called only after the answer is out (ADR-0700), so an answer
    * that went out without the text leaves all of it for the next hook.
    */
   shown(): Promise<void>;
@@ -251,24 +252,19 @@ async function linesOf(
   const change = workChangeOf(ledger, digest, self, words);
   const key = change === null ? undefined : `${change.itemId}@${change.revision}`;
   const own = change === null || key === before.key ? null : change.text;
-  const keep = (options?: { waitMs: number }) =>
-    keepWorkTold(path, digest, { ...(own === null ? {} : { key }), seen: ledger.changes }, options);
   // One builder both measures the calls and makes the text, so what is counted is what is said.
   const textOf = (calls: readonly ToldForm[]) => linesText(calls, own, read, self, words);
   const taken = await callsTaken(ledger, told, textOf);
   const text = textOf(taken);
-  if (text === null) {
-    // How far it read only spares the next call; one that cannot keep it reads the same again.
-    if (before.seen !== ledger.changes)
-      await keep({ waitMs: Math.max(0, told.deadlineMs - performance.now()) }).catch(
-        () => undefined,
-      );
-    return null;
-  }
+  if (text === null && before.seen === ledger.changes) return null;
   return {
     text,
     shown: async () => {
-      await Promise.all([keep(), told.offers.shown(digest, taken, told.now)]);
+      const reached = { ...(own === null ? {} : { key }), seen: ledger.changes };
+      await Promise.all([
+        keepWorkTold(path, digest, reached),
+        told.offers.shown(digest, taken, told.now),
+      ]);
     },
     withheld: () => told.offers.putBack(digest, taken),
   };
