@@ -238,7 +238,6 @@ export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,
   type StoppedPreparationRecord,
-  type UnstoredPreparationReport,
 } from "./stopped-preparation.js";
 export {
   documentDriftAttentionCodes,
