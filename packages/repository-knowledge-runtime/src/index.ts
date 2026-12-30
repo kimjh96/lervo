@@ -315,6 +315,7 @@ export {
   sendBackTurnJudgment,
 } from "./owner-rule-send-back.js";
 export {
+  claimedLineStretch,
   claimLineCheck,
   finishLineCheck,
   type LineCheckClaim,
