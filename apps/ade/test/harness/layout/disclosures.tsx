@@ -19,8 +19,8 @@ import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolL
 import { UnknownNotice } from "../../../src/features/conversation/view/UnknownNotice";
 import { UnsureMessage } from "../../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../../src/features/conversation/view/whole-messages";
-import { ProjectSwitcher, useProjectStore } from "../../../src/features/projects";
-import { useWorkspaceStore } from "../../../src/features/workspaces";
+import { ProjectSwitcher } from "../../../src/features/projects";
+import { restoreWorkspaces } from "../../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../../src/ports";
 
 /** Every adapter the switcher reaches: a call does nothing, and anything it hands back does too. */
@@ -112,8 +112,11 @@ const CONVERSATION = {};
 /** Shows every disclosure, closed, and resolves once each can open at a press. */
 export async function disclosures(root: Root, intl: IntlShape): Promise<void> {
   await loadNoticeDetails();
-  useWorkspaceStore.setState({ repositories: PROJECTS, workspaces: [], statuses: {} });
-  useProjectStore.setState({ selected: "prj_one", expanded: false, renaming: null });
+  // As at a launch; the switcher starts closed, on the first project.
+  restoreWorkspaces({
+    load: () => ({ repositories: PROJECTS, workspaces: [] }),
+    save: () => undefined,
+  });
   flushSync(() => {
     root.render(
       <AdaptersProvider value={ADAPTERS}>
