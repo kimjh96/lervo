@@ -10,7 +10,11 @@ import {
 
 import { changedPathDiff, changedPathDiffBytes } from "./freshness-changed-path-text.js";
 import { EVIDENCE_BYTES_PER_PATH } from "./freshness-evidence-share.js";
-import { documentFileNames, type FreshnessChangedFile } from "./freshness-document-file-names.js";
+import {
+  documentFileNames,
+  fileNamesIn,
+  type FreshnessChangedFile,
+} from "./freshness-document-file-names.js";
 import { freshnessDirectoryListing, freshnessChangeKind } from "./freshness-folder-counts.js";
 import { freshnessBlob, freshnessGit } from "./freshness-git-evidence.js";
 
@@ -71,6 +75,35 @@ export function freshnessListingText(path: string, listing: FreshnessDirectoryLi
   ].join("\n");
 }
 
+/**
+ * `listing` for a request that has only the part `text` of the document. What became of a file
+ * matters where the document names it, and each request would otherwise repeat all of them.
+ */
+export function freshnessListingBeside(
+  listing: FreshnessDirectoryListing,
+  text: string,
+): FreshnessDirectoryListing {
+  const { moved, mayMean, unchanged, ...rest } = listing;
+  const isNamed = fileNamesIn(text);
+  const kept = {
+    moved: moved?.filter((move) => move.split(MOVED_TO).some(isNamed)),
+    mayMean: mayMean?.filter((line) => {
+      const end = line.indexOf(MEANS);
+      // The line that counts names without room has none.
+      return end === -1 || isNamed(line.slice(0, end));
+    }),
+    unchanged: unchanged?.filter(isNamed),
+  };
+  return {
+    ...rest,
+    ...Object.fromEntries(Object.entries(kept).filter(([, named]) => (named?.length ?? 0) > 0)),
+  };
+}
+
+/** Between the old and the new place of a file. */
+const MOVED_TO = " → ";
+/** Behind a name that may mean several files. */
+const MEANS = ": ";
 /** The most bytes and files of whole changes read beside a list, and how many are looked at. */
 const MAXIMUM_NEAR_BYTES = 8 * 1024;
 /** The same when only spoken-of files are read: that question takes several requests, and each repeats the list. */
@@ -105,11 +138,11 @@ function meantFiles(meant: ReadonlyMap<string, readonly FreshnessChangedFile[]>)
       .slice(0, MAXIMUM_MEANT)
       .map(({ status, path, renamedTo }) =>
         freshnessChangeKind(status) === "moved"
-          ? `moved ${path} → ${renamedTo}`
+          ? `moved ${path}${MOVED_TO}${renamedTo}`
           : `${freshnessChangeKind(status)} ${renamedTo ?? path}`,
       );
     const more = files.length - told.length;
-    return `${name}: ${told.join(", ")}${more === 0 ? "" : `, and ${more} more`}`;
+    return `${name}${MEANS}${told.join(", ")}${more === 0 ? "" : `, and ${more} more`}`;
   });
   const fit = fitting(names);
   return fit.length === names.length
@@ -163,7 +196,7 @@ function namedMoves(spokenOf: readonly FreshnessChangedFile[]): Map<string, stri
   let bytes = 0;
   for (const { status, path, renamedTo } of spokenOf) {
     if (freshnessChangeKind(status) !== "moved" || renamedTo === null) continue;
-    const move = `${path} → ${renamedTo}`;
+    const move = `${path}${MOVED_TO}${renamedTo}`;
     if (bytes + Buffer.byteLength(move) > MAXIMUM_MOVED_BYTES) continue;
     bytes += Buffer.byteLength(move);
     moves.set(path, move);

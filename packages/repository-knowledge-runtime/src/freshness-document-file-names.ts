@@ -36,6 +36,29 @@ function filesByName(
   return holders;
 }
 
+/**
+ * Whether `text` writes the name of a file at `path`, or says the two or more words of that name in
+ * order ("the history reader" for `history-reader.mjs`). One word is no name.
+ */
+export function fileNamesIn(text: string): (path: string) => boolean {
+  const words = spokenWords(text);
+  const each = new Set(words.trim().split(" "));
+  // Most names of a large folder have a word the text lacks, which is cheap to see.
+  const says = (name: string) => {
+    const spoken = spokenWords(name);
+    return (
+      spoken
+        .trim()
+        .split(" ")
+        .every((word) => each.has(word)) && words.includes(spoken)
+    );
+  };
+  return (path) => {
+    const name = nameOf(path);
+    return says(name) || (!isOneWord(withoutExtension(name)) && says(withoutExtension(name)));
+  };
+}
+
 export interface DocumentFileNames {
   /**
    * Whether the document speaks of one of `files`: it links it, writes its name, or says the two or
@@ -57,18 +80,8 @@ export function documentFileNames(
   documentText: string,
 ): DocumentFileNames {
   const linked = new Set(finding.references.map((reference) => reference.target));
+  const saysName = fileNamesIn(documentText);
   const words = spokenWords(documentText);
-  const each = new Set(words.trim().split(" "));
-  // Most names of a large folder have a word the document lacks, which is cheap to see.
-  const says = (spoken: string) =>
-    spoken
-      .trim()
-      .split(" ")
-      .every((word) => each.has(word)) && words.includes(spoken);
-  const saysName = (name: string) => {
-    const spoken = spokenWords(withoutExtension(name));
-    return says(spokenWords(name)) || (!isOneWord(withoutExtension(name)) && says(spoken));
-  };
   const quoted = new Set([...documentText.matchAll(/`([^`\n]+)`/gu)].map(([, span]) => span!));
   const endsWith = (path: string, end: string) => `/${path}`.endsWith(`/${end}`);
   const writtenWithItsFolder = (path: string, sharing: readonly FreshnessChangedFile[]) => {
@@ -76,7 +89,7 @@ export function documentFileNames(
     return names.slice(0, -1).some((_, start) => {
       const end = names.slice(start).join("/");
       return (
-        says(spokenWords(end)) &&
+        words.includes(spokenWords(end)) &&
         sharing.filter((file) => endsWith(file.path, end) || endsWith(file.renamedTo ?? "", end))
           .length === 1
       );
@@ -88,7 +101,7 @@ export function documentFileNames(
       const speaksOfPath = (path: string) => {
         if (linked.has(path)) return true;
         const sharing = holders.get(nameOf(path)) ?? [];
-        return sharing.length > 1 ? writtenWithItsFolder(path, sharing) : saysName(nameOf(path));
+        return sharing.length > 1 ? writtenWithItsFolder(path, sharing) : saysName(path);
       };
       return ({ path, renamedTo }) =>
         speaksOfPath(path) || (renamedTo !== null && speaksOfPath(renamedTo));

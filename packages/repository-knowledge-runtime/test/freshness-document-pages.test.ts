@@ -265,6 +265,69 @@ describe("freshness document pages", () => {
     expect(freshnessRequestPages(bundleOf(text, { "src/a.ts": "+a\n" }), bound)).not.toBeNull();
   });
 
+  it("tells beside each part what became of the files that part names (ADR-1134)", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    const says = {
+      "wait-clock.ts": "The clock is `wait-clock.ts`.",
+      "history-reader.mjs": "The history reader reads it back.",
+      queue: "What waits stands in the `queue`.",
+      "plain-token.ts": "A token comes from `plain-token.ts`.",
+    };
+    const text = ["# Large", ...Object.values(says)]
+      .map((line, index) => `${line}\n\n${index === 0 ? "" : sections(40)}`)
+      .join("\n## Next\n\n");
+    const listing = {
+      unread: 9,
+      lines: ["src/core: 9 changed"],
+      notRead: ["src/core/large.ts"],
+      notReadMore: 2,
+      moved: ["src/core/wait-clock.ts → src/bulk/clock.ts", "src/old.mjs → src/history-reader.mjs"],
+      mayMean: ["queue: moved src/core/queue.ts → src/bulk/queue.ts", "and 2 more names"],
+      unchanged: ["src/core/plain-token.ts"],
+    };
+    const bundle: FreshnessEvidenceBundleV1 = {
+      ...bundleOf(text, { "src/a.ts": "+a\n" }),
+      directories: [{ path: "src", files: [], truncated: false, unread: 0, listing }],
+    };
+    const pages = freshnessRequestPages(bundle, bound)!;
+    expect(pages.length).toBeGreaterThan(1);
+    const told = { moved: 0, mayMean: 0, unchanged: 0 };
+    for (const { directories, document } of pages) {
+      const { moved = [], mayMean = [], unchanged = [], ...rest } = directories[0]!.listing!;
+      const holds = (name: keyof typeof says) => document.text.includes(says[name]);
+      // What a statement can rest on without a name stands on every page.
+      expect(rest).toEqual({
+        unread: 9,
+        lines: listing.lines,
+        notRead: listing.notRead,
+        notReadMore: 2,
+      });
+      expect(moved).toEqual([
+        ...(holds("wait-clock.ts") ? [listing.moved[0]] : []),
+        ...(holds("history-reader.mjs") ? [listing.moved[1]] : []),
+      ]);
+      expect(mayMean).toEqual(listing.mayMean.slice(holds("queue") ? 0 : 1));
+      expect(unchanged).toEqual(holds("plain-token.ts") ? listing.unchanged : []);
+      told.moved += moved.length;
+      told.mayMean += mayMean.length;
+      told.unchanged += unchanged.length;
+    }
+    expect(told).toEqual({ moved: 2, mayMean: pages.length + 1, unchanged: 1 });
+  });
+
+  it("takes the part size that needs the fewest requests (ADR-1134)", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    // One long section. Beside a part of half a request only one path fits, so each part is asked
+    // about twice; beside a smaller part both fit.
+    const text = `# Large\n\n## Only\n\n${sections(80).replaceAll(/## Section \d+\n\n/gu, "")}`;
+    const both = { "src/a.ts": "+a\n".repeat(900), "src/b.ts": "+b\n".repeat(900) };
+    const pages = freshnessRequestPages(bundleOf(text, both), bound)!;
+    expect(pages.map((page) => page.changedPaths.length)).toEqual([2, 2]);
+    expect(pages.flatMap((page) => body(page))).toEqual(
+      Array.from({ length: text.split("\n").length - 1 }, (_, i) => i + 2),
+    );
+  });
+
   it("never splits the sections of a document with unresolved references", () => {
     const bound = freshnessRequestBytesBound(30_000);
     const text = `# Large\n\n${sections(150)}`;

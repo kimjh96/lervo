@@ -16,6 +16,7 @@ import {
   type FreshnessDocumentLine,
   type FreshnessDocumentParts,
 } from "./freshness-document-pages.js";
+import { freshnessListingBeside } from "./freshness-directory-listing.js";
 import { freshnessDiffPieces } from "./freshness-diff-pieces.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "./freshness-generation.js";
@@ -266,16 +267,21 @@ function documentPageOf(
     hash: bundle.document.hash,
     ...freshnessDocumentPartWindow(parts, page.lines),
   };
+  const directories = bundle.directories.map((directory) =>
+    directory.listing === undefined
+      ? directory
+      : { ...directory, listing: freshnessListingBeside(directory.listing, document.text) },
+  );
   return page.units === null
-    ? { ...bundle, document, page: number }
-    : { ...pageOf(bundle, page.units, number), document };
+    ? { ...bundle, document, directories, page: number }
+    : { ...pageOf(bundle, page.units, number), document, directories };
 }
 
 /**
  * The requests `bundle` is asked over within `bound` request bytes: the bundle itself when it
  * fits, else pages filled in path order, else pages of the document window's parts. Null when no
- * split fits. ADR-1134: parts of the document's share of a request (ADR-0751) are tried first, and
- * smaller ones when what every page repeats leaves no room for those.
+ * split fits. ADR-1134: of the part sizes, the one that takes the fewest requests, and of equals the
+ * largest: a smaller part may stand beside every path where a larger one repeats itself for each.
  */
 export function freshnessRequestPages(
   bundle: FreshnessEvidenceBundleV1,
@@ -285,11 +291,13 @@ export function freshnessRequestPages(
   const units = pathUnits(bundle);
   const whole = pathPages(bundle, units, bound);
   if (whole !== null) return whole;
-  for (const divisor of DOCUMENT_PART_DIVISORS) {
-    const pages = documentPages(bundle, units, bound, Math.floor(bound / divisor));
-    if (pages !== null) return pages;
-  }
-  return null;
+  return DOCUMENT_PART_DIVISORS.map((divisor) =>
+    documentPages(bundle, units, bound, Math.floor(bound / divisor)),
+  ).reduce(
+    (fewest, pages) =>
+      pages !== null && (fewest === null || pages.length < fewest.length) ? pages : fewest,
+    null,
+  );
 }
 
 /**
