@@ -48,10 +48,10 @@ export type OwnerRuleApply = () => Promise<OwnerRuleApplyReport | void>;
 
 export type OwnerTurnStepFailure = DetachedRunFailure<OwnerTurnStep>;
 
-const failures = new DetachedRunFailures(
-  `${lervoRelativePaths.knowledgeState}/owner-turn-steps.json`,
-  OWNER_TURN_STEPS,
-);
+/** Where a checkout keeps the steps that fail. */
+export const OWNER_TURN_STEP_FAILURES_PATH = `${lervoRelativePaths.knowledgeState}/owner-turn-steps.json`;
+
+const failures = new DetachedRunFailures(OWNER_TURN_STEP_FAILURES_PATH, OWNER_TURN_STEPS);
 
 /** The failing steps of the checkout at `root`, or why its record does not read. */
 export const readOwnerTurnStepFailures = (root: string) => failures.read(root);

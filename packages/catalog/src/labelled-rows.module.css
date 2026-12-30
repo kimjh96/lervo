@@ -1,0 +1,20 @@
+/* A list of samples, each on a line after the name of its value. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.label {
+  display: inline-block;
+  min-width: calc(var(--layout-sidebar-width) / 2);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-family-mono);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-regular);
+}
+
+.spaceRow {
+  display: flex;
+  align-items: center;
+}

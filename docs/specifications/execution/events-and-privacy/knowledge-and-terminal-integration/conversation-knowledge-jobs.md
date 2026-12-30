@@ -1,5 +1,7 @@
 # Conversation knowledge-job lease and source preflight
 
+> Historical: [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted conversation service and these jobs with it. Events they recorded stay readable.
+
 ## Authority and lease checks
 
 The local event chain is the job authority; the capacity-bounded destination outbox is its rebuildable queue. A background worker claims one `knowledge:conversation` row, then re-reads that exact event-and-destination row and the canonical event before inspecting sources and after any asynchronous source read.

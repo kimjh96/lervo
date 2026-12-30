@@ -3,7 +3,7 @@ import { FloatingCard, InlineAlert, Presence } from "@lervo/ui";
 
 import { shownLatestFailure } from "../../model/latest-failure";
 import { useConversationStore } from "../../model/store";
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./LatestFailureCard.module.css";
 
 /**
  * Above "Jump to latest", why the jump could not show the newest page, by its code (ADE motion,

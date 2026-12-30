@@ -14,6 +14,7 @@ import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { withStopCauseStatus } from "../src/stage-failure-cause.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
+import { makePreparationDue } from "./preparation-due.js";
 
 // ADR-1036: every way a cycle learns where convergence stands records it. The steps are ports here,
 // so each case decides what its step found; the recording and the observation are the real ones.
@@ -35,7 +36,7 @@ const stopped: KnowledgeConvergenceStatus = {
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 beforeEach(() => {
   vi.mocked(runConvergenceTurn).mockReset().mockResolvedValue(stopped);
-  vi.mocked(prepareDocumentFreshness).mockReset().mockResolvedValue(null);
+  vi.mocked(prepareDocumentFreshness).mockReset().mockResolvedValue({ status: "unchanged" });
   vi.mocked(withStopCauseStatus)
     .mockReset()
     .mockImplementation(async (_storage, status) => status);
@@ -51,6 +52,7 @@ async function repository() {
   const f = await fixture(true);
   fixtures.push(f);
   return {
+    root: f.root,
     cycle: () =>
       runAutonomousKnowledgeWorker({
         storage: f.storage,
@@ -108,7 +110,8 @@ it("records the recovery an apply interrupted during convergence needs", async (
 });
 
 it("records the debt it inspected when freshness preparation was the cycle's work", async () => {
-  const { cycle, recorded } = await repository();
+  const { cycle, recorded, root } = await repository();
+  await makePreparationDue(root);
   vi.mocked(prepareDocumentFreshness).mockResolvedValue({
     status: "completed",
     candidateCount: 1,
