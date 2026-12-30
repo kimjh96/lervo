@@ -56,6 +56,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.background.noView": {},
   "freshness.background.none": {},
   "freshness.background.notAsked": { question: "kfq_1" },
+  "freshness.background.notKept": { path: "docs/a.md" },
   "freshness.background.notFor": { action: "status" },
   "freshness.background.place": { root: "/r" },
   "freshness.background.stillAsked": { path: "a.md", count: 2 },

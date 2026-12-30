@@ -17,6 +17,7 @@ import {
 } from "./document-freshness-kind.js";
 import {
   committedPathStates,
+  documentFreshnessPathWithin,
   type DocumentFreshnessPathState,
   workingPathStates,
 } from "./document-freshness-path-state.js";
@@ -203,6 +204,8 @@ export type BackgroundFreshnessConfirmation = { questionId: string } & (
       stillAsked: number;
     }
   | { status: "not_asked" }
+  /** The store did not keep the answer, so the background asks again. */
+  | { status: "not_kept"; documentPath: string }
 );
 
 /** One entry for each `MAXIMUM_SUSPICION_REASONS` of the question; a set holds a document once. */
@@ -211,15 +214,23 @@ function answeredEntries(
   answer: Pick<DocumentFreshnessSuspicionSettlement, "occurredAt" | "sessionDigest">,
 ): DocumentFreshnessSuspectDocument[] {
   const entries: DocumentFreshnessSuspectDocument[] = [];
-  for (let start = 0; start < reasons.length; start += MAXIMUM_SUSPICION_REASONS)
+  for (let start = 0; start < reasons.length; start += MAXIMUM_SUSPICION_REASONS) {
+    const some = reasons.slice(start, start + MAXIMUM_SUSPICION_REASONS);
+    const named = confirmedPaths({ documentPath, reasons: some });
     entries.push({
       documentPath,
       summary: false,
-      reasons: reasons
-        .slice(start, start + MAXIMUM_SUSPICION_REASONS)
-        .map((reason) => ({ ...reason, answeredAt: answer.occurredAt })),
-      settlement: { settlement: "confirmed", documentHash, confirmedPaths: paths, ...answer },
+      reasons: some.map((reason) => ({ ...reason, answeredAt: answer.occurredAt })),
+      settlement: {
+        settlement: "confirmed",
+        documentHash,
+        confirmedPaths: paths.filter(({ path }) =>
+          named.some((name) => documentFreshnessPathWithin(name, path)),
+        ),
+        ...answer,
+      },
     });
+  }
   return entries;
 }
 
@@ -297,7 +308,24 @@ export async function confirmBackgroundFreshnessQuestions(input: {
     return { questionId, status: "confirmed" as const, documentPath, reasons, stillAsked };
   });
   const sets = answeredSets(entries, occurredAt, documentFreshnessCheckoutDigest(root));
-  if (sets.length > 0)
-    await updateDocumentFreshnessSuspicionSets(stateRoot, now, (kept) => [...kept, ...sets]);
-  return answers;
+  if (sets.length === 0) return answers;
+  const stored = await updateDocumentFreshnessSuspicionSets(stateRoot, now, (kept) => [
+    ...kept,
+    ...sets,
+  ]);
+  const kept = new Set(stored.sets.map(({ suspicionSetId }) => suspicionSetId));
+  const lost = new Set(
+    sets
+      .filter(({ suspicionSetId }) => !kept.has(suspicionSetId))
+      .flatMap(({ documents }) => documents.map(({ documentPath }) => documentPath)),
+  );
+  return answers.map((answer) =>
+    answer.status === "confirmed" && lost.has(answer.documentPath)
+      ? {
+          questionId: answer.questionId,
+          status: "not_kept" as const,
+          documentPath: answer.documentPath,
+        }
+      : answer,
+  );
 }

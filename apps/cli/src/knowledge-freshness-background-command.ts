@@ -55,6 +55,8 @@ function questionText(question: ListedBackgroundFreshnessQuestion): string {
 function answerText(answer: BackgroundFreshnessConfirmation): string {
   if (answer.status === "not_asked")
     return messageText("freshness.background.notAsked", { question: answer.questionId });
+  if (answer.status === "not_kept")
+    return messageText("freshness.background.notKept", { path: answer.documentPath });
   const { documentPath: path, stillAsked } = answer;
   return [
     messageText("freshness.background.confirmed", {

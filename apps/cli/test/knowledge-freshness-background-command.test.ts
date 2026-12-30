@@ -143,6 +143,32 @@ it("returns 1 and names each question that is not open, beside the one it answer
   });
 });
 
+it("returns 1 and says that the background asks again when the answer was not kept", async () => {
+  const root = await askedCheckout("src/runtime.ts");
+  const id = await idOf(root);
+  const later = new Date(Date.now() + 3_600_000);
+  await updateDocumentFreshnessSuspicionSets(root, later, () =>
+    Array.from({ length: 512 }, (_, index) => ({
+      ...{ schemaVersion: 1 as const, occurredAt: later.toISOString() },
+      suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+      ...{ enforcementPoint: "commit_gate" as const, changeDigest: `sha256:${"1".repeat(64)}` },
+      ...{ baseRevision: null, headRevision: null, workId: null, truncatedCount: 0 },
+      documents: [
+        {
+          ...{ documentPath: `docs/other${index}.md`, summary: false, settlement: null },
+          reasons: [
+            { reason: "path_changed" as const, target: "path:src/a.ts", line: 1, via: null },
+          ],
+        },
+      ],
+    })),
+  );
+  expect(await freshness(root, "confirm", "--background", id)).toMatchObject({
+    code: 1,
+    out: `freshness_answer_not_kept: Lervo could not keep the answer about ${DOCUMENT}, so the background asks again.\n`,
+  });
+});
+
 it("shows a document it cannot read in the view, without an ID", async () => {
   const root = await askedCheckout("src/runtime.ts");
   await rm(join(inspected.viewRoot!, DOCUMENT));

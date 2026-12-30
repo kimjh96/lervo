@@ -9,7 +9,10 @@ import {
 } from "../src/document-freshness-background-questions.js";
 import { listOpenDocumentFreshnessSuspicions } from "../src/document-freshness-confirmation.js";
 import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-suspicion-files.js";
-import { MAXIMUM_SUSPICION_REASONS } from "../src/document-freshness-suspicion-queue.js";
+import {
+  MAXIMUM_CONFIRMED_PATHS,
+  MAXIMUM_SUSPICION_REASONS,
+} from "../src/document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
   updateDocumentFreshnessSuspicionSets,
@@ -252,6 +255,46 @@ describe("ADR-1137 an agent answers what the background asks", () => {
       ),
     ).toEqual([[MAXIMUM_SUSPICION_REASONS], [1]]);
     expect(await repo.observe(hour(4))).toMatchObject({ asked: null });
+  });
+
+  it("keeps an answer that names more paths than one entry holds", async () => {
+    const repo = await asked();
+    const count = MAXIMUM_CONFIRMED_PATHS + 1;
+    for (let start = 0; start < count; start += MAXIMUM_SUSPICION_REASONS)
+      await repo.ask(
+        new Date(hour(1).getTime() + start),
+        ...Array.from(
+          { length: Math.min(MAXIMUM_SUSPICION_REASONS, count - start) },
+          (_, index) => `src/n${start + index}.ts`,
+        ),
+      );
+    expect(await repo.answer(hour(3))).toMatchObject([{ status: "confirmed" }]);
+    expect(
+      (await readDocumentFreshnessSuspicionSets(repo.root)).map(
+        ({ documents }) => documents[0]!.settlement!.confirmedPaths!.length,
+      ),
+    ).toEqual([MAXIMUM_SUSPICION_REASONS, MAXIMUM_SUSPICION_REASONS, 1]);
+    expect(await repo.observe(hour(4))).toMatchObject({ asked: null });
+  });
+
+  it("does not call an answer confirmed that the store did not keep", async () => {
+    const repo = await asked();
+    await repo.record(repo.root, { occurredAt: hour(1).toISOString() }, asking(OTHER));
+    const [gate] = await readDocumentFreshnessSuspicionSets(repo.root);
+    // The store is full of later sets, as after the clock was set back.
+    await updateDocumentFreshnessSuspicionSets(repo.root, hour(5), () =>
+      Array.from({ length: 512 }, (_, index) => ({
+        ...gate!,
+        documents: [{ ...gate!.documents[0]!, documentPath: `docs/other${index}.md` }],
+        occurredAt: hour(5).toISOString(),
+        suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+      })),
+    );
+    await repo.ask(hour(2), RUNTIME);
+    const [{ questionId }] = (await repo.questions(hour(2)))! as [{ questionId: string }];
+    expect(await repo.answerTo(hour(2), questionId)).toEqual([
+      { questionId, status: "not_kept", documentPath: DOCUMENT },
+    ]);
   });
 
   it("answers nothing when the view's questions cannot be read", async () => {

@@ -123,6 +123,10 @@
     "defaultMessage": "Freshness {action} takes no --background. It goes with suspects and confirm.",
     "description": "A wrong command line: `--background` beside an action of `lervo knowledge freshness` that has no such form. {action} is the action's name."
   },
+  "freshness.background.notKept": {
+    "defaultMessage": "freshness_answer_not_kept: Lervo could not keep the answer about {path}, so the background asks again.",
+    "description": "Line of `lervo knowledge freshness confirm --background` for a question whose answer the store did not hold after it was written. {path} is the document."
+  },
   "freshness.background.place": {
     "defaultMessage": "The background asks about these documents as they are in {root}. Read the document and what it names there, then answer with lervo knowledge freshness confirm --background and the question IDs.",
     "description": "First line of `lervo knowledge freshness suspects --background`. {root} is a folder."
