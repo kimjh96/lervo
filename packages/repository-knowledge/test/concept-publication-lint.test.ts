@@ -11,14 +11,12 @@ import {
   lintRepositoryKnowledge,
 } from "../src/index.js";
 import { lintConceptPublication } from "../src/concept-publication-lint.js";
-import { legacyPublicationSnapshotId } from "../src/legacy-snapshot-ids.js";
-import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
-import { generatedKnowledgePaths } from "../src/repository-publication-files.js";
-import { scanRepositoryKnowledge } from "../src/scanner.js";
 import { structuralManifestPath } from "../src/structural-projection.js";
 
 const roots: string[] = [];
 const DOCUMENT = "docs/adr/0001-decision.md";
+/** An id no scan of these repositories has, as a manifest of the older id scheme would name. */
+const ANOTHER_SNAPSHOT = `ksnap_${"0".repeat(24)}`;
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -77,24 +75,19 @@ describe("concept publication lint", () => {
     expect(read.issues).toContainEqual({ path: "docs/knowledge/index.md", severity: "error" });
   });
 
-  it("reads a generation manifest of snapshot scheme 1 as current until a source moves", async () => {
+  it("reads a generation manifest as current until a source moves, and one of another id never", async () => {
     const root = await compiledRepository();
     const stale = async () =>
       (await lintRepositoryKnowledge(root)).issues.some(
         ({ code }) => code === "materialization_stale",
       );
-    const scan = await scanRepositoryKnowledge({
-      repositoryRoot: root,
-      projectId: "prj_conceptpublication",
-      policy: await loadRepositoryKnowledgePolicy(root),
-      generatedPaths: await generatedKnowledgePaths(root),
-    });
     const manifest = resolve(root, structuralManifestPath);
-    const stored = JSON.parse(await readFile(manifest, "utf8")) as { sourceSnapshotId: string };
-    const legacy = legacyPublicationSnapshotId(scan);
-    expect(stored.sourceSnapshotId).not.toBe(legacy);
-    await writeFile(manifest, JSON.stringify({ ...stored, sourceSnapshotId: legacy }));
+    const stored = await readFile(manifest, "utf8");
+    const renamed = { ...(JSON.parse(stored) as object), sourceSnapshotId: ANOTHER_SNAPSHOT };
     expect(await stale()).toBe(false);
+    await writeFile(manifest, JSON.stringify(renamed));
+    expect(await stale()).toBe(true);
+    await writeFile(manifest, stored);
     await writeFile(resolve(root, DOCUMENT), "# Decision\n\nAnother decision.\n");
     expect(await stale()).toBe(true);
   });
