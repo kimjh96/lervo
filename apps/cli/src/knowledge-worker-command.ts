@@ -21,9 +21,13 @@ import {
   createKnowledgeConvergenceOwnership,
 } from "./knowledge-convergence-ownership.js";
 import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
-import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
+import {
+  knowledgeWorkerFailureLine,
+  type HostResidentFailureSubject,
+} from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { recordedRefresh } from "./repository-health-refresh-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
 import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
@@ -155,6 +159,14 @@ export async function runKnowledgeWorkerCommand(
       const projections = options.startProjections?.((slow) =>
         io.stderr(slowProjectionLine(slow, stamp(), conditions())),
       );
+      const root = storage.paths.repositoryRoot;
+      const onFailure = (error: unknown, subject: HostResidentFailureSubject) =>
+        io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
+      const refresh =
+        projections &&
+        recordedRefresh(projections.refresh, (_root, error) =>
+          onFailure(error, "health_refresh_record"),
+        );
       const stop = startAutonomousKnowledgeWorker({
         activity,
         storage,
@@ -168,12 +180,9 @@ export async function runKnowledgeWorkerCommand(
             now: () => new Date(),
           }),
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-        ...(projections === undefined
+        ...(refresh === undefined
           ? {}
-          : {
-              refreshHealth: (movedAt, ended) =>
-                projections.refresh(storage.paths.repositoryRoot, movedAt, ended),
-            }),
+          : { refreshHealth: (movedAt, ended) => refresh(root, movedAt, ended) }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onMemoryCheck: (result) =>
           io.stdout(
@@ -202,16 +211,7 @@ export async function runKnowledgeWorkerCommand(
               conditions: conditions(),
             }),
           ),
-        onFailure: (error, subject) =>
-          io.stderr(
-            knowledgeWorkerFailureLine(
-              error,
-              storage.paths.repositoryRoot,
-              stamp(),
-              conditions(),
-              subject,
-            ),
-          ),
+        onFailure,
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);

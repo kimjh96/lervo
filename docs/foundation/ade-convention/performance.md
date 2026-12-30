@@ -209,8 +209,9 @@ The owner's own window, read once a minute with `footprint` while the owner used
 | 0.27.27 | 600 in 50 minutes | 341 MB | 422 | 620     | 259    |
 | 0.27.30 | 297 on 2026-12-28 | 343 MB | 398 | 603     | 151    |
 | 0.27.32 | 240 on 2026-12-29 | 406 MB | 551 | 668     | 289    |
+| 0.27.34 | 240 on 2026-12-30 | 304 MB | 392 | 534     | 195    |
 
-In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The two versions were used differently, so the table shows that the budget is missed, not which version is better. What the owner's heap holds is not known, because reading it stops the window (pli_145a766b).
+In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The versions were used differently, so the table shows that the budget is missed, not which version is better. What the owner's heap holds is not known, because reading it stops the window (pli_145a766b).
 
 ADE 0.27.32 was read once, on 2026-12-29, after 11 hours 38 minutes open: 502 MB in total, 409 of them in the heap, and 921 MB at the highest. The table's 240 readings of it cover 18:20 to 22:21 that day. The heap grows in the first hours a window is open, as 0.27.30's did, and then moves up and down: 0.27.32's took 294, 272, 323, and 312 MB at the median of each of those four hours. Two findings say why it stands so high (pli_a13603ae):
 
@@ -232,4 +233,17 @@ ADE 0.27.34 runs that highlight on the compositor. It does not hold the change t
 | Heap 30 seconds after the work           | 177 to 197 MB | 118 to 176 MB |
 | Highest heap while they write            | 199 to 207 MB | 191 to 222 MB |
 
-How far the owner's window falls with the highlight's change is unknown until 0.27.34 has been read there over hours (pli_3afe0622, pli_6a803183). What the change to arrivals does there is unknown until a release that holds it is read the same way.
+The owner's window of 0.27.34 was then read once a minute from its launch, 13:25 to 17:25 on 2026-12-30, with no minute missing (pli_3afe0622). It still misses the budget: 6 of the 240 readings were at or below 200 MB.
+
+| Hour since launch | Total, median | Heap, median | Pictures, median | CPU of one core |
+| ----------------- | ------------- | ------------ | ---------------- | --------------- |
+| First             | 247 MB        | 145 MB       | 56 MB            | 4.2%            |
+| Second            | 325 MB        | 237 MB       | 54 MB            | 5.3%            |
+| Third             | 322 MB        | 241 MB       | 53 MB            | 3.7%            |
+| Fourth            | 298 MB        | 204 MB       | 52 MB            | 3.0%            |
+
+- **The heap grew in the first two hours. Whether it then stopped is unknown.** Its median rose from 128 MB in the first 20 minutes to 251 in the last 20 of the second hour. Over the next two hours it did not grow as a whole: by 20 minutes its medians were 242, 241, 240, 192, 203, and 260 MB. But the last of them is the highest of the four hours, and the lowest reading rose from 170 to 190 MB over the last 80 minutes.
+- **It is lower than before, with a limit to that.** Over all readings the heap's median was 207 MB, beside 308 in the 240 readings of 0.27.32 and 268 in the last 200 of 0.27.30, and the web process used 4.0% of one core, beside 13.1 and 11.4. In the last two hours alone, away from the launch, the medians were 228 MB beside 319 in 0.27.32. The direction agrees with the page comparison above, but how much of the fall the highlight's change makes is unknown: each version was read once, in different use, and the 0.27.32 window was already in use when its readings began.
+- **The heap is what is left.** At its median it alone takes more than the 200 MB that the whole window may use. With the person away for more than 5 minutes, in 47 readings, it was 250 MB, so rest does not empty it. What holds it is the work of pli_a13603ae. What the CPU goes to, and what a window with working agents may use, is the work of pli_6a803183.
+
+What the change to arrivals does there is unknown until a release that holds it is read the same way.
