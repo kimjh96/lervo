@@ -74,12 +74,14 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
       log: (line) => said.push(line),
       now: () => clock,
       sleep: async (ms) => {
+        // A wait without an end fails here instead of holding the test.
+        assert.ok(ms > 0 && clock < 10 * 60 * MINUTE, `slept ${ms} ms at ${clock} ms`);
         clock += ms;
         onSleep(clock);
       },
       ...given,
     });
-    return outcome.then((ended) => ({ ...ended, said }));
+    return outcome.then((ended) => ({ ...ended, said, endedAt: clock }));
   }
 
   const full = () => [Array.from({ length: MAXIMUM_WAITING_CHECKS + 1 }, () => job("queued"))];
@@ -132,6 +134,7 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
     const outcome = await ask(state, { withinMs: 5 * MINUTE });
     assert.deepEqual([outcome.exitCode, state.dispatched.length], [2, 0]);
     assert.match(outcome.text, /^repeat_not_started: no turn in 5 min/u);
+    assert.equal(outcome.endedAt, 5 * MINUTE);
   });
 
   it("says when the run left no result or GitHub shows no run", async () => {

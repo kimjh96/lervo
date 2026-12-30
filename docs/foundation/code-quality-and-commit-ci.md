@@ -98,7 +98,7 @@ lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs <test file
 - **What it answers.** How many repetitions passed and failed, and for each failure the test, its message, and the repetitions it came in. It ends with 0 when all passed, 1 when one failed, and 2 when some did not run. The tests get 10 minutes in all; the rest is said as not run.
 - **When it starts.** Only while no other repetition runs and at most 10 checks wait for a runner. Until then it says what it waits for and how long the newest requests waited. `--within <minutes>` ends the wait earlier than after four hours.
 - **`--build`** builds the workspace first, for a test that reads `dist`. That takes about three minutes more.
-- **Where it is.** `.github/workflows/repeat-tests.yml` is the job, `scripts/quality/lib/repeat-tests-contract.mjs` holds the limits, and `scripts/quality/lib/repeat-tests-change.mjs` reads the difference it sends.
+- **Where it is.** `.github/workflows/repeat-tests.yml` is the job, `scripts/quality/repeat-tests-run.mjs` its script, and `scripts/quality/lib/repeat-tests-vitest.mjs` one run of Vitest in it. `scripts/quality/lib/repeat-tests-contract.mjs` holds the limits, `scripts/quality/lib/repeat-tests-turn.mjs` says when a request may start, and `scripts/quality/lib/repeat-tests-change.mjs` reads the difference it sends.
 
 ## Files a run writes
 
