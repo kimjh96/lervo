@@ -8,7 +8,6 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
-import { terminalHookFailureReason } from "../src/terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
@@ -24,6 +23,9 @@ import {
   sideCheckout,
   tool,
 } from "./knowledge-delivery-fixture.js";
+
+/** What Node calls the failure of a store whose file is no database. */
+const BROKEN_STORE_CODE = "ERR_SQLITE_ERROR";
 
 describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
   it("declares the same pre-tool tools in the installer and the adapter", () => {
@@ -175,8 +177,8 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     } finally {
       await putBack();
     }
-    expect(start).toMatch(
-      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`\./u,
+    expect(start).toContain(
+      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
@@ -220,9 +222,9 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     const [delivery, reset, ...rest] = (failure as AggregateError).errors as unknown[];
     expect(rest).toEqual([]);
     expect((reset as NodeJS.ErrnoException).code).toBe("EACCES");
-    expect((delivery as NodeJS.ErrnoException).code).not.toBe("EACCES");
+    expect((delivery as NodeJS.ErrnoException).code).toBe(BROKEN_STORE_CODE);
     expect(start).toContain(
-      `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(delivery)}).`,
+      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}).`,
     );
   });
 

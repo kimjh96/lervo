@@ -23,13 +23,25 @@ At 256 assignment projections, compaction preserves the latest 128 and every act
 
 Under the coordination lock, exact original file bytes enter private CAS and the canonical archive event is appended before projection removal. Append failure retains the projection; crash replay reuses the same event coordinate.
 
-An assignment that the workforce refuses to cancel or archive, such as while another process holds the coordination lock, stays as it is for the next cycle, and the rest of the cycle goes on. A held lock ends both steps for that cycle, because every transition takes the same lock. `packages/repository-knowledge-runtime/src/left-assignments.ts` records what was left in `.lervo/state/knowledge/left-assignments.json`, and attention shows it as `stage_assignment_left`:
+Each cycle also archives the assignments of closed conversations, all at once and from the first one ([Lervo ADE coordination](../../../specifications/execution/product-surfaces/ade-coordination.md), "Archiving"). `packages/agent-workforce/src/conversation-assignment-archive.ts` looks without the lock, and takes it only when there is one to move. It then judges again and renames each file whole into `workforce/assignments-archived/`, beside the folder a claim lists.
+
+- No event is added. The one that completed or cancelled the assignment stays its history, and the archived file is a projection of it.
+- A stop between two renames leaves each file in one of the two folders, and the next cycle moves the rest.
+- The folder keeps the 2,000 assignments that ended last.
+- On copies of real records on 2026-12-30, at a load of about 40, it moved 433 of 559 assignments in `lervo` in 352 ms and 91 of 256 in `axli` in 175 ms. The listing that a claim makes under the lock then took, over two runs of 60 alternating reads each:
+
+| Repository | p50 before   | p50 after    | p95 before     | p95 after      |
+| ---------- | ------------ | ------------ | -------------- | -------------- |
+| `lervo`    | 92 and 85 ms | 13 and 24 ms | 386 and 305 ms | 153 and 169 ms |
+| `axli`     | 26 and 22 ms | 14 and 14 ms | 158 and 237 ms | 164 and 174 ms |
+
+An assignment that the workforce refuses to cancel or archive, such as while another process holds the coordination lock, stays as it is for the next cycle, and the rest of the cycle goes on. A held lock ends every step for that cycle, because every transition takes the same lock. `packages/repository-knowledge-runtime/src/left-assignments.ts` records what was left in `.lervo/state/knowledge/left-assignments.json`, and attention shows it as `stage_assignment_left`:
 
 - Fields: `schemaVersion`, `assignments` (the first 20, each an assignment ID with the failure code), and `total`.
 - Privacy: it holds IDs, codes, and a count, no path and no content.
-- Meaning: no file means that the last cycle left nothing. A file that does not read is shown as unknown, never as none. An assignment that was not tried because the lock was held is not counted.
+- Meaning: no file means that the last cycle left nothing. A file that does not read is shown as unknown, never as none. A stage assignment that was not tried because the lock was held is not counted. When the lock is held as the closed conversations' turn comes, each of their assignments is.
 
-Ordinary assignments, unresolved identities, canonical events, and private proof remain intact. Existing hard capacity limits stop unresolved growth.
+Other assignments, unresolved identities, canonical events, and private proof remain intact. Existing hard capacity limits stop unresolved growth.
 
 ## Artifact retention
 

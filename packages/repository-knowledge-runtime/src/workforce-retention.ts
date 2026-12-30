@@ -3,11 +3,13 @@ import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   AgentWorkforceError,
+  archiveConversationAssignments,
   archiveConvergenceAssignment,
   cancelAssignment,
   createAssignmentCancellationPlan,
   listAssignments,
   listWorkspaces,
+  overConversationAssignments,
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
 import {
@@ -52,14 +54,18 @@ class RetentionTransitions {
     return this.left.some((item) => item.code === "workforce_busy");
   }
 
-  /** Whether the transition was made. */
-  async make(assignmentId: string, transition: () => Promise<unknown>): Promise<boolean> {
+  /** Whether the transition of these assignments was made. */
+  async make(
+    assignmentIds: readonly string[],
+    transition: () => Promise<unknown>,
+  ): Promise<boolean> {
     try {
       await transition();
       return true;
     } catch (error) {
       if (!(error instanceof AgentWorkforceError)) throw error;
-      this.left.push({ assignmentId, code: error.code });
+      const { code } = error;
+      this.left.push(...assignmentIds.map((assignmentId) => ({ assignmentId, code })));
       return false;
     }
   }
@@ -85,7 +91,7 @@ async function cancelEndedObligationAssignments(
     const plan = createAssignmentCancellationPlan({ assignments, ...request });
     if (plan.status !== "ready" || obligationEnd(storage, convergence.obligationId) === null)
       continue;
-    await transitions.make(assignmentId, () =>
+    await transitions.make([assignmentId], () =>
       cancelAssignment({
         ...request,
         repositoryRoot,
@@ -97,9 +103,21 @@ async function cancelEndedObligationAssignments(
   }
 }
 
+/** Moves the assignments of closed conversations out of the folder every write claim lists. */
+async function archiveOverConversations(
+  repositoryRoot: string,
+  transitions: RetentionTransitions,
+): Promise<void> {
+  if (transitions.lockHeld) return;
+  const over = await overConversationAssignments(repositoryRoot);
+  if (over.length === 0) return;
+  await transitions.make(over, () => archiveConversationAssignments({ repositoryRoot }));
+}
+
 /**
- * Cancels what ended obligations left, archives old finished assignments, and reports the ones the
- * workforce refused to change. Returns how many it archived.
+ * Cancels what ended obligations left, archives the assignments of closed conversations and old
+ * finished ones, and reports those the workforce refused to change. Returns how many stage
+ * assignments it archived.
  */
 export async function compactConvergenceWorkforce(storage: ProjectStorage): Promise<number> {
   if (
@@ -111,6 +129,7 @@ export async function compactConvergenceWorkforce(storage: ProjectStorage): Prom
   const assignments = await listAssignments(root);
   const transitions = new RetentionTransitions();
   await cancelEndedObligationAssignments(storage, assignments, transitions);
+  await archiveOverConversations(root, transitions);
   const archived = await archiveOldAssignments(storage, assignments, transitions);
   await reportLeftAssignments(root, transitions.left);
   return archived;
@@ -172,7 +191,7 @@ async function archiveOldAssignments(
     );
     const previous = storage.events.get(eventId);
     const archivedAt = previous?.occurredAt ?? new Date().toISOString();
-    const made = await transitions.make(assignment.assignmentId, () =>
+    const made = await transitions.make([assignment.assignmentId], () =>
       archiveConvergenceAssignment({
         repositoryRoot: root,
         assignmentId: assignment.assignmentId,

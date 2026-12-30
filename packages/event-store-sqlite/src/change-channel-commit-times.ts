@@ -1,39 +1,39 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+
+import type { CommitTime } from "@lervo/storage-contract";
 
 import { eventStoreChannelLocation } from "./change-channel-layout.js";
-import { runEntries, writeRecord } from "./change-channel-state.js";
+import { runEntries } from "./change-channel-state.js";
+import { sqliteRow } from "./sqlite-row.js";
+import { preparedStatement } from "./statement-cache.js";
 
 /**
  * ADR-0602: the commit-time ring. Writers record when each recent commit's events were committed,
- * by this host's clock; inspection reads it to tell how long a subscriber left an event unseen.
+ * by this host's clock; inspection reads it to tell how long a subscriber left an event unseen. It
+ * is one row of the database it times, so a commit makes no file for it.
  */
 export const COMMIT_TIMES_KEPT = 64;
+const COMMIT_TIMES_KEY = "commit_times";
 
-export interface CommitTime {
-  from: number;
-  to: number;
-  /** Epoch milliseconds just before the commit, on the committing host. */
-  at: number;
-}
+const isCommitTime = (entry: unknown): entry is CommitTime =>
+  typeof entry === "object" &&
+  entry !== null &&
+  Number.isSafeInteger((entry as CommitTime).from) &&
+  Number.isSafeInteger((entry as CommitTime).to) &&
+  Number.isFinite((entry as CommitTime).at);
 
-export const commitTimesPath = (records: string) => join(records, "commit-times.json");
-
-export function readCommitTimes(path: string): CommitTime[] {
+/** The kept entries; none for a store no commit was timed in, or whose row does not parse. */
+export function readCommitTimes(database: DatabaseSync): CommitTime[] {
+  const row = sqliteRow(
+    preparedStatement(database, "SELECT value FROM store_meta WHERE key = ?").get(COMMIT_TIMES_KEY),
+  );
+  if (typeof row?.value !== "string") return [];
   try {
-    const value = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    return Array.isArray(value)
-      ? value.filter(
-          (entry): entry is CommitTime =>
-            typeof entry === "object" &&
-            entry !== null &&
-            Number.isSafeInteger((entry as CommitTime).from) &&
-            Number.isSafeInteger((entry as CommitTime).to) &&
-            Number.isFinite((entry as CommitTime).at),
-        )
-      : [];
-  } catch {
-    return [];
+    const value = JSON.parse(row.value) as unknown;
+    return Array.isArray(value) ? value.filter(isCommitTime) : [];
+  } catch (error) {
+    if (error instanceof SyntaxError) return [];
+    throw error;
   }
 }
 
@@ -53,26 +53,20 @@ export function committedBy(times: readonly CommitTime[], seq: number): number |
 }
 
 /**
- * Records one commit's sequence range and time. It runs inside the transaction, before COMMIT,
- * while SQLite's write lock serializes every writer, so no two writers race on the ring. A commit
- * that then fails leaves an entry the next commit of the same sequences replaces. It is written
- * only while subscribers exist and keeps the last 64 commits. Never throws.
+ * Records one commit's sequence range and time, only while subscribers exist, and keeps the last 64
+ * commits. It runs inside the transaction it times, so SQLite's write lock keeps two writers off
+ * the ring, and a commit that fails takes its entry back.
  */
 export function recordCommitTime(
+  database: DatabaseSync,
   databasePath: string,
   committed: { from: number; to: number },
 ): void {
-  try {
-    const location = eventStoreChannelLocation(databasePath);
-    if (runEntries(location.run).length === 0) return;
-    const path = commitTimesPath(location.records);
-    const entries = readCommitTimes(path).filter(
-      (entry) => entry.to < committed.from || entry.from > committed.to,
-    );
-    entries.push({ ...committed, at: Date.now() });
-    entries.sort((left, right) => left.from - right.from);
-    writeRecord(path, entries.slice(-COMMIT_TIMES_KEPT));
-  } catch {
-    // The ring only sharpens stall detection; a write never depends on it.
-  }
+  if (runEntries(eventStoreChannelLocation(databasePath).run).length === 0) return;
+  const entries = readCommitTimes(database).filter((entry) => entry.to < committed.from);
+  entries.push({ ...committed, at: Date.now() });
+  preparedStatement(
+    database,
+    "INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+  ).run(COMMIT_TIMES_KEY, JSON.stringify(entries.slice(-COMMIT_TIMES_KEPT)));
 }

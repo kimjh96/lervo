@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { QUIET_FRAMES, scrollDrawn } from "../scripts/page-settle.mjs";
+import { boundWaits, QUIET_FRAMES, scrollDrawn } from "../scripts/page-settle.mjs";
 
 const FRAME_MS = 16;
 const LASTS_MS = 700;
@@ -78,5 +78,35 @@ describe("scrollDrawn", () => {
     for (let frame = 0; wait.is === "waits" && frame < 100; frame += 1)
       await draw(LASTS_MS, START - frame);
     expect(wait.is).toMatch(/^log still scrolls after \d+ ms$/u);
+  });
+});
+
+describe("boundWaits", () => {
+  type Until = (met: () => boolean, what: string) => Promise<void>;
+  const LIMIT_MS = 1000;
+  const until: Until = (met, what) =>
+    (globalThis as unknown as { __until: Until }).__until(met, what);
+
+  beforeEach(() => {
+    const opened = { addInitScript: (run: (given: unknown) => void, given: unknown) => run(given) };
+    boundWaits(opened as never, LIMIT_MS);
+  });
+  afterEach(() => Reflect.deleteProperty(globalThis, "__until"));
+
+  it("waits, however slow the frames, until what it waits for is there", async () => {
+    let there = false;
+    const wait = until(() => there, "the row");
+    await draw(LIMIT_MS - FRAME_MS, START);
+    there = true;
+    await draw(LIMIT_MS, START);
+    await expect(wait).resolves.toBeUndefined();
+  });
+
+  it("fails by name for what never comes", async () => {
+    const wait = expect(until(() => false, "the row")).rejects.toThrow(
+      "waited 1000 ms in vain for the row",
+    );
+    await draw(LIMIT_MS + FRAME_MS, START);
+    await wait;
   });
 });

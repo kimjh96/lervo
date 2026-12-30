@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
-import { settle, watchTimers } from "./page-settle.mjs";
+import { boundWaits, settle, watchTimers } from "./page-settle.mjs";
 
 const HEIGHT = 700;
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
@@ -42,6 +42,7 @@ export async function runMainAreaChecks(checks) {
         });
         try {
           await watchTimers(page);
+          await boundWaits(page);
           await openServed(page, site);
           await page.waitForFunction(() => globalThis.__mainArea !== undefined);
           await check(page);

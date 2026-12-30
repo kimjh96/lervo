@@ -35,5 +35,13 @@ export const KNOWLEDGE_BACKGROUND_TEXT = {
   refreshStopped: "The resident stopped before its health refresh ended.",
   projectionsWithoutResident:
     "Knowledge worker --projections serves the resident that starts it, and no resident did.",
+  judgmentWithoutCommand: "This resident did not start as the lervo command.",
+  judgmentUnstarted: (systemCode: string | undefined) =>
+    `Lervo could not start the process that judges beside the cycles: ${systemCode ?? "unknown"}.`,
+  judgmentProcessEnded: (exitCode: number | null, signal: string | null) =>
+    `The process that judges beside the cycles ended: ${signal ?? `exit ${exitCode ?? "unknown"}`}.`,
+  judgmentStopped: "The resident stopped before its judgment ended.",
+  judgmentsWithoutResident:
+    "Knowledge worker --judgments serves the resident that starts it, and no resident did.",
   wrongWorkerLine: "Knowledge worker requires --once or --watch, and --provider claude or codex.",
 } as const;

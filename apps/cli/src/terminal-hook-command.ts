@@ -1,8 +1,8 @@
-import { formatDegradedTerminalContext } from "./terminal-compact-format.js";
 import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js";
 import { parseArgs } from "node:util";
 
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
+import { withGitAnswersWithin } from "@lervo/project-storage";
 import { BATCH_HOOK_VARIABLE, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -11,26 +11,21 @@ import {
   TERMINAL_OBSERVATION_POLICY_VERSION,
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
-import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
 import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
-import { failedPromptAnswer } from "./terminal-prompt-answer.js";
+import { answerFailedTurnHook, type TerminalStageContext } from "./terminal-failed-turn-hook.js";
+import { promptAnswer } from "./terminal-prompt-answer.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { answerReenteredStop } from "./terminal-stop-decision.js";
 import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
 import {
+  HOOK_GIT_ANSWER_LIMIT_MS,
   budgetTerminalStages,
   TERMINAL_HOOK_BUDGET_MS,
-  withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
-import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
-import {
-  everyReplyEndingFor,
-  everyReplyEndingInTime,
-  type LoadedEveryReplyEnding,
-} from "./terminal-every-reply-rules.js";
-import { hookFailureNotRecorded, recordRejectedIngress } from "./terminal-rejected-ingress.js";
+import { everyReplyEndingFor, type LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
+import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import {
   attachTerminalWorkspace,
@@ -115,9 +110,6 @@ async function parseTerminalHookArguments(
   };
 }
 
-const promptAnswer = (additionalContext: string) =>
-  `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
-
 /**
  * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738)
  * and of a served tool call's line check (ADR-0854); the provider hook entries pass it, and a
@@ -138,7 +130,9 @@ export function runTerminalHookCommand(
   startedAt = performance.now(),
 ): Promise<number> {
   return withTerminalSnapshotDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS / 2, () =>
-    executeTerminalHookCommand(args, io, services, startedAt),
+    withGitAnswersWithin(HOOK_GIT_ANSWER_LIMIT_MS, () =>
+      executeTerminalHookCommand(args, io, services, startedAt),
+    ),
   );
 }
 
@@ -155,65 +149,6 @@ async function refuseIsolatedWorkspace(
       reason: `Lervo blocked terminal workspace attachment.\n${error.code}: run lervo workspace inspect --json and recover only this assignment workspace.`,
     })}\n`,
   );
-  return 0;
-}
-
-/** What names one hook's stages in its records. */
-interface TerminalStageContext {
-  root: string;
-  coordinates: UnmanagedTerminalCoordinates;
-  observationId: string;
-}
-
-/** Records a prompt's or `Stop`'s failure, and answers what no answer was handed for yet. */
-async function answerFailedTurnHook(
-  error: unknown,
-  failed: {
-    io: CliIo;
-    provider: TerminalIntegrationProvider;
-    input: { event: "UserPromptSubmit" | "Stop" };
-    startedAt: number;
-    timing: ReturnType<typeof budgetTerminalStages>;
-    stageContext: TerminalStageContext;
-    served: ServedAnswer;
-    repositoryRoot: string | undefined;
-    checkoutRoot: string | undefined;
-    workspaceBinding: TerminalWorkspaceBinding | null;
-    /** The rules for every reply, read since the prompt arrived; the answer ends with them. */
-    everyReply: Promise<LoadedEveryReplyEnding | null>;
-  },
-): Promise<number> {
-  const { io, input, served, repositoryRoot } = failed;
-  const failure = terminalHookFailureRecord(error);
-  const deadline = failed.startedAt + TERMINAL_HOOK_BUDGET_MS;
-  const everyReply = everyReplyEndingInTime(failed.everyReply);
-  // A delivered prompt needs no fallback, so its base context is never prepared.
-  const baseContext =
-    !served.answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
-      ? prepareTerminalBaseContext(repositoryRoot, deadline, failed.checkoutRoot, everyReply)
-      : Promise.resolve([]);
-  await withinTerminalDeadline(deadline, "failure_record", () =>
-    recordTerminalStageObservation({
-      ...failed.stageContext,
-      hookEvent: input.event,
-      timing: failed.timing,
-      outcome: "failed",
-      ...failure,
-      policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
-    }),
-  ).catch((unrecorded: unknown) => io.stderr(hookFailureNotRecorded(failure, unrecorded)));
-  // A delivered context stays delivered; a failure after it loses only its records. A
-  // `Stop` answered at capture already handed the answer that waits for its judgment.
-  if (served.answered) return 0;
-  if (input.event === "UserPromptSubmit") {
-    const lines = await baseContext;
-    const degraded = formatDegradedTerminalContext(
-      lines,
-      failure.failureReason,
-      failed.workspaceBinding,
-    );
-    io.stdout(promptAnswer(failedPromptAnswer(failed.provider, degraded, await everyReply)));
-  } else io.stdout(HOOK_NO_ANSWER);
   return 0;
 }
 
@@ -279,7 +214,7 @@ async function executeTerminalHookCommand(
       ).finally(writtenText);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: TerminalStageContext = {
-      root: io.cwd,
+      root: undefined,
       coordinates,
       observationId: newTerminalIdentifier("tobs"),
     };

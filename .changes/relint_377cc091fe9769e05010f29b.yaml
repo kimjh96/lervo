@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_377cc091fe9769e05010f29b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write the context server's counts together at most every 10 seconds instead of twice for each hook, so macOS's file event service has less to do."

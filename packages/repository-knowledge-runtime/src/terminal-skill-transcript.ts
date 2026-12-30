@@ -7,6 +7,7 @@ import {
 } from "./terminal-transcript-position.js";
 import type { QueuedTerminalSkillTurn } from "./terminal-skill-queue.js";
 import { transcriptSkillIdentifiers } from "./terminal-skill-transcript-adapters.js";
+import { transcriptNamesSkills } from "./terminal-skill-transcript-capability.js";
 
 export const MAXIMUM_SKILL_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
 const CLAUDE_FILE_HISTORY = new Set(["file-history-snapshot", "file-history-delta"]);
@@ -18,7 +19,8 @@ export type SkillTranscriptAssessment = {
 export async function assessTerminalSkillTranscript(
   turn: QueuedTerminalSkillTurn,
 ): Promise<SkillTranscriptAssessment> {
-  if (turn.provider === "codex") return { skillTelemetry: "unknown", identifiers: [] };
+  if (transcriptNamesSkills(turn.provider) === false)
+    return { skillTelemetry: "unknown", identifiers: [] };
   const range = await readVerifiedTerminalTranscript(turn);
   return range.status === "observed"
     ? {

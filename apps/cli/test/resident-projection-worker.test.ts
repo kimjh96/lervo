@@ -8,8 +8,8 @@ import { residentProjectionProcess } from "../src/resident-projection-process.js
 import {
   serveResidentProjections,
   type ProjectionAnswer,
-  type ProjectionChannel,
 } from "../src/resident-projection-worker.js";
+import type { ResidentChannel } from "../src/resident-process.js";
 
 function resident() {
   const events = new EventEmitter();
@@ -19,7 +19,7 @@ function resident() {
       answers.push(answer);
       return true;
     },
-  }) as unknown as ProjectionChannel;
+  }) as unknown as ResidentChannel;
   const ask = (id: number, root: string) =>
     events.emit("message", { id, root, movedAt: "2026-12-29T00:00:00.000Z" });
   return { events, answers, channel, ask };
@@ -99,7 +99,7 @@ it("loses nothing of a failure that the resident's log line names", async () => 
     });
     void serveResidentProjections(
       () => Promise.reject(error),
-      refresher as unknown as ProjectionChannel,
+      refresher as unknown as ResidentChannel,
     );
     const { refresh } = residentProjectionProcess(
       () => undefined,
@@ -117,7 +117,7 @@ it("refuses to run without the resident that starts it", async () => {
   await expect(
     serveResidentProjections(
       async () => undefined,
-      new EventEmitter() as unknown as ProjectionChannel,
+      new EventEmitter() as unknown as ResidentChannel,
     ),
   ).rejects.toMatchObject({ message: expect.stringContaining("no resident did") });
 });

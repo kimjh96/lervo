@@ -14,6 +14,7 @@ import {
   formatWorkExecutionReport,
 } from "./trace-format.js";
 import { parseTraceCommandOptions, traceUsage } from "./trace-options.js";
+import { openRecordedStorage } from "./recorded-storage.js";
 import type { CliIo, CliServices } from "./types.js";
 import {
   formatDeliberationTrace,
@@ -24,7 +25,7 @@ import {
 export async function runTraceCommand(
   args: string[],
   io: CliIo,
-  services: Pick<CliServices, "openProjectStorage">,
+  services: Pick<CliServices, "openExistingProjectStorage">,
 ): Promise<number> {
   let options;
   try {
@@ -57,7 +58,7 @@ export async function runTraceCommand(
   }
   let storage;
   try {
-    storage = await services.openProjectStorage(resolve(io.cwd, options.root ?? "."));
+    storage = await openRecordedStorage(resolve(io.cwd, options.root ?? "."), services);
     if (options.request.kind === "deliberation") {
       const report = await inspectManagedDeliberation({
         storage,
