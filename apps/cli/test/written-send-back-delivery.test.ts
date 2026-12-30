@@ -27,7 +27,6 @@ import {
   commit,
   now,
   openAsk,
-  recordsLockOf,
   removedAfterTest,
   repository,
   ROOM,

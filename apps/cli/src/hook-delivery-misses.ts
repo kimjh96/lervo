@@ -24,6 +24,8 @@ export const HOOK_DELIVERY_MISSES = ".lervo/state/knowledge/hook-delivery-misses
 export const HOOK_DELIVERY_MISS_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 /** The entries the file keeps; past it, `countedFrom` moves past what was dropped. */
 export const MAXIMUM_HOOK_DELIVERY_MISSES = 512;
+/** Written for a later version that has to tell its own file apart; this one reads every version. */
+const MISSES_FILE_VERSION = 1;
 const MAXIMUM_BYTES = 256 * 1024;
 const MAXIMUM_KIND_CHARACTERS = 120;
 
@@ -162,7 +164,10 @@ export async function recordHookDeliveryMisses(
         if (error instanceof HookDeliveryMissesUnreadableError) return null;
         throw error;
       });
-      await writePrivateJsonFile(path, { schemaVersion: 1, ...withMisses(kept, missed, at) });
+      await writePrivateJsonFile(path, {
+        schemaVersion: MISSES_FILE_VERSION,
+        ...withMisses(kept, missed, at),
+      });
     },
     { waitMs },
   );

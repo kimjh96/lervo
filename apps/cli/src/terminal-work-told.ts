@@ -18,6 +18,8 @@ interface ToldFile {
   readonly behind: readonly string[];
 }
 
+/** Written for a later version that has to tell its own file apart; this one reads every version. */
+const TOLD_FILE_VERSION = 1;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_SESSIONS = 256;
 /** Of the repository's digest, past its `sha256:`. */
@@ -104,7 +106,8 @@ const changeTold = <T>(
     path,
     async () => {
       const { file, result } = next(await readTold(path));
-      if (file !== null) await writePrivateJsonFile(path, { schemaVersion: 1, ...file });
+      if (file !== null)
+        await writePrivateJsonFile(path, { schemaVersion: TOLD_FILE_VERSION, ...file });
       return result;
     },
     { waitMs },
