@@ -68,6 +68,7 @@ const wrongLines = [
   "knowledge freshness suspects x",
   "knowledge freshness suspects --background x",
   "knowledge freshness confirm --background",
+  "knowledge freshness confirm --background docs/a.md",
   "knowledge freshness status --background",
   "knowledge instruction intake",
   "knowledge instruction intake --provider claude",

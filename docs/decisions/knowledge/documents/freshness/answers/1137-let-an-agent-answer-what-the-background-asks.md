@@ -13,47 +13,56 @@ On 2026-12-30 this repository had 88 open findings. Two reads of the 86 that had
 
 ## Decision
 
-1. **`lervo knowledge freshness suspects --background` lists the open questions of the view's queue**, one line for each document with every waiting reason. It reads the queue as the freshness stage does and writes nothing.
-2. **`lervo knowledge freshness confirm --background <path>...` answers them.** For each document it records a confirmation in the checkout's store with the digest of every path the question names. The background applies it by content, as ADR-1064 decided: when the document or a named path differs at HEAD, it asks again.
-3. **The form is explicit.** `confirm` without the flag answers what a change in this checkout made suspect, and says nothing about the background's other reasons. With the flag the agent states that it judged those reasons too, and the command prints each reason it answered.
-4. **The answer settles nothing else.** Each recorded reason carries `answeredAt`. An entry whose every reason is answered decides nothing in the checkout's store: a suspicion that a commit or a turn raised there stays open, and a turn that gives the answer is still asked about its own change.
-5. **Each document has its own result**, and the command returns 1 when any was not confirmed. No limit is set on the number of paths; entries are divided by the store's own bounds.
+1. **`lervo knowledge freshness suspects --background` lists the open questions of the view's queue**, each with an ID, its document, and every waiting reason. It reads the queue as the freshness stage does and writes nothing.
+2. **A question is about what the view holds, and its ID stands for exactly that.** The view can hold documents and edits that no checkout has yet. The ID is made of the document's bytes in the view, the reasons, and the digest of every path they name at the view's HEAD. The list says in which folder to read them, and names what this checkout holds differently.
+3. **`lervo knowledge freshness confirm --background <question-id>...` answers the listed questions.** A question whose document, reasons, or named paths changed since has another ID, so what nobody read is not answered. The confirmation is recorded in the checkout's store with what the view held, and the background applies it by content, as ADR-1064 decided: when the document or a named path changes later, it asks again.
+4. **The form is explicit.** `confirm` without the flag answers what a change in this checkout made suspect, and says nothing about the background's other reasons. With the flag the agent states that it judged those reasons too, and the command prints each reason it answered.
+5. **The answer settles nothing else.** Each recorded reason carries `answeredAt`. An entry whose every reason is answered decides nothing in the checkout's store: a suspicion that a commit or a turn raised there stays open, a turn that gives the answer is still asked about its own change, and the entry covers no older one when the store drops entries.
+6. **Each question has its own result**, and the command returns 1 when any was not answered. No limit is set on the number of questions; entries are divided by the store's own bounds.
 
-`packages/repository-knowledge/src/document-freshness-background-questions.ts` owns the list and the answer. `apps/cli/src/knowledge-freshness-background-command.ts` prints them.
+`packages/repository-knowledge/src/document-freshness-background-questions.ts` owns the questions, their IDs, and the answer. `packages/repository-knowledge/src/document-freshness-suspicion-queue.ts` says when an entry decides nothing, and `packages/repository-knowledge/src/document-freshness-suspicion-retention.ts` drops entries by it. `apps/cli/src/knowledge-freshness-background-command.ts` prints the results.
 
 ## States, privacy, and failure meaning
 
-| Result                            | Meaning                                                                                                                                   |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `confirmed`                       | The answer is recorded. `stillAsked` counts the reasons that name no path, which no confirmation answers.                                 |
-| `freshness_not_asked`             | The view's queue has no open question about the document. Nothing is recorded.                                                            |
-| `freshness_document_missing`      | This checkout does not have the document. Nothing is recorded.                                                                            |
-| `freshness_document_unreadable`   | The document is there and could not be read. Nothing is recorded, and the list keeps every reason of one that cannot be read in the view. |
-| `freshness_no_background_view`    | The project has no view, so the form without the flag already covers what the background asks.                                            |
-| `freshness_suspicions_unreadable` | A store that decides the questions could not be read. The list is unknown, never empty.                                                   |
+| Result                            | Meaning                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `confirmed`                       | The answer is recorded. `stillAsked` counts the reasons that name no path, which no confirmation answers.        |
+| `freshness_not_asked`             | No open question has this ID: it was answered, or what it asks about changed. Nothing is recorded.               |
+| `freshness_document_unreadable`   | The document is in the view and cannot be read. The list shows the question with every reason and without an ID. |
+| `freshness_no_background_view`    | The project has no view, so the form without the flag already covers what the background asks.                   |
+| `freshness_suspicions_unreadable` | A store that decides the questions could not be read. The list is unknown, never empty.                          |
 
-When the digests cannot be read, the confirmation is recorded and `confirmed_paths_unreadable` says that it answers no later question. The records hold paths, digests, times, and the session's digest, never file text.
+When the checkout cannot be compared with the view, `differs` is null and the list says so. The records hold paths, digests, times, and the session's digest, never file text.
 
 ## Alternatives rejected
 
+- **Name the document, and bind the answer to this checkout's content.** The first version did. In review all 49 questions of this repository were called confirmed and 15 of them closed nothing, because the view held other content. For argo and axli no question could be answered, as the documents were only in the view. It also answered reasons that were raised between the list and the answer.
 - **Let `confirm` answer the background without a flag.** It would close reasons the agent was never shown, which ADR-1064 rejected.
 - **Write the answer into the view's store.** The resident owns that store, and a second writer would compete with its cycle.
 - **Raise the number of findings a cycle admits.** Each finding still costs a question and a review by a model, for documents an agent has read anyway.
 
 ## Consequences
 
-A replay on copies of both stores, with the same 78 documents, listed 73 questions, confirmed 63 documents, and found 15 that were not asked, in 6.1 seconds. The findings went from 73 to 14: the 8 documents with a false statement and 6 that state a removed name. This was measured on copies with a development build, not with an installed release.
+On 2026-12-30 a development build listed and answered every question of three real views. It only read them, and its answers went to a temporary store:
+
+| Project | Questions | Reasons answered | Differ from the checkout | List   | Answer |
+| ------- | --------- | ---------------- | ------------------------ | ------ | ------ |
+| lervo   | 89        | 565 of 565       | 50                       | 465 ms | 144 ms |
+| argo    | 19        | 30 of 30         | 19                       | 100 ms | 62 ms  |
+| axli    | 2         | 3 of 3           | 2                        | 93 ms  | 42 ms  |
+
+This shows that an answer reaches its question. It does not say that these documents hold: nobody read them for this count.
 
 ## Limits
 
 - Nobody verifies a confirmation, as in ADR-0716. An agent that confirms without reading hides a stale document until one of its paths changes again.
 - The list leaves out commits the resident has not checked yet. It also leaves out missing links and removed paths or code names, which only the stage's own observation finds; those end when the document no longer states them.
 - An answer reaches the view at its next freshness cycle. A checkout's store that drops the answer before that cycle loses it, and the background asks again.
-- A version before this decision reads such an entry as a confirmation of the whole document in the checkout, so after a rollback it can hide an older open suspicion there until the store drops the entry.
-- The answer covers the paths as this checkout has them. A checkout behind the view's HEAD can therefore record an answer that does not apply.
+- The command cannot tell which copy an agent read. When the checkout differs, the list names the paths and the folder to read them in.
+- A version before this decision reads such an entry as a confirmation of the whole document in the checkout. After a rollback it can hide an older open suspicion there from `suspects`, from `confirm`, and from the end of the turn that gave the answer, until the store drops the entry.
 
 ## Verification
 
-- `packages/repository-knowledge/test/document-freshness-background-questions.test.ts`: the list, the answer and a later change, the checkout's own suspicion, the turn that answers, reasons without a path, a question over one entry's bound, and an unreadable store.
+- `packages/repository-knowledge/test/document-freshness-background-questions.test.ts`: the list, the answer and a later change, a question that changed after it was listed, a checkout that differs from the view, the checkout's own suspicion, also in a full and in an old store, the turn that answers, reasons without a path, a question over one entry's bound, and an unreadable document or store.
 - `apps/cli/test/knowledge-freshness-background-command.test.ts`: what both forms print and return, with each failure.
 - Not measured yet: how many findings the command closes under an installed release.

@@ -10,7 +10,10 @@ import {
 import { listOpenDocumentFreshnessSuspicions } from "../src/document-freshness-confirmation.js";
 import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-suspicion-files.js";
 import { MAXIMUM_SUSPICION_REASONS } from "../src/document-freshness-suspicion-queue.js";
-import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  updateDocumentFreshnessSuspicionSets,
+} from "../src/document-freshness-suspicion-store.js";
 import { checkDocumentFreshnessAtTurnEnd } from "../src/document-freshness-turn-end.js";
 import { sha256 } from "../src/integrity.js";
 import { refreshRelationWeb } from "../src/relation-web-refresh.js";
@@ -32,16 +35,22 @@ const recordRoots = ["docs/decisions"];
 async function asked() {
   const repo = await checkoutAndView();
   const { root, view } = repo;
+  const questions = (now: Date) =>
+    listBackgroundFreshnessQuestions({ viewRoot: view, recordRoots, root, now });
   const list = async (now: Date) =>
-    (await listBackgroundFreshnessQuestions({ viewRoot: view, recordRoots, now }))?.map(
-      ({ documentPath, reasons }) => [documentPath, ...reasons.map(({ target }) => target)],
-    );
-  const answer = (now: Date, ...documentPaths: string[]) =>
+    (await questions(now))?.map(({ documentPath, reasons }) => [
+      documentPath,
+      ...reasons.map(({ target }) => target),
+    ]);
+  const answerTo = (now: Date, ...questionIds: string[]) =>
     confirmBackgroundFreshnessQuestions({
-      ...{ viewRoot: view, recordRoots, root, stateRoot: root, documentPaths, now },
+      ...{ viewRoot: view, recordRoots, root, stateRoot: root, questionIds, now },
       sessionDigest: sha256("session"),
     });
-  return { ...repo, list, answer };
+  /** Answers the one open question as it stands. */
+  const answer = async (now: Date) =>
+    answerTo(now, ...(await questions(now))!.map(({ questionId }) => questionId!));
+  return { ...repo, questions, list, answer, answerTo };
 }
 
 describe("ADR-1137 an agent answers what the background asks", () => {
@@ -51,10 +60,9 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     await repo.ask(hour(2), RUNTIME);
     expect(await repo.list(hour(3))).toEqual([[DOCUMENT, `path:${RUNTIME}`, `path:${OTHER}`]]);
     expect(await listOpenDocumentFreshnessSuspicions(repo.root)).toEqual([]);
-    expect(await repo.answer(hour(3), DOCUMENT)).toMatchObject([
+    expect(await repo.answer(hour(3))).toMatchObject([
       {
-        ...{ documentPath: DOCUMENT, status: "confirmed", confirmedPaths: "recorded" },
-        stillAsked: 0,
+        ...{ documentPath: DOCUMENT, status: "confirmed", stillAsked: 0 },
         reasons: [{ target: `path:${RUNTIME}` }, { target: `path:${OTHER}` }],
       },
     ]);
@@ -65,7 +73,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
   it("asks again once a named path changed after the answer", async () => {
     const repo = await asked();
     await repo.ask(hour(1), RUNTIME, OTHER);
-    await repo.answer(hour(2), DOCUMENT);
+    await repo.answer(hour(2));
     await repo.write(RUNTIME, "export const alive = 3;\n");
     repo.commit("change after the answer");
     expect(await repo.observe(hour(3))).toMatchObject({ asked: [RUNTIME] });
@@ -100,7 +108,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     const repo = await asked();
     await repo.record(repo.root, { occurredAt: hour(1).toISOString() }, asking(OTHER));
     await repo.ask(hour(2), RUNTIME);
-    await repo.answer(hour(3), DOCUMENT);
+    await repo.answer(hour(3));
     expect(await listOpenDocumentFreshnessSuspicions(repo.root)).toMatchObject([
       { document: { documentPath: DOCUMENT, reasons: [{ target: `path:${OTHER}` }] } },
     ]);
@@ -111,7 +119,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     await refreshRelationWeb(repo.root, { commands: [], now: hour(0) });
     await repo.ask(hour(1), OTHER);
     await repo.write(RUNTIME, "export const alive = 2;\n");
-    await repo.answer(hour(2), DOCUMENT);
+    await repo.answer(hour(2));
     const head = repo.git("rev-parse", "HEAD");
     const end = await checkDocumentFreshnessAtTurnEnd({
       root: repo.root,
@@ -127,30 +135,88 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     });
   });
 
-  it("records nothing for a document the background asks nothing about, or that the checkout lacks", async () => {
+  it("answers only the question that was listed, not what it asks later", async () => {
     const repo = await asked();
-    await repo.ask(hour(1), RUNTIME);
-    await rm(resolve(repo.root, DOCUMENT));
-    expect(await repo.answer(hour(2), DOCUMENT, "README.md")).toEqual([
-      { documentPath: DOCUMENT, status: "document_missing" },
-      { documentPath: "README.md", status: "not_asked" },
+    await repo.ask(hour(1), OTHER);
+    const [listed] = (await repo.questions(hour(1)))!;
+    await repo.ask(hour(2), RUNTIME);
+    expect(await repo.answerTo(hour(3), listed!.questionId!)).toEqual([
+      { questionId: listed!.questionId, status: "not_asked" },
     ]);
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
+    // Nor once a file it names holds something else in the view.
+    const [both] = (await repo.questions(hour(3)))!;
+    await repo.write(RUNTIME, "export const alive = 4;\n");
+    repo.commit("change what was read");
+    await repo.observe(hour(4));
+    expect(await repo.answerTo(hour(4), both!.questionId!)).toMatchObject([
+      { status: "not_asked" },
+    ]);
   });
 
-  it("tells a document that cannot be read from one that is gone", async () => {
+  it("answers for what the view holds, and says where the checkout differs", async () => {
+    const repo = await asked();
+    await repo.ask(hour(1), RUNTIME, OTHER);
+    expect(await repo.questions(hour(1))).toMatchObject([{ differs: [] }]);
+    // The checkout is elsewhere: another branch, or a document only the view holds.
+    await repo.write(RUNTIME, "export const alive = 7;\n");
+    await rm(resolve(repo.root, DOCUMENT));
+    expect(await repo.questions(hour(1))).toMatchObject([{ differs: [DOCUMENT, RUNTIME] }]);
+    expect(await repo.answer(hour(2))).toMatchObject([{ status: "confirmed" }]);
+    expect(await repo.observe(hour(3))).toEqual({ answers: "read", complete: true, asked: null });
+  });
+
+  it("gives no ID to a question whose document cannot be read in the view", async () => {
     const repo = await asked();
     await repo.ask(hour(1), RUNTIME);
     // A folder in the document's place is there and gives no text.
-    for (const where of [repo.view, repo.root]) {
-      await rm(resolve(where, DOCUMENT));
-      await mkdir(resolve(where, DOCUMENT));
-    }
-    expect(await repo.list(hour(2))).toEqual([[DOCUMENT, `path:${RUNTIME}`]]);
-    expect(await repo.answer(hour(2), DOCUMENT)).toEqual([
-      { documentPath: DOCUMENT, status: "document_unreadable" },
+    await rm(resolve(repo.view, DOCUMENT));
+    await mkdir(resolve(repo.view, DOCUMENT));
+    expect(await repo.questions(hour(2))).toMatchObject([
+      { questionId: null, documentPath: DOCUMENT, reasons: [{ target: `path:${RUNTIME}` }] },
     ]);
-    expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
+  });
+
+  it("covers no open suspicion of the checkout when its store is full or old", async () => {
+    const other = (index: number, now: Date) => ({
+      occurredAt: now.toISOString(),
+      documents: [
+        {
+          ...asking(OTHER),
+          documentPath: `docs/other${index}.md`,
+          settlement: {
+            settlement: "confirmed" as const,
+            documentHash: sha256("other"),
+            occurredAt: now.toISOString(),
+          },
+        },
+      ],
+    });
+    for (const { others, last } of [
+      { others: 511, last: hour(3) },
+      { others: 1, last: hour(32 * 24) },
+    ]) {
+      const repo = await asked();
+      await repo.record(repo.root, { occurredAt: hour(1).toISOString() }, asking(OTHER));
+      const [gate] = await readDocumentFreshnessSuspicionSets(repo.root);
+      await updateDocumentFreshnessSuspicionSets(repo.root, hour(2), (sets) => [
+        ...sets,
+        ...Array.from({ length: others }, (_, index) => ({
+          ...gate!,
+          ...other(index, hour(1.5)),
+          suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+        })),
+      ]);
+      await repo.ask(hour(2), RUNTIME);
+      await repo.answer(hour(2));
+      await updateDocumentFreshnessSuspicionSets(repo.root, last, (sets) => [
+        ...sets,
+        { ...gate!, ...other(9_000, last), suspicionSetId: `kfsus_${"e".repeat(24)}` },
+      ]);
+      expect(await listOpenDocumentFreshnessSuspicions(repo.root)).toMatchObject([
+        { document: { documentPath: DOCUMENT, reasons: [{ target: `path:${OTHER}` }] } },
+      ]);
+    }
   });
 
   it("counts the reasons that name no path, which stay asked", async () => {
@@ -168,7 +234,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
         settlement: { settlement: "queued", documentHash: null, occurredAt },
       },
     );
-    expect(await repo.answer(hour(2), DOCUMENT)).toMatchObject([{ stillAsked: 1 }]);
+    expect(await repo.answer(hour(2))).toMatchObject([{ stillAsked: 1 }]);
     expect(await repo.list(hour(3))).toHaveLength(1);
     await repo.observe(hour(3));
     expect(await repo.list(hour(3))).toEqual([[DOCUMENT, "command:lervo old"]]);
@@ -179,7 +245,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     const targets = Array.from({ length: MAXIMUM_SUSPICION_REASONS + 1 }, (_, i) => `src/n${i}.ts`);
     await repo.ask(hour(1), ...targets.slice(0, MAXIMUM_SUSPICION_REASONS));
     await repo.ask(hour(2), ...targets.slice(MAXIMUM_SUSPICION_REASONS));
-    await repo.answer(hour(3), DOCUMENT);
+    await repo.answer(hour(3));
     expect(
       (await readDocumentFreshnessSuspicionSets(repo.root)).map(({ documents }) =>
         documents.map(({ reasons }) => reasons.length),
@@ -196,7 +262,7 @@ describe("ADR-1137 an agent answers what the background asks", () => {
       "not a store",
     );
     expect(await repo.list(hour(2))).toBeUndefined();
-    expect(await repo.answer(hour(2), DOCUMENT)).toBeNull();
+    expect(await repo.answerTo(hour(2), "kfq_0123456789abcdef")).toBeNull();
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
   });
 });

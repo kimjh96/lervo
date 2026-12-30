@@ -22,7 +22,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge freshness revert <candidate-id> [--root <path>] [--json]
   lervo knowledge freshness acknowledge <candidate-id> [--root <path>] [--json]
   lervo knowledge freshness suspects [--background] [--root <path>] [--json]
-  lervo knowledge freshness confirm (<path> | --background <path>...) [--root <path>] [--json]
+  lervo knowledge freshness confirm (<path> | --background <question-id>...) [--root <path>] [--json]
   lervo knowledge decisions [--root <path>] [--json]
   lervo knowledge decisions keep <new-record> <older-record> --reason <text> [--root <path>] [--json]
   lervo knowledge unlinked [--root <path>] [--json]

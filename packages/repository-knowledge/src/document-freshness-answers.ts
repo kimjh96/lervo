@@ -26,11 +26,10 @@ import { sha256 } from "./integrity.js";
  * answered, and one about another target, or about a target that changed since, is not.
  */
 
-/** What every path behind a suspicion's reasons holds in the confirming checkout's working tree. */
-export async function confirmedPathStates(
-  root: string,
-  suspicion: DocumentFreshnessSuspicion,
-): Promise<DocumentFreshnessPathState[]> {
+/** The paths behind a suspicion's reasons, without those below another of them. */
+export function confirmedPaths(
+  suspicion: Pick<DocumentFreshnessSuspicion, "documentPath" | "reasons">,
+): string[] {
   const paths = [
     ...new Set(
       suspicion.reasons.flatMap(
@@ -38,12 +37,17 @@ export async function confirmedPathStates(
       ),
     ),
   ].sort();
-  return workingPathStates(
-    root,
-    paths.filter(
-      (path) => !paths.some((other) => other !== path && documentFreshnessPathWithin(path, other)),
-    ),
+  return paths.filter(
+    (path) => !paths.some((other) => other !== path && documentFreshnessPathWithin(path, other)),
   );
+}
+
+/** What every path behind a suspicion's reasons holds in the confirming checkout's working tree. */
+export async function confirmedPathStates(
+  root: string,
+  suspicion: DocumentFreshnessSuspicion,
+): Promise<DocumentFreshnessPathState[]> {
+  return workingPathStates(root, confirmedPaths(suspicion));
 }
 
 interface Confirmation {

@@ -1,18 +1,18 @@
 // `lervo knowledge freshness suspects|confirm --background` (ADR-1137): what the resident asks about
 // living documents from the knowledge store view, and an agent's answer to it.
-import { relative, resolve } from "node:path";
-
 import { messageText } from "@lervo/message-catalog";
 import {
   confirmBackgroundFreshnessQuestions,
   documentFreshnessPolicy,
   documentFreshnessReasonAsks,
   documentFreshnessReasonText,
+  isBackgroundFreshnessQuestionId,
   listBackgroundFreshnessQuestions,
   loadRepositoryKnowledgePolicy,
   sha256,
   type BackgroundFreshnessConfirmation,
   type BackgroundFreshnessQuestion,
+  type ListedBackgroundFreshnessQuestion,
 } from "@lervo/repository-knowledge";
 import { knowledgeStoreViewInspection } from "@lervo/repository-knowledge-runtime";
 
@@ -20,15 +20,10 @@ import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
-/**
- * A document's line names this many of the reasons that ask for something and counts the rest of
- * them; JSON holds every reason.
- */
-const MAXIMUM_REASONS_SHOWN = 8;
-
-function reasonsText({ reasons }: Pick<BackgroundFreshnessQuestion, "reasons">): string {
+/** The reasons that ask for something, each once. */
+function reasonTexts({ reasons }: Pick<BackgroundFreshnessQuestion, "reasons">): string[] {
   const subject = messageText("freshness.background.subject");
-  const texts = [
+  return [
     ...new Set(
       reasons
         .filter((reason) => documentFreshnessReasonAsks(reason.reason))
@@ -38,27 +33,36 @@ function reasonsText({ reasons }: Pick<BackgroundFreshnessQuestion, "reasons">):
         ),
     ),
   ];
-  const more = texts.length - MAXIMUM_REASONS_SHOWN;
+}
+
+/** A question as its ID and document, with every reason and what to know of it on lines below. */
+function questionText(question: ListedBackgroundFreshnessQuestion): string {
+  const { questionId, documentPath, differs } = question;
+  const notes = [
+    ...(questionId === null ? [messageText("freshness.background.unreadableDocument")] : []),
+    ...(differs === null
+      ? [messageText("freshness.background.differsUnknown")]
+      : differs.length > 0
+        ? [messageText("freshness.background.differs", { paths: differs.join(", ") })]
+        : []),
+  ];
   return [
-    ...texts.slice(0, MAXIMUM_REASONS_SHOWN),
-    ...(more > 0 ? [messageText("freshness.background.more", { count: more })] : []),
-  ].join("; ");
+    `${questionId ?? "-"}  ${documentPath}`,
+    ...[...reasonTexts(question), ...notes].map((line) => `    ${line}`),
+  ].join("\n");
 }
 
 function answerText(answer: BackgroundFreshnessConfirmation): string {
-  const { documentPath: path } = answer;
-  if (answer.status === "not_asked") return messageText("freshness.background.notAsked", { path });
-  if (answer.status === "document_missing")
-    return messageText("freshness.background.missing", { path });
-  if (answer.status === "document_unreadable")
-    return messageText("freshness.background.unreadableDocument", { path });
+  if (answer.status === "not_asked")
+    return messageText("freshness.background.notAsked", { question: answer.questionId });
+  const { documentPath: path, stillAsked } = answer;
   return [
-    messageText("freshness.background.confirmed", { path, reasons: reasonsText(answer) }),
-    ...(answer.confirmedPaths === "unreadable"
-      ? [messageText("freshness.background.pathsUnreadable", { path })]
-      : []),
-    ...(answer.stillAsked > 0
-      ? [messageText("freshness.background.stillAsked", { path, count: answer.stillAsked })]
+    messageText("freshness.background.confirmed", {
+      path,
+      reasons: reasonTexts(answer).join("; "),
+    }),
+    ...(stillAsked > 0
+      ? [messageText("freshness.background.stillAsked", { path, count: stillAsked })]
       : []),
   ].join("\n");
 }
@@ -80,8 +84,11 @@ export async function runFreshnessBackgroundAction(
 ): Promise<number> {
   if (action === "suspects" && positionals.length > 0)
     throw new CommandUsageError(messageText("freshness.background.takesNoPath"));
-  if (action === "confirm" && positionals.length === 0)
-    throw new CommandUsageError(messageText("freshness.background.pathRequired"));
+  if (
+    action === "confirm" &&
+    (positionals.length === 0 || !positionals.every(isBackgroundFreshnessQuestionId))
+  )
+    throw new CommandUsageError(messageText("freshness.background.idRequired"));
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
   const { checkoutRoot, stateRoot: viewRoot } = await knowledgeStoreViewInspection(executionRoot);
   if (viewRoot === checkoutRoot)
@@ -92,23 +99,24 @@ export async function runFreshnessBackgroundAction(
   const policy = await loadRepositoryKnowledgePolicy(executionRoot);
   const { recordRoots } = documentFreshnessPolicy(policy);
   if (action === "suspects") {
-    const questions = await listBackgroundFreshnessQuestions({ viewRoot, recordRoots, now });
+    const questions = await listBackgroundFreshnessQuestions({
+      ...{ viewRoot, recordRoots, root: executionRoot, now },
+    });
     if (questions === null) throw unreadable();
-    const lines = questions.map(
-      (question) => `${question.documentPath}  ${reasonsText(question)}\n`,
-    );
-    write(
-      { schemaVersion: 1, questions },
-      lines.length === 0 ? `${messageText("freshness.background.none")}\n` : lines.join(""),
-    );
+    const lines =
+      questions.length === 0
+        ? [messageText("freshness.background.none")]
+        : [
+            messageText("freshness.background.place", { root: viewRoot }),
+            ...questions.map(questionText),
+          ];
+    write({ schemaVersion: 1, readAt: viewRoot, questions }, `${lines.join("\n")}\n`);
     return 0;
   }
   const identity = await knowledgeCommandIdentity(environment);
   const answers = await confirmBackgroundFreshnessQuestions({
     ...{ viewRoot, recordRoots, root: executionRoot, stateRoot: evidenceRoot, now },
-    documentPaths: positionals.map((path) =>
-      relative(executionRoot, resolve(root, path)).split("\\").join("/"),
-    ),
+    questionIds: positionals,
     sessionDigest: identity.status === "agent" ? sha256(identity.providerSessionId) : null,
   });
   if (answers === null) throw unreadable();

@@ -52,6 +52,21 @@ export function startOnItsFrame(animation: Animation): void {
   });
 }
 
+/** The two motions of the light over words, or over an image, in progress (`motion.css`). */
+const SWEEPS: ReadonlySet<string> = new Set(["lervo-sweep", "lervo-sweep-still"]);
+
+/**
+ * Puts a sweep where the page's clock says it is, instead of at its start. A line whose words change
+ * draws them in new elements, whose light started over: it left the words it lay on in one frame as
+ * the change began, and again as it ended (pli_c02f6edd). On one clock the light goes on across
+ * them, and every light on the page stands at the same part of its way.
+ */
+function goOnWithThePage(sweep: Animation): void {
+  const now = sweep.timeline?.currentTime;
+  const period = Number(sweep.effect?.getComputedTiming().duration);
+  if (typeof now === "number" && period > 0) sweep.startTime = now - (now % period);
+}
+
 /**
  * Whether a motion is on its way: running, or held for its first frame. A held motion reads as
  * paused, and a move that is still to show is on its way all the same.
@@ -77,14 +92,19 @@ function startNow(animation: Animation): void {
  * it. A change to the page makes its motions as the page's style is next read, so each change is
  * followed by a read that makes them and holds each one that waits to start. A motion no change
  * started is moved back by its start event, which comes in the rendering update that first draws
- * it, before the frame is painted. A motion that is over is let go at the next change (`ended.ts`). Returns the unbind function.
+ * it, before the frame is painted. A sweep, which has no first frame, goes on with the page's clock
+ * instead, also when a window that was hidden plays it again. A motion that is over is let go at the
+ * next change (`ended.ts`). Returns the unbind function.
  */
 export function startMotionsOnTheirFrame(page: Document): () => void {
   const forget = rememberMotions(page);
   const changed = () => {
-    for (const animation of motionsOf(page))
-      if (animation.pending && animation.startTime === null && animation.playState === "running")
-        startOnItsFrame(animation);
+    for (const animation of motionsOf(page)) {
+      const waits = animation.pending && animation.startTime === null;
+      if (!waits || animation.playState !== "running") continue;
+      if (SWEEPS.has(nameOf(animation) ?? "")) goOnWithThePage(animation);
+      else startOnItsFrame(animation);
+    }
     letGoOfEnded(page);
   };
   const started = (event: Event) => {

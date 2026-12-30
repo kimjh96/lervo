@@ -89,58 +89,75 @@ async function freshness(root: string, ...args: string[]) {
   return { code, out: out.join(""), err: err.join("") };
 }
 
+const OTHER_ID = "kfq_0123456789abcdef";
+const idOf = async (root: string) =>
+  /^kfq_[0-9a-f]{16}/mu.exec((await freshness(root, "suspects", "--background")).out)![0];
+
 it("lists what the background asks and confirms it, though the checkout asks nothing", async () => {
   const root = await askedCheckout("src/runtime.ts");
   expect((await freshness(root, "suspects")).out).toBe("No living document is suspect.\n");
-  expect(await freshness(root, "suspects", "--background")).toMatchObject({
+  const id = await idOf(root);
+  const listed = await freshness(root, "suspects", "--background");
+  expect(listed.code).toBe(0);
+  expect(listed.out).toContain(`as they are in ${inspected.viewRoot}. Read the document`);
+  expect(listed.out).toContain(
+    `\n${id}  ${DOCUMENT}\n    :3 names src/runtime.ts, which a change on the main branch changes\n`,
+  );
+  expect(listed.out).not.toContain("this checkout holds something else");
+  expect(await freshness(root, "confirm", "--background", id)).toMatchObject({
     code: 0,
-    out: `${DOCUMENT}  :3 names src/runtime.ts, which a change on the main branch changes\n`,
-  });
-  expect(await freshness(root, "confirm", "--background", DOCUMENT)).toMatchObject({
-    code: 0,
-    out: expect.stringContaining(
-      `Confirmed ${DOCUMENT} still holds for what the background asked: :3 names src/runtime.ts`,
-    ),
+    out: `Confirmed ${DOCUMENT} still holds for what the background asked: :3 names src/runtime.ts, which a change on the main branch changes\n`,
   });
 });
 
-it("names up to eight reasons and counts the rest", async () => {
+it("shows every reason, in the list and in the answer", async () => {
   const targets = Array.from({ length: 10 }, (_, index) => `src/part${index}.ts`);
-  const { out } = await freshness(await askedCheckout(...targets), "suspects", "--background");
-  expect(out).toContain("src/part7.ts");
-  expect(out).not.toContain("src/part8.ts");
-  expect(out).toContain("; 2 more reasons\n");
+  const root = await askedCheckout(...targets);
+  const listed = await freshness(root, "suspects", "--background");
+  const answered = await freshness(root, "confirm", "--background", await idOf(root));
+  for (const target of targets) {
+    expect(listed.out).toContain(target);
+    expect(answered.out).toContain(target);
+  }
 });
 
-it("returns 1 and names each document it did not confirm, beside the one it did", async () => {
+it("says where this checkout differs from what the background reads", async () => {
   const root = await askedCheckout("src/runtime.ts");
-  const answered = await freshness(root, "confirm", "--background", DOCUMENT, "docs/other.md");
+  await writeFile(join(root, "src/runtime.ts"), "export const alive = 2;\n");
+  await rm(join(root, DOCUMENT));
+  expect((await freshness(root, "suspects", "--background")).out).toContain(
+    `\n    this checkout holds something else at ${DOCUMENT}, src/runtime.ts\n`,
+  );
+});
+
+it("returns 1 and names each question that is not open, beside the one it answers", async () => {
+  const root = await askedCheckout("src/runtime.ts");
+  const answered = await freshness(root, "confirm", "--background", await idOf(root), OTHER_ID);
   expect(answered.code).toBe(1);
   expect(answered.out).toContain(`Confirmed ${DOCUMENT}`);
-  expect(answered.out).toContain(
-    "freshness_not_asked: the background asks nothing about docs/other.md",
-  );
-  const { out } = await freshness(root, "confirm", "--background", "docs/other.md", "--json");
+  expect(answered.out).toContain(`freshness_not_asked: ${OTHER_ID} is no open question`);
+  const { out } = await freshness(root, "confirm", "--background", OTHER_ID, "--json");
   expect(JSON.parse(out)).toEqual({
     schemaVersion: 1,
-    answers: [{ documentPath: "docs/other.md", status: "not_asked" }],
+    answers: [{ questionId: OTHER_ID, status: "not_asked" }],
   });
 });
 
-it("says a document this checkout lacks was not recorded", async () => {
+it("shows a document it cannot read in the view, without an ID", async () => {
   const root = await askedCheckout("src/runtime.ts");
-  await rm(join(root, DOCUMENT));
-  expect(await freshness(root, "confirm", "--background", DOCUMENT)).toMatchObject({
-    code: 1,
-    out: expect.stringContaining("freshness_document_missing"),
-  });
+  await rm(join(inspected.viewRoot!, DOCUMENT));
+  await mkdir(join(inspected.viewRoot!, DOCUMENT));
+  const { code, out } = await freshness(root, "suspects", "--background");
+  expect(code).toBe(0);
+  expect(out).toContain(`\n-  ${DOCUMENT}\n`);
+  expect(out).toContain("freshness_document_unreadable");
 });
 
 it("fails when the view's questions cannot be read, and lists none as none", async () => {
   const root = await askedCheckout("src/runtime.ts");
   const store = join(inspected.viewRoot!, ".lervo/state/knowledge/freshness-suspicions/sets.json");
   await writeFile(store, "not a store");
-  for (const args of [["suspects"], ["confirm", DOCUMENT]])
+  for (const args of [["suspects"], ["confirm", OTHER_ID]])
     expect(await freshness(root, ...args, "--background")).toMatchObject({
       code: 1,
       err: expect.stringContaining("freshness_suspicions_unreadable"),
@@ -154,7 +171,7 @@ it("fails when the view's questions cannot be read, and lists none as none", asy
 
 it("refuses a project without a view", async () => {
   const { root } = await checkout();
-  for (const args of [["suspects"], ["confirm", DOCUMENT]])
+  for (const args of [["suspects"], ["confirm", OTHER_ID]])
     expect(await freshness(root, ...args, "--background")).toMatchObject({
       code: 1,
       err: expect.stringContaining("freshness_no_background_view"),
