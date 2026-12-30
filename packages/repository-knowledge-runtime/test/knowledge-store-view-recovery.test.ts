@@ -3,9 +3,8 @@ import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { dirname, join } from "node:path";
 
 import {
-  applyDurableKnowledgeOperations,
+  knowledgeMaterializationTransactionRoot,
   observeDocumentFreshnessFindings,
-  sha256,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import { describe, expect, it } from "vitest";
@@ -15,13 +14,20 @@ import { syncedKnowledgeStoreView } from "../src/knowledge-store-view-convergenc
 import { knowledgeStoreViewBaseOf } from "../src/knowledge-store-view-location.js";
 import { isolateKnowledgeStoreState } from "./knowledge-store-checkout-fixture.js";
 import { git, write } from "./knowledge-store-migration-fixture.js";
-import { exists, moved, now, proposals, RECORD, record } from "./knowledge-store-view-fixture.js";
+import {
+  breakWriteRecord,
+  exists,
+  moved,
+  now,
+  proposals,
+  RECORD,
+  record,
+  stopAWrite,
+} from "./knowledge-store-view-fixture.js";
 
 isolateKnowledgeStoreState();
 
-const JOURNAL = ".lervo/state/knowledge/materialization-transaction/journal.json";
 const BUDGETS = ".lervo/state/knowledge/kept-between-cycles.json";
-const HALF_WRITTEN = record("half written");
 const FINISHED = "# Guide\n\nNew first line.\n\nOld second line.\n";
 
 /** The view a cycle works in, brought up as the resident does. */
@@ -74,32 +80,6 @@ async function personCommits(root: string): Promise<void> {
   git(root, "commit", "--quiet", "-am", "feat: change the runtime");
 }
 
-/** Stops a write in the view after its first file is in place, as a killed process does. */
-async function stopAWrite(viewRoot: string): Promise<void> {
-  await expect(
-    applyDurableKnowledgeOperations({
-      repositoryRoot: viewRoot,
-      projectId: "prj_store_fixture",
-      planId: `kstruct_${"0".repeat(24)}`,
-      operations: [
-        {
-          path: RECORD,
-          ownership: "user",
-          action: "update",
-          mediaType: "application/yaml",
-          expectedCurrentHash: sha256(record("1")),
-          content: HALF_WRITTEN,
-          desiredHash: sha256(HALF_WRITTEN),
-        },
-      ],
-      receipt: {},
-      recordApplied: () => undefined,
-      failureInjector: (phase) => (phase === "published:0" ? "interrupt" : undefined),
-    }),
-  ).rejects.toThrow();
-  expect(await readFile(join(viewRoot, RECORD), "utf8")).toBe(HALF_WRITTEN);
-}
-
 describe("a write that stopped part-way in the knowledge store view", () => {
   it("is undone, and the document check goes on from where it was", async () => {
     const { root, viewRoot } = await checkedOnce();
@@ -140,7 +120,7 @@ describe("a write that stopped part-way in the knowledge store view", () => {
       const { root, viewRoot } = await checkedOnce(ignore);
       await personCommits(root);
       await stopAWrite(viewRoot);
-      await writeFile(join(viewRoot, JOURNAL), "{broken");
+      await breakWriteRecord(viewRoot);
       await view(root);
       expect(await readFile(join(viewRoot, RECORD), "utf8")).toBe(record("1"));
       expect(await proposals(root)).toEqual([]);
@@ -162,7 +142,7 @@ describe("a write that stopped part-way in the knowledge store view", () => {
 
   it("removes nothing through a link in the place of the write's record", async () => {
     const { root, viewRoot } = await checkedOnce();
-    const record = join(viewRoot, dirname(JOURNAL));
+    const record = knowledgeMaterializationTransactionRoot(viewRoot);
     const elsewhere = join(root, "elsewhere");
     await mkdir(elsewhere);
     await writeFile(join(elsewhere, "kept.txt"), "kept");

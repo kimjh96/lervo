@@ -1,7 +1,7 @@
 // The back-link step against a real knowledge store: the view it writes in is a worktree of its
 // own under the checkout, so what belongs to the checkout and what belongs to the view differ.
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import {
   openKnowledgeStoreStorage,
@@ -33,12 +33,12 @@ import { FakeForge, git, write } from "./knowledge-store-migration-fixture.js";
 vi.mock("../src/instruction-capture-assessment.js", async (original) =>
   (await import("./decision-comparison-model.js")).scriptedAssessment(original),
 );
+import { breakWriteRecord, stopAWrite } from "./knowledge-store-view-fixture.js";
 
 isolateKnowledgeStoreState();
 
 const OLDER = "docs/specs/decisions/0001-wait.md";
 const NEWER = "docs/specs/decisions/0002-limit.md";
-const JOURNAL = ".lervo/state/knowledge/materialization-transaction/journal.json";
 const LINE = "Amended by: [ADR-0002](0002-limit.md)\n";
 const APPLIED = { status: "completed", appliedCount: 1, remaining: false };
 const SETTLED = { status: "completed", appliedCount: 0, remaining: false };
@@ -178,9 +178,8 @@ describe("back links written in the view of a real knowledge store (ADR-0852 sec
   /** Leaves the record of a stopped write that nothing can read, so the view's files go back. */
   const breakAWrite = async (root: string) => {
     const { viewRoot } = knowledgeStoreViewLocation(await realpath(root));
-    const journal = resolve(viewRoot, JOURNAL);
-    await mkdir(dirname(journal), { recursive: true });
-    await writeFile(journal, "{broken");
+    await stopAWrite(viewRoot, null);
+    await breakWriteRecord(viewRoot);
   };
 
   it.each([
