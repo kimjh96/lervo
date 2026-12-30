@@ -7,7 +7,11 @@ import {
   type DocumentFreshnessOwnership,
   type PrioritizedDocumentFreshnessFinding,
 } from "@lervo/repository-knowledge";
-import { evidenceRecoveryExhausted, type EvidenceRecovery } from "./freshness-evidence-recovery.js";
+import {
+  evidenceGivenUpSince,
+  evidenceRecoveryExhausted,
+  type EvidenceRecovery,
+} from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { generateFreshnessCandidate } from "./freshness-candidate-generation.js";
 import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
@@ -48,7 +52,7 @@ const FRESHNESS_WHOLE_DIFFS = "lervo.document-freshness.whole-diffs.v1";
 const MAXIMUM_RECORDED_GAPS = 16;
 
 export function freshnessRecoveryKey(
-  entry: PrioritizedDocumentFreshnessFinding,
+  entry: Pick<PrioritizedDocumentFreshnessFinding, "finding">,
   policy: DocumentFreshnessPolicy,
 ): string {
   return sha256(
@@ -331,6 +335,8 @@ export async function processFreshnessFindings(input: {
     skippedForBudget,
     deferred,
     recovery,
+    /** Questions given up in this cycle; the next one may ask a smaller one (ADR-1125). */
+    givenUp: evidenceGivenUpSince(state.evidenceRecovery, recovery),
     standbyTaken: slots.standbyTaken(),
   };
 }

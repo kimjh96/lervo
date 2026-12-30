@@ -64,6 +64,10 @@ export function suspicionNamedPaths(
   );
 }
 
+/** Every path a queued suspicion's reasons name, whether its change is evidence or not. */
+export const suspicionPaths = (queued: QueuedDocumentFreshnessSuspicion): string[] =>
+  sortedPaths(queued.document.reasons.flatMap((reason) => [pathTarget(reason), reason.via]));
+
 /** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
 export interface DocumentFreshnessQueueHealth {
   /** This cycle's resident check of commits no turn end checked. */

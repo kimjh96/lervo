@@ -342,7 +342,6 @@ describe("ADR-1066 the evidence for a removed code name", () => {
       freshnessRecoveryKey(
         {
           finding: { ...found, removedNames: [{ ...found.removedNames![0]!, name }] },
-          priorityClass: "canonical",
         },
         defaultDocumentFreshnessPolicy,
       );
@@ -357,7 +356,6 @@ describe("ADR-1066 the evidence for a removed code name", () => {
       freshnessRecoveryKey(
         {
           finding: { ...found, namedObjects: [{ path: "docs/linked.md", objectHash }] },
-          priorityClass: "canonical",
         },
         defaultDocumentFreshnessPolicy,
       );
@@ -427,7 +425,7 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
     deferred: null,
     admission: { skippedForCycleLimit: 0 },
     crossChecks: { pending: false, disagreements: 0 },
-    findingWork: { disagreements: 0, standbyTaken: 0 },
+    findingWork: { disagreements: 0, standbyTaken: 0, givenUp: 0 },
   };
   const waiting = (waitingDocuments: number) => ({
     codeNames: { status: "read" as const, waitingDocuments, undatedNames: 0 },
@@ -438,5 +436,10 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
     expect(nothingLeftToRun({ ...finished, observation: waiting(0) })).toBe(true);
     // The next change or day asks again; a check that cannot be made is no reason to spin.
     expect(nothingLeftToRun({ ...finished, observation: { codeNames: null } })).toBe(true);
+  });
+
+  it("runs again after a question was given up, because a smaller one may stand in its place", () => {
+    const findingWork = { ...finished.findingWork, givenUp: 1 };
+    expect(nothingLeftToRun({ ...finished, findingWork, observation: waiting(0) })).toBe(false);
   });
 });
