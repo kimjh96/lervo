@@ -154,12 +154,18 @@ describe("the knowledge query's text output", () => {
         named: [
           {
             path: "apps/a.ts",
-            documents: [
-              { path: "1.md", place: { line: 7, words: "It keeps one job." } },
-              ...["2.md", "3.md", "4.md", "5.md", "6.md"].map((path) => ({ path, place: null })),
-            ],
+            documents: {
+              first: [
+                { path: "1.md", place: { line: 7, words: "It keeps one job." } },
+                { path: "2.md", place: null },
+              ],
+              others: ["3.md", "4.md", "5.md", "6.md"],
+            },
           },
-          { path: "apps/b.ts", documents: [{ path: hit.path, place: null }] },
+          {
+            path: "apps/b.ts",
+            documents: { first: [{ path: hit.path, place: null }], others: [] },
+          },
         ],
         unnamed: ["apps/c.ts"],
         leftOut: [
@@ -248,7 +254,7 @@ describe("the knowledge query's text output", () => {
     ]);
     const named = Array.from({ length: 10 }, (_, index) => ({
       path: `${index}.ts`,
-      documents: [{ path: "a.md", place: null }],
+      documents: { first: [{ path: "a.md", place: null }], others: [] },
     }));
     const lines = targetNamingLines({ status: "read", named, unnamed: [], leftOut: [] });
     expect(lines).toHaveLength(10);

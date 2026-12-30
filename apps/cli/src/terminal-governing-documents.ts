@@ -1,7 +1,7 @@
 // The current documents that name a file a tool call reads or writes, told at the first such call
 // of a context (ADR-1022). An agent reads a file before it edits it, so this is the last place
-// Lervo can name the document before the edit. It gives the line that names the file and how that part
-// begins, holds no call, and claims no reading: whether the agent opens a document is judged from the
+// Lervo can name the document before the edit. It gives the line that names the file and the words around
+// the name, holds no call, and claims no reading: whether the agent opens a document is judged from the
 // turn's own calls.
 import { resolve } from "node:path";
 

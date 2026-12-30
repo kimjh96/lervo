@@ -4,12 +4,15 @@ import { isAbsolute, normalize, resolve, sep } from "node:path";
 import {
   documentsLeftOutAt,
   documentsNamingFile,
+  documentText,
   namingDocuments,
   readGoverningIndex,
   taskCanonOf,
+  type DocumentText,
   type GoverningExclusion,
   type GoverningIndex,
   type NamingDocument,
+  type NamingDocuments,
   type TaskCanon,
 } from "@lervo/repository-knowledge";
 
@@ -44,11 +47,14 @@ export function governingPreference(root: string, targetPaths: readonly string[]
   return taskCanonOf(readGoverningIndex(root, { paths: targetPaths }), targetPaths);
 }
 
-/** A file and the current documents that name it, the one to open first in front. */
+/** A file and the current documents that name it. */
 export interface NamedFile {
   path: string;
-  documents: readonly NamingDocument[];
+  documents: NamingDocuments;
 }
+
+/** Of 489 documents named in time, 21% were opened when they stood alone, 1% beside four or more. */
+const MAXIMUM_DOCUMENTS_SHOWN = 2;
 
 /**
  * Finds the documents that name a file in `index`, with the place in each as the checkout at `root`
@@ -58,26 +64,26 @@ export function namedFileReader(
   root: string,
   index: GoverningIndex,
 ): (path: string) => NamedFile | null {
-  const contents = new Map<string, string | null>();
-  const read = (document: string): string | null => {
-    const known = contents.get(document);
+  const texts = new Map<string, DocumentText | null>();
+  const read = (document: string): DocumentText | null => {
+    const known = texts.get(document);
     if (known !== undefined) return known;
-    const content = documentContent(resolve(root, document));
-    contents.set(document, content);
-    return content;
+    const text = readDocumentText(resolve(root, document));
+    texts.set(document, text);
+    return text;
   };
   return (path) => {
     const documents = documentsNamingFile(index, path);
     return documents.length === 0
       ? null
-      : { path, documents: namingDocuments(path, documents, read) };
+      : { path, documents: namingDocuments(path, documents, read, MAXIMUM_DOCUMENTS_SHOWN) };
   };
 }
 
 /** The document's text, or null when this checkout has none to read: its name still stands. */
-function documentContent(path: string): string | null {
+function readDocumentText(path: string): DocumentText | null {
   try {
-    return readFileSync(path, "utf8");
+    return documentText(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
@@ -150,19 +156,22 @@ export function isFile(path: string): boolean {
   }
 }
 
-/** Of 489 documents named in time, 21% were opened when they stood alone, 1% beside four or more. */
-const MAXIMUM_DOCUMENTS_SHOWN = 2;
-
 const documentAt = ({ path, place }: NamingDocument): string =>
   place === null ? path : `${path}:${place.line}`;
 
 /**
  * One file with the documents to open first, each at the line that names the file, and the rest as
- * a count. `whole` adds how that part of the first document begins.
+ * a count. `whole` adds what the first document says around the file's name.
  */
-export function namedFileLine({ path, documents }: NamedFile, form: "whole" | "short"): string {
-  const [first, ...others] = documents.slice(0, MAXIMUM_DOCUMENTS_SHOWN);
-  const words = form === "whole" && first?.place ? ` says "${first.place.words}"` : "";
-  const more = documents.length - MAXIMUM_DOCUMENTS_SHOWN;
-  return `- ${path}: ${[`${documentAt(first!)}${words}`, ...others.map(documentAt)].join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
+export function namedFileLine(
+  { path, documents: { first, others } }: NamedFile,
+  form: "whole" | "short",
+): string {
+  const shown = first.map((document, at) =>
+    form === "whole" && at === 0 && document.place !== null
+      ? `${documentAt(document)} says "${document.place.words}"`
+      : documentAt(document),
+  );
+  const more = others.length > 0 ? `; and ${others.length} more` : "";
+  return `- ${path}: ${shown.join("; ")}${more}`;
 }
