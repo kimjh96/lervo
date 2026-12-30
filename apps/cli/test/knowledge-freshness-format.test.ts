@@ -199,6 +199,15 @@ describe("ADR-1070 evidence gaps in freshness status", () => {
     );
   });
 
+  it("says how many questions are asked in part, and only when there are some (ADR-1125)", () => {
+    const asked = (narrowed: number) => {
+      const recovery = { pending: 0, exhausted: 0, reasonCounts: {}, gapCounts: {}, narrowed };
+      return formatDocumentFreshnessStatus({ ...status(undefined), technicalRecovery: recovery });
+    };
+    expect(asked(1)).toContain("asked in part: 1 question · Lervo could not gather the evidence");
+    expect(asked(0)).not.toContain("asked in part");
+  });
+
   it("has no such line when no gap was recorded", () => {
     expect(recovering({})).not.toContain("evidence gaps");
   });

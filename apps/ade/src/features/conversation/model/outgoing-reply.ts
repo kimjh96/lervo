@@ -47,6 +47,11 @@ export interface OutgoingReply {
   readonly sentAtMs: number;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
   readonly held: boolean;
+  /**
+   * Whether the person sent it from the card before the session host said what became of it, so it
+   * goes on once nobody turns out to have it.
+   */
+  readonly goesOn: boolean;
   /** Everyone a reply that mentions agents goes to, in order, once that is known. */
   readonly to: readonly string[];
   /** Those of them that have it. */
@@ -125,6 +130,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     unkept: false,
     card: cardOf(held.text, []),
     held: true,
+    goesOn: false,
     stage: "waiting",
     cause: null,
     // An agent that has it keeps its copy, so the conversation shows that one alone.

@@ -8,20 +8,14 @@ import {
 } from "../src/document-freshness-queued-findings.js";
 import type { QueuedDocumentFreshnessSuspicion } from "../src/document-freshness-suspicion-queue.js";
 import {
+  carriedFreshnessQuestions,
   documentFreshnessFindingAnswered,
   documentFreshnessQuestion,
   documentFreshnessQuestionAnswers,
+  type DocumentFreshnessQuestion,
 } from "../src/document-freshness-assessment.js";
 
 const findingDigest = `sha256:${"a".repeat(64)}`;
-const witness = {
-  schemaVersion: 1 as const,
-  policyHash: findingDigest,
-  verificationContractHash: findingDigest,
-  referenceDigest: findingDigest,
-  objects: [],
-  evidence: [],
-};
 const at = (hour: number) => `2026-12-29T0${hour}:00:00.000Z`;
 const reason = (name: string, kind = "path_changed", via: string | null = null) => ({
   reason: kind,
@@ -64,16 +58,43 @@ it("takes a finding's question from its suspicion, each reason once", () => {
 });
 
 it("answers the very finding it was asked about, and no other", () => {
-  const answer = (asked?: ReturnType<typeof question> & { findingDigest?: string }) => [
-    { assessment: { dependency: { ...witness, ...(asked && { question: asked }) } } },
-  ];
   const asked = question(1, reason("a"));
-  const answered = (...given: Parameters<typeof answer>) =>
-    documentFreshnessFindingAnswered({ findingDigest }, answer(...given));
+  const answered = (...given: DocumentFreshnessQuestion[]) =>
+    documentFreshnessFindingAnswered({ findingDigest }, given);
   expect(answered({ ...asked, findingDigest })).toBe(true);
   expect(answered({ ...asked, findingDigest: `sha256:${"b".repeat(64)}` })).toBe(false);
   expect(answered(asked)).toBe(false);
   expect(answered()).toBe(false);
+  expect(answered(asked, { ...asked, findingDigest })).toBe(true);
+});
+
+it("carries the earlier questions, and of one the new answer covers only its finding (ADR-1125)", () => {
+  const digest = (name: string) => `sha256:${name.repeat(64)}`;
+  const a = { ...question(1, reason("a")), findingDigest: digest("1") };
+  const b = { ...question(2, reason("b")), findingDigest: digest("2") };
+  const both = { ...question(3, reason("a"), reason("c")), findingDigest: digest("3") };
+  const carried = carriedFreshnessQuestions(both, [a, b]);
+  expect(carried).toEqual([b, { ...a, reasons: [] }]);
+  // Recorded again later, only the very finding is closed, not every question about its reason.
+  expect(documentFreshnessFindingAnswered(a, carried)).toBe(true);
+  expect(
+    carried.some((item) => documentFreshnessQuestionAnswers(item, question(4, reason("a")))),
+  ).toBe(false);
+  expect(carriedFreshnessQuestions(both, [both])).toEqual([]);
+  expect(carriedFreshnessQuestions(both, [question(1, reason("a"))])).toEqual([]);
+  expect(carriedFreshnessQuestions(undefined, [a])).toEqual([a]);
+});
+
+it("bounds what it carries, and lets the oldest go", () => {
+  const many = Array.from({ length: 70 }, (_, index) => ({
+    raisedAt: new Date(Date.parse(at(1)) + index).toISOString(),
+    reasons: [reason(`n${index}`)],
+  }));
+  expect(carriedFreshnessQuestions(undefined, many)).toEqual(many.slice(6).reverse());
+  const wide = [3, 2, 1].map((hour) =>
+    question(hour, ...Array.from({ length: 100 }, (_, index) => reason(`w${hour}-${index}`))),
+  );
+  expect(carriedFreshnessQuestions(undefined, wide)).toEqual(wide.slice(0, 2));
 });
 
 it("names what a reason is about when no path change carries it", () => {

@@ -16,10 +16,13 @@ import {
   type HostedSessionCapabilities,
   type HostedStreamDecoder,
   preferredConversationMode,
+  readsSettings,
 } from "@lervo/adapter-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { hostedSettingsOutdated } from "./hosted-session-settings.js";
+import { hostedSessionSettingsText } from "./hosted-session-settings.js";
+import { lacksTerminalHandlers } from "./session-running-handlers.js";
+import { worktreeOfSession } from "./workspace-worktree.js";
 
 interface HostedProvider {
   /** The executable name on `PATH`. */
@@ -193,14 +196,33 @@ export function hostedProviderModels(provider: string): HostedModels | undefined
   return entry?.create(entry.executable).models;
 }
 
-/** `hostedSettingsOutdated` for a session of `provider`. It looks for no CLI. */
+/**
+ * The code the core reports (`session_settings_unread`) for a session whose worktree Lervo does not
+ * find: nobody can tell which handlers it lacks.
+ */
+const SESSION_WORKTREE_UNKNOWN = "session_worktree_unknown";
+
+/**
+ * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1076), or lacks
+ * a hook handler that a launch now adds (ADR-1099). The session's file holds what its provider started
+ * from (`writeLaunchSettings`). False for a provider that cannot tell, and for a session without a
+ * file, which started from none. It looks for no CLI.
+ */
 export async function hostedSessionSettingsOutdated(
   provider: string,
   sessionId: string,
 ): Promise<boolean> {
   const entry = hostedProviders.get(provider);
   if (entry === undefined) return false;
-  return hostedSettingsOutdated(entry.create(entry.executable), sessionId);
+  const adapter = entry.create(entry.executable);
+  if (!readsSettings(adapter)) return false;
+  const started = await hostedSessionSettingsText(sessionId);
+  if (started === null) return false;
+  if (adapter.settingsOutdated(started)) return true;
+  const worktree = await worktreeOfSession(sessionId);
+  if (worktree === null)
+    throw Object.assign(new Error(SESSION_WORKTREE_UNKNOWN), { code: SESSION_WORKTREE_UNKNOWN });
+  return lacksTerminalHandlers(adapter, worktree, started);
 }
 
 /**
