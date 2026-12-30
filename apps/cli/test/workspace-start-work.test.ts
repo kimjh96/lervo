@@ -134,6 +134,10 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     await expect(unseen).rejects.toMatchObject({ code: "work_origin_unseen" });
     const none = await unseen.catch((error: Error) => noneShown(error.message)!);
     expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
+    // ADR-1141: the value shown for one work is not taken for another.
+    await expect(give(orin, null, "Test it", undefined, none as string)).rejects.toMatchObject({
+      code: "work_origin_unseen",
+    });
     const given = await give(orin, ROOT_ITEM, "Port it", undefined, none as string);
     expect(await given(THERE)).toBe("");
     const ledger = await store((storage) => readWorkLedger(storage));

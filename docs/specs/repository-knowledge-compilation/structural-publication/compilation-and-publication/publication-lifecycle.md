@@ -2,7 +2,7 @@
 
 Navigation obeys entry and UTF-8 byte limits. New topics create files; empty categories create no paths.
 
-Refresh computes the complete desired set and deletes obsolete output only when the prior generation records its current hash. Edited or unrecorded output conflicts. Cleanup removes empty generated parents.
+Refresh computes the complete desired set and deletes obsolete output only when the prior generation, or a write that was killed, records its current hash. Edited or unrecorded output conflicts. Cleanup removes empty generated parents.
 
 `.lervo/state/knowledge/current/structural/manifests/current.json` records structural ownership. Refresh replaces it and deletes exact-hash legacy structural manifests and structural outputs during schema-2 migration, preserving semantic manifests and immutable review and evidence.
 
@@ -19,6 +19,16 @@ A person can save a page while Lervo writes it. `applyKnowledgeMigrationPlan` (`
 
 The command around this write undoes itself by [the same rule](../../../../specifications/execution/operations-and-recovery/durable-apply-and-recovery.md#saves-made-while-an-effect-around-the-write-runs).
 
-Bytes that an open editor writes after that last comparison are lost. A process killed during the write leaves the files moved aside in `.lervo/state/knowledge/apply-*`, and nothing deletes them.
+Bytes that an open editor writes after that last comparison are lost.
 
-`packages/repository-knowledge/test/structural-write-person-save.test.ts`, `packages/repository-knowledge/test/guarded-file-swap.test.ts`, and `packages/repository-knowledge/test/file-placement-faults.test.ts` cover these cases.
+## A write that was killed
+
+Each write works in a folder of its own, `.lervo/state/knowledge/apply-<pid>-<random>`. A process killed during the write leaves it there. `packages/repository-knowledge/src/unfinished-structural-writes.ts` holds what follows from it:
+
+- After the last file is staged and before the first one is swapped, the write puts `writes.json` in its folder: `schemaVersion` 1 and `files`, each with a repository-relative `path` and the `hashes` of its bytes that are Lervo's. Those are the planned bytes, and the replaced bytes when the plan knows them as Lervo's own. It holds no document text and stays on this device.
+- The next plan reads these records beside the manifests (`packages/repository-knowledge/src/recorded-generations.ts`). It replaces or deletes the bytes they name, so it ends the work even when the manifest was already swapped, was missing, or the documents changed again. Bytes that no record names are a person's, as before.
+- After a write succeeds, it deletes the folders whose process has ended. It keeps one that holds bytes its record does not name, because that can be the only place of someone's save.
+- A folder without the record belongs to a write that swapped nothing, so it is deleted too. A record that cannot be read grants nothing, and its folder stays.
+- Folders named `apply-<random>` come from CLI 0.111.6 and earlier. They have no record, so nothing deletes them.
+
+`packages/repository-knowledge/test/structural-write-person-save.test.ts`, `packages/repository-knowledge/test/guarded-file-swap.test.ts`, `packages/repository-knowledge/test/file-placement-faults.test.ts`, and `packages/repository-knowledge/test/unfinished-structural-writes.test.ts` cover these cases.

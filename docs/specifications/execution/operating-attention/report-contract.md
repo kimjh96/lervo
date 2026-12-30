@@ -91,7 +91,7 @@ Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cro
 
 It is non-blocking, `actionOwner: agent`, and `requiresUserAction: false`, and it goes once the source reads again. It never carries a record's content. A damaged record that was moved aside is not one of these: `private_records_set_aside` lists it in the same report. `apps/cli/src/instruction-capture-attention-read.ts` reads the sources, `apps/cli/src/instruction-capture-attention.ts` turns what they hold into this section's items, and `apps/cli/src/capture-source-attention.ts` names the ones that do not read. `apps/cli/test/capture-source-attention.test.ts` holds the tests.
 
-`instruction_capture_blocked` (`lervo_debt`) appears once per host while owner turns are queued but the host lacks delegation to assess them. It carries the queued count and since when, and never requires owner action.
+`instruction_capture_blocked` (`lervo_debt`) appears once per host and `reasonCode` while owner turns are queued and cannot be settled: `knowledge_authority_unavailable` when the host lacks delegation to assess them, and `knowledge_content_unread_now` when [stored content they need does not open](../../knowledge/instruction-capture/runtime.md#stored-content-that-does-not-open), whose instruction names the codes the reads failed with. It carries the count of those turns and since when, and never requires owner action.
 
 ## Held foreground effects
 

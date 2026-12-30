@@ -40,6 +40,8 @@ import {
   isCoveredRuleUnknown,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
 } from "./instruction-capture-state.js";
+import { assessesAgain, isPutOff, putOffTurn } from "./instruction-capture-content-wait.js";
+import { StoredContentUnreadNow } from "./stored-object-failure.js";
 import { ruleCaptureTokens } from "./instruction-capture-rule-tokens.js";
 import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
@@ -111,19 +113,21 @@ function countSettled(counts: CycleCounts, outcome: string): void {
   else if (outcome === "ignored") counts.ignoredCount += 1;
 }
 
-/** Settles one assessed turn; null is a failed attempt, never a guess. */
+/** Settles one assessed turn; null is a failed attempt, never a guess, and `waits` is none. */
 async function settleAssessedTurn({
   response,
   ...input
 }: Omit<Parameters<typeof settleInstructionCapture>[0], "assessment"> & {
   response: unknown;
-}): Promise<Awaited<ReturnType<typeof settleInstructionCapture>> | null> {
+}): Promise<Awaited<ReturnType<typeof settleInstructionCapture>> | { waits: string } | null> {
   try {
     return await settleInstructionCapture({
       ...input,
       assessment: parseInstructionCaptureAssessment(response),
     });
   } catch (error) {
+    // What the store holds is not known now, which says nothing of the turn or its assessment.
+    if (error instanceof StoredContentUnreadNow) return { waits: error.code };
     const code = (error as { code?: unknown }).code;
     // The same rule is already stored under another capture of the same words.
     if (code === "knowledge_plan_stale") return "covered";
@@ -264,16 +268,17 @@ export async function runInstructionCaptureCycle(
         lastAttempt: capture.attempts + 1 >= MAXIMUM_ATTEMPTS,
       });
     }
-    if (typeof outcome === "object" && outcome !== null && "deferred" in outcome) {
-      // The cross-check could not run now; the turn stays queued for a later cycle with its
-      // assessment kept, so that cycle spends its call on the cross-check (ADR-0755).
-      if (call.status === "assessed" && !turn.kept)
-        await keepCaptureAssessment(root, capture, call, openPlanItems, now);
+    if (isPutOff(outcome)) {
+      await keepCaptureAssessment(root, capture, turn, now);
+      queue[index] = await putOffTurn(root, capture, outcome, now);
+      // Content that does not open delays this turn alone.
+      if ("waits" in outcome) continue;
       deferred = outcome.deferred;
       stoppedAt = index;
       break;
     }
     if (turn.kept) await dropCaptureAssessment(root, capture.captureId);
+    if (await assessesAgain(root, capture, turn, outcome)) continue;
     if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
       await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
@@ -295,6 +300,8 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
+  // What the turns spent and settled is kept whatever stops the reviews after them.
+  if (attempted > 0) ({ state, base } = await writeCycleState(root, base, state, now));
   const review =
     deferred === null
       ? await reviewKeptRules(context, state, now, {

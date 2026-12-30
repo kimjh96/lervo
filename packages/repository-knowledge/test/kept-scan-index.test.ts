@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
-import { legacyPublicationSnapshotId, namesScan } from "../src/legacy-snapshot-ids.js";
 import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
 import { scanSnapshotIds } from "../src/scan-snapshot-ids.js";
 import { SNAPSHOT_ID_SCHEME, snapshotGroupOf } from "../src/snapshot-groups.js";
@@ -96,7 +95,6 @@ describe("snapshot ids by group", () => {
     expect(replaced.publicationSnapshotId()).toBe(
       repositoryKnowledgePublicationSnapshotId(editedScan),
     );
-    expect(replaced.legacyPublicationSnapshotId()).toBe(legacyPublicationSnapshotId(editedScan));
   });
 
   it("keeps the content and publication ids when only the revision moves", () => {
@@ -140,24 +138,5 @@ describe("a kept index that has to give way to a scan", () => {
     expect(
       KeptScanIndex.of(scan)!.replacing([{ source: added, units: unitsOf(added) }]),
     ).toBeNull();
-  });
-});
-
-describe("ids of scheme 1", () => {
-  // What the code before scheme 2 gave this scan.
-  const legacySnapshotId = "ksnap_666cb3ae0bbf6e5952d99f88";
-  const legacyPublicationId = "ksnap_9bb6785a88d6b5b0619131e5";
-
-  it("still name the scan they were made from, and no other", () => {
-    expect(namesScan(legacySnapshotId, scan)).toBe(true);
-    expect(namesScan(scan.snapshotId, scan)).toBe(true);
-    expect(namesScan(legacySnapshotId, editedScan)).toBe(false);
-    expect(namesScan(scan.snapshotId, editedScan)).toBe(false);
-  });
-
-  it("still name the publication, from a scan and from a kept index", () => {
-    expect(legacyPublicationSnapshotId(scan)).toBe(legacyPublicationId);
-    expect(KeptScanIndex.of(scan)!.legacyPublicationSnapshotId()).toBe(legacyPublicationId);
-    expect(legacyPublicationSnapshotId(editedScan)).not.toBe(legacyPublicationId);
   });
 });

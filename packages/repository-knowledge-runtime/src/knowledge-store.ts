@@ -17,6 +17,7 @@ import { draft, type KnowledgeVersionEvent, type StoreDraft } from "./knowledge-
 import { eventsSince, type StorePlace } from "./knowledge-store-events-since.js";
 import { readLedgerFoldFile, writeLedgerFoldFile } from "./knowledge-store-fold-file.js";
 import { storeMemo } from "./knowledge-store-memo.js";
+import { storedReadFailure } from "./stored-object-failure.js";
 import {
   KnowledgeStoreError,
   requireMemoryWritable,
@@ -320,7 +321,7 @@ export async function readKnowledgeContent(
   try {
     return await storage.artifacts.get(uri);
   } catch (error) {
-    if (await storage.artifacts.has(uri).catch(() => true)) throw error;
+    if (await storage.artifacts.has(uri).catch(() => true)) throw storedReadFailure(error);
     throw new KnowledgeStoreError(
       "knowledge_content_missing",
       `The store has no content for ${contentHash}.`,

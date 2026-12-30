@@ -3,16 +3,21 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import { type DocumentFreshnessCandidateV1, sha256 } from "@lervo/repository-knowledge";
+import {
+  type DocumentFreshnessCandidateV1,
+  observeDocumentFreshnessFindings,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { writeFreshnessCandidate } from "../src/freshness-state-store.js";
 import { routeVerifiedFreshness } from "../src/freshness-store-proposal.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "../src/freshness-write-route.js";
 import { runConvergenceInKnowledgeStoreView } from "../src/knowledge-store-view-convergence.js";
+import { knowledgeStoreViewBaseOf } from "../src/knowledge-store-view-location.js";
 import { inspectSetAsidePrivateRecords } from "../src/private-record-set-aside-inspection.js";
 import { isolateKnowledgeStoreState } from "./knowledge-store-checkout-fixture.js";
-import { write } from "./knowledge-store-migration-fixture.js";
+import { git, write } from "./knowledge-store-migration-fixture.js";
 import { GUIDE, harvestOnly, moved, now, proposals, sync } from "./knowledge-store-view-fixture.js";
 
 isolateKnowledgeStoreState();
@@ -34,6 +39,34 @@ describe("freshness and convergence in the knowledge store view", () => {
         at: new Date(at).toISOString(),
       },
     ]);
+  });
+
+  it("finds a branch's commit once the default branch holds it, not while it is checked out", async () => {
+    const root = await moved({ scannable: true });
+    const look = async () => {
+      const { viewRoot } = await sync(root);
+      const observed = await observeDocumentFreshnessFindings({
+        repositoryRoot: viewRoot,
+        now: new Date(),
+        assembledCommit: await knowledgeStoreViewBaseOf(viewRoot),
+        agentCheckout: root,
+      });
+      return observed.findings.map((finding) => finding.documentPath);
+    };
+    await write(root, "src/runtime.ts", "export const alive = true;\n");
+    await write(root, "docs/runtime.md", "# Runtime\n\nThe runtime is `src/runtime.ts`.\n");
+    git(root, "add", "-A");
+    git(root, "commit", "--quiet", "-m", "start");
+    git(root, "push", "--quiet", "origin", "main");
+    // The first look records only where it starts.
+    expect(await look()).toEqual([]);
+    git(root, "checkout", "--quiet", "-b", "feature");
+    await write(root, "src/runtime.ts", "export const alive = false;\n");
+    git(root, "commit", "--quiet", "-am", "change the runtime");
+    expect(await look()).toEqual([]);
+    git(root, "checkout", "--quiet", "main");
+    git(root, "merge", "--quiet", "--ff-only", "feature");
+    expect(await look()).toEqual(["docs/runtime.md"]);
   });
 
   it("keeps freshness and convergence changes to one document, in either order", async () => {
