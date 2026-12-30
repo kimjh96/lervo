@@ -6,20 +6,15 @@ import { messageText } from "@lervo/message-catalog";
 import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
-  documentFreshnessTurnDelta,
-  documentFreshnessTurnDeltaUnreadNotice,
   documentFreshnessSuspicionActionable,
   documentFreshnessUncheckedNotice,
   recordDocumentFreshnessUncheckedChange,
-  markDocumentUnlinkedTold,
   recordUnlinkedAtSecondStop,
   settleDocumentFreshnessTurnEndUnresolved,
   sha256,
   type DocumentFreshnessConfirmationTurn,
-  type DocumentFreshnessTurnDelta,
   type DocumentFreshnessTurnChange,
   type DocumentFreshnessTurnEnd,
-  type DocumentUnlinkedLine,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -29,9 +24,9 @@ import {
   type UntoldChange,
   workedCheckouts,
 } from "./terminal-freshness-turn-change.js";
+import { checkoutRootOf } from "./terminal-freshness-turn-delta.js";
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { repositoryCheckouts } from "./terminal-turn-checkouts.js";
 
 /** The turn end's own bound inside the `Stop` hook's budget. */
 const TURN_END_FRESHNESS_MS = 3_000;
@@ -237,15 +232,6 @@ export async function freshnessBlockAtStop(
   return blocks.length === 0 ? null : blocks.join("\n");
 }
 
-/** Finds the repository's checkout a set was recorded in; null when it is gone. */
-function checkoutRootOf(executionRoot: string): (checkoutDigest: string) => Promise<string | null> {
-  return async (checkoutDigest) => {
-    if (checkoutDigest === documentFreshnessCheckoutDigest(executionRoot)) return executionRoot;
-    const roots = await repositoryCheckouts(executionRoot, undefined).catch(() => []);
-    return roots.find((root) => documentFreshnessCheckoutDigest(root) === checkoutDigest) ?? null;
-  };
-}
-
 /**
  * The second `Stop`, before the settlement: the documents the turn left unlinked after its first one
  * join those that one named (ADR-1088). It holds nothing; a look that cannot run is recorded, and
@@ -360,42 +346,4 @@ export async function freshnessConfirmationTurn(input: {
     turnStartedAt: input.turnStartedAt,
     checkoutDigest: documentFreshnessCheckoutDigest(roots.executionRoot),
   };
-}
-
-/**
- * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
- * suspect and the summary-set change it reported, or one line that says they cannot be read; the
- * queue takes the suspicions after their grace either way. The documents it left unlinked are for
- * {@link markUnlinkedTold} once their line is delivered.
- */
-export async function freshnessTurnDelta(input: {
-  root: string;
-  executionRoot: string;
-  providerSessionId: string;
-  now: Date;
-}): Promise<DocumentFreshnessTurnDelta> {
-  return documentFreshnessTurnDelta({
-    stateRoot: input.root,
-    root: input.executionRoot,
-    checkoutRoot: checkoutRootOf(input.executionRoot),
-    sessionDigest: sha256(input.providerSessionId),
-    now: input.now,
-  }).catch((error: unknown) => ({
-    summary: null,
-    lines: [
-      documentFreshnessTurnDeltaUnreadNotice(
-        error instanceof Error ? error.message : String(error),
-      ),
-    ],
-    unlinked: null,
-  }));
-}
-
-/** Keeps a delivered line of unlinked documents from the session's later prompts. */
-export function markUnlinkedTold(
-  root: string,
-  { listed }: DocumentUnlinkedLine,
-  at: string,
-): Promise<void> {
-  return markDocumentUnlinkedTold(root, listed, new Date(at));
 }

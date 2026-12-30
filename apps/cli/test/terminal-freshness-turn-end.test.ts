@@ -28,11 +28,11 @@ import {
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
 import { freshnessTurnChange } from "../src/terminal-freshness-turn-change.js";
+import { freshnessTurnDelta } from "../src/terminal-freshness-turn-delta.js";
 import {
   freshnessBlockAtStop,
   freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
-  freshnessTurnDelta,
   lookForUnlinkedAtReenteredStop,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
