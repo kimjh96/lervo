@@ -1,5 +1,7 @@
-// What a session's next turn is told of the turns before it (ADR-0716 section 6, ADR-1088).
+// ADR-0716 section 6: what the next turn is told of what the session's earlier turn left open: the
+// documents still suspect and those nothing links to (ADR-1088).
 import {
+  documentFreshnessCheckoutDigest,
   documentFreshnessTurnDelta,
   documentFreshnessTurnDeltaUnreadNotice,
   markDocumentUnlinkedTold,
@@ -8,7 +10,18 @@ import {
   type DocumentUnlinkedLine,
 } from "@lervo/repository-knowledge";
 
-import { checkoutRootOf } from "./terminal-freshness-turn-end.js";
+import { repositoryCheckouts } from "./terminal-turn-checkouts.js";
+
+/** Finds the repository's checkout a set was recorded in; null when it is gone. */
+export function checkoutRootOf(
+  executionRoot: string,
+): (checkoutDigest: string) => Promise<string | null> {
+  return async (checkoutDigest) => {
+    if (checkoutDigest === documentFreshnessCheckoutDigest(executionRoot)) return executionRoot;
+    const roots = await repositoryCheckouts(executionRoot, undefined).catch(() => []);
+    return roots.find((root) => documentFreshnessCheckoutDigest(root) === checkoutDigest) ?? null;
+  };
+}
 
 /**
  * What a session's next turn is told of its earlier ones, or in `unread` the line that says it cannot

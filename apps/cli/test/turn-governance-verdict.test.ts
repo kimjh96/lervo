@@ -8,7 +8,7 @@ import {
   governingIndexFromRelationWeb,
 } from "@lervo/repository-knowledge";
 
-import type { TurnFileStep } from "../src/terminal-turn-reads.js";
+import type { PartReadStep, TurnFileStep } from "../src/terminal-turn-reads.js";
 import { turnGovernanceVerdict } from "../src/turn-governance-verdict.js";
 
 const checkout = "/work/repo";
@@ -23,7 +23,11 @@ const index = governingIndexFromRelationWeb(
   buildRelationWeb({
     documents: [
       { path: DECISION, content: `# Upgrade\n\n\`${CHANGE}\`\n`, role: "canonical_documents" },
-      { path: SPECIFICATION, content: "# CLI\n\n`apps/cli/`\n", role: "canonical_documents" },
+      {
+        path: SPECIFICATION,
+        content: `# CLI\n\n\`apps/cli/\` holds \`${CHANGE}\`.\n`,
+        role: "canonical_documents",
+      },
       { path: OTHER_DECISION, content: `# Other\n\n\`${OTHER}\`\n`, role: "canonical_documents" },
     ],
     trackedFiles: [DECISION, SPECIFICATION, OTHER_DECISION, CHANGE, README, OTHER],
@@ -226,6 +230,43 @@ describe("the turn's governance verdict", () => {
     });
     expect(own.namedChanges).toEqual([CHANGE]);
     expect(own.missed).toEqual([SPECIFICATION]);
+  });
+
+  it("lets a source that names only a folder above the change govern nothing (ADR-1132)", () => {
+    // SPECIFICATION names apps/cli/ and CHANGE, not OTHER.
+    expect(governingDocumentsFor(index, OTHER)).toEqual([OTHER_DECISION, SPECIFICATION]);
+    const other = (selectedPaths: string[]) =>
+      verdict({ changedPaths: [OTHER], selectedPaths, steps: observed(wrote(OTHER)) });
+    expect(other([SPECIFICATION])).toEqual({
+      namedChanges: [OTHER],
+      governedChanges: [],
+      governing: [],
+      missed: [],
+      query: "ran",
+    });
+    // A change that only a folder names still asks for a query.
+    const third = verdict({ changedPaths: ["apps/cli/src/third.ts"], steps: observed() });
+    expect(third).toMatchObject({ namedChanges: ["apps/cli/src/third.ts"], governing: [] });
+    expect(other([SPECIFICATION, OTHER_DECISION])).toMatchObject({
+      governing: [OTHER_DECISION],
+      missed: [OTHER_DECISION],
+    });
+  });
+
+  it("counts the part that names the change as the source read for that change only (ADR-1132)", () => {
+    const part = (names: string, kind: PartReadStep["kind"] = "part_read") => ({
+      kind,
+      source: `${checkout}/${SPECIFICATION}`,
+      names,
+    });
+    const missed = (...steps: TurnFileStep[]) =>
+      verdict({ steps: observed(read(DECISION), ...steps) }).missed;
+    expect(missed(part(CHANGE), wrote(CHANGE))).toEqual([]);
+    expect(missed(part(OTHER), wrote(CHANGE))).toEqual([SPECIFICATION]);
+    expect(missed(wrote(CHANGE), part(CHANGE))).toEqual([SPECIFICATION]);
+    // Shown cut short, or after a point where the path may have been written: unknown.
+    expect(missed(part(CHANGE, "possible_part_read"), wrote(CHANGE))).toBeNull();
+    expect(missed(anyWrite, part(CHANGE), wrote(CHANGE))).toBeNull();
   });
 
   it("skips a Markdown change even when canon names it", () => {

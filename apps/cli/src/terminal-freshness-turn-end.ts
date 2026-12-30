@@ -2,6 +2,7 @@
 // once when the turn's own change left living documents suspect, joined to the reconciliation
 // block in one message; the second lets the turn end and leaves them `unresolved`. The
 // declaration refuses `canonical_sources_current` while the turn has open suspicions.
+import { messageText } from "@lervo/message-catalog";
 import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
@@ -23,9 +24,9 @@ import {
   type UntoldChange,
   workedCheckouts,
 } from "./terminal-freshness-turn-change.js";
+import { checkoutRootOf } from "./terminal-freshness-turn-delta.js";
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { repositoryCheckouts } from "./terminal-turn-checkouts.js";
 
 /** The turn end's own bound inside the `Stop` hook's budget. */
 const TURN_END_FRESHNESS_MS = 3_000;
@@ -205,13 +206,20 @@ export interface StoppedTurn {
 /**
  * The first `Stop`'s freshness block, or null to let the turn end. A check that cannot run is
  * recorded as unchecked for the resident and does not block; the turn's commits are then not
- * recorded as checked, so the resident checks them.
+ * recorded as checked, so the resident checks them. `report` hears that the turn could not be asked
+ * about older unlinked documents (ADR-1108), which holds no turn.
  */
-export async function freshnessBlockAtStop(input: StoppedTurn): Promise<string | null> {
+export async function freshnessBlockAtStop(
+  input: StoppedTurn,
+  report: (line: string) => void,
+): Promise<string | null> {
   const checked = await checkTurn(
     { ...input, sessionDigest: sha256(input.providerSessionId), record: true },
     (turn) => checkDocumentFreshnessAtTurnEnd({ ...turn, workId: null, record: true }),
   );
+  for (const { result } of checked)
+    if (result.status === "checked" && result.backlogFailure !== null)
+      report(`${messageText("unlinked.turnEnd.notAsked", { failure: result.backlogFailure })}\n`);
   const blocks = checked.flatMap(({ elsewhere, result }) => {
     if (result.status === "unchecked" || result.blockReason === null) return [];
     if (elsewhere === null) return [result.blockReason];
@@ -222,17 +230,6 @@ export async function freshnessBlockAtStop(input: StoppedTurn): Promise<string |
     ];
   });
   return blocks.length === 0 ? null : blocks.join("\n");
-}
-
-/** Finds the repository's checkout a set was recorded in; null when it is gone. */
-export function checkoutRootOf(
-  executionRoot: string,
-): (checkoutDigest: string) => Promise<string | null> {
-  return async (checkoutDigest) => {
-    if (checkoutDigest === documentFreshnessCheckoutDigest(executionRoot)) return executionRoot;
-    const roots = await repositoryCheckouts(executionRoot, undefined).catch(() => []);
-    return roots.find((root) => documentFreshnessCheckoutDigest(root) === checkoutDigest) ?? null;
-  };
 }
 
 /**
