@@ -440,8 +440,8 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
         provider: "claude",
         signal: new AbortController().signal,
         liveWorkPending: async () => true,
-        // The foreground share is spent: every background call this cycle is deferred.
-        providerQuantum: { remaining: 0 },
+        // No provider can be admitted: every background call this cycle is deferred.
+        executable: resolve(root, "no-provider"),
         applyOwnerStatedInstructions: async () => {
           await store(root, (knowledge) =>
             writeOwnerKnowledgeRule(knowledge, {

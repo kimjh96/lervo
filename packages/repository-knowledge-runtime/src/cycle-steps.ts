@@ -55,7 +55,7 @@ export function cycleSteps(input: {
   cycle: KnowledgeWorkerCycleInput;
   findings: CycleFindings;
   kept: KeptFindings;
-  /** The provider calls the steps of this turn share; owner-turn work has its own. */
+  /** The provider calls the steps of this turn share; each part of owner-turn work has its own. */
   providerQuantum: { remaining: number };
   practiceContext: Parameters<typeof runPracticeLearningCycle>[0];
   reviewContext: Parameters<typeof runChangeReviewStep>[1];

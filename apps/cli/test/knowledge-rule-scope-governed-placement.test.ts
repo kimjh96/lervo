@@ -93,7 +93,7 @@ const header =
 const craft = `${header}# Hold every ADE surface to one craft standard\n\nHold every Lervo ADE surface to one craft standard.\n`;
 const korean = `${header}# Conversation language is Korean\n\nAll language in the conversation is Korean, without exception.\n`;
 
-it("sends a marked rule's proposal and check to admission as placements while the turn's call is spent (Bora, F2)", async () => {
+it("sends a marked rule's proposal and check to admission as placements while a turn runs (Bora, F2)", async () => {
   const root = await storeCommandRepository(roots, craft);
   await migrateRulesToStore(root, new Map([[STORE_COMMAND_RULE_ID, craft]]), stateDirectory);
   const store = await openKnowledgeStoreStorage(root, { home: stateDirectory });
@@ -108,7 +108,6 @@ it("sends a marked rule's proposal and check to admission as placements while th
     await store.close();
   }
   await markKnowledgeRuleTextForPlacement(root, koreanId, sha256(new TextEncoder().encode(korean)));
-  const quantum = { remaining: 0 };
   const storage = await openProjectStorage(root);
   let result;
   try {
@@ -118,8 +117,6 @@ it("sends a marked rule's proposal and check to admission as placements while th
         provider: "claude",
         signal: new AbortController().signal,
         liveWorkPending: async () => true,
-        // Capture spent the worker turn's one provider call.
-        providerQuantum: quantum,
         now: () => new Date("2026-12-06T09:00:00.000Z"),
       },
       {
@@ -134,10 +131,9 @@ it("sends a marked rule's proposal and check to admission as placements while th
   } finally {
     await storage.close();
   }
-  // The marked rule's two calls reached admission as placements; the unmarked rule's call stopped
-  // at the spent quantum and never asked.
-  expect(seen.purposes).toEqual(["owner_rule_placement", "owner_rule_placement"]);
-  expect(quantum.remaining).toBe(0);
+  // The marked rule's two calls asked admission as placements, and the unmarked rule's asked the
+  // share after them.
+  expect(seen.purposes).toEqual(["owner_rule_placement", "owner_rule_placement", undefined]);
   expect(result).toMatchObject({ status: "completed", derived: 1 });
   const check = await openKnowledgeStoreStorage(root, { home: stateDirectory });
   try {

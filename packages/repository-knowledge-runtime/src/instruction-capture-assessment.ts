@@ -11,7 +11,6 @@ import {
   instructionCaptureAssessmentInstruction,
   instructionCaptureRequest,
   canonicalJson,
-  KNOWLEDGE_TURN_QUANTUM_SPENT,
   sanitizePracticeText,
   type InstructionCaptureRequestInput,
 } from "@lervo/repository-knowledge";
@@ -43,7 +42,6 @@ export interface InstructionCaptureContext {
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
   now(): Date;
-  providerQuantum?: { remaining: number };
   /** Told each governed call that was put off, by its stage and reason; the cycle counts them. */
   noteDeferredCall?(stage: string, reason: GovernedCallDeferral): void;
 }
@@ -54,8 +52,6 @@ export type GovernedCallDeferral =
   | "knowledge_capacity_unavailable"
   | "knowledge_foreground_yield"
   | "knowledge_provider_paused"
-  /** The cycle's owner-turn work already spent its provider call (ADR-0881). */
-  | typeof KNOWLEDGE_TURN_QUANTUM_SPENT
   | "provider_not_admitted";
 
 export type InstructionCaptureAssessmentCall =
@@ -136,8 +132,8 @@ interface GovernedCallIdentity {
   turnEventPrefix: string;
   stage: string;
   /**
-   * Why the call is admitted while a turn runs, outside the share and without spending the cycle's
-   * provider quantum; its caller's own bounds hold it instead. None for a share call.
+   * Why the call is admitted while a turn runs, outside the share; its caller's own bounds hold it
+   * instead. None for a share call.
    */
   purpose?: OutsideSharePurpose | BesideCyclesPurpose;
   /** The provider's tier that answers when the owner's `background` route names no model. */
@@ -228,13 +224,6 @@ async function admitAndCall<Unneeded extends null>(
   input: PreparedGovernedCall<Unneeded>,
 ): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   const { purpose } = input.call;
-  const outsideQuantum = purpose !== undefined;
-  if (
-    !outsideQuantum &&
-    input.context.providerQuantum !== undefined &&
-    input.context.providerQuantum.remaining <= 0
-  )
-    return { status: "deferred", reason: KNOWLEDGE_TURN_QUANTUM_SPENT };
   let context;
   try {
     context = await admittedBackgroundContext(input.context);
@@ -310,8 +299,6 @@ async function admitAndCall<Unneeded extends null>(
     }
     try {
       called = true;
-      if (!outsideQuantum && context.providerQuantum !== undefined)
-        context.providerQuantum.remaining -= 1;
       const request = await inputs.request();
       result =
         runner.resolveObserved === undefined
