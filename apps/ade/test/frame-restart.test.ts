@@ -21,8 +21,8 @@ vi.mock("../src/features/agents", () => ({
   AgentList: nothing,
   AgentSheets: nothing,
   WorkingMarks: nothing,
-  listSettled: () => true,
   managesAgents: () => true,
+  teamShown: () => true,
   preloadAgentProfile: nothing,
   preloadAgentSheets: nothing,
   preloadHireMenu: nothing,
@@ -46,6 +46,7 @@ vi.mock("../src/features/start", () => ({
 }));
 vi.mock("../src/features/workspaces", async () => ({
   agentsARestartStops: (await import("../src/features/workspaces/model")).agentsARestartStops,
+  ListsWait: nothing,
   WorkspaceList: nothing,
   useClosesFinishedSubConversations: nothing,
   useWorkspaceStore: (read: (store: object) => unknown) =>

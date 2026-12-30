@@ -19,7 +19,6 @@ import type { Workspace } from "../../model/types";
 import { NewWork } from "../NewWork";
 import styles from "./WorkspaceList.module.css";
 import type { RowSigns } from "../WorkspaceRow";
-import { ListsWait } from "../ListsWait";
 import { ListFailures } from "../ListFailures";
 import { WorkspaceRows } from "../WorkspaceRows";
 import { RepositoryHeading } from "../RepositoryHeading";
@@ -61,8 +60,6 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
  */
 export function WorkspaceList(props: {
   projectId: string | null;
-  /** Whether the session host is connected; until it is, the footer names the wait instead. */
-  connected: boolean;
   /** Whether the main area shows new work, so its row reads as current. */
   newWorkShown: boolean;
   /** What sits directly under "New work", such as the starts that failed. */
@@ -107,7 +104,6 @@ export function WorkspaceList(props: {
     >
       <NewWork current={props.newWorkShown} />
       {props.underNewWork}
-      <ListsWait connected={props.connected} />
       <ListFailures />
       {props.beforeRows}
       <Presence>

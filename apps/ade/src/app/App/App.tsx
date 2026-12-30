@@ -11,7 +11,7 @@ import {
 } from "../../features/connection";
 import { bindProjects, useProjectStore, watchCurrentProject } from "../../features/projects";
 import { bindProviders } from "../../features/providers";
-import { bindAgentMarks, bindProfile, bindTeamChanges } from "../../features/agents";
+import { bindAgentMarks, bindProfile, bindTeam, bindTeamChanges } from "../../features/agents";
 import { bindStart, bindStartDraft, useFailedStartsReady } from "../../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../../i18n/catalog";
@@ -52,6 +52,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
       commands,
       drafts,
       lists,
+      teams,
       projects,
       images,
       files,
@@ -88,6 +89,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
       }),
       bindStart(),
       bindProfile(),
+      bindTeam({ commands, teams, advertised: watchAdvertised, project: watchCurrentProject }),
       bindTeamChanges(commands, host),
       bindStartDraft(drafts),
     ];

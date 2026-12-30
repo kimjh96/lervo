@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { fadesOf } from "@lervo/ui";
 
+import { listSettled, managesAgents, useAgentStore } from "../../features/agents";
 import { useConnectionStore } from "../../features/connection";
+import { useCurrentProject } from "../../features/projects";
 import { useWorkspaceStore } from "../../features/workspaces";
 import type { ConnectionState } from "../../ports";
 
@@ -25,6 +27,11 @@ export interface LaunchProgress {
    * removed outside the ADE, never shows and is then replaced.
    */
   readonly listsSettled: boolean;
+  /**
+   * Whether the current project's agents loaded or failed, or there are none to ask for. The team
+   * kept from the last launch stands in only once the budget passes, as the lists do.
+   */
+  readonly teamSettled: boolean;
   /** Whether the views the first screen shows from what is stored have loaded or failed. */
   readonly viewsReady: boolean;
   /** Whether the cold-start budget has passed since the window's navigation start. */
@@ -32,12 +39,26 @@ export interface LaunchProgress {
 }
 
 /**
- * Whether the first screen may replace the launch view: its views are ready and its lists have
- * loaded or failed or the session host is unavailable, or the cold-start budget has passed.
+ * Whether the first screen may replace the launch view: its views are ready and its lists
+ * and team have loaded or failed or the session host is unavailable, or the cold-start budget has passed.
  */
 export function launchReady(progress: LaunchProgress): boolean {
-  const { connection, listsSettled, viewsReady, budgetPassed } = progress;
-  return budgetPassed || (viewsReady && (listsSettled || connection === "unavailable"));
+  const { connection, listsSettled, teamSettled, viewsReady, budgetPassed } = progress;
+  return (
+    budgetPassed || (viewsReady && ((listsSettled && teamSettled) || connection === "unavailable"))
+  );
+}
+
+/**
+ * Whether the first screen has no team left to wait for. Without the core's lists there is no
+ * project to ask for, and an older core answers no agent command.
+ */
+function useTeamSettled(): boolean {
+  const loaded = useWorkspaceStore((store) => store.loaded);
+  const managed = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
+  const projectId = useCurrentProject()?.projectId ?? null;
+  const settled = useAgentStore((store) => store.projectId === projectId && listSettled(store));
+  return !loaded || !managed || projectId === null || settled;
 }
 
 /**
@@ -48,10 +69,11 @@ export function launchReady(progress: LaunchProgress): boolean {
 export function useLaunched(viewsReady: boolean): boolean {
   const connection = useConnectionStore((store) => store.state);
   const listsSettled = useWorkspaceStore((store) => store.loaded || store.listFailure !== null);
+  const teamSettled = useTeamSettled();
   const [budgetPassed, setBudgetPassed] = useState(() => performance.now() >= launchLimitMs);
   // The first screen never goes back to the launch view, even if the connection changes again.
   const [launched, setLaunched] = useState(false);
-  if (!launched && launchReady({ connection, listsSettled, viewsReady, budgetPassed }))
+  if (!launched && launchReady({ connection, listsSettled, teamSettled, viewsReady, budgetPassed }))
     setLaunched(true);
 
   useEffect(() => {

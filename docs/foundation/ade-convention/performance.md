@@ -137,7 +137,7 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 | Streamed delta to screen, p95                                         | 33 ms plus `motion.duration.pace`  |
 | Memory after the soak run                                             | within 5% of the starting baseline |
 
-The launch view counts toward the cold-start budget. It waits for the first lists so the start screen does not fill in after it appears, but it leaves no later than 500 ms after the window's navigation start, whether the lists have loaded or not.
+The launch view counts toward the cold-start budget. It waits for the first lists and the current project's agents so the start screen does not fill in after it appears, but it leaves no later than 500 ms after the window's navigation start, whether they have loaded or not.
 
 A cold start has a part Lervo cannot shorten. On 2026-12-25 the smallest hidden WebKit window, which loads one script and nothing of Lervo, took 178 ms from `main` to its page's navigation at the median and 280 ms at p95 (20 starts, load 13 to 23). Lervo's own window took 181 to 287 ms for the same step in 20 starts of ADE 0.27.20 at load 18 to 25, so what remains to shorten lies after the navigation: the page's script, its connection to the session host, the first lists, and the first paint. After a minute without a start, that same step took longer for both windows, which is why such a start has its own target.
 

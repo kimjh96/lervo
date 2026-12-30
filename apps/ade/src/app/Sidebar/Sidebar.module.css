@@ -27,3 +27,11 @@
   width: 0;
   border-inline-end-color: transparent;
 }
+
+/* It closes over the main area, which already has the whole window. */
+.sidebar[data-over] {
+  position: absolute;
+  z-index: var(--stack-dock);
+  inset-block: 0;
+  inset-inline-start: 0;
+}

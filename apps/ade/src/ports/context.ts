@@ -11,6 +11,7 @@ import type { Menus } from "./menus";
 import type { PageScrollLog } from "./page-scrolls";
 import type { ProjectMemory } from "./project-memory";
 import type { ApplicationCommands, HostReplacement, SessionHost } from "./session-host";
+import type { TeamCache } from "./teams";
 import type { ViewMoveLog } from "./view-moves";
 
 /** The adapters the composition root gives the views. */
@@ -21,6 +22,7 @@ export interface Adapters {
   readonly commands: ApplicationCommands;
   readonly drafts: Drafts;
   readonly lists: ListCache;
+  readonly teams: TeamCache;
   readonly clipboard: Clipboard;
   readonly images: Images;
   readonly files: Files;

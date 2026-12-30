@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 import { moveSpace } from "@lervo/ui";
 
@@ -30,11 +30,24 @@ function useSidebarFold(folded: boolean) {
   return element;
 }
 
-/** The window's sidebar, which gives its space back while it is folded. */
-export function Sidebar(props: { folded: boolean; children?: ReactNode }) {
-  const sidebar = useSidebarFold(props.folded);
+/**
+ * The window's sidebar, which gives its space back while it is folded. One that folds before it
+ * listed anything, as the first run opens, gives it back at once and closes over the main area, so
+ * the welcome stands in the window's middle from its first frame (ADE motion, "Launch").
+ */
+export function Sidebar(props: { folded: boolean; empty?: boolean; children?: ReactNode }) {
+  const { folded, empty = false } = props;
+  const sidebar = useSidebarFold(folded);
+  const [opened, setOpened] = useState(!folded);
+  if (!opened && !folded) setOpened(true);
+  const over = folded && empty && opened;
   return (
-    <nav ref={sidebar} className={styles.sidebar} data-folded={props.folded ? "" : undefined}>
+    <nav
+      ref={sidebar}
+      className={styles.sidebar}
+      data-folded={folded ? "" : undefined}
+      data-over={over ? "" : undefined}
+    >
       {props.children}
     </nav>
   );
