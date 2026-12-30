@@ -14,7 +14,7 @@ import {
   standsStill,
 } from "./conversation-cleanup-report.js";
 import { outputMarkMemory } from "./output-mark-memory.js";
-import type { OutputPlace, PlaceLook } from "./resting-output.js";
+import type { FoundOutput, OutputPlace } from "./resting-output.js";
 import { runGit } from "./workspace-base-git.js";
 
 export interface ClosedPlace extends OutputPlace {
@@ -63,20 +63,22 @@ async function standsUnder(base: string, path: string): Promise<boolean> {
  * What of a closed worktree's files can be made again. Only a directory that was carried whole
  * counts: where the worktree's commit holds a file under the path, Git did not ignore all of it, so
  * the close carried single files out of it, and each may be the only copy. Nobody uses the files
- * where they are, so nothing there is a sign of use.
+ * where they are, so each rests since the close.
  */
 export async function lookAtClosedPlace({
   worktree,
   repositoryRoot,
   closedHead,
-}: ClosedPlace): Promise<PlaceLook> {
+  usedAt,
+}: ClosedPlace): Promise<FoundOutput[]> {
   const memory = await outputMarkMemory(repositoryRoot, worktree);
   const base = await realpath(worktree);
   const paths: string[] = [];
   for (const path of await memory.covered()) if (await standsUnder(base, path)) paths.push(path);
-  if (paths.length === 0) return { usedAt: 0, marked: [] };
+  if (paths.length === 0) return [];
   const listing = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", closedHead, "--"];
   const tracked = (await runGit(repositoryRoot, [...listing, ...paths])).split("\0");
   const whole = paths.filter((path) => !tracked.some((file) => file.startsWith(path)));
-  return { usedAt: 0, marked: whole.map((path) => ({ worktree, path })) };
+  const use = { directory: worktree, at: usedAt };
+  return whole.map((path) => ({ worktree, path, kind: "installed", use, worktreeUse: use }));
 }

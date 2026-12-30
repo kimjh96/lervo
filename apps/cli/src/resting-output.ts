@@ -1,11 +1,14 @@
 // Keeping what tools can make again within one bound of disk, in the worktrees agents rest in
-// (ADR-0888). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when a
-// place was last used, never by a tool's or a directory's name.
+// (ADR-0888). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when
+// each directory was last used (ADR-NNNN), never by a tool's or a directory's name.
+
+import type { OutputKind } from "./conversation-worktree-marks.js";
+import type { OutputContents } from "./output-contents.js";
 
 export interface RestingOutputLimits {
-  /** The most disk marked output may take in all resting places of this host together. */
+  /** The most disk output at rest may take in all places of this host together. */
   readonly boundBytes: number;
-  /** How long nothing may have used a place before its output counts as resting. */
+  /** How long nothing may have used a directory before it counts as resting. */
   readonly restMs: number;
 }
 
@@ -26,129 +29,115 @@ export interface OutputPlace {
   readonly usedAt: number;
 }
 
-export interface PlaceOutput {
+/** The last sign of use of a directory. While a process works in it or has a file of it open, it is in use. */
+export interface DirectoryUse {
+  readonly directory: string;
+  readonly at: number;
+}
+
+/** A directory that a tool can make again. */
+export interface FoundOutput {
   /** The worktree the directory is ignored in. */
   readonly worktree: string;
   /** Relative to `worktree`. */
   readonly path: string;
-  readonly bytes: number;
-}
-
-export interface PlaceLook {
-  /** The last sign of use: what Git or a tool last wrote in the place. */
-  readonly usedAt: number;
-  /** The directories a tool marked as its own, or tags cover (ADR-0926), unmeasured. */
-  readonly marked: readonly Omit<PlaceOutput, "bytes">[];
+  readonly kind: OutputKind;
+  /** What tells its own use, as far as it shows without a look inside. */
+  readonly use: DirectoryUse;
+  /** The use of the worktree around it. */
+  readonly worktreeUse: DirectoryUse;
 }
 
 export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
   /** Every place on this host; `unread` counts what of its places could not be read. */
   places(): Promise<{ readonly places: readonly Place[]; readonly unread: number }>;
-  /** Tells whether a process works in a place, from one reading of the process table. */
-  processes(): Promise<(worktree: string) => boolean>;
-  look(place: Place): Promise<PlaceLook>;
-  measure(output: Omit<PlaceOutput, "bytes">): Promise<number>;
+  /** Tells whether a process uses a directory, from one reading of the process table. */
+  processes(): Promise<(directory: string) => boolean>;
+  /** The output of one of the place's worktrees, by the marks of tools or by tags (ADR-0926). */
+  look(place: Place, worktree: string): Promise<readonly FoundOutput[]>;
+  /** What stands in the directory, or null when it may hold more than a tool can make again. */
+  contents(output: FoundOutput): Promise<OutputContents | null>;
   /** Removes the directory; throws when it stayed. */
-  clear(output: PlaceOutput): Promise<void>;
+  clear(output: FoundOutput): Promise<void>;
   now(): number;
 }
 
 export interface RestingOutputOutcome {
-  /** What marked output took in resting places before, and takes now. */
+  /** What output at rest took before, and takes now. */
   readonly before: number;
   readonly after: number;
   readonly cleared: number;
-  /** Places left alone: a process works there, or something used them within the rest time. */
+  /** Directories left alone: a process uses them, or something did within the rest time. */
   readonly inUse: number;
   readonly recent: number;
-  /** Places and projects that could not be read, so nothing of them is in `before` or `after`. */
+  /** Worktrees and projects that could not be read, so nothing of them is in `before` or `after`. */
   readonly unread: number;
   /** Directories that were to go and stayed. */
   readonly failed: number;
   /**
-   * When the first of the `recent` places can have rested, in milliseconds since the epoch; null
-   * without one. A place in use has no such time: it can rest only once its process ended.
+   * When the first of the `recent` directories can have rested, in milliseconds since the epoch;
+   * null without one. One in use has no such time: it can rest only once its process ended.
    */
   readonly restsAt: number | null;
 }
 
-interface RestingPlace<Place extends OutputPlace> {
+interface RestingOutput<Place extends OutputPlace> {
   readonly place: Place;
+  readonly output: FoundOutput;
   readonly usedAt: number;
-  readonly outputs: readonly PlaceOutput[];
+  readonly bytes: number;
+  /** Whether the worktree around it rests too. */
+  readonly worktreeRests: boolean;
 }
 
-type Resting<Place extends OutputPlace> =
-  RestingPlace<Place> | "in_use" | { readonly restsAt: number };
-
-async function restingPlace<Place extends OutputPlace>(
-  port: RestingOutputPort<Place>,
-  place: Place,
-  works: (worktree: string) => boolean,
-  restMs: number,
-): Promise<Resting<Place>> {
-  if (works(place.worktree)) return "in_use";
-  // A time ahead of the clock counts as now, so that no place is waited for longer than the rest.
-  const recent = (usedAt: number) => ({ restsAt: Math.min(usedAt, port.now()) + restMs });
-  if (port.now() - place.usedAt < restMs) return recent(place.usedAt);
-  const look = await port.look(place);
-  const usedAt = Math.max(place.usedAt, look.usedAt);
-  if (port.now() - usedAt < restMs) return recent(usedAt);
-  const outputs: PlaceOutput[] = [];
-  for (const output of look.marked) outputs.push({ ...output, bytes: await port.measure(output) });
-  return { place, usedAt, outputs };
-}
-
-/** What is still marked in the place, or null once something used it since it was looked at. */
-async function stillMarked<Place extends OutputPlace>(
-  port: RestingOutputPort<Place>,
-  { place, usedAt }: RestingPlace<Place>,
-): Promise<ReadonlySet<string> | null> {
-  const look = await port.look(place);
-  if (Math.max(place.usedAt, look.usedAt) !== usedAt) return null;
-  return new Set(look.marked.map(outputKey));
-}
-
-const outputKey = ({ worktree, path }: Omit<PlaceOutput, "bytes">) =>
-  JSON.stringify([worktree, path]);
-
-const bytesOf = (outputs: readonly PlaceOutput[]) =>
-  outputs.reduce((total, { bytes }) => total + bytes, 0);
+/** What was built is used whenever something in it changes, however deep. */
+const lastUse = ({ kind, use }: FoundOutput, { changedAt }: OutputContents) =>
+  kind === "built" ? Math.max(use.at, changedAt) : use.at;
 
 /**
- * Clears a place's output, the largest first, while `over` bytes are to go. `used` says it
- * turned out to be in use, and nothing more of it was touched.
+ * What goes first: output of worktrees that rest themselves, at rest longest first, the largest
+ * first of those that rest as long. In a worktree somebody works in, the largest goes first, so that
+ * as few directories as possible are missed there.
  */
-async function clearPlace<Place extends OutputPlace>(
+function clearedBefore<Place extends OutputPlace>(
+  left: RestingOutput<Place>,
+  right: RestingOutput<Place>,
+): number {
+  if (left.worktreeRests !== right.worktreeRests) return left.worktreeRests ? -1 : 1;
+  const larger = right.bytes - left.bytes;
+  return left.worktreeRests ? left.usedAt - right.usedAt || larger : larger;
+}
+
+/** What became of one directory that was to go. */
+type Became = "cleared" | "failed" | "used";
+
+/** Clears one directory, unless something used it since it was found. */
+async function clearOne<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
-  resting: RestingPlace<Place>,
-  over: number,
-): Promise<{ freed: number; cleared: number; failed: number; used: boolean }> {
-  const done = { freed: 0, cleared: 0, failed: 0, used: false };
-  const marked = await stillMarked(port, resting).catch(() => null);
-  if (marked === null) return { ...done, used: true };
-  for (const output of resting.outputs.toSorted((left, right) => right.bytes - left.bytes)) {
-    if (done.freed >= over) break;
-    // Asked before each one: removing the one before may have taken a while.
-    const works = await port.processes().catch(() => () => true);
-    if (works(resting.place.worktree)) return { ...done, used: true };
-    if (
-      marked.has(outputKey(output)) &&
-      (await port.clear(output).then(
-        () => true,
-        () => false,
-      ))
-    ) {
-      done.freed += output.bytes;
-      done.cleared += 1;
-    } else done.failed += 1;
-  }
-  return done;
+  { place, output, usedAt }: RestingOutput<Place>,
+): Promise<Became> {
+  const found = await port.look(place, output.worktree).catch(() => null);
+  if (found === null) return "used";
+  const again = found.find(({ path }) => path === output.path);
+  // Its mark is gone, or something stands in it now that may be the only copy.
+  if (again === undefined) return "failed";
+  const contents = await port.contents(again).catch(() => undefined);
+  if (contents === null) return "failed";
+  // Clearing its neighbours may take signs of use away, so only a later one tells.
+  if (contents === undefined || lastUse(again, contents) > usedAt) return "used";
+  // Asked last: the looks, and the directories before it, may have taken a while.
+  const uses = await port.processes().catch(() => () => true);
+  if (uses(output.use.directory)) return "used";
+  return port.clear(output).then(
+    () => "cleared",
+    () => "failed",
+  );
 }
 
 /**
- * Clears marked output until what is left in resting places is within the bound: the place at rest
- * longest first, and its largest directory first. What cannot be read is left and counted.
+ * Clears output at rest until what is left of it is within the bound. Each directory is judged by
+ * its own use, whatever else goes on in the place around it. What cannot be read is left and
+ * counted.
  */
 export async function boundRestingOutput<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
@@ -156,30 +145,49 @@ export async function boundRestingOutput<Place extends OutputPlace>(
 ): Promise<RestingOutputOutcome> {
   const { places, unread } = await port.places();
   const count = { cleared: 0, inUse: 0, recent: 0, unread, failed: 0 };
-  const resting: RestingPlace<Place>[] = [];
+  const resting: RestingOutput<Place>[] = [];
   let restsAt: number | null = null;
-  const works = await port.processes();
-  for (const place of places) {
-    const found = await restingPlace(port, place, works, limits.restMs).catch(() => null);
-    if (found === null) count.unread += 1;
-    else if (found === "in_use") count.inUse += 1;
-    else if ("restsAt" in found) {
-      count.recent += 1;
-      restsAt = Math.min(found.restsAt, restsAt ?? found.restsAt);
-    } else resting.push(found);
-  }
-  const before = bytesOf(resting.flatMap(({ outputs }) => outputs));
+  const uses = await port.processes();
+  // A time ahead of the clock counts as now, so that none is waited for longer than the rest.
+  const restedAt = (usedAt: number) => Math.min(usedAt, port.now()) + limits.restMs;
+  const recent = (usedAt: number) => {
+    const at = restedAt(usedAt);
+    if (at <= port.now()) return false;
+    count.recent += 1;
+    restsAt = Math.min(at, restsAt ?? at);
+    return true;
+  };
+  const judge = async (place: Place, output: FoundOutput) => {
+    if (uses(output.use.directory)) count.inUse += 1;
+    else if (!recent(output.use.at)) {
+      const contents = await port.contents(output);
+      if (contents === null) return;
+      const usedAt = lastUse(output, contents);
+      if (recent(usedAt)) return;
+      const { directory, at } = output.worktreeUse;
+      const worktreeRests = !uses(directory) && restedAt(at) <= port.now();
+      resting.push({ place, output, usedAt, bytes: contents.bytes, worktreeRests });
+    }
+  };
+  for (const place of places)
+    for (const worktree of place.worktrees)
+      try {
+        for (const output of await port.look(place, worktree)) await judge(place, output);
+      } catch {
+        count.unread += 1;
+      }
+  const before = resting.reduce((total, { bytes }) => total + bytes, 0);
   let after = before;
-  for (const place of resting.toSorted((left, right) => left.usedAt - right.usedAt)) {
-    const over = after - limits.boundBytes;
-    if (over <= 0) break;
-    if (place.outputs.length === 0) continue;
-    const { freed, cleared, failed, used } = await clearPlace(port, place, over);
-    count.cleared += cleared;
-    count.failed += failed;
-    if (used) count.inUse += 1;
-    // A place in use again is no resting place, so none of its output is under the bound.
-    after -= used ? bytesOf(place.outputs) : freed;
+  for (const one of resting.toSorted(clearedBefore)) {
+    if (after <= limits.boundBytes) break;
+    const became = await clearOne(port, one);
+    if (became === "failed") {
+      count.failed += 1;
+      continue;
+    }
+    count[became === "used" ? "inUse" : "cleared"] += 1;
+    // What is in use again does not rest, so it is not under the bound.
+    after -= one.bytes;
   }
   return { before, after, ...count, restsAt };
 }
