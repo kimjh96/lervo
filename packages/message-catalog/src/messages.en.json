@@ -11,6 +11,10 @@
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: {agent} holds words you said later",
     "description": "Notice that the owner's words did not replace an agent's instruction because the owner gave that instruction after saying them. agent is its name."
   },
+  "agentInstruction.notChanged.takenAway": {
+    "defaultMessage": "{agent} held your words, and a later change took them away before this notice; they were not put back",
+    "description": "Notice about the owner's words that Lervo wrote on an agent as its instruction and could not tell the owner of at the time. Someone retired or replaced that instruction since. agent is its name."
+  },
   "agentInstruction.notChanged.unclear": {
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: which instruction, or how much of it, was not clear",
     "description": "Notice that the owner's words did not replace an agent's instruction because the check could not name one whole instruction they change."

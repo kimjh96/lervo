@@ -10,6 +10,7 @@ import {
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   registerAgent,
   replaceAgentInstruction,
+  retireAgentInstruction,
 } from "@lervo/agent-workforce";
 import {
   applyInitPlan,
@@ -366,6 +367,47 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
     expect(notice!.targets).toContain(kept.instructionId);
     expect(notice!.undo).toContain(`--instruction ${kept.instructionId} `);
   });
+
+  it.each(["retired", "replaced"])(
+    "does not bring back what a command %s before the owner was told",
+    async (change) => {
+      const f = await holding();
+      noticeFails();
+      check("agree", "adds");
+      expect(await f.route([NEW])).toEqual({ deferred: "effect_notice_unwritten" });
+      const [agent] = await listAgents(f.root, { readOnly: true });
+      const at = {
+        repositoryRoot: f.root,
+        agentId: f.agent.agentId,
+        expectedRevision: agent!.revision,
+        instructionId: agent!.instructions!.find(({ text }) => text === NEW)!.instructionId,
+        now,
+      };
+      if (change === "retired") await retireAgentInstruction(at);
+      else
+        await replaceAgentInstruction({
+          ...at,
+          text: "Said later.",
+          source: { via: "terminal", messageIds: [], saidAt: now.toISOString() },
+        });
+      const left = await f.instructions();
+
+      governed.mockClear();
+      expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+      expect(governed).not.toHaveBeenCalled();
+      expect(await f.instructions()).toEqual(left);
+      expect(left.map(({ text }) => text)).not.toContain(NEW);
+      expect(await f.notices()).toEqual([
+        expect.objectContaining({
+          effect: "owner_instruction_not_changed",
+          targets: [f.agent.agentId],
+          reason:
+            "Noel held your words, and a later change took them away before this notice; they were not put back",
+          undo: `lervo agent instructions list --agent ${f.agent.agentId}`,
+        }),
+      ]);
+    },
+  );
 
   it("asks about words of a message a command already took other words of", async () => {
     const f = await holding();
