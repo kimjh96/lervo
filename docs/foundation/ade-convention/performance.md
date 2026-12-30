@@ -182,7 +182,18 @@ All figures are the kernel's peak for the web process in MB, from 2026-12-28, in
 |                                      | Current                                           | 9    | 213 to 236 | 218    |
 
 - **What it holds.** Pictures, not data. At the peak of one run opened after the launch had settled, about 153 MB were pictures: some 45 of 1 to 4 MB each, none as large as the window. About 100 MB of them had been replaced and were waiting for WebKit to give them back, which takes about two seconds.
-- **What makes them.** The motions of the change of view. With the conversation opened 4 s after launch, five runs of each, the median was 228 MB as it is, 163 with every motion off, 216 with the start screen hidden, 223 without the mask at the list's ends, and 241 with the rows not shown. Rows that are not layers of their own raised it to 428, so they stay layers. No single motion explains the rest: each was taken out alone in one or two runs, which is too few to say more.
+- **What makes them.** The motions of the change of view. With the conversation opened 4 s after launch, five runs of each, the median was 228 MB as it is, 163 with every motion off, 216 with the start screen hidden, 223 without the mask at the list's ends, and 241 with the rows not shown. Rows that are not layers of their own raised it to 428, so they stay layers. No single motion explains the rest.
+- **Six runs of each, opened 0.1 s after launch.** The current code of the table, with a motion taken out by a stylesheet, in alternated order. This is the case the target names; a short conversation and a change of conversation in a running app were not read this way.
+
+  | Motions of the change of view    | Peaks      | Median | At or under 200 MB |
+  | -------------------------------- | ---------- | ------ | ------------------ |
+  | As it is                         | 208 to 247 | 237    | 0 of 6             |
+  | Without the new view's arrival   | 196 to 225 | 207    | 2 of 6             |
+  | Without the old view's departure | 205 to 230 | 218    | 0 of 6             |
+  | Without both                     | 168 to 208 | 192    | 5 of 6             |
+
+  A second set of six of the unchanged code took 210 to 239, 224 at the median; both sets are among the table's 20 runs. Their medians lie 13 MB apart, so a difference of that size between two rows shows nothing.
+
 - **How long.** It stays above 200 MB for about one second, 1.2 in the highest run, and settles at 111 to 125 MB, inside the 200.
 - **Later windows, the same day.** The table's 20 runs opened the conversation and did nothing else. In the check's own scenes, which also open it during the launch, a growing reply peaked at 186, 205, and 209 MB in one set of the same code and 191, 210, and 239 in another, and a busy conversation at 207, 243, and 280. With the marks of work in progress on the compositor it was 209, 236, and 250, and 199, 241, and 255. So 3 of these 15 stayed at or under 200, and one, a busy conversation, went over 270. The gate reads the opening of the growing reply only, whose highest was 250.
 - **Why 270.** It lies above all 20 runs of the current code in the table and below all 6 runs before. A conversation opened after the launch has settled would have passed it before as well, so the gate opens it during the launch, where the loss shows.
@@ -197,10 +208,11 @@ The owner's own window, read once a minute with `footprint` while the owner used
 | ------- | ----------------- | ------ | --- | ------- | ------ |
 | 0.27.27 | 600 in 50 minutes | 341 MB | 422 | 620     | 259    |
 | 0.27.30 | 297 on 2026-12-28 | 343 MB | 398 | 603     | 151    |
+| 0.27.32 | 240 on 2026-12-29 | 406 MB | 588 | 668     | 289    |
 
 In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The two versions were used differently, so the table shows that the budget is missed, not which version is better. What the owner's heap holds is not known, because reading it stops the window (pli_145a766b).
 
-ADE 0.27.32 was read once, on 2026-12-29, after 11 hours 38 minutes open: 502 MB in total, 409 of them in the heap, and 921 MB at the highest. The heap keeps growing with the time the window is open. Two findings say why (pli_a13603ae):
+ADE 0.27.32 was read once, on 2026-12-29, after 11 hours 38 minutes open: 502 MB in total, 409 of them in the heap, and 921 MB at the highest. The table's 240 readings of it cover 18:20 to 22:21 that day. The heap grows in the first hours a window is open, as 0.27.30's did, and then moves up and down: 0.27.32's took 294, 272, 323, and 312 MB at the median of each of those four hours. Two findings say why it stands so high (pli_a13603ae):
 
 - **It is not a leak in the conversation.** In Chromium, after a forced collection, the built conversation page of the main area harness held 10.4 to 10.8 MB from the 20th to the 100th change of conversation, 9.5 to 10.0 MB from the 400th to the 2,000th streamed piece, and 10.1 to 11.2 MB from the 400th to the 2,000th arrival in a full window, one run each. The sidebar, the agents' marks, images, and the core's lists were not in that page.
 - **WebKit does not collect while a loop is drawn on the main thread.** In headless WebKit the app's page kept 149 to 158 MB of heap after 30 seconds of rest while the highlight of work in progress repainted the line in every frame, and 99 to 108 MB once that highlight ran on the compositor, four runs each. ADE 0.27.32 still repaints it.
@@ -211,4 +223,13 @@ What a conversation holds and what an arrival makes were read apart (pli_145a766
 - **Made by each arrival.** In a full window of 600, one arriving item allocated 945 and 939 KB, and 573 and 570 KB after the change of 2026-12-29 (Chromium's sampling profiler, two runs each, 60 arrivals a run). Whether a mounted row is drawn again was asked by listing every field of 25 rows, the room of all 600 rows was written out as text, and an index of the 600 was made to place one item. Now the fields are compared in place (`same-fields.ts`), a row's room is a number (`row-marks.ts`), and only the items that come are indexed (`window.ts`). What is left is mostly the passes that work out the timeline from the window (speakers, questions, notices, judgments), 10 to 40 KB each.
 - **Not shown.** The heap after 40 busy seconds and 24 at rest did not fall in the two pairs read: 118 and 133 MB before, 132 and 169 after. When WebKit collects decides those numbers.
 
-How far the owner's window falls with that change is unknown until a build that holds it is installed and read over hours.
+ADE 0.27.34 holds both changes. On 2026-12-30 the built conversation page of its release commit was read beside that of 0.27.33 in off-screen WebKit, four pairs in alternated order, at load 37 to 45:
+
+| Page of                                  | 0.27.33       | 0.27.34       |
+| ---------------------------------------- | ------------- | ------------- |
+| CPU while nine agents write, of one core | 11.5 to 14.3% | 8.2 to 10.6%  |
+| CPU at rest with the working line shown  | 4.4 to 5.2%   | 0.4 to 0.7%   |
+| Heap 30 seconds after the work           | 177 to 197 MB | 118 to 176 MB |
+| Highest heap while they write            | 199 to 207 MB | 191 to 222 MB |
+
+How far the owner's window falls with them is unknown until 0.27.34 has been read there over hours (pli_3afe0622, pli_6a803183).
