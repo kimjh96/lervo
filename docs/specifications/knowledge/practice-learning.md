@@ -21,4 +21,4 @@ They carry identifiers, hashes, digests, and published skill paths only, never w
 
 ## Records on the host
 
-`.lervo/state/knowledge/practice/` holds the records of observed work an earlier release collected, as Git-ignored files with mode 0600 in folders with mode 0700. Nothing reads or writes them, and Lervo does not delete them. ADR-1144 gives their number and why they are kept.
+`.lervo/state/knowledge/practice/` holds the records of observed work an earlier release collected, as Git-ignored files with mode 0600 in folders with mode 0700. Nothing reads or writes them, and Lervo does not delete them. ADR-1144 gives their number and why they are kept. The daily budgets of the calls that learned skills stay the same way in `~/.lervo/state/knowledge-provider-admission/practice-budgets.sqlite`.

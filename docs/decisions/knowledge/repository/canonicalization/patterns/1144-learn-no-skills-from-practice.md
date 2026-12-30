@@ -85,7 +85,6 @@ A call reads 45,700 tokens instead of 50,300 (9% fewer) when a record would have
 ## Code
 
 - `packages/repository-knowledge/src/instruction-capture-contract.ts`, `packages/repository-knowledge/src/instruction-capture-request.ts`, `packages/repository-knowledge-runtime/src/instruction-capture-inputs.ts`, `packages/repository-knowledge-runtime/src/instruction-capture-rule-tokens.ts`, and `packages/repository-knowledge-runtime/src/instruction-capture-stage.ts`: the assessment without preceding work.
-- `packages/repository-knowledge-runtime/src/terminal-turn-steps.ts` and `packages/repository-knowledge-runtime/src/terminal-turn-step-result.ts`: the checks of a turn, which `packages/repository-knowledge-runtime/src/agent-memory-turn.ts` reads.
 - `packages/repository-knowledge/src/private-text.ts`: private text left out of a planned item's title.
 - `packages/repository-knowledge-runtime/src/cycle-step-order.ts`, `packages/repository-knowledge-runtime/src/cycle-steps.ts`, `packages/repository-knowledge-runtime/src/resident-local-wake.ts`, and `packages/repository-knowledge-runtime/src/non-owner-cycle.ts`: the resident's steps and wakes.
 - `packages/repository-knowledge/src/knowledge-store-migration-inventory.ts` and `packages/repository-knowledge-runtime/src/knowledge-store-migration-planning.ts`: a move that leaves skills in the repository. `packages/repository-knowledge-runtime/src/normalization-protected-paths.ts` keeps upkeep away from them.
@@ -96,5 +95,5 @@ A call reads 45,700 tokens instead of 50,300 (9% fewer) when a record would have
 
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: the request's fields, and an assessment kept with a `practice`.
 - `packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts`: a skill stays in the repository when the knowledge moves, and a skill an earlier release moved goes back.
-- `packages/repository-knowledge-runtime/test/terminal-turn-steps.test.ts` and `packages/repository-knowledge/test/private-text.test.ts`: the kept parts, with the cases they had.
+- `packages/repository-knowledge/test/private-text.test.ts`: the kept part, with the cases it had.
 - After release and install: the number of assessments, what they learned, and their tokens, beside the days before; and the records' file unchanged.

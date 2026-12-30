@@ -39,13 +39,6 @@ export {
   resolveAgentMemoryWait,
   type ResolvedAgentMemoryRef,
 } from "./agent-memory-refs.js";
-export {
-  AGENT_MEMORY_QUEUE,
-  enqueueAgentMemoryTurn,
-  listAgentMemoryTurns,
-  type AgentMemoryHoldReason,
-  type QueuedAgentMemoryTurn,
-} from "./agent-memory-queue.js";
 export { keepPushedHeads } from "./agent-memory-pushed-heads.js";
 export type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
 export type { AgentMemoryGroundResult } from "./agent-memory-ground.js";

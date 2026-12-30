@@ -35,6 +35,14 @@
     "defaultMessage": "none needed for any text: each item''s content before store version {version} is its previous version, and differs only by its files",
     "description": "How to undo that store version."
   },
+  "attention.agentMemoryUnattributed.recoveredNext": {
+    "defaultMessage": "Say in the turn report that {deliveries, plural, one {1 hook answer} other {{deliveries} hook answers}} carried no memory; it is not recovered",
+    "description": "Next step of the item that tells how many answers of Lervo's hooks reached an agent without its memory, once the launch records read again."
+  },
+  "attention.agentMemoryUnattributed.unreadableNext": {
+    "defaultMessage": "Make the hosted launch records readable again",
+    "description": "Next step for the owner while the records that say which agent a session belongs to cannot be read."
+  },
   "attention.canonicalReview.next": {
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."

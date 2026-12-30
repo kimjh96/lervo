@@ -1127,7 +1127,12 @@ describe("attention authority at consequential effects", () => {
     };
     expect(attributeOperatingAttention(recovered, healthNow)).toMatchObject({
       requiresUserAction: false,
-      attribution: { actor: "agent memory", requiresUserAction: false },
+      attribution: {
+        actor: "agent memory",
+        requiresUserAction: false,
+        recommendation:
+          "Say in the turn report that 5 hook answers carried no memory; it is not recovered",
+      },
     });
   });
 
