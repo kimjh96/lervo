@@ -2,9 +2,12 @@
 // result, and what the repetitions came to. A refusal starts with its code.
 
 export const noTestFileText = "no_test_file: name at least one test file";
-export const tooManyFilesText = (files, most) => `too_many_files: ${files}, at most ${most}`;
-export const notATestFileText = (file) => `not_a_test_file: ${file}`;
-export const testFileMissingText = (file) => `test_file_missing: ${file}`;
+export const tooManyFilesText = (files, most) =>
+  `too_many_files: ${files} files are named, and one request takes at most ${most}. Split them over several requests.`;
+export const notATestFileText = (file) =>
+  `not_a_test_file: ${file} is no test file that Vitest runs here. Name one that ends in .test.ts under apps or packages, or in .test.mjs under scripts.`;
+export const testFileMissingText = (file) =>
+  `test_file_missing: this checkout has no ${file}. Check the path, which starts at the folder you run the command in.`;
 export const timesOutOfRangeText = (most) => `times_out_of_range: name 1 to ${most} times`;
 export const withinNotANumberText = "within_not_a_number: name minutes";
 export const noPushedCommitText = "no_pushed_commit: run `git fetch origin` first";
