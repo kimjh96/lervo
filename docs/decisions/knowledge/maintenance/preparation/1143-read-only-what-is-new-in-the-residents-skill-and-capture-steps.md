@@ -38,7 +38,19 @@ Which turns are captured, which skills are observed, and what counts toward reti
 
 ## Measurements
 
-MEASURE
+Copies of this repository with 12,200 files and of its event log, in a job of the background band like the resident's, at a load average of 21 to 43. The build before this change and this one ran in turns, four rounds, after a one-line edit of one TypeScript file. CPU time leaves out Git's own.
+
+| Part                       | Before, wall    | After, wall   | Before, CPU    | After, CPU     |
+| -------------------------- | --------------- | ------------- | -------------- | -------------- |
+| Instruction catalog        | 52.6 to 367.3 s | 3.6 to 23.4 s | 18.9 to 25.6 s | 2.6 to 3.2 s   |
+| Skill usage                | 1.4 to 58.8 s   | 0.03 to 0.4 s | 1.2 to 3.1 s   | 0.02 to 0.03 s |
+| Skill catalogs of 96 turns | 7.3 to 21.9 s   | 1.7 to 7.0 s  | 0.43 to 0.49 s | 0.08 to 0.15 s |
+
+The first run after the change has nothing kept yet and is not in the first two rows. It took 206.5 s and 26.3 s of CPU time for the catalog, and 1.5 s and 1.2 s for the usage. The later usage runs had no new event to read.
+
+The snapshot IDs, the number of catalog entries, and the skills found were equal in every round. The usage counted 11 more observed turns, those between the start of the hour and the exact start of the 30 days.
+
+The two steps in an installed release are not measured yet. The 100 s that the skill step spent on practice observations are not part of this change.
 
 ## Alternatives
 
