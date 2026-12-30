@@ -449,7 +449,7 @@
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "description": "Process warning. A knowledge preparation, as a query, a lint, an inspection, or a hook's knowledge snapshot, could not store a cache, and the record of that could not be written either. It is given whether the preparation completed or was stopped. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
