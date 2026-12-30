@@ -126,6 +126,14 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     unnamed: "0.5",
   },
   "hookTimes.stages.beside.heading": {},
+  "knowledgeBundle.failed": {
+    code: "knowledge_plan_stale",
+    detail: "a file changed since the plan",
+    known: "true",
+    repository: "/repositories/example",
+  },
+  "knowledgeBundle.held": { code: "knowledge_plan_blocked", repository: "/repositories/example" },
+  "knowledgeBundle.rebuilt": { files: 26, repository: "/repositories/example" },
   "knowledgeCycleSlot.summary": {
     holder: "named",
     repository: "/r",
