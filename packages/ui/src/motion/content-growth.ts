@@ -34,3 +34,28 @@ export function onContentResize(element: Element, move: Animation, changed: () =
   move.addEventListener("finish", stop, { once: true });
   move.addEventListener("cancel", stop, { once: true });
 }
+
+/**
+ * How near `returnTo` comes to the moment it looks for, in ms. Text flows in over many frames, each
+ * of which takes the move back, so what each misses by adds up: 0.5 ms a time came to 3 px.
+ */
+const NEAR_MS = 0.01;
+
+/**
+ * Takes a move back to the moment its easing had gone `part` of the way, and answers by how many ms.
+ * A move whose target went farther then goes on from the size on screen, without a step and without
+ * starting its easing over.
+ */
+export function returnTo(move: Animation, part: number): number {
+  const now = Number(move.currentTime);
+  let early = 0;
+  let late = now;
+  while (late - early > NEAR_MS) {
+    const middle = (early + late) / 2;
+    move.currentTime = middle;
+    if ((move.effect?.getComputedTiming().progress ?? 0) < part) early = middle;
+    else late = middle;
+  }
+  move.currentTime = late;
+  return now - late;
+}
