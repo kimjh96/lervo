@@ -301,8 +301,9 @@ export async function recordInstructionCaptureAttempt(
   now: Date,
 ): Promise<QueuedInstructionCapture> {
   const attempts = capture.attempts + 1;
+  const { contentWait: _contentWait, ...read } = capture;
   const next: QueuedInstructionCapture = {
-    ...capture,
+    ...read,
     attempts,
     ...(capture.retained === true
       ? {
@@ -331,8 +332,9 @@ export async function recordInstructionCaptureDisagreement(
   capture: QueuedInstructionCapture,
   reasonIds: readonly string[],
 ): Promise<QueuedInstructionCapture> {
+  const { contentWait: _contentWait, ...read } = capture;
   const next: QueuedInstructionCapture = {
-    ...capture,
+    ...read,
     crossCheckDisagreement: { reasonIds: reasonIds.slice(0, 8).map((id) => id.slice(0, 160)) },
   };
   await writePrivate(
@@ -342,6 +344,12 @@ export async function recordInstructionCaptureDisagreement(
     next,
   );
   return next;
+}
+
+/** A full retention period past the next daily budget reset, whether or not a cycle runs before it. */
+export function renewedCaptureExpiry(now: Date): string {
+  const nextBudgetDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return new Date(nextBudgetDay + CAPTURE_RETENTION_MILLISECONDS).toISOString();
 }
 
 /**
@@ -355,12 +363,7 @@ export async function renewQueuedInstructionCapture(
   capture: QueuedInstructionCapture,
   now: Date,
 ): Promise<void> {
-  // The daily budget resets at the next UTC day, so the turn is kept a full retention period past
-  // that reset, whether or not another cycle runs before it.
-  const nextBudgetDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-  const expiresAt = new Date(
-    Math.max(now.getTime(), nextBudgetDay) + CAPTURE_RETENTION_MILLISECONDS,
-  ).toISOString();
+  const expiresAt = renewedCaptureExpiry(now);
   if (capture.retained === true || capture.expiresAt >= expiresAt) return;
   await writePrivate(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${capture.captureId}.json`, {
     ...capture,

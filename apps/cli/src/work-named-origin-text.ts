@@ -1,5 +1,5 @@
 // What `lervo work assign` and `lervo workspace start` say when new work names no message of the
-// owner's, one Lervo does not know, or none too early (ADR-0993, ADR-1057).
+// owner's, one Lervo does not know, or none too early (ADR-0993, ADR-1057, ADR-1141).
 
 /** One message a refusal offers. */
 export interface OriginChoice {
@@ -93,7 +93,7 @@ export const originUnseenText = (nearby: NearbyMessages, none: string): string =
   withMessages(
     nearby.choices.length === 0
       ? `Lervo could not check whether a message of the owner's is near this work. Name the one whose words ask for this work with --from <message-id> if you know it; ${noneText(none)}. Nothing was given.`
-      : `Messages of the owner's are near this work, and none is taken only after you were shown them. Read them: name the one whose words ask for this work with --from <message-id>; ${noneText(none)}. Nothing was given.`,
+      : `Messages of the owner's are near this work, and none is taken only after you were shown them for this work. Read them: name the one whose words ask for this work with --from <message-id>; ${noneText(none)}. Nothing was given.`,
     nearby,
   );
 

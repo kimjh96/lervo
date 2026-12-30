@@ -35,23 +35,29 @@ afterEach(async () => {
 function storage() {
   const log: EventEnvelope[] = [];
   const reads: number[] = [];
-  const append = (eventId: string, observedAt: number) =>
+  const append = (
+    eventId: string,
+    observedAt: number,
+    { type, ...payload }: Record<string, string> = {
+      type: "terminal.skill.observed",
+      skillId: "deploy",
+      path: skills[0]!.path,
+    },
+  ) =>
     log.push({
       eventId,
       seq: log.length + 1,
       eventHash: `sha256:${String(log.length + 1).padStart(64, "0")}`,
-      type: "terminal.skill.observed",
-      payload: {
-        observedAt: new Date(observedAt).toISOString(),
-        skillId: "deploy",
-        path: skills[0]!.path,
-      },
+      type,
+      payload: { ...payload, observedAt: new Date(observedAt).toISOString() },
     } as unknown as EventEnvelope);
   const events = {
-    list: (options: { afterSeq?: number; limit?: number } = {}) => {
+    list: (options: { afterSeq?: number; limit?: number; types?: string[] } = {}) => {
       const afterSeq = options.afterSeq ?? 0;
       reads.push(afterSeq);
-      return log.filter((event) => event.seq > afterSeq).slice(0, options.limit ?? 100);
+      return log
+        .filter((event) => event.seq > afterSeq && options.types?.includes(event.type) !== false)
+        .slice(0, options.limit ?? 100);
     },
     get: (eventId: string) => log.find((event) => event.eventId === eventId) ?? null,
     latest: () => log.at(-1) ?? null,
@@ -79,6 +85,7 @@ it("reads nothing while its inputs are unchanged, then only the events recorded 
   await refreshTerminalSkillUsage(s.storage, skills, NOW);
   expect(s.reads[0]).toBe(0);
   expect((await usage()).skills[0]).toMatchObject({ observedInvocationCount: 1 });
+  expect((await readTerminalSkillUsage(root))!.projectedAt).toBe(NOW.toISOString());
 
   // Unchanged head, day and catalog: no read at all (ADR-0597).
   const before = s.reads.length;
@@ -100,20 +107,40 @@ it("reads nothing while its inputs are unchanged, then only the events recorded 
   expect((await usage()).skills[0]).toMatchObject({ observedInvocationCount: 2 });
 });
 
+/** What a log holds in turns: invocations at two paths, assessed turns, and an unrelated event. */
+const KINDS: Record<string, string>[] = [
+  { type: "terminal.skill.observed", skillId: "deploy", path: skills[0]!.path },
+  { type: "terminal.skill.observed", skillId: "deploy", path: ".agents/skills/moved/SKILL.md" },
+  { type: "terminal.skill.turn_assessed", skillTelemetry: "observed", provider: "claude" },
+  { type: "terminal.skill.turn_assessed", skillTelemetry: "observed", provider: "codex" },
+  { type: "terminal.skill.turn_assessed", skillTelemetry: "unavailable", provider: "claude" },
+  { type: "terminal.skill.turn_assessed", skillTelemetry: "truncated", provider: "claude" },
+  { type: "terminal.skill.turn_assessed", skillTelemetry: "unknown", provider: "claude" },
+  { type: "terminal.turn.observed" },
+];
+
 it("counts as a projection from every event does while the window moves on", async () => {
   const s = storage();
   const step = 7 * HOUR + 60_000;
   let events = 0;
   for (let at = NOW.getTime() - 45 * DAY; at <= NOW.getTime() + 45 * DAY; at += step) {
-    s.append(`evt_skill_${String(events++).padStart(6, "0")}`, at);
+    s.append(`evt_skill_${String(events).padStart(6, "0")}`, at, KINDS[events++ % KINDS.length]);
     if (events % 5 !== 0) continue;
     const now = new Date(at + HOUR / 2);
     await refreshTerminalSkillUsage(s.storage, skills, now);
     const { projectedAt: _, ...whole } = projectTerminalSkillUsage({ skills, events: s.log, now });
     expect(await usage()).toEqual(whole);
   }
-  // 30 days hold about 102 of the 309 events, so the oldest did leave the count.
-  expect((await usage()).skills[0]!.observedInvocationCount).toBeLessThan(110);
+  // 30 days hold about 102 of the 308 events, one in eight of each kind, so the oldest left.
+  const kept = await usage();
+  for (const count of [
+    kept.skills[0]!.observedInvocationCount,
+    kept.observedTurnCount,
+    kept.unavailableTurnCount,
+    kept.truncatedTurnCount,
+    kept.unknownTurnCount / 2,
+  ])
+    expect([12, 13]).toContain(Math.round(count));
   // The cursor keeps the hours of the window alone, so it does not grow with the log.
   const cursor = JSON.parse(
     await readFile(resolve(root, TERMINAL_SKILL_USAGE_CURSOR_PATH), "utf8"),

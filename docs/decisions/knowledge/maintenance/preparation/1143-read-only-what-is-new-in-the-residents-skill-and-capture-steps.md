@@ -22,7 +22,7 @@ Both were mostly waiting. They used 53 and 24 s of CPU time, at a load average o
 Each of the three reads what is new and keeps the rest.
 
 - **The catalog comes from kept readings.** `scanInstructionsKeepingFiles` in `packages/repository-knowledge/src/configured-scan-kept-files.ts` scans with the caches of ADR-1107 and reads only the texts a catalog names. The entries, their hashes, and the snapshot ID are those of a full scan. A caller that has a scan of its own still passes it.
-- **The usage is counted by the hour.** `packages/repository-knowledge-runtime/src/terminal-skill-usage-tally.ts` holds how many events fell in each hour. A refresh adds the events recorded since the last one and drops the hours that left the window. The window therefore begins at the start of an hour, so it holds up to one hour more than 30 days.
+- **The usage is counted by the hour.** `packages/repository-knowledge-runtime/src/terminal-skill-usage-tally.ts` holds how many events fell in each hour. A refresh, in `packages/repository-knowledge-runtime/src/terminal-skill-usage-state.ts`, adds the events recorded since the last one and drops the hours that left the window. The window therefore begins at the start of an hour, so it holds up to one hour more than 30 days.
 - **A cycle reads each commit once.** `installedTerminalSkillCatalogs` in `packages/repository-knowledge-runtime/src/terminal-installed-skills.ts` keeps a catalog for each commit and the bytes of each skill for the length of the cycle.
 
 Which turns are captured, which skills are observed, and what counts toward retirement do not change.

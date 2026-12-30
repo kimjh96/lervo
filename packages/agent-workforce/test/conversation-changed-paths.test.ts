@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { RepositoryCoordinationRecords } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AgentWorkforceError,
@@ -33,6 +33,19 @@ import {
   readUnsealedChangedPathHolders,
 } from "../src/conversation-changed-path-holds.js";
 
+/** Files whose next reads fail as they do when no file handle is left, and how many still do. */
+const unread = vi.hoisted(() => new Map<string, number>());
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const readFileOrFail = async (path: string, encoding: BufferEncoding) => {
+    const left = unread.get(path) ?? 0;
+    if (left === 0) return actual.readFile(path, encoding);
+    unread.set(path, left - 1);
+    throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE", errno: -24 });
+  };
+  return { ...actual, readFile: readFileOrFail };
+});
+
 const execute = promisify(execFile);
 const roots: string[] = [];
 const NOW = new Date("2026-11-27T10:00:00.000Z");
@@ -41,6 +54,8 @@ const LEAD_SESSION = `ses_terminal_${"a".repeat(24)}`;
 const HOLDER_CONVERSATION = "wsp_0123456789abcdef01234567";
 const CLAIMANT_CONVERSATION = `wsp_${"1".repeat(24)}`;
 const hash = `sha256:${"a".repeat(64)}`;
+
+beforeEach(() => unread.clear());
 
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
@@ -345,6 +360,118 @@ describe("recording a generation's changed paths", () => {
     ]);
   });
 
+  it.each<[string, (record: Record<string, unknown>) => string]>([
+    ["cut short", (stored) => JSON.stringify(stored).slice(0, -1)],
+    ["without its revision", ({ revision: _revision, ...stored }) => JSON.stringify(stored)],
+  ])("holds nothing for a generation whose record is %s", async (_name, damaged) => {
+    const fixture = await repository();
+    const { workspace, assignment } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+    const file = resolve(home.workspaces, `${workspace.workspaceId}.json`);
+    const stored = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    const claim = {
+      repositoryRoot: fixture.root,
+      claimantConversationId: CLAIMANT_CONVERSATION,
+      claimantAgentId: null,
+      now: NOW,
+    };
+    const looks = async () => [
+      await readHeldChangeCandidates({ ...claim, paths: ["src/a.ts"] }),
+      await readUnsealedChangedPathHolders({
+        ...claim,
+        workforceDirectory: home.workforce,
+        assignments: [assignment],
+      }),
+    ];
+    expect((await looks()).map((found) => found.length)).toEqual([1, 1]);
+    await writeFile(file, damaged(stored));
+    expect(await looks()).toEqual([[], []]);
+  });
+
+  // Orin, c71ae20f7e: read all at once, records past the last free file handle held nothing.
+  it.each(["changes", "workspace"])(
+    "reads a holder's %s file again on its own, and refuses the claim when it still cannot",
+    async (which) => {
+      const fixture = await repository();
+      const { workspace, assignment } = await holderGeneration(fixture);
+      await record(fixture.root, workspace, ["src/a.ts"]);
+      const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+      const file = resolve(
+        which === "changes" ? resolve(home.workforce, "conversation-changes") : home.workspaces,
+        `${workspace.workspaceId}.json`,
+      );
+      const holders = () =>
+        readUnsealedChangedPathHolders({
+          repositoryRoot: fixture.root,
+          workforceDirectory: home.workforce,
+          claimantConversationId: CLAIMANT_CONVERSATION,
+          claimantAgentId: null,
+          assignments: [assignment],
+          now: NOW,
+        });
+      unread.set(file, 1);
+      expect((await holders()).map(({ path }) => path)).toEqual(["src/a.ts"]);
+      unread.set(file, 2);
+      await expect(holders()).rejects.toMatchObject({ code: "workforce_state_invalid" });
+      expect(await holders()).toHaveLength(1);
+    },
+  );
+
+  it("holds for a generation whose worktree nobody could look at", async () => {
+    const fixture = await repository();
+    const { workspace, assignment, worktree } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+    const holders = () =>
+      readUnsealedChangedPathHolders({
+        repositoryRoot: fixture.root,
+        workforceDirectory: home.workforce,
+        claimantConversationId: CLAIMANT_CONVERSATION,
+        claimantAgentId: null,
+        assignments: [assignment],
+        now: NOW,
+      });
+    await chmod(dirname(worktree), 0o000);
+    try {
+      expect(await holders()).toHaveLength(1);
+    } finally {
+      await chmod(dirname(worktree), 0o700);
+    }
+    await rm(worktree, { recursive: true });
+    expect(await holders()).toEqual([]);
+  });
+
+  it("opens an assignment only for a record the claim meets, never the ended ones", async () => {
+    const fixture = await repository();
+    const { workspace } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const assignments = resolve(
+      (await RepositoryCoordinationRecords.open(fixture.root)).home.workforce,
+      "assignments",
+    );
+    const candidates = async (path: string) =>
+      (
+        await readHeldChangeCandidates({
+          repositoryRoot: fixture.root,
+          claimantConversationId: CLAIMANT_CONVERSATION,
+          claimantAgentId: null,
+          paths: [path],
+          now: NOW,
+        })
+      ).map((candidate) => candidate.paths);
+    // A damaged file fails whoever opens it. An assignment no record names is never opened.
+    await writeFile(resolve(assignments, `asn_${"e".repeat(24)}.json`), "{}", { mode: 0o600 });
+    expect(await candidates("src/a.ts")).toEqual([["src/a.ts"]]);
+    // The holder's own is opened only once the claim meets its record, and its damage is told.
+    await writeFile(resolve(assignments, `${workspace.assignmentId}.json`), "{}", { mode: 0o600 });
+    expect(await candidates("src/other.ts")).toEqual([]);
+    await expect(candidates("src/a.ts")).rejects.toBeInstanceOf(AgentWorkforceError);
+    // Without an assignment the record holds nothing.
+    await rm(resolve(assignments, `${workspace.assignmentId}.json`));
+    expect(await candidates("src/a.ts")).toEqual([]);
+  });
+
   it("holds only uncommitted paths, and a record of an earlier release whole (ADR-0679)", async () => {
     const fixture = await repository();
     const { workspace, assignment } = await holderGeneration(fixture);
@@ -418,7 +545,7 @@ describe("recording a generation's changed paths", () => {
     expect(await read(null, idle)).toHaveLength(1);
   });
 
-  it("keeps Lervo's own claims off a changed path, and never fails them on a bad record", async () => {
+  it("keeps Lervo's own claims off a changed path, and fails them only on a record it could not read", async () => {
     const fixture = await repository();
     const folder = (await RepositoryCoordinationRecords.open(fixture.root)).home;
     const worker = await registerAgent({
@@ -454,6 +581,25 @@ describe("recording a generation's changed paths", () => {
     await record(fixture.root, workspace, ["src/a.ts"]);
     await expect(claim(["src"])).rejects.toMatchObject({ code: "assignment_path_conflict" });
     await expect(claim(["src/other.ts"])).resolves.toMatchObject({ status: "leased" });
+
+    // Orin, 94059289111e: one record nobody could read made the claim take every path as free.
+    const holding = resolve(
+      folder.workforce,
+      "conversation-changes",
+      `${workspace.workspaceId}.json`,
+    );
+    unread.set(holding, 2);
+    await expect(claim(["src/a.ts"])).rejects.toMatchObject({ code: "workforce_state_invalid" });
+    unread.set(holding, 2);
+    await expect(
+      readAssignmentClaimRefusals({
+        repositoryRoot: fixture.root,
+        assignment: await create(["src/a.ts"]),
+        assignments: await listAssignments(fixture.root),
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "workforce_state_invalid" });
+    await expect(claim(["src/a.ts"])).rejects.toMatchObject({ code: "assignment_path_conflict" });
     // A waiter reads the same judgment without claiming or writing anything.
     const refusals = async (expectedPaths: string[]) =>
       readAssignmentClaimRefusals({
@@ -491,7 +637,7 @@ describe("recording a generation's changed paths", () => {
       }),
     ).rejects.toMatchObject({ code: "assignment_path_outside_responsibility" });
 
-    // A changes file this release cannot read, or one of a record it cannot read, holds nothing.
+    // A changes file this release cannot use, or one of a record it cannot use, holds nothing.
     const changes = resolve(folder.workforce, "conversation-changes");
     await writeFile(resolve(changes, `${workspace.workspaceId}.json`), "not json", { mode: 0o600 });
     await writeFile(resolve(changes, `wsp_${"d".repeat(24)}.json`), "{}", { mode: 0o644 });

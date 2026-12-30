@@ -6,6 +6,8 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore } from "@lervo/storage-contract";
 
+import { storedObjectFailure } from "./stored-object-failure.js";
+
 /**
  * One private convergence CAS body. `absent` means the object does not exist, normally because
  * retention pruned it. `invalid` means its bytes differ from their digest or are not JSON, or the
@@ -15,16 +17,10 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 type ConvergenceCasJsonRead =
   { state: "available"; value: unknown } | { state: "absent" } | { state: "invalid" };
 
-/** CAS failures that describe the stored object itself, so a retry cannot change the outcome. */
-const PERSISTENT_CAS_FAILURES = new Set(["corrupt_object", "invalid_uri", "unsafe_path"]);
-
 function storeFailure(error: unknown): ConvergenceCasJsonRead {
-  const code = (error as { code?: unknown } | null)?.code;
-  // ADR-0658: an object retention pruned is as absent as one never written.
-  if (code === "not_found" || code === "pruned") return { state: "absent" };
-  if (typeof code === "string" && PERSISTENT_CAS_FAILURES.has(code)) return { state: "invalid" };
-  // Anything else, such as EIO, EMFILE or a lock, may succeed later: never record it as a state.
-  throw error;
+  const state = storedObjectFailure(error);
+  if (state === null) throw error;
+  return { state };
 }
 
 /**
