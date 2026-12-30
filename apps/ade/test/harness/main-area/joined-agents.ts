@@ -2,9 +2,8 @@
 import type { AgentSummary, ConversationItem } from "@lervo/session-host-contract";
 
 import { useAgentStore } from "../../../src/features/agents/model";
-import { useRoomStore } from "../../../src/features/conversation/model/room-store";
+import { arriveInRoom, useRoomStore } from "../../../src/features/conversation/model/room-store";
 import { PAGE_ITEMS } from "../../../src/features/conversation/model/window";
-import { forgetArrivals, withoutArrivals } from "../../../src/features/workspaces/model";
 
 import { itemsOf, words } from "./conversation-items";
 
@@ -54,15 +53,12 @@ function join(at: number, watched = false): void {
     state: "complete",
     text: words(1),
   };
-  const arriving = watched ? [`${MEMBER.sessionId}:${reply.itemId}`] : [];
-  useRoomStore.setState(({ members, arrived }) => {
+  useRoomStore.setState(({ members }) => {
     const items = [...(members[MEMBER.sessionId]?.window.items ?? []), reply];
     const lane = { ...MEMBER, window: { items, hasEarlier: false, hasLater: false } };
-    return { members: { [MEMBER.sessionId]: lane }, arrived: new Set([...arrived, ...arriving]) };
+    return { members: { [MEMBER.sessionId]: lane } };
   });
-  forgetArrivals(arriving, (done) =>
-    useRoomStore.setState(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
-  );
+  if (watched) arriveInRoom([`${MEMBER.sessionId}:${reply.itemId}`]);
 }
 
 /**

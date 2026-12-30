@@ -2,7 +2,7 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, type SessionHost } from "../../../ports";
-import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { useWorkspaceStore } from "../../workspaces/model";
 import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
@@ -11,7 +11,7 @@ import { MemberLanes, type RoomMember } from "./member-lanes";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
-import { useRoomStore } from "./room-store";
+import { arriveInRoom, useRoomStore } from "./room-store";
 import { useConversationStore } from "./store";
 import { applyAppended, applyAttaching, applyPage, emptyWindow } from "./window";
 
@@ -309,13 +309,9 @@ export class RoomMembers {
     );
   }
 
-  /** Marks a joined agent's new rows as arriving, as the lead's are, until they have entered. */
+  /** Marks a joined agent's new rows as arriving. */
   private arrive(sessionId: string, itemIds: readonly string[]): void {
     if (this.closed || itemIds.length === 0) return;
-    const ids = itemIds.map((itemId) => `${sessionId}:${itemId}`);
-    useRoomStore.setState((state) => ({ arrived: new Set([...state.arrived, ...ids]) }));
-    forgetArrivals(ids, (done) =>
-      useRoomStore.setState((state) => ({ arrived: withoutArrivals(state.arrived, done) })),
-    );
+    arriveInRoom(itemIds.map((itemId) => `${sessionId}:${itemId}`));
   }
 }

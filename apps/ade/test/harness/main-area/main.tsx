@@ -67,7 +67,7 @@ import {
 } from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { lateParts } from "./late-parts";
-import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
@@ -120,9 +120,6 @@ function ReplyCard() {
 }
 
 const nothing = () => undefined;
-
-/** The page's own hold of the store, through which its newest page is read. */
-const held = holdConversationStore();
 
 /** Answers every use of it with itself, and does nothing. */
 const quiet: unknown = new Proxy(() => "", {

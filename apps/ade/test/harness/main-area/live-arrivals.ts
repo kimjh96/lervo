@@ -6,11 +6,19 @@ import { useEffect, useState } from "react";
 
 import type { ReadPage } from "../../../src/features/conversation/model/history-reads";
 import { appendLive, growLive } from "../../../src/features/conversation/model/live-append";
-import { useConversationStore } from "../../../src/features/conversation/model/store";
-import { forgetArrivals, withoutArrivals } from "../../../src/features/workspaces/model";
+import {
+  holdConversationStore,
+  useConversationStore,
+} from "../../../src/features/conversation/model/store";
 import { PAGE_ITEMS } from "../../../src/features/conversation/model/window";
 
 import { ran, read, words } from "./conversation-items";
+
+/**
+ * The page's own hold of the store, through which its newest page is read and its arrivals are
+ * forgotten once they have entered.
+ */
+export const held = holdConversationStore();
 
 /** Every item of the conversation shown, as the session host's index keeps them. */
 let index: readonly ConversationItem[] = [];
@@ -58,16 +66,6 @@ export function useSends(): number {
 /** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, a reply still growing, or one that has no words yet. */
 type Arrival = "tool" | "command" | "reply" | "message" | "growing" | "wordless";
 
-/**
- * Counts `itemIds` as arriving only until their rows have entered, as the app does. Counted for as
- * long as the page stood, a row that mounted again as the reader scrolled arrived again.
- */
-function entered(itemIds: readonly string[]): void {
-  forgetArrivals(itemIds, (done) =>
-    useConversationStore.setState(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
-  );
-}
-
 /** Appends one item to the conversation, as the session host's live append does. */
 function arrive(kind: Arrival, at: number): void {
   const base = { itemId: liveItemId(at), createdAtMs: at };
@@ -91,7 +89,7 @@ function arrive(kind: Arrival, at: number): void {
   const { window, arrived } = useConversationStore.getState();
   const next = appendLive(window, arrived, [item]);
   useConversationStore.setState({ window: next.window, arrived: next.arrived });
-  entered(next.added);
+  held.forget(next.added);
 }
 
 /**
@@ -126,7 +124,7 @@ function grow(at: number, text = words(at)): void {
   const itemId = liveItemId(at);
   useConversationStore.setState(({ window, arrived, grownAt }) => {
     const next = growLive(window, arrived, new Map([[itemId, text]]), true);
-    entered(next.added);
+    held.forget(next.added);
     return {
       window: next.window,
       arrived: next.arrived,
