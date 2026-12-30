@@ -162,6 +162,17 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     repository: "/repositories/example",
   },
   "knowledgeBundle.held": { code: "knowledge_plan_blocked", repository: "/repositories/example" },
+  "knowledgeBundle.left": {
+    count: 1,
+    folders: ".lervo/state/knowledge/apply-1-a",
+    repository: "/repositories/example",
+  },
+  "knowledgeBundle.leftUnread": {
+    code: "EACCES",
+    detail: "",
+    known: "false",
+    repository: "/repositories/example",
+  },
   "knowledgeBundle.rebuilt": { files: 26, repository: "/repositories/example" },
   "knowledgeCycleSlot.summary": {
     holder: "named",
@@ -248,6 +259,9 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
   "proposal.unchecked": { reason: "r" },
   "proposal.uncheckedUnkept": { reason: "r", cause: "c" },
+  "records.contentLeft": { root: "/r" },
+  "records.inRepository": { root: "/r" },
+  "records.none": {},
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },
