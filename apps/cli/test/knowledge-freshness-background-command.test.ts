@@ -147,22 +147,26 @@ it("returns 1 and says that the background asks again when the answer was not ke
   const root = await askedCheckout("src/runtime.ts");
   const id = await idOf(root);
   const later = new Date(Date.now() + 3_600_000);
-  await updateDocumentFreshnessSuspicionSets(root, later, () =>
-    Array.from({ length: 512 }, (_, index) => ({
-      ...{ schemaVersion: 1 as const, occurredAt: later.toISOString() },
-      suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
-      ...{ enforcementPoint: "commit_gate" as const, changeDigest: `sha256:${"1".repeat(64)}` },
-      ...{ baseRevision: null, headRevision: null, workId: null, truncatedCount: 0 },
-      documents: [
-        {
-          ...{ documentPath: `docs/other${index}.md`, summary: false, settlement: null },
-          reasons: [
-            { reason: "path_changed" as const, target: "path:src/a.ts", line: 1, via: null },
-          ],
-        },
-      ],
-    })),
-  );
+  // Later sets, more each time until the store holds no more of them.
+  const fill = (length: number) =>
+    updateDocumentFreshnessSuspicionSets(root, later, () =>
+      Array.from({ length }, (_, index) => ({
+        ...{ schemaVersion: 1 as const, occurredAt: later.toISOString() },
+        suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+        ...{ enforcementPoint: "commit_gate" as const, changeDigest: `sha256:${"1".repeat(64)}` },
+        ...{ baseRevision: null, headRevision: null, workId: null, truncatedCount: 0 },
+        documents: [
+          {
+            ...{ documentPath: `docs/other${index}.md`, summary: false, settlement: null },
+            reasons: [
+              { reason: "path_changed" as const, target: "path:src/a.ts", line: 1, via: null },
+            ],
+          },
+        ],
+      })),
+    );
+  let count = 1;
+  while ((await fill(count)).dropped === 0) count *= 2;
   expect(await freshness(root, "confirm", "--background", id)).toMatchObject({
     code: 1,
     out: `freshness_answer_not_kept: Lervo could not keep the answer about ${DOCUMENT}, so the background asks again.\n`,

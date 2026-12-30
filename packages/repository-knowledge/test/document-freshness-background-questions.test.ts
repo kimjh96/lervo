@@ -12,6 +12,7 @@ import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-sus
 import {
   MAXIMUM_CONFIRMED_PATHS,
   MAXIMUM_SUSPICION_REASONS,
+  type DocumentFreshnessSuspicionSetV1,
 } from "../src/document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
@@ -33,6 +34,20 @@ import {
 afterEach(forgetCheckouts);
 
 const recordRoots = ["docs/decisions"];
+
+/** Fills the store with sets that `at` makes until it drops one. Returns how many it holds. */
+async function fillStore(
+  root: string,
+  now: Date,
+  at: (index: number) => DocumentFreshnessSuspicionSetV1,
+): Promise<number> {
+  for (let count = 1; ; count *= 2) {
+    const { sets, dropped } = await updateDocumentFreshnessSuspicionSets(root, now, () =>
+      Array.from({ length: count }, (_, index) => at(index)),
+    );
+    if (dropped > 0) return sets.length;
+  }
+}
 
 /** The two stores, with the background's list and an agent's answer to it. */
 async function asked() {
@@ -195,20 +210,22 @@ describe("ADR-1137 an agent answers what the background asks", () => {
         },
       ],
     });
-    for (const { others, last } of [
-      { others: 511, last: hour(3) },
-      { others: 1, last: hour(32 * 24) },
+    for (const { full, last } of [
+      { full: true, last: hour(3) },
+      { full: false, last: hour(32 * 24) },
     ]) {
       const repo = await asked();
       await repo.record(repo.root, { occurredAt: hour(1).toISOString() }, asking(OTHER));
       const [gate] = await readDocumentFreshnessSuspicionSets(repo.root);
-      await updateDocumentFreshnessSuspicionSets(repo.root, hour(2), (sets) => [
-        ...sets,
-        ...Array.from({ length: others }, (_, index) => ({
-          ...gate!,
-          ...other(index, hour(1.5)),
-          suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
-        })),
+      const later = (index: number) => ({
+        ...gate!,
+        ...other(index, hour(1.5)),
+        suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+      });
+      const others = full ? (await fillStore(repo.root, hour(2), later)) - 1 : 1;
+      await updateDocumentFreshnessSuspicionSets(repo.root, hour(2), () => [
+        gate!,
+        ...Array.from({ length: others }, (_, index) => later(index)),
       ]);
       await repo.ask(hour(2), RUNTIME);
       await repo.answer(hour(2));
@@ -282,14 +299,12 @@ describe("ADR-1137 an agent answers what the background asks", () => {
     await repo.record(repo.root, { occurredAt: hour(1).toISOString() }, asking(OTHER));
     const [gate] = await readDocumentFreshnessSuspicionSets(repo.root);
     // The store is full of later sets, as after the clock was set back.
-    await updateDocumentFreshnessSuspicionSets(repo.root, hour(5), () =>
-      Array.from({ length: 512 }, (_, index) => ({
-        ...gate!,
-        documents: [{ ...gate!.documents[0]!, documentPath: `docs/other${index}.md` }],
-        occurredAt: hour(5).toISOString(),
-        suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
-      })),
-    );
+    await fillStore(repo.root, hour(5), (index) => ({
+      ...gate!,
+      documents: [{ ...gate!.documents[0]!, documentPath: `docs/other${index}.md` }],
+      occurredAt: hour(5).toISOString(),
+      suspicionSetId: `kfsus_f${String(index).padStart(23, "0")}`,
+    }));
     await repo.ask(hour(2), RUNTIME);
     const [listed] = (await repo.questions(hour(2)))!;
     expect(await repo.answerTo(hour(2), listed!.questionId!)).toEqual([
