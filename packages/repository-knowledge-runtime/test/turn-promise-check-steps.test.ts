@@ -59,10 +59,9 @@ async function check(input: {
 
 const OLDER = 5;
 const open = work(TURN_PROMISE_RECORDS + OLDER);
-const recent = open
-  .slice(OLDER)
-  .toReversed()
-  .map(({ itemId }) => itemId);
+const newestFirst = open.toReversed().map(({ itemId }) => itemId);
+const recent = newestFirst.slice(0, TURN_PROMISE_RECORDS);
+const older = newestFirst.slice(TURN_PROMISE_RECORDS);
 
 describe("the check of a promise with more records open than it reads (ADR-1138)", () => {
   it("reads the older record that covers it, and does not confirm the promise", async () => {
@@ -72,9 +71,9 @@ describe("the check of a promise with more records open than it reads (ADR-1138)
       {
         task: TURN_PROMISE_OLDER_WORK_TASK,
         tier: undefined,
-        records: open.slice(0, OLDER).map(({ itemId }) => itemId),
+        records: older,
       },
-      { task: TURN_PROMISE_CHECK_TASK, tier: "strong", records: [...recent, id(1), id(3)] },
+      { task: TURN_PROMISE_CHECK_TASK, tier: "strong", records: [...recent, id(3), id(1)] },
     ]);
   });
 

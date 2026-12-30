@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ownerRuleTurnJudgmentRequest,
+  TURN_PROMISE_OLDER_RECORDS,
   TURN_PROMISE_RECORDS,
   TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckWork,
@@ -74,9 +75,23 @@ describe("the older records searched for a promise's record (ADR-1138)", () => {
       record(1000, { elsewhere: true, changedAt: "2026-11-01" }),
       record(1001, { elsewhere: true, others: true, changedAt: "2026-11-01" }),
     ];
-    expect(ids(turnPromiseOlderWork("Later.", work))).toEqual([id(0), id(1), id(2), id(1000)]);
-    expect(ids(turnPromiseOlderWork(`Then ${id(1)}.`, work))).toEqual([id(0), id(2), id(1000)]);
+    expect(ids(turnPromiseOlderWork("Later.", work))).toEqual([id(2), id(1), id(0), id(1000)]);
+    expect(ids(turnPromiseOlderWork(`Then ${id(1)}.`, work))).toEqual([id(2), id(0), id(1000)]);
     expect(turnPromiseOlderWork("Later.", changed(TURN_PROMISE_RECORDS))).toEqual([]);
+  });
+
+  it("are the newest of them, so a search keeps one size however many records are open", () => {
+    const read = TURN_PROMISE_RECORDS + TURN_PROMISE_OLDER_RECORDS;
+    const work = changed(read + 2);
+    expect(ids(turnPromiseOlderWork("Later.", work))).toEqual(
+      ids(work)
+        .slice(2, 2 + TURN_PROMISE_OLDER_RECORDS)
+        .toReversed(),
+    );
+    expect(turnPromiseOlderWork("Later.", changed(10 * read))).toHaveLength(
+      TURN_PROMISE_OLDER_RECORDS,
+    );
+    expect(ids(turnPromiseCheckWork(`Then ${id(0)}.`, work))).toContain(id(0));
   });
 });
 

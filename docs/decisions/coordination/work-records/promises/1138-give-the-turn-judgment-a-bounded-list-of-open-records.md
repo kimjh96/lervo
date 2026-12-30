@@ -17,7 +17,8 @@ Cause: the judgment's input holds the whole list, so it grows with the records a
 
 - **The judgment reads a bounded list.** Of the open records of the turn's conversation: the 40 that changed last, and every older one the last message names by its ID. A conversation with 40 or fewer is judged on the same request as before.
 - **One place owns which records are read for a promise.** `packages/repository-knowledge/src/turn-promise-work.ts` holds the bound and the three choices: the judgment's, the check's, and the older records that are searched. `packages/repository-knowledge/src/owner-rule-turn-judgment-contract.ts` applies the judgment's when it builds the request, so the `Stop`, the `Stop` after a hold, and the resident all ask with it.
-- **The older records are searched before a promise is checked.** The check reads the agent's 40 records changed last over every conversation (ADR-1131), so a record the judgment left out is always left out of the check too. When an agent has more, the fast model first reads the message, the quoted promise, and all its other open records, and names at most 10 that could be for the work (`packages/repository-knowledge/src/turn-promise-older-work.ts`). The strong check then reads those beside its 40. It alone decides, as before.
+- **The older records are searched before a promise is checked.** The check reads the agent's 40 records changed last over every conversation (ADR-1131), so a record the judgment left out is always left out of the check too. When an agent has more, the fast model first reads the message, the quoted promise, and the 160 of its other open records that changed last, and names at most 10 that could be for the work (`packages/repository-knowledge/src/turn-promise-older-work.ts`). The strong check then reads those beside its 40 and alone decides, as before. `packages/repository-knowledge-runtime/src/owner-rule-turn-judge.ts` orders the two calls.
+- **Every one of the three lists has a fixed size.** 40, 40, and 160 records, beside those the message names. A record older than all of them is read when the message names it, so an agent held for such a promise names its record and the promise is asked again (ADR-1118).
 - **A search that does not finish leaves the promise unchecked.** So does an answer that names only records it was not given. The turn is then judged again like any other with an unfinished check, and no promise is confirmed.
 - **The question is unchanged.** The judge's text does not say that older records were left out. That is how it was measured.
 
@@ -27,6 +28,7 @@ Cause: the judgment's input holds the whole list, so it grows with the records a
 - **The 40 newest of every conversation.** ADR-1131 measured that and rejected it: with it the judgment and the check together caught 11.3 of 18 real promises, where the conversation's full list caught 13.2.
 - **Cutting each record shorter.** The input would still grow with the records.
 - **Leaving the check as it was.** The judgment used to see an older record and stay silent, which hid the check's own bound. Nari put 21 promises that only the bounded judgment named to the check: 4 were called uncovered though an older record covers them.
+- **Searching every older record.** The search then read 36,000 tokens on average and up to 142,000, more with each open record. Of 58 records that a check named for a promise, 56 were among the agent's 200 changed last. The other two were in turns where a nearer record covered the same promise.
 - **Choosing the older records by shared words.** The record that covers a promise ranked from 20th to 219th of its list in five cases, because the message is often Korean and the record English.
 - **Searching only after a check found no record.** It gave the same verdicts. 49 of 89 promises needed the search anyway, and then a second strong check, so it cost more and took longer.
 - **Showing the search the titles alone.** It found the covering record for 25 of 30 promises, and for 29 of 30 with the done-when.
@@ -50,31 +52,32 @@ What the promise check makes of them, over 147 of these turns and all 118 promis
 
 | For one turn                              | Before | After  | Difference              |
 | ----------------------------------------- | ------ | ------ | ----------------------- |
-| Promises confirmed to have no record      | 0.350  | 0.276  | -0.074 (-0.139..-0.014) |
-| The same, of those the new check confirms | 0.289  | 0.276  | -0.013                  |
-| Dollars, judgment and promise check       | 0.0537 | 0.0516 | -0.002 (-0.007..+0.003) |
-| Dollars on the 68 turns drawn at random   | 0.0204 | 0.0147 | -0.006 (-0.010..-0.001) |
-| Tokens of the judgment and the search     | 57,535 | 37,667 | -19,868                 |
-| The same on the 68 turns drawn at random  | 64,290 | 24,601 | -39,689                 |
+| Promises confirmed to have no record      | 0.350  | 0.270  | -0.081 (-0.148..-0.018) |
+| The same, of those the new check confirms | 0.289  | 0.270  | -0.019                  |
+| Dollars, judgment and promise check       | 0.0537 | 0.0497 | -0.004 (-0.009..+0.001) |
+| Dollars on the 68 turns drawn at random   | 0.0204 | 0.0142 | -0.006 (-0.011..-0.001) |
+| Tokens of the judgment and the search     | 57,535 | 31,340 | -26,194                 |
+| The same on the 68 turns drawn at random  | 64,290 | 22,753 | -41,537                 |
 
-- **Fewer promises are sent back in error.** The old check called 73 of the 118 uncovered. The new one clears 20 of these.
+- **Fewer promises are sent back in error.** The old check called 73 of the 118 uncovered. The new one clears 21 of these.
 - **The four promises Nari found, and the real ones.** Over two runs, the 4 with an older record were cleared 10 of 10 times (one was named twice), and the 11 others without a record were confirmed 22 of 22 times. Every check finished. This bar was written before the answers.
+- **The bound of the search.** The 47 promises of agents with more than 200 open records were asked again with it: 43 got the same verdict, 2 turned to confirmed, and 2 to cleared. The bar allowed one turned to confirmed, so it was missed. Asked four times more, one of the two was cleared every time by the same record and the other twice, so the check's own wavering explains both.
 
 ## Side effects
 
-- **Finding a promise's record still costs more with more records.** The search read 36,000 tokens on average, about 0.008 dollars. It runs only when the judgment names a promise: 0.09 times a turn on the random turns.
-- **The check of a promise takes longer.** With the search the median is 15.6 seconds and the 90th percentile 22.6, against a median of 5.4 and a 95th percentile of 8.2 without. A `Stop` that runs out of time leaves the check to the resident, as before.
+- **A promise the judgment names costs one more call.** The search read 20,000 tokens on average, about 0.005 dollars. It runs 0.09 times a turn on the random turns.
+- **The check of a promise takes longer.** With the search the median is 15.5 seconds and the 90th percentile 22.5, against a median of 5.4 and a 95th percentile of 8.2 without. A `Stop` that runs out of time leaves the check to the resident, as before.
 
 ## Limits
 
 - **One measure was set before the answers and missed.** The bar said that breaks named before the check must not fall. On 68 turns drawn at random they fell from 0.24 to 0.16 a turn (-0.157..-0.005). Every named break was then put to the product's own check: 2.3 and 1.8 were confirmed over the 68 turns, and 16.6 and 19.0 over all 150. The bounded list names fewer breaks that the check would drop. Counting confirmed ones was chosen after the named ones were seen.
-- **The search can miss.** It found the covering record in 29 of 30 cases, and one other promise was confirmed twice although a check with every record had once named a record for it.
+- **The search can miss.** Given every older record, it found the covering one in 29 of 30 cases. One other promise was confirmed twice although a check with every record had once named a record for it. A record that changed before the agent's 200 newest and that the message does not name is not seen. The bound of 160 was chosen on the 58 named records above.
 - **Prices of the strong check.** One reading costs 0.078 dollars on average, and 0.076 to 0.088 with the candidates. The provider's cache made repeated readings cheaper, so the table uses those averages. The dollars of a turn held in error are not counted.
 - **Few real promises.** 13 turns, where the plan asked for 20. A loss of up to an eighth of them, or a sixth of the confirmed breaks, would lie inside the ranges.
 - **Not measured.** An installed day, a turn judged again after a hold, and Codex.
 
 ## Verification
 
-- **Tests.** Which records the judgment reads, and that its request keeps one size with ten times the records (`packages/repository-knowledge/test/turn-promise-work.test.ts`). The search, its broken answers, and the order and lists of the two calls (`packages/repository-knowledge/test/turn-promise-older-work.test.ts`, `packages/repository-knowledge-runtime/test/turn-promise-check-steps.test.ts`).
+- **Tests.** Which records the judgment reads, and that its request and the search keep one size with ten times the records (`packages/repository-knowledge/test/turn-promise-work.test.ts`). The search, its broken answers, and the order and lists of the two calls (`packages/repository-knowledge/test/turn-promise-older-work.test.ts`, `packages/repository-knowledge-runtime/test/turn-promise-check-steps.test.ts`).
 - **After install (`pli_50aae28f`).** On one installed day, for `lervo` and `axli`: tokens of first judgments for each session beside its open records, the promises and rule breaks confirmed for each 100 judged turns, and the dollars of the judgment and the check together, before and after. Every confirmed promise of the day is read, and those that an older open record covers are counted.
 - **When to take it back.** From 2026-12-25 to 29, each 100 judged turns had 9.3 to 12.9 confirmed breaks of owner rules in `lervo` and 8.2 to 20.9 in `axli`. If a project falls below its lowest of those on two installed days in a row, the bound goes unless another cause is shown. It also goes, or the search is changed, when more than one in ten confirmed promises had an open record. The first bar is coarse: a fall in `axli` from about 13 to 9 would not reach it, so the day's count is reported beside all five days, not only against the lowest.

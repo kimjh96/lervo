@@ -6,6 +6,8 @@ import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.
 
 /** The agent's records changed last that are read, beside those the message names. */
 export const TURN_PROMISE_RECORDS = 40;
+/** The older records changed last that are searched for a promise's record. */
+export const TURN_PROMISE_OLDER_RECORDS = 160;
 /** How much of a record's ID, from its start, a message gives at least when it names the record. */
 const NAMED_ID_CHARACTERS = 12;
 
@@ -16,12 +18,14 @@ const namedIn =
   ({ itemId }: OpenWork[number]) =>
     lastMessage.includes(itemId.slice(0, NAMED_ID_CHARACTERS));
 
+/** Changed last first. */
+const newestFirst = (records: OpenWork): OpenWork =>
+  records.toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
+
 /** `records` changed last, newest first, then the older ones `lastMessage` names. */
 function newestAndNamed(lastMessage: string, records: OpenWork): OpenWork {
   const isNamed = namedIn(lastMessage);
-  return records
-    .toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""))
-    .filter((record, at) => at < TURN_PROMISE_RECORDS || isNamed(record));
+  return newestFirst(records).filter((record, at) => at < TURN_PROMISE_RECORDS || isNamed(record));
 }
 
 /**
@@ -41,12 +45,15 @@ export function turnPromiseCheckWork(lastMessage: string, openWork: OpenWork): O
 }
 
 /**
- * The agent's own records that `turnPromiseCheckWork` leaves out. They are searched for a promise's
- * record before its check, so the check never calls a promise uncovered unseen (ADR-1138).
+ * The newest of the agent's own records that `turnPromiseCheckWork` leaves out. They are searched for
+ * a promise's record before its check (ADR-1138). A record older than these is read when the message
+ * names it, so the search too stays the same size however many records are open.
  */
 export function turnPromiseOlderWork(lastMessage: string, openWork: OpenWork): OpenWork {
   const read = new Set(turnPromiseCheckWork(lastMessage, openWork));
-  return openWork.filter((record) => record.others !== true && !read.has(record));
+  return newestFirst(
+    openWork.filter((record) => record.others !== true && !read.has(record)),
+  ).slice(0, TURN_PROMISE_OLDER_RECORDS);
 }
 
 /**
