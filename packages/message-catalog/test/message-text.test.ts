@@ -245,6 +245,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   },
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
+  "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.heldUnended": { failure: "e" },
   "turn.heldUnread": { failure: "e" },

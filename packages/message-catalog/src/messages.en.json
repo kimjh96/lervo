@@ -491,6 +491,10 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
+  "residentJudgment.slow": {
+    "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",
+    "description": "Log line of the resident when the process that judges lessons and decision records has left a request without an answer for long. Nothing failed yet. repository is a path."
+  },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
