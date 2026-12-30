@@ -1,6 +1,9 @@
 // A queued owner turn whose settlement needs stored content that did not open, such as a rule's
 // profile while no file handle is left. The failure says nothing of the turn, so it is no failed
 // attempt: the turn waits alone, with its assessment kept, while the others are settled.
+import { parseInstructionCaptureAssessment } from "@lervo/repository-knowledge";
+
+import type { CaptureTurnCall } from "./instruction-capture-kept-assessment.js";
 import { writePrivate } from "./instruction-capture-private-file.js";
 import {
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
@@ -40,15 +43,18 @@ export async function putOffTurn(
 }
 
 /**
- * Whether a turn that waited is assessed again. Its assessment read a catalog that listed the rule
- * while the rule's state was not known, and the rule is over: the words state it again.
+ * Whether the turn is assessed again. Its assessment called the words covered by a rule whose state
+ * the catalog it read did not know, and that rule is over: the words state it again.
  */
 export async function assessesAgain(
   root: string,
   capture: QueuedInstructionCapture,
+  { call, rulesOfUnknownState }: CaptureTurnCall,
   outcome: unknown,
 ): Promise<boolean> {
-  if (capture.contentWait === undefined || outcome !== COVERING_RULE_OVER) return false;
+  if (outcome !== COVERING_RULE_OVER || call.status !== "assessed") return false;
+  const { coveredBy } = parseInstructionCaptureAssessment(call.value);
+  if (coveredBy == null || !rulesOfUnknownState.includes(coveredBy)) return false;
   await endContentWait(root, capture);
   return true;
 }

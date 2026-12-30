@@ -36,6 +36,8 @@ interface KeptAssessment {
   provider: "codex" | "claude";
   value: unknown;
   openPlanItems: CaptureAssessmentInputs["openPlanItems"];
+  /** As in `CaptureTurnCall`; absent in a record of a release that did not keep it. */
+  rulesOfUnknownState?: string[];
   assessedAt: string;
 }
 
@@ -60,27 +62,29 @@ async function readKeptAssessment(
     (value.provider === "codex" || value.provider === "claude") &&
     "value" in value &&
     Array.isArray(value.openPlanItems) &&
+    (value.rulesOfUnknownState === undefined || Array.isArray(value.rulesOfUnknownState)) &&
     typeof value.assessedAt === "string"
   )
     return value as KeptAssessment;
   return null;
 }
 
-/** Keeps an assessment whose cross-check was deferred, so a later cycle settles it without one. */
+/** Keeps a turn's assessment that could not settle it, so a later cycle does without another. */
 export async function keepCaptureAssessment(
   root: string,
   capture: QueuedInstructionCapture,
-  call: { provider: "codex" | "claude"; value: unknown },
-  openPlanItems: CaptureAssessmentInputs["openPlanItems"],
+  { call, inputs, kept, rulesOfUnknownState }: CaptureTurnCall,
   now: Date,
 ): Promise<void> {
+  if (kept || call.status !== "assessed") return;
   const record: KeptAssessment = {
     schemaVersion: 1,
     captureId: capture.captureId,
     promptDigest: capture.promptDigest,
     provider: call.provider,
     value: call.value,
-    openPlanItems,
+    openPlanItems: inputs?.openPlanItems ?? [],
+    rulesOfUnknownState: [...rulesOfUnknownState],
     assessedAt: now.toISOString(),
   };
   await writePrivate(root, KEPT_ASSESSMENT_ROOT, `${capture.captureId}.json`, record);
@@ -128,6 +132,11 @@ export interface CaptureTurnCall {
   /** Set once the turn's inputs are read; a kept assessment brings its own plan items. */
   inputs?: Pick<CaptureAssessmentInputs, "catalog" | "practice" | "openPlanItems">;
   kept: boolean;
+  /**
+   * The rules whose state the catalog of the assessment did not know, by their paths. The catalog
+   * may be older than the store the turn settles against, and always is for a kept assessment.
+   */
+  rulesOfUnknownState: readonly string[];
 }
 
 /**
@@ -156,13 +165,17 @@ export async function assessOrTakeKeptCapture(
       call,
       ...(admitted.inputs === undefined ? {} : { inputs: admitted.inputs }),
       kept: false,
+      rulesOfUnknownState: admitted.inputs?.catalog.rulesOfUnknownState ?? [],
     };
   }
+  const { rulesOfUnknownState = [] } = kept;
   const wait = await crossCheckWait(context);
-  if (wait !== null) return { call: { status: "deferred", reason: wait }, kept: true };
+  if (wait !== null)
+    return { call: { status: "deferred", reason: wait }, kept: true, rulesOfUnknownState };
   return {
     call: { status: "assessed", provider: kept.provider, value: kept.value, usage: null },
     inputs: { catalog: await catalog.read(), practice: null, openPlanItems: kept.openPlanItems },
     kept: true,
+    rulesOfUnknownState,
   };
 }

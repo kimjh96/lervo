@@ -1,10 +1,12 @@
 // The owner states a rule again whose sentences a later rule had replaced, or which had ended: the
 // words bring the whole rule back (ADR-1063), by either way the conversation cycle reads them.
-import { chmod, readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  citedSectionHash,
+  citedSectionText,
   createDurableInstructionPlan,
   type GroundedDurableInstruction,
   knowledgeRuleProfileItemId,
@@ -20,6 +22,7 @@ import {
   changeKnowledgeRule,
   enqueueInstructionCapture,
   listQueuedInstructionCaptures,
+  readDeliverableKnowledgeRules,
   readKnowledgeStore,
   readStoreInstructionPlanning,
   recordKnowledgeRuleViolation,
@@ -27,9 +30,17 @@ import {
   storePlanReaders,
   writeOwnerKnowledgeRule,
 } from "../src/index.js";
-import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
+import {
+  INSTRUCTION_CAPTURE_QUEUE_ROOT,
+  type QueuedInstructionCapture,
+} from "../src/instruction-capture-queue.js";
 import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
-import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import {
+  readRuleSource,
+  recordRuleSource,
+  RULE_SOURCE_ROOT,
+  writeRuleSourceCitations,
+} from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
 import { readKnowledgeRuleProfile } from "../src/knowledge-rule-changes.js";
@@ -953,6 +964,110 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
         expect(await assessments(f)).toBe(over !== "parts" && read === "a covered rule" ? 2 : 1);
       },
     );
+
+    /** The words a reading calls covered by a rule that is over, and the record of that rule. */
+    async function coveredByAnEndedRule() {
+      const f = await scene({ over: "ended", read: "a covered rule" });
+      await f.endWhole("retired");
+      return { ...f, closed: (await versionsOf(f))[0]!.contentHash };
+    }
+    /** What the words come to once the reading sees that no rule in force covers them. */
+    async function readAgain(f: Awaited<ReturnType<typeof scene>>, at = new Date()) {
+      await f.plan({
+        [digest(AGAIN)]: captureAnswer(HOOKS),
+        [digest(HOOKS.statement)]: captureAnswer(HOOKS),
+      });
+      await f.cycle(nextHour(at));
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      return listDurableInstructionCandidates(f.root);
+    }
+
+    it("reads covered words again when the record opens while the model reads them", async () => {
+      const f = await coveredByAnEndedRule();
+      await f.insideCall(ASSESSMENT, `chmod 600 "${await contentPath(f.closed)}"`);
+
+      await whileClosed(f.closed, () => f.capture({ turn: AGAIN }));
+
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ attempts: 0 }]);
+      expect(await readAgain(f)).toHaveLength(1);
+    });
+
+    it("reads covered words again when the cycle ended before it wrote that they wait", async () => {
+      const f = await coveredByAnEndedRule();
+      await whileClosed(f.closed, () => f.capture({ turn: AGAIN }));
+      const [waiting] = await listQueuedInstructionCaptures(f.root);
+      const { contentWait, nextAttemptAt, ...asQueued } = waiting!;
+      expect([contentWait, nextAttemptAt]).not.toContain(undefined);
+      const file = resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${waiting!.captureId}.json`);
+      await writeFile(file, JSON.stringify(asQueued));
+
+      await f.cycle();
+      expect(await readAgain(f)).toHaveLength(1);
+    });
+
+    /** The rule cites a section that no longer says what the rule agreed with, and shows it. */
+    async function citing() {
+      const f = await placed();
+      const cited = { path: "docs/hooks.md", heading: "Modes" };
+      const document = (body: string) => `# Hooks\n\n## ${cited.heading}\n\n${body}\n`;
+      const agreed = "The old mode.";
+      const write = (body: string) => writeFile(resolve(f.root, cited.path), document(body));
+      const text = citedSectionText(document(agreed), cited.heading)!;
+      const citedSections = [{ ...cited, contentHash: citedSectionHash(text) }];
+      await mkdir(resolve(f.root, "docs"), { recursive: true });
+      await write("The new mode.");
+      await recordRuleSource(f.root, {
+        ...sourceOf(f.ruleId, HOOKS.statement, FIRST_SAID),
+        citedSections,
+      });
+      const source = async () => (await readRuleSource(f.root, f.ruleId))!;
+      const diverged = { contentHash: null, at: FIRST_SAID, reasonIds: ["cited_section_missing"] };
+      const marked = citedSections.map((section) => ({ ...section, diverged }));
+      await writeRuleSourceCitations(f.root, await source(), marked);
+      const spent = async () => {
+        const { assessed, budget } = await readInstructionCaptureState(f.root);
+        return { settled: assessed.length, calls: budget.assessmentsToday };
+      };
+      return { ...f, source, marked, spent, sayAgreed: () => write(agreed) };
+    }
+
+    it("goes on past a closed rule that cites a changed section, and judges it once it opens", async () => {
+      const f = await citing();
+      const others = ["Date every note you keep.", "Sign every note you keep."];
+      const read = (statement: string) => captureAnswer({ title: statement, statement });
+      await f.plan(Object.fromEntries(others.map((other) => [digest(other), read(other)])));
+
+      await whileClosed(await f.newest(), async () => {
+        for (const [before, turn] of others.entries()) {
+          expect(await f.capture({ turn })).toMatchObject({ status: "completed", deferred: null });
+          expect(await f.spent()).toEqual({ settled: before + 1, calls: before + 1 });
+        }
+        // Delivery names the closed rule, which is what attention shows.
+        const { unreadable } = await f.inStore((store) =>
+          readDeliverableKnowledgeRules(store, f.root),
+        );
+        expect(JSON.stringify(unreadable)).toContain(f.ruleId);
+      });
+      expect((await f.source()).citedSections).toEqual(f.marked);
+
+      await f.cycle();
+      expect((await f.source()).citedSections).not.toEqual(f.marked);
+    });
+
+    it("keeps what the turns spent and settled when the review after them fails", async () => {
+      const f = await citing();
+      await f.plan({ [digest(HOOKS.statement)]: captureAnswer(HOOKS) });
+      await f.sayAgreed();
+      const sources = resolve(f.root, RULE_SOURCE_ROOT);
+      await chmod(sources, 0o500);
+      try {
+        const cycle = f.capture({ turn: HOOKS.statement });
+        await expect(cycle).rejects.toMatchObject({ code: "EACCES" });
+      } finally {
+        await chmod(sources, 0o700);
+      }
+      expect(await f.spent()).toEqual({ settled: 1, calls: 1 });
+    });
 
     it("settles the other turns, and tries the waiting one only when its time comes", async () => {
       const f = await placed();

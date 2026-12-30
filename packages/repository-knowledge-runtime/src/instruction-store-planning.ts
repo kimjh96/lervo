@@ -47,6 +47,8 @@ export interface StoreInstructionPlanning {
    * profile cannot be read, which delivery does not deliver either.
    */
   inactiveRuleIds: ReadonlySet<string>;
+  /** The rules whose profile did not open now, by their former paths: `rules` lists them too. */
+  rulesOfUnknownState: readonly string[];
   /**
    * The state a rule out of force is in, with the version that set its profile, such as
    * `dormant@12`; null for a rule in force or absent. A plan is named by it (pli_6b411deb).
@@ -226,6 +228,7 @@ export async function storeInstructionPlanning(
     readRule: async (path) => read(path) ?? null,
     readTarget: async (path) => (active.has(stateKnown(path)) ? (read(path) ?? null) : null),
     inactiveRuleIds: new Set(outOfForce.keys()),
+    rulesOfUnknownState: [...unreadNow.keys()].map(generatedRulePath).sort(),
     readTargetState: async (path) => outOfForce.get(stateKnown(path)) ?? null,
     rules: [...replaceable].map(([ruleId, content]) => ({
       path: generatedRulePath(ruleId),
@@ -241,6 +244,12 @@ export async function storeInstructionPlanning(
   };
 }
 
+/** The catalog, with what it could not know of the rules it lists. */
+export interface StoreAwareInstructionCatalog extends DurableInstructionCatalogInspection {
+  /** The listed store rules that may be out of force, since their profile did not open. */
+  rulesOfUnknownState: readonly string[];
+}
+
 /**
  * The canonical-instruction catalog capture and grounding see: the repository's instruction files,
  * and, once the store holds the owner rules, the store's rules in force instead of the rule folder.
@@ -249,10 +258,10 @@ export async function storeInstructionPlanning(
 export async function inspectStoreAwareInstructionCatalog(
   repositoryRoot: string,
   prepared?: { policy: RepositoryKnowledgePolicy; scan: RepositoryKnowledgeScan },
-): Promise<DurableInstructionCatalogInspection> {
+): Promise<StoreAwareInstructionCatalog> {
   const scanned = prepared ?? (await scanConfiguredRepositoryKnowledge(repositoryRoot));
   const store = await readStoreInstructionPlanning(repositoryRoot);
-  return inspectDurableInstructionCatalog({
+  const catalog = await inspectDurableInstructionCatalog({
     ...scanned,
     ...(store === null
       ? {}
@@ -263,6 +272,7 @@ export async function inspectStoreAwareInstructionCatalog(
           })),
         }),
   });
+  return { ...catalog, rulesOfUnknownState: store?.rulesOfUnknownState ?? [] };
 }
 
 /** The same snapshot for a checkout, opening and closing its store. */

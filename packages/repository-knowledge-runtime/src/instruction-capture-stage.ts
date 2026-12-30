@@ -269,8 +269,7 @@ export async function runInstructionCaptureCycle(
       });
     }
     if (isPutOff(outcome)) {
-      if (call.status === "assessed" && !turn.kept)
-        await keepCaptureAssessment(root, capture, call, openPlanItems, now);
+      await keepCaptureAssessment(root, capture, turn, now);
       queue[index] = await putOffTurn(root, capture, outcome, now);
       // Content that does not open delays this turn alone.
       if ("waits" in outcome) continue;
@@ -279,7 +278,7 @@ export async function runInstructionCaptureCycle(
       break;
     }
     if (turn.kept) await dropCaptureAssessment(root, capture.captureId);
-    if (turn.kept && (await assessesAgain(root, capture, outcome))) continue;
+    if (await assessesAgain(root, capture, turn, outcome)) continue;
     if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
       await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
@@ -301,6 +300,8 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
+  // What the turns spent and settled is kept whatever stops the reviews after them.
+  if (attempted > 0) ({ state, base } = await writeCycleState(root, base, state, now));
   const review =
     deferred === null
       ? await reviewKeptRules(context, state, now, {
