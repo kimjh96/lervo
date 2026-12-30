@@ -32,8 +32,11 @@ import { readKnowledgeContent } from "./knowledge-store.js";
 export interface EndedOwnerRules {
   ruleIds: ReadonlySet<string>;
   mergedRuleIds: readonly string[];
-  /** The store already holds this very text, so what an earlier version ended for it counts too. */
-  statedAgain: boolean;
+  /**
+   * Set when the store already holds this very text, so what an earlier version ended for it counts
+   * too: the profile the statement's rule had, or null when that does not read.
+   */
+  statedAgain: false | { previous: StoredKnowledgeRuleProfile | null };
 }
 
 /**
@@ -57,7 +60,7 @@ function standingAfter(
         if (states.has(by)) continue;
         const state = await currentRuleProfile(storage, ledger, by).then(
           (later) =>
-            statedAgain && later?.supersededBy === statementRuleId
+            statedAgain !== false && later?.supersededBy === statementRuleId
               ? ("ended" as const)
               : replacingRuleStanding(later),
           // That it ended would be a guess, so what it replaced stays replaced.
@@ -83,16 +86,13 @@ function standingAfter(
 async function rulesLinkedToEnded(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
-  statementRuleId: string,
   { ruleIds, statedAgain }: EndedOwnerRules,
 ): Promise<string[]> {
   const linked: string[] = [];
   for (const ruleId of ruleIds)
     linked.push(...((await currentRuleProfile(storage, ledger, ruleId))?.partlyReplaces ?? []));
-  if (statedAgain) {
-    const own = await currentRuleProfile(storage, ledger, statementRuleId);
-    linked.push(...(own?.returnedParts ?? []).map((entry) => entry.ruleId));
-  }
+  if (statedAgain !== false)
+    linked.push(...(statedAgain.previous?.returnedParts ?? []).map((entry) => entry.ruleId));
   return linked;
 }
 
@@ -125,7 +125,7 @@ export async function partlyReplacedRules(
   const standing = standingAfter(storage, ledger, input.ruleId, ended);
   const looked = new Set([
     ...checked.keys(),
-    ...(await rulesLinkedToEnded(storage, ledger, input.ruleId, ended)),
+    ...(await rulesLinkedToEnded(storage, ledger, ended)),
   ]);
   const changes: PendingRuleChange[] = [];
   const partlyReplacedRuleIds: string[] = [];

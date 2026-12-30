@@ -7,7 +7,11 @@ import {
   TURN_PROMISE_REQUIREMENT_ID,
   type OwnerRuleTurnEvidence,
 } from "@lervo/repository-knowledge";
-import { workOpenAtTurnEnd, type TurnPromiseWorkItem } from "@lervo/repository-knowledge-runtime";
+import {
+  workOpenAtTurnEnd,
+  type PromiseWork,
+  type TurnPromiseWorkItem,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
@@ -19,7 +23,7 @@ import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
  */
 export type TurnPromiseWork =
   | { status: "skip" }
-  | { status: "read"; openWork: TurnPromiseWorkItem[] }
+  | { status: "read"; openWork: TurnPromiseWorkItem[]; through: number | null }
   | { status: "unreadable" };
 
 /**
@@ -34,15 +38,27 @@ export async function turnPromiseWork(
 ): Promise<TurnPromiseWork> {
   if (!agent?.conversationId) return { status: "skip" };
   try {
-    const openWork = await ports.openWork(
+    const read = await ports.openWork(
       evidenceRoot,
       { agentId: agent.agentId, conversationId: agent.conversationId },
       since,
     );
-    return openWork === null ? { status: "skip" } : { status: "read", openWork };
+    return read === null
+      ? { status: "skip" }
+      : { status: "read", openWork: read.records, through: read.through };
   } catch {
     return { status: "unreadable" };
   }
+}
+
+/** The records a turn that ended at `endedAt` was judged with, as its send-back keeps them. */
+export function judgedPromiseWork(
+  work: TurnPromiseWork,
+  agent: { agentId: string } | null,
+  endedAt: string,
+): PromiseWork | null {
+  if (work.status !== "read" || work.through === null || agent === null) return null;
+  return { agentId: agent.agentId, endedAt, through: work.through };
 }
 
 /** Lets a turn's hold text and record name the requirement as they name an owner rule. */

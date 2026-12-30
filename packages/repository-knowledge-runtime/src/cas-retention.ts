@@ -251,20 +251,24 @@ export async function runCasRetentionPass(
   admit: () => Promise<boolean> = async () => true,
 ): Promise<{ observation: CasRetentionObservation; outcome: CasRetentionPassOutcome } | null> {
   if (storage.readOnly) return null;
-  const result = await withRepositoryKnowledgeWorkerLock(storage.paths.repositoryRoot, async () => {
-    const observation = await startObservation(storage);
-    let outcome: CasRetentionPassOutcome = "ran";
-    try {
-      outcome = await collect(storage, observation, shouldYield, admit);
-    } catch (error) {
-      observation.status = "unavailable";
-      observation.remaining = false;
-      Object.assign(observation, classifyRetentionFailure(error));
-    }
-    // ADR-0660: a pass that did no work leaves the last observation, its age and its answer.
-    if (outcome === "ran") await writeObservation(storage, observation);
-    return { observation, outcome };
-  });
+  const result = await withRepositoryKnowledgeWorkerLock(
+    storage.paths.repositoryRoot,
+    "artifact_retention",
+    async () => {
+      const observation = await startObservation(storage);
+      let outcome: CasRetentionPassOutcome = "ran";
+      try {
+        outcome = await collect(storage, observation, shouldYield, admit);
+      } catch (error) {
+        observation.status = "unavailable";
+        observation.remaining = false;
+        Object.assign(observation, classifyRetentionFailure(error));
+      }
+      // ADR-0660: a pass that did no work leaves the last observation, its age and its answer.
+      if (outcome === "ran") await writeObservation(storage, observation);
+      return { observation, outcome };
+    },
+  );
   return result.status === "busy" ? null : result.result;
 }
 

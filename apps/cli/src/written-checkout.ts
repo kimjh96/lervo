@@ -23,6 +23,38 @@ const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
 const KEPT_LINES = 8;
 const KEPT_LINE_CHARACTERS = 400;
 
+/** The checkout whose record is read, and where the record is kept. */
+export interface WrittenCheckout {
+  evidenceRoot: string;
+  executionRoot: string;
+}
+
+/** Where the files and Git of a checkout are read. */
+export interface CheckoutReading {
+  readonly root: string;
+  /** The checkout was removed, as a linked worktree is after its work; the main one reads for it. */
+  readonly removed: boolean;
+}
+
+/** A checkout that cannot be looked at is not known to be removed, and is read where it was. */
+export async function checkoutReading({
+  evidenceRoot,
+  executionRoot,
+}: WrittenCheckout): Promise<CheckoutReading> {
+  try {
+    await lstat(executionRoot);
+  } catch (error) {
+    if (isAbsence(error)) return { root: evidenceRoot, removed: true };
+  }
+  return { root: executionRoot, removed: false };
+}
+
+/** Whether a read failed since nothing stands at its path. */
+function isAbsence(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 async function askGit(root: string, args: string[]): Promise<string | null> {
   const output = await unlessGitFails(turnGit(root, args, performance.now() + HEAD_GIT_MS));
   return output?.trim() || null;
@@ -46,8 +78,7 @@ async function textOf(path: string): Promise<string | null | undefined> {
     if (!stats.isFile() || stats.size > MAXIMUM_FILE_BYTES) return undefined;
     return await readFile(path, "utf8");
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
+    return isAbsence(error) ? null : undefined;
   }
 }
 
@@ -120,18 +151,30 @@ export interface WrittenLinesLook extends WrittenPlaces {
   readonly branch: string | null;
 }
 
-/** The whole lines of `text` that `quote` stands on, each as often as it does. */
-export function linesHolding(text: string, quote: string): string[] {
+/** The look at a checkout that was removed: its files say nothing, and only a branch may. */
+export const REMOVED_CHECKOUT_LOOK: WrittenLinesLook = {
+  presence: () => "not_looked",
+  lines: () => null,
+  said: null,
+  branch: null,
+};
+
+/** The whole lines of `text` that `quote` stands on, each as often as it does, however long. */
+export function wholeLinesHolding(text: string, quote: string): string[] {
   const lines: string[] = [];
   for (let at = text.indexOf(quote); at >= 0 && lines.length < KEPT_LINES;) {
     const from = text.lastIndexOf("\n", at) + 1;
     const end = text.indexOf("\n", at + quote.length);
     const until = end < 0 ? text.length : end;
-    lines.push(text.slice(from, until).trim().slice(0, KEPT_LINE_CHARACTERS));
+    lines.push(text.slice(from, until).trim());
     at = text.indexOf(quote, until);
   }
   return lines;
 }
+
+/** The same lines, each cut to what a record keeps of it. */
+export const linesHolding = (text: string, quote: string): string[] =>
+  wholeLinesHolding(text, quote).map((line) => line.slice(0, KEPT_LINE_CHARACTERS));
 
 /**
  * Whether the line of each of `items` stands in its file now. Where the checkout does not stand on

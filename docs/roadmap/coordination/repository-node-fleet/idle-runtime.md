@@ -1,5 +1,7 @@
 # Idle runtime follow-up
 
+> Historical: This page records a follow-up accepted on 2026-09-11. The [change-driven work specification](../../../specifications/coordination/node-change-driven-work.md) says what holds today.
+
 ## ADR-0397: idle reconciliation
 
 [ADR-0397](../../../decisions/coordination/sync/0397-event-driven-node-idle-reconciliation.md) separates change notification from durable verification. Source acceptance requires:

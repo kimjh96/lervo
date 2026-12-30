@@ -56,8 +56,9 @@ async function promptStart(
  * it, or the range cannot be read.
  */
 export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly string[] | null> {
-  const turnMessages = knowledgeReading(input.provider)?.turnMessages;
-  if (turnMessages === undefined) return null;
+  const reading = knowledgeReading(input.provider);
+  const turnMessages = reading?.turnMessages;
+  if (reading === null || turnMessages === undefined) return null;
   const marker = await sessionOpenTerminalTurn(
     input.root,
     terminalProviderSessionDigest(input.provider, input.providerSessionId),
@@ -65,7 +66,7 @@ export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly s
   const start =
     marker === null ? await promptStart(input) : turnStart(marker, input.transcriptPath);
   if (start === null) return null;
-  const read = await readTurnTranscript(input.transcriptPath ?? start.path, start.offset);
+  const read = await readTurnTranscript(reading, input.transcriptPath ?? start.path, start.offset);
   if (read === null) return null;
   return turnMessages(read.lines).flatMap((entry) => (entry.kind === "text" ? [entry.text] : []));
 }

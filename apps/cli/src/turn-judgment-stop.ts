@@ -32,7 +32,12 @@ import {
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
-import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
+import {
+  addPromiseRequirement,
+  judgedPromiseWork,
+  promiseJudged,
+  turnPromiseWork,
+} from "./turn-judgment-promise.js";
 import {
   noteUnrecorded,
   openedTurn,
@@ -218,7 +223,7 @@ export async function judgeWholeTurn(
   const read =
     transcript === null || reading?.turnMessages === undefined
       ? null
-      : await ports.transcript(transcript.path, transcript.start, transcript.end);
+      : await ports.transcript(reading, transcript.path, transcript.start, transcript.end);
   const selection = {
     evidenceRoot: input.evidenceRoot,
     executionRoot: input.executionRoot,
@@ -259,6 +264,7 @@ export async function judgeWholeTurn(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "turn_end",
       ...bound.judge,
@@ -294,6 +300,7 @@ export async function judgeWholeTurn(
       stretch: own.transcript,
       rules: job.rules,
       judgment: result.judgment,
+      work: judgedPromiseWork(work, turn.agent, own.at),
       send:
         reason === null
           ? own.violations

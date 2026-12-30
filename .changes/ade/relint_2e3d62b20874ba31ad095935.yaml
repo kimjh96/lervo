@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2e3d62b20874ba31ad095935"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation read while Lervo is being replaced keeps every message once."

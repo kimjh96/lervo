@@ -1,4 +1,4 @@
-// The view check (ADE motion, "Changing views"). It builds the page of `harness/views`, opens it in
+// The view check (ADE motion, "Changing views"). It builds the page of `test/harness/views`, opens it in
 // a headless WebKit, changes views, and reads each glass surface and both views' words at set
 // times of the change. WebKit draws no backdrop blur on glass inside a fading layer, so no glass
 // surface may sit under a layer whose opacity is below 1; glass both views show in one place

@@ -27,6 +27,13 @@ const roots: string[] = [];
 export const removedAfterTest = (directory: string): void => void roots.push(directory);
 let home = "";
 
+const STATE = ".lervo/state/knowledge";
+/** Where the records of written breaks are kept, one file for each checkout, and their lock. */
+export const recordsOf = (root: string) => resolve(root, STATE, "written-breaks");
+export const recordsLockOf = (root: string) => resolve(root, STATE, "written-breaks.lock");
+/** Where each session's checkouts are listed. */
+export const listsOf = (root: string) => resolve(root, STATE, "written-sessions");
+
 /** Gives each test its own user state directory. */
 export function useWrittenBreaksHome(): void {
   const configured = process.env.LERVO_USER_STATE_DIRECTORY;

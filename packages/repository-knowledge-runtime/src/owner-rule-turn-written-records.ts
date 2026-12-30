@@ -79,18 +79,6 @@ export async function agentWrittenRecords(
   return workRecordsWritten(ledger, writer, span);
 }
 
-/** The time of the first of `lines` that says one. */
-function firstTime(
-  lines: readonly string[],
-  timeOf: (line: string) => number | null,
-): number | null {
-  for (const line of lines) {
-    const time = timeOf(line);
-    if (time !== null) return time;
-  }
-  return null;
-}
-
 /** Answers for a line written no later than `made`. */
 const madeAfter = (timeOf: (line: string) => number | null, made: number) => (line: string) => {
   const time = timeOf(line);
@@ -98,35 +86,35 @@ const madeAfter = (timeOf: (line: string) => number | null, made: number) => (li
 };
 
 /**
- * The records written while these `lines` of the transcript at `path` were recorded, each with its
- * place. They cover the time after the last line before them, up to their own last line, so
- * stretches that follow each other share no record and leave none out. `from` is where the stretch
- * starts: one read only in part covers the records of its unread start too. None when no line was
- * read or the adapter reads no line's time; a transcript that cannot be read rejects.
+ * The records written while the transcript at `path` was recorded from `from` to `end`, each with
+ * its place among `lines`, those of the stretch that were read. They cover the time after the last
+ * line before the stretch, up to its own last line, read or not, so stretches that follow each other
+ * share no record and leave none out. None when no line of the stretch says its time or the adapter
+ * reads none; a transcript that cannot be read rejects.
  */
 export async function turnWrittenRecords(input: {
   reading: KnowledgeDeliveryReading;
   path: string;
   from: number;
+  end: number;
   lines: readonly string[];
   starts: readonly number[];
   read(span: WrittenRecordsSpan): Promise<WrittenWorkRecord[]>;
 }): Promise<TurnWrittenRecord[]> {
   const { reading, lines, starts } = input;
-  const start = starts[0];
-  if (reading.lineTime === undefined || start === undefined) return [];
+  if (reading.lineTime === undefined) return [];
+  const start = starts[0] ?? input.from;
   const timeOf = (line: string) => reading.lineTime!(line);
-  const first = firstTime(lines, timeOf);
-  const until = firstTime(lines.toReversed(), timeOf);
-  if (first === null || until === null) return [];
-  const before = await findLineBefore(input.path, input.from, timeOf);
-  const written = await input.read({ since: before?.value ?? first, until });
-  if (written.length === 0) return [];
-  // Only a stretch in which something was written pays for reading every line's time.
+  const last = await findLineBefore(input.path, input.end, timeOf);
+  if (last === null || last.offset < input.from) return [];
   const times = lines.flatMap((line, at) => {
     const time = timeOf(line);
     return time === null ? [] : [{ time, start: starts[at]! }];
   });
+  const before = await findLineBefore(input.path, input.from, timeOf);
+  // A transcript's first turn has no line before it: its own first line read is where it starts.
+  const since = before?.value ?? times[0]?.time ?? last.value;
+  const written = await input.read({ since, until: last.value });
   const placed: TurnWrittenRecord[] = [];
   for (const { title, doneWhen, createdAt } of written) {
     const made = Date.parse(createdAt);

@@ -12,7 +12,7 @@ const SHORT_HASH = 9;
 
 /** What an agent does with a break it was told of. */
 const WRITTEN_BREAK_WAYS =
-  'Correct each one and commit it; a line you remove or reword needs no answer. For one you do not correct, or whose words must stand though the break is gone, run `lervo knowledge rules answer <break-id>` with one of: `--not-a-break "<why the rule, or a document it names, allows it>"`, `--corrected "<how>"`, or `--later <work record id>` for an open record that holds the correction. Add `--see <path>` for a file that shows it, or `--rule <rule-id>` for another owner rule that requires what the line does. A session that did not write the text reviews the answer against the rule and the documents it names, and any rule you named. That nearby code is written the same way is no reason.';
+  'Correct each one and commit it; a line you remove or reword needs no answer. For one you do not correct, or whose words must stand though the break is gone, run `lervo knowledge rules answer <break-id>` with one of: `--not-a-break "<why the rule, or a document it names, allows it>"`, `--corrected "<how>"`, or `--later <work record id>` for an open record that holds the correction. When the correction stands on another branch, add `--in <commit>` to `--corrected`: the review reads the file there. Add `--see <path>` for a file that shows it, or `--rule <rule-id>` for another owner rule that requires what the line does. A session that did not write the text reviews the answer against the rule and the documents it names, and any rule you named. That nearby code is written the same way is no reason.';
 
 /** Names what an answer had no room for. */
 const LIST_COMMAND = "`lervo knowledge rules breaks`";
@@ -24,7 +24,10 @@ const SAID = {
     `${count} more did not fit here. ${LIST_COMMAND} names them; no later call is denied for them.`,
   callRuns: "Do it now, in this turn. Then make this call as you meant to; it runs.",
   unanswered:
-    "Lervo (ADR-1020): these committed lines were sent back to this checkout as breaks of owner rules. They still stand, and nothing was said of them.",
+    "Lervo (ADR-1020): these committed lines break owner rules, as Lervo's check of the commits found. They still stand, and nothing was said of them.",
+  elsewhereAsked: (root: string) => `In the checkout ${root}, which this turn has left:`,
+  removedAsked: (root: string) =>
+    `In the checkout ${root}, which was removed; the branches named below still hold the lines:`,
   more: (count: number) =>
     `${count} more are asked about at a later turn's end. ${LIST_COMMAND} names them now.`,
   open: (count: number) =>
@@ -35,7 +38,9 @@ const SAID = {
   untold: (count: number) =>
     `${count} more were found and not told yet; a tool call where their commit is checked out tells them.`,
   unchecked: (kind: string) =>
-    `written_breaks_unchecked (${kind}): Lervo could not check whether this checkout still holds told breaks of owner rules that nothing was said of. The next turn's end checks once more. \`lervo knowledge rules violations\` lists every told break; correct or answer those of this checkout.`,
+    `written_breaks_unchecked (${kind}): Lervo could not check whether the session's checkouts still hold breaks of owner rules that nothing was said of. The next turn's end checks once more. \`lervo knowledge rules violations\` lists every told break; correct or answer those of your checkouts.`,
+  unsettled: (kind: string) =>
+    `written_breaks_unsettled (${kind}): Lervo could not look at, or record, how some breaks of owner rules in the session's checkouts stand after this turn. The next turn's end looks again.`,
 } as const;
 
 type StandingOf = (ruleId: string) => OwnerRuleStanding;
@@ -112,15 +117,28 @@ export function writtenDenial(
   return { text: naming(named), leftOut: new Set(ordered.slice(named).map(({ id }) => id)) };
 }
 
-/** What a held turn end asks: an answer for each told break that still stands. */
+/** The breaks of one checkout that a held turn end names. */
+export interface AskedCheckout {
+  readonly root: string;
+  readonly removed: boolean;
+  readonly breaks: readonly WrittenBreak[];
+  readonly standing: StandingOf;
+}
+
+/** What a held turn end asks: an answer for each break that still stands, `here` or elsewhere. */
 export function unansweredBlock(
-  asked: readonly WrittenBreak[],
+  here: string,
+  asked: readonly AskedCheckout[],
   more: number,
-  standing: StandingOf,
 ): string {
   return [
     SAID.unanswered,
-    ...writtenBreakLines(asked, standing),
+    ...asked
+      .filter(({ breaks }) => breaks.length > 0)
+      .flatMap(({ root, removed, breaks, standing }) => [
+        ...(root === here ? [] : [removed ? SAID.removedAsked(root) : SAID.elsewhereAsked(root)]),
+        ...writtenBreakLines(breaks, standing),
+      ]),
     ...(more === 0 ? [] : [SAID.more(more)]),
     WRITTEN_BREAK_WAYS,
   ].join("\n");
@@ -143,3 +161,7 @@ export function openBreaksText(
 /** A look for unanswered breaks that did not finish: said, never passed as none (rule_71ba2fb3). */
 export const uncheckedWrittenBreaks = (error: unknown): string =>
   SAID.unchecked(failedOpenReplayKind(error));
+
+/** A look after a turn's end that did not finish, for the hook's error output. */
+export const unsettledWrittenBreaks = (error: unknown): string =>
+  SAID.unsettled(failedOpenReplayKind(error));

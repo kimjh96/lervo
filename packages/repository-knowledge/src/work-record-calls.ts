@@ -8,7 +8,7 @@ import {
   type WorkRecord,
 } from "./work-record.js";
 import { delegateHolds } from "./work-record-for-owner.js";
-import { waitingFor, openRecords } from "./work-record-links.js";
+import { waitingFor, waitsForOthers, openRecords } from "./work-record-links.js";
 import {
   openReviews,
   shownResults,
@@ -144,6 +144,9 @@ export function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCall
   // (pli_d9c61bb4: four ends on 2026-12-07 woke nobody while a step under the record was open).
   if (calledByHandedWaitEnd(ledger, record)) return null;
   if (waitingFor(ledger, record).length === 0) return null;
+  // Another party's result calls beside steps the worker holds itself. Two approvals of
+  // 2026-12-29 stayed silent behind such a step until somebody else wrote (pli_e76f9a99).
+  if (!waitsForOthers(ledger, record) && shownResults(ledger, record).length > 0) return null;
   // Its worker answered that end with `wait --for` (pli_4dd7024c), but another party's result that
   // rides on the call is news the answer did not know of, as for a handed wait (Bora, #1459).
   const answered = ledger.waits.get(record.itemId)?.answered === true;

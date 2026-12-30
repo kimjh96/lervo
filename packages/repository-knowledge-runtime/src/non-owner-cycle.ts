@@ -108,7 +108,8 @@ export async function runNonOwnerCycle(input: {
         return captured;
       }
     : null;
-  const ownerTurns = work === null ? null : await withRepositoryKnowledgeWorkerLock(root, work);
+  const ownerTurns =
+    work === null ? null : await withRepositoryKnowledgeWorkerLock(root, "owner_turns", work);
   if (await input.mustYield()) return yielded();
   // ADR-0605: the admission rule that keeps jobs off this host settles the ones it still holds.
   const admission = repositoryKnowledgeJobAdmission(input.owner);
@@ -118,7 +119,7 @@ export async function runNonOwnerCycle(input: {
       input.storage.events.outstandingCount(REPOSITORY_KNOWLEDGE_REQUEUE_DESTINATION) >
       0
   )
-    await withRepositoryKnowledgeWorkerLock(root, async () =>
+    await withRepositoryKnowledgeWorkerLock(root, "change_job_retirement", async () =>
       retireRepositoryKnowledgeJobs({
         events: input.storage.events,
         workerId: `retire-${process.pid}`,
@@ -129,7 +130,7 @@ export async function runNonOwnerCycle(input: {
     );
   // ADR-0518: convergence checkouts are host-local, so a non-owner still retires its own.
   if (await hasConvergenceWorkspaceRetention(input.storage))
-    await withRepositoryKnowledgeWorkerLock(root, () =>
+    await withRepositoryKnowledgeWorkerLock(root, "workspace_retention", () =>
       compactConvergenceWorkspaces(input.storage),
     );
   const convergence = waitingOwnerStatus();

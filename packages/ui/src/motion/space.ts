@@ -43,10 +43,29 @@ export function spaceStep(previous: string, next: string): SpaceStep {
   return before.leaving.length > 0 && after.leaving.length === 0 ? "settle" : "none";
 }
 
-/** An element's size on an axis, as laid out now, including a running animation's value. */
+/** The edges beside an element's content on an axis, which a content box leaves out of its size. */
+const EDGES = {
+  block: ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"],
+  inline: ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"],
+} as const;
+
+/**
+ * An element's size on an axis, as laid out now, including a running animation's value, but not the
+ * scale it is drawn at. A space takes the laid-out size: read as drawn, a reply field in a view that
+ * still rose from 0.98 was 45.08 px instead of 46, and moved to its own height for nothing
+ * (pli_3802d98e). An element without a laid-out size of its own, such as one inside a line of text,
+ * has only the one it is drawn at.
+ */
 export function sizeOf(element: Element, axis: SpaceAxis): number {
   const box = element.getBoundingClientRect();
-  return axis === "block" ? box.height : box.width;
+  const drawn = axis === "block" ? box.height : box.width;
+  // An element that is not displayed still answers with the size its styles ask for.
+  if (drawn === 0) return 0;
+  const style = getComputedStyle(element);
+  const size = Number.parseFloat(axis === "block" ? style.height : style.width);
+  if (Number.isNaN(size)) return drawn;
+  if (style.boxSizing === "border-box") return size;
+  return EDGES[axis].reduce((sum, edge) => sum + (Number.parseFloat(style[edge]) || 0), size);
 }
 
 type Margins = readonly [number, number];

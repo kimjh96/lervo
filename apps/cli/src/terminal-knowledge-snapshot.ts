@@ -7,7 +7,7 @@ import { readRepositoryFile } from "@lervo/context";
 import { loadProjectManifest } from "@lervo/project";
 import {
   loadRepositoryKnowledgePolicy,
-  scanConfiguredRepositoryKnowledge,
+  snapshotConfiguredKeepingFiles,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -103,7 +103,8 @@ async function writeKnowledgeSnapshotCache(
 /**
  * Knowledge snapshot identity is a pure function of repository bytes and policy, so it is cached by
  * the exact repository revision. Stop prefetches it for the post-turn bytes; a revision mismatch
- * recomputes it, and a concurrent edit during the scan is never cached.
+ * recomputes it, reading only what changed since the kept readings (ADR-1107), and a concurrent edit
+ * during the scan is never cached.
  */
 export async function terminalKnowledgeSnapshotId(
   root: string,
@@ -120,7 +121,7 @@ export async function terminalKnowledgeSnapshotId(
     cached.policyId === policy.policyId
   )
     return cached.sourceSnapshotId;
-  const { scan } = await scanConfiguredRepositoryKnowledge(root);
+  const snapshotId = await snapshotConfiguredKeepingFiles(root);
   const directory = await cacheDirectory(root);
   // The confirmation ignores the hook's deadline: a prompt whose scan overran still caches it, so
   // the next prompt in a cold checkout, such as a new linked worktree, finds it ready.
@@ -133,11 +134,11 @@ export async function terminalKnowledgeSnapshotId(
       repositoryRevision,
       projectId: manifest.projectId,
       policyId: policy.policyId,
-      sourceSnapshotId: scan.snapshotId,
+      sourceSnapshotId: snapshotId,
     };
     await writeKnowledgeSnapshotCache(root, directory, value);
   }
-  return scan.snapshotId;
+  return snapshotId;
 }
 
 /**

@@ -195,10 +195,17 @@ describe("the turn after one that never reached convergence (ADR-1053)", () => {
   it("leaves the order as it was when another worker holds the repository", async () => {
     const { turn, root } = await repository();
     const keptOut = async () => {
-      const held = await withRepositoryKnowledgeWorkerLock(root, () => turn());
+      const held = await withRepositoryKnowledgeWorkerLock(root, "continuity", () => turn());
       return held.status === "processed" ? held.result : null;
     };
-    expect(await keptOut()).toMatchObject({ steps: ["skills"], outcome: { status: "busy" } });
+    expect(await keptOut()).toEqual({
+      steps: ["skills"],
+      outcome: {
+        status: "busy",
+        reason: "knowledge_worker_lock_held",
+        heldBy: { pid: process.pid, work: "continuity" },
+      },
+    });
     expect((await turn()).steps).toEqual(NORMAL);
 
     await turn({ givesWayAfter: "intake" });

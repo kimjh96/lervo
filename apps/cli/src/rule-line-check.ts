@@ -92,6 +92,7 @@ async function writtenIn(
       reading: input.reading,
       path: input.transcriptPath,
       from: words.start,
+      end: words.end,
       lines: words.lines,
       starts: words.starts,
     });
@@ -144,6 +145,9 @@ async function judged(
       transcript: {
         lines: words.lines,
         starts: words.starts,
+        // `words.start` is the stretch's, whose first words may be skipped; nothing before the first
+        // line read was judged, so no send-back delivered before it is settled by this stretch.
+        from: words.starts[0] ?? words.end,
         end: words.end,
         earlierNotRead: words.skipped > 0,
       },
@@ -158,6 +162,7 @@ async function judged(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "line_check",
       ...bound.judge,

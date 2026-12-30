@@ -14,7 +14,7 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "@lervo/design-tokens";
-import { reducedMotion } from "@lervo/ui";
+import { Text, reducedMotion } from "@lervo/ui";
 
 import type { LineContent, SentencePart } from "../../model/line-content";
 import { fitsIn } from "../../model/line-fit";
@@ -30,7 +30,7 @@ import {
 import { fadedBelow, playCrossing } from "../clause-crossing";
 import { cancelStarted } from "./started-animations";
 import styles from "../status-sentence.module.css";
-import { ClauseWords } from "../ClauseWords";
+import { ClauseWords, toneOf } from "../ClauseWords";
 import { ClauseCrossing } from "../ClauseCrossing";
 import { ClauseComma } from "../ClauseComma";
 
@@ -59,19 +59,23 @@ function useShownTone(
 }
 
 /**
- * Whether the room cuts the words `sentence` shows, measured on them: while they dwell or cross,
- * the records, and the form `cut` was measured for, already say something else. Its first words are
- * that form's, and a sentence that crosses keeps what it last showed.
+ * The clause whose words the room cuts in what `sentence` shows, or null, measured on them: while
+ * they dwell or cross, the records, and the form `cut` was measured for, already say something else.
+ * Its first words are that form's, and a sentence that crosses keeps what it last showed.
  */
 function useShownCut(sentence: RefObject<HTMLSpanElement | null>, phase: Phase, cut: boolean) {
-  const [shownCut, setShownCut] = useState(cut);
+  const [shownCut, setShownCut] = useState(
+    cut && phase.kind === "still" ? (phase.items.at(-1) ?? null) : null,
+  );
   useLayoutEffect(() => {
     const shown = sentence.current;
     if (phase.kind !== "still" || shown === null) return;
     const measure = () => {
       const room = shown.getBoundingClientRect();
-      const end = shown.lastElementChild?.getBoundingClientRect().right ?? room.left;
-      setShownCut(!fitsIn(end - room.left, room.width));
+      const at = [...shown.children].findIndex(
+        (clause) => !fitsIn(clause.getBoundingClientRect().right - room.left, room.width),
+      );
+      setShownCut(phase.items[at] ?? null);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -182,19 +186,26 @@ export function Clauses(props: {
   }, [phase]);
 
   if (phase.kind === "crossing")
-    return <ClauseCrossing phase={phase} cut={props.cut} shownCut={shownCut} ref={sentence} />;
+    return (
+      <ClauseCrossing phase={phase} cut={props.cut} shownCut={shownCut !== null} ref={sentence} />
+    );
   return (
-    <span ref={sentence} className={styles.sentence} data-cut={shownCut ? "" : undefined}>
+    // The browser draws the ellipsis in this box's color, so it has that of the words it cuts.
+    <Text
+      ref={sentence}
+      tone={toneOf(shownCut?.kind ?? "work")}
+      className={shownCut === null ? styles.sentence : `${styles.sentence} ${styles.cut}`}
+    >
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <ClauseComma show={item.comma} />
           <span data-words="">
-            <ClauseWords kind={item.kind} still={shownCut}>
+            <ClauseWords kind={item.kind} still={shownCut !== null}>
               {item.text}
             </ClauseWords>
           </span>
         </span>
       ))}
-    </span>
+    </Text>
   );
 }

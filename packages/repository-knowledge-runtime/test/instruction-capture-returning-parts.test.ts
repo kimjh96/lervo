@@ -28,6 +28,7 @@ import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
+import { readRuleProfileVersion } from "../src/knowledge-rule-profile-versions.js";
 import { ruleEndings, rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
@@ -55,6 +56,8 @@ const OTHER_SENTENCE = "Keep hooks under two seconds.";
 const fillerId = `rule_${"a".repeat(24)}`;
 const DATED = "Date each note.";
 const FILLER = `Keep each note under a page. ${DATED}`;
+/** Long enough for the clock to give the next words a later time. */
+const moment = () => new Promise((resolve) => setTimeout(resolve, 5));
 const pathOf = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
 const ruleFile = (ruleId: string, title: string, body: string) =>
   `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${ruleId}\n---\n\n# ${title}\n\n${body}\n`;
@@ -248,6 +251,20 @@ async function scene(input: {
               : { toState: "superseded", reason: "conflict_check", supersededBy: laterId }),
             by: "lervo",
             evidenceRefs: [sha256("evidence")],
+          },
+        }),
+      ),
+    /** The owner ends a rule that another had already replaced. */
+    retireReplaced: () =>
+      inStore((store) =>
+        changeKnowledgeRule(store, {
+          ruleId,
+          request: {
+            kind: "state",
+            toState: "retired",
+            reason: "owner_said",
+            by: "owner",
+            evidenceRefs: [],
           },
         }),
       ),
@@ -572,18 +589,7 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
   it("asks for words later than each ending of a rule taken back once it was replaced", async () => {
     const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
     await f.endWhole("superseded");
-    await f.inStore((store) =>
-      changeKnowledgeRule(store, {
-        ruleId: f.ruleId,
-        request: {
-          kind: "state",
-          toState: "retired",
-          reason: "owner_said",
-          by: "owner",
-          evidenceRefs: [],
-        },
-      }),
-    );
+    await f.retireReplaced();
 
     expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
       instructionCandidateCount: 0,
@@ -593,18 +599,7 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
   it("asks for words later than the last ending, not only than the rule that replaced it", async () => {
     const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
     await f.endWhole("superseded");
-    await f.inStore((store) =>
-      changeKnowledgeRule(store, {
-        ruleId: f.ruleId,
-        request: {
-          kind: "state",
-          toState: "retired",
-          reason: "owner_said",
-          by: "owner",
-          evidenceRefs: [],
-        },
-      }),
-    );
+    await f.retireReplaced();
 
     // Said after the later rule, and before the owner ended the replaced one for good.
     expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
@@ -714,6 +709,95 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       instructionCandidateCount: 0,
     });
     expect(await f.inForce()).toBe(false);
+  });
+
+  /** The states of the rule's profile versions, newest first, each with its content. */
+  const versionsOf = (f: Awaited<ReturnType<typeof scene>>) =>
+    f.inStore((store) =>
+      Promise.all(
+        (readKnowledgeStore(store).history.get(knowledgeRuleProfileItemId(f.ruleId)) ?? [])
+          .toReversed()
+          .map(async ({ contentHash }) => ({
+            contentHash: contentHash!,
+            state: (await readRuleProfileVersion(store, contentHash!)).profile!.state,
+          })),
+      ),
+    );
+
+  it("keeps an ended rule over for words said before it ended, though that version does not read", async () => {
+    const f = await scene({ over: "ended" });
+    await moment();
+    const between = new Date();
+    await moment();
+    await f.endWhole("retired");
+    const [ended] = await versionsOf(f);
+    await loseContent(ended!.contentHash);
+
+    expect(await f.capture({ turn: AGAIN, at: between })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+    expect(await f.inForce()).toBe(false);
+  });
+
+  describe.each([
+    ["replaced", ["superseded", "active"]],
+    ["replaced and then retired", ["retired", "superseded", "active"]],
+  ] as const)("that was %s, with one version that does not read", (_how, states) => {
+    /** The rule out of force, and its newest version of the state `lost` gone from the disk. */
+    const damaged = async (lost: string) => {
+      const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+      await f.endWhole("superseded");
+      if (states.length > 2) await f.retireReplaced();
+      const versions = await versionsOf(f);
+      expect([...new Set(versions.map(({ state }) => state))]).toEqual(states);
+      await loseContent(versions.find(({ state }) => state === lost)!.contentHash);
+      await moment();
+      return f;
+    };
+    /** The owner says a rule now, so its words are later than every word before. */
+    const sayNow = async (f: Awaited<ReturnType<typeof scene>>, ruleId: string, words: string) => {
+      await moment();
+      await recordRuleSource(f.root, sourceOf(ruleId, words, new Date().toISOString()));
+      await moment();
+    };
+
+    it.each(states)("keeps it over for words older than the later rule's: %s", async (lost) => {
+      const f = await damaged(lost);
+      const between = new Date();
+      await sayNow(f, laterId, `${LATER_SENTENCE} Again.`);
+
+      await f.capture({ turn: AGAIN, at: between });
+
+      expect(await f.inForce()).toBe(false);
+      expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    });
+
+    it.each(states)("puts it in force for words said after every rule: %s", async (lost) => {
+      const f = await damaged(lost);
+
+      expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
+      expect(await f.apply()).toMatchObject({ status: "applied" });
+
+      expect(await f.inForce()).toBe(true);
+    });
+
+    it.each(states)("does not count a rule stored since as its end: %s", async (lost) => {
+      const f = await damaged(lost);
+      const between = new Date();
+      await sayNow(f, otherId, OTHER_SENTENCE);
+      await f.inStore((store) =>
+        writeOwnerKnowledgeRule(store, {
+          statementId: "kinstruction_other",
+          ruleId: otherId,
+          text: ruleFile(otherId, "Slower hooks", OTHER_SENTENCE),
+          supersedes: [],
+        }),
+      );
+
+      expect(await f.capture({ turn: AGAIN, at: between })).toMatchObject({
+        instructionCandidateCount: 1,
+      });
+    });
   });
 
   it("asks for words later than the last of two endings with a time in force between", async () => {

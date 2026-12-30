@@ -25,7 +25,10 @@ vi.mock("@lervo/repository-knowledge-runtime", () => ({
   repositoryHeadIdentity: ports.head,
 }));
 
-import { prefetchResidentProjections } from "../src/resident-projection-prefetch.js";
+import { prefetchResidentProjections as prefetch } from "../src/resident-projection-prefetch.js";
+
+const keepReadings = vi.fn();
+const prefetchResidentProjections = (checkout: string) => prefetch(checkout, null, keepReadings);
 
 let root = 0;
 let cache: string | null;
@@ -49,7 +52,7 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   const checkout = `/fixture-${root}`;
   await prefetchResidentProjections(checkout);
   await settle();
-  expect(ports.snapshot).toHaveBeenCalledWith(checkout, "sha256:after-commit");
+  expect(ports.snapshot).toHaveBeenCalledExactlyOnceWith(checkout, "sha256:after-commit");
   // Nothing moved: no scan. An index rewrite alone (git status, git add) is no commit either.
   ports.head.mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null, index: ["9", "9"] });
   await prefetchResidentProjections(checkout);
@@ -132,7 +135,11 @@ it("records the lifecycle again once the recorded one is earlier and an hour old
   ports.recorded.mockResolvedValue(recordedAgo(HOUR + 60_000));
   await prefetchResidentProjections(`/fixture-${root}`);
   await settle();
-  expect(ports.record).toHaveBeenCalledExactlyOnceWith(`/fixture-${root}`, "sha256:after-commit");
+  expect(ports.record).toHaveBeenCalledExactlyOnceWith(
+    `/fixture-${root}`,
+    "sha256:after-commit",
+    keepReadings,
+  );
 });
 
 it("tries a checkout's lifecycle once an hour even when nothing was kept", async () => {

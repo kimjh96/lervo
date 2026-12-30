@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -10,7 +10,6 @@ import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import { judgeOwnerRuleTurn, type OwnerRuleTurnAsk } from "../src/owner-rule-turn-judge.js";
 import {
   readTurnTranscript,
-  TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentScope,
 } from "../src/owner-rule-turn-evidence.js";
@@ -29,6 +28,7 @@ import {
   noteUnrecordedTurnJudgment,
   readUnrecordedTurnJudgments,
 } from "../src/owner-rule-turn-judgment-misses.js";
+import { TURN_LINE_BYTES } from "../src/turn-transcript-chunks.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -601,6 +601,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
       status: "judged",
       rules: [],
       violations: [],
+      promises: [],
       places: null,
     });
     expect(called).toBe(false);
@@ -621,7 +622,13 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     ];
     const evidence = turnJudgmentEvidence({
       reading: claudeKnowledge,
-      transcript: { lines, starts: lines.map((_, at) => at), end: 0, earlierNotRead: false },
+      transcript: {
+        lines,
+        starts: lines.map((_, at) => at),
+        from: 0,
+        end: 0,
+        earlierNotRead: false,
+      },
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
@@ -653,7 +660,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     ];
     const evidence = turnJudgmentEvidence({
       reading: claudeKnowledge,
-      transcript: { lines, starts: [10, 20, 30], end: 40, earlierNotRead: false },
+      transcript: { lines, starts: [10, 20, 30], from: 10, end: 40, earlierNotRead: false },
       lastMessage: "통과했어요.",
       executionRoot: "/repo",
       openWork: [],
@@ -677,6 +684,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
           assistant("b2", { type: "tool_use", name: "Bash", input: { command: "ls" } }),
         ],
         starts: [0, 1],
+        from: 0,
         end: 0,
         earlierNotRead: false,
       },
@@ -703,6 +711,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         }),
       ],
       starts: [0, 1],
+      from: 0,
       end: 0,
       earlierNotRead: false,
     };
@@ -739,6 +748,7 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         transcript: {
           lines: [assistant("m1", { type: "text", text: "Hidden." })],
           starts: [0],
+          from: 0,
           end: 0,
           earlierNotRead: false,
         },
@@ -750,24 +760,93 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
   });
 
-  it("reads at most the last 1 MiB of a turn, whole lines only, and says so", async () => {
-    const root = await temporaryRoot();
-    const path = resolve(root, "session.jsonl");
-    const filler = `${JSON.stringify({ type: "user", message: { content: "y".repeat(1000) } })}\n`;
-    const body = filler.repeat(Math.ceil((TURN_TRANSCRIPT_BYTES + 5_000) / filler.length));
-    const last = `${assistant("m9", { type: "text", text: "끝났어요." })}\n`;
-    await writeFile(path, body + last);
-    const read = await readTurnTranscript(path, 0);
-    expect(read?.earlierNotRead).toBe(true);
-    expect(read?.lines.every((line) => line === "" || JSON.parse(line) !== null)).toBe(true);
-    const [message] = claudeKnowledge.turnMessages!(read!.lines);
-    expect(message).toEqual({ kind: "text", text: "끝났어요.", line: read!.lines.length - 2 });
-    // Each line read is placed at its own byte offset; the filler is ASCII, so bytes are characters.
-    expect(read!.starts[message!.line]).toBe(body.length);
-    expect(read!.starts[0]! % filler.length).toBe(0);
-    expect(read!.starts[0]).toBeGreaterThanOrEqual(
-      body.length + last.length - TURN_TRANSCRIPT_BYTES,
+  it("reads a turn of many MiB from its first message, past the lines that are not the agent's", async () => {
+    const path = resolve(await temporaryRoot(), "session.jsonl");
+    const call = (id: string) =>
+      assistant(id, { type: "tool_use", name: "Bash", input: { command: `echo ${id}` } });
+    const output = JSON.stringify({ type: "user", message: { content: "출".repeat(200_000) } });
+    const lines = [
+      assistant("m1", { type: "text", text: "First English." }),
+      call("c1"),
+      ...Array.from({ length: 5 }, () => output),
+      call("c2"),
+      assistant("m2", { type: "text", text: "끝났어요." }),
+    ];
+    await writeFile(path, `${lines.join("\n")}\n`);
+    const { size } = await stat(path);
+    expect(size).toBeGreaterThan(2 * 1024 * 1024);
+    const read = await readTurnTranscript(claudeKnowledge, path, 0);
+    const place = (at: number) => Buffer.byteLength(lines.slice(0, at).join("\n")) + (at ? 1 : 0);
+    expect(read).toEqual({
+      lines: [lines[0], lines[1], lines[7], lines[8]],
+      starts: [0, 1, 7, 8].map(place),
+      from: 0,
+      end: size,
+      earlierNotRead: false,
+    });
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: read,
+      lastMessage: null,
+      executionRoot: "/repo",
+      openWork: [],
+      records: [],
+    });
+    expect(evidence).toMatchObject({
+      messages: ["First English.", "끝났어요."],
+      actions: ['Bash {"command":"echo c1"}', 'Bash {"command":"echo c2"}'],
+      earlierTurnNotRead: false,
+      places: { from: 0, messages: [0, place(8)], actions: [place(1), place(7)] },
+    });
+    // A later start leaves out what stands before it, and still says it read its whole stretch.
+    expect(await readTurnTranscript(claudeKnowledge, path, place(2))).toMatchObject({
+      starts: [place(7), place(8)],
+      from: place(2),
+      earlierNotRead: false,
+    });
+    expect(await readTurnTranscript(claudeKnowledge, "relative.jsonl", 0)).toBeNull();
+  });
+
+  it("says that a turn was not read whole when one of its lines was passed over", async () => {
+    const path = resolve(await temporaryRoot(), "session.jsonl");
+    const last = assistant("m9", { type: "text", text: "끝났어요." });
+    await writeFile(path, `${"x".repeat(TURN_LINE_BYTES + 1)}\n${last}\n`);
+    // What was passed over is not known to hold no message, so what was read starts after it.
+    expect(await readTurnTranscript(claudeKnowledge, path, 0)).toMatchObject({
+      lines: [last],
+      from: TURN_LINE_BYTES + 2,
+      earlierNotRead: true,
+    });
+  });
+
+  it("shows the newest actions when they do not all fit, and counts the others", () => {
+    const lines = Array.from({ length: 40 }, (_, at) =>
+      assistant(`b${at}`, {
+        type: "tool_use",
+        name: "Bash",
+        input: { command: `${at} `.padEnd(400, "x") },
+      }),
     );
-    expect(await readTurnTranscript("relative.jsonl", 0)).toBeNull();
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: {
+        lines,
+        starts: lines.map((_, at) => at),
+        from: 0,
+        end: 40,
+        earlierNotRead: false,
+      },
+      lastMessage: "마쳤어요.",
+      executionRoot: "/repo",
+      openWork: [],
+      records: [],
+    });
+    // 26 actions of 300 characters fit 8,000.
+    expect(evidence.actionsNotShown).toBe(14);
+    expect(evidence.actions.map((text) => Number(/"(\d+) /u.exec(text)![1]))).toEqual(
+      Array.from({ length: 26 }, (_, at) => at + 14),
+    );
+    expect(evidence.actionsCut).toEqual(evidence.actions.map((_, at) => at));
+    expect(evidence.places?.actions).toEqual(Array.from({ length: 26 }, (_, at) => at + 14));
   });
 });

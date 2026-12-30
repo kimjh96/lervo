@@ -31,6 +31,8 @@ export interface CliIo {
    * handed is the one delivered, once it settles.
    */
   answer?: (stdout: string | Promise<string>) => void;
+  /** Whether the hook process that asked the context server still waits; its own always does. */
+  awaited?: () => boolean;
 }
 
 export interface CliServices {

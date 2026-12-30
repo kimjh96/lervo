@@ -50,7 +50,7 @@ import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-c
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import {
-  readAgentMemoryOwnersAttention,
+  readAgentMemoryRowsAttention,
   readKnowledgeStoreFoldAttention,
 } from "./knowledge-store-fold-attention.js";
 import { readStoppedPreparationAttention } from "./stopped-preparation-attention.js";
@@ -203,7 +203,7 @@ async function readStoreUpkeepIssues(
     // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
     readKnowledgeStoreFoldAttention(repositoryRoot),
     // pli_dd8c5c87: owners of agents' memory that are not kept, so every read opens every text.
-    readAgentMemoryOwnersAttention(repositoryRoot),
+    readAgentMemoryRowsAttention(repositoryRoot),
     // ADR-0838: what queries and lints that were stopped could not keep for the next one.
     readStoppedPreparationAttention([repositoryRoot, checkoutRoot]),
     readUnreadIntegrationAttention(repositoryRoot),

@@ -61,6 +61,8 @@ export interface FreshnessCycleState {
       reason: string;
       /** Additive (ADR-1070): what kept the evidence from being whole, and at which paths. */
       gaps?: FreshnessEvidenceGap[];
+      /** Additive (ADR-1125): a smaller question of the document is asked in place of this one. */
+      narrowed?: true;
     }
   >;
   /** Additive (ADR-0561): findings Lervo holds as its own debt, with their backoff. */

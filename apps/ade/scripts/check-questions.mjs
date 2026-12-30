@@ -1,13 +1,13 @@
 // The questions check (Lervo ADE sessions, "Questions"; approved mockup "B", pli_bfbc69c6). It
-// builds the page of `harness/questions`, opens it in a headless WebKit, and shows each scene of the
+// builds the page of `test/harness/questions`, opens it in a headless WebKit, and shows each scene of the
 // mockup in light and dark: two agents asking at once, a question waiting two hours, a late answer,
 // and a withdrawn question. The card must stand docked above the reply card, show one question at
 // a time, send nothing until the last question's "Send answers", then send all of an agent's
 // answers at once; and the conversation must keep one line where each agent asked. The reply card
 // under it must stay open while the pointer presses its button with the caret in its field, so the
 // press reaches stop, or send for an image alone (Orin, pli_c8cb2628). A reply sent from it must
-// leave it at once, go out once, and never be lost (pli_fb1cfe3a). A message shows the images its own
-// session keeps (pli_e70194ee). Images that were not sent come back after the app ended
+// leave it at once, go out once, and never be lost (pli_fb1cfe3a), also when the app is killed right
+// after the press (pli_b62373d6). A message shows the images its own session keeps (pli_e70194ee). Images that were not sent come back after the app ended
 // (pli_a896cec3). The page is held to the app window's content security policy, so an image shows
 // while it is prepared only if the window would show it (pli_8ed48fc0). Each check waits for the reports
 // of what the policy refused before it is judged, and two checks that end on a refused request must
@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { cardRecallChecks } from "./card-recall-checks.mjs";
 import { keptFileChecks } from "./kept-file-checks.mjs";
 import { imagePreviewChecks } from "./image-preview-checks.mjs";
 import { keptImageChecks } from "./kept-image-checks.mjs";
@@ -300,6 +301,7 @@ for (const theme of ["light", "dark"]) {
   Object.assign(checks, questionFocusChecks(theme, { show, settle, card }));
   Object.assign(checks, replyCardChecks(theme, { show, settle }));
   Object.assign(checks, replySendingChecks(theme, { show, settle, shoot }));
+  Object.assign(checks, cardRecallChecks(theme, { show, settle, shoot }));
   Object.assign(checks, messageImageChecks(theme, { show, settle, shoot }));
   Object.assign(checks, imagePreviewChecks(theme, { show, settle, shoot }));
   Object.assign(checks, keptImageChecks(theme, { show, settle, shoot }));

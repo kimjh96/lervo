@@ -14,7 +14,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { firstStopEntry } from "./turn-judgment-first-entry.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
-import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
+import { judgedPromiseWork, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { noteUnrecorded, record } from "./turn-judgment-record.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import { sendBackRecorded } from "./turn-judgment-send-back.js";
@@ -180,6 +180,12 @@ async function afterHoldStretch(
   return { reason: null, transcript, stretch };
 }
 
+/** What judging a turn whole again confirmed for a rule its first judgment confirmed nothing of. */
+const heldByNothing = (rejudged: TurnJudgmentEntry, first: TurnJudgmentEntry) =>
+  rejudged.violations.filter(
+    (violation) => !first.violations.some((held) => held.ruleId === violation.ruleId),
+  );
+
 async function judgeAfterHold(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
@@ -248,6 +254,7 @@ async function judgeAfterHold(
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
+    strongModel: bound.strongModel,
     call: {
       source: "turn_after_hold",
       ...bound.judge,
@@ -295,6 +302,7 @@ async function judgeAfterHold(
         stretch,
         rules: judged,
         judgment: result.judgment,
+        work: judgedPromiseWork(work, agent, now.toISOString()),
         send: result.judgment.status === "judged" ? result.judgment.violations : [],
       });
   };
@@ -323,9 +331,8 @@ async function judgeAfterHold(
       stretch: rejudged.transcript,
       rules: judged,
       judgment: result.judgment,
-      send: rejudged.violations.filter(
-        (violation) => !first.violations.some((held) => held.ruleId === violation.ruleId),
-      ),
+      work: judgedPromiseWork(work, agent, first.at),
+      send: heldByNothing(rejudged, first),
     });
   await correction(later);
 }

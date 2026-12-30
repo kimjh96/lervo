@@ -228,7 +228,8 @@ export interface KnowledgeDeliveryReading {
   /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
-   * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot
+   * that does not read contributes nothing. A line that gives nothing when read alone gives nothing
+   * among others either, so a caller may leave it out and keep a long turn within memory. Absent for a provider whose transcript Lervo cannot
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];

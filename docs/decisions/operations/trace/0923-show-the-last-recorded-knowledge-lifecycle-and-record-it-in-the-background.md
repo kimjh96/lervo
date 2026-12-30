@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what attention does when no entry matches its revision)
-Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health)
+Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here)
 Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`, `pli_acaa8509`
 
 ## Context

@@ -1,5 +1,7 @@
 # 2026-09-23 Kael sparse-workstream admission recovery
 
+> Historical: [ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord and the Node-hosted conversation service. This page records the installed observations made before that.
+
 ## Failure and canonical-history boundary
 
 Three recent human-authored Kael requests selected `supervision_goal_request` with provider-observed `gpt-6-sol`. Each ended with `response_effect_unconfirmed` after the installed responder raised `supervision_admission_unconfirmed`.

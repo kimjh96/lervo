@@ -309,12 +309,6 @@
       }
     }
   ],
-  "conversation.background.listLabel": [
-    {
-      "type": 0,
-      "value": "Work left running"
-    }
-  ],
   "conversation.background.unconfirmed": [
     {
       "type": 0,
@@ -1666,16 +1660,6 @@
       "value": "Lervo could not check your last message for mentions, so only the conversation's lead received it."
     }
   ],
-  "conversation.status.backgroundCount": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " in background"
-    }
-  ],
   "conversation.status.clause": [
     {
       "type": 1,
@@ -1696,12 +1680,6 @@
       "value": ", "
     }
   ],
-  "conversation.status.inBackground": [
-    {
-      "type": 0,
-      "value": "In background"
-    }
-  ],
   "conversation.status.more": [
     {
       "type": 1,
@@ -1710,6 +1688,16 @@
     {
       "type": 0,
       "value": " more"
+    }
+  ],
+  "conversation.status.moreWaiting": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " more waiting"
     }
   ],
   "conversation.status.needCount": [
@@ -1762,6 +1750,28 @@
     {
       "type": 0,
       "value": "Retrying"
+    }
+  ],
+  "conversation.status.waiting": [
+    {
+      "type": 0,
+      "value": "Waiting"
+    }
+  ],
+  "conversation.status.waitingCount": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " waiting"
+    }
+  ],
+  "conversation.status.waitingListLabel": [
+    {
+      "type": 0,
+      "value": "Agents waiting"
     }
   ],
   "conversation.status.working": [
@@ -3266,6 +3276,18 @@
     {
       "type": 0,
       "value": "Planned or applied a document's split"
+    }
+  ],
+  "lervo.command.knowledge.unlinked": [
+    {
+      "type": 0,
+      "value": "Listed documents nothing links to"
+    }
+  ],
+  "lervo.command.knowledge.unlinked.alone": [
+    {
+      "type": 0,
+      "value": "Kept why a document stands alone"
     }
   ],
   "lervo.command.knowledge.web.stats": [

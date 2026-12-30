@@ -29,6 +29,8 @@ export interface FreshnessPlanEntry {
   currentDocumentPath?: string;
   explanation?: string;
   assessmentAgrees?: boolean;
+  /** The no-change reviewer's words; a fixed sentence when absent. */
+  assessmentExplanation?: string;
   /** The nth no-change review for the document answers with the nth mode; then `assessmentAgrees`. */
   assessmentSequence?: Array<"agree" | "disagree" | "invalid">;
   /** `omit` reports no usage for the no-change review. */
@@ -101,13 +103,19 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
     /**
      * ADR-0716: queues one suspicion for the last commit, as the resident does for a commit no
      * turn end checked; the freshness stage reads findings only from this queue. Each target is
-     * one `path_changed` reason at `line`; line 0 puts the evidence in another document.
+     * one reason of the given kind at `line`; line 0 puts the evidence in another document.
      */
     async queueSuspicion(
       documentPath: string,
       target: string | readonly string[],
       via: string | null = null,
       line = 3,
+      reason:
+        | "path_changed"
+        | "linked_summary_changed"
+        | "linked_document_suspect"
+        | "amended"
+        | "target_superseded" = "path_changed",
     ) {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const baseRevision = (await git(["rev-parse", "HEAD^"])).trim();
@@ -129,7 +137,7 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
               documentPath,
               summary: false,
               reasons: (typeof target === "string" ? [target] : target).map((path) => ({
-                reason: "path_changed",
+                reason,
                 target: `path:${path}`,
                 line,
                 via,
@@ -151,6 +159,7 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
         task: string;
         document: string | null;
         regeneration?: string | null;
+        regenerationReasons?: string[];
         offersIdentifiers?: boolean;
         sourceFields?: string[];
         page?: { number: number; count: number } | null;
@@ -175,6 +184,7 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
                 task: string;
                 document: string | null;
                 regeneration?: string | null;
+                regenerationReasons?: string[];
                 offersIdentifiers?: boolean;
                 sourceFields?: string[];
                 page?: { number: number; count: number } | null;
