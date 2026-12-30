@@ -563,6 +563,70 @@ describe("a correction that stands on another branch (ADR-1123)", () => {
     expect(await historyAt("merged")).toBe("stood");
   });
 
+  it.each([
+    ["a comment after it, then taken out", "wait(500);", "wait(500); // slow", ""],
+    ["a word before it, then taken out", "wait(500);", "await wait(500);", ""],
+    [
+      "a condition around it, then named",
+      "wait(500);",
+      "if (slow) { wait(500); }",
+      "if (slow) { wait(S); }",
+    ],
+    [
+      "two lines, words after them, then other lines",
+      "wait(500,\n  then);",
+      "wait(500,\n  then); // slow",
+      "wait(S);",
+    ],
+    [
+      "two lines, one of them changed",
+      "wait(500,\n  then);",
+      "wait(500,\n  next);",
+      "wait(500,\n  next);",
+    ],
+  ])("sees that the line stood through a change that gave it %s", async (_, line, grown, last) => {
+    const { root } = await leftBehind();
+    git(root, "checkout", "--quiet", "-b", "grown", "main~1");
+    await commit(root, `top();\n${line}\nend();`);
+    const wrote = git(root, "rev-parse", "HEAD").trim();
+    await commit(root, `top();\n${grown}\nend();`);
+    if (last !== grown) await commit(root, `top();\n${last}\nend();`);
+    const place = { commit: wrote, path: "src/a.ts", quote: line };
+    expect(await lineHistoryAt(root, place, "grown")).toBe("stood");
+  });
+
+  it("does not take a change beside several lines for one of them, where a merge left them out", async () => {
+    const { root } = await leftBehind();
+    git(root, "checkout", "--quiet", "-b", "beside", "main~1");
+    await commit(root, "a();\nwait(500,\n  then);\nb();\nend();");
+    const wrote = git(root, "rev-parse", "HEAD").trim();
+    git(root, "branch", "other");
+    await commit(root, "a2();\nwait(500,\n  then);\nb2();\nend();");
+    git(root, "checkout", "--quiet", "other");
+    await commit(root, "a();\nwait(500,\n  then);\nb();\nend2();");
+    git(root, "merge", "--quiet", "--no-commit", "--strategy", "ours", "beside");
+    await commit(root, "a2();\nb2();\nend2();");
+    const place = { commit: wrote, path: "src/a.ts", quote: "wait(500,\n  then);" };
+    expect(git(root, "rev-list", "--count", "--merges", "HEAD").trim()).toBe("1");
+    expect(await lineHistoryAt(root, place, "other")).toBe("unknown");
+  });
+
+  it("does not take one of several lines, or the lines apart, for all of them", async () => {
+    const { root } = await leftBehind();
+    git(root, "checkout", "--quiet", "-b", "several", "main~1");
+    await commit(root, "wait(500,\n  then);");
+    const place = {
+      commit: git(root, "rev-parse", "HEAD").trim(),
+      path: "src/a.ts",
+      quote: "wait(500,\n  then);",
+    };
+    git(root, "checkout", "--quiet", "-b", "apart", "main~1");
+    await commit(root, "other(\n  then);");
+    await commit(root, "wait(500,\nother(\n  then);");
+    await commit(root, "other();");
+    expect(await lineHistoryAt(root, place, "apart")).toBe("never_stood");
+  });
+
   it("tells a long line by all of it, not by how it starts", async () => {
     const { root } = await leftBehind();
     const start = "// a long line of prose ".repeat(40);

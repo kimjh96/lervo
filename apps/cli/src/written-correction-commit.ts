@@ -68,15 +68,23 @@ export async function correctionCommit(
 }
 
 /**
- * Whether a change `git log --patch` tells of added or took out `line` as a whole, not as a part of
- * another line. A `line` of several, for words that span them, counts by any of them: the search
- * that found the change already matched all.
+ * Whether a change `git log --patch` tells of took out `line` as a whole, not as a part of another
+ * line. For words that span lines, `line` is several, which stood one after the other; the patch
+ * then has to show as many lines around each change, less one.
  */
-function changesLine(patch: string, line: string): boolean {
-  const parts = new Set(line.split("\n").map((part) => part.trim()));
-  return patch
-    .split("\n")
-    .some((said) => (said[0] === "+" || said[0] === "-") && parts.has(said.slice(1).trim()));
+function takesOut(patch: string, line: string): boolean {
+  const parts = line.split("\n").map((part) => part.trim());
+  const hunks = patch.split(/^diff /mu).flatMap((file) => file.split(/^@@ .*$/mu).slice(1));
+  return hunks.some((hunk) => {
+    const before = hunk.split("\n").filter((said) => said[0] === " " || said[0] === "-");
+    return before.some((_, at) => {
+      const there = before.slice(at, at + parts.length);
+      return (
+        parts.every((part, index) => there[index]?.slice(1).trim() === part) &&
+        there.some((said) => said[0] === "-")
+      );
+    });
+  });
 }
 
 /** The file as `commit` holds it; null when that commit, or the file in it, does not read. */
@@ -85,10 +93,10 @@ const fileAt = (root: string, commit: string, path: string, deadlineAt: number) 
 
 /**
  * Whether the break's line stood in its file in the history of `commit`: it is there still, or a
- * change after the break added it or took it out. The line is read whole, as the break's commit
- * wrote it, since the same words may stand elsewhere in the file for another reason. A history that
- * holds that commit and shows neither lost the line where a merge left it out, so it is `unknown`:
- * nothing there shows a correction.
+ * change after the break took it out. The line is read whole, as the break's commit wrote it, since
+ * the same words may stand elsewhere in the file for another reason. A history that holds that
+ * commit and shows neither lost the line where a merge left it out, so it is `unknown`: nothing
+ * there shows a correction.
  */
 export async function lineHistoryAt(
   root: string,
@@ -99,23 +107,24 @@ export async function lineHistoryAt(
   const range = [commit, "--not", wrote, "--", literal(path)];
   const linesIn = (text: string | null) => new Set(wholeLinesHolding(text ?? "", quote));
   const written = linesIn(await fileAt(root, wrote, path, deadlineAt));
-  // Where Git no longer has the file as it was written, the words are all there is to look for.
-  const lines = written.size === 0 ? [quote] : [...written];
-  const changed = async (line: string) => {
-    const args = ["log", "--format=", "--patch", "--unified=0", `-S${line}`, ...range];
-    const patch = await turnGit(root, args, deadlineAt);
-    return written.size === 0 ? patch !== "" : changesLine(patch, line);
-  };
+  const around = Math.max(0, ...[...written].map((line) => line.split("\n").length - 1));
+  const shown = ["log", "--format=", "--patch", "--no-color", "--no-ext-diff", "--no-textconv"];
+  // Where Git no longer has the file as it was written, the words are all there is to look for. A
+  // search for the line itself (`-S`) would pass over a change that only added words to it, since
+  // the line then still stands within the longer one.
+  const looked = written.size === 0 ? `-S${quote}` : `--unified=${around}`;
   const said = await unlessGitFails(
     Promise.all([
       commitsOutside(root, commit, [wrote], deadlineAt),
       fileAt(root, commit, path, deadlineAt),
-      Promise.all(lines.map(changed)),
+      turnGit(root, [...shown, looked, ...range], deadlineAt),
     ]),
   );
   if (said === null) return "unknown";
-  const [outside, now, changes] = said;
+  const [outside, now, patch] = said;
+  const changed =
+    written.size === 0 ? patch !== "" : [...written].some((line) => takesOut(patch, line));
   const stands = [...linesIn(now)].some((line) => written.size === 0 || written.has(line));
-  if (stands || changes.includes(true)) return "stood";
+  if (stands || changed) return "stood";
   return outside.length === 0 ? "unknown" : "never_stood";
 }
