@@ -24,6 +24,8 @@ Two causes were found by asking the check again about the same words:
 - **An ID only chooses what is shown.** Whether a record covers the promise stays the check's to read. This keeps ADR-1118's reason for not matching IDs: no pattern decides what words mean.
 - **The judgment does not change.** Its text, its records, and its tier are as they were.
 
+The question and its answer are owned by `packages/repository-knowledge/src/turn-promise-check.ts`, and the records by `packages/repository-knowledge-runtime/src/turn-promise-open-work.ts`. `packages/repository-knowledge-runtime/src/owner-rule-turn-judge.ts` names the tier of a call, and `apps/cli/src/turn-judgment-ask.ts` picks the model for it. The callers that hand it the strong model are `apps/cli/src/turn-judgment-stop.ts`, `apps/cli/src/turn-judgment-after-hold.ts`, `apps/cli/src/rule-line-check.ts`, and `apps/cli/src/promise-asked-again.ts`.
+
 ## Rejected alternatives
 
 - **The same question on a stronger model.** It confirmed fewer wrong promises, and it also missed real ones: 11 of 17 caught, where the installed check caught 14.
