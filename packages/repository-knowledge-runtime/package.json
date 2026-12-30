@@ -40,5 +40,8 @@
     "@lervo/workspace-host-git": "workspace:*",
     "@lervo/sync-contract": "workspace:*",
     "@lervo/repository-registry": "workspace:*"
+  },
+  "devDependencies": {
+    "@lervo/prepared-folder": "workspace:*"
   }
 }
