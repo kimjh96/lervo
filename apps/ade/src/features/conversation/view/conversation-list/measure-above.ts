@@ -33,6 +33,9 @@ type Heights = ReadonlyMap<Key, number>;
  * is: a new width takes every height at once, and 383 rows were measured in the frame a reader then
  * jumped down past them.
  *
+ * No row is taken while a key scrolls the list (`keyScrolls`), since the write that corrects the
+ * place for its height would end that scroll. A wheel's goes on, so the rows need not wait for it.
+ *
  * `measured` is told of each row the list measures, and whether the row's space still moves, as one
  * that arrives opens it: a height on the way is not the row's, so a row that unmounts then is measured
  * again. `committed` is told of each commit's rows: the
@@ -51,6 +54,7 @@ export function useMeasuredAbove(
   shows: (index: number) => number,
   measureNow: (index: number) => void,
   landed: (index: number) => "holds" | "stale" | null,
+  keyScrolls: () => boolean,
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number, moving: boolean) => void;
@@ -92,7 +96,8 @@ export function useMeasuredAbove(
     [],
   );
   const take = () => {
-    frame.current = null;
+    frame.current = keyScrolls() ? requestAnimationFrame(take) : null;
+    if (frame.current !== null) return;
     let room = ROWS_A_FRAME;
     for (let index = rows.current.count - 1; index >= 0 && room > 0; index -= 1) {
       const key = rows.current.keyOf(index);

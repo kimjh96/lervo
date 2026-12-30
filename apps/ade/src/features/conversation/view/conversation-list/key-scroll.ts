@@ -9,6 +9,8 @@ export interface KeyScroll {
   readonly asks: (list: Element, deltaY: number) => void;
   /** Whether a key's scroll may still be to come. */
   readonly awaited: () => boolean;
+  /** Whether a key's scroll may still be to come, or runs: a write of the list would end it. */
+  readonly runs: () => boolean;
 }
 
 /**
@@ -20,23 +22,35 @@ export interface KeyScroll {
  * So the list does not rest from a key on until its scroll had the time to be told, from when on the
  * virtualizer knows of it. `onOver` is called once that time is over.
  *
+ * The scroll it asks for runs on for several frames after that, and `isScrolling` tells for how long.
+ * What the list can leave for later waits that long too (`runs`): as the rows above were measured
+ * again, four a frame, each frame's write ended Page Up within 50 px (pli_a4383d3d).
+ *
  * A wheel needs none of it: a write as a distance leaves its scroll running (`distanceScroll`).
  */
-export function keyScroll(onOver: () => void): KeyScroll {
+export function keyScroll(onOver: () => void, isScrolling: () => boolean): KeyScroll {
   let last: object | null = null;
+  /** Whether a key asked for a scroll that has not been seen over. */
+  let asked = false;
+  const awaited = () => last !== null;
   return {
     asks: (list, deltaY) => {
       const end = list.scrollHeight - list.clientHeight;
       if (deltaY < 0 ? list.scrollTop <= 0 : list.scrollTop >= end) return;
       const key = {};
       last = key;
+      asked = true;
       afterFrames(FRAMES_TOLD, () => {
         if (last !== key) return;
         last = null;
         onOver();
       });
     },
-    awaited: () => last !== null,
+    awaited,
+    runs: () => {
+      asked &&= awaited() || isScrolling();
+      return asked;
+    },
   };
 }
 
@@ -47,9 +61,12 @@ export function keyScroll(onOver: () => void): KeyScroll {
 export function useKeyScroll(virtualizer: Virtualizer<HTMLDivElement, Element>): KeyScroll {
   const [, setOver] = useState(0);
   const [keyed] = useState(() =>
-    keyScroll(() => {
-      if (!virtualizer.isScrolling) setOver((over) => over + 1);
-    }),
+    keyScroll(
+      () => {
+        if (!virtualizer.isScrolling) setOver((over) => over + 1);
+      },
+      () => virtualizer.isScrolling,
+    ),
   );
   return keyed;
 }

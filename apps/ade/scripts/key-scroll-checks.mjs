@@ -1,6 +1,7 @@
 // A key that scrolls the conversation up moves it also where the list would write its scroll before
-// the key's own scroll shows: as the earlier rows of an opened conversation land, and as a message
-// arrives at the live end. WebKit ends a key's scroll at any such write, and the key was lost.
+// or during the key's own: as the earlier rows of an opened conversation land, as a message arrives
+// at the live end, and as another agent's first message has the rows above name their speakers.
+// WebKit ends a key's scroll at any such write, and the key was lost.
 /* global document, addEventListener -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -18,6 +19,9 @@ const ROOMY = 100;
 /** Between the key and its first scroll, which came 17 to 38 ms after it. */
 const ARRIVES_AFTER_MS = 4;
 const ARRIVAL_SEED = 90_000;
+/** Where another agent's first message joins: among the last of `NAMED` rows. */
+const NAMED = 40;
+const JOINS_AT = 38.5;
 /** Past the whole scroll of a key, in ms, by the clock of the frames that draw it. */
 const SCROLLED_MS = 700;
 /** How far a key's scroll has gone, in px, when the page stops drawing: well short of half a view. */
@@ -137,6 +141,20 @@ export const keyScrollChecks = (theme) => [
         },
         [ARRIVES_AFTER_MS, ARRIVAL_SEED],
       );
+      await pageUpLeaves(page, theme);
+    },
+  ],
+  [
+    `Page Up moves the view as another agent's first message joins, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([count, shown]) => globalThis.__mainArea.show(count, shown),
+        [NAMED, theme],
+      );
+      await page.evaluate(() => globalThis.__mainArea.nameAgents());
+      await settle(page);
+      await focusList(page);
+      await page.evaluate((at) => globalThis.__mainArea.join(at), JOINS_AT);
       await pageUpLeaves(page, theme);
     },
   ],

@@ -37,7 +37,7 @@ const listAt = (scrollTop: number) =>
 
 it("awaits a key's scroll for as long as it can still be told, and says once that it is over", () => {
   const onOver = vi.fn();
-  const keyed = keyScroll(onOver);
+  const keyed = keyScroll(onOver, () => false);
   expect(keyed.awaited()).toBe(false);
   keyed.asks(listAt(END_PX), UP);
   passFrames(FRAMES_TOLD - 1);
@@ -50,7 +50,7 @@ it("awaits a key's scroll for as long as it can still be told, and says once tha
 
 it("counts the time anew from a key pressed meanwhile", () => {
   const onOver = vi.fn();
-  const keyed = keyScroll(onOver);
+  const keyed = keyScroll(onOver, () => false);
   keyed.asks(listAt(END_PX), UP);
   passFrames(FRAMES_TOLD - 1);
   keyed.asks(listAt(END_PX), UP);
@@ -63,13 +63,35 @@ it("counts the time anew from a key pressed meanwhile", () => {
 });
 
 it("awaits nothing of a key that finds no room its way", () => {
-  const keyed = keyScroll(() => undefined);
+  const keyed = keyScroll(
+    () => undefined,
+    () => false,
+  );
   keyed.asks(listAt(0), UP);
   expect(keyed.awaited()).toBe(false);
   keyed.asks(listAt(END_PX), DOWN);
   expect(keyed.awaited()).toBe(false);
   keyed.asks(listAt(0), DOWN);
   expect(keyed.awaited()).toBe(true);
+});
+
+it("runs from the key until its scroll is over, and not for a scroll no key asked for", () => {
+  let scrolling = true;
+  const keyed = keyScroll(
+    () => undefined,
+    () => scrolling,
+  );
+  expect(keyed.runs()).toBe(false);
+  scrolling = false;
+  keyed.asks(listAt(END_PX), UP);
+  expect(keyed.runs()).toBe(true);
+  scrolling = true;
+  passFrames(FRAMES_TOLD);
+  expect(keyed.runs()).toBe(true);
+  scrolling = false;
+  expect(keyed.runs()).toBe(false);
+  scrolling = true;
+  expect(keyed.runs()).toBe(false);
 });
 
 /**

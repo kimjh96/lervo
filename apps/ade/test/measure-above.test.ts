@@ -10,7 +10,7 @@ const ROWS = [
 ];
 
 /** Two mounted rows at the live end, before the list has settled there, and how they landed. */
-function twoRows(live = true, landed: "holds" | "stale" | null = null) {
+function twoRows(live = true, landed: "holds" | "stale" | null = null, keyScrolls = () => false) {
   const texts = ["reply", "next"];
   const measureNow = vi.fn<(index: number) => void>();
   const made: ReturnType<typeof useMeasuredAbove>[] = [];
@@ -23,6 +23,7 @@ function twoRows(live = true, landed: "holds" | "stale" | null = null) {
         (index) => texts[index] ?? "",
         measureNow,
         () => landed,
+        keyScrolls,
       ),
     );
     return null;
@@ -71,6 +72,27 @@ describe("useMeasuredAbove", () => {
     for (const frame of frames) frame();
     expect(aside()).toContain(1);
     expect(aside()).not.toContain(0);
+  });
+
+  it("leaves the rows above for once a key's scroll is over", () => {
+    let frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+    let scrolls = true;
+    const { above } = twoRows(true, null, () => scrolls);
+    const aside = () => above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
+    const passFrame = () => {
+      const due = frames;
+      frames = [];
+      for (const frame of due) frame();
+    };
+    above.committed(new Map(), [], 2);
+    passFrame();
+    passFrame();
+    expect(aside()).toEqual([2]);
+    scrolls = false;
+    passFrame();
+    expect(aside()).toEqual([0, 1, 2]);
+    expect(frames).toEqual([]);
   });
 
   it("measures a row again that unmounted while its space still opened, and not one that settled", () => {

@@ -161,6 +161,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     (index) => rooms.shows(index + behind),
     (index) => measureNow(virtualizer, index),
     (index) => landing.landed(index + behind),
+    () => keyed.runs(),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
