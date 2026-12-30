@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-0494](../../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (which history proves a no-change assessment), [ADR-1064](../1064-let-an-agents-confirmation-answer-the-background.md) (one more value of `answers`)
-Amended by: [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (what an answer keeps, and several suspicions of one document)
+Amended by: [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (what an answer keeps, and several suspicions of one document), [ADR-1148](1148-close-an-answered-document-question-from-its-own-receipt.md) (an answered finding is closed from its receipt)
 Related: [ADR-0687](../../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-1066](../1066-ask-about-a-document-that-states-a-removed-code-name.md), [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md)
 
 ## Context
@@ -51,7 +51,7 @@ It wins over the values of ADR-1064, because it covers every question. The value
 - An answer from before this decision names no question and settles none. Each view holds at most one, and its document is asked about once more.
 - When several suspicions of one document waited, only the newest was asked. [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) asks them together.
 - A finding open for one of the reasons that name a document without a path change has another digest from this decision on. It is asked at most once more, and its earlier attempts no longer count.
-- Answers that a later one replaced are not restored, although their receipts exist. Their documents may be asked once more.
+- Answers that a later one replaced were not restored, although their receipts exist. Since [ADR-1148](1148-close-an-answered-document-question-from-its-own-receipt.md) an open finding whose candidate still names its receipt is closed from it.
 - A question whose no-change answer the review rejects is still asked again after its hold. In `argo`, 7 of the 10 questions ended that way.
 - How many questions a day this saves is not known until one day is measured on an installed build.
 - A settled answer still says nothing about documents that no finding names.
