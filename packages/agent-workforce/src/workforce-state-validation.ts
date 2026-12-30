@@ -173,6 +173,7 @@ export const MAXIMUM_AGENT_INSTRUCTION_BYTES = 1536;
 /** The most instructions one agent keeps. */
 export const MAXIMUM_AGENT_INSTRUCTIONS = 8;
 const INSTRUCTION_ID = /^ain_[a-f0-9]{24}$/u;
+const CAPTURE_ID = /^kcap_[a-f0-9]{24}$/u;
 /**
  * Control characters other than tab and line feed, C1 controls, and bidirectional formatting
  * marks, which could make an instruction read otherwise than it is stored.
@@ -205,6 +206,26 @@ export function validAgentInstructionSource(value: unknown): value is AgentInstr
   );
 }
 
+/** Whether `value` names no owner-turn capture, or one by its ID. */
+export function validAgentInstructionCapture(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === "string" && CAPTURE_ID.test(value));
+}
+
+/** Whether `value` names one instruction's text, and when and from what words it came. */
+function validGivenInstruction(value: unknown): boolean {
+  const item = value as Partial<AgentInstruction> | null;
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    typeof item.instructionId === "string" &&
+    INSTRUCTION_ID.test(item.instructionId) &&
+    validAgentInstructionText(item.text) &&
+    validAgentInstructionSource(item.source) &&
+    typeof item.addedAt === "string" &&
+    !Number.isNaN(Date.parse(item.addedAt))
+  );
+}
+
 /** Whether `value` is an agent's instructions, within their count and byte budget. */
 export function validAgentInstructions(value: unknown): value is AgentInstruction[] {
   return (
@@ -212,14 +233,10 @@ export function validAgentInstructions(value: unknown): value is AgentInstructio
     value.length <= MAXIMUM_AGENT_INSTRUCTIONS &&
     value.every(
       (item) =>
-        item !== null &&
-        typeof item === "object" &&
-        INSTRUCTION_ID.test(item.instructionId) &&
+        validGivenInstruction(item) &&
         ["persona", "focus", "habit"].includes(item.kind) &&
-        validAgentInstructionText(item.text) &&
-        validAgentInstructionSource(item.source) &&
-        typeof item.addedAt === "string" &&
-        !Number.isNaN(Date.parse(item.addedAt)),
+        validAgentInstructionCapture(item.captureId) &&
+        (item.replaced === undefined || validGivenInstruction(item.replaced)),
     ) &&
     agentInstructionBytes(value) <= MAXIMUM_AGENT_INSTRUCTION_BYTES
   );
