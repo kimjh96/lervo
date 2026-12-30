@@ -233,7 +233,8 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     const CHECK_ID = String.raw`lervo-gate\.[A-Za-z0-9]{10}`;
     // No check looked for suspect documents when no gate answered; a late one still does.
     const answered =
-      "No AI session runs this commit, .* the commit goes on\\. Lervo did not look for documents";
+      "No AI session runs this commit, .* the commit goes on\\. Lervo did not look for documents.*" +
+      "Its regular check does, once the commit is on the default branch\\.";
     for (const [body, line, code, told] of [
       ["exit 2", `gate_failed ${CHECK_ID}`, "knowledge_gate_failed", answered],
       [null, "lervo_missing", "knowledge_gate_lervo_missing", answered],
@@ -409,7 +410,7 @@ describe("the repository's own hook after Lervo's gate", () => {
     const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
     const run = (args: string[], cwd: string = root, extra: Record<string, string> = {}) =>
       execute("git", ["-C", cwd, ...identity, ...args], { env: { ...env, ...extra } }).then(
-        () => ({ ran: true, stderr: "" }),
+        ({ stderr }) => ({ ran: true, stderr }),
         (error: { stderr: string }) => ({ ran: false, stderr: error.stderr }),
       );
     const commit = async () => {
@@ -481,7 +482,7 @@ describe("the repository's own hook after Lervo's gate", () => {
    * A checkout whose first commit is in, with a bare remote named `origin` and its pushed-heads
    * marker (ADR-0789, ADR-0795).
    */
-  async function pushing(gate: string, prePush: string) {
+  async function pushing(gate: string | null, prePush: string) {
     const remote = await temporary("lervo-git-hooks-remote-");
     await execute("git", ["-C", remote, "init", "-q", "--bare"]);
     const checkout = await withRepositoryHooks(gate, { "pre-push": prePush });
@@ -492,6 +493,20 @@ describe("the repository's own hook after Lervo's gate", () => {
       readFile(resolve(checkout.root, ".git/lervo/pushed"), "utf8").catch(() => null);
     return { ...checkout, remote, head, marker };
   }
+
+  it("lets a person's push run when no gate answered, and says nothing of a commit's documents", async () => {
+    for (const [gate, code] of [
+      ["exit 2", "knowledge_gate_failed"],
+      [null, "knowledge_gate_lervo_missing"],
+    ] as const) {
+      const { run } = await pushing(gate, "#!/bin/sh\ncat >/dev/null\n");
+      const pushed = await run(["push", "-q", "origin", "main"]);
+      expect(pushed.ran, code).toBe(true);
+      expect(pushed.stderr).toMatch(new RegExp(`^${code}: .*the push goes on\\.`, "u"));
+      // Only a commit makes documents suspect, so only a commit's line speaks of them.
+      expect(pushed.stderr).not.toMatch(/documents|regular check/u);
+    }
+  }, 30_000);
 
   it("names each branch head a push sends, and the turn's end claims it until released", async () => {
     const { root, head, run, marker } = await pushing("exit 0", "#!/bin/sh\ncat >/dev/null\n");
