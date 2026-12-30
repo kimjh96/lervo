@@ -150,6 +150,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.partlyReplaces": { rules: "r" },
   "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
+  "ownerRule.profileStartedAgain": { ruleId: "r", why: "w" },
+  "ownerRule.profileVersionNotAProfile": {},
   "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},

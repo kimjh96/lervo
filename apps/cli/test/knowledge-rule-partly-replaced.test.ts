@@ -22,7 +22,7 @@ import {
   writeKnowledge,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatKnowledgeRule } from "../src/knowledge-store-format.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
@@ -166,6 +166,12 @@ async function sceneOf(root: string, storage: KnowledgeStoreStorage) {
       expect(files).toHaveLength(1);
       await rm(resolve(home, files[0]!));
     },
+    /** The state changes the store recorded for a rule. */
+    stateChanges: (ruleId: string) =>
+      storage.events
+        .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+        .map((event) => event.payload)
+        .filter((payload) => payload.ruleId === ruleId),
     shown: async (ruleId: string) =>
       formatKnowledgeRule((await readKnowledgeRule(storage, root, ruleId))!, null),
   };
@@ -380,6 +386,46 @@ describe("what a rule shows of the parts replaced", () => {
       expect(await scene.shown(DEFLECTION)).toContain(`Replaces part of: ${SAFETY}`);
       await scene.write(DEFLECTION, deflectionText, { supersedes: [SAFETY] });
       expect(await scene.shown(DEFLECTION)).not.toContain("Replaces part of");
+    });
+  });
+
+  it("is in force again when the owner states it though its current profile does not read", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.end(DEFLECTION);
+      await scene.loseProfile(DEFLECTION);
+      const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+
+      await scene.write(DEFLECTION, deflectionText);
+
+      expect(warning).toHaveBeenCalledWith(
+        expect.stringMatching(`could not read the current record of ${DEFLECTION}`),
+        { type: "LervoKnowledgeWarning", code: "knowledge_rule_profile_started_again" },
+      );
+      warning.mockRestore();
+      expect(await scene.profile(DEFLECTION)).toMatchObject({
+        state: "active",
+        partlyReplaces: [SAFETY],
+      });
+      expect(await scene.delivered()).toEqual([partBy(DEFLECTION)]);
+      expect(scene.stateChanges(DEFLECTION).at(-1)).toMatchObject({
+        version: readKnowledgeStore(scene.storage).version,
+        fromState: null,
+        toState: "active",
+        reason: "stated",
+      });
+    });
+  });
+
+  it("does not restate another rule while its own current profile does not read", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.end(DEFLECTION);
+      await scene.loseProfile(DEFLECTION);
+
+      await expect(
+        scene.write(DEFLECTION, deflectionText, { supersedes: [SAFETY], restates: SAFETY }),
+      ).rejects.toThrow(/no content/u);
     });
   });
 

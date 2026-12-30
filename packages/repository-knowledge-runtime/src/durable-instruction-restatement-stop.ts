@@ -48,7 +48,7 @@ export type RestatementStop =
   | "later_owner_words_kept"
   /** The owner has since said a rule that the check of this one never compared it with. */
   | "later_owner_words_unchecked"
-  /** Sentences of the rule, still in force without them, ended or were replaced after its words. */
+  /** Sentences of the rule, which keeps its state without them, ended or were replaced after its words. */
   | typeof SENTENCES_OVER_SINCE;
 
 /** ADR-1084: why a restatement stops, with the owner's later rules that stop it. */
@@ -64,7 +64,7 @@ const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
   later_owner_words_unchecked:
     "the owner stated another rule later, which its check had not compared it with",
   [SENTENCES_OVER_SINCE]:
-    "some of its sentences ended or were replaced after those words, so it stays in force without them",
+    "some of its sentences ended or were replaced after those words, which do not bring them back",
 };
 
 const STATE_AGAIN =
