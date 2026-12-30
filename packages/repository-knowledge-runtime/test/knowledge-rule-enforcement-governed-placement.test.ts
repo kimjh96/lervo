@@ -72,7 +72,6 @@ const craft =
 it("sends a rule's first enforcement proposal and check to admission as placements while a turn runs (ADR-0743)", async () => {
   const root = await storeCommandRepository(roots, craft);
   await migrateRulesToStore(root, new Map([[STORE_COMMAND_RULE_ID, craft]]), stateDirectory);
-  const quantum = { remaining: 0 };
   const storage = await openProjectStorage(root);
   let result;
   try {
@@ -82,8 +81,6 @@ it("sends a rule's first enforcement proposal and check to admission as placemen
         provider: "claude",
         signal: new AbortController().signal,
         liveWorkPending: async () => true,
-        // Capture spent the worker turn's one provider call.
-        providerQuantum: quantum,
         now: () => new Date("2026-12-08T02:00:00.000Z"),
       },
       {
@@ -95,7 +92,6 @@ it("sends a rule's first enforcement proposal and check to admission as placemen
     await storage.close();
   }
   expect(seen.purposes).toEqual(["owner_rule_placement", "owner_rule_placement"]);
-  expect(quantum.remaining).toBe(0);
   expect(result).toMatchObject({ status: "placed", ruleId: STORE_COMMAND_RULE_ID });
   const check = await openKnowledgeStoreStorage(root, { home: stateDirectory });
   try {

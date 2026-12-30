@@ -30,12 +30,11 @@ vi.mock("../src/provider-admission.js", () => ({
   }),
 }));
 
-const context = (remaining: number) => ({
+const context = () => ({
   storage: { paths: { repositoryRoot: "/repo" } } as unknown as ProjectStorage,
   provider: "claude" as const,
   signal: new AbortController().signal,
   liveWorkPending: async () => true,
-  providerQuantum: { remaining },
   now: () => new Date("2026-12-06T09:00:00.000Z"),
 });
 
@@ -51,9 +50,9 @@ const call = (placement: boolean | "turn_rejudge") => ({
       : {}),
 });
 
-const run = (remaining: number, placement: boolean | "turn_rejudge") =>
+const run = (placement: boolean | "turn_rejudge") =>
   runGovernedCaptureCall({
-    context: context(remaining),
+    context: context(),
     call: call(placement),
     systemPrompt: "",
     catalogEntries: [],
@@ -66,20 +65,13 @@ describe("a governed placement call (ADR-0733)", () => {
     admission.purposes.length = 0;
   });
 
-  it("is not held by a spent cycle quantum, and asks admission as a placement", async () => {
-    // Capture spent the cycle's one call: an ordinary call stops before admission.
-    expect(await run(0, false)).toEqual({
-      status: "deferred",
-      reason: "knowledge_turn_quantum_spent",
-    });
-    expect(admission.purposes).toEqual([]);
-    // A placement call goes on to admission, with its purpose.
-    await run(0, true);
+  it("asks admission as a placement", async () => {
+    await run(true);
     expect(admission.purposes).toEqual(["owner_rule_placement"]);
   });
 
   it("asks admission with no purpose for an ordinary call", async () => {
-    await run(1, false);
+    await run(false);
     expect(admission.purposes).toEqual([undefined]);
   });
 });
@@ -89,18 +81,18 @@ describe("a turn rejudgment call (ADR-0745)", () => {
     admission.purposes.length = 0;
   });
 
-  it("is not held by a spent cycle quantum, and asks admission as a turn rejudgment", async () => {
-    await run(0, "turn_rejudge");
+  it("asks admission as a turn rejudgment", async () => {
+    await run("turn_rejudge");
     expect(admission.purposes).toEqual(["owner_rule_turn_rejudge"]);
   });
 });
 
 describe("a governed call that was put off", () => {
   const refuse = (code: string) => Object.assign(new Error(code), { code });
-  const noted = async (remaining = 1) => {
+  const noted = async () => {
     const noteDeferredCall = vi.fn();
     const answer = await runGovernedCaptureCall({
-      context: { ...context(remaining), noteDeferredCall },
+      context: { ...context(), noteDeferredCall },
       call: call(false),
       systemPrompt: "",
       catalogEntries: [],
@@ -115,7 +107,6 @@ describe("a governed call that was put off", () => {
       answer: { status: "deferred", reason },
       notes: [["owner_rule_scope", reason]],
     });
-    expect(await noted(0)).toEqual(expected("knowledge_turn_quantum_spent"));
     expect(await noted()).toEqual(expected("knowledge_capacity_unavailable"));
     for (const code of ["knowledge_foreground_yield", "knowledge_provider_paused"]) {
       vi.mocked(acquireKnowledgeProviderAdmission).mockRejectedValueOnce(refuse(code));
@@ -127,7 +118,7 @@ describe("a governed call that was put off", () => {
     expect(await noted()).toEqual(expected("knowledge_authority_unavailable"));
   });
 
-  /** An ordinary call that was admitted, with what it spent and how it gave its admission back. */
+  /** An ordinary call that was admitted, and how it gave its admission back. */
   const admitted = async (
     request: () => Promise<never>,
     shared: { sharedContext?: string } = {},
@@ -138,9 +129,8 @@ describe("a governed call that was put off", () => {
       release,
     } as never);
     const noteDeferredCall = vi.fn();
-    const governed = { ...context(1), noteDeferredCall };
     const answer = await runGovernedCaptureCall({
-      context: governed,
+      context: { ...context(), noteDeferredCall },
       call: call(false),
       systemPrompt: "",
       ...shared,
@@ -151,7 +141,6 @@ describe("a governed call that was put off", () => {
     return {
       answer,
       notes: noteDeferredCall.mock.calls,
-      remaining: governed.providerQuantum.remaining,
       released: release.mock.calls,
     };
   };
@@ -177,10 +166,9 @@ describe("a governed call that was put off", () => {
     const request = vi.fn(async () => {
       throw new Error("the request could not be built");
     });
-    const { notes, remaining, released } = await admitted(request);
+    const { notes, released } = await admitted(request);
     expect(request).toHaveBeenCalledTimes(1);
     expect(notes).toEqual([]);
-    expect(remaining).toBe(0);
     expect(released).toEqual([[undefined]]);
   });
 
@@ -192,7 +180,6 @@ describe("a governed call that was put off", () => {
     expect(await admitted(request)).toEqual({
       answer: { status: "deferred", reason: "provider_not_admitted" },
       notes: [["owner_rule_scope", "provider_not_admitted"]],
-      remaining: 1,
       released: [[{ unused: true }]],
     });
     expect(request).not.toHaveBeenCalled();
@@ -213,10 +200,10 @@ describe("the tier a governed call asks for", () => {
   };
 
   it("is the strong one for the rule review, and none for a call that names none (ADR-1068)", async () => {
-    const review = governedKnowledgeRuleReviewAsk(context(1), "0".repeat(40));
+    const review = governedKnowledgeRuleReviewAsk(context(), "0".repeat(40));
     expect(
       await tierOf(() => review({ stage: "derive", systemPrompt: "", request: {} as never })),
     ).toEqual(["strong"]);
-    expect(await tierOf(() => run(1, false))).toEqual([undefined]);
+    expect(await tierOf(() => run(false))).toEqual([undefined]);
   });
 });

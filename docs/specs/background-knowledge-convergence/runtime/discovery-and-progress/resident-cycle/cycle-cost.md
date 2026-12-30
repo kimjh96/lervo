@@ -24,10 +24,11 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 
 `ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
 
-- `knowledge_turn_quantum_spent`: an earlier step already spent the cycle's owner-turn call.
+- `knowledge_turn_quantum_spent`: only in a line of a build before [ADR-1140](../../../../../decisions/knowledge/maintenance/admission/1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md): an earlier step had spent the one call the owner-turn work then shared.
 - `knowledge_capacity_unavailable`: the host had no free call slot.
 - `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
 - `knowledge_provider_paused`: the provider is paused on this host.
+- `knowledge_cancelled`: the call was cut because the resident stopped or lost its lease. It was sent, so its tokens may be spent.
 - `provider_not_admitted`: the repository's background work has no admitted provider.
 - `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
 
@@ -41,7 +42,7 @@ The comparison of decision records runs beside the cycles too ([ADR-1065](../../
 
 The judgment of memory whose ground moved has a line with `memoryGround` in their place ([agent memory ground](../../../../../specifications/knowledge/knowledge-store/agent-memory-ground.md)).
 
-`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that is put off, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
 
 ## Scopes
 

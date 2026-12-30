@@ -2,10 +2,7 @@
 // open plan items, and pending owner rules. Read only once the governed call is admitted, so a
 // cycle that yields to the foreground or waits for capacity reads neither the repository nor the
 // practice state (pli_97862789).
-import {
-  listDurableInstructionCandidates,
-  type DurableInstructionCatalogInspection,
-} from "@lervo/repository-knowledge";
+import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 
 import type {
   InstructionCaptureAssessmentInputs,
@@ -13,7 +10,10 @@ import type {
 } from "./instruction-capture-assessment.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 import { captureTurnRequest } from "./instruction-capture-turn-request.js";
-import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
+import {
+  inspectStoreAwareInstructionCatalog,
+  type StoreAwareInstructionCatalog,
+} from "./instruction-store-planning.js";
 import { openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { preparePracticeCapture, type PracticeCaptureAttachment } from "./practice-capture.js";
 
@@ -37,11 +37,11 @@ async function pendingOwnerRules(
 
 /** The instruction catalog a cycle reads at its first admitted call, then shares. */
 export interface CycleInstructionCatalog {
-  read(): Promise<DurableInstructionCatalogInspection>;
+  read(): Promise<StoreAwareInstructionCatalog>;
 }
 
 export function cycleInstructionCatalog(root: string): CycleInstructionCatalog {
-  let catalog: DurableInstructionCatalogInspection | null = null;
+  let catalog: StoreAwareInstructionCatalog | null = null;
   return {
     async read() {
       catalog ??= await inspectStoreAwareInstructionCatalog(root);
@@ -52,7 +52,7 @@ export function cycleInstructionCatalog(root: string): CycleInstructionCatalog {
 
 /** One turn's inputs, kept for settling the turn after its assessment. */
 export interface CaptureAssessmentInputs {
-  catalog: DurableInstructionCatalogInspection;
+  catalog: StoreAwareInstructionCatalog;
   practice: PracticeCaptureAttachment | null;
   openPlanItems: ReturnType<typeof openPlanItemsForCapture>;
   assessment: InstructionCaptureAssessmentInputs;

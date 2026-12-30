@@ -152,6 +152,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     unnamed: "0.5",
   },
   "hookTimes.stages.beside.heading": {},
+  "instructionCapture.contentWait": { count: 2, causes: "EACCES" },
+  "instructionCapture.contentWait.step": {},
   "knowledgeCycleSlot.summary": {
     holder: "named",
     repository: "/r",
@@ -171,6 +173,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "knowledgeGate.hook.gateFailed.person": { action: "commit" },
   "knowledgeGate.hook.lervoMissing": { action: "commit", hook: "/h" },
   "knowledgeGate.hook.lervoMissing.person": { action: "commit", hook: "/h" },
+  "knowledgeStore.contentUnreadNow": { code: "EIO" },
   "landedReview.findReviewer.doneWhen": landed,
   "landedReview.findReviewer.title": landed,
   "landedReview.historyUnknown.doneWhen": landed,

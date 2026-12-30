@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6b787fcdf1761198633c52aa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A tool call now says when its hook could not finish looking for owner rules the agent broke or for changes of its work, instead of answering as if there were none. The next call looks again, and lervo attention counts what was left."

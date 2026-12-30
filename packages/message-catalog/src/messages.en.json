@@ -93,10 +93,10 @@
   },
   "attention.stoppedPreparation.detail": {
     "defaultMessage": "{cache} · {cause} · last tried at {at}",
-    "description": "One cache that a stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+    "description": "One cache that the last knowledge preparation to try it, as a query, a lint, or a hook's snapshot, could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
   },
   "attention.stoppedPreparation.directoryUnsafeNext": {
-    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache",
     "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
   },
   "attention.stoppedPreparation.oversizeNext": {
@@ -112,7 +112,7 @@
     "description": "Next step when a record of a cache that was not stored does not read."
   },
   "attention.stoppedPreparation.writeFailedNext": {
-    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache, or once a command that tries it completes and names it in its own output",
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, whatever uses this cache prepares again what it would hold; the issue leaves once a later try stores the cache",
     "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
@@ -299,6 +299,14 @@
     "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
     "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
   },
+  "instructionCapture.contentWait": {
+    "defaultMessage": "{count, plural, one {# owner message waits} other {# owner messages wait}} to be read for rules, because Lervo could not open a stored rule record ({causes}). The messages stay queued, and Lervo tries again within the hour.",
+    "description": "Attention item, health line, and command line while queued owner messages wait for a stored record that did not open. count is how many wait; causes are the codes the reads failed with, separated by commas."
+  },
+  "instructionCapture.contentWait.step": {
+    "defaultMessage": "Read the stored record again at the next try",
+    "description": "What the knowledge resident does next about owner messages that wait for a stored record that did not open."
+  },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
     "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."
@@ -324,7 +332,7 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push."
   },
   "knowledgeGate.hook.gateFailed.person": {
-    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} If this comes back, report this code.",
+    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} If this comes back, report this code.",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push."
   },
   "knowledgeGate.hook.lervoMissing": {
@@ -332,8 +340,12 @@
     "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push, hook the path of the hook file."
   },
   "knowledgeGate.hook.lervoMissing.person": {
-    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
+    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date. Its regular check does, once the commit is on the default branch.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
+  },
+  "knowledgeStore.contentUnreadNow": {
+    "defaultMessage": "Lervo could not open a stored knowledge record now ({code}). The record may be whole; try again.",
+    "description": "Error when stored knowledge is there and did not open, such as when no file handle is left. code is the fixed code the read failed with."
   },
   "landedReview.findReviewer.doneWhen": {
     "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",
@@ -461,7 +473,7 @@
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that the {cache} cache was left unstored with {code}{reason, select, none {} other { ({reason})}}.",
-    "description": "Process warning. A stopped knowledge query or lint, or work that nobody asked for, as a hook's knowledge snapshot or the resident's inspection, could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+    "description": "Process warning. A knowledge preparation, as a query, a lint, an inspection, or a hook's knowledge snapshot, could not store a cache, and the record of that could not be written either. It is given whether the preparation completed or was stopped. cache and code are fixed names; reason is the system's error code, or none when there is none."
   },
   "preparation.stoppedUnremoved": {
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",

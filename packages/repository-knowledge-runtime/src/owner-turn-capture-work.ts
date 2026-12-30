@@ -113,7 +113,6 @@ export interface OwnerTurnWorkInput {
   admissionDirectory?: string;
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
-  providerQuantum?: { remaining: number };
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
    * derivation, so a rule this cycle captured is due for derivation in the same cycle, placed
@@ -149,7 +148,6 @@ function partContext(input: OwnerTurnWorkInput, deferredCalls: DeferredCalls) {
       : { admissionDirectory: input.admissionDirectory }),
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
-    ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
     noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
       const reasons = (deferredCalls[stage] ??= {});
       reasons[reason] = (reasons[reason] ?? 0) + 1;

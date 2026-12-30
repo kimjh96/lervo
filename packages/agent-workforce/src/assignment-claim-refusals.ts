@@ -11,7 +11,8 @@ import { state } from "./workforce-state-io.js";
  * assignments' live write leases and conversations' changed paths over its expected paths (Lervo
  * ADE coordination, "Conflicts"). It reads without the scheduler lock and writes nothing, so a
  * waiter, such as a knowledge convergence stage a claim refused, can tell whether an overlapping
- * holder still exists. An empty list means nothing overlaps.
+ * holder still exists. An empty list means nothing overlaps. When a holder's record could not be
+ * read, it throws `workforce_state_invalid` as the claim does: whether one overlaps is unknown.
  */
 export async function readAssignmentClaimRefusals(input: {
   repositoryRoot: string;

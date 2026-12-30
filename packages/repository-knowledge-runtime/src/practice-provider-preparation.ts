@@ -9,8 +9,13 @@ import { admittedBackgroundContext } from "./background-provider.js";
 import { reservePracticeBudget, releaseUnattemptedPracticeBudget } from "./practice-budget.js";
 import type { ProviderOutputSchema, ProviderJsonRequest } from "@lervo/schemas";
 
+/** Practice learning shares the turn's provider calls with the steps after it (ADR-0881). */
+export interface PracticeLearningContext extends InstructionCaptureContext {
+  providerQuantum?: { remaining: number };
+}
+
 export interface PracticeProviderRequest {
-  context: InstructionCaptureContext;
+  context: PracticeLearningContext;
   kind: "assessment" | "draft" | "review";
   key: string;
   data: unknown;

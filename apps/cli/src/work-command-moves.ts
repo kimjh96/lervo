@@ -123,6 +123,7 @@ const assign: Action = async (context, ledger) => {
     root: context.repositoryRoot,
     ledger,
     from: values.from,
+    title,
     agentId: caller.agent.agentId,
     near: [...named, ...(turnItem === null ? [] : [turnItem])],
     now: context.now,
