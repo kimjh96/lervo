@@ -75,7 +75,7 @@ The same comparison for the resident, in a clone of this repository with 12,202 
 
 The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration runs the same inspection, with the execution events added. It was not timed on its own.
 
-These are builds in a checkout. Two installed releases were compared on 2026-12-30: 0.111.4, without this change, and 0.111.5, with it. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, at a load average of 20 to 36:
+These are builds in a checkout. Two installed releases were compared on 2026-12-30: 0.111.4, without this change, and 0.111.5, with it. After each of eight one-line edits of `docs/roadmap/v0.md` in the same checkout, both ran in turns, with the recorded lifecycle removed before each run, at a load average of 20 to 36:
 
 | Installed release | Wall time, median | Range          | CPU time, median | Range          |
 | ----------------- | ----------------: | -------------- | ---------------: | -------------- |

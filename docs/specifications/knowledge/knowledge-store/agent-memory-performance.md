@@ -369,7 +369,7 @@ The rows of the last line were added straight to the file. `show` of all titles 
 | 31 to 39     | 40     | 385 / 809 ms              | 284 / 511 ms              | 528 / 1,055 ms    | 466 / 1,104 ms    |
 | 39 to 43     | 20     | 436 / 1,231 ms            | 364 / 589 ms              | 635 / 1,021 ms    | 525 / 1,000 ms    |
 
-`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones, about 200 ms in one profile. It grows with what the agent has written; `pli_8f6f8fcf939f093ef6e04085` holds that.
+`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grows with what the agent has written; `pli_8f6f8fcf939f093ef6e04085` holds that.
 
 ## The Git hook gate
 
