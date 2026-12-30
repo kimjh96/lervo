@@ -50,14 +50,16 @@ async function behind(): Promise<Scene & { target: string }> {
   return { ...scene, target };
 }
 
-/** Runs one cycle whose Git gets `signal` when it comes to write `path`. */
+/** Runs one cycle whose Git gets `signal` when it comes to write `path` in the checkout itself. */
 async function cutCycle(checkout: string, signal: "TERM" | "KILL", path = CUT_AT) {
   const attributes = join(checkout, ".git/info/attributes");
-  git(checkout, ["config", "filter.cut.smudge", `kill -${signal} $PPID; sleep 1`]);
+  const cut = `case "$PWD" in *lervo-base-alignment-*) cat;; *) kill -${signal} $PPID; sleep 1;; esac`;
+  git(checkout, ["config", "filter.cut.smudge", cut]);
   await writeFile(attributes, `${path} filter=cut\n`);
   await expect(alignAndRecordLocalBase(checkout, now())).rejects.toThrow();
   await rm(attributes);
   git(checkout, ["config", "--remove-section", "filter.cut"]);
+  expect((await readLocalBaseRecord(checkout)).begunMove).toBeDefined();
 }
 
 const lockOf = (checkout: string) => join(checkout, ".git/index.lock");
@@ -215,6 +217,7 @@ describe("a move of the base branch that was cut (ADR-1158)", () => {
     const { checkout, head } = scene;
     const from = await commit(checkout, "lervo.md", "lervo\n", lervo);
     await cutCycle(checkout, "TERM");
+    expect((await readLocalBaseRecord(checkout)).begunMove).toMatchObject({ rewritten: true });
     await publish(scene, "three");
     const record = await alignAndRecordLocalBase(checkout, now());
     expect(record).toEqual({
