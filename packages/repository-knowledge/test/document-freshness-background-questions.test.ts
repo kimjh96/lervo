@@ -291,9 +291,9 @@ describe("ADR-1137 an agent answers what the background asks", () => {
       })),
     );
     await repo.ask(hour(2), RUNTIME);
-    const [{ questionId }] = (await repo.questions(hour(2)))! as [{ questionId: string }];
-    expect(await repo.answerTo(hour(2), questionId)).toEqual([
-      { questionId, status: "not_kept", documentPath: DOCUMENT },
+    const [listed] = (await repo.questions(hour(2)))!;
+    expect(await repo.answerTo(hour(2), listed!.questionId!)).toEqual([
+      { questionId: listed!.questionId, status: "not_kept", documentPath: DOCUMENT },
     ]);
   });
 
