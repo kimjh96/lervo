@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5ef89ced5d370cc8f756aeb76a4e4a66931e8c91930270dea61b7f6fcc85ccfb",
+      "contentHash": "sha256:5bb99fca62ea5d8d76cdd34db88430a2a1ae593bd4aee91ffcd2f81faa7195f9",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical grouping, desired outputs, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included. A scan keeps its caller's unit type (ADR-1058).",
       "disposition": "cohesive"
