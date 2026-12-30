@@ -47,6 +47,12 @@ const KEPT_FILES = [
   { names: SUBAGENT_FILE, maximum: 256, rest: 192 },
 ] as const;
 
+/**
+ * How long a state rests before the same content is written again. The oldest files go first, so a
+ * session at work keeps its file young, while its tool calls do not each replace it.
+ */
+const SAME_STATE_RESTS_MS = 60 * 60 * 1_000;
+
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
   provider: TerminalIntegrationProvider,
@@ -170,6 +176,21 @@ async function prune(directory: string, keep: string): Promise<void> {
   }
 }
 
+/** Whether the file already holds `stored` and is young enough to stay as it is. */
+async function holdsState(path: string, stored: string): Promise<boolean> {
+  try {
+    const stats = await lstat(path);
+    return (
+      stats.isFile() &&
+      Date.now() - stats.mtimeMs < SAME_STATE_RESTS_MS &&
+      (await readFile(path, "utf8")) === stored
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /**
  * Takes the write that marks a prompt's text as delivered, so the caller makes it as its answer goes
  * out: a text marked before that and never shown would not come again in the session.
@@ -177,7 +198,8 @@ async function prune(directory: string, keep: string): Promise<void> {
 export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
 
 /**
- * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. No lock is
+ * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it; a state the
+ * file already holds is not written. No lock is
  * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
  * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,
  * so an emptying is written as soon as the state is read (ADR-0989).
@@ -191,6 +213,8 @@ export async function writeTerminalKnowledgeSession(
 ): Promise<void> {
   const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = sessionFile(root, provider, providerSessionId, subagentKey);
-  await replaceFile(path, storedKnowledgeSession(session), { mode: 0o600, syncDirectory: false });
+  const stored = storedKnowledgeSession(session);
+  if (await holdsState(path, stored)) return;
+  await replaceFile(path, stored, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
 }
