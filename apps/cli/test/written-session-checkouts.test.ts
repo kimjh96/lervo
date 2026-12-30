@@ -570,7 +570,7 @@ describe("a correction that stands on another branch (ADR-1123)", () => {
     await commit(root, `${start}wait(700);`);
     const wrote = git(root, "rev-parse", "HEAD").trim();
     git(root, "checkout", "--quiet", "-b", "short", "main~1");
-    await commit(root, `${start}other();`);
+    await commit(root, `${start}wait(700).then(other);`);
     const place = { commit: wrote, path: "src/a.ts", quote: "wait(700)" };
     expect(await lineHistoryAt(root, place, "short")).toBe("never_stood");
     expect(await lineHistoryAt(root, place, "long")).toBe("stood");

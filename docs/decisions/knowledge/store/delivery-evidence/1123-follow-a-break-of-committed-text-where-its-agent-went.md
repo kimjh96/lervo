@@ -54,7 +54,7 @@ The refused `--corrected` answers of both projects were read again on 2026-12-29
 
 Both rounds gave the same counts for the first two rows. Of the 26 answers that still stood `reopened`, 23 are read as no break, one as a break, and two as not to be told, since what they changed is in other files that the answers did not show. A call took 5.9 s at the median and 12.3 s at p95; no agent waits for it.
 
-Before 2026-12-30 the history was read by the quoted words alone, and as `stood` wherever the break's commit was an ancestor. Two scenes showed why that is too wide: the same words in a comment that came and went, and a merge with the strategy `ours` that dropped the line. Reading the whole line and a change that shows it gives the same history for all 84 answers above (50 and 34), in 57 ms at the median and 119 ms at p95.
+Before 2026-12-30 the history was read by the quoted words alone, and as `stood` wherever the break's commit was an ancestor. Two scenes showed why that is too wide: the same words in a comment that came and went, and a merge with the strategy `ours` that dropped the line. Reading the whole line and a change that shows it gives the same history for all 84 answers above (50 and 34), in about 50 ms at the median, 265 to 440 ms at p95, and at most 1,023 ms (two rounds on 2026-12-30 at a load of about 40 on the Mac). Only the review of an answer waits for it, never an agent.
 
 The command stands before the review. It refuses all 34 older commits. Of the 50 answers it refuses 5: two whose line still stands, and three that name the commit a throwaway commit was made on, which the review could not tell either. It refuses none of the 33 corrections that the review read as no break.
 
