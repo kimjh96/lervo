@@ -38,6 +38,7 @@ import {
   offerDocumentProposals,
   defaultProposalOfferPorts,
 } from "../src/knowledge-proposal-offer.js";
+import { proposalGateStatePath } from "../src/knowledge-proposal-state.js";
 import { attentionLervoDebt } from "../src/repository-health-lervo-debt.js";
 import { runCli } from "../src/main.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -748,6 +749,21 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
     // A check that finishes clears the debt.
     expect(await offer(root)).toMatchObject({ status: "offered" });
     expect((await readKnowledgeProposalAttention(root, root, at)).unchecked).toBeNull();
+  });
+
+  it("says that an unchecked look is not kept when its record cannot be written", async () => {
+    const { root } = await checkoutWithProposal();
+    const record = proposalGateStatePath(root);
+    await rm(record, { force: true });
+    await mkdir(join(record, "in-the-way"), { recursive: true });
+    const unchecked = await offer(root, at, {
+      ...defaultProposalOfferPorts(),
+      sessionAgent: async () => ({ status: "unreadable" }),
+    });
+    const { text } = unchecked as { text: string };
+    expect(text).toContain("launch_records_unreadable");
+    expect(text).toContain("could not record that this check is missing");
+    expect(text).not.toContain("kept as Lervo debt");
   });
 
   it("offers at the PreToolUse of a commit the gates let run, and not again at a prompt", async () => {
