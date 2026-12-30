@@ -82,7 +82,11 @@ Limits:
 | Promises and waits                                            | 14 of 166 | 5 of 191 |
 | Prohibitions and limits                                       | 6 of 198  | 0 of 193 |
 
-The one missing sentence after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions. The share of facts used later that the summary and the start held together is not measured for this day yet (`pli_e4c356a56bc71315c6968a48`).
+The one missing sentence after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions.
+
+**No loss of the facts used later is seen.** Past 250,000 tokens the summaries of this day held 64.4% of them (58.6 to 68.6, 479 compactions), against 62.1% (57.3 to 65.8, 88) with ADR-1073's text: +2.3 points (-4.5 to +8.7), and +2.8 (+0.4 to +6.4) in the 17 conversations that had both. Beside 12-28 as a whole it is 8.8 points fewer (-15.6 to -1.3), because nearly all compactions of that day were of the smaller size, which holds more. [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the table by size and its limits. What the start gave back adds 0.3 points here, counted where the transcripts were still whole.
+
+**In the same conversations the summaries became longer.** Past 250,000 tokens, those 17 conversations had summaries 5,427 tokens longer (+3,961 to +6,600) with this text than with ADR-1073's. This text came later in each conversation, and summaries still grow with each compaction, so whether the text is the cause is not known. `pli_a2d17da6c189613cf1173ace` looks at it with the growth.
 
 No further structure is built on this day's numbers. The second installed day is measured the same way under `pli_a2d17da6c189613cf1173ace`, also by how much work lies between two compactions. A fix starts again when the last third still grows in sessions with at least 20 compactions and the growth takes more than 5% of the day.
 
@@ -99,4 +103,4 @@ No further structure is built on this day's numbers. The second installed day is
 - `apps/cli/test/session-names.test.ts` covers which words are names, their order and bounds, reading on from the last whole line, a shorter or damaged file, retention, and the detached command. `packages/adapter-claude/test/transcript-own-words.test.ts` covers which lines are the agent's own.
 - `apps/cli/test/compaction-instruction.test.ts` covers the decision, the names within the provider's limit, and the empty answers. `apps/cli/test/session-resume.test.ts` covers the names after a compaction and their absence at any other start.
 - **After install**, over the first whole UTC day of the release that holds this, beside the last whole day before it: summary tokens and `durationMs` by how many compactions the session already had, the slope of the tokens by that number, the share of facts used that the summary and the start held together, and the user's words that still bind and stood in the earlier summary but not in the new one, each with its count.
-- **When it is taken back.** If the 95% interval of the difference in that share lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.
+- **When it is taken back.** If the 95% interval of the difference in that share, within one size of context or within the same conversations, lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.
