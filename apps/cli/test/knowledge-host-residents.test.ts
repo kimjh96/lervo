@@ -124,6 +124,29 @@ it("gives each resident the activity the host counts its cycles in", async () =>
   }
 });
 
+it("gives each resident the host's way to refresh, for its own repository", async () => {
+  const { delegated, root } = await delegatedHost();
+  ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
+  const ended = new Error("ended");
+  const refreshProjections = vi.fn(() => Promise.reject(ended));
+  const stop = startHostKnowledgeResidents({
+    provider: null,
+    refreshProjections,
+    onFailure: () => undefined,
+  });
+  try {
+    await until(() => ports.start.mock.calls.length >= 1);
+    const [resident] = ports.start.mock.calls[0] as unknown as [
+      { refreshHealth: (movedAt: Date, ended: AbortSignal) => Promise<void> },
+    ];
+    const asked = [new Date(), new AbortController().signal] as const;
+    await expect(resident.refreshHealth(...asked)).rejects.toBe(ended);
+    expect(refreshProjections).toHaveBeenCalledExactlyOnceWith(root, ...asked);
+  } finally {
+    await stop();
+  }
+});
+
 it("holds a checkout whose activation is blocked, with a visible reason, instead of skipping it", async () => {
   const { delegated, state, root } = await delegatedHost();
   ports.open.mockResolvedValue({

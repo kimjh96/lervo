@@ -177,7 +177,7 @@ The doctor reports every finding. `lervo application attention` reports those of
 | `resident_start_failed`                                             | attention                                                             | A resident is held because opening the checkout's storage, activating its writer, or starting the resident failed; the detail names the failure code                                                  |
 | `convergence_attention`                                             | attention                                                             | The owner's resident stopped convergence for the closed cause in its detail ([ADR-0530](../../../../decisions/knowledge/maintenance/0530-keep-background-knowledge-moving-past-divergent-targets.md)) |
 
-Informational codes are `continuity_pending` (the host resident serves the checkout but has not reconciled yet), `delegation_revoked`, `policy_absent`, `policy_revoked`, `owner_host_standalone`, `publication_unavailable`, `peer_delegation_missing`, and `peer_unreported`.
+Informational codes are `continuity_pending` (the host resident serves the checkout but has not reconciled yet), `delegation_revoked`, `policy_absent`, `policy_revoked`, `owner_host_standalone`, `peer_delegation_missing`, and `peer_unreported`.
 
 ### Resident cycle failure diagnostics
 

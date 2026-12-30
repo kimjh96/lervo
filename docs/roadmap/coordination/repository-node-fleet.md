@@ -1,5 +1,7 @@
 # Repository Node fleet and automatic Hub replication
 
+> Historical: This page records the Node fleet delivery completed on 2026-08-25. [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) later retired the Hub and its replication. The Node stage of `lervo upgrade` installs a Node today.
+
 Status: `complete`
 As of: 2026-08-25
 Completed: 2026-08-25

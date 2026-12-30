@@ -1,5 +1,7 @@
 # Organization Node fleet enrollment and gradual rollout
 
+> Historical: [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed organization Node enrollment, wave rollout, and signed rollout and rollback delivery.
+
 Status: `complete`
 As of: 2026-08-27
 Completed: 2026-08-27

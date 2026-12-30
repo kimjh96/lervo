@@ -79,6 +79,8 @@ function openingRow(grows: boolean, margins?: Parameters<typeof moveSpace>[1]["m
   /** The row's margin on screen at one of its sides, in a list whose gap opens with it. */
   const margin = (side: "marginBlockStart" | "marginBlockEnd") => moving(side) ?? 0;
   vi.stubGlobal("getComputedStyle", () => ({
+    boxSizing: "border-box",
+    height: `${height()}px`,
     marginBlockStart: `${margin("marginBlockStart")}px`,
     marginBlockEnd: `${margin("marginBlockEnd")}px`,
   }));
@@ -160,6 +162,15 @@ describe("content that changes its size while its space opens", () => {
     expect(height()).toBe(20);
     animation.currentTime = OPENS_MS;
     expect(height()).toBe(30);
+  });
+
+  it("goes back to the size it began with when its content does", () => {
+    const { animation, height, grow } = openingRow(true);
+    animation.currentTime = OPENS_MS / 2;
+    grow(80);
+    grow(40);
+    animation.currentTime = OPENS_MS;
+    expect(height()).toBe(40);
   });
 
   it("keeps its way when its content is told of at the size it has", () => {

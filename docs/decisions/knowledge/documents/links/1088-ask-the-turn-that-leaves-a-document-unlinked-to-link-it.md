@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0551](0551-measure-the-document-link-web-deterministically.md) (who connects an orphan, which its limits left open), [ADR-0716](../freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (section 4: what a turn end asks about)
+Amended by: [ADR-1108](1108-give-the-documents-nothing-links-to-somebody.md) (who is asked about a document that was unlinked before, and where a reason to stand alone is kept)
 Related: [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (this repository's own test for unlinked documents), [ADR-1069](1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (where the links are kept)
 Work record: `pli_5ff3b47d`
 
@@ -42,7 +43,7 @@ A turn whose first `Stop` nothing else would block takes at least one more model
 
 ## Limits
 
-- A document that nobody links and nobody writes again stays in the health count only. Health gives the count, not the paths.
+- A document that nobody links and nobody writes again gets no question here. [ADR-1108](1108-give-the-documents-nothing-links-to-somebody.md) says who is asked about it.
 - The commits of people and unmanaged sessions raise no question when they are made.
 - Another worktree asks again about a document that stands alone on purpose, once.
 - The look at the second `Stop` can fail or pass its 2.5-second bound. It is then recorded as unchecked, the names of the first `Stop` stay, and the next turn may be told of a document that was linked meanwhile. The line says that Lervo looked before.

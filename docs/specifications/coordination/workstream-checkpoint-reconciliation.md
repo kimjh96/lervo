@@ -1,5 +1,7 @@
 # Workstream checkpoint reconciliation
 
+> Historical: [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub. The local workstream is the only one, and `lervo workstream sync` and `lervo workstream reconcile` answer that they are retired.
+
 When the local and Hub workstream heads diverge, Lervo keeps the newest valid head and preserves the other. Nobody is asked to choose ([ADR-0561](../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)).
 
 ## Choosing the kept head
