@@ -30,7 +30,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 
    Nothing waits for the owner: the entry already reaches the whole team. It becomes an owner rule only when the owner states it, because an owner rule is what the owner said. An entry that stops holding goes dormant with its evidence. Hermes refines the skills one agent wrote; in Lervo, memory is also the path by which agents' lessons become the team's canon.
 
-3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget and once per session, the agent gets them before it thinks to search. Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
+3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget, the agent gets them before it thinks to search. A text comes once per session, and some come again at the next look after a compaction ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
    - The turns an entry reached are compared with what followed: did their checks pass, and was the work corrected or redone?

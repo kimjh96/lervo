@@ -29,6 +29,8 @@ Lervo home is the user-state directory the Lervo resolver returns (macOS `~/Libr
 | Hub connected         | The Hub                                      | Each host's read-only replica |
 | Several hosts, no Hub | Each host's own store, as separate histories | Sessions on the same host     |
 
+Today only the first setup runs: [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub and every other host. What this page says of a Hub, a replica, or a second host is the contract for a rebuilt Hub.
+
 Each clone of a project still activates its own event writer. Once the project's authority is `store`, a clone whose writer is older than schema 20 cannot write the store, and its own rule files are read by no one. An owner rule captured there is held in that clone's capture queue with `knowledge_writer_upgrade_pending` attention ("applies after this checkout upgrades") and retried when the follower activates schema 20 there. It is never dropped and never written where no reader looks (product owner, 2026-12-01).
 
 Every writer of Lervo knowledge asks `knowledgeOwnerWriteRoute` where to write before it writes. `repository` means the knowledge has not moved to the store, and Lervo's own stages commit nothing there ([ADR-0708](../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)); intake and practice keep their files until its step 4. Lervo moves such a repository by itself, at its start or at the next routine upgrade ([ADR-0935](../../decisions/knowledge/store/move/0935-keep-a-projects-knowledge-in-the-store-from-its-start.md)):
