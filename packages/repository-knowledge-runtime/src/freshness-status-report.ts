@@ -38,6 +38,8 @@ export interface DocumentFreshnessStatusReport {
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
   codeNames?: FreshnessCycleState["codeNames"];
+  /** Additive (ADR-1152): what the last cycle could not learn from history of absent paths. */
+  pathHistory?: FreshnessCycleState["pathHistory"];
   /** Additive (ADR-1070): documents never judged for their names, or why they are unknown. */
   unjudgedNames?: DocumentsUnjudgedForTheirNames;
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
@@ -112,6 +114,7 @@ export async function inspectDocumentFreshnessStatus(
     check: await documentCheckStatus((await knowledgeStoreViewInspection(root)).checkoutRoot),
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
     ...(cycle.codeNames === undefined ? {} : { codeNames: cycle.codeNames }),
+    ...(cycle.pathHistory === undefined ? {} : { pathHistory: cycle.pathHistory }),
     unjudgedNames: await documentsUnjudgedForTheirNames(root, knowledgePolicy),
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
