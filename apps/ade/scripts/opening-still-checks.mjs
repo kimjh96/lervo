@@ -6,6 +6,8 @@
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { holdArrival, openedTheirSpace } from "./live-end-row-openings.mjs";
+
 /** How many agents speak in the room, and how many rows each one's page brings. */
 const AGENTS = 3;
 const ROWS = 40;
@@ -15,8 +17,6 @@ const LATE_MS = [300, 900];
 const WATCHED_MS = 700;
 /** How many rows the live page holds after the saved ones. */
 const ADDED = 3;
-/** How much of what a page adds one frame may carry the rows by: an entrance takes many frames. */
-const FRAME_SHARE = 0.5;
 
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
 const lane = (agent, rows) =>
@@ -66,16 +66,17 @@ export const openingStillChecks = (theme) =>
       `what a live page adds ${late} ms after the saved rows opens its space, in ${theme}`,
       async (page) => {
         const rows = lane(1, ROWS + ADDED);
-        const { moves, shown } = await movesOf(page, theme, [
-          [0, "bringLanes", [rows.slice(0, ROWS)]],
-          [late, "resumeWith", rows],
-        ]);
-        assert.ok(shown > 0, `${theme}: the conversation never showed`);
-        for (const { moved, largest } of moves)
-          assert.ok(
-            Math.abs(largest) < Math.abs(moved) * FRAME_SHARE,
-            `${theme}: one frame carried the rows ${largest} of ${moved} px`,
-          );
+        await page.evaluate(
+          async ([mode, saved, after]) => {
+            globalThis.__mainArea.open(mode);
+            globalThis.__mainArea.bringLanes([saved]);
+            await new Promise((resolve) => setTimeout(resolve, after));
+          },
+          [theme, rows.slice(0, ROWS), late],
+        );
+        // Held at set moments of the entrance: how far one frame carries the rows is the machine's
+        // speed, and a runner that dropped two frames failed that (CI run 52686238103).
+        openedTheirSpace(theme, await holdArrival(page, [["resumeWith", rows]]));
       },
     ],
   ]);
