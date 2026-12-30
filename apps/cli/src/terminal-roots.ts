@@ -14,7 +14,10 @@ import {
 } from "@lervo/repository-registry";
 
 import { checkoutPathDigests } from "./checkout-path-digests.js";
-import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
+import {
+  NoEnclosingRepositoryError,
+  resolveTerminalRepositoryRoot,
+} from "./terminal-repository-root.js";
 
 const GIT_TIMEOUT_MS = 2_000;
 
@@ -28,8 +31,8 @@ const GIT_TIMEOUT_MS = 2_000;
  *   conversation's workspace generation is a `linked_worktree`;
  * - `linked_worktree_unregistered`: the main checkout is neither registered nor keeps an event
  *   store, so the worktree's own store, deleted with it, holds the evidence;
- * - `linked_worktree_unresolved`: Git could not name the main checkout, such as a bare
- *   repository's worktree or a Git failure.
+ * - `linked_worktree_unresolved`: the shared Git directory names no main checkout, such as a bare
+ *   repository's worktree.
  */
 export type TerminalRootsReason =
   | "checkout"
@@ -67,46 +70,41 @@ export interface TerminalRootsPorts {
   workerCheckout(root: string): Promise<boolean>;
 }
 
+function nullWhenAbsent(error: unknown): null {
+  const { code } = error as NodeJS.ErrnoException;
+  if (code === "ENOENT" || code === "ENOTDIR") return null;
+  throw error;
+}
+
 async function isDirectory(path: string): Promise<boolean> {
-  return lstat(path).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
+  return (await lstat(path).catch(nullWhenAbsent))?.isDirectory() ?? false;
 }
 
 async function isFile(path: string): Promise<boolean> {
-  return lstat(path).then(
-    (found) => found.isFile(),
-    () => false,
-  );
-}
-
-async function realOrNull(path: string): Promise<string | null> {
-  return realpath(path).catch(() => null);
+  return (await lstat(path).catch(nullWhenAbsent))?.isFile() ?? false;
 }
 
 export const defaultTerminalRootsPorts: TerminalRootsPorts = {
   // Found from the checkout's files alone, never from variables that would point Git at another
-  // repository; a warm call whose checkout did not change spawns no Git (pli_6c6bca77).
+  // repository; a warm call whose checkout did not change spawns no Git (pli_6c6bca77). A Git that
+  // gave no answer fails here: read as "outside Git", a linked worktree would open a store of its
+  // own (pli_642b0e75).
   async gitCoordinates(root) {
-    try {
-      const git = await gitCoordinates(root, { discovery: "path", timeoutMs: GIT_TIMEOUT_MS });
-      if (git === null) return null;
-      const real = await Promise.all(
-        [git.topLevel, git.gitDirectory, git.commonDirectory].map(realOrNull),
-      );
-      if (real.some((path) => path === null)) return null;
-      return { topLevel: real[0]!, gitDirectory: real[1]!, commonDirectory: real[2]! };
-    } catch {
-      return null;
-    }
+    const git = await gitCoordinates(root, { discovery: "path", timeoutMs: GIT_TIMEOUT_MS });
+    if (git === null) return null;
+    const [topLevel, gitDirectory, commonDirectory] = await Promise.all(
+      [git.topLevel, git.gitDirectory, git.commonDirectory].map((path) => realpath(path)),
+    );
+    return {
+      topLevel: topLevel!,
+      gitDirectory: gitDirectory!,
+      commonDirectory: commonDirectory!,
+    };
   },
   async registeredRoots() {
-    const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath()).catch(
-      () => [],
-    );
+    const registrations = await listRegisteredRepositories(defaultRepositoryRegistryPath());
     const roots = await Promise.all(
-      registrations.map((registration) => realOrNull(registration.repositoryRoot)),
+      registrations.map(({ repositoryRoot }) => realpath(repositoryRoot).catch(nullWhenAbsent)),
     );
     return roots.filter((root): root is string => root !== null);
   },
@@ -125,7 +123,10 @@ export const defaultTerminalRootsPorts: TerminalRootsPorts = {
   },
 };
 
-/** The roots of a terminal session whose working directory is `cwd`. */
+/**
+ * The roots of a terminal session whose working directory is `cwd`. Only a repository known to hold
+ * no evidence for a linked worktree leaves the worktree its own: what could not be read fails.
+ */
 export async function resolveTerminalRoots(
   cwd: string,
   ports: TerminalRootsPorts = defaultTerminalRootsPorts,
@@ -143,19 +144,27 @@ export async function resolveTerminalRoots(
   if (git.gitDirectory === git.commonDirectory) return local("checkout");
   // A non-bare repository keeps its shared directory at `<main checkout>/.git`.
   if (basename(git.commonDirectory) !== ".git") return local("linked_worktree_unresolved");
-  const realExecution = await realOrNull(executionRoot);
-  if (realExecution === null) return local("linked_worktree_unresolved");
+  const realExecution = await realpath(executionRoot);
   const inside = relative(git.topLevel, realExecution);
   if (inside.startsWith(`..${sep}`) || inside === "..") return local("linked_worktree_unresolved");
   // The Lervo project may sit below the Git top level; the same place in the main checkout.
   const candidate = resolve(dirname(git.commonDirectory), inside);
-  // A process without the registry's environment, such as a command run by hand beside an ADE
-  // that keeps its own user state, still finds the repository by its store.
-  const registered = (await ports.registeredRoots()).includes(candidate);
-  if (!registered && !(await ports.keepsEvents(candidate)))
+  // Its store tells a repository also to a process without the registry's environment, such as a
+  // command run by hand beside an ADE that keeps its own user state, or one that cannot read it.
+  if (!(await ports.keepsEvents(candidate)) && !(await ports.registeredRoots()).includes(candidate))
     return local("linked_worktree_unregistered");
   if (await ports.workerCheckout(executionRoot)) return local("worker_workspace");
   return { executionRoot, evidenceRoot: candidate, reason: "linked_worktree" };
+}
+
+/** `resolveTerminalRoots`, or null in a directory of no Lervo project; every other failure throws. */
+export async function terminalRootsWithin(cwd: string): Promise<TerminalRoots | null> {
+  try {
+    return await resolveTerminalRoots(cwd);
+  } catch (error) {
+    if (error instanceof NoEnclosingRepositoryError) return null;
+    throw error;
+  }
 }
 
 const warnedWorktrees = new Set<string>();
@@ -177,7 +186,7 @@ function warnLocalWorktree(roots: TerminalRoots, warn: (line: string) => void): 
  * The roots of a CLI command aimed at `root`, its `--root` or working directory. A command run
  * in a linked worktree records into the repository like the worktree's hooks do, and warns on
  * standard error when the worktree must keep its own evidence; hooks stay silent. A path in no
- * initialized project keeps the single root the command always had.
+ * initialized project keeps the single root the command always had; no other failure does.
  */
 export async function resolveCommandRoots(
   root: string,
@@ -187,7 +196,8 @@ export async function resolveCommandRoots(
   let roots: TerminalRoots;
   try {
     roots = await resolveTerminalRoots(root, ports);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof NoEnclosingRepositoryError)) throw error;
     return { executionRoot: root, evidenceRoot: root, reason: "checkout" };
   }
   warnLocalWorktree(roots, warn);

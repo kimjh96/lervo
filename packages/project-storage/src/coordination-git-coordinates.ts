@@ -8,9 +8,10 @@ import {
   checkoutInputs,
   discoveryEnvironment,
   effectiveDiscovery,
+  type CheckoutInputs,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
-import { filesShowRepository } from "./coordination-git-marker.js";
+import { repositoryMarker } from "./coordination-git-marker.js";
 import { ProjectStorageError } from "./types.js";
 
 export type { GitDiscovery } from "./coordination-git-checkout-inputs.js";
@@ -54,8 +55,8 @@ function invalid(message: string, cause?: unknown): never {
 
 /** Why which repository a checkout is in is unknown, and what to do. */
 const UNANSWERED_MESSAGES = {
-  filesShowOne: (root: string) =>
-    `Git did not say which repository ${root} belongs to, and its files show one. Run git status there, and try again once it answers.`,
+  filesShowOne: (root: string, marker: string) =>
+    `Git did not say which repository ${root} belongs to, and ${marker} shows one. Run git status there, and try again once it answers.`,
   filesUnread: (root: string) =>
     `Git did not say which repository ${root} belongs to, and its files could not be read. Try again once both can be.`,
   namedByVariable: (root: string) =>
@@ -147,6 +148,28 @@ async function restoreBareCheckout(root: string): Promise<boolean> {
   }
 }
 
+/** Whether Git never started or was stopped, so it said nothing; one that ended with a code did. */
+function saidNothing(failure: unknown): boolean {
+  const { code, killed, signal } = (failure ?? {}) as {
+    code?: unknown;
+    killed?: boolean;
+    signal?: string | null;
+  };
+  return typeof code === "string" || killed === true || typeof signal === "string";
+}
+
+/**
+ * What the checkout's own files settle when Git said nothing, or null. The inputs hold only what Git
+ * would read and accept, so a linked worktree without a configuration of its own needs no Git to say
+ * where it belongs. A Git that did answer, and refused, is not overruled.
+ */
+function settledByFiles(inputs: CheckoutInputs | null, error: unknown): GitCoordinates | null {
+  if (inputs === null || inputs.topLevel === null) return null;
+  if (!(error instanceof ProjectStorageError) || !saidNothing(error.cause)) return null;
+  const { topLevel, gitDirectory, commonDirectory } = inputs;
+  return { topLevel, gitDirectory, commonDirectory };
+}
+
 /** Whether Git named the directories the inputs lead to, so the inputs are the ones it read. */
 async function namesInputs(
   coordinates: GitCoordinates,
@@ -179,10 +202,10 @@ async function answeredCoordinates(
   const { failure } = answer;
   if (discovery === "environment")
     throw unanswered(UNANSWERED_MESSAGES.namedByVariable(root), failure);
-  const shown = await filesShowRepository(root).catch((error: unknown) => {
+  const marker = await repositoryMarker(root).catch((error: unknown) => {
     throw unanswered(UNANSWERED_MESSAGES.filesUnread(root), new AggregateError([failure, error]));
   });
-  if (shown) throw unanswered(UNANSWERED_MESSAGES.filesShowOne(root), failure);
+  if (marker !== null) throw unanswered(UNANSWERED_MESSAGES.filesShowOne(root, marker), failure);
   return null;
 }
 
@@ -200,7 +223,15 @@ export async function gitCoordinates(
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
-  const coordinates = await answeredCoordinates(root, discovery, options.timeoutMs);
+  let coordinates: GitCoordinates | null;
+  try {
+    coordinates = await answeredCoordinates(root, discovery, options.timeoutMs);
+  } catch (error) {
+    const settled = settledByFiles(inputs, error);
+    if (settled === null) throw error;
+    // Not remembered, so that the next call asks Git again.
+    return settled;
+  }
   if (
     inputs === null ||
     coordinates === null ||

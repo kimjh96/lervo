@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -139,5 +148,49 @@ describe.skipIf(process.platform === "win32")("a Git that gives no answer", () =
     vi.stubEnv("GIT_DIR", resolve(await project(true), ".git"));
     vi.stubEnv("PATH", await temporaryDirectory());
     await expect(gitCoordinates(root)).rejects.toMatchObject(UNANSWERED);
+  });
+});
+
+/** A committed project's linked worktree, what Git says of it, and its unread configuration. */
+async function linkedWorktree() {
+  const main = await project(true);
+  await git(main, "add", "-f", ".lervo/project.yaml");
+  await git(main, "commit", "-q", "-m", "base");
+  const worktree = resolve(await temporaryDirectory(), "worktree");
+  await git(main, "worktree", "add", "-q", "--detach", worktree);
+  const answered = await gitCoordinates(worktree, { discovery: "path" });
+  // Remembered coordinates would answer without Git; a changed configuration forgets them.
+  await appendFile(resolve(main, ".git/config"), "\n");
+  return { main, worktree, answered, gitDirectory: resolve(main, ".git/worktrees/worktree") };
+}
+
+// pli_642b0e75: a linked worktree read as "outside Git" opened an event store of its own.
+describe.skipIf(process.platform === "win32")("a linked worktree of a Git that is silent", () => {
+  it.each([
+    ["could not start", null],
+    ["was stopped", "kill -9 $$"],
+    ["ran out of time", "exec /bin/sleep 5"],
+  ])("is where its files say when Git %s, until Git answers", async (_, script) => {
+    const { worktree, answered } = await linkedWorktree();
+    await gitThat(script);
+    expect(await gitCoordinates(worktree, { discovery: "path", timeoutMs: 200 })).toEqual(answered);
+    // Not remembered: a Git that answers again, and refuses, is heard.
+    await gitThat("exit 128");
+    await expect(gitCoordinates(worktree, { discovery: "path" })).rejects.toMatchObject(UNANSWERED);
+  });
+
+  it("is unknown when Git refused, and the failure names the file that shows a repository", async () => {
+    const { worktree } = await linkedWorktree();
+    await gitThat("exit 128");
+    const failure = gitCoordinates(worktree, { discovery: "path" });
+    await expect(failure).rejects.toMatchObject(UNANSWERED);
+    await expect(failure).rejects.toThrow(resolve(worktree, ".git"));
+  });
+
+  it("is unknown when the worktree keeps a configuration only Git reads", async () => {
+    const { worktree, gitDirectory } = await linkedWorktree();
+    await writeFile(resolve(gitDirectory, "config.worktree"), "");
+    await gitThat(null);
+    await expect(gitCoordinates(worktree, { discovery: "path" })).rejects.toMatchObject(UNANSWERED);
   });
 });

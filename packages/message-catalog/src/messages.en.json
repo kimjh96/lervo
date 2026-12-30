@@ -363,6 +363,10 @@
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
   },
+  "turn.afterHoldUnjudged": {
+    "defaultMessage": "after_hold_not_judged: Lervo could not judge what this turn did after its first Stop ({failure}). Its record stays without that part until the background check reads it.",
+    "description": "In the Stop hook's error output, of the last Stop of a turn an earlier Stop held. failure is the system's own message."
+  },
   "turn.heldUnended": {
     "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
     "description": "In the Stop hook's error output. failure is the system's own message."

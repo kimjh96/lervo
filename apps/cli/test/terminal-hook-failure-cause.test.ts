@@ -38,6 +38,14 @@ vi.mock("../src/terminal-repository-root.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-repository-root.js")>()),
   resolveTerminalRepositoryRoot: async () => "/repository",
 }));
+vi.mock("../src/terminal-roots.js", async (original) => {
+  const roots = { evidenceRoot: "/repository", executionRoot: "/repository", reason: "checkout" };
+  return {
+    ...(await original<typeof import("../src/terminal-roots.js")>()),
+    resolveTerminalRoots: async () => roots,
+    terminalRootsWithin: async () => roots,
+  };
+});
 vi.mock("../src/terminal-workspace-lifecycle.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-workspace-lifecycle.js")>()),
   attachTerminalWorkspace: async () => null,
