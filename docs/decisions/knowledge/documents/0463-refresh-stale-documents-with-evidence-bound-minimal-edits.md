@@ -80,10 +80,10 @@ Determine change classes as follows:
 - `statement`: prose not reducible to a byte-exact copy.
 - `safety_or_policy`: a hunk on a line matching safety patterns, an imperative instruction line in `AGENTS.md` or `CLAUDE.md`, or the Decision section of a decision record.
 
-| Ownership                                                                                             | `factual_reference`                                  | `statement` | `safety_or_policy` |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------- | ------------------ |
-| Lervo-managed: `lifecycleOwner: lervo`, `lervo_exact`, `lervo_v1` managed blocks, `docs/knowledge/**` | auto-apply                                           | auto-apply  | owner              |
-| User-owned: `lifecycleOwner: user`, `reviewed_exact`, `repository_tool`, or no role                   | owner, or proxy under a `document_freshness` mandate | owner       | owner              |
+| Ownership | `factual_reference` | `statement` | `safety_or_policy` |
+| --- | --- | --- | --- |
+| Lervo-managed: `lifecycleOwner: lervo`, `lervo_exact`, `lervo_v1` managed blocks, `docs/knowledge/**` | auto-apply | auto-apply | owner |
+| User-owned: `lifecycleOwner: user`, `reviewed_exact`, `repository_tool`, or no role | owner, or proxy under a `document_freshness` mandate | owner | owner |
 
 Generation, verification, and cross-check require no authority and are budget-bounded. Only applying a user-owned hunk is a consequential effect. In `AGENTS.md` and `CLAUDE.md`, Lervo-managed block hunks use the ADR-0022 patch path; user-prose hunks follow the user-owned row. A candidate may apply partly and wait partly, and must report that state.
 
@@ -129,13 +129,13 @@ The installed journey renames a referenced path in a scratch repository and comm
 
 Report metrics weekly from events:
 
-| Metric                           | Definition or target                                                                                            |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Metric | Definition or target |
+| --- | --- |
 | Time to fresh per priority class | p90 under 30 minutes to a verified candidate; under one escalation batch window to apply where a mandate exists |
-| False-positive rate              | `no_change_needed` plus owner rejections over candidates; below 10 percent                                      |
-| Acceptance rate                  | Applied over verified; above 70 percent                                                                         |
-| Tokens per applied update        | At or below 40,000                                                                                              |
-| Revert rate                      | Below 5 percent                                                                                                 |
+| False-positive rate | `no_change_needed` plus owner rejections over candidates; below 10 percent |
+| Acceptance rate | Applied over verified; above 70 percent |
+| Tokens per applied update | At or below 40,000 |
+| Revert rate | Below 5 percent |
 
 ## Delivery
 
