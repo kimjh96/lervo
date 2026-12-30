@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -16,6 +24,7 @@ import {
   openSqliteDatabase,
   sqliteResultName,
   SQLITE_BUSY_TIMEOUT_MS,
+  withSqliteFileLock,
 } from "../src/index.js";
 
 const roots: string[] = [];
@@ -156,42 +165,53 @@ describe("a file lock", () => {
     expect(elsewhere(path)).toBe("taken");
   });
 
-  it("makes a journal for its first holder only", async () => {
+  it("makes no journal while it is held", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
     roots.push(root);
     const path = resolve(root, "state.lock");
-    const journals: boolean[] = [];
     for (let holder = 0; holder < 3; holder += 1) {
       const release = await acquireSqliteFileLock(path);
-      journals.push(existsSync(`${path}-journal`));
-      release();
       expect(existsSync(`${path}-journal`)).toBe(false);
+      expect(elsewhere(path)).toBe("5");
+      release();
     }
-    expect(journals).toEqual([true, false, false]);
   });
 
-  it("is let go while another connection reads its file, and the next holder keeps the page", async () => {
+  it("is held without its page while another connection reads, and a later holder keeps it", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
     roots.push(root);
     const path = resolve(root, "state.lock");
-    const release = await acquireSqliteFileLock(path);
+    createPrivateSqliteFile(path);
     const reader = new DatabaseSync(path);
     reader.exec("BEGIN; SELECT count(*) FROM sqlite_master;");
-    release();
+    const release = await acquireSqliteFileLock(path);
     expect(statSync(path).size).toBe(0);
-    expect(elsewhere(path)).toBe("taken");
+    expect(elsewhere(path)).toBe("5");
+    release();
     reader.close();
     (await acquireSqliteFileLock(path))();
     expect(statSync(path).size).toBeGreaterThan(0);
   });
 
-  it("says when its page could not be written for another reason than a reader", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
-    roots.push(root);
-    const release = await acquireSqliteFileLock(resolve(root, "state.lock"));
-    await rm(root, { recursive: true });
-    const failure = thrown(release);
-    expect(sqliteResultName(failure)).toBe("SQLITE_IOERR");
+  it.each([
+    ["removed", (root: string) => rmSync(root, { recursive: true })],
+    ["made read-only", (root: string) => chmodSync(root, 0o500)],
+  ])("gives the work's own answer when its folder is %s meanwhile", async (_, change) => {
+    const refusal = new Error("the work's own refusal");
+    const held = async (work: () => Promise<string>) => {
+      const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+      roots.push(root);
+      try {
+        return await withSqliteFileLock(resolve(root, "state.lock"), async () => {
+          change(root);
+          return work();
+        });
+      } finally {
+        if (existsSync(root)) chmodSync(root, 0o700);
+      }
+    };
+    await expect(held(async () => "done")).resolves.toBe("done");
+    await expect(held(() => Promise.reject(refusal))).rejects.toBe(refusal);
   });
 
   it("is free again after its holder was killed", async () => {

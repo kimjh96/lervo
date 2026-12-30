@@ -1,5 +1,6 @@
 // One writer at a time of a small private file that several processes read whole and write back.
 // A kernel-held SQLite lock on a file beside it is released even when its holder dies.
+import { statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -26,35 +27,47 @@ export async function acquireSqliteFileLock(
   const database = openSqliteDatabase(lockPath, { busyTimeoutMs: 0 });
   try {
     const deadline = Date.now() + (options.waitMs ?? SQLITE_FILE_LOCK_WAIT_MS);
-    for (;;) {
-      try {
-        database.exec("BEGIN IMMEDIATE;");
-        break;
-      } catch (error) {
-        if (!isSqliteLockContention(error) || Date.now() >= deadline) throw error;
-        await delay(RETRY_MS);
-      }
-    }
+    await begin(database, deadline);
+    if (keptFirstPage(database, lockPath)) await begin(database, deadline);
   } catch (error) {
     database.close();
     throw error;
   }
-  return () => letGo(database);
+  return () => {
+    try {
+      database.exec("ROLLBACK;");
+    } finally {
+      database.close();
+    }
+  };
+}
+
+async function begin(database: DatabaseSync, deadline: number): Promise<void> {
+  for (;;) {
+    try {
+      database.exec("BEGIN IMMEDIATE;");
+      return;
+    } catch (error) {
+      if (!isSqliteLockContention(error) || Date.now() >= deadline) throw error;
+      await delay(RETRY_MS);
+    }
+  }
 }
 
 /**
- * Commits, so the first holder leaves the file with SQLite's first page. A file without one makes
- * every later holder create and delete a journal to write that page. While a waiter reads the file
- * the page cannot be written: closing then lets the lock go without it, and the next holder writes
- * it. Any other failure is thrown, after the lock is let go.
+ * Gives an empty lock file SQLite's first page, which lets the lock go; false when it is still held.
+ * On a file without that page every holder creates and deletes a journal. It is written before the
+ * holder's work, so its failure never takes the place of what the work answers. While a waiter reads
+ * the file it cannot be written: the lock stays held, and a later holder writes the page.
  */
-function letGo(database: DatabaseSync): void {
+function keptFirstPage(database: DatabaseSync, lockPath: string): boolean {
+  if (statSync(lockPath, { throwIfNoEntry: false })?.size !== 0) return false;
   try {
     database.exec("COMMIT;");
+    return true;
   } catch (error) {
     if (!isSqliteLockContention(error)) throw error;
-  } finally {
-    database.close();
+    return false;
   }
 }
 
