@@ -22,7 +22,7 @@ The tests did not show it. Their fixture kept the event history inside the view,
 1. **The checkout's history proves what a view settled.** The reader resolves the view to its checkout and looks up the event and the receipt there. Any other root is its own history.
 2. **Unread is not none.** When the kept answers, their history, or one receipt cannot be read, the stage reports `own_answers_unreadable` and the observation is incomplete. A finding that is missing from it is not taken as resolved.
 3. **An unproven answer is not deleted for want of its history.** While the history cannot be read, a new answer is added beside the kept ones. Each is proven again when it is read.
-4. **An answer closes only its question.** The answer keeps the question in its dependency witness: when the suspicion was raised, and each reason with its target. It settles a suspicion of the same document bytes that was raised no later and for no other reason. One raised while the answer waited for its review is asked by itself. Until this decision only the time of the review counted, which did no harm because no answer was read in a view.
+4. **An answer closes only its question.** The answer keeps the question in its dependency witness: when the suspicion was raised, and each reason with its target. It settles a suspicion of the same document bytes that was raised no later and for no other reason. One raised while the answer waited for its review is asked by itself, unless it is the very finding the answer was given to: the answer also keeps that finding's digest, which covers the document bytes, the base, the reasons, and what they are about, and not the time. A changed path is covered by its bytes before and after the change. A reason that names a document without a path change, as `linked_document_suspect`, `amended`, `superseded_in_part`, and `target_superseded` do, is covered by the objects the change left at the paths it names (`namedObjects`), so the same reason about other content is another question and is asked. Admission does not ask a finding with the same digest again, so without this rule the same question recorded again would stay open, neither asked nor closed. Until this decision only the time of the review counted, which did no harm because no answer was read in a view.
 5. **The place of a view belongs to the knowledge package.** `packages/repository-knowledge/src/knowledge-store-view-location.ts` tells a view from any other root, because readers in that package need it too. A view whose registration is damaged, or names no schema version, is not taken for an ordinary root: work inside it stops with `knowledge_store_view_registration_unreadable`, and the next sync registers the view again.
 6. **The test view records in its checkout**, as the product does.
 
@@ -36,7 +36,7 @@ The queue's health field `answers` has one more value, which `lervo knowledge fr
 | ------------------------ | --------------------------------------------------------------------------------------- |
 | `own_answers_unreadable` | The answers the stage settled could not be read. It may ask again what it has answered. |
 
-It wins over the values of ADR-1064, because it covers every question. The value holds no path and no document text. The question in a kept answer holds repository paths and a time, as the suspicion does, in the same private state and in the receipt. A receipt that is gone, pruned, or altered proves nothing, so its answer does not count; one that could not be read is unknown. An older version that reads it prints no meaning for it.
+It wins over the values of ADR-1064, because it covers every question. The value holds no path and no document text. The question in a kept answer holds repository paths, a time, and the finding's digest, as the suspicion does, in the same private state and in the receipt. A receipt that is gone, pruned, or altered proves nothing, so its answer does not count; one that could not be read is unknown. An older version that reads it prints no meaning for it.
 
 ## Alternatives rejected
 
@@ -46,8 +46,10 @@ It wins over the values of ADR-1064, because it covers every question. The value
 
 ## Limits
 
+- An answer that keeps no finding digest closes only what was raised no later. The same question recorded again after it stays open until the document or its evidence changes. Of 3,978 recorded suspicions on 2026-12-29, none was such a repeat.
 - An answer from before this decision names no question and settles none. Each view holds at most one, and its document is asked about once more.
 - When several suspicions of one document wait, only the newest is asked, as before. An older one with another reason is not asked, and an update or an answer to the newest hides it (`pli_19db7e5379ef5e35f357c61a`). In 27 recorded answers, 1 left the target of such an older suspicion unread.
+- A finding open for one of the reasons that name a document without a path change has another digest from this decision on. It is asked at most once more, and its earlier attempts no longer count.
 - Answers that a later one replaced are not restored, although their receipts exist. Their documents may be asked once more.
 - A question whose no-change answer the review rejects is still asked again after its hold. In `argo`, 7 of the 10 questions ended that way.
 - How many questions a day this saves is not known until one day is measured on an installed build.
@@ -55,8 +57,8 @@ It wins over the values of ADR-1064, because it covers every question. The value
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/freshness-settled-answers.test.ts`: answered documents in a view are not asked again, also after a linked file changed; a new question about one is asked, also one raised while an earlier answer waited for its review; unreadable history, one unreadable receipt, and a damaged registration are reported, and nothing is deleted.
+- `packages/repository-knowledge-runtime/test/freshness-settled-answers.test.ts`: answered documents in a view are not asked again, also after a linked file changed; a new question about one is asked, also one raised while an earlier answer waited for its review; the same question recorded again, before or after its answer, is closed and asked once; for `linked_document_suspect`, `amended`, and `target_superseded`, an amended commit with the same content is closed and one with other content is asked again; unreadable history, one unreadable receipt, and a damaged registration are reported, and nothing is deleted.
 - With the old lookup put back, the first 3 tests fail, and so do 3 older ones that passed only because of the fixture.
-- `packages/repository-knowledge/test/document-freshness-question.test.ts`: which question an answer closes.
+- `packages/repository-knowledge/test/document-freshness-question.test.ts`: which question an answer closes, which paths a reason names, and that other content there is another finding.
 - `apps/cli/test/knowledge-freshness-format.test.ts`: the status line.
 - The built reader, read-only, on the three views of 2026-12-29: 0 answers before and 1 after in each.

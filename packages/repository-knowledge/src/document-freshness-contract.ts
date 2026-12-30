@@ -81,6 +81,12 @@ export interface DocumentFreshnessFindingSuspicion {
   via: string | null;
 }
 
+export interface DocumentFreshnessNamedObject {
+  path: string;
+  /** `sha256` of the object name, or null when nothing stands at the path. */
+  objectHash: string | null;
+}
+
 export interface DocumentFreshnessFindingV1 {
   schemaVersion: 1;
   /** `sha256` of the canonical finding without `detectedAt`. */
@@ -104,6 +110,11 @@ export interface DocumentFreshnessFindingV1 {
   suspicionRaisedAt?: string;
   /** Additive (ADR-1066): the removed code names the document states; absent when it states none. */
   removedNames?: DocumentFreshnessRemovedName[];
+  /**
+   * Additive (ADR-1117): the paths a reason names without a path change, as the change left them, so
+   * the same reason about other content is another finding. Absent when every reason has its change.
+   */
+  namedObjects?: DocumentFreshnessNamedObject[];
   detectedAt: string;
 }
 
