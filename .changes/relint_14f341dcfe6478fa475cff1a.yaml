@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_14f341dcfe6478fa475cff1a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show long repository paths in a failed check's output instead of redacting them, and keep planned work whose title holds a secret, with a mark in its place"

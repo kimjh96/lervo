@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4ef72e23df2aeea5014375c6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Call an agent at once for another agent's result when only its own later steps are left under the record"
