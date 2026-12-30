@@ -1,16 +1,14 @@
-import { readPathsOfHistory, type PathHistory } from "./document-path-history.js";
+import { pathsInHistory, type PathsInHistory } from "./document-path-history.js";
 
-/** Git did not answer, so what the documents name is undecided; the detail says what failed. */
+/** History could not be read, so what the documents name is undecided; the detail says why. */
 const PATH_HISTORY_UNREADABLE = "freshness_path_history_unreadable";
 
 /** What the lookup in history could not say, so an undecided path is not read as a removed one. */
 export type DocumentPathHistoryHealth = {
   /** Documents that name an absent path history did not decide, and that are not asked about. */
   waitingDocuments: number;
-  /** Why what was read could not be kept, so that the next observation reads it again. */
-  notKept?: string;
 } & (
-  | { status: Exclude<PathHistory["status"], "unavailable"> }
+  | { status: Exclude<PathsInHistory["status"], "unavailable"> }
   | { status: "unavailable"; reasonCode: typeof PATH_HISTORY_UNREADABLE; detail: string }
 );
 
@@ -37,23 +35,6 @@ function askable(target: string): boolean {
   );
 }
 
-/** Which of `keys` history held, as a file or as a folder that a file was in. */
-function heldKeys(paths: ReadonlySet<string>, keys: ReadonlySet<string>): Set<string> {
-  const held = new Set<string>();
-  // Only prefixes as deep as the deepest key are compared.
-  const depth = Math.max(0, ...[...keys].map((key) => key.split("/").length));
-  for (const path of paths) {
-    let end = -1;
-    for (let level = 0; level < depth; level += 1) {
-      end = path.indexOf("/", end + 1);
-      const prefix = end === -1 ? path : path.slice(0, end);
-      if (keys.has(prefix)) held.add(prefix);
-      if (end === -1) break;
-    }
-  }
-  return held;
-}
-
 /**
  * ADR-0558, ADR-1152: which absent reference targets the repository never held. A target that Git
  * cannot take as a path of this repository, and every target in a shallow clone, whose history
@@ -75,8 +56,10 @@ export async function referenceTargetHistory(input: {
       undecided: new Set(),
       health: { status: "read", waitingDocuments: 0 },
     };
-  const { paths, status, detail, notKept } = await readPathsOfHistory(from);
-  const held = heldKeys(paths, new Set(asked.map(withoutEndingSlashes)));
+  const { held, status, detail } = await pathsInHistory({
+    ...from,
+    asked: [...new Set(asked.map(withoutEndingSlashes))],
+  });
   const absent = new Set(asked.filter((target) => !held.has(withoutEndingSlashes(target))));
   const unread = status === "reading" || status === "unavailable";
   return {
@@ -84,7 +67,6 @@ export async function referenceTargetHistory(input: {
     undecided: unread ? absent : new Set(),
     health: {
       waitingDocuments: 0,
-      ...(notKept === undefined ? {} : { notKept }),
       ...(status === "unavailable"
         ? { status, reasonCode: PATH_HISTORY_UNREADABLE, detail: detail ?? "unknown" }
         : { status }),

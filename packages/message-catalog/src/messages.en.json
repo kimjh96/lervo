@@ -232,12 +232,8 @@
     "description": "A line of `lervo knowledge freshness status`: the last check of the documents could not look at the repository, so whether the paths they name were ever there is unknown."
   },
   "freshness.pathHistory.state": {
-    "defaultMessage": "absent paths that documents name: {status, select, read {compared with the whole history} reading {the history is not read to its end yet, and the next check reads on} shallow {this clone holds only part of the history, so each of them counts as removed} other {{code} · Git did not answer ({detail}), so Lervo does not know which of them were ever there, and the next check asks again}}{waiting, plural, =0 {} one { · 1 document waits and is not judged} other { · {waiting} documents wait and are not judged}}",
-    "description": "A line of `lervo knowledge freshness status`. A document that names a path no commit ever held is not outdated for it, and only the repository's Git history tells. status is read, reading, shallow, or unavailable. code is the fixed failure code and detail Git's own code, both empty unless Git failed. waiting is how many documents Lervo does not judge until the history is read."
-  },
-  "freshness.pathHistory.notKept": {
-    "defaultMessage": "{line} · Lervo could not keep what it read ({detail}), so the next check reads it again",
-    "description": "The line freshness.pathHistory.state, which {line} holds, when the paths read from history could not be saved. detail is the failure's code."
+    "defaultMessage": "absent paths that documents name: {status, select, read {compared with the whole history} reading {the history is not read to its end yet, and the next check reads on} shallow {this clone holds only part of the history, so each of them counts as removed} other {{code} · Lervo could not read the history ({detail}), so it does not know which of them were ever there, and the next check asks again}}{waiting, plural, =0 {} one { · 1 document waits and is not judged} other { · {waiting} documents wait and are not judged}}",
+    "description": "A line of `lervo knowledge freshness status`. A document that names a path no commit ever held is not outdated for it, and only the repository's Git history tells. status is read, reading, shallow, or unavailable. code is the fixed failure code and detail the code of what failed, such as Git's exit code or a database's, both empty unless it failed. waiting is how many documents Lervo does not judge until the history is read."
   },
   "freshness.review.disagreed": {
     "defaultMessage": "reviewer disagreed: {reason}",

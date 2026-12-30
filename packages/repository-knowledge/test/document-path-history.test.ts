@@ -1,13 +1,15 @@
 // ADR-1152: which paths history ever held is read once, kept, and undecided until it is read.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { referenceTargetHistory } from "../src/document-freshness-reference-history.js";
+import { openPathHistoryStore } from "../src/document-path-history-store.js";
 import { observeDocumentFreshnessFindings } from "../src/index.js";
 
 const shallow = vi.hoisted(() => ({ askedBeforeTheCut: 0 }));
@@ -20,7 +22,7 @@ vi.mock("../src/document-code-name-history.js", async (original) => {
   };
 });
 
-const KEPT = ".lervo/state/knowledge/freshness-suspicions/path-history.json";
+const KEPT = ".lervo/state/knowledge/freshness-suspicions/path-history.sqlite";
 const NEVER = "fixtures/never.json";
 
 const roots: string[] = [];
@@ -67,15 +69,24 @@ async function repository(commits: number) {
       health: answer.health,
     };
   };
-  const kept = async () => {
-    const state = JSON.parse(await readFile(resolve(root, KEPT), "utf8")) as {
-      commit: string;
-      paths: string[];
-    };
-    return { ...state, paths: state.paths.sort() };
+  /** The kept database, for a look or for a change that shows whether a reading used it. */
+  const inKept = <T>(use: (database: DatabaseSync) => T): T => {
+    const database = new DatabaseSync(resolve(root, KEPT));
+    try {
+      return use(database);
+    } finally {
+      database.close();
+    }
   };
-  const keep = async (value: unknown) => writeFile(resolve(root, KEPT), JSON.stringify(value));
-  return { root, git, head, commit, ask, kept, keep };
+  const kept = () =>
+    inKept((database) => ({
+      ...(database.prepare('SELECT "commit" FROM read_to').get() as { commit: string | null }),
+      paths: database
+        .prepare("SELECT path FROM held_path ORDER BY path")
+        .all()
+        .map((row) => (row as { path: string }).path),
+    }));
+  return { root, git, head, commit, ask, kept, inKept };
 }
 
 const read = { status: "read", waitingDocuments: 0 };
@@ -86,17 +97,16 @@ describe("reading which paths history held", () => {
     expect(await r.ask(["0/file.ts", NEVER])).toEqual({
       ...{ never: [NEVER], undecided: [], health: read },
     });
-    const first = await r.kept();
-    expect(first).toMatchObject({
+    expect(r.kept()).toEqual({
       commit: r.head(),
       paths: ["0/file.ts", "1/file.ts", "2/file.ts"],
     });
 
     // Only a reading that begins at the kept commit still knows a path that no commit holds.
-    await r.keep({ ...first, paths: [...first.paths, "kept/only.ts"] });
+    r.inKept((database) => database.exec("INSERT INTO held_path VALUES ('kept/only.ts')"));
     const next = await r.commit("new.ts");
     expect((await r.ask(["0/file.ts", "kept/only.ts", "new.ts", NEVER])).never).toEqual([NEVER]);
-    expect((await r.kept()).commit).toBe(next);
+    expect(r.kept().commit).toBe(next);
   });
 
   it("goes on in the next observation when its time ends, and keeps what it read", async () => {
@@ -112,11 +122,11 @@ describe("reading which paths history held", () => {
     expect(await r.ask(targets, { readMilliseconds: 1_500 })).toEqual({
       ...{ never: [], undecided: ["300/file.ts", NEVER], health: reading },
     });
-    expect((await r.kept()).paths).toHaveLength(200);
+    expect(r.kept().paths).toHaveLength(200);
     expect(await r.ask(targets, { readMilliseconds: 10_000 })).toEqual({
       ...{ never: [NEVER], undecided: [], health: read },
     });
-    expect((await r.kept()).paths).toHaveLength(450);
+    expect(r.kept().paths).toHaveLength(450);
   });
 
   it("holds a path that only a merged branch had, also when it is merged later", async () => {
@@ -141,7 +151,11 @@ describe("reading which paths history held", () => {
     await r.commit("other.ts");
     expect((await r.ask(["abandoned.ts", "other.ts"])).never).toEqual(["abandoned.ts"]);
     // A commit that Git holds no more is none either.
-    await r.keep({ ...(await r.kept()), commit: "0".repeat(40), paths: ["ghost.ts"] });
+    r.inKept((database) =>
+      database.exec(
+        `INSERT INTO held_path VALUES ('ghost.ts'); UPDATE read_to SET "commit" = '${"0".repeat(40)}'`,
+      ),
+    );
     expect((await r.ask(["ghost.ts", "other.ts"])).never).toEqual(["ghost.ts"]);
   });
 
@@ -151,7 +165,7 @@ describe("reading which paths history held", () => {
     const assembled = await r.commit("store/rule.md");
     const answer = await r.ask(["store/rule.md", NEVER], { assembledCommit: assembled });
     expect(answer).toEqual({ never: [NEVER], undecided: [], health: read });
-    expect(await r.kept()).toMatchObject({ commit: own, paths: ["0/file.ts", "1/file.ts"] });
+    expect(r.kept()).toMatchObject({ commit: own, paths: ["0/file.ts", "1/file.ts"] });
   });
 
   it("keeps nothing of a history that a fetch cut while it was read", async () => {
@@ -165,21 +179,49 @@ describe("reading which paths history held", () => {
     expect((await r.ask(["0/file.ts", NEVER])).never).toEqual([NEVER]);
   });
 
-  it("answers, and says so, when what it read cannot be kept", async () => {
+  it("decides nothing, and says why, when what it read cannot be kept", async () => {
     const r = await repository(2);
-    await mkdir(resolve(r.root, KEPT, "in-the-way"), { recursive: true });
+    await mkdir(resolve(r.root, KEPT), { recursive: true });
     const answer = await r.ask(["0/file.ts", NEVER]);
-    expect(answer.never).toEqual([NEVER]);
-    expect(answer.health).toMatchObject({ ...read, notKept: expect.any(String) as string });
+    expect(answer).toMatchObject({ never: [], undecided: ["0/file.ts", NEVER] });
+    expect(answer.health).toMatchObject({
+      status: "unavailable",
+      detail: "sqlite_path_not_regular_file",
+    });
   });
 
-  it("takes a damaged file for none", async () => {
+  it("reads anew what a damaged file, or one of another version, held", async () => {
     const r = await repository(2);
     await r.ask([NEVER]);
-    for (const damaged of [{ paths: ["ghost.ts", 1] }, { commit: "main" }, { schemaVersion: 2 }]) {
-      await r.keep({ ...(await r.kept()), paths: ["ghost.ts"], ...damaged });
-      expect((await r.ask(["ghost.ts"])).never).toEqual(["ghost.ts"]);
+    r.inKept((database) =>
+      database.exec("INSERT INTO held_path VALUES ('ghost.ts'); PRAGMA user_version = 7"),
+    );
+    expect((await r.ask(["0/file.ts", "ghost.ts"])).never).toEqual(["ghost.ts"]);
+    await writeFile(resolve(r.root, KEPT), "no database at all".repeat(100));
+    expect((await r.ask(["0/file.ts", NEVER])).never).toEqual([NEVER]);
+    expect(r.kept()).toMatchObject({ commit: r.head(), paths: ["0/file.ts", "1/file.ts"] });
+    expect((await stat(resolve(r.root, KEPT))).mode & 0o777).toBe(0o600);
+  });
+
+  it("adds nothing behind another process that moved the kept history on", async () => {
+    const r = await repository(2);
+    await r.ask([NEVER]);
+    const store = openPathHistoryStore(r.root);
+    try {
+      expect(() => store.add("another commit", "a third", ["late.ts"])).toThrow(
+        expect.objectContaining({ code: "path_history_moved" }) as Error,
+      );
+      expect(store.holds("late.ts")).toBe(false);
+      expect(store.readTo()).toBe(r.head());
+    } finally {
+      store.close();
     }
+  });
+
+  it("tells a folder from a name that only begins like it", async () => {
+    const r = await repository(1);
+    await r.commit("docs/a-b/file.md");
+    expect((await r.ask(["docs/a-b", "docs/a", "docs", "doc"])).never).toEqual(["doc", "docs/a"]);
   });
 });
 

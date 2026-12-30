@@ -3,7 +3,7 @@
  * reads only the commits that came since, and a reading that is cut short goes on where it ended.
  */
 
-import { readPathHistory, writePathHistory } from "./document-path-history-state.js";
+import { openPathHistoryStore, type PathHistoryStore } from "./document-path-history-store.js";
 import { shallowRepository } from "./document-code-name-history.js";
 import { residentGit } from "./document-freshness-resident-git.js";
 
@@ -13,21 +13,20 @@ const HISTORY_READ_MILLISECONDS = 60_000;
 const COMMITS_PER_READ = 200;
 const TIMED_OUT = "git_timed_out";
 
-export interface PathHistory {
-  /** Every path read so far; one that is here was held, whatever `status` says. */
-  paths: ReadonlySet<string>;
+export interface PathsInHistory {
+  /** Those of the asked paths that were found so far; each was held, whatever `status` says. */
+  held: ReadonlySet<string>;
   /**
-   * `read`: a path that is not in `paths` was never held. `reading`: commits are left to read.
-   * `unavailable`: Git did not answer. `shallow`: this clone does not hold the whole history.
+   * `read`: an asked path that is not in `held` was never held. `reading`: commits are left to
+   * read. `unavailable`: history, or what was kept of it, could not be read. `shallow`: this clone
+   * does not hold the whole history.
    */
   status: "read" | "reading" | "unavailable" | "shallow";
-  /** What Git failed with, for `unavailable`. */
+  /** The code it failed with, for `unavailable`. */
   detail?: string;
-  /** Why what was read could not be kept, so that the next observation reads it again. */
-  notKept?: string;
 }
 
-const SHALLOW: PathHistory = { paths: new Set(), status: "shallow" };
+type Reading = Pick<PathsInHistory, "status" | "detail">;
 
 /** The code of a failure; its message names folders of this computer, so it is left out. */
 function failureCode(error: unknown): string {
@@ -50,16 +49,16 @@ async function isAncestor(root: string, commit: string, of: string): Promise<boo
 }
 
 /**
- * Adds every path that a commit in `range` added. A merge counts only what none of its parents
- * held (`combined`), because each parent's own paths were added by a commit before it.
+ * Every path that a commit in `range` added. A merge counts only what none of its parents held
+ * (`combined`), because each parent's own paths were added by a commit before it.
  */
-async function addPathsOf(root: string, range: string, paths: Set<string>): Promise<void> {
+async function pathsAddedIn(root: string, range: string): Promise<string[]> {
   const output = await residentGit(root, [
     // A root commit adds files too, whatever the user's settings hide.
     ...["-c", "log.showRoot=true", "log", "--full-history", "--diff-merges=combined"],
     ...["--no-renames", "--diff-filter=A", "--format=", "--name-only", "-z", range, "--"],
   ]);
-  for (const path of output.split(/[\0\n]/u)) if (path !== "") paths.add(path);
+  return output.split(/[\0\n]/u).filter((path) => path !== "");
 }
 
 /** The commits to stop at on the way from `from` to `to`, oldest first; the last one is `to`. */
@@ -85,64 +84,62 @@ async function keptCommit(
   return (await residentGit(root, ["rev-parse", "--verify", `${of}^{commit}`])).trim();
 }
 
-/** Keeps what was read up to `commit`; the answer stands without it, so a failure is only named. */
-async function keep(
+/** Reads the history of `target` into the store from where it ends there, until `until`. */
+async function readUpTo(
   root: string,
-  commit: string,
-  paths: Set<string>,
-): Promise<Pick<PathHistory, "notKept">> {
-  try {
-    await writePathHistory(root, { commit, paths });
-    return {};
-  } catch (error) {
-    return { notKept: failureCode(error) };
+  store: PathHistoryStore,
+  target: string,
+  until: number,
+): Promise<Reading> {
+  const kept = store.readTo();
+  let reached = kept !== null && (await isAncestor(root, kept, target)) ? kept : null;
+  // What was kept of another history says nothing about this one.
+  if (kept !== null && reached === null) store.clear();
+  for (const stop of await stopsBetween(root, reached, target)) {
+    if (Date.now() >= until) return { status: "reading" };
+    const added = await pathsAddedIn(root, reached === null ? stop : `${reached}..${stop}`);
+    // A fetch can cut the history while it is read, and a cut one must not be kept for a whole one.
+    if (await shallowRepository(root)) return { status: "shallow" };
+    store.add(reached, stop, added);
+    reached = stop;
   }
+  return { status: "read" };
 }
 
-/** Reads the history of `target` from where it was kept, until `until`, and keeps it. */
-async function readUpTo(root: string, target: string, until: number): Promise<PathHistory> {
-  const kept = await readPathHistory(root);
-  const from = kept !== null && (await isAncestor(root, kept.commit, target)) ? kept : null;
-  const paths = from?.paths ?? new Set<string>();
-  let reached = from?.commit ?? null;
-  let end: Pick<PathHistory, "status" | "detail"> = { status: "read" };
-  try {
-    for (const stop of await stopsBetween(root, reached, target)) {
-      if (Date.now() >= until) {
-        end = { status: "reading" };
-        break;
-      }
-      await addPathsOf(root, reached === null ? stop : `${reached}..${stop}`, paths);
-      reached = stop;
-    }
-  } catch (error) {
-    end = { status: "unavailable", detail: failureCode(error) };
-  }
-  if (reached === null || reached === from?.commit) return { paths, ...end };
-  // A fetch can cut the history while it is read, and a cut one must not be kept for a whole one.
-  if (await shallowRepository(root)) return SHALLOW;
-  return { paths, ...end, ...(await keep(root, reached, paths)) };
-}
+/** Whether one of `paths` is this file or lies in this folder. */
+const amongPaths = (paths: readonly string[], asked: string) =>
+  paths.some((path) => path === asked || path.startsWith(`${asked}/`));
 
-/** Which paths the history of `head` ever held, as far as one observation may read it. */
-export async function readPathsOfHistory(input: {
+/** Which of the asked paths the history of `head` ever held, as far as one observation may read. */
+export async function pathsInHistory(input: {
   root: string;
   head: string;
   /** The commit Lervo assembled for a knowledge store view, when `head` stands on one. */
   assembledCommit: string | null;
+  /** Files and folders, written as Git writes a path. */
+  asked: readonly string[];
   readMilliseconds?: number;
-}): Promise<PathHistory> {
-  const { root, head } = input;
+}): Promise<PathsInHistory> {
+  const { root, head, asked } = input;
   const until = Date.now() + (input.readMilliseconds ?? HISTORY_READ_MILLISECONDS);
+  let store: PathHistoryStore | undefined;
   try {
-    if (await shallowRepository(root)) return SHALLOW;
+    if (await shallowRepository(root)) return { held: new Set(), status: "shallow" };
     const target = await keptCommit(root, head, input.assembledCommit);
-    const history = await readUpTo(root, target, until);
-    if (history.status !== "read" || head === target) return history;
-    const paths = new Set(history.paths);
-    await addPathsOf(root, `${target}..${head}`, paths);
-    return { ...history, paths };
+    const own = head === target ? [] : await pathsAddedIn(root, `${target}..${head}`);
+    store = openPathHistoryStore(root);
+    const kept = store;
+    const reading = await readUpTo(root, kept, target, until).catch((error: unknown): Reading => ({
+      status: "unavailable",
+      detail: failureCode(error),
+    }));
+    return {
+      held: new Set(asked.filter((path) => kept.holds(path) || amongPaths(own, path))),
+      ...reading,
+    };
   } catch (error) {
-    return { paths: new Set(), status: "unavailable", detail: failureCode(error) };
+    return { held: new Set(), status: "unavailable", detail: failureCode(error) };
+  } finally {
+    store?.close();
   }
 }

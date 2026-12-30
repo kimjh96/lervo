@@ -205,11 +205,7 @@ describe("ADR-1152 absent paths and history in freshness status", () => {
         detail: "git_timed_out",
         waitingDocuments: 3,
       },
-      "freshness_path_history_unreadable · Git did not answer (git_timed_out), so Lervo does not know which of them were ever there, and the next check asks again · 3 documents wait and are not judged",
-    ],
-    [
-      { status: "read", waitingDocuments: 0, notKept: "ENOSPC" },
-      "compared with the whole history · Lervo could not keep what it read (ENOSPC), so the next check reads it again",
+      "freshness_path_history_unreadable · Lervo could not read the history (git_timed_out), so it does not know which of them were ever there, and the next check asks again · 3 documents wait and are not judged",
     ],
   ] as const)("says how far history was read (%o)", (history, text) => {
     expect(line(history)).toBe(`absent paths that documents name: ${text}`);

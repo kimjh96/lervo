@@ -150,16 +150,13 @@ function pathHistoryLines(history: DocumentFreshnessStatusReport["pathHistory"])
   if (history === undefined) return [];
   if (history === null) return [messageText("freshness.pathHistory.notObserved", {})];
   const unavailable = history.status === "unavailable" ? history : null;
-  const line = messageText("freshness.pathHistory.state", {
-    status: history.status,
-    waiting: history.waitingDocuments,
-    code: unavailable?.reasonCode ?? "",
-    detail: unavailable?.detail ?? "",
-  });
   return [
-    history.notKept === undefined
-      ? line
-      : messageText("freshness.pathHistory.notKept", { line, detail: history.notKept }),
+    messageText("freshness.pathHistory.state", {
+      status: history.status,
+      waiting: history.waitingDocuments,
+      code: unavailable?.reasonCode ?? "",
+      detail: unavailable?.detail ?? "",
+    }),
   ];
 }
 
