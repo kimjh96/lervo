@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6a53369393be9c229e72f41e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask about a break of committed text only in the session that committed it, and judge commits a session without notes saw first."
