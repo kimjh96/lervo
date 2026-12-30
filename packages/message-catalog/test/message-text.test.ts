@@ -288,6 +288,13 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "unlinked.turnEnd.notAsked": { failure: "f" },
   "unlinked.waysOut": {},
   "unlinked.webUnread": { failure: "f" },
+  "verification.judgedAgain": {
+    suite: "gate",
+    code: "c",
+    first: "sha256:1",
+    verdict: "passed",
+    seconds: 3,
+  },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },
