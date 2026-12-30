@@ -99,14 +99,18 @@ async function answers(
   derivations?: DocumentDerivations,
   recorded: Pick<
     Partial<Awaited<ReturnType<typeof scanConfiguredKeepingFiles>>>,
-    "preparedConcepts" | "generatedPaths"
+    "preparedConcepts" | "generations"
   > = {},
 ) {
   const facts = documentFacts === undefined ? {} : { documentFacts };
   const input = { repositoryRoot, preparedScan, documentFacts, derivations };
   return {
     bootstrap: await createKnowledgeInstructionBootstrapPlan({ repositoryRoot, preparedScan }),
-    layout: await createRepositoryLayoutMigrationPlan({ ...input, ...recorded }),
+    layout: await createRepositoryLayoutMigrationPlan({
+      ...input,
+      preparedConcepts: recorded.preparedConcepts,
+      generatedPaths: recorded.generations?.paths,
+    }),
     structural: await createKnowledgeMigrationPlan({ ...input, mode: "migrate" }),
     bridge: await createKnowledgeInstructionBridgePlan({
       ...input,

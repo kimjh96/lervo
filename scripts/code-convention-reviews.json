@@ -137,9 +137,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:fc05e64a0f8d7bc5909b18ec8b6a7cf612395b97cf1a1e0729ec4588216d2742",
+      "contentHash": "sha256:c8706b72c91cf5b622f1d7d6161b7db2d8be5e14f43a8b4bd52fcf0a738457a1",
       "responsibility": "Structural knowledge plan",
-      "rationale": "Plan creation, recorded-output comparison, and the state of a run are phases of one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, and earlier generations have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
+      "rationale": "Plan creation, recorded-output comparison, and the state of a run are phases of one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
     },
     {

@@ -18,7 +18,17 @@ export async function fileBeginsWithHeader(path: string, header: string): Promis
 }
 
 /** Opens nothing that a link names, and waits for no writer of a pipe. */
-const LOOK = READ_WITHOUT_LINK | constants.O_NONBLOCK;
+export const LOOK = READ_WITHOUT_LINK | constants.O_NONBLOCK;
+
+/** Whether the regular file at `path` can be read. Nothing of it is. */
+export function opensForReading(path: string): boolean {
+  try {
+    closeSync(openSync(path, LOOK));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Whether each path is surely free or a file that begins with the line `header`. False where a

@@ -2,6 +2,7 @@ import {
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
   withKeptGitHistory,
+  type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
@@ -32,7 +33,7 @@ interface InspectionScanReading {
   scan: InspectionScan;
   documentFacts?: NonNullable<RepositoryKnowledgeLintOptions["documentFacts"]>;
   preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
-  generatedPaths?: ReadonlySet<string>;
+  generations?: RecordedGenerations;
 }
 
 export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
@@ -41,8 +42,8 @@ export async function inspectionScan(input: InspectionReadings): Promise<Inspect
     return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
   const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
   keepReadings(kept.unstoredPreparationCaches);
-  const { scan, documentFacts, preparedConcepts, generatedPaths } = kept;
-  return { scan, documentFacts, preparedConcepts, generatedPaths };
+  const { scan, documentFacts, preparedConcepts, generations } = kept;
+  return { scan, documentFacts, preparedConcepts, generations };
 }
 
 /**

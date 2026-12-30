@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -66,8 +68,10 @@ const applied = async (): Promise<string> => {
 
 const edited = (root: string) => write(root, "src/main.ts", "export const answer = 43;\n");
 
+/** Concepts are read side by side, so which of them a refusal names is not the same each time. */
+const CONCEPT = /[a-f0-9]{2}\/concept_[a-f0-9]{24}/gu;
 const outcome = <T>(value: Promise<T>) =>
-  value.catch((error: Error) => ({ refused: error.message }));
+  value.catch((error: Error) => ({ refused: error.message.replace(CONCEPT, "a concept") }));
 
 /**
  * The inspection's answer, which has to be the whole plan's, and whether that plan was made for it.
@@ -77,9 +81,12 @@ async function inspected(
   supplementalSources: RepositorySupplementalSource[] = [],
   afterScan: () => Promise<void> = async () => undefined,
 ): Promise<{ answer: unknown; planned: boolean }> {
-  const { scan, documentFacts, preparedConcepts } = await scanConfiguredKeepingFiles(root, {
-    supplementalSources,
-  });
+  const { scan, documentFacts, preparedConcepts, generations } = await scanConfiguredKeepingFiles(
+    root,
+    {
+      supplementalSources,
+    },
+  );
   await afterScan();
   const input = { repositoryRoot: root, preparedScan: scan, documentFacts };
   const whole = await outcome(
@@ -89,15 +96,18 @@ async function inspected(
     })),
   );
   const ask = async (
-    known: Partial<typeof input & { preparedConcepts: typeof preparedConcepts }>,
+    known: Pick<
+      Parameters<typeof inspectStructuralKnowledge>[0],
+      "preparedConcepts" | "generations"
+    >,
   ) => {
     vi.mocked(desiredOutputs).mockClear();
     const answer = await outcome(inspectStructuralKnowledge({ ...input, ...known }));
     return { answer, planned: vi.mocked(desiredOutputs).mock.calls.length > 0 };
   };
-  const asked = await ask({ preparedConcepts });
+  const asked = await ask({ preparedConcepts, generations });
   expect(asked.answer).toEqual(whole);
-  // Without the registry that the scan read, the same is found by looking at its files.
+  // Without the registry and the generations that the scan read, their files say the same.
   expect(await ask({})).toEqual(asked);
   return asked;
 }
@@ -292,4 +302,105 @@ it("refuses a document whose facts were not given, and a scan that is not whole"
   await expect(asked(unread)).rejects.toThrow("its facts were not given");
   await expect(asked({ ...scan, coverage: "partial" })).rejects.toThrow("complete repository scan");
   await expect(asked({ ...scan, projectId: "prj_other" })).rejects.toThrow("differs from");
+});
+
+/** Leaves the file at `path` to nobody while `during` runs. */
+async function unreadable(root: string, path: string, during: () => Promise<void>): Promise<void> {
+  await chmod(resolve(root, path), 0);
+  try {
+    await during();
+  } finally {
+    await chmod(resolve(root, path), 0o644);
+  }
+}
+
+const refusal = (words: string) => ({ refused: expect.stringContaining(words) });
+
+it("refuses a file of Lervo's own that cannot be read", async () => {
+  const root = await applied();
+  await edited(root);
+  const state = dirname(INVENTORY);
+  const concepts = `${state}/structural/concepts`;
+  const [shard] = await readdir(resolve(root, concepts));
+  const [concept] = await readdir(resolve(root, concepts, shard!));
+  for (const path of [
+    INVENTORY,
+    `${state}/impact.json`,
+    `${state}/source-units.json`,
+    `${state}/structural/manifests/current.json`,
+    `${concepts}/${shard!}/${concept!}`,
+    "docs/knowledge/index.md",
+    "docs/knowledge/.gitignore",
+  ])
+    await unreadable(root, path, async () => {
+      expect((await inspected(root)).answer, path).toEqual(refusal("EACCES"));
+    });
+  expect(await inspected(root)).toEqual(waits);
+  // Nothing records an ignore file yet; the plan asks for it all the same.
+  const unwritten = await repository();
+  await write(unwritten, "docs/knowledge/.gitignore", "mine\n");
+  const lock = () => chmod(resolve(unwritten, "docs/knowledge/.gitignore"), 0);
+  expect((await inspected(unwritten, [], lock)).answer).toEqual(refusal("EACCES"));
+});
+
+it("waits for no writer of a pipe that stands in a file's place", async () => {
+  const root = await applied();
+  await edited(root);
+  for (const path of [INVENTORY, "docs/knowledge/index.md"]) {
+    const written = await readFile(resolve(root, path));
+    await rm(resolve(root, path));
+    execFileSync("mkfifo", [resolve(root, path)]);
+    expect(await inspected(root), path).toEqual(blocked);
+    await rm(resolve(root, path));
+    await writeFile(resolve(root, path), written);
+  }
+});
+
+it("answers where the ignore file is a person's", async () => {
+  const root = await applied();
+  await edited(root);
+  const ignore = resolve(root, "docs/knowledge/.gitignore");
+  await writeFile(ignore, "mine\n");
+  expect(await inspected(root)).toEqual(waits);
+  await rm(ignore);
+  await symlink(resolve(root, "README.md"), ignore);
+  expect(await inspected(root)).toEqual(waits);
+});
+
+it("looks at what an earlier generation wrote and this one does not", async () => {
+  const root = await applied();
+  await edited(root);
+  const policyPath = resolve(root, ".lervo/knowledge/policy.yaml");
+  const policy = parse(await readFile(policyPath, "utf8")) as Record<string, unknown>;
+  await writeFile(policyPath, stringify({ ...policy, publicationRoot: "docs/pages" }));
+  expect(await inspected(root)).toEqual(waits);
+  await rm(resolve(root, "docs/knowledge"), { recursive: true });
+  expect(await inspected(root)).toEqual(waits);
+  await write(root, "docs/knowledge", "A file where the pages were.\n");
+  expect((await inspected(root)).answer).toEqual(refusal("ENOTDIR"));
+});
+
+it("refuses a recorded path that leaves the repository or cannot be looked at", async () => {
+  const root = await applied();
+  await edited(root);
+  const state = dirname(INVENTORY);
+  const manifest = resolve(root, state, "structural/manifests/current.json");
+  const written = await readFile(manifest, "utf8");
+  const records = async (path: string) => {
+    const value = JSON.parse(written) as { outputs: unknown[] };
+    value.outputs.push({ path, contentHash: `sha256:${"0".repeat(64)}` });
+    await writeFile(manifest, JSON.stringify(value));
+    return (await inspected(root)).answer;
+  };
+  expect(await records("../outside.md")).toEqual(refusal("Delete path escapes the repository"));
+  expect(await records(`${state}/../../../../../outside.json`)).toEqual(
+    refusal("Delete path escapes the repository"),
+  );
+  expect(await records("README.md/below.md")).toEqual(refusal("ENOTDIR"));
+  expect(await records(`${INVENTORY}/below.json`)).toEqual(refusal("ENOTDIR"));
+  expect(await records("docs/gone.md")).toEqual(waits.answer);
+  await write(root, "docs/old.md", "# Old\n");
+  expect(await records("docs/old.md")).toEqual(waits.answer);
+  const lock = () => chmod(resolve(root, "docs/old.md"), 0);
+  expect((await inspected(root, [], lock)).answer).toEqual(refusal("EACCES"));
 });

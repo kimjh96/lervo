@@ -102,14 +102,20 @@ it("gives the facts and one set of derivations to each plan that reads documents
   vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status: "ready", current: true });
   const documentFacts = () => null;
   const preparedConcepts = { concepts: [], contentHashes: new Map<string, string>() };
-  const generatedPaths = new Set<string>();
+  const generations = {
+    paths: new Set<string>(),
+    structuralPaths: new Set<string>(),
+    hashes: new Map(),
+    structuralManifestPaths: new Set<string>(),
+    currentStructuralOutputs: new Map(),
+  };
   await inspectStructuralLifecycle({
     root,
     supplementalSources: [],
     preparedScan: undefined,
     documentFacts,
     preparedConcepts,
-    generatedPaths,
+    generations,
   });
   const given = plans.map(({ mock }) => mock.calls.map(([input]) => input));
   expect(given.map((calls) => calls.length)).toEqual([1, 1, 1]);
@@ -118,9 +124,11 @@ it("gives the facts and one set of derivations to each plan that reads documents
     documentFacts,
     documentFacts,
   ]);
-  // The registry is read once, for every step that reads it.
-  expect(given[0]![0]).toMatchObject({ preparedConcepts, generatedPaths });
+  // The registry and the generations are read once, for every step that asks them.
+  expect(given[0]![0]).toMatchObject({ preparedConcepts });
+  expect(given[0]![0]).toHaveProperty("generatedPaths", generations.paths);
   expect(given[1]![0]).toMatchObject({ preparedConcepts });
+  expect(given[1]![0]).toHaveProperty("generations", generations);
   expect(given[2]![0]).toMatchObject({ preparedConcepts });
   const [derivations] = given.flat().map((input) => input.derivations);
   expect(derivations).toBeDefined();

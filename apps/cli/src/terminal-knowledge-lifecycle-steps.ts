@@ -12,6 +12,7 @@ import {
   inspectStructuralKnowledge,
   lintRepositoryKnowledge,
   RepositoryKnowledgeError,
+  type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
@@ -74,8 +75,8 @@ export async function inspectStructuralLifecycle(input: {
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
   /** The concept registry, read once for every step that asks it. */
   preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
-  /** The paths Lervo's generations record, read with the scan. */
-  generatedPaths?: ReadonlySet<string> | undefined;
+  /** What Lervo's generations record, read with the scan. */
+  generations?: RecordedGenerations | undefined;
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
   const prepared = { preparedScan: input.preparedScan, documentFacts: input.documentFacts };
   const derivations = documentDerivations();
@@ -113,7 +114,7 @@ export async function inspectStructuralLifecycle(input: {
         supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
-        generatedPaths: input.generatedPaths,
+        generatedPaths: input.generations?.paths,
         derivations,
       });
     } catch (error) {
@@ -148,6 +149,7 @@ export async function inspectStructuralLifecycle(input: {
         supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
+        generations: input.generations,
         derivations,
       });
       structuralCurrent = structural.current;

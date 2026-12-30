@@ -14,7 +14,7 @@ import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
+import { recordedGenerations, type RecordedGenerations } from "./recorded-generations.js";
 import { layoutTextReader } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
@@ -49,20 +49,21 @@ type ConfiguredScanOptions = Pick<RepositoryKnowledgeScanOptions, "supplementalS
 
 async function configuredScanInput(root: string, options: ConfiguredScanOptions) {
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
-  const [manifest, policy, generatedPaths] = await Promise.all([
+  const [manifest, policy, generations] = await Promise.all([
     loadProjectManifest(root),
     loadRepositoryKnowledgePolicy(root),
-    recordedGeneratedKnowledgePaths(root),
+    recordedGenerations(root),
   ]);
-  return {
+  const input = {
     repositoryRoot: root,
     projectId: manifest.projectId,
     policy,
-    generatedPaths,
+    generatedPaths: generations.paths,
     ...(options.supplementalSources === undefined
       ? {}
       : { supplementalSources: options.supplementalSources }),
   };
+  return { input, generations };
 }
 
 /**
@@ -80,12 +81,12 @@ export async function scanConfiguredKeepingFiles(
   documentFacts: DocumentTextFactsReader;
   /** Absent when the registry cannot be read as a whole; each plan then reads it and says why. */
   preparedConcepts: ConceptRegistryReading | undefined;
-  /** The paths Lervo's generations record, which the scan leaves out. */
-  generatedPaths: ReadonlySet<string>;
+  /** What Lervo's generations record; the scan leaves their paths out. */
+  generations: RecordedGenerations;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
   const root = resolve(repositoryRoot);
-  const [input, { taxonomy }] = await Promise.all([
+  const [{ input, generations }, { taxonomy }] = await Promise.all([
     configuredScanInput(root, options),
     loadDocumentLayoutContract(root),
   ]);
@@ -110,7 +111,7 @@ export async function scanConfiguredKeepingFiles(
       scan,
       documentFacts: factsOf,
       preparedConcepts,
-      generatedPaths: input.generatedPaths,
+      generations,
       unstoredPreparationCaches: [...unstoredScanCaches, ...unstoredFacts],
     };
   });
@@ -124,7 +125,7 @@ export async function scanConfiguredKeepingFiles(
  */
 export async function snapshotConfiguredKeepingFiles(repositoryRoot: string): Promise<string> {
   const root = resolve(repositoryRoot);
-  const input = await configuredScanInput(root, {});
+  const { input } = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
     const { scan } = await scanKeepingFileCaches(

@@ -58,15 +58,18 @@ export function generationManifestPaths(
   );
 }
 
-/** What the manifests in this checkout record as Lervo's output: the only grant of write ownership. */
-export async function recordedGenerations(root: string): Promise<{
-  paths: Set<string>;
-  structuralPaths: Set<string>;
-  hashes: Map<string, Set<string>>;
-  structuralManifestPaths: Set<string>;
+/** What the manifests in one checkout record as Lervo's output. */
+export interface RecordedGenerations {
+  paths: ReadonlySet<string>;
+  structuralPaths: ReadonlySet<string>;
+  hashes: ReadonlyMap<string, ReadonlySet<string>>;
+  structuralManifestPaths: ReadonlySet<string>;
   /** Each output the current structural manifest records, with the hash it records. */
-  currentStructuralOutputs: Map<string, string>;
-}> {
+  currentStructuralOutputs: ReadonlyMap<string, string>;
+}
+
+/** What the manifests in this checkout record as Lervo's output: the only grant of write ownership. */
+export async function recordedGenerations(root: string): Promise<RecordedGenerations> {
   const paths = new Set<string>();
   const structuralPaths = new Set<string>();
   const hashes = new Map<string, Set<string>>();

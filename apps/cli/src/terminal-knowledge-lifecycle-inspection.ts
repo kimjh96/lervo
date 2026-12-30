@@ -133,7 +133,7 @@ async function inspectAndRecord(
       inspectStructuralLifecycle({
         ...inspected,
         documentFacts,
-        generatedPaths: reading?.generatedPaths,
+        generations: reading?.generations,
       }),
       inspectValidationLifecycle({ ...inspected, stalenessGit, documentFacts, keepReadings }),
     ]);

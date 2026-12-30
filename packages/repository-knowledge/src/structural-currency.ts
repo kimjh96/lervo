@@ -11,9 +11,12 @@ import type { DocumentDerivations } from "./document-derivations.js";
 import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import type { PreparedScanWithFacts } from "./document-text-facts.js";
-import { pathsFreeOrGenerated } from "./generated-header-file.js";
+import { opensForReading, pathsFreeOrGenerated } from "./generated-header-file.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { publicationIgnoreOutput } from "./projection-ignore.js";
+import { recordedGenerations, type RecordedGenerations } from "./recorded-generations.js";
+import { staleGeneratedOperations } from "./stale-generated-files.js";
 import {
   inventorySurelyOutdated,
   legacyKnowledgeProjectionDeleteOperations,
@@ -42,6 +45,8 @@ type StructuralCurrencyRequest = {
   derivations?: DocumentDerivations | undefined;
   /** The concept registry as the caller just read it; without it each of its places is looked at. */
   preparedConcepts?: ConceptRegistryReading | undefined;
+  /** What the generations record, as the caller just read it; without it they are read here. */
+  generations?: RecordedGenerations | undefined;
 } & PreparedScanWithFacts;
 
 /**
@@ -74,11 +79,15 @@ export async function inspectStructuralKnowledge(
 
 /**
  * Whether a plan would surely be ready with something to write. False says only that a cheap look
- * does not tell, and the plan then answers, refusals included. What a plan refuses is otherwise
- * asked of the functions the plan asks, so it is refused here in the same words.
+ * does not tell, and the plan then answers, refusals included. It takes each step that can stop a
+ * plan: either it asks the function the plan asks, which refuses in the same words, or it shows
+ * that the step has nothing to stop at.
  */
 async function surelyWaitsToBeWritten(
-  input: Pick<StructuralCurrencyRequest, "repositoryRoot" | "documentFacts" | "preparedConcepts">,
+  input: Pick<
+    StructuralCurrencyRequest,
+    "repositoryRoot" | "documentFacts" | "preparedConcepts" | "generations"
+  >,
   {
     policy,
     scan,
@@ -103,12 +112,13 @@ async function surelyWaitsToBeWritten(
   if (!structuralConceptsSurelyFit(structural)) return false;
   const pages = structuralCategoryPages({ publicationRoot, publication, ...structural });
   await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
+  await publicationIgnoreOutput({ root, publicationRoot, outputPaths: [] });
   await legacyKnowledgeProjectionDeleteOperations(root);
   // A registry that was read without holding a file has nothing but files a plan may replace.
   const registryRead = input.preparedConcepts?.concepts.every(({ value }) => value !== null);
   // A page's place is free, or holds a page of Lervo's, which a plan writes again.
   const pagePaths = [posix.join(publicationRoot, "index.md"), ...pages.map(({ path }) => path)];
-  return (
+  const givesWay =
     pathsFreeOrGenerated(
       pagePaths.map((path) => resolve(root, path)),
       structuralPublicationHeader,
@@ -116,8 +126,19 @@ async function surelyWaitsToBeWritten(
     (await holdsOnlyFiles(
       resolve(root, STRUCTURAL_STATE),
       registryRead === true ? resolve(root, structuralConceptDirectory) : null,
-    ))
+    ));
+  if (!givesWay) return false;
+  // What was just looked at stays out; a plan would read each other file that Lervo once wrote.
+  const lookedAt = new Set(pagePaths);
+  await staleGeneratedOperations(
+    root,
+    input.generations ?? (await recordedGenerations(root)),
+    (path) =>
+      lookedAt.has(path) ||
+      (path.startsWith(`${STRUCTURAL_STATE}/`) &&
+        STATE_PLACE.test(path.slice(STRUCTURAL_STATE.length))),
   );
+  return true;
 }
 
 /** Whether each entrypoint is the repository's own, which a plan leaves, or is not there at all. */
@@ -138,10 +159,12 @@ async function entrypointsGiveWay(
 const GENERATED_ENTRYPOINTS = ["README.md", "AGENTS.md"];
 const STRUCTURAL_STATE = posix.dirname(lervoRelativePaths.knowledgeInventory);
 const STATE_FILE = /\.(?:json|yaml)$/u;
+/** A place as Lervo names it below that folder, which `holdsOnlyFiles` finds free or readable. */
+const STATE_PLACE = /^\/(?:[\w-]{1,64}\/){0,4}[\w-]{1,64}\.(?:json|yaml)$/u;
 
 /**
  * Whether every place below the folder of Lervo's own state holds what a plan may replace: a
- * regular file under a file's name, and a folder under any other. Nothing below `known` is asked.
+ * readable file under a file's name, and a folder under any other. Nothing below `known` is asked.
  */
 async function holdsOnlyFiles(folder: string, known: string | null): Promise<boolean> {
   if (folder === known) return true;
@@ -149,12 +172,15 @@ async function holdsOnlyFiles(folder: string, known: string | null): Promise<boo
   try {
     entries = await readdir(folder, { withFileTypes: true });
   } catch (error) {
-    if (absent(error)) return true;
-    throw error;
+    return absent(error);
   }
   const folders = entries.filter((entry) => !STATE_FILE.test(entry.name));
   if (
-    !entries.every((entry) => (STATE_FILE.test(entry.name) ? entry.isFile() : entry.isDirectory()))
+    !entries.every((entry) =>
+      STATE_FILE.test(entry.name)
+        ? entry.isFile() && opensForReading(join(folder, entry.name))
+        : entry.isDirectory(),
+    )
   )
     return false;
   const below = await Promise.all(

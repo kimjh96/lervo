@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { lervoRelativePaths } from "@lervo/project";
 
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
+import { LOOK } from "./generated-header-file.js";
 import { sha256 } from "./integrity.js";
 import { serializableScan } from "./scanner.js";
 import type {
@@ -91,7 +92,7 @@ export async function inventorySurelyOutdated(
 ): Promise<boolean> {
   let handle;
   try {
-    handle = await open(resolve(root, lervoRelativePaths.knowledgeInventory), "r");
+    handle = await open(resolve(root, lervoRelativePaths.knowledgeInventory), LOOK);
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
   }

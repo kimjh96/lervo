@@ -34,10 +34,12 @@ import { archiveScopes } from "./historical-documents.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { publicationIgnoreOutput } from "./projection-ignore.js";
+import { staleGeneratedOperations } from "./stale-generated-files.js";
 import {
   generationManifestPaths,
   recordedGenerations,
   type GenerationManifest,
+  type RecordedGenerations,
 } from "./recorded-generations.js";
 import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
@@ -52,7 +54,7 @@ import { desiredOutputs, type DesiredOutput } from "./structural-outputs.js";
 async function inspectOperation(input: {
   root: string;
   output: DesiredOutput;
-  previousHashes: Map<string, Set<string>>;
+  previousHashes: RecordedGenerations["hashes"];
   repairMode: KnowledgeMigrationPlan["repairMode"];
   publicationRoot: string;
 }): Promise<KnowledgeFileOperation> {
@@ -148,46 +150,6 @@ async function inspectOperation(input: {
   }
 }
 
-async function inspectDeleteOperation(input: {
-  root: string;
-  path: string;
-  previousHashes: Map<string, Set<string>>;
-}): Promise<KnowledgeFileOperation | null> {
-  const absolute = resolve(input.root, input.path);
-  const fromRoot = relative(input.root, absolute);
-  if (fromRoot.startsWith(`..${sep}`) || fromRoot === "..") {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      `Delete path escapes the repository: ${input.path}`,
-    );
-  }
-  try {
-    const stats = await lstat(absolute);
-    if (!stats.isFile() || stats.isSymbolicLink()) return null;
-    const currentHash = sha256(await readFile(absolute));
-    if (input.previousHashes.get(input.path)?.has(currentHash) !== true) return null;
-    return {
-      path: input.path,
-      action: "delete",
-      ownership: "lervo_generated",
-      mediaType: input.path.endsWith(".md")
-        ? "text/markdown"
-        : input.path.endsWith(".yaml")
-          ? "application/yaml"
-          : input.path.endsWith("/.gitignore")
-            ? "text/plain"
-            : "application/json",
-      expectedCurrentHash: currentHash,
-      desiredHash: sha256("lervo:absent\n"),
-      replacesLervoBytes: true,
-      reason: "no_longer_generated",
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 export async function createKnowledgeMigrationPlan(
   input: {
     repositoryRoot: string;
@@ -219,28 +181,12 @@ export async function createKnowledgeMigrationPlan(
   });
 }
 
-/** Deletes the generated files and manifests of an earlier plan that this one no longer writes. */
-async function staleGeneratedOperations(
-  root: string,
-  previous: Awaited<ReturnType<typeof recordedGenerations>>,
-  desiredPaths: ReadonlySet<string>,
-): Promise<KnowledgeFileOperation[]> {
-  const stale = [
-    ...[...previous.structuralPaths].filter((path) => !desiredPaths.has(path)),
-    ...[...previous.structuralManifestPaths].filter((path) => path !== structuralManifestPath),
-  ];
-  const operations = await Promise.all(
-    stale.map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
-  );
-  return operations.filter((operation) => operation !== null);
-}
-
 async function buildKnowledgeMigrationPlan(input: {
   root: string;
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
-  previous: Awaited<ReturnType<typeof recordedGenerations>>;
+  previous: RecordedGenerations;
   mode: "migrate" | "refresh";
   repairMode: KnowledgeMigrationPlan["repairMode"];
   reconciliationMode: KnowledgeMigrationPlan["reconciliation"]["strategy"];
@@ -317,7 +263,9 @@ async function buildKnowledgeMigrationPlan(input: {
     },
   ];
   const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
-  const staleOperations = await staleGeneratedOperations(root, previous, desiredPaths);
+  const staleOperations = await staleGeneratedOperations(root, previous, (path) =>
+    desiredPaths.has(path),
+  );
   const derivedStateOperations = await legacyKnowledgeProjectionDeleteOperations(root);
   const blockers = layout.blockers;
   const operations = [
@@ -452,7 +400,7 @@ async function configuredRepositoryKnowledgeScan<
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
   scan: RepositoryKnowledgeScan<Unit | RepositorySourceUnit>;
-  previous: Awaited<ReturnType<typeof recordedGenerations>>;
+  previous: RecordedGenerations;
 }> {
   const root = resolve(repositoryRoot);
   const repository = await configuredRepository(root, options.allowTransactionPlanId);
