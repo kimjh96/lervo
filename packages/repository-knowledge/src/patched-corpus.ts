@@ -250,10 +250,7 @@ async function editedFreshness(input: {
   const bundles = compared
     ? await loadStoredBundleSnapshots(input.root)
     : new Map<string, StoredBundleSnapshot>();
-  const currentPublication = {
-    snapshotId: next.publicationSnapshotId(),
-    legacySnapshotId: () => next.legacyPublicationSnapshotId(),
-  };
+  const currentPublication = next.publicationSnapshotId();
   const cited = (concept: StoredConcept, currentUnits: ReadonlySet<string>) =>
     citedFreshness(concept, {
       currentUnits,

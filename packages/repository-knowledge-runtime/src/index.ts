@@ -499,6 +499,8 @@ export {
 export {
   inspectKnowledgeResidentHealth,
   recordKnowledgeResidentHealth,
+  RESIDENT_HEALTH_PATH,
+  RESIDENT_HEALTH_READ_FAILED,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
 export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
@@ -634,6 +636,10 @@ export {
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
 export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
+export {
+  captureContentWaits,
+  type CaptureContentWaits,
+} from "./instruction-capture-content-wait.js";
 export {
   readUnreadOwnerTurns,
   UNREAD_OWNER_TURNS_PATH,

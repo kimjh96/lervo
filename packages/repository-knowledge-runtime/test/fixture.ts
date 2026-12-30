@@ -1,9 +1,11 @@
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { copyPrepared } from "@lervo/prepared-folder";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { FileSystemCas } from "@lervo/cas";
 import { registerAgent } from "@lervo/agent-workforce";
@@ -25,13 +27,14 @@ import {
 
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 const execute = promisify(execFile);
+const PROJECT_ID = "prj_convergence_runtime";
 
 /**
  * The root of a registered convergence view, where Lervo's own stages write (ADR-0708). They write
  * nothing in a repository whose knowledge has not moved to the store.
  */
 async function registeredViewRoot(checkout: string): Promise<string> {
-  await mkdir(checkout);
+  await mkdir(checkout, { recursive: true });
   const location = knowledgeStoreViewLocation(await realpath(checkout));
   await mkdir(location.viewRoot, { recursive: true });
   await writeFile(
@@ -47,6 +50,12 @@ async function registeredViewRoot(checkout: string): Promise<string> {
     }),
   );
   return location.viewRoot;
+}
+
+/** The checkout as the root, for what is kept there and not in a view. */
+async function checkoutItself(checkout: string): Promise<string> {
+  await mkdir(checkout, { recursive: true });
+  return checkout;
 }
 
 /** Writes a suite where convergence reads it: the checkout's working tree, and its view's copy. */
@@ -78,29 +87,29 @@ export function fixture(...options: FixtureOptions) {
 
 /** A checkout, where the delegation and its suites are kept and owner turns are captured. */
 export function checkoutFixture(...options: FixtureOptions) {
-  return fixtureAt(
-    async (checkout) => {
-      await mkdir(checkout);
-      return checkout;
-    },
-    ...options,
-  );
+  return fixtureAt(checkoutItself, ...options);
 }
 
-async function fixtureAt(
-  rootOf: (checkout: string) => Promise<string>,
-  authorized = false,
-  canonical = false,
-  multipleSuites = false,
-  invalidAssessmentCalls = 0,
-  writableEventSchemaVersion: 4 | 5 | 8 | 9 = 4,
-  parentResponsibility = ["*"],
-) {
-  const directory = await mkdtemp(resolve(tmpdir(), "lervo-autonomous-knowledge-"));
-  // A failing fixture executable must never fall back to a provider CLI installed on this machine.
-  isolateProviderCliDetection(directory);
-  const root = await rootOf(resolve(directory, "checkout"));
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_convergence_runtime" }));
+/** Where the root of a fixture's knowledge lies in its checkout; it makes what is missing there. */
+type RootOf = (checkout: string) => Promise<string>;
+
+interface PreparedOptions {
+  authorized: boolean;
+  canonical: boolean;
+  multipleSuites: boolean;
+  parentResponsibility: string[];
+}
+
+const DELEGATION_FILE = ".lervo/knowledge/convergence-delegation.json";
+
+/** The checkout every fixture with these options starts from: a committed, initialized repository. */
+async function prepareCheckout(
+  checkout: string,
+  rootOf: RootOf,
+  options: PreparedOptions,
+): Promise<void> {
+  const root = await rootOf(checkout);
+  await applyInitPlan(await createInitPlan({ root, projectId: PROJECT_ID }));
   await mkdir(resolve(root, "docs/specs"), { recursive: true });
   await writeFile(
     resolve(root, "AGENTS.md"),
@@ -122,7 +131,7 @@ async function fixtureAt(
       exclude: [...defaultRepositoryKnowledgePolicy.exclude, ".lervo/verifications/**"],
     }),
   );
-  if (canonical) {
+  if (options.canonical) {
     await mkdir(resolve(root, "src"));
     await writeFile(resolve(root, "src/runtime.ts"), "export const maximumBackgroundCalls = 2;\n");
   }
@@ -154,14 +163,126 @@ async function fixtureAt(
     "fixture",
   ]);
   await execute("git", ["-C", root, "branch", "knowledge-integration"]);
+  // A view holds files only: what ran in it is recorded in its checkout, as in the product.
+  if (checkout !== root)
+    await applyInitPlan(await createInitPlan({ root: checkout, projectId: PROJECT_ID }));
+  if (options.authorized) await authorize(root, options);
+  // One file to copy instead of one for each object.
+  await execute("git", ["-C", root, "repack", "-a", "-d", "-q"]);
+}
+
+/** Hires the parent agent and writes the delegation its stages run under. */
+async function authorize(
+  root: string,
+  { multipleSuites, parentResponsibility }: PreparedOptions,
+): Promise<void> {
+  const manifest = await loadProjectManifest(root);
+  const parent = await registerAgent({
+    repositoryRoot: root,
+    roleId: "developer",
+    provider: "claude",
+    responsibilityPaths: parentResponsibility,
+  });
+  const role = await resolveRoleContract(root, "developer");
+  const binding = {
+    roleId: "developer",
+    version: role.version,
+    contractHash: role.contractHash,
+    profileHash: roleProfileHash(role.definition.profile),
+    capabilityHash: parent.capabilityHash,
+  };
+  const suite = {
+    schemaVersion: 1 as const,
+    suiteId: "knowledge.fixture",
+    stopOnFailure: true as const,
+    commands: [
+      {
+        commandId: "check",
+        executable: "node",
+        arguments: [
+          "-e",
+          "if(!require('node:fs').readFileSync('docs/specs/runtime.md','utf8').includes('locally without a Hub'))throw new Error('Missing local runtime contract');",
+        ],
+        cwd: ".",
+        timeoutMs: 10000,
+        maxOutputBytes: 16384,
+        environmentVariableNames: [],
+      },
+    ],
+  };
+  await writeVerificationSuite(root, suite);
+  const additionalSuite = { ...suite, suiteId: "knowledge.alpha" };
+  if (multipleSuites) await writeVerificationSuite(root, additionalSuite);
+  const plan: Omit<ConvergenceDelegation, "review"> = {
+    schemaVersion: 1,
+    projectId: manifest.projectId,
+    state: "active",
+    parentAgentId: parent.agentId,
+    parentRoleHash: role.contractHash,
+    roles: { generator: binding, reviewer: binding, writer: binding, integrator: binding },
+    canonicalRoots: ["docs/specs", "AGENTS.md", "CLAUDE.md"],
+    normalizationRoots: ["docs/specs", "AGENTS.md", "CLAUDE.md"],
+    providers: ["claude"],
+    verification: [
+      { suiteId: suite.suiteId, suiteHash: verificationSuiteHash(suite) },
+      ...(multipleSuites
+        ? [
+            {
+              suiteId: additionalSuite.suiteId,
+              suiteHash: verificationSuiteHash(additionalSuite),
+            },
+          ]
+        : []),
+    ],
+    integrationTarget: {
+      ref: "refs/heads/knowledge-integration",
+      repositoryIdentityHash: calculateProjectIdentityHash(manifest),
+    },
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    resourceCeilings: {
+      maximumStages: 8,
+      maximumDocuments: 8,
+      maximumSourceBytes: 1048576,
+      maximumProviderCalls: 8,
+    },
+  };
+  const delegation: ConvergenceDelegation = {
+    ...plan,
+    review: {
+      reviewerAgentId: parent.agentId,
+      reviewedAt: new Date().toISOString(),
+      planHash: convergenceDelegationPlanHash(plan),
+    },
+  };
+  await writeFile(resolve(root, DELEGATION_FILE), JSON.stringify(delegation));
+}
+
+async function fixtureAt(
+  rootOf: RootOf,
+  authorized = false,
+  canonical = false,
+  multipleSuites = false,
+  invalidAssessmentCalls = 0,
+  writableEventSchemaVersion: 4 | 5 | 8 | 9 = 4,
+  parentResponsibility = ["*"],
+) {
+  const directory = await mkdtemp(resolve(tmpdir(), "lervo-autonomous-knowledge-"));
+  // A failing fixture executable must never fall back to a provider CLI installed on this machine.
+  isolateProviderCliDetection(directory);
+  const options = { authorized, canonical, multipleSuites, parentResponsibility };
+  const checkout = resolve(directory, "checkout");
+  const kind = createHash("sha256").update(JSON.stringify(options)).digest("hex").slice(0, 16);
+  await copyPrepared(`knowledge-${rootOf.name}-${kind}`, checkout, async (prepared) =>
+    prepareCheckout(await realpath(prepared), rootOf, options),
+  );
+  // The registration of a view names both roots, so the copy gets its own.
+  const root = await rootOf(checkout);
+  // Git takes copied files for changed ones until it has looked at them again.
+  await execute("git", ["-C", root, "update-index", "-q", "--refresh"]);
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   // A view holds files only: what ran in it is recorded in its checkout, as in the product.
   const checkoutRoot = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
-  if (checkoutRoot !== root)
-    await applyInitPlan(
-      await createInitPlan({ root: checkoutRoot, projectId: manifest.projectId }),
-    );
   const history = resolveProjectPaths(checkoutRoot);
   const events = await SQLiteEventStore.open({
     path: history.eventDatabase,
@@ -177,90 +298,9 @@ async function fixtureAt(
     writableEventSchemaVersion,
     close: async () => events.close(),
   };
-  let delegation: ConvergenceDelegation | null = null;
-  if (authorized) {
-    const parent = await registerAgent({
-      repositoryRoot: root,
-      roleId: "developer",
-      provider: "claude",
-      responsibilityPaths: parentResponsibility,
-    });
-    const role = await resolveRoleContract(root, "developer");
-    const binding = {
-      roleId: "developer",
-      version: role.version,
-      contractHash: role.contractHash,
-      profileHash: roleProfileHash(role.definition.profile),
-      capabilityHash: parent.capabilityHash,
-    };
-    const suite = {
-      schemaVersion: 1 as const,
-      suiteId: "knowledge.fixture",
-      stopOnFailure: true as const,
-      commands: [
-        {
-          commandId: "check",
-          executable: "node",
-          arguments: [
-            "-e",
-            "if(!require('node:fs').readFileSync('docs/specs/runtime.md','utf8').includes('locally without a Hub'))throw new Error('Missing local runtime contract');",
-          ],
-          cwd: ".",
-          timeoutMs: 10000,
-          maxOutputBytes: 16384,
-          environmentVariableNames: [],
-        },
-      ],
-    };
-    await writeVerificationSuite(root, suite);
-    const additionalSuite = { ...suite, suiteId: "knowledge.alpha" };
-    if (multipleSuites) await writeVerificationSuite(root, additionalSuite);
-    const plan: Omit<ConvergenceDelegation, "review"> = {
-      schemaVersion: 1,
-      projectId: manifest.projectId,
-      state: "active",
-      parentAgentId: parent.agentId,
-      parentRoleHash: role.contractHash,
-      roles: { generator: binding, reviewer: binding, writer: binding, integrator: binding },
-      canonicalRoots: ["docs/specs", "AGENTS.md", "CLAUDE.md"],
-      normalizationRoots: ["docs/specs", "AGENTS.md", "CLAUDE.md"],
-      providers: ["claude"],
-      verification: [
-        { suiteId: suite.suiteId, suiteHash: verificationSuiteHash(suite) },
-        ...(multipleSuites
-          ? [
-              {
-                suiteId: additionalSuite.suiteId,
-                suiteHash: verificationSuiteHash(additionalSuite),
-              },
-            ]
-          : []),
-      ],
-      integrationTarget: {
-        ref: "refs/heads/knowledge-integration",
-        repositoryIdentityHash: calculateProjectIdentityHash(manifest),
-      },
-      expiresAt: new Date(Date.now() + 86400000).toISOString(),
-      resourceCeilings: {
-        maximumStages: 8,
-        maximumDocuments: 8,
-        maximumSourceBytes: 1048576,
-        maximumProviderCalls: 8,
-      },
-    };
-    delegation = {
-      ...plan,
-      review: {
-        reviewerAgentId: parent.agentId,
-        reviewedAt: new Date().toISOString(),
-        planHash: convergenceDelegationPlanHash(plan),
-      },
-    };
-    await writeFile(
-      resolve(root, ".lervo/knowledge/convergence-delegation.json"),
-      JSON.stringify(delegation),
-    );
-  }
+  const delegation = authorized
+    ? (JSON.parse(await readFile(resolve(root, DELEGATION_FILE), "utf8")) as ConvergenceDelegation)
+    : null;
   const log = resolve(directory, "provider-calls.jsonl");
   const executable = resolve(directory, "claude-fixture.mjs");
   // Tests patch the first review-response print; the admission probe prints through a variable.

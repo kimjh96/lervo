@@ -14,6 +14,7 @@ import {
   isSqliteLockContention,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  sqliteResultName,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "../src/index.js";
 
@@ -193,5 +194,15 @@ describe("a file lock", () => {
     };
     expect(() => createPrivateSqliteFile(path)).toThrow(expect.objectContaining(refusal));
     await expect(acquireSqliteFileLock(path)).rejects.toMatchObject(refusal);
+  });
+});
+
+describe("the name of a SQLite failure", () => {
+  it("names a primary result behind its extended code, and numbers one it has no name for", () => {
+    expect(sqliteResultName({ code: "ERR_SQLITE_ERROR", errcode: 26 })).toBe("SQLITE_NOTADB");
+    expect(sqliteResultName({ errcode: 5 | (2 << 8) })).toBe("SQLITE_BUSY");
+    expect(sqliteResultName({ errcode: 1 })).toBe("SQLITE_1");
+    expect(sqliteResultName(Object.assign(new Error("x"), { code: "ENOENT" }))).toBeNull();
+    expect(sqliteResultName(null)).toBeNull();
   });
 });

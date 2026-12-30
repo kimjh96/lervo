@@ -9,6 +9,7 @@ import type {
   OwnerTurnsTooLongAttentionItemV1,
   OwnerTurnsUnreadAttentionItemV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 import type {
   DurableInstructionCandidateInspection,
   GeneratedDurableInstruction,
@@ -17,6 +18,7 @@ import {
   INSTRUCTION_FOLDER_FULL_CODE,
   instructionHeldSentence,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
+  type CaptureContentWaits,
   type GeneratedInstructionCapacity,
   type HeldCapture,
   type InstructionApplyFailure,
@@ -62,6 +64,8 @@ export interface InstructionCaptureAttentionInput {
   applyElsewhere?: { holderLabel: string | null };
   /** Owner turns this host may not assess because it has no background-work authority. */
   authorityBlocked?: { since: string; queuedCount: number } | null;
+  /** Owner turns that wait because stored content they need did not open. */
+  contentWaits?: CaptureContentWaits | null;
   /** Texts in terminals that are read for no rule (ADR-0700). */
   terminalTexts?: UnreadTerminalTexts | null;
   /** The owner's turns too long to keep or to assess, by count and size. */
@@ -184,6 +188,30 @@ function blockedItem(blocked: {
   };
 }
 
+/** The queued owner turns that wait for a stored record to open, each kept until it does. */
+function contentWaitItem({
+  queuedCount,
+  since,
+  causes,
+}: CaptureContentWaits): InstructionCaptureBlockedAttentionItemV1 {
+  return {
+    schemaVersion: 1,
+    kind: "instruction_capture_blocked",
+    itemId: "instruction_capture_blocked_knowledge_content_unread_now",
+    state: "lervo_debt",
+    reasonCode: "knowledge_content_unread_now",
+    queuedCount,
+    since,
+    actionOwner: "host resident",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: messageText("instructionCapture.contentWait", {
+      count: queuedCount,
+      causes: causes.join(", "),
+    }),
+  };
+}
+
 function droppedWordsItem({ count, since }: DroppedOwnerWords): OwnerWordsDroppedAttentionItemV1 {
   const one = count === 1;
   return {
@@ -253,8 +281,15 @@ export function instructionCaptureStep(
       return {
         actor,
         waitingSince: item.since,
-        recommendation: "Assess queued owner turns once a convergence delegation is active",
-        inspectCommand: "lervo knowledge convergence doctor --json",
+        ...(item.reasonCode === "knowledge_content_unread_now"
+          ? {
+              recommendation: messageText("instructionCapture.contentWait.step"),
+              inspectCommand: "lervo knowledge instruction capture",
+            }
+          : {
+              recommendation: "Assess queued owner turns once a convergence delegation is active",
+              inspectCommand: "lervo knowledge convergence doctor --json",
+            }),
       };
     default:
       return {
@@ -284,6 +319,7 @@ export function instructionCaptureAttentionItems(
     ...(input.authorityBlocked === undefined || input.authorityBlocked === null
       ? []
       : [blockedItem(input.authorityBlocked)]),
+    ...(input.contentWaits == null ? [] : [contentWaitItem(input.contentWaits)]),
     ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
     ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
     ...(input.longTurns == null ? [] : [ownerTurnsTooLongItem(input.longTurns)]),
@@ -305,6 +341,7 @@ export function instructionCaptureCompactLines(
     lines.push(
       `Instruction capture (Lervo debt, no owner action): ${input.authorityBlocked.queuedCount} owner turn${input.authorityBlocked.queuedCount === 1 ? "" : "s"} wait for assessment on this host because it has no knowledge convergence delegation.`,
     );
+  if (input.contentWaits != null) lines.push(contentWaitItem(input.contentWaits).instruction);
   const captured = input.candidates.filter((candidate) => candidate.captureSource !== undefined);
   const held = input.candidates.filter((candidate) =>
     heldAtLimit(candidate.candidateId, input),

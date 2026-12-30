@@ -51,7 +51,12 @@ export interface QueuedInstructionCapture {
   proposedRule?: { title: string; statement: string };
   /** Why the rule is not stored, once it is settled and only waits for room to be held. */
   waitsForRoom?: string;
-  /** The earliest retry time of a retained record after a failed attempt. */
+  /**
+   * Stored content the turn needs did not open when it was settled: how that failed, since when,
+   * and how many tries found it so. None of them is a failed attempt of the turn.
+   */
+  contentWait?: { cause: string; since: string; tries: number };
+  /** The earliest next try of a retained record that failed, or of a turn with `contentWait`. */
   nextAttemptAt?: string;
   /**
    * ADR-0561: the independent cross-check rejected this turn's first normalization. The turn
@@ -82,6 +87,18 @@ function validCitedSections(value: unknown): boolean {
         typeof section.path === "string" &&
         typeof section.heading === "string",
     )
+  );
+}
+
+function validContentWait(value: QueuedInstructionCapture["contentWait"] | null): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof value.cause === "string" &&
+    typeof value.since === "string" &&
+    Number.isFinite(Date.parse(value.since)) &&
+    Number.isSafeInteger(value.tries) &&
+    value.tries > 0
   );
 }
 
@@ -118,6 +135,7 @@ export function validCapture(value: unknown): value is QueuedInstructionCapture 
         item.proposedRule !== null &&
         typeof item.proposedRule.title === "string" &&
         typeof item.proposedRule.statement === "string")) &&
+    (item.contentWait === undefined || validContentWait(item.contentWait)) &&
     (item.waitsForRoom === undefined || typeof item.waitsForRoom === "string") &&
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&

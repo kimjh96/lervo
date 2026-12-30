@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_337e3bb57804381b4424e8fd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep each component's styles in its own folder, with the app looking the same"

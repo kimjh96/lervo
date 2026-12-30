@@ -201,6 +201,11 @@ it("asks the plan where something else stands in the place of Lervo's own state"
     await writeFile(resolve(state, name), written);
   }
   expect(await inspected(root)).toEqual(waits);
+  // A link is not followed, wherever it leads.
+  await mkdir(resolve(root, "empty"));
+  await symlink(resolve(root, "empty"), resolve(state, "linked"));
+  expect(await inspected(root)).toEqual({ ...waits, planned: true });
+  await rm(resolve(state, "linked"));
   const concepts = resolve(state, "structural/concepts");
   const [shard] = await readdir(concepts);
   const [name] = await readdir(resolve(concepts, shard!));

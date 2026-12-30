@@ -23,7 +23,7 @@ Three things made up most of it:
 
 `inspectStructuralKnowledge` in `packages/repository-knowledge/src/structural-currency.ts` gives the status a plan would have and whether every file is as the plan would leave it. `apps/cli/src/terminal-knowledge-lifecycle-steps.ts` asks it. Commands that write still make the plan.
 
-After an edit, the snapshot ID at the head of `inventory.json` differs from the scan's. A plan would then write at least that file, so the answer is "not current" as long as nothing stops the plan. That is all that is left to show. Each step that can stop a plan has a counterpart here, and no output is made for it:
+After an edit, the snapshot ID at the head of `inventory.json` differs from the scan's (`packages/repository-knowledge/src/state-projections.ts` reads only that head). A plan would then write at least that file, so the answer is "not current" as long as nothing stops the plan. That is all that is left to show. Each step that can stop a plan has a counterpart here, and no output is made for it:
 
 - The layout contract has no blocker, and the claims, the relations, the earlier state files, and the ignore file of the pages can be read. The plan's own functions are asked, so they refuse in the same words.
 - What an earlier generation recorded and this one does not write lies in the repository and can be read. The plan's own function is asked (`packages/repository-knowledge/src/stale-generated-files.ts`), of every recorded path but the places named below.
