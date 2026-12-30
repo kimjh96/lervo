@@ -12,6 +12,15 @@ import { inSavedRows, isSameItem, rowIn, rowOf, type WindowItem } from "./row-na
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { applyLatest, type ConversationWindow, emptyWindow, PAGE_ITEMS, settled } from "./window";
 
+/** Whether `page` has each of `held` at its place. */
+function holds(page: ConversationPageMessage, held: readonly WindowItem[]): boolean {
+  const live = new Map(page.items.map((item) => [item.itemId, item]));
+  return held.every((known) => {
+    const item = live.get(known.itemId);
+    return item !== undefined && isSameItem(known, shownItem(item));
+  });
+}
+
 /**
  * Whether the window's items are still where `newest`, the session's newest page, says they are;
  * undefined when the two share no place, which only another read can tell (`endKeptPlace`). Every
@@ -25,15 +34,12 @@ function keptPlaces(
   if (last === undefined || newest.items.length === 0) return true;
   // The stand-in of the first message has no place in the index.
   if (last.itemId === FIRST_MESSAGE_ID) return false;
-  const live = new Map(newest.items.map((item) => [item.itemId, item]));
+  const live = new Set(newest.items.map(({ itemId }) => itemId));
   const shared = window.items.filter(({ itemId }) => live.has(itemId));
   if (shared.length === 0) return undefined;
   // The newest page holds the index's end, so a last item past it is no longer in the index there.
   if (!live.has(last.itemId) && !window.hasLater) return false;
-  return shared.every((held) => {
-    const item = live.get(held.itemId);
-    return item !== undefined && isSameItem(held, shownItem(item));
-  });
+  return holds(newest, shared);
 }
 
 /** Reads a page, or answers undefined when the index does not hold its anchor. */
@@ -50,15 +56,17 @@ async function pageFrom(
   }
 }
 
-/** Whether the index holds the window's last item at its place, for a newest page past it. */
+/**
+ * Whether the index holds the window's last page of items at their places, for a newest page past
+ * it. The last item alone cannot tell: a neighbour of the same kind and moment may stand at its place.
+ */
 async function endKeptPlace(read: ReadPage, window: ConversationWindow): Promise<boolean> {
-  const last = window.items.at(-1);
-  const before = window.items.at(-2);
-  if (last === undefined) return true;
-  if (before === undefined && window.hasEarlier) return false;
-  const page = await pageFrom(read, "after", before?.itemId);
-  const item = page?.items.find(({ itemId }) => itemId === last.itemId);
-  return item !== undefined && isSameItem(last, shownItem(item));
+  // The page is read from the item before it, or from the session's start when the window holds that.
+  const fromStart = !window.hasEarlier && window.items.length <= PAGE_ITEMS;
+  const held = window.items.slice(fromStart ? 0 : 1).slice(-PAGE_ITEMS);
+  if (held.length === 0) return false;
+  const page = await pageFrom(read, "after", window.items.at(-held.length - 1)?.itemId);
+  return page !== undefined && holds(page, held);
 }
 
 /**
