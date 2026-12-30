@@ -337,6 +337,21 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([]);
   });
 
+  it("is recorded by a completed scan of an inspection that nobody asked for", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    const unstored = [expect.objectContaining({ cache: "file-reads", code: FAILED })];
+    for (const [unstoredTo, records] of [
+      ["record", [["file-reads", FAILED]]],
+      ["result", []],
+    ] as const) {
+      const scanned = await scanConfiguredKeepingFiles(root, { unstoredTo });
+      expect(scanned.unstoredPreparationCaches).toEqual(unstored);
+      expect(await recorded(root)).toEqual(records);
+      later();
+    }
+  });
+
   it("is recorded by a snapshot ID's scan that completes, which names it to nobody", async () => {
     const root = await repository();
     await block(root, "file-reads");
@@ -445,7 +460,11 @@ describe("the records of stopped preparations", () => {
     const FAILURE = { cache: "ranker", code: FAILED, reason: "ENOSPC" } as const;
     const settle = (at: number, unstored: typeof FAILURE | null, prepare: () => Promise<void>) =>
       settlingStoppedPreparation(
-        { root, store: { tried: () => new Map([["ranker", { at, unstored }]]) } },
+        {
+          root,
+          store: { tried: () => new Map([["ranker", { at, unstored }]]) },
+          unstoredTo: "result",
+        },
         prepare,
       );
     const stop = () => Promise.reject(new Error("stopped"));

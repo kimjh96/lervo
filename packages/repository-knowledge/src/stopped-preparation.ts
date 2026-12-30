@@ -59,6 +59,12 @@ type RecordFailure =
   | { code: "preparation_cache_directory_unsafe" }
   | { code: "preparation_cache_write_failed"; reason: string };
 
+/**
+ * Where a preparation that ends says what it could not store: in its result, which its caller
+ * shows to whoever asked, or in a record here, when nobody asked, as for a hook or the resident.
+ */
+export type UnstoredPreparationReport = "result" | "record";
+
 /** What a process warning says when the records do not say what is true. */
 const WARNING_TYPE = "LervoPreparationWarning";
 /** What the warnings are given when the code alone says why. */
@@ -66,12 +72,17 @@ const NO_REASON = "none";
 
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
- * failed to store is recorded, and the stop is thrown as it was; when it ends, its result names
- * them. Either way each cache it tried tells how that cache is now, so the records of earlier tries
- * go. It says nothing of a cache it did not try, nor of what came after its own try.
+ * failed to store is recorded, and the stop is thrown as it was; when it ends, `unstoredTo` says
+ * whether its result names them or they are recorded too. Either way each cache it tried tells how
+ * that cache is now, so the records of earlier tries go. It says nothing of a cache it did not try,
+ * nor of what came after its own try.
  */
 export async function settlingStoppedPreparation<T>(
-  input: { root: string; store: Pick<PreparationCacheStore, "tried"> },
+  input: {
+    root: string;
+    store: Pick<PreparationCacheStore, "tried">;
+    unstoredTo: UnstoredPreparationReport;
+  },
   prepare: () => Promise<T>,
 ): Promise<T> {
   const { root, store } = input;
@@ -79,15 +90,13 @@ export async function settlingStoppedPreparation<T>(
     await recordUnstoredPreparation(input);
     throw error;
   });
-  await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
+  if (input.unstoredTo === "record") await recordUnstoredPreparation(input);
+  else await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
   return prepared;
 }
 
-/**
- * Records each cache that `store` tried and failed to store, for a preparation that has no result
- * to name it in: one that was stopped, or one whose caller has nobody to tell, as a hook.
- */
-export async function recordUnstoredPreparation(input: {
+/** Records each cache that `store` tried and failed to store. */
+async function recordUnstoredPreparation(input: {
   root: string;
   store: Pick<PreparationCacheStore, "tried">;
 }): Promise<void> {

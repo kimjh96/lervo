@@ -487,7 +487,7 @@ export async function lintRepositoryKnowledge(
   const store = new PreparationCacheStore(root, Date.now);
   const { stalenessGit: given } = options;
   const { value, unstoredHistories } = await settlingStoppedPreparation(
-    { root, store },
+    { root, store, unstoredTo: "result" },
     async () =>
       given === undefined
         ? withKeptGitHistory(root, (stalenessGit) =>

@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:9ef4fd4750926f4b73886f44cead006b1a9d0592702a7428fe2949b6a5617ba6",
+      "contentHash": "sha256:1135c912761ee0660dc72350dbf6128a053763244fdb28cf30b50fc47b4c1883",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"

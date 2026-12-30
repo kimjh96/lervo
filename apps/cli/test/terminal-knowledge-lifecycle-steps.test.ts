@@ -66,8 +66,10 @@ it("names an instruction bootstrap only when its plan has something to do", asyn
 
   const plan = await createKnowledgeInstructionBootstrapPlan({ repositoryRoot: root });
   expect(plan.status).toBe("not_applicable");
-  bootstrapPlan.mockResolvedValueOnce({ ...plan, status: "review_required" });
-  expect(await structuralCodes(root)).toEqual(["instruction_canonical_bootstrap_review_required"]);
+  for (const status of ["review_required", "blocked"] as const) {
+    bootstrapPlan.mockResolvedValueOnce({ ...plan, status });
+    expect(await structuralCodes(root)).toEqual([`instruction_canonical_bootstrap_${status}`]);
+  }
 });
 
 it("names a failed bootstrap plan once, by its failure and by no status", async () => {
