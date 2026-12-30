@@ -48,16 +48,49 @@ function resident(root: string, admissionDirectory: string, turn: () => Promise<
       verdict: () => null,
     },
   );
-  const step = { moved: () => undefined, waiting: () => undefined, end: () => undefined };
-  return { turns, cycle: () => cycle.run(step, turns.whileCycleWorks) };
+  let waitsForTurn = false;
+  let waitsForSlot = false;
+  const step = {
+    moved: () => undefined,
+    waiting: () => (waitsForSlot = true),
+    end: () => undefined,
+  };
+  return {
+    turns,
+    cycle: () =>
+      cycle.run(step, (work, ends) =>
+        turns.whileCycleWorks(work, (turn) => {
+          const ended = ends(turn);
+          waitsForTurn = true;
+          return ended;
+        }),
+      ),
+    waitsForTurn: () => waitsForTurn,
+    waitsForSlot: () => waitsForSlot,
+  };
 }
 
-/** Lets `milliseconds` pass while the admission's files are read in real time. */
-async function pass(milliseconds: number): Promise<void> {
-  for (let passed = 0; passed < milliseconds; passed += 1_000) {
+/** One turn of the event loop, in which the admission's files are read. */
+const realTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+/**
+ * Waits in real time, with the clock standing still. How long the admission's files take depends on
+ * the machine, so the clock moves only once the wait it is to end has begun.
+ */
+async function until(reached: () => boolean): Promise<void> {
+  while (!reached()) await realTurn();
+}
+
+/** Moves the clock until `work` settles: what waits for a timer after a slow read still gets it. */
+async function clockUntilSettled<T>(work: Promise<T>): Promise<T> {
+  let settled = false;
+  const mark = () => void (settled = true);
+  void work.then(mark, mark);
+  while (!settled) {
     await vi.advanceTimersByTimeAsync(1_000);
-    await new Promise((resolve) => setImmediate(resolve));
+    await realTurn();
   }
+  return work;
 }
 
 it("gives the host's slot to another repository when its own turn does not end", async () => {
@@ -84,23 +117,22 @@ it("gives the host's slot to another repository when its own turn does not end",
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const heldOff = hung.cycle();
-  await pass(1_000);
+  await until(hung.waitsForTurn);
   const waiting = other.cycle();
-  await pass(TURN_IN_FLIGHT_MILLISECONDS / 2);
+  await until(other.waitsForSlot);
+  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
   expect(worked).toEqual([]);
-  await pass(TURN_IN_FLIGHT_MILLISECONDS);
-  vi.useRealTimers();
 
-  await expect(heldOff).resolves.toEqual({
+  await expect(clockUntilSettled(heldOff)).resolves.toEqual({
     status: "busy",
     reason: "knowledge_worker_lock_held",
     heldBy: { pid: process.pid, work: "continuity" },
   });
-  await waiting;
+  await clockUntilSettled(waiting);
   expect(worked).toEqual([second]);
 
   endTurn();
   await hung.turns.settled();
-  await hung.cycle();
+  await clockUntilSettled(hung.cycle());
   expect(worked).toEqual([second, first]);
 }, 30_000);
