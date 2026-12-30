@@ -4,7 +4,7 @@ import {
   holdConversationStore,
   useConversationStore,
 } from "../src/features/conversation/model/store";
-import { ARRIVAL_MS } from "../src/features/workspaces/model/arrivals";
+import { ARRIVAL_MS } from "../src/features/workspaces/model";
 
 const arrived = () => [...useConversationStore.getState().arrived];
 
