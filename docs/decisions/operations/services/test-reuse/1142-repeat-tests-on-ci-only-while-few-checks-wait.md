@@ -46,3 +46,4 @@ Not taken: starting always, for the 11 minutes it adds to a check; starting only
 - `scripts/quality/test/repeat-tests-change.test.mjs`: commits not pushed, a planted fault, and a new test file arrive in another checkout; the asking checkout stays as it was.
 - `scripts/quality/test/repeat-tests-request.test.mjs`: the turn, the words while waiting, each way to end without a result, and the workflow against the command.
 - `scripts/quality/test/repeat-tests-result.test.mjs`: a repetition that proves nothing does not pass, and the time limit.
+- [Run 52764314502](https://github.com/kimjh96/lervo/actions/runs/52764314502), 2026-12-30: the job once on GitHub, started from a throwaway branch with a planted fault in the difference. It waited 5.7 minutes for its runner and took 1.1 minutes for 8 repetitions; 5 passed and 3 failed, with the test and its message. The command itself starts a run only once the workflow is on `main`.
