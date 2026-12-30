@@ -66,9 +66,7 @@ const unblock = (root: string, cache: PreparationCacheName) =>
 /** Moves the clock on, so what is tried next is a later try. */
 const later = () => vi.setSystemTime(Date.now() + 1_000);
 
-/** A query whose caller names what it could not store, as `lervo knowledge query` does. */
-const complete = (root: string) =>
-  RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, unstoredTo: "result" });
+const complete = (root: string) => RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
 
 /** Stops a query as a deadline does while it reads its third file. */
 async function stopWhileReading(root: string) {
@@ -241,7 +239,7 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 
-  it("is named by the result of a query that began before the stop and completes after it", async () => {
+  it("is recorded anew by a query that began before the stop and fails to store the cache after it", async () => {
     const root = await repository();
     await complete(root);
     for (const path of CODE) await appendFile(resolve(root, path), "export const more = 2;\n");
@@ -251,11 +249,15 @@ describe("what a stopped preparation could not store", () => {
     await stopWhileReading(root);
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
     later();
+    const last = new Date().toISOString();
     const result = (await long.release()).query({ query: "umberstop" });
     expect(result.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "patch-readings", code: FAILED }),
     ]);
-    expect(await recorded(root)).toEqual([]);
+    const { records } = await readStoppedPreparationRecords(root);
+    expect(records.map(({ at, unstored }) => [at, unstored.cache])).toEqual([
+      [last, "patch-readings"],
+    ]);
   });
 
   it("stays when a query that stored the cache before the stop ends after it", async () => {
@@ -314,14 +316,20 @@ describe("what a stopped preparation could not store", () => {
       ["patch-readings", FAILED],
     ]);
     later();
-    const lint = await lintRepositoryKnowledge(root, {
-      preparationCache: "reuse",
-      unstoredTo: "result",
-    });
+    const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(lint.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "file-reads", code: FAILED }),
       expect.objectContaining({ cache: "document-facts", code: FAILED }),
     ]);
+    expect(await recorded(root)).toEqual([
+      ["document-facts", FAILED],
+      ["file-reads", FAILED],
+      ["patch-readings", FAILED],
+    ]);
+    later();
+    await unblock(root, "file-reads");
+    await unblock(root, "document-facts");
+    await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
   });
 
@@ -343,42 +351,41 @@ describe("what a stopped preparation could not store", () => {
     expect(await recorded(root)).toEqual([]);
   });
 
-  it.each<[string, (root: string, unstoredTo?: "result") => Promise<{ cache: string }[]>]>([
+  it.each<[string, (root: string) => Promise<{ cache: string }[]>]>([
     [
       "query",
-      async (repositoryRoot, unstoredTo) => {
-        const named = unstoredTo === undefined ? {} : { unstoredTo };
-        const index = await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot, ...named });
-        return index.query({ query: "umberstop" }).unstoredPreparationCaches;
-      },
+      async (root) =>
+        (await complete(root)).query({ query: "umberstop" }).unstoredPreparationCaches,
     ],
     [
       "lint",
-      async (root, unstoredTo) => {
-        const named = unstoredTo === undefined ? {} : { unstoredTo };
-        const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse", ...named });
-        return lint.unstoredPreparationCaches ?? [];
-      },
+      async (root) =>
+        (await lintRepositoryKnowledge(root, { preparationCache: "reuse" }))
+          .unstoredPreparationCaches ?? [],
     ],
     [
       "inspection's scan",
-      async (root, unstoredTo) =>
-        (await scanConfiguredKeepingFiles(root, { unstoredTo })).unstoredPreparationCaches,
+      async (root) => (await scanConfiguredKeepingFiles(root)).unstoredPreparationCaches,
     ],
-  ])("is recorded by a completed %s unless its caller names it", async (_name, run) => {
-    for (const [unstoredTo, records] of [
-      [undefined, [["file-reads", FAILED]]],
-      ["result", []],
-    ] as const) {
+  ])(
+    "is recorded by a completed %s too, until a later try stores the cache",
+    async (_name, run) => {
       const root = await repository();
       await block(root, "file-reads");
       await snapshotConfiguredKeepingFiles(root);
-      expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
       later();
-      expect((await run(root, unstoredTo)).map(({ cache }) => cache)).toEqual(["file-reads"]);
-      expect(await recorded(root)).toEqual(records);
-    }
-  });
+      const last = new Date().toISOString();
+      expect((await run(root)).map(({ cache }) => cache)).toEqual(["file-reads"]);
+      const { records } = await readStoppedPreparationRecords(root);
+      expect(records.map(({ at, unstored }) => [at, unstored.cache])).toEqual([
+        [last, "file-reads"],
+      ]);
+      later();
+      await unblock(root, "file-reads");
+      await snapshotConfiguredKeepingFiles(root);
+      expect(await recorded(root)).toEqual([]);
+    },
+  );
 
   it("is recorded when a query is stopped while it stores its caches", async () => {
     const root = await repository();
@@ -395,7 +402,6 @@ describe("what a stopped preparation could not store", () => {
       RepositoryKnowledgeQueryIndex.prepare({
         repositoryRoot: root,
         signal: controller.signal,
-        unstoredTo: "result",
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
     writes.mockRestore();
@@ -513,7 +519,6 @@ describe("the records of stopped preparations", () => {
         {
           root,
           store: { tried: () => new Map([["ranker", { at, unstored }]]) },
-          unstoredTo: "result",
         },
         prepare,
       );
