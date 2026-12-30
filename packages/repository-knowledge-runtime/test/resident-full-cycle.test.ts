@@ -48,16 +48,37 @@ function resident(root: string, admissionDirectory: string, turn: () => Promise<
       verdict: () => null,
     },
   );
-  const step = { moved: () => undefined, waiting: () => undefined, end: () => undefined };
-  return { turns, cycle: () => cycle.run(step, turns.whileCycleWorks) };
+  const step = { moved: vi.fn(), waiting: vi.fn(), end: () => undefined };
+  return {
+    turns,
+    cycle: () => cycle.run(step, turns.whileCycleWorks),
+    /** A cycle moves when it starts and again once it has the slot. */
+    hasSlot: () => step.moved.mock.calls.length > 1,
+    waits: () => step.waiting.mock.calls.length > 0,
+  };
 }
 
-/** Lets `milliseconds` pass while the admission's files are read in real time. */
-async function pass(milliseconds: number): Promise<void> {
-  for (let passed = 0; passed < milliseconds; passed += 1_000) {
+/** One turn of real time, in which the admission can read its files. */
+const realTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Waits for the admission's files in real time; no timer moves meanwhile. */
+async function until(reached: () => boolean): Promise<void> {
+  while (!reached()) await realTurn();
+}
+
+/**
+ * Lets time pass until `work` settles, then answers as it did. The admission sets its timers only
+ * after files it reads in real time, so no fixed number of steps is sure to reach them.
+ */
+async function passUntilSettled<T>(work: Promise<T>): Promise<T> {
+  let settled = false;
+  const end = () => (settled = true);
+  void work.then(end, end);
+  while (!settled) {
     await vi.advanceTimersByTimeAsync(1_000);
-    await new Promise((resolve) => setImmediate(resolve));
+    await realTurn();
   }
+  return work;
 }
 
 it("gives the host's slot to another repository when its own turn does not end", async () => {
@@ -84,20 +105,20 @@ it("gives the host's slot to another repository when its own turn does not end",
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const heldOff = hung.cycle();
-  await pass(1_000);
+  await until(hung.hasSlot);
   const waiting = other.cycle();
-  await pass(TURN_IN_FLIGHT_MILLISECONDS / 2);
+  await until(other.waits);
+  await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
   expect(worked).toEqual([]);
-  await pass(TURN_IN_FLIGHT_MILLISECONDS);
-  vi.useRealTimers();
 
-  await expect(heldOff).resolves.toEqual({
+  await expect(passUntilSettled(heldOff)).resolves.toEqual({
     status: "busy",
     reason: "knowledge_worker_lock_held",
     heldBy: { pid: process.pid, work: "continuity" },
   });
-  await waiting;
+  await passUntilSettled(waiting);
   expect(worked).toEqual([second]);
+  vi.useRealTimers();
 
   endTurn();
   await hung.turns.settled();
