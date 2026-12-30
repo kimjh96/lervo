@@ -26,7 +26,7 @@ import {
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
-import type { RuleSendBackTurnPart } from "./owner-rule-send-back-record.js";
+import type { PromiseWork, RuleSendBackTurnPart } from "./owner-rule-send-back-record.js";
 import { judgedTurnWords, sendBackTurnJudgment } from "./owner-rule-send-back.js";
 import { writeJudgedCorrection } from "./owner-rule-turn-correction.js";
 import {
@@ -142,6 +142,33 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
   };
 }
 
+/**
+ * The records a promise of `target`'s turn is judged against (`skip` when it is judged for none),
+ * and what a send-back of it keeps of them; null when they cannot be read.
+ */
+function promisedWork(
+  context: InstructionCaptureContext,
+  target: ResidentTarget,
+  given?: (agentId: string, endedAt: string) => OwnerRuleTurnEvidence["openWork"] | null,
+): { openWork: OwnerRuleTurnEvidence["openWork"] | "skip"; work: PromiseWork | null } | null {
+  const { agentId, session } = target.entry;
+  let through: number | null = null;
+  const stored = (agent: string, endedAt: string) => {
+    const conversationId = session?.conversationId ?? null;
+    const read = agentOpenWorkRecords(context.storage, agent, endedAt, conversationId);
+    through = read?.through ?? null;
+    return read?.openWork ?? null;
+  };
+  try {
+    const openWork = promiseWork(target.entry, given ?? stored, target);
+    const work =
+      agentId === null || through === null ? null : { agentId, endedAt: target.endedAt, through };
+    return { openWork, work };
+  } catch {
+    return null;
+  }
+}
+
 export async function runOwnerRuleTurnRejudgeCycle(
   context: InstructionCaptureContext,
   /**
@@ -174,18 +201,9 @@ export async function runOwnerRuleTurnRejudgeCycle(
     (read) => read.flat(),
     () => null,
   );
-  let openWork: OwnerRuleTurnEvidence["openWork"] | "skip" | null;
-  try {
-    openWork = promiseWork(
-      entry,
-      options.openWork ??
-        ((agentId, endedAt) => agentOpenWorkRecords(context.storage, agentId, endedAt)),
-      target,
-    );
-  } catch {
-    openWork = null;
-  }
-  if (given === null || openWork === null) return { status: "unavailable" };
+  const promised = promisedWork(context, target, options.openWork);
+  if (given === null || promised === null) return { status: "unavailable" };
+  const { openWork, work } = promised;
   if (read.status !== "read") return settleUnreadable(context, root, target, read);
   const { transcript } = read;
   // ADR-0877: a turn is never judged as if it wrote no records because they could not be read.
@@ -250,7 +268,12 @@ export async function runOwnerRuleTurnRejudgeCycle(
     // ADR-0854: what the turn wrote after its hold is never held again, so what this judgment
     // confirms first goes back at the session's next tool call.
     if (corrected !== null)
-      await sendBackRejudged(root, corrected, "after_hold", entry, { rules, judgment, finished });
+      await sendBackRejudged(root, corrected, "after_hold", entry, {
+        rules,
+        judgment,
+        work,
+        finished,
+      });
     return written.status === "deferred" && deferred ? { ...written, ...held } : written;
   }
   if (deferred) {
@@ -279,7 +302,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
   // ADR-0854: a turn its `Stop` left unchecked was held for nothing it did not confirm, so what
   // this judgment confirms first goes back at the session's next tool call.
   if (written.length === 1)
-    await sendBackRejudged(root, attempted, "turn", entry, { rules, judgment, finished });
+    await sendBackRejudged(root, attempted, "turn", entry, { rules, judgment, work, finished });
   return written.length === 1 && settled.status === "judged"
     ? { status: "judged", turnKey: entry.turnKey }
     : { status: "deferred", turnKey: entry.turnKey };
@@ -304,6 +327,7 @@ function sendBackRejudged(
   judged: {
     rules: readonly OwnerRuleTurnSubject[];
     judgment: OwnerRuleTurnJudgment;
+    work: PromiseWork | null;
     finished: Date;
   },
 ) {
@@ -317,6 +341,7 @@ function sendBackRejudged(
       stretch: turn ? written.transcript : (written.afterHold?.transcript ?? null),
       rules: judged.rules,
       judgment: judged.judgment,
+      work: judged.work,
       send: turn
         ? newlyConfirmed(written.violations, read.violations)
         : newlyConfirmed(written.afterHold?.violations ?? [], read.afterHold?.violations),

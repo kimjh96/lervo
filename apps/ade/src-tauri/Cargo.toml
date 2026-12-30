@@ -39,12 +39,12 @@ nix = { version = "0.28", default-features = false, features = ["signal"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # Shows notifications over the session bus (`notifications/session_bus`), on Tauri's own runtime.
-zbus = { version = "6.9", default-features = false, features = ["tokio"] }
+zbus = { version = "6.10", default-features = false, features = ["tokio"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
 # The other end of the bus in `tests/unit/notifications/session_bus.rs`.
 tokio = { version = "1", features = ["macros", "test-util"] }
-zbus = { version = "6.9", default-features = false, features = ["p2p", "service"] }
+zbus = { version = "6.10", default-features = false, features = ["p2p", "service"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

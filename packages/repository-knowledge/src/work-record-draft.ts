@@ -208,7 +208,9 @@ function tookUnderOwnWait(draft: WorkDraft, record: WorkRecord): boolean {
 
 /**
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
- * them, or at once for a problem. The record whose own turn is running is not called.
+ * them, or at once for a problem. A result from somebody else is written as a call in any case;
+ * `agentCallBlock` lets it out once nobody but the worker owes anything there (ADR-1127). The
+ * record whose own turn is running is not called.
  */
 export function callWaiting(
   draft: WorkDraft,
@@ -238,6 +240,7 @@ export function callWaiting(
       draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
     else if (!own && waitingFor(draft.ledger, item).length === 0)
       draft.change(item.itemId, "ready", { ...fresh, again: false }, !awaitsOwnWatch(draft, item));
+    else if (!own && brought && news === "ended") draft.change(item.itemId, "ready", fresh, true);
     else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
       draft.change(item.itemId, "ready", fresh);
   }

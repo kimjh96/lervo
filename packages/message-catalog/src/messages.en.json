@@ -227,6 +227,14 @@
     "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{text, select, unread { (rule_text_unread: Lervo could not read its text; check: lervo knowledge rules)} other {}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
     "description": "One owner rule in the notice of what Lervo learned: its title and path, whether its text could be read, the rules it replaced whole or in part, the older rules with sentences that hold again, whether the record of what it changed could be read, and the rules it kept with why."
   },
+  "ownerRule.profileStartedAgain": {
+    "defaultMessage": "Lervo could not read the current record of {ruleId} ({why}), so the owner's statement starts its state, scope, and weight again. The rules it merged or replaced in part come from the newest record that reads.",
+    "description": "Process warning when the owner states a rule whose stored profile does not read. ruleId is the rule's fixed ID, why the reason the read gave."
+  },
+  "ownerRule.profileVersionNotAProfile": {
+    "defaultMessage": "what it holds is not a rule profile",
+    "description": "Reason inside the warnings about an owner rule's stored profile that does not read: the content was read, but it is not a rule profile. Filled in as why."
+  },
   "ownerRule.profileVersionUnread": {
     "defaultMessage": "Lervo could not read what version {version} of the knowledge store held of {ruleId} ({why}), so when its sentences ended or were replaced is unknown and they stay as they are.",
     "description": "Process warning when a kept version of an owner rule's profile does not read. version is the store's version number, ruleId the rule's fixed ID, why the reason the read gave."
@@ -259,6 +267,18 @@
     "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
     "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
   },
+  "ownerRules.promiseCovered": {
+    "defaultMessage": "not delivered: a record opened since covers it",
+    "description": "Report of rule send-backs: why one promise found without a work record denied no tool call. It stands in parentheses after the quoted promise."
+  },
+  "ownerRules.promiseMayBeCovered": {
+    "defaultMessage": "{code}: Lervo could not check whether a record opened since covers this promise; if one does, nothing here applies.",
+    "description": "In the text of a denied tool call, after the requirement it names. code is a fixed name of why the check did not finish."
+  },
+  "ownerRules.promisesCovered": {
+    "defaultMessage": "{count} not delivered: a record opened since covers {count, plural, one {it} other {them}}",
+    "description": "Reports of what was sent back: promises found without a work record that denied no tool call. One part of a longer line."
+  },
   "ownerRules.retoldMessages": {
     "defaultMessage": "{count, plural, one {{count} message was} other {{count} messages were}} recorded only in the provider''s words, so nothing judged {count, plural, one {it} other {them}}, at a tool call or at Stop.",
     "description": "Report of rule send-backs: agent messages the provider's transcript holds only in wording of its own, which no judgment is shown."
@@ -266,6 +286,10 @@
   "ownerRules.retoldNotCounted": {
     "defaultMessage": "{count, plural, one {{count} session record is} other {{count} session records are}} older than the count of messages recorded only in the provider''s words; how many came before it is unknown.",
     "description": "Report of rule send-backs: session records an earlier version began, so the messages named in ownerRules.retoldMessages that came before the count are missing from it."
+  },
+  "ownerRules.sendBacks": {
+    "defaultMessage": "Rule send-backs (ADR-0854): {total} in {sessions} sessions: {kept} kept after, {brokenAgain} broken again after, {pending} delivered with no judged words since, {undelivered} not delivered: no tool call since, {ruleEnded} not delivered: their rule has ended, {covered}.",
+    "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",

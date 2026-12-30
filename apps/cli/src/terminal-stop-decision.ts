@@ -193,7 +193,12 @@ export async function stopBlockReason(
     io === undefined
       ? null
       : await resolveTerminalRoots(io.cwd).then(
-          (checkout) => unansweredBreaksAtStop(checkout, new Date()),
+          (checkout) =>
+            unansweredBreaksAtStop(
+              checkout,
+              { provider, providerSessionId: input.providerSessionId },
+              new Date(),
+            ),
           uncheckedWrittenBreaks,
         );
   return joinStopBlocks(

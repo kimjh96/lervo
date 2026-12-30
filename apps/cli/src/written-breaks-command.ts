@@ -33,7 +33,7 @@ async function openBreaksNow(roots: {
   const record = await readWrittenRecord(roots.evidenceRoot, roots.executionRoot);
   if (record === null) return { found: NONE, standing: () => "unknown" };
   const told = unansweredWrittenBreaks(record);
-  const look = await toldLinesNow(roots.executionRoot, told, record.outside);
+  const look = await toldLinesNow(roots, told, record.outside);
   const standing = await ownerRuleStandings(roots.evidenceRoot, [
     ...new Set(told.map(({ ruleId }) => ruleId)),
   ]);

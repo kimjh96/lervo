@@ -331,6 +331,16 @@ it.each([
   expect(versions()).toEqual(before);
 });
 
+it("gives one item's version again when only that was changed", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  change(storage.directory, "UPDATE items SET version = version + 10");
+  const [item] = readAgentMemoryRows(storage, agentId, mineId).filter(
+    ({ itemId }) => itemId === mineId,
+  );
+  expect(item?.version).toBe(readKnowledgeStore(storage).version);
+});
+
 it("names an unreadable text of the agent, and none known to be another's", async () => {
   const storage = await filled();
   await readInNewProcess(storage, agentId);
@@ -434,13 +444,17 @@ it("holds only the items of the store it reads, as after a restore", async () =>
   expect(inRows(before.directory, "SELECT count(*) AS items FROM items")).toEqual([{ items: 3 }]);
 });
 
-it("keeps no agent through a restore that a damaged row or only a text named", async () => {
+// With a damaged row the file goes and no agent is left to keep; without one, the agents are kept.
+it.each([
+  ["a damaged row", give(mineId, other)],
+  ["only a text", () => undefined],
+])("keeps no agent through a restore that %s named", async (_name, damage) => {
   const before = await filled();
   // A risen lesson's ID proves no agent, and the other store holds another agent's text under it.
   const risen = `memory_${"f".repeat(24)}`;
   await publish(before, [entry(agentId, "mine/risen")], () => risen);
   await readInNewProcess(before, agentId);
-  give(mineId, other)(before.directory);
+  damage(before.directory);
   const restored = { ...(await store()), directory: before.directory };
   await publish(restored, [entry(agentId, mine[0]!), entry(other, theirs[0]!)]);
   await publish(restored, [entry(other, "theirs/risen")], () => risen);

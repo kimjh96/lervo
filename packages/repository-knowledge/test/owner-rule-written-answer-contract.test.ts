@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ownerRuleWrittenAnswerInstruction,
   ownerRuleWrittenAnswerRequest,
   parseOwnerRuleWrittenAnswer,
   type OwnerRuleWrittenAnswerSubject,
@@ -31,6 +32,15 @@ describe("the contract of the review of an answered break (ADR-1020)", () => {
       notRead: ["docs/gone.md"],
       untrustedAnswer: subject.answer,
     });
+  });
+
+  it("is told of the named commit only where the answer names one", () => {
+    const answer = { kind: "corrected", words: "Named." } as const;
+    const shared = ownerRuleWrittenAnswerInstruction({ answer });
+    expect(shared).not.toContain("lineHistory");
+    const named = ownerRuleWrittenAnswerInstruction({ answer: { ...answer, correctedIn: "c" } });
+    expect(named.startsWith(shared)).toBe(true);
+    expect(named).toContain("lineHistory");
   });
 
   it("takes a decision within its bounds and nothing else", () => {

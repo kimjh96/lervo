@@ -7,6 +7,8 @@
 /* global document, getComputedStyle, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
 
+import { reloadServed } from "./harness-page.mjs";
+
 /** Where the arrival is cut off, in milliseconds from its start: `enter` is 200. */
 const CUTS = [30, 60, 100];
 /** The times of a leaving to read, up to the last frame before `leave` ends. */
@@ -97,7 +99,7 @@ export const cutOpeningChecks = (theme, messages) =>
     `a conversation cut off as the window opens leaves from what it showed${again ? ", and as the view changes once more" : ""}, in ${theme}`,
     async (page) => {
       for (const cut of CUTS) {
-        await page.reload();
+        await reloadServed(page);
         await page.waitForFunction(() => globalThis.__mainArea !== undefined);
         const read = await cutOff(page, theme, messages, cut, again);
         assertLeavesFromTheCut(read, `${theme}, cut at ${cut} ms`);

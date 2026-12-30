@@ -35,7 +35,19 @@ export {
   workClosedSince,
   workOpenAtTurnEnd,
   type TurnPromiseWorkItem,
+  agentOpenWorkRecords,
+  agentWorkRecords,
+  lastWorkChange,
+  workBroughtSince,
 } from "./turn-promise-open-work.js";
+export {
+  claimedPromises,
+  promiseStanding,
+  promiseTurnsOnRecords,
+  withPromiseAskedAgain,
+  type PromiseAskedAgain,
+  type PromiseStanding,
+} from "./owner-rule-send-back-promise.js";
 export {
   moveOldRecords,
   oldOwedAnswers,
@@ -234,6 +246,7 @@ export {
 export {
   findTurnPrompt,
   readTurnTranscript,
+  readTurnTranscriptOutcome,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
@@ -251,6 +264,7 @@ export {
 } from "./owner-rule-turn-written-records.js";
 export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
+  checkTurnPromise,
   judgedTurnEntry,
   judgeOwnerRuleTurn,
   type TurnRangeJudgment,
@@ -328,6 +342,9 @@ export {
   type TurnTrialStore,
 } from "./turn-trial-store.js";
 export {
+  awaitsDelivery,
+  type PromiseWork,
+  type SentBackPromise,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,
@@ -380,7 +397,9 @@ export {
 } from "./owner-rule-written-record.js";
 export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-written-review.js";
 export {
+  WRITTEN_BREAKS_PER_ASK,
   askWrittenBreaks,
+  askableWrittenBreaks,
   followedWrittenBreaks,
   leaveOutWrittenBreaks,
   openWrittenBreaks,
@@ -394,7 +413,13 @@ export {
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
 export {
+  forgetWrittenCheckout,
+  noteWrittenCheckout,
+  writtenCheckoutsOf,
+} from "./owner-rule-written-sessions.js";
+export {
   readWrittenRecord,
+  findWrittenRecord,
   readWrittenRecords,
   updateWrittenRecord,
   type WrittenRecordRead,

@@ -62,14 +62,14 @@ async function launch(sessionId: string, agentId?: string): Promise<void> {
   });
 }
 
-function answer(
+async function answer(
   root: string,
   providerSessionId: string,
   everyReply: Promise<LoadedEveryReplyEnding | null>,
   prompt = "Go on.",
   provider: "claude" | "codex" = "claude",
 ) {
-  return terminalPromptAnswer({
+  const context = await terminalPromptAnswer({
     root,
     executionRoot: root,
     prompt,
@@ -84,6 +84,9 @@ function answer(
     occurredAt: new Date().toISOString(),
     everyReply,
   });
+  // As the prompt hook does once the answer goes out.
+  await context.markDelivered?.();
+  return context;
 }
 
 /** An agent that keeps a short and a long decision, and the prompt that names both. */
@@ -349,13 +352,16 @@ describe("the prompt hook's answer within the provider's limit", () => {
     const found = {
       governance: { session: "s", pendingAt: "2026-12-29T00:00:00.000Z", line: "CHECK line." },
       unlinkedDocuments: { line: "UNLINKED line.", listed: [] },
+      summaryChange: "SUMMARY line.",
     };
     preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
     const rules = ending(10);
     const notice = "<task-notification>\n<summary>done</summary>\n</task-notification>";
     const told = await answer(root, sessions[0]!, Promise.resolve(rules), notice);
-    expect(told.additionalContext).toBe(`CHECK line.\n\nUNLINKED line.\n\n${rules.text}`);
-    // Both stay named, so they are marked as told once the answer went out.
+    expect(told.additionalContext).toBe(
+      `CHECK line.\n\nUNLINKED line.\n\nSUMMARY line.\n\n${rules.text}`,
+    );
+    // The first two stay named, so they are marked as told once the answer went out.
     expect(told).toMatchObject(found);
   });
 

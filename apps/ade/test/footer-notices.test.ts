@@ -22,9 +22,9 @@ const quiet: NoticeSources = {
   knowledgeEmpty: false,
   coreFailure: null,
   attention: null,
-  turns: 0,
+  stops: 0,
 };
-const { knowledgeEmpty: _, turns: __, ...connected } = quiet;
+const { knowledgeEmpty: _, stops: __, ...connected } = quiet;
 
 const kinds = (sources: Partial<NoticeSources>) =>
   footerNotices({ ...quiet, ...sources }).map((notice) => notice.kind);
@@ -181,16 +181,16 @@ describe("the sidebar footer's notices", () => {
     expect(line).toMatchObject({ top: { kind: "updated" }, more: 0 });
   });
 
-  it("counts the turns a session host restart stops now, and none for an app-only one", () => {
+  it("counts the sessions at work a session host restart stops now, and none for an app-only one", () => {
     const app = { appUpdate: { kind: "available", version: "0.18.0" } } as const;
-    expect(footerNotices({ ...quiet, ...app, turns: 2 })).toEqual([
+    expect(footerNotices({ ...quiet, ...app, stops: 2 })).toEqual([
       { kind: "updated", stops: null },
     ]);
     expect(footerNotices({ ...quiet, update: { kind: "available", reason: "core" } })).toEqual([
       { kind: "updated", stops: 0 },
     ]);
     expect(
-      footerNotices({ ...quiet, ...app, update: { kind: "available", reason: "host" }, turns: 2 }),
+      footerNotices({ ...quiet, ...app, update: { kind: "available", reason: "host" }, stops: 2 }),
     ).toEqual([{ kind: "updated", stops: 2 }]);
   });
 });

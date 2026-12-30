@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_67683e3991865d36e4378cfd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Draw the ellipsis of a status sentence cut short in the color of the words it cuts"

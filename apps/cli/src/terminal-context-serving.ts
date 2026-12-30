@@ -52,7 +52,8 @@ export interface TerminalContextRunner {
    * counts in neither the client's part nor the hook's run. None means the hook runs at once.
    */
   admit?: () => Promise<void>;
-  run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
+  /** `awaited` says whether the client that asked still holds its connection; without it, it does. */
+  run: (request: TerminalContextRequest, awaited?: () => boolean) => Promise<TerminalContextAnswer>;
   /** The wall clock in epoch milliseconds, which a request's `startedAt` is read against. */
   now: () => number;
   /**
@@ -230,7 +231,7 @@ export function serveAcceptedTerminalContext(
     void (input.admit?.() ?? Promise.resolve())
       .then(() => {
         ranAt = performance.now();
-        return input.run(current);
+        return input.run(current, () => !socket.destroyed);
       })
       .then(
         async (answer) => {

@@ -94,6 +94,6 @@ export function turnPromiseCheckRequest(input: {
     responseContract: { schemaVersion: 1, schema: turnPromiseCheckResponseSchema },
     untrustedLastMessage: input.lastMessage,
     untrustedQuote: input.quote,
-    untrustedOpenWork: input.openWork,
+    untrustedOpenWork: input.openWork.map(({ elsewhere: _elsewhere, ...record }) => record),
   };
 }

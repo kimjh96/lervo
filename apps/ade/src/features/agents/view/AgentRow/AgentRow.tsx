@@ -1,19 +1,36 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { useIntl } from "react-intl";
-import { ListRow, StatusRing, Text, useItemSpace } from "@lervo/ui";
+import { ListRow, Presence, StatusRing, Text, useItemSpace } from "@lervo/ui";
 
 import { AgentMark } from "../AgentMark";
-import { statusMessages, useWorkspaceStore } from "../../../workspaces";
-import { agentActivity } from "../../model/decisions";
+import {
+  statusMessages,
+  useWaitClock,
+  useWorkspaceStore,
+  waitSentence,
+  waitWords,
+} from "../../../workspaces";
+import { agentState, agentWait } from "../../model/decisions";
 import { openProfile, useAgentStore } from "../../model/store";
 import styles from "./AgentRow.module.css";
 
 export function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
   const intl = useIntl();
   const { agent } = props;
-  const activity = useWorkspaceStore((store) =>
-    agentActivity(agent.agentId, store.workspaces, store.statuses, store.backgrounds),
-  );
+  const state = useWorkspaceStore((store) => agentState(agent.agentId, store.workspaces, store));
+  const ring = state === "waiting" ? null : state;
+  // What the agent waits for stands in its role's place, only while nothing of its work runs.
+  const first = useWorkspaceStore((store) => agentWait(agent.agentId, store.workspaces));
+  const wait = state === "waiting" ? first : null;
+  const now = useWaitClock(wait === null ? [] : [wait]);
+  const beside = wait === null ? agent.roleName : waitWords.besideName(intl, wait, now);
+  const whole =
+    wait === null
+      ? undefined
+      : intl.formatMessage(
+          { id: "agents.wait.label" },
+          { name: agent.displayName, role: agent.roleName, wait: waitSentence(intl, wait, now) },
+        );
   const arrived = useAgentStore((store) => store.arrived.has(agent.agentId));
   const open = useAgentStore((store) => store.profile === agent.agentId);
   // An agent hired while the person watches arrives with the space it takes, and one that leaves
@@ -32,27 +49,26 @@ export function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
         onClick={() => openProfile(agent.agentId)}
         leading={
           <StatusRing
-            tone={activity === null ? null : activity === "needsYou" ? "attention" : activity}
-            label={
-              activity === null
-                ? null
-                : intl.formatMessage(
-                    activity === "background"
-                      ? { id: "agents.status.inBackground" }
-                      : statusMessages[activity],
-                  )
-            }
+            tone={ring === "needsYou" ? "attention" : ring}
+            label={ring === null ? null : intl.formatMessage(statusMessages[ring])}
           >
             <AgentMark agent={agent} size="sm" />
           </StatusRing>
         }
+        accessibleName={whole}
+        tooltip={whole}
         label={
-          <>
-            {agent.displayName}
-            <Text tone="tertiary">
-              {intl.formatMessage({ id: "agents.role" }, { role: agent.roleName })}
-            </Text>
-          </>
+          <span className={styles.label}>
+            <span>{agent.displayName}</span>
+            <span className={styles.beside}>
+              {/* The role gives way to what the agent waits for, and returns, in one place. */}
+              <Presence as="span" fill enterOnMount={false} contentKey={beside}>
+                <Text tone="tertiary" className={styles.words}>
+                  {intl.formatMessage({ id: "agents.role" }, { role: beside })}
+                </Text>
+              </Presence>
+            </span>
+          </span>
         }
       />
     </div>

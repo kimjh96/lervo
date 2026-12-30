@@ -27,6 +27,7 @@ const relativePath = (path: unknown): path is string =>
 const question = (value: DocumentFreshnessQuestion | null): boolean =>
   typeof value?.raisedAt === "string" &&
   Number.isFinite(Date.parse(value.raisedAt)) &&
+  (value.findingDigest === undefined || HASH.test(value.findingDigest)) &&
   Array.isArray(value.reasons) &&
   value.reasons.length <= MAXIMUM_SUSPICION_REASONS &&
   value.reasons.every(

@@ -1,7 +1,6 @@
 // The status line page's records and the shape of its scenes: who is at work, what they do, what
-// they left running, and what a scene changes over time. `scenes.ts` builds the scenes from them, and
-// `main.tsx` shows the records each scene gives.
-import type { BackgroundLine } from "../../../src/features/conversation/model/background-line";
+// runs or waits after their turns, and what a scene changes over time. `scenes.ts` builds the scenes
+// from them, and `main.tsx` shows the records each scene gives.
 import type { RoomPause } from "../../../src/features/conversation/model/room-pause";
 import type { LineAgent } from "../../../src/features/conversation/model/working-line";
 
@@ -11,7 +10,6 @@ export type Name = (typeof TEAM)[number];
 /** What the line reads at one moment. */
 export interface Records {
   readonly agents: readonly LineAgent[];
-  readonly background: BackgroundLine | null;
   readonly paused: RoomPause | null;
 }
 
@@ -25,32 +23,45 @@ export function at(
     agentId: `agt_${name}`,
     name,
     lead: name === "Yuna",
-    needsYou: more.needs === true,
+    state: more.needs === true ? "needsYou" : "working",
     retrying: more.retrying === true,
     activity: more.needs === true ? "Needs you" : activity,
     startedAtMs: -120_000,
+    tasks: [],
+    unconfirmed: false,
+    waits: [],
   } satisfies LineAgent;
 }
 
-/** Work left running after the turns of `names`, one command each. */
-export function left(...names: Name[]): BackgroundLine {
-  return {
-    agents: names.map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      tasks: [
-        { id: `task_${name}`, kind: "command", description: "pnpm test --watch", startedAtMs: -1 },
-      ],
-      unconfirmed: false,
-    })),
-  };
-}
+/** An agent whose turn ended while a command of its still runs. */
+export const left = (name: Name): LineAgent => ({
+  ...at(name, "Working"),
+  startedAtMs: null,
+  tasks: [
+    { id: `task_${name}`, kind: "command", description: "pnpm test --watch", startedAtMs: -1 },
+  ],
+});
 
-export const r = (
-  agents: LineAgent[],
-  background: BackgroundLine | null = null,
-  paused: RoomPause | null = null,
-): Records => ({ agents, background, paused });
+/** An agent that only waits for a time. */
+export const waits = (name: Name): LineAgent => ({
+  ...at(name, "Waiting"),
+  state: "waiting",
+  startedAtMs: null,
+  waits: [
+    {
+      itemId: `pli_${name}`,
+      title: "Count a day of moves",
+      on: "time",
+      since: "2026-12-29T08:00:00.000Z",
+      until: "2099-12-29T11:24:00.000Z",
+    },
+  ],
+});
+
+export const r = (agents: LineAgent[], paused: RoomPause | null = null): Records => ({
+  agents,
+  paused,
+});
 export const none = r([]);
 
 /** A scene: the records before, then what changes at each time, and how long to watch. */
@@ -70,5 +81,5 @@ export interface Scene {
    * The dot's tone beside each of the scene's sentences: the dot takes the tone of the words that
    * come in, not of records whose words still wait (ADE motion, "Working status").
    */
-  readonly tones?: Readonly<Record<string, "working" | "attention" | "background">>;
+  readonly tones?: Readonly<Record<string, "working" | "attention">>;
 }

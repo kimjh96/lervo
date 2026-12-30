@@ -5,7 +5,14 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { hostAgentPlaces } from "./agent-places.js";
+import { hostAgentPlaces, type AgentPlace } from "./agent-places.js";
+import {
+  clearedCarriedOutput,
+  closedWorktreePlaces,
+  isClosedPlace,
+  lookAtClosedPlace,
+  type ClosedPlace,
+} from "./closed-worktree-places.js";
 import { processDirectories, worksIn } from "./process-directories.js";
 import {
   boundRestingOutput,
@@ -18,16 +25,28 @@ import { clearedOutputIn, lookAtWorktree } from "./worktree-use.js";
 
 const execute = promisify(execFile);
 
-function restingOutputPort(): RestingOutputPort {
+type HostPlace = AgentPlace | ClosedPlace;
+
+/** The places agents rest in, and those of the worktrees that closed (ADR-1122). */
+async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
+  const [standing, closed] = await Promise.all([hostAgentPlaces(), closedWorktreePlaces()]);
   return {
-    places: hostAgentPlaces,
+    places: [...standing.places, ...closed.places],
+    unread: standing.unread + closed.unread,
+  };
+}
+
+function restingOutputPort(): RestingOutputPort<HostPlace> {
+  return {
+    places: hostPlaces,
     async processes() {
       const directories = await processDirectories();
       return (worktree) => worksIn(directories, worktree);
     },
-    async look({ worktrees }) {
+    async look(place) {
+      if ("closedHead" in place) return lookAtClosedPlace(place);
       const looks: PlaceLook[] = [];
-      for (const worktree of worktrees) looks.push(await lookAtWorktree(worktree));
+      for (const worktree of place.worktrees) looks.push(await lookAtWorktree(worktree));
       return {
         usedAt: Math.max(0, ...looks.map(({ usedAt }) => usedAt)),
         marked: looks.flatMap(({ marked }) => marked),
@@ -40,7 +59,9 @@ function restingOutputPort(): RestingOutputPort {
       return kibibytes * 1024;
     },
     async clear({ worktree, path }) {
-      const cleared = await clearedOutputIn(worktree);
+      const cleared = isClosedPlace(worktree)
+        ? clearedCarriedOutput()
+        : await clearedOutputIn(worktree);
       await mkdir(cleared, { recursive: true });
       // Moved in one step first: a pass that is stopped never leaves half a directory in place.
       await rename(resolve(worktree, path), resolve(cleared, randomUUID()));
@@ -51,8 +72,14 @@ function restingOutputPort(): RestingOutputPort {
 }
 
 /** One pass over this host. */
-export function boundHostRestingOutput(
+export async function boundHostRestingOutput(
   limits?: RestingOutputLimits,
 ): Promise<RestingOutputOutcome> {
-  return boundRestingOutput(restingOutputPort(), limits);
+  // What a pass that was stopped had moved out of a closed worktree's files is of no use to anyone.
+  const leftover = await rm(clearedCarriedOutput(), { recursive: true, force: true }).then(
+    () => 0,
+    () => 1,
+  );
+  const outcome = await boundRestingOutput(restingOutputPort(), limits);
+  return { ...outcome, failed: outcome.failed + leftover };
 }
