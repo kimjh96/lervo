@@ -1,4 +1,4 @@
-import { chmodSync, readdirSync } from "node:fs";
+import { chmodSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +22,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 import { WORD_TEXTS_LIMIT } from "../src/agent-memory-found-rows.js";
+import { readAgentMemoryItems } from "../src/agent-memory-read.js";
 import { RECALL_REPLACED_LIMIT, recallAgentMemory } from "../src/agent-memory-recall.js";
 import { readKnowledgeStoreHead } from "../src/agent-memory-rows.js";
 import { agentMemoryWords } from "../src/agent-memory-words.js";
@@ -128,11 +129,18 @@ async function publishMany(storage: Store, entries: readonly AgentMemoryEntry[])
     await publish(storage, entries.slice(at, at + VERSION_ITEMS));
 }
 
+/** The file of the kept rows. */
+function rowsFile(directory: string): string {
+  const kept = readdirSync(directory, { recursive: true, encoding: "utf8" });
+  return join(
+    directory,
+    kept.find((path) => /rows-\d+\.sqlite$/u.test(path))!,
+  );
+}
+
 /** Runs `sql` on the kept rows, as another process would. */
 function inRows(directory: string, sql: string) {
-  const kept = readdirSync(directory, { recursive: true, encoding: "utf8" });
-  const file = kept.find((path) => /rows-\d+\.sqlite$/u.test(path));
-  const database = new DatabaseSync(join(directory, file!));
+  const database = new DatabaseSync(rowsFile(directory));
   try {
     return database.prepare(sql).all();
   } finally {
@@ -265,6 +273,8 @@ it("answers as a search of every text does, after each kind of change", async ()
   const words = ["fold", "ledger", "apps/cli", "rows.ts", "규칙", "교훈을", "once", "slowly"];
   const say = () => `${pick(words)} ${pick(words)} ${pick(words)}.`;
   let compared = 0;
+  await recall(storage, "fold");
+  const file = statSync(rowsFile(storage.directory)).ino;
   for (let round = 0; round < 80; round += 1) {
     // Few enough texts that one comes back, so one text has several versions.
     const of = entry(
@@ -292,6 +302,8 @@ it("answers as a search of every text does, after each kind of change", async ()
     compared += found.length;
   }
   expect(compared).toBeGreaterThan(50);
+  // No change left rows that the next read took for damaged and made again.
+  expect(statSync(rowsFile(storage.directory)).ino).toBe(file);
   // Added on change by change, the index is the one that is made at once.
   await recall(storage, "fold");
   const added = index(storage);
@@ -407,6 +419,10 @@ it("begins from a common word's newest texts and says when an older one could be
   const more = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 5);
   expect(more.found).toHaveLength(WORD_TEXTS_LIMIT + 1);
   expect(more.missed).toEqual({ ...nothingMissed, unsearched: 3 });
+  // One was, as the last of as many as were read is of a version that gave the one passed over too.
+  const whole = await recall(storage, "fold rarely", WORD_TEXTS_LIMIT + 1);
+  expect(whole.found).toEqual(more.found);
+  expect(whole.missed).toEqual(more.missed);
   // So could a text of a conversation that none of the newest is of.
   expect((await recall(storage, "fold", 1, conversations[1])).missed.unsearched).toBe(3);
 });
@@ -420,7 +436,9 @@ it("sees a lost row past a word's newest texts when another word leads to its te
   );
   const found = (await recall(storage, "fold rarely", 1)).found;
   expect(found).toMatchObject([{ text: "Fold the ledger rarely.", score: 2 }]);
-  inRows(storage.directory, "DELETE FROM found WHERE version = 1");
+  // `fold` is the word that every text holds.
+  const fold = "(SELECT word FROM found GROUP BY word ORDER BY count(*) DESC LIMIT 1)";
+  inRows(storage.directory, `DELETE FROM found WHERE version = 1 AND word = ${fold}`);
   expect((await recall(storage, "fold rarely", 1)).found).toEqual(found);
 });
 
@@ -452,6 +470,18 @@ it("finds no text of an item that its ID has proved another agent's since", asyn
   expect((await recall(storage, "fold", 5, undefined, other)).found).toMatchObject([
     { text: "Fold it." },
   ]);
+});
+
+it("reads the current entries of the agent's named items alone", async () => {
+  const { storage } = await searched();
+  const [kept, gone] = lessons as [AgentMemoryEntry, AgentMemoryEntry];
+  const theirs = entry("their/one", "Fold it.", { agentId: other });
+  await publish(storage, [], [gone]);
+  const get = vi.spyOn(storage.artifacts, "get");
+  const items = await readAgentMemoryItems(storage, agentId, [kept, gone, theirs].map(itemIdOf));
+  expect(items.map((item) => item.entry)).toEqual([kept]);
+  expect(get).toHaveBeenCalledTimes(2);
+  get.mockRestore();
 });
 
 it("answers the same when the rows cannot be kept", async () => {

@@ -107,11 +107,7 @@ function* readTexts(
   const read = database.prepare(`${TEXT_ROW} WHERE number = ? AND agent = ?`);
   for (const candidate of candidates) {
     const row = read.get(candidate.text, agentId) as (TextRow & { held: string }) | undefined;
-    if (
-      row === undefined ||
-      heldText(agentId, row) !== row.held ||
-      row.version !== candidate.version
-    )
+    if (row === undefined || heldText(agentId, row) !== row.held)
       throw new AgentMemoryRowsDamaged("A text of an agent is not what was written.");
     const { contentHash, itemId, conversationId } = row;
     yield { contentHash, itemId, conversationId, ...candidate };

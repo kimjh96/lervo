@@ -369,10 +369,10 @@ Measured on 2026-12-30 from built code, on two copies of the owner's store on th
 
 | Copy                        | Reads of each | Texts opened, before | after   | CPU, before    | CPU, after | Wall, before     | Wall, after |
 | --------------------------- | ------------- | -------------------- | ------- | -------------- | ---------- | ---------------- | ----------- |
-| The store as it was         | 21            | 873                  | 0 to 10 | 127 / 139 ms   | 16 / 20 ms | 160 / 268 ms     | 18 / 29 ms  |
-| Ten times the agent's texts | 14            | 7,917                | 0 to 10 | 926 / 1,011 ms | 18 / 60 ms | 1,305 / 1,977 ms | 20 / 243 ms |
+| The store as it was         | 21            | 873                  | 0 to 10 | 135 / 153 ms   | 16 / 24 ms | 227 / 416 ms     | 20 / 44 ms  |
+| Ten times the agent's texts | 14            | 7,917                | 0 to 10 | 922 / 1,042 ms | 18 / 65 ms | 2,127 / 2,900 ms | 27 / 305 ms |
 
-The load average was 45 to 56 for the first line and 36 to 44 for the second. The results were the same in all 35 pairs. In the second copy the old code also said each time that 727 replaced texts were past its limit. The new code opened those in its first three recalls, and then nothing was left to look at.
+The load average at the end of each was 40 and 51. The results were the same in all 35 pairs. In the second copy the old code also said each time that 727 replaced texts were past its limit. The new code opened those in its first three recalls, and then nothing was left to look at.
 
 The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once. The time of the installed command is unknown until a release holds this change.
 

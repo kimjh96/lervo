@@ -39,6 +39,6 @@ A text never changes under its content hash, so the words it is found by never c
 
 ## Verification
 
-- `agent-memory-found-rows.test.ts` compares each answer with a search of every text over 80 changes of texts, conversations, and limits, counts the texts opened, and takes 20 kinds of damage. FAULTS
+- `agent-memory-found-rows.test.ts` compares each answer with a search of every text over 80 changes of texts, conversations, and limits, counts the texts opened, and takes 20 kinds of damage. After each change and each repair, the whole index must equal the one made at once. Of 38 faults planted in the new code one at a time, the tests caught 37. The other, adding a word's texts in another order, changes only the cost.
 - [Times before and after](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#an-index-of-words-for-recall), at the size of the owner's store and at ten times what the agent wrote.
 - Not yet verified: the time of the installed command, which needs a release that holds this change (`pli_8f6f8fcf`).
