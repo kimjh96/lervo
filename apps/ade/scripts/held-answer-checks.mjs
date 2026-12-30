@@ -52,6 +52,8 @@ const reach = (page) =>
     const rows = Array.from({ length: Math.ceil(height) * 3 }, (_, px) => top - height + px);
     return rows.filter(hits).length;
   });
+/** How many rows the conversation holds. */
+const rowCount = (page) => page.locator('[role="log"] [data-index]').count();
 /** The height of each of the last `count` rows, in px, oldest first. */
 const heights = (page, count) =>
   page.evaluate(
@@ -124,6 +126,35 @@ export const heldAnswerChecks = (theme, open) => [
         [[ANSWER], [REPORTED]],
         `${theme}: the report is not the last message that shows`,
       );
+      await drive(page, "saysAfterHold", 2, "held_second", SECOND);
+      assert.equal(
+        await line(page, 1).count(),
+        2,
+        `${theme}: the closing line below the report did not start a line of its own`,
+      );
+    },
+  ],
+  [
+    `a line written after a held answer shows once a second line begins, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await drive(page, "answerIsHeld");
+      await drive(page, "beginsAfterHold", 0, "held_report");
+      const before = await rowCount(page);
+      await drive(page, "writesAfterHold", "held_report", `${REPORTED}\n\n`);
+      assert.equal(await rowCount(page), before, `${theme}: the first line took a row`);
+      assert.equal(await line(page, 1).count(), 0, `${theme}: a line still written was counted`);
+      await drive(page, "writesAfterHold", "held_report", "- 40 of 40");
+      await drive(page, "writesAfterHold", "held_report", " passed.");
+      assert.equal(await seen(page, REPORTED), 1, `${theme}: the report does not show`);
+      assert.equal(await seen(page, "40 of 40 passed."), 1, `${theme}: the report stopped growing`);
+      assert.equal(await line(page, 1).count(), 0, `${theme}: the report was counted`);
+      await drive(page, "beginsAfterHold", 1, "held_first");
+      await drive(page, "writesAfterHold", "held_first", FIRST);
+      assert.equal(await seen(page, FIRST), 0, `${theme}: a line still written shows`);
+      await drive(page, "saysAfterHold", 1, "held_first", FIRST);
+      assert.equal(await line(page, 1).count(), 1, `${theme}: the ended line was not counted`);
+      assert.equal(await seen(page, FIRST), 0, `${theme}: the ended line shows`);
     },
   ],
   [

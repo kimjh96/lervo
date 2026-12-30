@@ -11,7 +11,14 @@ import {
   shownPlain,
   withFolded,
 } from "../src/features/conversation/model/held-words";
+import { appendLive, growLive } from "../src/features/conversation/model/live-append";
 import { repeatedMessages } from "../src/features/conversation/model/repeated-messages";
+import { roomView } from "../src/features/conversation/model/room";
+import {
+  type ConversationWindow,
+  emptyWindow,
+  settled,
+} from "../src/features/conversation/model/window";
 import { HeldMessage } from "../src/features/conversation/view/HeldMessage/HeldMessage";
 import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
@@ -104,6 +111,11 @@ describe("the words after an answer a hook held (ADR-0985)", () => {
     });
   });
 
+  it("starts a new line after a message that already shows", () => {
+    const items = [says("answer"), held("h1"), says("w1"), says("w2"), says("w3"), ended("e1")];
+    expect(linesOf(items, new Set(["w2"]))).toEqual({ w1: ["w1"], w3: ["w3"] });
+  });
+
   it("shows a report of several lines, and folds the closing lines on each side of it", () => {
     const report = "The run ended.\n\n- 40 of 40 passed.";
     const items = [
@@ -117,6 +129,8 @@ describe("the words after an answer a hook held (ADR-0985)", () => {
     ];
     expect(linesOf(items)).toEqual({ w1: ["w1", "w2"], w3: ["w3"] });
     expect(linesOf([says("answer"), held("h1"), says("report", report), ended("e1")])).toEqual({});
+    // As it arrives live, the report has shown already when the closing line comes.
+    expect(linesOf(items, new Set(["report"]))).toEqual({ w1: ["w1", "w2"], w3: ["w3"] });
   });
 
   it("keeps the answer when the agent sends it again after the hold", () => {
@@ -125,11 +139,92 @@ describe("the words after an answer a hook held (ADR-0985)", () => {
     expect(linesOf(items)).toEqual({ a2: ["a2"] });
   });
 
+  it("folds an answer of several lines sent again word for word, unless it already showed", () => {
+    const answer = "Done.\n\n- 40 of 40 passed.";
+    const items = [says("a1", answer), held("h1"), says("a2", `${answer}\n`), ended("e1")];
+    expect(linesOf(items)).toEqual({ a2: ["a2"] });
+    expect(linesOf(items, new Set(["a2"]))).toEqual({});
+    // A second hold marks the report as an answer too, which may come again as well.
+    const report = "One more.\n\n- It is closed.";
+    expect(
+      linesOf([says("a1", answer), held("h1"), says("r1", report), held("h2"), says("r2", report)]),
+    ).toEqual({ r2: ["r2"] });
+  });
+
   it("keeps the room of the line when a later message repeats its first", () => {
     const items = [says("answer"), held("h1"), says("w1", "Next."), says("w2", "Next.")];
     const over = repeatedMessages(items);
     expect([...over]).toEqual(["w1"]);
     expect([...withFolded(over, heldWords(items, NONE))]).toEqual(["w2"]);
+  });
+});
+
+describe("a line still being written after a held answer", () => {
+  const writing = (id: string, text: string): ConversationItem => ({
+    ...base(id),
+    kind: "agent_message",
+    state: "streaming",
+    text,
+  });
+  const windowOf = (...items: ConversationItem[]): ConversationWindow => ({
+    ...emptyWindow,
+    items,
+  });
+  const write = (window: ConversationWindow, id: string, ...parts: string[]) => {
+    let shown = { window, added: [] as readonly string[] };
+    const arrived: string[][] = [];
+    for (const part of parts) {
+      shown = growLive(shown.window, NONE, new Map([[id, part]]), true);
+      arrived.push([...shown.added]);
+    }
+    return { window: shown.window, arrived };
+  };
+  const rows = (window: ConversationWindow) =>
+    roomView(window, "agt_lead", []).window.items.map((item) => item.itemId);
+
+  it("has no row until its second line has a letter, and arrives with all it has then", () => {
+    const start = windowOf(says("answer"), held("h1"), writing("w1", ""));
+    const first = write(start, "w1", "The run", " ended.", "\n\n");
+    expect(rows(first.window)).toEqual(["answer", "h1"]);
+    expect(first.arrived).toEqual([[], [], []]);
+    const second = write(first.window, "w1", "- 40", " of 40 passed.");
+    expect(second.arrived).toEqual([["w1"], []]);
+    expect(rows(second.window)).toEqual(["answer", "h1", "w1"]);
+    expect(second.window.items.at(-1)).toMatchObject({ text: "The run ended.\n\n- 40" });
+    expect(settled(second.window).items.at(-1)).toMatchObject({
+      text: "The run ended.\n\n- 40 of 40 passed.",
+    });
+  });
+
+  it("joins the line once it ends as one", () => {
+    const start = windowOf(says("answer"), held("h1"), writing("w1", ""));
+    const { window } = write(start, "w1", "The record", " is closed.");
+    const whole = appendLive(window, NONE, [says("w1", "The record is closed.")]);
+    expect(whole.added).toEqual(["w1"]);
+    expect(linesOf([...roomView(whole.window, "agt_lead", []).window.items])).toEqual({
+      w1: ["w1"],
+    });
+  });
+
+  it("stays without a row while another item arrives, and in a room", () => {
+    const start = windowOf(says("answer"), held("h1"), writing("w1", ""));
+    const { window } = write(start, "w1", "The record", " is");
+    const joined = appendLive(window, NONE, [tool("t1")]);
+    expect(rows(joined.window)).toEqual(["answer", "h1", "t1"]);
+    const room = roomView(emptyWindow, "agt_lead", [
+      { agentId: "agt_mate", sessionId: "s", window },
+    ]);
+    expect(room.window.items.map((item) => item.itemId)).toEqual(["s:answer", "s:h1"]);
+  });
+
+  it("has its row at its first words in any other turn", () => {
+    const next = [says("answer"), held("h1"), ended("e1"), writing("w1", "")];
+    const asked = [says("answer"), held("h1"), user("u2"), writing("w1", "")];
+    for (const items of [[says("a1"), writing("w1", "")], next, asked]) {
+      const { window, arrived } = write(windowOf(...items), "w1", "The run");
+      expect(arrived).toEqual([["w1"]]);
+      expect(rows(window)).toContain("w1");
+    }
   });
 });
 
