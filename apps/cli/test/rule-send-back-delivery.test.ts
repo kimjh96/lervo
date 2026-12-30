@@ -125,7 +125,7 @@ async function sessionWithBreaks(
       root,
       session,
       claim!,
-      { end: size, unchecked: 0, judged },
+      { end: size, unchecked: 0, retold: 0, judged },
       { waitMs: 200, now },
     );
   }
@@ -134,7 +134,7 @@ async function sessionWithBreaks(
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   return {
     root,
-    input: { ...session, evidenceRoot: root, transcriptPath, now },
+    input: { ...session, evidenceRoot: root, transcriptPath, now, asksPromises: true },
     size: grown,
   };
 }

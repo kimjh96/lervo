@@ -24,6 +24,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actions: ["read a.ts"],
   actionsCut: [],
   actionsNotShown: 0,
+  messagesRetold: 0,
   earlierTurnNotRead: false,
   records: [],
   openWork: [{ itemId: "pli_1", title: "Ship it", doneWhen: "Merged", state: "yours" }],
@@ -102,5 +103,18 @@ describe("the promise requirement Lervo gives the turn judgment (ADR-0747)", () 
       untrustedQuote: "Juno에게 넣을게요.",
       untrustedOpenWork: evidence.openWork,
     });
+  });
+
+  it("gives another conversation's record to the promise's check alone (ADR-1118)", () => {
+    const other = { itemId: "pli_2", title: "Count again", state: "yours" };
+    const openWork = [...evidence.openWork, { ...other, elsewhere: true as const }];
+    const judged = ownerRuleTurnJudgmentRequest({
+      rules: [TURN_PROMISE_REQUIREMENT],
+      evidence: { ...evidence, openWork },
+    }) as unknown as { untrustedTurn: { openWork: unknown } };
+    expect(judged.untrustedTurn.openWork).toEqual(evidence.openWork);
+    const request = turnPromiseCheckRequest({ lastMessage: "m", quote: "m", openWork });
+    expect(request).toMatchObject({ untrustedOpenWork: [...evidence.openWork, other] });
+    expect(JSON.stringify(request)).not.toContain("elsewhere");
   });
 });

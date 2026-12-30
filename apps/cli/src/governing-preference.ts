@@ -1,13 +1,18 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
   documentsLeftOutAt,
   documentsNamingFile,
+  documentText,
+  namingDocuments,
   readGoverningIndex,
   taskCanonOf,
+  type DocumentText,
   type GoverningExclusion,
   type GoverningIndex,
+  type NamingDocument,
+  type NamingDocuments,
   type TaskCanon,
 } from "@lervo/repository-knowledge";
 
@@ -45,7 +50,43 @@ export function governingPreference(root: string, targetPaths: readonly string[]
 /** A file and the current documents that name it. */
 export interface NamedFile {
   path: string;
-  documents: readonly string[];
+  documents: NamingDocuments;
+}
+
+/** Of 489 documents named in time, 21% were opened when they stood alone, 1% beside four or more. */
+const MAXIMUM_DOCUMENTS_SHOWN = 2;
+
+/**
+ * Finds the documents that name a file in `index`, with the place in each as the checkout at `root`
+ * holds it. It reads each document once, however many files it names.
+ */
+export function namedFileReader(
+  root: string,
+  index: GoverningIndex,
+): (path: string) => NamedFile | null {
+  const texts = new Map<string, DocumentText | null>();
+  const read = (document: string): DocumentText | null => {
+    const known = texts.get(document);
+    if (known !== undefined) return known;
+    const text = readDocumentText(resolve(root, document));
+    texts.set(document, text);
+    return text;
+  };
+  return (path) => {
+    const documents = documentsNamingFile(index, path);
+    return documents.length === 0
+      ? null
+      : { path, documents: namingDocuments(path, documents, read, MAXIMUM_DOCUMENTS_SHOWN) };
+  };
+}
+
+/** The document's text, or null when this checkout has none to read: its name still stands. */
+function readDocumentText(path: string): DocumentText | null {
+  try {
+    return documentText(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /** The documents one reason leaves out of a file's governing documents. */
@@ -79,11 +120,12 @@ function targetNaming(
   const files = targetPaths.filter((path) => !isMarkdown(path) && isFile(resolve(root, path)));
   if (files.length === 0) return { status: "read", named: [], unnamed: [], leftOut: [] };
   if (index === null) return { status: "unknown", files };
-  const naming = files.map((path) => ({ path, documents: documentsNamingFile(index, path) }));
+  const namedFile = namedFileReader(root, index);
+  const naming = files.map((path) => ({ path, named: namedFile(path) }));
   return {
     status: "read",
-    named: naming.filter(({ documents }) => documents.length > 0),
-    unnamed: naming.filter(({ documents }) => documents.length === 0).map(({ path }) => path),
+    named: naming.flatMap(({ named }) => named ?? []),
+    unnamed: naming.filter(({ named }) => named === null).map(({ path }) => path),
     leftOut: files
       .map((path) => ({ path, groups: documentsLeftOutAt(index, path) }))
       .filter(({ groups }) => groups.length > 0),
@@ -101,13 +143,35 @@ export function targetGovernance(
 
 export const isMarkdown = (path: string): boolean => /\.mdx?$/iu.test(path);
 
-const isFile = (path: string): boolean =>
-  statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+/**
+ * Whether `path` is a file. A command's words come here as paths, and one the file system refuses,
+ * as a name too long or a link to itself, throws even where a missing one does not. It is no file
+ * a document can be named for, and must not take the rest of the answer with it.
+ */
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
 
-const MAXIMUM_DOCUMENTS_SHOWN = 5;
+const documentAt = ({ path, place }: NamingDocument): string =>
+  place === null ? path : `${path}:${place.line}`;
 
-/** One file with the documents that name it, at most five by name and the rest as a count. */
-export function namedFileLine({ path, documents }: NamedFile): string {
-  const more = documents.length - MAXIMUM_DOCUMENTS_SHOWN;
-  return `- ${path}: ${documents.slice(0, MAXIMUM_DOCUMENTS_SHOWN).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+/**
+ * One file with the documents to open first, each at the line that names the file, and the rest as
+ * a count. `whole` adds what the first document says around the file's name.
+ */
+export function namedFileLine(
+  { path, documents: { first, others } }: NamedFile,
+  form: "whole" | "short",
+): string {
+  const shown = first.map((document, at) =>
+    form === "whole" && at === 0 && document.place !== null
+      ? `${documentAt(document)} says "${document.place.words}"`
+      : documentAt(document),
+  );
+  const more = others.length > 0 ? `; and ${others.length} more` : "";
+  return `- ${path}: ${shown.join("; ")}${more}`;
 }

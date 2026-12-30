@@ -70,12 +70,23 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("lets only the scroll edges' mask lengths move among custom properties", () => {
-    const css = `
-      .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
-      .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
+  it("lets a scroll edge move by the opacity of what its mask shows there, never by a length", () => {
+    const edge = (mask: string) => `
+      @property --edge { syntax: "<number>"; inherits: false; initial-value: 1; }
+      .a { mask-image: linear-gradient(to right, ${mask});
+        transition: --edge var(--motion-duration-change) var(--motion-easing-fade); }
     `;
-    expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+    const strength = edge("rgb(0 0 0 / var(--edge)) 0, #000 var(--size-scroll-edge)");
+    expect(motionViolations(strength, "x.css", opacityParts([strength]))).toEqual([]);
+    for (const mask of [
+      "transparent 0, #000 calc(var(--edge) * var(--size-scroll-edge))",
+      "rgb(0 0 0 / var(--edge)) 0, #000 calc(var(--edge) * 100%)",
+    ]) {
+      const length = edge(mask);
+      expect(motionViolations(length, "x.css", opacityParts([length]))).toEqual([
+        "x.css: transition moves --edge",
+      ]);
+    }
   });
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
@@ -88,7 +99,7 @@ describe("the motion check", () => {
     expect(motionViolations(css, caret)).toEqual([]);
   });
 
-  it("moves no registered number, and names those an opacity is made of", () => {
+  it("loops no registered number, and names those an opacity is made of", () => {
     const registered = (name: string) =>
       `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
     const ring = `
@@ -99,12 +110,14 @@ describe("the motion check", () => {
     `;
     const parts = opacityParts([ring, ".b { --depth: 0.4; }"]);
     expect([...parts].sort()).toEqual(["--base", "--depth", "--wave"]);
-    // WebKit moves such a number on the main thread, in an opacity as anywhere else.
+    // WebKit moves such a number on the main thread: a transition ends, as a scroll edge's does, but
+    // a loop would update the page in every frame.
     expect(motionViolations(ring, "x.css", parts)).toEqual([
-      "x.css: transition moves --base",
       "x.css: @keyframes wave animates --wave",
       "x.css: @keyframes wave animates --wave",
     ]);
+    // The opacity of an element is refused such a number, however it moves.
+    expect(mainThreadOpacityViolations(ring, "x.css", parts)).toHaveLength(3);
     // A number one stylesheet reads in a width is no part, nor is an unregistered property.
     expect([...opacityParts([ring, ".c { width: calc(var(--wave) * 1px); }"])]).not.toContain(
       "--wave",

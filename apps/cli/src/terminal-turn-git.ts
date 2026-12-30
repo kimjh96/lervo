@@ -41,6 +41,21 @@ export async function turnGit(
   }
 }
 
+/**
+ * What Git answered; null when a command of it failed or did not end in time, which says nothing of
+ * the repository. Any other error is not Git's and is thrown.
+ */
+export async function unlessGitFails<Answer>(answer: Promise<Answer>): Promise<Answer | null> {
+  try {
+    return await answer;
+  } catch (error) {
+    // Node names the command it ran in every failure of one.
+    const ran = error instanceof Error && "cmd" in error;
+    if (ran || error instanceof WorkDeadlineExceededError) return null;
+    throw error;
+  }
+}
+
 /** One step of a ref in its reflog; the time is in the reflog's whole seconds. */
 export interface RefStep {
   hash: string;

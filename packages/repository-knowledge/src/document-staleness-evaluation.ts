@@ -5,8 +5,8 @@ import {
 } from "@lervo/documents";
 import type { DocumentManifest } from "@lervo/schemas";
 
-import { extractDocumentReferences, type DocumentReferenceReader } from "./document-references.js";
 import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
+import type { DocumentTextFacts } from "./document-text-facts.js";
 import { sha256, stableId } from "./integrity.js";
 import {
   documentFreshnessAssessmentMatches,
@@ -61,7 +61,10 @@ export interface DocumentStalenessReport {
 
 export interface DocumentStalenessInput {
   coverage: RepositoryKnowledgeScan["coverage"];
-  documents: ReadonlyArray<{ path: string; content: string }>;
+  documents: ReadonlyArray<{
+    path: string;
+    facts: Pick<DocumentTextFacts, "textHash" | "references">;
+  }>;
   normalizationRecords: ReadonlyArray<{ path: string; outputPaths: readonly string[] }>;
   /** True when a target is generated, ignored, or rebuildable and must not connect a document. */
   ignored: (target: string) => boolean;
@@ -71,8 +74,6 @@ export interface DocumentStalenessInput {
   now: Date;
   assessments?: readonly DocumentFreshnessAssessmentV1[];
   assessmentPolicyHash?: string;
-  /** Reads a document's references; without one, every document is read here. */
-  referencesOf?: DocumentReferenceReader;
 }
 
 function compare(left: string, right: string): number {
@@ -86,16 +87,12 @@ function compare(left: string, right: string): number {
  */
 export function inferConnectedPathCandidates(input: {
   path: string;
-  content: string;
+  references: DocumentTextFacts["references"];
   ignored: (target: string) => boolean;
   topLevel: (segment: string) => boolean;
-  referencesOf?: DocumentReferenceReader | undefined;
 }): string[] {
   const candidates = new Set<string>();
-  for (const reference of (input.referencesOf ?? extractDocumentReferences)({
-    path: input.path,
-    content: input.content,
-  })) {
+  for (const reference of input.references) {
     const target = reference.target;
     // A directory containing the document would connect it to its own siblings.
     if (
@@ -249,10 +246,9 @@ export async function evaluateRepositoryDocumentStaleness(
       verified: changes[0] ?? null,
       candidates: inferConnectedPathCandidates({
         path: document.path,
-        content: document.content,
+        references: document.facts.references,
         ignored: input.ignored,
         topLevel: input.topLevel,
-        referencesOf: input.referencesOf,
       }),
     };
   });
@@ -307,7 +303,7 @@ export async function evaluateRepositoryDocumentStaleness(
         input.assessmentPolicyHash !== undefined &&
         documentFreshnessAssessmentMatches({
           assessment,
-          documentHash: sha256(document.content),
+          documentHash: document.facts.textHash,
           policyHash: input.assessmentPolicyHash,
           connectedPaths,
           objects,

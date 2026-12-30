@@ -32,7 +32,7 @@ The owner-turn assessment that already reads each owner turn and the preceding a
   - An open item with the same parent and normalized title, from any source or of any kind, is the same work, and nothing new is written.
   - An explicit restatement confirms a candidate as `open`.
 - **Privacy.**
-  - A title the practice sanitizer would change, because it holds a secret, a credential or a home path, is dropped.
+  - A secret, a credential, or a home folder in a title is replaced by a mark, such as `[redacted:token]`. A title that would still hold private text is kept as `[redacted:title]` (`packages/repository-knowledge-runtime/src/plan-ledger-capture.ts`, [ADR-1113](../../decisions/knowledge/maintenance/cycle-observation/1113-tell-a-path-made-of-words-from-a-secret-and-mark-what-is-withheld.md)).
   - Plan context and plan items count outside the owner-rule capture budget, as practice does.
 - **Isolation.**
   - The wire schema states only the shape. The parser drops an out-of-bounds item alone and keeps at most eight.

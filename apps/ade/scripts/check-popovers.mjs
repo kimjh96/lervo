@@ -1,5 +1,5 @@
 // The popovers check (ADE motion, "Overlays: command palette, menus, popovers"; pli_69a07685). It
-// builds the page of `harness/popovers`, opens it in a headless WebKit, opens each floating surface
+// builds the page of `test/harness/popovers`, opens it in a headless WebKit, opens each floating surface
 // from its opener, and reads every frame while something scrolls. A surface fixed in the window
 // cannot follow its opener through a scroll in the frame the scroll paints, so it must close: in no
 // frame may it stand whole where its opener was. A scroll elsewhere must leave it open and still.

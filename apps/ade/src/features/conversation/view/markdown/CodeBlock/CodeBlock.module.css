@@ -1,19 +1,8 @@
 .code {
-  margin: 0;
   padding: var(--space-12);
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
   line-height: var(--type-mono-line-height);
   white-space: pre;
-  background: var(--color-surface-code);
-}
-
-/* A block that scrolls takes the focus while it overflows; its ring sits inside it, where its
-   overflow would clip one outside. */
-.code:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }

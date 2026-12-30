@@ -8,6 +8,11 @@ import {
   statedRemovedNames,
   type DocumentCodeNameHealth,
 } from "./document-code-names.js";
+import {
+  askableFinding,
+  type GivenUpFreshnessQuestion,
+} from "./document-freshness-askable-question.js";
+import { documentFreshnessFindingAnswered } from "./document-freshness-assessment.js";
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";
 import type {
   DocumentFreshnessFindingSource,
@@ -19,17 +24,24 @@ import type {
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
-import { connectedPathChanges } from "./document-freshness-path-changes.js";
+import { connectedPathChanges, suspicionNamedObjects } from "./document-freshness-path-changes.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   queuedLivingSuspicions,
   type DocumentFreshnessQueueHealth,
   suspicionInput,
-  suspicionSettled,
 } from "./document-freshness-queued-findings.js";
 import {
+  gitBlobNames,
+  joinedSuspicion,
+  openSuspicions,
+  raisedRevisions,
+  type RaisedRevisions,
+} from "./document-freshness-joined-suspicion.js";
+import {
   answeredCodeNames,
-  readDocumentFreshnessAssessments,
+  answeredQuestions,
+  readSettledFreshnessAnswers,
 } from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
@@ -136,6 +148,7 @@ function boundedDocumentBytes(path: string): Buffer | null {
 interface ObservedDocument {
   path: string;
   documentHash: string;
+  blobNames: string[];
   publicationGroup: DocumentFreshnessPublicationGroup;
   references: DocumentFreshnessReference[];
   removedNames: DocumentFreshnessRemovedName[];
@@ -149,7 +162,7 @@ function observedDocuments(input: {
   scopes: ReturnType<typeof archiveScopes>;
   rolePaths: ReadonlySet<string>;
   removedNames: ReadonlyMap<string, readonly DocumentFreshnessRemovedName[]>;
-  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
+  assessments: NonNullable<Awaited<ReturnType<typeof readSettledFreshnessAnswers>>>;
 }): ObservedDocument[] {
   const oracle = filesystemDocumentFreshnessOracle(input.root);
   return input.paths.flatMap((path) => {
@@ -160,6 +173,7 @@ function observedDocuments(input: {
     return {
       path,
       documentHash,
+      blobNames: gitBlobNames(bytes),
       publicationGroup: documentFreshnessPublicationGroup({
         path,
         content,
@@ -184,10 +198,78 @@ function everyQuestionRead(
 ): boolean {
   return (
     queue.answers !== "agent_store_unreadable" &&
+    queue.answers !== "own_answers_unreadable" &&
     queue.answers !== "undecided" &&
     names.status === "read" &&
     names.waitingDocuments === 0
   );
+}
+
+/** ADR-1117: without its own answers the stage asks again what it answered, so the queue says so. */
+async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth) {
+  const assessments = await readSettledFreshnessAnswers(root);
+  return assessments === null
+    ? {
+        assessments: [],
+        suspicionQueue: { ...health, answers: "own_answers_unreadable" as const },
+      }
+    : { assessments, suspicionQueue: health };
+}
+
+/**
+ * The question a document raises, or null when nothing asks about it any more: its suspicions
+ * are settled, no source is left, or a kept answer names this same finding (ADR-1117).
+ */
+async function openFinding(input: {
+  root: string;
+  head: string;
+  document: ObservedDocument;
+  sources: ReadonlySet<DocumentFreshnessFindingSource>;
+  suspicions: Parameters<typeof openSuspicions>[0]["suspicions"];
+  revisions: RaisedRevisions;
+  assessments: Parameters<typeof answeredQuestions>[0];
+  neverTracked: ReadonlySet<string>;
+  supersededBy: string | null;
+  detectedAt: string;
+  givenUp: GivenUpFreshnessQuestion;
+}): Promise<DocumentFreshnessFindingV1 | null> {
+  const { root, head, document, suspicions, revisions } = input;
+  const { path, documentHash } = document;
+  const answered = answeredQuestions(input.assessments, path, documentHash);
+  const open = openSuspicions({ suspicions, revisions, document, answered });
+  const sources = [...input.sources].filter(
+    (source) =>
+      (source !== "document_suspect" || open.length > 0) &&
+      (source !== "code_name_missing" || document.removedNames.length > 0),
+  );
+  if (sources.length === 0) return null;
+  const references = markNeverTrackedReferences(document.references, input.neverTracked);
+  const missingTargets = [
+    ...new Set(references.filter(freshnessReferenceMissing).map((item) => item.target)),
+  ].sort();
+  const finding = await askableFinding({
+    open,
+    givenUp: input.givenUp,
+    findingOf: async (asked) => {
+      const queued = await joinedSuspicion({ root, head, revisions, open: asked });
+      return documentFreshnessFinding({
+        documentPath: path,
+        documentHash,
+        currentRevision: head,
+        suspicion: suspicionInput(queued),
+        sources,
+        connectedPathChanges: await connectedPathChanges({ root, head, queued, missingTargets }),
+        namedObjects: await suspicionNamedObjects({ root, head, queued }),
+        references,
+        removedNames: document.removedNames,
+        publicationGroup: document.publicationGroup,
+        supersededBy: input.supersededBy,
+        detectedAt: input.detectedAt,
+      });
+    },
+  });
+  const asks = finding.reasons.length > 0 && finding.publicationGroup !== "historical";
+  return asks && !documentFreshnessFindingAnswered(finding, answered) ? finding : null;
 }
 
 export async function observeDocumentFreshnessFindings(input: {
@@ -198,6 +280,8 @@ export async function observeDocumentFreshnessFindings(input: {
   assembledCommit?: string | null;
   /** The checkout whose store the agents' gates write, when the root is a view of it. */
   agentCheckout?: string | null;
+  /** The questions the caller could gather no whole evidence for; absent, none (ADR-1125). */
+  givenUp?: GivenUpFreshnessQuestion;
 }): Promise<DocumentFreshnessObservation> {
   const root = resolve(input.repositoryRoot);
   let head: string;
@@ -260,10 +344,10 @@ export async function observeDocumentFreshnessFindings(input: {
     roles: taxonomy?.documentPolicy.roles ?? [],
   });
   const paths = [...sources.keys()].filter((path) => !toolGenerated.has(path)).sort();
-  const assessments =
+  const { assessments, suspicionQueue } =
     queued.size === 0 && codeNames.removed.size === 0
-      ? []
-      : await readDocumentFreshnessAssessments(root);
+      ? { assessments: [], suspicionQueue: reading.health }
+      : await settledAnswers(root, reading.health);
   const documents = observedDocuments({
     ...{ root, scopes, rolePaths },
     paths: paths.slice(0, MAXIMUM_FINDINGS),
@@ -281,62 +365,30 @@ export async function observeDocumentFreshnessFindings(input: {
         .flatMap(freshnessReferenceHistoryTargets),
     ),
   });
+  const revisions = await raisedRevisions(root, [...queued.values()].flat());
   const findings: DocumentFreshnessFindingV1[] = [];
   for (const document of documents) {
-    const { path } = document;
-    const suspicion = queued.get(path);
-    const open =
-      suspicion === undefined ||
-      (await suspicionSettled({
-        root,
-        suspicion,
-        documentHash: document.documentHash,
-        assessments,
-      }))
-        ? undefined
-        : suspicion;
-    const documentSources = [...sources.get(path)!].filter(
-      (source) =>
-        (source !== "document_suspect" || open !== undefined) &&
-        (source !== "code_name_missing" || document.removedNames.length > 0),
-    );
-    if (documentSources.length === 0) continue;
-    const references = markNeverTrackedReferences(document.references, neverTracked);
-    const missingTargets = [
-      ...new Set(references.filter(freshnessReferenceMissing).map((item) => item.target)),
-    ].sort();
-    const finding = documentFreshnessFinding({
-      documentPath: path,
-      documentHash: document.documentHash,
-      currentRevision: head,
-      suspicion: suspicionInput(open),
-      sources: documentSources,
-      connectedPathChanges: await connectedPathChanges({
-        root,
-        head,
-        queued: open,
-        missingTargets,
-      }),
-      references,
-      removedNames: document.removedNames,
-      publicationGroup: document.publicationGroup,
-      supersededBy: successors.get(path) ?? null,
+    const finding = await openFinding({
+      ...{ root, head, document, assessments, neverTracked, revisions },
+      sources: sources.get(document.path)!,
+      suspicions: queued.get(document.path) ?? [],
+      supersededBy: successors.get(document.path) ?? null,
       detectedAt: input.now.toISOString(),
+      givenUp: input.givenUp ?? (() => null),
     });
-    if (finding.reasons.length > 0 && finding.publicationGroup !== "historical")
-      findings.push(finding);
+    if (finding !== null) findings.push(finding);
   }
   return {
     status: "observed",
     currentRevision: head,
     queuedSuspicions: queued.size,
-    suspicionQueue: reading.health,
+    suspicionQueue,
     codeNames: codeNames.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
     complete:
       !lintCutFindings(lint) &&
       paths.length <= MAXIMUM_FINDINGS &&
-      everyQuestionRead(reading.health, codeNames.health),
+      everyQuestionRead(suspicionQueue, codeNames.health),
   };
 }

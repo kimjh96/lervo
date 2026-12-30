@@ -57,6 +57,8 @@ export interface WrittenAnswer {
   at: string;
   /** Its reason, or how it was corrected. */
   words?: string;
+  /** The commit it named as holding the correction, when that is not on the line's own branch. */
+  correctedIn?: string;
   /** Files it named as showing that. */
   see?: string[];
   /** Other owner rules it named as asking for what the place does. */
@@ -134,5 +136,7 @@ export function writtenBreakState(item: WrittenBreak): WrittenBreakState {
 /**
  * Whether a break's line stands in its file now: `unknown` for a file that could not be read, and
  * `not_looked` where the checkout does not stand on its commit, or it was found after the look.
+ * `gone` says that somebody took the line out: a line that is missing because the branch was moved off
+ * its commit is `not_looked`.
  */
 export type WrittenLinePresence = "present" | "gone" | "unknown" | "not_looked";

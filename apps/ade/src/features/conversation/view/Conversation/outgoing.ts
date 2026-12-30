@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
 import { arrivedCopies, outgoingRows, standingRows } from "../../model/outgoing-rows";
-import { NOTHING_SENT, type ReplyOutbox } from "../../model/reply-outbox";
+import { NOTHING_SENT } from "../../model/outbox-state";
+import type { ReplyOutbox } from "../../model/reply-outbox";
 import type { RoomView } from "../../model/room";
 import { goesToLead } from "../../model/room-mention-check";
 import { type QueuedSince, queuedReplies } from "../../model/turns";

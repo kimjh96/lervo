@@ -25,6 +25,7 @@ import {
   inspectTerminalRepositoryKnowledge,
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
+import type { KeepReadings } from "./terminal-knowledge-lifecycle-readings.js";
 import { terminalIntegrationIssues } from "./terminal-integration-repair.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
 import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
@@ -51,6 +52,8 @@ interface LifecycleInspectionReads {
   knowledgeEvidence?: KnowledgeEvidence;
   /** A capture of `checkoutRoot` the caller already started, taken instead of a second one. */
   repositoryCapture?: Promise<RepositorySnapshot>;
+  /** For a foreground command: an inspection keeps what each file came to for the next one. */
+  keepReadings?: KeepReadings;
 }
 
 /**
@@ -95,7 +98,11 @@ export async function inspectTerminalLifecycle(
   checkoutRoot: string = root,
   /** Called once the repository is captured, after which the turn's bytes are fixed. */
   onRepositoryCaptured?: () => void,
-  { knowledgeEvidence = "collected", repositoryCapture }: LifecycleInspectionReads = {},
+  {
+    knowledgeEvidence = "collected",
+    repositoryCapture,
+    keepReadings,
+  }: LifecycleInspectionReads = {},
 ): Promise<TerminalLifecycleInspection> {
   // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
   const currentRepository = await (repositoryCapture ??
@@ -198,7 +205,12 @@ export async function inspectTerminalLifecycle(
   const knowledge =
     (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
       ? await inspectLifecycleKnowledge(
-          { root: checkoutRoot, repositoryRevision: currentRepository.revision, materialization },
+          {
+            root: checkoutRoot,
+            repositoryRevision: currentRepository.revision,
+            materialization,
+            keepReadings,
+          },
           root,
           knowledgeEvidence,
         )

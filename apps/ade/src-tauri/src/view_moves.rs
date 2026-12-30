@@ -71,6 +71,7 @@ pub struct JumpShown {
     live: bool,
     up: bool,
     turned_up: bool,
+    turned_down: bool,
     written: i32,
     read: i32,
     from_end: i32,

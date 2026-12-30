@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { agentInstructionSubject, sha256 } from "@lervo/repository-knowledge";
-import { readSendBackRecord, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
+import {
+  readSendBackRecord,
+  updateSendBackRecord,
+  type OwnerRuleTurnAsk,
+  type RuleSendBackRecord,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkRuleLine, type RuleLineCheckPorts } from "../src/rule-line-check.js";
@@ -215,6 +220,36 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     ]);
   });
 
+  it("leaves a send-back pending when the words right after its delivery were too far back to read", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    await checkRuleLine(input(root, path), ports().ports);
+    const deliveredOffset = (await stat(path)).size;
+    await updateSendBackRecord(
+      root,
+      session,
+      (current) => ({
+        record: {
+          ...current!,
+          sendBacks: current!.sendBacks.map((item) => ({
+            ...item,
+            deliveredAt: now.toISOString(),
+            deliveredOffset,
+          })),
+        },
+        result: undefined,
+      }),
+      { waitMs: 200 },
+    );
+    const output = JSON.stringify({ type: "user", toolUseResult: "x".repeat(LINE_CHECK_BYTES) });
+    const later = [assistant("m2", "Broken again."), output, assistant("m3", "이제 봐요.")];
+    await appendFile(path, later.map((line) => `${line}\n`).join(""));
+    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
+    const record = await readSendBackRecord(root, session);
+    expect(record).toMatchObject({ checkedTo: (await stat(path)).size });
+    expect(record!.unchecked.bytes).toBeGreaterThan(LINE_CHECK_BYTES);
+    expect(record!.sendBacks.map((item) => item.outcome)).toEqual(["pending"]);
+  });
+
   it("makes no call for words with no message of the agent, and moves on past them", async () => {
     const { root, path } = await transcript([prompt("p1"), toolUse]);
     const fake = ports();
@@ -224,6 +259,74 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
       checkedTo: (await stat(path)).size,
       unchecked: { stretches: 0, bytes: 0 },
       sendBacks: [],
+    });
+  });
+
+  it("denies nothing for words Claude Code retold, which the agent did not write (pli_ea7b1621)", async () => {
+    const retold = JSON.stringify({
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: {
+        id: "m1",
+        model: "m",
+        content: [{ type: "thinking", thinking: "Now the diffs." }],
+      },
+    });
+    const { root, path } = await transcript([prompt("p1"), retold, toolUse]);
+    const fake = ports();
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toEqual([]);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      checkedTo: (await stat(path)).size,
+      unchecked: { stretches: 0, bytes: 0 },
+      retold: { messages: 1, earlierNotCounted: false },
+      sendBacks: [],
+    });
+    // The next stretch adds to the count, also when its judgment does not finish.
+    await appendFile(path, `${retold}\n${assistant("m2", "확인했어요.")}\n${retold}\n`);
+    const failing = ports({ rules: async () => null });
+    expect(await checkRuleLine(input(root, path), failing.ports)).toBe("finished");
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 1 },
+      retold: { messages: 3, earlierNotCounted: false },
+    });
+  });
+
+  it("keeps an older record's retold messages unknown when its read fails, and once it counts", async () => {
+    const retold = JSON.stringify({
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: { id: "m1", model: "m", content: [{ type: "thinking", thinking: "다시 봅니다." }] },
+    });
+    const { root, path } = await transcript([prompt("p1"), retold]);
+    await updateSendBackRecord(
+      root,
+      session,
+      () => {
+        const older: RuleSendBackRecord = {
+          provider: "claude",
+          transcriptPath: null,
+          checkedTo: 0,
+          unchecked: { stretches: 0, bytes: 0 },
+          sendBacks: [],
+          updatedAt: now.toISOString(),
+        };
+        return { record: older, result: null };
+      },
+      { waitMs: 200 },
+    );
+    const unread = {
+      ...claudeKnowledge,
+      turnPrompt: () => {
+        throw new Error("unread");
+      },
+    };
+    const failing = { ...input(root, path), reading: unread };
+    expect(await checkRuleLine(failing, ports().ports)).toBe("released");
+    expect(await readSendBackRecord(root, session)).not.toHaveProperty("retold");
+    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      retold: { messages: 1, earlierNotCounted: true },
     });
   });
 

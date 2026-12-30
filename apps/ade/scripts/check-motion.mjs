@@ -21,21 +21,10 @@ import { subjectClasses } from "./selectors.mjs";
 import { glassWearers } from "./shared-glass.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
-const MOVING = new Set([
-  "opacity",
-  "transform",
-  "background-color",
-  "border-color",
-  "color",
-  // The sidebar list's scroll edges fade its rows with a mask, which needs no color on the glass;
-  // an edge's fade opens and closes by its mask length over `change` (ADE motion, "Scroll edges").
-  // It repaints only the list's mask, and only when an edge starts or stops hiding rows.
-  "--scroll-edge-top",
-  "--scroll-edge-bottom",
-]);
-// A loop therefore runs on the compositor: one that repaints makes a rendering update of every frame,
-// and a page's garbage stays in memory while it runs (ADE motion, "Performance"). An overlay's blur
-// eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates
+const MOVING = new Set(["opacity", "transform", "background-color", "border-color", "color"]);
+// A loop runs on the compositor: one that repaints makes a rendering update of every frame, and a
+// page's garbage stays in memory while it runs (ADE motion, "Performance"). An overlay's blur eases
+// in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates
 // and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "backdrop-filter"]);
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
@@ -110,7 +99,8 @@ export function motionViolations(css, file, parts = new Set(), worn = new Set())
         // A transition names properties, which CSS reads in any case; a custom one keeps its own.
         const name = word.startsWith("--") ? word : word.toLowerCase();
         if (name === "none" || name.length === 0) continue;
-        if (!MOVING.has(name)) violations.push(`${file}: transition moves ${name}`);
+        if (!MOVING.has(name) && !parts.has(name))
+          violations.push(`${file}: transition moves ${name}`);
         else if (name === "transform" && VIEW_STYLESHEET.test(file))
           violations.push(`${file}: a view turns its own transform; use DisclosureCaret`);
       }

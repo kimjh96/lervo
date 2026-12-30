@@ -15,7 +15,7 @@ import {
   measureAgentMemoryUse,
   readAgentMemory,
   readKnowledgeRuleSetDigest,
-  readKnowledgeStore,
+  readKnowledgeStoreHead,
   recallAgentMemory,
   recordKnowledgeDelivery,
   type AgentMemoryRecall,
@@ -102,7 +102,9 @@ async function canonView(
       .filter((stored) => heldBy(stored.entry) === null)
       .map((stored) => [stored.itemId, stored.entry.text]),
   );
-  const ruleSetDigest = await readKnowledgeRuleSetDigest(storage, root).catch(() => null);
+  const ruleSetDigest = await Promise.resolve()
+    .then(() => readKnowledgeRuleSetDigest(storage, root, readKnowledgeStoreHead(storage)))
+    .catch(() => null);
   const unchecked =
     ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
   const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
@@ -190,7 +192,7 @@ function writeRead(
     agentId,
     adapter: "cli",
     turnDigest: sha256(`${sessionId}\0${asked}`),
-    version: readKnowledgeStore(storage).version,
+    version: readKnowledgeStoreHead(storage).version,
     trigger: "recall",
     decision: "context",
     selectedRuleIds: [],
@@ -254,10 +256,8 @@ export async function runAgentMemoryReadCommand(
     const sessionId = values.session ?? caller.session.providerSessionId;
     try {
       if (action === "show") {
-        const entries = (await readAgentMemory(storage, agentId)).entries;
-        const canon = await canonView(storage, roots.evidenceRoot, entries);
-        const chosen =
-          rest[0] === undefined ? entries : entries.filter((s) => s.entry.subject === rest[0]);
+        const chosen = (await readAgentMemory(storage, agentId, rest[0])).entries;
+        const canon = await canonView(storage, roots.evidenceRoot, chosen);
         if (json)
           io.stdout(
             `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map(canon.redact) }, null, 2)}\n`,

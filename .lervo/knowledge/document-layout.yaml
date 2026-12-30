@@ -93,6 +93,10 @@ routes:
     path: knowledge/documents/capture
     priority: 97
     description: "How owner rules, corrections, and decisions stated in conversation become applied repository instructions without an owner review queue."
+  - id: knowledge.documents.freshness.answers
+    path: knowledge/documents/freshness/answers
+    priority: 98
+    description: "How an answer about a suspect document is kept, proven, and read, so that an answered question is not asked again."
   - id: knowledge.documents.freshness.detection
     path: knowledge/documents/freshness/detection
     priority: 98
@@ -173,6 +177,10 @@ routes:
     path: coordination/work-records/workspace-folders
     priority: 86
     description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
+  - id: coordination.work-records.promises
+    path: coordination/work-records/promises
+    priority: 86
+    description: "What becomes of work an agent promises in words: which records cover it, when it is asked again, and when it stops a call."
   - id: coordination.work-records.send-backs
     path: coordination/work-records/send-backs
     priority: 86
@@ -197,6 +205,10 @@ routes:
     path: coordination/work-records/owner-words
     priority: 86
     description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
+  - id: coordination.work-records.kept-folds
+    path: coordination/work-records/kept-folds
+    priority: 86
+    description: "The work ledger folds kept beside a store: which code reads which one, how a fold is named, and when it is removed."
   - id: coordination.work-records.repeated-calls
     path: coordination/work-records/repeated-calls
     priority: 86
@@ -241,6 +253,10 @@ routes:
     path: distribution/host-follower
     priority: 71
     description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
+  - id: distribution.runtime-bundle
+    path: distribution/runtime-bundle
+    priority: 71
+    description: "How the CLI and Node runtime are bundled: the files a build emits, what each command loads, and the bounds the build enforces."
   - id: distribution
     path: distribution
     priority: 70
@@ -297,6 +313,10 @@ routes:
     path: execution/applications/session-host
     priority: 58
     description: "How the program that runs the ADE's sessions starts, is updated, and ends, and what becomes of its sessions then."
+  - id: execution.applications.agent-status
+    path: execution/applications/agent-status
+    priority: 58
+    description: "How the ADE decides and shows what an agent does now: works, waits, or needs the owner."
   - id: execution.applications
     path: execution/applications
     priority: 57

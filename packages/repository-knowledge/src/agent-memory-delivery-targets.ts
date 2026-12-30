@@ -1,4 +1,4 @@
-import { AGENT_MEMORY_START_SHARE } from "./agent-memory-delivery.js";
+import { AGENT_MEMORY_CALL_CHARACTERS, AGENT_MEMORY_START_SHARE } from "./agent-memory-delivery.js";
 import {
   AGENT_MEMORY_REPORT_MINIMUM,
   agentMemoryVerdict as verdict,
@@ -14,10 +14,13 @@ import { KNOWLEDGE_ACTION_CHARACTERS } from "./knowledge-delivery-selection.js";
  * Pure.
  */
 
-/** The memory budget of each delivery the hooks give: the start share, and the action budget. */
+/**
+ * The memory budget of each delivery the hooks give: the start share, a tool call's, and the
+ * action budget.
+ */
 export const AGENT_MEMORY_DELIVERY_BUDGETS = {
   session_start: AGENT_MEMORY_START_SHARE,
-  tool_call: KNOWLEDGE_ACTION_CHARACTERS,
+  tool_call: AGENT_MEMORY_CALL_CHARACTERS,
   prompt: KNOWLEDGE_ACTION_CHARACTERS,
 } as const;
 

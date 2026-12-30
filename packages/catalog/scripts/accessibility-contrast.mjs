@@ -5,8 +5,8 @@
 /**
  * Every text of a section and its box, and how many it skips and why: a disabled control, which
  * WCAG exempts; a text below full opacity, which only a fade or a dimmed control draws; a text in
- * the fade at a scrolling list's edge (`--scroll-edge-top` and `--scroll-edge-bottom`), which dims
- * rows on purpose; a text under another mask, such as a folded message's last line; and a hidden
+ * the fade at an edge that hides more (`--scroll-edge-top` and its like at the other three), which
+ * dims a list's rows or a wide block's words on purpose; a text under another mask, such as a folded message's last line; and a hidden
  * one. A row of a scrolling list outside its fades is measured. A text node of marks alone, such as the
  * period after a link, is measured only when its element has no words to measure: its few pixels
  * never reach their full color, and the element's words take the same color (`marks`).
@@ -16,16 +16,20 @@ const textsOf = (section) =>
     const origin = root.getBoundingClientRect();
     const texts = [];
     const skipped = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0, marks: 0 };
-    /** Whether a box crosses the fade a scrolling list draws at an edge that hides rows. */
+    const EDGES = ["top", "bottom", "left", "right"];
+    const HIDDEN = { top: "above", bottom: "below", left: "left", right: "right" };
+    const hides = (list, side) => list.hasAttribute(`data-hidden-${HIDDEN[side]}`);
+    /** Whether a box crosses the fade a scrolling region draws at an edge that hides more. */
     const inFade = (list, box) => {
       const style = getComputedStyle(list);
       const edge = list.getBoundingClientRect();
-      const top = Number.parseFloat(style.getPropertyValue("--scroll-edge-top")) || 0;
-      const bottom = Number.parseFloat(style.getPropertyValue("--scroll-edge-bottom")) || 0;
-      return (
-        (list.hasAttribute("data-hidden-above") && box.top < edge.top + top) ||
-        (list.hasAttribute("data-hidden-below") && box.bottom > edge.bottom - bottom)
-      );
+      const fade = Number.parseFloat(style.getPropertyValue("--size-scroll-edge"));
+      return EDGES.some((side) => {
+        if (!hides(list, side)) return false;
+        return side === "top" || side === "left"
+          ? box[side] < edge[side] + fade
+          : box[side] > edge[side] - fade;
+      });
     };
     for (const element of root.querySelectorAll("*")) {
       const own = [...element.childNodes].filter(
@@ -56,6 +60,8 @@ const textsOf = (section) =>
       const box = {
         top: Math.min(...lines.map((line) => line.rect.top)),
         bottom: Math.max(...lines.map((line) => line.rect.bottom)),
+        left: Math.min(...lines.map((line) => line.rect.left)),
+        right: Math.max(...lines.map((line) => line.rect.right)),
       };
       let opacity = 1;
       let reason = null;
@@ -63,8 +69,7 @@ const textsOf = (section) =>
         const look = getComputedStyle(up);
         opacity *= Number(look.opacity);
         if (look.maskImage === "none" && look.webkitMaskImage === "none") continue;
-        const scrolls =
-          up.hasAttribute("data-hidden-above") || up.hasAttribute("data-hidden-below");
+        const scrolls = EDGES.some((side) => hides(up, side));
         const edges = look.getPropertyValue("--scroll-edge-top") !== "";
         if (scrolls || edges) {
           if (inFade(up, box)) reason ??= "faded";

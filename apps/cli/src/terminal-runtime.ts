@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   loadTerminalHookNativeAssets,
+  HOST_LAUNCHER_FILE,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
   type TerminalRuntimeAsset,
   type TerminalRuntimeMember,
@@ -119,7 +120,7 @@ export async function loadTerminalHookLauncher(): Promise<string> {
  * S2a), so every session takes the one path from launcher to verified runtime.
  */
 export function hostTerminalLauncherPath(store: string = terminalHookRuntimeStorePath()): string {
-  return resolve(store, "launcher.mjs");
+  return resolve(store, HOST_LAUNCHER_FILE);
 }
 
 /** The file's bytes when it is a regular file, not a link, within the launcher bound; else null. */

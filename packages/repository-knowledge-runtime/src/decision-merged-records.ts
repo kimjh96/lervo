@@ -332,22 +332,62 @@ async function checkoutStartCommit(checkout: string, timeoutMs: number): Promise
   }
 }
 
+/** A document's path and the blob a checkout holds of it. */
+interface CheckoutDocument {
+  path: string;
+  blob: string;
+}
+
 /**
  * The documents a checkout holds that the default branch did not have when they parted, with the
  * blob of each: what its commits added or changed, and for `staged` its staged changes too.
+ * `earlier` holds the paths among them that `earlierHead`, a commit the checkout stood at before,
+ * had already added or changed; null without one, or when Git no longer has that commit.
  */
 export async function checkoutChangedDocuments(
   checkout: string,
   upTo: "committed" | "staged",
   timeoutMs = GIT_TIMEOUT_MS,
-): Promise<{ path: string; blob: string }[]> {
+  earlierHead: string | null = null,
+): Promise<{ documents: CheckoutDocument[]; earlier: ReadonlySet<string> | null }> {
   const deadline = performance.now() + timeoutMs;
   const base = await checkoutStartCommit(checkout, timeoutMs);
-  const left = Math.max(1, Math.floor(deadline - performance.now()));
+  const left = () => Math.max(1, Math.floor(deadline - performance.now()));
+  const changed = (compared: readonly string[]) => changedDocuments(checkout, compared, left());
+  const [documents, earlier] = await Promise.all([
+    changed(upTo === "staged" ? ["--cached", base] : [base, "HEAD"]),
+    earlierHead === null
+      ? null
+      : changed([base, earlierHead]).catch(async (error: unknown) => {
+          if (await holdsCommit(checkout, earlierHead, left())) throw error;
+          return null;
+        }),
+  ]);
+  return { documents, earlier: earlier && new Set(earlier.map(({ path }) => path)) };
+}
+
+/** Whether Git still has a commit; one that no branch or log names is removed by its cleanup. */
+async function holdsCommit(checkout: string, commit: string, timeoutMs: number): Promise<boolean> {
+  try {
+    await git(checkout, ["cat-file", "-e", commit], timeoutMs);
+    return true;
+  } catch (error) {
+    // Git exits 1 for an object it does not have, and also when it cannot open the pack or reach the
+    // remote that holds it. Every record then counts as lost, which asks again for more, never less.
+    if ((error as { code?: unknown }).code !== 1) throw error;
+    return false;
+  }
+}
+
+/** The documents that `git diff` finds added or changed between what `compared` names. */
+async function changedDocuments(
+  checkout: string,
+  compared: readonly string[],
+  timeoutMs: number,
+): Promise<CheckoutDocument[]> {
   const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z"];
-  const compared = upTo === "staged" ? ["--cached", base] : [base, "HEAD"];
-  const fields = (await git(checkout, [...args, ...compared, "--"], left)).split("\0");
-  const documents: { path: string; blob: string }[] = [];
+  const fields = (await git(checkout, [...args, ...compared, "--"], timeoutMs)).split("\0");
+  const documents: CheckoutDocument[] = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const [, , , blob, status] = fields[index]!.split(" ");
     const path = fields[index + 1]!;

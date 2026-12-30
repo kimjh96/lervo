@@ -1,5 +1,5 @@
 // The image viewer check (Lervo ADE sessions, "Images in a message"; ADE motion, rule 3). It builds
-// the page of `harness/image-viewer`, opens it in a headless WebKit, moves between images, and reads
+// the page of `test/harness/image-viewer`, opens it in a headless WebKit, moves between images, and reads
 // every image's opacity at set times of the crossing. The image moved away from fades out as the
 // new one fades in, on one clock over `enter`, so the opacities of every image on the stage add up
 // to 1 in every frame. On 0fd7cb13a an image that still left from an earlier move kept its own

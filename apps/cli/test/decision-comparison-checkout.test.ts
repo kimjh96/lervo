@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -11,7 +11,7 @@ import {
   type DecisionPair,
 } from "@lervo/repository-knowledge";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   decisionContextBeforeAction,
@@ -31,6 +31,8 @@ const newer =
   "# ADR-0002: Limit\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits one minute.\n";
 const other = "# ADR-0003: Other\n\nStatus: `proposed`\n\n## Decision\n\nA caller may cancel.\n";
 const now = new Date("2026-12-24T00:00:00.000Z");
+/** More than a busy host needs, where the hook's own limits are not what is tested. */
+const limitMs = 20_000;
 const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
 
 /** A repository with one merged decision, and a second one written but not committed. */
@@ -104,12 +106,32 @@ function answerDiffers(
   );
 }
 
+/** Makes Git fail to say where a branch began, until the returned function is called. */
+const withoutMergeBase = () => withFailingGit("merge-base");
+
+/** Makes Git fail at each call whose arguments hold `word`, until the returned function is called. */
+async function withFailingGit(word: string): Promise<() => void> {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const programs = await mkdtemp(resolve(tmpdir(), "lervo-decision-git-"));
+  const path = process.env.PATH;
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await rm(programs, { recursive: true, force: true });
+  });
+  const script = `#!/bin/sh\ncase "$*" in *"${word}"*) exit 7;; esac\nexec '${real}' "$@"\n`;
+  await writeFile(resolve(programs, "git"), script);
+  await chmod(resolve(programs, "git"), 0o755);
+  vi.stubEnv("PATH", `${programs}:${path}`);
+  return () => void vi.stubEnv("PATH", path);
+}
+
 const requests = (root: string) => inStore(root, (store) => store.requests());
-const before = (root: string, command: string) =>
+const before = (root: string, command: string, limits: { limitMs?: number } = { limitMs }) =>
   decisionContextBeforeAction({
     workingDirectory: root,
     calls: knowledgeReading("claude")!.toolCalls("Bash", { command }, root),
     now,
+    ...limits,
   });
 
 async function command(root: string, ...args: string[]) {
@@ -161,7 +183,7 @@ describe("asking for a comparison at a commit (ADR-0930)", () => {
     await write("docs/notes.md", "# Notes\n");
     git("add", "-A");
     expect(
-      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs }),
     ).toBeNull();
     expect(openDecisionComparisonStore(root, "existing", { now })).toBeNull();
   });
@@ -181,7 +203,8 @@ describe("asking for a comparison at a commit (ADR-0930)", () => {
     git("commit", "-q", "-m", "docs: limit the wait");
     git("switch", "-q", "mine");
     git("merge", "-q", "--no-commit", "--no-ff", "main");
-    const ask = () => requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    const ask = () =>
+      requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
     expect(await ask()).toBeNull();
     expect(openDecisionComparisonStore(root, "existing", { now })).toBeNull();
     // What the merge commit itself decides is still this checkout's own.
@@ -197,7 +220,7 @@ describe("asking for a comparison at a commit (ADR-0930)", () => {
     git("add", "-A");
     await write(".lervo/state/decision-comparisons.sqlite/blocked", "");
     expect(
-      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs }),
     ).toContain("[decision_comparison_not_requested]");
   });
 });
@@ -205,10 +228,10 @@ describe("asking for a comparison at a commit (ADR-0930)", () => {
 describe("telling the agent that wrote the decision (ADR-0930)", () => {
   it("shows a difference at one Stop, and again before every push and merge", async () => {
     const { root, git } = await checkout();
-    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now });
+    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now, limitMs });
     expect(await stop()).toBeNull();
     git("add", "-A");
-    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
     // Not compared yet: no Stop waits for it, and a push says that it is not known.
     expect(await stop()).toBeNull();
     expect(await before(root, "git push origin main")).toContain(
@@ -229,9 +252,9 @@ describe("telling the agent that wrote the decision (ADR-0930)", () => {
   ] as const)("says at Stop, push, and merge that it is unknown when %s", async (_, answer) => {
     const { root, git } = await checkout();
     git("add", "-A");
-    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
     answerDiffers(root, { pair: { state: "same" }, ...answer });
-    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now });
+    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now, limitMs });
     expect(await stop()).toContain("[decision_comparison_unknown]");
     expect(await stop()).toBeNull();
     for (const action of ["git push origin main", "gh pr merge 1 --merge"])
@@ -253,7 +276,7 @@ describe("telling the agent that wrote the decision (ADR-0930)", () => {
       return { text, waited: performance.now() - started };
     };
     const stop = await timed(() => decisionDifferencesAtStop({ workingDirectory: root, now }));
-    const push = await timed(() => before(root, "git push origin main"));
+    const push = await timed(() => before(root, "git push origin main", {}));
     const commit = await timed(() =>
       requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
     );
@@ -272,7 +295,7 @@ describe("telling the agent that wrote the decision (ADR-0930)", () => {
     expect(await before(root, "git push origin main")).toContain(
       "[decision_comparison_unreadable]",
     );
-    expect(await decisionDifferencesAtStop({ workingDirectory: root, now })).toBeNull();
+    expect(await decisionDifferencesAtStop({ workingDirectory: root, now, limitMs })).toBeNull();
   });
 });
 
@@ -284,14 +307,20 @@ describe("after the store was started again (ADR-0930)", () => {
       resolve(root, ".lervo/state/decision-comparisons.sqlite"),
       "not a database ".repeat(200),
     );
-  const stop = (root: string) => decisionDifferencesAtStop({ workingDirectory: root, now });
+  const stop = (root: string) =>
+    decisionDifferencesAtStop({ workingDirectory: root, now, limitMs });
 
   /** A branch whose decision was compared and found different, committed or only staged. */
   async function lost(state: "committed" | "staged") {
     const made = await checkout();
     made.git("switch", "-q", "-c", "limit");
     made.git("add", "-A");
-    await requestDecisionComparisons({ workingDirectory: made.root, scope: "staged", now });
+    await requestDecisionComparisons({
+      workingDirectory: made.root,
+      scope: "staged",
+      now,
+      limitMs,
+    });
     if (state === "committed") made.git("commit", "-q", "-m", "docs: limit");
     answerDiffers(made.root);
     expect(await stop(made.root)).toContain("decides differently");
@@ -333,7 +362,7 @@ describe("after the store was started again (ADR-0930)", () => {
       else await write(NEWER, newer.replace("one minute", "two minutes"));
       git("add", "-A");
       expect(
-        await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+        await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs }),
       ).toBeNull();
       git("commit", "-q", "-m", "docs: next");
       expect(requests(root).find(({ path }) => path === NEWER)?.blob).toBe(
@@ -346,6 +375,54 @@ describe("after the store was started again (ADR-0930)", () => {
       expect(await stop(root)).toBeNull();
     },
   );
+
+  it.each(["committed", "amended"] as const)(
+    "says it when that commit could not list the records, after the record was %s",
+    async (step) => {
+      const { root, git, write } = await lost("committed");
+      if (step === "committed") await write("docs/decisions/0003-other.md", other);
+      else await write(NEWER, newer.replace("one minute", "two minutes"));
+      git("add", "-A");
+      const listed = await withoutMergeBase();
+      expect(
+        await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs }),
+      ).toBeNull();
+      // The commit's own record is asked about; what it could not list waits for the next step.
+      expect(requests(root)).toMatchObject([
+        { path: step === "committed" ? "docs/decisions/0003-other.md" : NEWER },
+      ]);
+      listed();
+      git("commit", "-q", "-m", "docs: next");
+      const stopped = await stop(root);
+      expect(stopped).toContain(NEWER);
+      expect(stopped).toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+      expect(await before(root, "git push origin limit")).toContain(RESTARTED);
+    },
+  );
+
+  it("asks again for the lost records when Git removed the commit an unlisted one stood on", async () => {
+    const { root, git, write } = await lost("committed");
+    await write("docs/decisions/0003-other.md", other);
+    git("add", "-A");
+    const listed = await withoutMergeBase();
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
+    listed();
+    const noted = git("rev-parse", "HEAD");
+    git("commit", "-q", "--amend", "-m", "docs: both");
+    git("reflog", "expire", "--expire=now", "--all");
+    git("gc", "-q", "--prune=now");
+    expect(() => git("cat-file", "-e", noted)).toThrow();
+    // While Git cannot say whether it has the commit, the records stay unread.
+    const answered = await withFailingGit("cat-file -e");
+    expect(await before(root, "git push origin limit")).toContain("[decision_comparison_unlisted]");
+    answered();
+    const said = await before(root, "git push origin limit");
+    expect(said).toContain(NEWER);
+    expect(said).toContain(RESTARTED);
+    expect(said).not.toContain("[decision_comparison_unlisted]");
+    expect(requests(root).map(({ path }) => path)).toContain(NEWER);
+  });
 
   it("fails the push that meets a damaged table, and says the restart at the next one", async () => {
     const { root } = await lost("committed");
@@ -379,17 +456,43 @@ describe("after the store was started again (ADR-0930)", () => {
     expect(next).toContain(RESTARTED);
   });
 
-  it("does not say it about a record first asked about after the break", async () => {
+  it.each(["listed", "could not list"])(
+    "does not say it about a record first asked about after the break, by a commit that %s them",
+    async (step) => {
+      const { root, git } = await lost("committed");
+      git("switch", "-q", "main");
+      git("switch", "-q", "-c", "other");
+      await writeFile(resolve(root, "docs/decisions/0003-other.md"), other);
+      git("add", "-A");
+      const listed = step === "listed" ? () => undefined : await withoutMergeBase();
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
+      listed();
+      git("commit", "-q", "-m", "docs: other");
+      const said = await before(root, "git push origin other");
+      expect(said).toContain("0003-other.md");
+      expect(said).not.toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+    },
+  );
+
+  it("does not say it about one when Git could not read, for one step, the commit an unlisted one stood on", async () => {
     const { root, git } = await lost("committed");
     git("switch", "-q", "main");
     git("switch", "-q", "-c", "other");
+    const noted = git("rev-parse", "HEAD");
     await writeFile(resolve(root, "docs/decisions/0003-other.md"), other);
     git("add", "-A");
-    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    const listed = await withoutMergeBase();
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
+    listed();
+    git("commit", "-q", "-m", "docs: other");
+    const base = git("merge-base", "main", "HEAD");
+    const read = await withFailingGit(`${base} ${noted} --`);
+    expect(await before(root, "git push origin other")).toContain("[decision_comparison_unlisted]");
+    read();
     const said = await before(root, "git push origin other");
     expect(said).toContain("0003-other.md");
     expect(said).not.toContain(RESTARTED);
-    expect(await stop(root)).toBeNull();
   });
 
   it("asks again for the staged bytes of a record edited since", async () => {
@@ -424,7 +527,7 @@ describe("after the store was started again (ADR-0930)", () => {
     git("commit", "-q", "-m", "docs: without");
     git("add", NEWER);
     expect(
-      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs }),
     ).toBeNull();
     expect(requests(root)).toMatchObject([{ path: NEWER }]);
     answerDiffers(root);
@@ -448,7 +551,7 @@ describe("lervo knowledge decisions (ADR-0930)", () => {
     const { root, git } = await checkout();
     expect((await command(root)).out).toContain("has compared no decision record");
     git("add", "-A");
-    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
     answerDiffers(root);
     const listed = await command(root);
     expect(listed.out).toContain("This checkout's new decisions: 1 undeclared differences");

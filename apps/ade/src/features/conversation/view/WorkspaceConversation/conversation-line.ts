@@ -1,11 +1,10 @@
-// Who is on the conversation's working line, and the work left in the background (Lervo ADE rooms,
-// "The working line").
+// Who is on the conversation's working line, and what each does (Lervo ADE rooms, "The working
+// line").
 import { useIntl } from "react-intl";
 
 import { useAgentStore } from "../../../agents";
-import { useWorkspaceStore, visibleStatus } from "../../../workspaces";
+import { sessionsOf, tasksOf, useWorkspaceStore, waitsOf, workState } from "../../../workspaces";
 import { activityOf, onWorkingLine } from "../../model/activity";
-import { backgroundLineOf } from "../../model/background-line";
 import { useConversationStore } from "../../model/store";
 import { type LineAgent, turnStartedAt } from "../../model/working-line";
 import type { LeadActivity } from "./lead-activity";
@@ -13,87 +12,82 @@ import { activityText } from "../messages";
 import { useMemberRows } from "../window-rows";
 
 /**
- * The working line's people: the lead and each agent that joined, with what each does, waits on,
- * or left running. An agent the shown team does not name stays off the line.
+ * The agents on the working line: the lead, then each agent that joined, while it needs the owner,
+ * works, or waits for what it handed Lervo. What an agent does in its turn is said as it goes on;
+ * one whose turn ended while its work runs reads as working (`workState`).
  */
 export function useConversationLine(input: {
+  workspaceId: string | null;
   sessionId: string | null;
-  leadAgentId: string | null;
-}) {
-  const { sessionId, leadAgentId } = input;
+  /** What the lead does in its turn, or around it; null when it does nothing there. */
+  lead: LeadActivity | null;
+}): LineAgent[] {
+  const { workspaceId, sessionId } = input;
   const intl = useIntl();
   const lanes = useMemberRows();
-  const statuses = useWorkspaceStore((store) => store.statuses);
+  const live = useLiveSessions();
   const activities = useWorkspaceStore((store) => store.activities);
-  const backgrounds = useWorkspaceStore((store) => store.backgrounds);
+  const workspace = useWorkspaceStore((store) =>
+    store.workspaces.find((candidate) => candidate.workspaceId === workspaceId),
+  );
   const agents = useAgentStore((store) => store.agents);
   const leadItems = useConversationStore((store) => store.window.items);
-  const nameOf = (agentId: string | null) =>
-    agents.find((agent) => agent.agentId === agentId)?.displayName ?? null;
-  const leadName = nameOf(leadAgentId);
-  return {
-    /**
-     * The work the conversation's agents left running after their turns: the lead's, then each
-     * joined agent's, or null when none runs.
-     */
-    background: backgroundLineOf([
-      ...(sessionId === null
-        ? []
-        : [
-            {
-              agentId: leadAgentId ?? "",
-              name: leadName,
-              working: visibleStatus(statuses[sessionId]) === "working",
-              background: backgrounds[sessionId],
-            },
-          ]),
-      ...lanes.map((lane) => ({
-        agentId: lane.agentId,
-        name: nameOf(lane.agentId),
-        working: visibleStatus(statuses[lane.sessionId]) === "working",
-        background: backgrounds[lane.sessionId],
-      })),
+  const waitsIn = new Map(
+    (workspace === undefined ? [] : sessionsOf(workspace)).map((session) => [
+      session.sessionId,
+      session.waits,
     ]),
-    /**
-     * The agents on the working line: the lead, while it works or waits on the owner, then each
-     * joined agent that works or waits on the owner (Lervo ADE rooms, "The working line").
-     */
-    lineAgents: (lead: LeadActivity | null): LineAgent[] => {
-      const needsYou = intl.formatMessage({ id: "conversation.working.needsYou" });
-      const leadWaits = sessionId !== null && visibleStatus(statuses[sessionId]) === "needsYou";
-      const first: LineAgent[] =
-        lead === null && !leadWaits
-          ? []
-          : [
-              {
-                agentId: leadAgentId ?? "",
-                name: leadName,
-                lead: true,
-                needsYou: lead === null,
-                retrying: lead?.retrying ?? false,
-                activity: lead?.text ?? needsYou,
-                startedAtMs: turnStartedAt(leadItems),
-              },
-            ];
-      const members = lanes.flatMap((lane): LineAgent[] => {
-        const status = statuses[lane.sessionId];
-        const session = activities[lane.sessionId];
-        const waits = visibleStatus(status) === "needsYou";
-        if (!waits && !onWorkingLine(status, session)) return [];
-        const doing = activityOf(lane.window, session);
-        return [
-          {
-            agentId: lane.agentId,
-            name: nameOf(lane.agentId),
-            lead: false,
-            needsYou: waits,
-            retrying: !waits && doing.kind === "retrying",
-            activity: waits ? needsYou : activityText(intl, doing),
-            startedAtMs: turnStartedAt(lane.window.items),
-          },
-        ];
-      });
-      return [...first, ...members];
-    },
+  );
+  const words = {
+    needsYou: intl.formatMessage({ id: "conversation.working.needsYou" }),
+    working: intl.formatMessage({ id: "conversation.status.working" }),
+    waiting: intl.formatMessage({ id: "conversation.status.waiting" }),
   };
+  /** The agent as the line shows it, or none while it does nothing. */
+  const entry = (
+    agent: { agentId: string | null; sessionId: string | null; lead: boolean },
+    doing: LeadActivity | null,
+    items: Parameters<typeof turnStartedAt>[0],
+  ): LineAgent[] => {
+    const session = {
+      sessionId: agent.sessionId ?? "",
+      waits: waitsIn.get(agent.sessionId ?? ""),
+    };
+    const state = doing === null ? workState(session, live) : "working";
+    if (state === null) return [];
+    const background = live.backgrounds[session.sessionId];
+    return [
+      {
+        agentId: agent.agentId ?? "",
+        name: agents.find((known) => known.agentId === agent.agentId)?.displayName ?? null,
+        lead: agent.lead,
+        state,
+        retrying: doing?.retrying ?? false,
+        activity: doing?.text ?? words[state],
+        // An agent that asks the owner is in its turn still.
+        startedAtMs: doing !== null || state === "needsYou" ? turnStartedAt(items) : null,
+        tasks: tasksOf(session, background),
+        unconfirmed: background?.unconfirmed === true,
+        waits: waitsOf(session),
+      },
+    ];
+  };
+  return [
+    ...entry({ agentId: workspace?.agentId ?? null, sessionId, lead: true }, input.lead, leadItems),
+    ...lanes.flatMap((lane) => {
+      const session = activities[lane.sessionId];
+      const doing = activityOf(lane.window, session);
+      const turn = onWorkingLine(live.statuses[lane.sessionId], session)
+        ? { text: activityText(intl, doing), retrying: doing.kind === "retrying" }
+        : null;
+      return entry({ ...lane, lead: false }, turn, lane.window.items);
+    }),
+  ];
+}
+
+/** What the session host last said of every session. */
+function useLiveSessions() {
+  const statuses = useWorkspaceStore((store) => store.statuses);
+  const backgrounds = useWorkspaceStore((store) => store.backgrounds);
+  return { statuses, backgrounds };
 }

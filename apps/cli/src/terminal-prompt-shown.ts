@@ -3,6 +3,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
+import { codedFailureMessage } from "./terminal-coded-message.js";
 import { markUnlinkedTold } from "./terminal-freshness-turn-end.js";
 import { promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
@@ -16,6 +17,7 @@ const shownParts = {
   older_messages: "older messages",
   learned: "what Lervo learned",
   every_reply_rules: "the rules for every reply",
+  rules_and_memory: "rules and memory",
 };
 
 /**
@@ -23,9 +25,26 @@ const shownParts = {
  * can say it, and after a served answer the host's log, which keeps the names and not the words.
  */
 function promptMarkNotRecorded(part: keyof typeof shownParts, error: unknown): string {
-  const { code, message } =
-    error instanceof Error ? (error as NodeJS.ErrnoException) : { message: String(error) };
-  return `prompt_mark_not_recorded (${part}, ${code ?? "unknown"}): Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again: ${message}\n`;
+  return codedFailureMessage(
+    "prompt_mark_not_recorded",
+    [part],
+    `Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again`,
+    error,
+  );
+}
+
+/**
+ * Marks the rules and memory of an answer that is going out now. An answer past its deadline, or
+ * one whose hook no longer waits for it, reaches nobody, so its rules and memory come again.
+ */
+export async function markPromptDelivered(
+  context: PreparedTerminalPromptContext,
+  answer: { deadlineMs: number; awaited: () => boolean; stderr: (message: string) => void },
+): Promise<void> {
+  if (performance.now() >= answer.deadlineMs || !answer.awaited()) return;
+  await context
+    .markDelivered?.()
+    .catch((error: unknown) => answer.stderr(promptMarkNotRecorded("rules_and_memory", error)));
 }
 
 /** Marks what the delivered context showed, so a later prompt does not show it again. */

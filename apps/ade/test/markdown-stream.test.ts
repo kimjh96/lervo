@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { pieces, reply } from "../harness/streaming/reply";
+import { pieces, reply } from "./harness/streaming/reply";
 import { BlockSplitter } from "../src/features/conversation/view/markdown/blocks";
 import Markdown from "../src/features/conversation/view/markdown/Markdown/Markdown";
 import { settleTail } from "../src/features/conversation/view/markdown/settle";
@@ -139,7 +139,7 @@ describe("the end of a streaming reply", () => {
       "> ```\n> code\n> ```\n> then **bold**",
     );
     expect(render("```ts\nconst a = 1;\n``", true)).toBe(
-      '<div><pre data-language="ts"><code>const a = 1;</code></pre></div>',
+      '<div><div data-filled=""><pre data-language="ts"><code>const a = 1;</code></pre></div></div>',
     );
   });
 

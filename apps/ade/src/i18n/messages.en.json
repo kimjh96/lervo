@@ -240,12 +240,12 @@
     "description": "The opened detail under \"Lervo updated\" when only the application restarts; the session host and its agents keep running."
   },
   "connection.notice.updated.nothingStops": {
-    "defaultMessage": "No agent is working now, so nothing stops. Conversations continue.",
-    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host, which ends its sessions, and no turn runs now."
+    "defaultMessage": "Nothing stops. Conversations continue.",
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host, which ends its sessions, and nothing runs in them now. An agent may still work: a command it handed Lervo runs outside its session and goes on."
   },
-  "connection.notice.updated.turnsStop": {
-    "defaultMessage": "{count, plural, one {# working agent's turn stops.} other {# working agents' turns stop.}} Conversations continue.",
-    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host and turns run now; count is how many turns, in every conversation, it stops. The dot is amber then."
+  "connection.notice.updated.workStops": {
+    "defaultMessage": "{count, plural, one {# working agent stops.} other {# working agents stop.}} Conversations continue.",
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host and work runs in its sessions now, in a turn or after one; count is how many agents, in every conversation, it stops at work, each counted once. The dot is amber then."
   },
   "conversation.activity.starting": {
     "defaultMessage": "Creating the workspace",
@@ -883,17 +883,13 @@
     "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
     "description": "How long an agent's turn has run, in the opened list of agents on the working line, to the minute: <1m, 12m, or 1h 5m."
   },
-  "conversation.background.listLabel": {
-    "defaultMessage": "Work left running",
-    "description": "The accessible name of the opened list of work agents left running after their turns, read by a screen reader when the list takes focus."
-  },
   "conversation.background.kindName": {
     "defaultMessage": "{kind, select, command {Command} subagent {Subagent} monitor {Monitor} other {Other}}",
     "description": "The kind of one background task in the opened list."
   },
   "conversation.background.unconfirmed": {
     "defaultMessage": "May have ended",
-    "description": "Under an agent in the opened background list when output was lost since its provider last reported its work, so some of it may already have ended."
+    "description": "Beside an agent in the opened list when output was lost since its provider last reported its work, so some of it may already have ended."
   },
   "conversation.background.elapsed": {
     "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
@@ -954,6 +950,10 @@
   "lervo.command.agent.instructions.list": {
     "defaultMessage": "Listed an agent's instructions from the owner",
     "description": "What Lervo did when the agent ran `lervo agent instructions list`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.instructions.replace": {
+    "defaultMessage": "Replaced an agent's instruction from the owner",
+    "description": "What Lervo did when the agent ran `lervo agent instructions replace`, as a quiet line in the conversation."
   },
   "lervo.command.agent.instructions.retire": {
     "defaultMessage": "Retired an agent's instruction from the owner",
@@ -2691,14 +2691,6 @@
     "defaultMessage": "{count, number}+",
     "description": "The count in the last place of a conversation row's group of agents' marks when it stands for more agents than the place spells out, such as 9+; count is the largest number the place spells out. The group's accessible name already names every agent, so this text is not read aloud."
   },
-  "agents.inBackground": {
-    "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
-    "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
-  },
-  "agents.status.inBackground": {
-    "defaultMessage": "In background",
-    "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
-  },
   "room.closedConversation": {
     "defaultMessage": "a closed conversation",
     "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
@@ -2729,7 +2721,7 @@
   },
   "conversation.status.working": {
     "defaultMessage": "Working",
-    "description": "The status line above the reply card: the state of two agents or more who work, named before it; one agent alone shows its own activity instead."
+    "description": "The status line above the reply card and its opened list: the state of two agents or more who work, named before it, or of one whose turn ended and whose work still runs; one agent in a turn alone shows its own activity instead."
   },
   "conversation.status.workingCount": {
     "defaultMessage": "{count} working",
@@ -2738,14 +2730,6 @@
   "conversation.status.retrying": {
     "defaultMessage": "Retrying",
     "description": "The status line above the reply card: the state of an agent whose provider call failed and is tried again, where its full retry words do not fit."
-  },
-  "conversation.status.inBackground": {
-    "defaultMessage": "In background",
-    "description": "The status line above the reply card: the state of the agents named before it, whose turns ended and left work running, such as a command."
-  },
-  "conversation.status.backgroundCount": {
-    "defaultMessage": "{count} in background",
-    "description": "The status line above the reply card: how many agents left work running, where their names do not fit."
   },
   "conversation.status.comma": {
     "defaultMessage": ", ",
@@ -2894,5 +2878,53 @@
   "connection.notice.attentionUnread.detail": {
     "defaultMessage": "{codes}: Whether something needs you is not known. Lervo checks again on its own.",
     "description": "The opened detail under \"Lervo could not check for problems\"; codes is the list of the checks that failed."
+  },
+  "agents.wait.until": {
+    "defaultMessage": "Until {time}",
+    "description": "In the sidebar, after an agent's name in its role's place, while none of its work runs: the time it waits for, such as \"Until 8:24 PM\". Keep it short, so the time shows whole."
+  },
+  "agents.wait.merge": {
+    "defaultMessage": "For a merge",
+    "description": "In the sidebar, after an agent's name in its role's place, while none of its work runs: it waits for a commit to reach the default branch. Keep it short."
+  },
+  "agents.wait.label": {
+    "defaultMessage": "{name}, {role}. {wait}",
+    "description": "Accessible name and tooltip of an agent's row in the sidebar while it only waits; {wait} is the whole sentence, such as \"Waiting until 8:24 PM\"."
+  },
+  "conversation.status.waitingUntil": {
+    "defaultMessage": "Waiting until {time}",
+    "description": "An agent none of whose work runs waits for a time, such as \"Waiting until 8:24 PM\"; on the status line it follows the agent's name."
+  },
+  "conversation.status.waitingMerge": {
+    "defaultMessage": "Waiting for a merge until {time}",
+    "description": "An agent none of whose work runs waits for a commit to reach the default branch, until {time} at the latest."
+  },
+  "conversation.status.moreWaiting": {
+    "defaultMessage": "{count} more waiting",
+    "description": "The status line above the reply card: the agents that wait past the one named before it, where they do not all fit."
+  },
+  "conversation.status.waitingCount": {
+    "defaultMessage": "{count} waiting",
+    "description": "The status line above the reply card: how many agents only wait, where their names do not fit."
+  },
+  "conversation.status.waiting": {
+    "defaultMessage": "Waiting",
+    "description": "In the opened list of agents: the state of an agent none of whose work runs, which waits for a time or a merge listed under it."
+  },
+  "conversation.status.waitingListLabel": {
+    "defaultMessage": "Agents waiting",
+    "description": "The accessible name of the opened list of agents while none of them works or needs the owner; the list shows no heading."
+  },
+  "conversation.wait.until": {
+    "defaultMessage": "Until {time}",
+    "description": "In the opened list, beside the title of the work that waits: the time it waits for."
+  },
+  "conversation.wait.merge": {
+    "defaultMessage": "For a merge, until {time}",
+    "description": "In the opened list, beside the title of the work that waits: it waits for a commit to reach the default branch, until {time} at the latest."
+  },
+  "conversation.wait.due": {
+    "defaultMessage": "Due at {time}",
+    "description": "A wait whose time passed and that is still open, in place of \"Until\" or \"Waiting until\"."
   }
 }

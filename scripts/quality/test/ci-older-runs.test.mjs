@@ -97,13 +97,14 @@ describe("cancelling them", () => {
   });
 });
 
-it("warns and passes when GitHub refuses, as the plan job runs it", async () => {
+/** The script as the plan job runs it, against a GitHub whose replies `answer` gives by call. */
+async function runScript(answer) {
   const calls = [];
   const server = createServer((request, response) => {
     calls.push(`${request.method} ${request.url}`);
-    const listed = request.method === "GET";
-    response.writeHead(listed ? 200 : 403, { "content-type": "application/json" });
-    response.end(JSON.stringify(listed ? { workflow_runs: [run(1)] } : {}));
+    const [status, body] = answer(request);
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   try {
@@ -122,11 +123,40 @@ it("warns and passes when GitHub refuses, as the plan job runs it", async () => 
     let stdout = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
     const code = await new Promise((done) => child.on("close", done));
-    assert.equal(code, 0);
-    assert.equal(calls.filter((call) => call.startsWith("POST")).length, 2);
-    assert.match(stdout, /^Older runs cancelled: none$/mu);
-    assert.match(stdout, /^::warning::ci_older_runs_not_cancelled: .*HTTP 403/mu);
+    return { code, stdout, posted: calls.filter((call) => call.startsWith("POST")) };
   } finally {
     server.close();
   }
+}
+
+it("warns and passes when GitHub refuses, as the plan job runs it", async () => {
+  const { code, stdout, posted } = await runScript(({ method }) =>
+    method === "GET" ? [200, { workflow_runs: [run(1)] }] : [403, {}],
+  );
+  assert.equal(code, 0);
+  assert.equal(posted.length, 2);
+  assert.match(stdout, /^Older runs cancelled: none$/mu);
+  assert.match(stdout, /^::warning::ci_older_runs_not_cancelled: .*HTTP 403/mu);
+});
+
+describe("the script on a run whose pull request closed (ADR-1120)", () => {
+  const closed = ({ method, url }) => {
+    if (method === "POST") return [202, {}];
+    return [200, url.includes("/pulls/7") ? { state: "closed" } : { workflow_runs: [] }];
+  };
+
+  it("cancels the run it is in", async () => {
+    const { code, stdout, posted } = await runScript(closed);
+    assert.equal(code, 0);
+    assert.deepEqual(posted, [`POST /repos/${repository}/actions/runs/50/cancel`]);
+    assert.match(stdout, /^Pull request closed: this run was cancelled\.$/mu);
+  });
+
+  it("warns and passes when it cannot be cancelled", async () => {
+    const { code, stdout } = await runScript((request) =>
+      request.method === "POST" ? [403, {}] : closed(request),
+    );
+    assert.equal(code, 0);
+    assert.match(stdout, /^::warning::ci_closed_pull_request_unread: .*HTTP 403/mu);
+  });
 });

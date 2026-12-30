@@ -28,6 +28,7 @@ import {
   type PendingRuleChange,
 } from "./knowledge-owner-replacements.js";
 import { partlyReplacedRules, withReplacedLinks } from "./knowledge-owner-replaced-parts.js";
+import { linksOfUnreadProfile } from "./knowledge-rule-profile-versions.js";
 import {
   knowledgeRuleScopeTakenBackSince,
   type KnowledgeRuleScopeWrite,
@@ -188,7 +189,11 @@ async function attemptOwnerKnowledgeRule(
       "knowledge_content_invalid",
       `Owner rule ${input.ruleId} has no title.`,
     );
-  const previous = await currentRuleProfile(storage, ledger, input.ruleId);
+  // A restatement by another name needs the state this rule has now, so an unread one stops it.
+  const unreadLinks =
+    input.restates === undefined ? await linksOfUnreadProfile(storage, ledger, input.ruleId) : null;
+  const previous =
+    unreadLinks === null ? await currentRuleProfile(storage, ledger, input.ruleId) : null;
   const stated = ownerStatedKnowledgeRuleProfile(rule, previous);
   const { scope } = input;
   // The same text can lose its scope to a take-back while intake derives it; that stands.
@@ -201,11 +206,12 @@ async function attemptOwnerKnowledgeRule(
     !scopeTakenBack
       ? {
           ...stated.profile,
+          ...unreadLinks,
           scope: scope.scope,
           documents: scope.documents,
           scopeDerivation: scope.derivation,
         }
-      : stated.profile;
+      : { ...stated.profile, ...unreadLinks };
   // A profile is carried only on its text, onto a rule with none, and when it covers every action
   // of the scope stored with it (ADR-0852); otherwise the resident derives one for that scope.
   const enforced: StoredKnowledgeRuleProfile =
@@ -219,7 +225,7 @@ async function attemptOwnerKnowledgeRule(
   const partly = await partlyReplacedRules(storage, ledger, input, {
     ruleIds: new Set(replaced.supersededRuleIds),
     mergedRuleIds: replaced.mergedRuleIds,
-    statedAgain: ledger.items.get(input.ruleId)?.contentHash === contentHash,
+    statedAgain: ledger.items.get(input.ruleId)?.contentHash === contentHash && { previous },
   });
   const { profile, heldKept } = await withHeldDecisions(storage, ledger, enforced, input, {
     ...replaced,

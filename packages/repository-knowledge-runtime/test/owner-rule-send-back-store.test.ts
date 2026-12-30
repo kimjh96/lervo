@@ -136,7 +136,12 @@ describe("the send-back store (ADR-0854)", () => {
     expect(
       await claimLineCheck(at, session, { path: PATH, size: 600, now }, { waitMs: 200 }),
     ).toBeNull();
-    const finding = { end: 480, unchecked: 0, judged: judged({ range: { start: 0, end: 480 } }) };
+    const finding = {
+      end: 480,
+      unchecked: 0,
+      retold: 0,
+      judged: judged({ range: { start: 0, end: 480 } }),
+    };
     expect(await finishLineCheck(at, session, claim!, finding, { waitMs: 200, now })).toBe(true);
     // Finished once: the claim no longer holds.
     expect(await finishLineCheck(at, session, claim!, finding, { waitMs: 200, now })).toBe(false);

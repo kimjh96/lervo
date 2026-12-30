@@ -90,6 +90,7 @@ async function watchedList() {
     showings,
     frames,
     turnUp: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: -40 })),
+    turnDown: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: 40 })),
     /** Draws "Jump to latest" for a few frames, or takes it away. */
     draw: (drawn: boolean) => {
       jump(drawn ? ({} as Element) : null);
@@ -107,7 +108,17 @@ it("tells a showing by how the list let the view go for it", async () => {
   draw(true);
   judged(true, false);
   draw(false);
-  expect(showings).toMatchObject([{ up: true, turnedUp: true }]);
+  expect(showings).toMatchObject([{ up: true, turnedUp: true, turnedDown: false }]);
+});
+
+it("tells a showing under a wheel that turned down from one a reader brought", async () => {
+  const { judged, showings, turnDown, draw } = await watchedList();
+  turnDown();
+  judged(false, true);
+  draw(true);
+  judged(true, false);
+  draw(false);
+  expect(showings).toMatchObject([{ up: true, turnedUp: false, turnedDown: true }]);
 });
 
 it("tells a later showing nothing of a reader who was back before the button showed", async () => {

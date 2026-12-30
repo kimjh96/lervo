@@ -2,3 +2,22 @@
 .agent[data-leaving] {
   pointer-events: none;
 }
+
+/* The name keeps its width, and the words beside it, the role or what the agent waits for, take the
+   rest and end in an ellipsis. */
+.label {
+  display: flex;
+  min-width: 0;
+}
+
+.beside {
+  flex: 1;
+  min-width: 0;
+}
+
+.words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}

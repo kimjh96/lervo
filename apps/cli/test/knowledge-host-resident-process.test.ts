@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, expect, it } from "vitest";
 
-import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
+import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
 
 /** How long a resident with nothing to do is watched; without the hold it ends within this. */
 const QUIET_MILLISECONDS = 1_500;
@@ -107,7 +107,7 @@ async function replace(path: string, content: string | Buffer) {
 }
 
 async function checkoutWithState() {
-  const checkout = await fixture(true);
+  const checkout = await checkoutFixture(true);
   cleanups.push(() =>
     rm(checkout.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }),
   );

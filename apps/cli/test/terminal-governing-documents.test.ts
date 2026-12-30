@@ -1,6 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import { expect, it } from "vitest";
 
 import { governingDocumentsNotice } from "../src/terminal-governing-documents.js";
@@ -14,11 +15,17 @@ import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   readTerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
-import { pathRule, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
+import {
+  afterFixtureCommit,
+  pathRule,
+  repository,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 const NOTICE =
-  "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
+  "What current documents say of a file this call reads or writes. Open them at the line before you edit the file; a condition or an exception may stand beside it:";
 
 /** The fixture with an index in which one document names `apps/a.ts` and one only its directory. */
 async function governed() {
@@ -53,6 +60,59 @@ it("names a file's documents at its first read, once per context, a subagent's i
   expect(context(await read(root, "apps/a.ts"))).toContain(notice("apps/a.ts"));
 });
 
+it("gives the line and the words of the document to open first, the line of the next, and a count", async () => {
+  const [evidenceRoot, executionRoot] = [await repository(), await repository()];
+  const names = ["apps/a.ts"];
+  await storeGoverningIndex(evidenceRoot, {
+    "docs/decisions/0001-old.md": names,
+    "docs/decisions/0002-new.md": names,
+    "docs/now.md": names,
+  });
+  // The words are those of the checkout the call works in; one it does not hold keeps its name.
+  await writeFile(resolve(evidenceRoot, "docs/now.md"), "apps/a.ts of another branch\n");
+  await writeFile(resolve(executionRoot, "docs/now.md"), "# Now\n\n`apps/a.ts` keeps one job.\n");
+  const given = (characterLimit: number) =>
+    governingDocumentsNotice({
+      evidenceRoot,
+      executionRoot,
+      triggers: [{ kind: "read", paths: names }],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit,
+      before: [],
+    })?.text;
+  const whole = `${NOTICE}\n- apps/a.ts: docs/now.md:3 says "\`apps/a.ts\` keeps one job."; docs/decisions/0002-new.md; and 1 more`;
+  expect(given(whole.length + 2)).toBe(whole);
+  // Without room for the words, the places still come.
+  expect(given(whole.length + 1)).toBe(
+    `${NOTICE}\n- apps/a.ts: docs/now.md:3; docs/decisions/0002-new.md; and 1 more`,
+  );
+});
+
+it("gives every file its places before any file its words", async () => {
+  const root = await repository();
+  const paths = Array.from({ length: 9 }, (_, at) => `apps/${"long-".repeat(10)}${at}.ts`);
+  await storeGoverningIndex(root, { "docs/a.md": paths });
+  await writeFile(
+    resolve(root, "docs/a.md"),
+    paths.map((path) => `- ${path} ${"w".repeat(200)}`).join("\n"),
+  );
+  const { text, session } = governingDocumentsNotice({
+    evidenceRoot: root,
+    executionRoot: root,
+    triggers: [{ kind: "write", paths }],
+    session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+    characterLimit: 9_000,
+    before: [],
+  })!;
+  expect(session.governingToldPaths).toEqual(paths);
+  const lines = text!.split("\n").slice(1);
+  expect(lines).toHaveLength(9);
+  const worded = lines.filter((line) => line.includes(" says ")).length;
+  expect(worded).toBeGreaterThan(0);
+  expect(worded).toBeLessThan(9);
+  expect(text!.length).toBeLessThanOrEqual(1_500);
+});
+
 it("names them at a shell read, and not for a directory, a document, or a file only a directory covers", async () => {
   const root = await governed();
   expect(context(await tool(root, "Bash", { command: "ls apps/ && cat docs/a.md" }))).not.toContain(
@@ -62,6 +122,79 @@ it("names them at a shell read, and not for a directory, a document, or a file o
   expect(context(await tool(root, "Bash", { command: "sed -n 1,5p apps/a.ts" }))).toContain(
     notice("apps/a.ts"),
   );
+});
+
+it("names no documents for a command's words that are no file here, though a document names them", async () => {
+  const root = await repository();
+  // A document that writes the folders `pr/` and `view/` names those paths.
+  await storeGoverningIndex(root, { "docs/a.md": ["pr", "view", "apps/a.ts", "apps/new.ts"] });
+  const noticed = (trigger: KnowledgeDeliveryTrigger) =>
+    governingDocumentsNotice({
+      evidenceRoot: root,
+      executionRoot: root,
+      triggers: [trigger],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit: 9_000,
+      before: [],
+    });
+  const paths = ["pr", "view", "apps/a.ts", "apps/new.ts"];
+  for (const trigger of [
+    { kind: "read", paths },
+    { kind: "write", paths, possible: true },
+  ] as const) {
+    const given = noticed(trigger);
+    expect(given?.text).toBe(notice("apps/a.ts"));
+    expect(given?.session).toEqual({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      governingToldPaths: ["apps/a.ts"],
+    });
+  }
+  expect(noticed({ kind: "read", paths: ["pr", "view"] })).toBeNull();
+  // A write may make the file a document already names.
+  expect(noticed({ kind: "write", paths: ["apps/new.ts"] })?.text).toBe(notice("apps/new.ts"));
+});
+
+it("says nothing at a shell call whose words a document names as folders", async () => {
+  const root = await repository();
+  await storeGoverningIndex(root, { "docs/a.md": ["pr", "view", "apps/a.ts"] });
+  // Else the second call is held for the fixture's files, as if the first had written them.
+  await afterFixtureCommit();
+  await sessionStart(root, "startup");
+  expect(context(await tool(root, "Bash", { command: "gh pr view 12" }))).not.toContain(NOTICE);
+  const both = await tool(root, "Bash", { command: "gh pr view 12 && cat apps/a.ts" });
+  expect(context(both)).toContain(notice("apps/a.ts"));
+});
+
+const names = Array.from({ length: 24 }, (_, at) => `knowledge-part-${at}`).join(",");
+it.each([
+  ["a word too long for a name", `foo ${"QUJD".repeat(80)} && cat apps/a.ts`],
+  ["a brace list read as one name", `cat apps/a.ts && wc -l apps/{a,${names}}.ts`],
+  ["a link to itself", "cat apps/loop.ts apps/a.ts"],
+])("gives the call's rules and documents beside %s", async (_, command) => {
+  const root = await repository();
+  await symlink("loop.ts", resolve(root, "apps/loop.ts"));
+  await storeGoverningIndex(root, { "docs/a.md": ["apps/a.ts"] });
+  await sessionStart(root, "startup");
+  const given = context(await tool(root, "Bash", { command }));
+  expect(given).toContain("Split CLI modules");
+  expect(given).toContain(notice("apps/a.ts"));
+});
+
+it("looks for the file in the checkout the call works in, not where the index is", async () => {
+  const [evidenceRoot, executionRoot] = [await repository(), await repository()];
+  await storeGoverningIndex(evidenceRoot, { "docs/a.md": ["apps/only-here.ts"] });
+  const noticed = () =>
+    governingDocumentsNotice({
+      evidenceRoot,
+      executionRoot,
+      triggers: [{ kind: "read", paths: ["apps/only-here.ts"] }],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit: 9_000,
+      before: [],
+    });
+  expect(noticed()).toBeNull();
+  await writeFile(resolve(executionRoot, "apps/only-here.ts"), "export {};\n");
+  expect(noticed()?.text).toBe(notice("apps/only-here.ts"));
 });
 
 it("leaves a held write to its repeat, which carries the documents", async () => {
@@ -84,9 +217,10 @@ it("remembers only the files that fit, bounded, and says nothing without an inde
   const root = await repository();
   // Longer than the line that counts it, so leaving it out saves room.
   const second = `apps/${"b".repeat(240)}.ts`;
-  const triggers = [{ kind: "read" as const, paths: ["apps/a.ts", second] }];
+  const triggers = [{ kind: "write" as const, paths: ["apps/a.ts", second] }];
   const input = {
     evidenceRoot: root,
+    executionRoot: root,
     triggers,
     session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
     characterLimit: 9_000,
@@ -134,7 +268,8 @@ it("keeps to its own bound, and says and counts the files it left out", async ()
   await storeGoverningIndex(root, { "docs/a.md": paths });
   const input = {
     evidenceRoot: root,
-    triggers: [{ kind: "read" as const, paths }],
+    executionRoot: root,
+    triggers: [{ kind: "write" as const, paths }],
     session: { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, governingLeftOutCount: 3 },
     characterLimit: 9_000,
     before: [],
@@ -251,6 +386,7 @@ it("leaves the provider's answer room for the rules that end it and the lines th
         fullRules: [],
       }),
       recordedEnding: Promise.resolve(null),
+      asksPromises: false,
       call: {
         calls: [{ kind: "read", paths: [file.file_path] }],
         classified: true,

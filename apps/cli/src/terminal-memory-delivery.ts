@@ -40,6 +40,7 @@ import {
 import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import {
   readTerminalKnowledgeSession,
+  type HoldDeliveredMark,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
@@ -63,6 +64,8 @@ export async function readSessionMemory(input: {
   executionRoot: string;
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
+  /** What the session's earlier contexts were given. */
+  givenBefore?: Readonly<Record<string, string>> | undefined;
   /**
    * What the calls can select memory by. Only the entries one of them selects are then read
    * further: the agent's role, the plan ledger, and the check against canon are read for those
@@ -84,7 +87,8 @@ export async function readSessionMemory(input: {
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
   const agentId = input.agentId;
-  const { delivered = {}, triggers } = input;
+  const { delivered = {}, givenBefore = {}, triggers } = input;
+  const given = { delivered, before: givenBefore };
   // And every other agent's entry a handoff gave this session.
   const handed = new Set(
     Object.entries(delivered)
@@ -104,7 +108,7 @@ export async function readSessionMemory(input: {
     triggers === undefined
       ? reachable
       : reachable.filter((each) =>
-          triggers.some((trigger) => agentMemorySelectedBy(each, trigger, delivered)),
+          triggers.some((trigger) => agentMemorySelectedBy(each, trigger, given)),
         );
   // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold. Only
   // a role's lesson needs the agent's role to tell whether it reaches the agent.
@@ -162,8 +166,11 @@ export function memoryForTrigger(
   trigger: KnowledgeDeliveryTrigger,
   input: {
     delivered: Readonly<Record<string, string>>;
+    givenBefore: Readonly<Record<string, string>> | undefined;
     conversationId: string | null;
     characterLimit: number;
+    /** What the text may reach with a lesson for a folder above the call's files. */
+    aboveCharacterLimit: number;
   },
 ): AgentMemorySelection | null {
   if (input.characterLimit <= 0) return null;
@@ -181,8 +188,9 @@ export function memoryForTrigger(
     entries: memory.entries,
     states: memory.states,
     trigger,
-    delivered: input.delivered,
+    given: { delivered: input.delivered, before: input.givenBefore ?? {} },
     characterLimit: input.characterLimit,
+    aboveCharacterLimit: input.aboveCharacterLimit,
   });
 }
 
@@ -234,7 +242,7 @@ export async function memoryForPrompt(
 /**
  * A prompt's recall for an agent session, on every prompt: entries whose anchors, commits, paths,
  * or subject the prompt names, once per session, recorded as a `prompt` delivery. Nothing for a
- * session without an agent identity, or a store that does not record memory yet.
+ * session without an agent identity, for a prompt nobody wrote, or for a store that does not record memory yet.
  */
 export async function deliverPromptMemory(input: {
   evidenceRoot: string;
@@ -242,8 +250,12 @@ export async function deliverPromptMemory(input: {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   agentId: string | null;
-  prompt: string;
-  characterLimit: number;
+  /** Null for a prompt nobody wrote, which recalls nothing (ADR-1112). */
+  prompt: string | null;
+  /** Asked once the memory is read, so the read runs beside what the room depends on. */
+  characterLimit: () => Promise<number>;
+  /** Receives the write that marks these entries as delivered; without it, it is written at once. */
+  holdMark?: HoldDeliveredMark;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   /**
@@ -260,30 +272,35 @@ export async function deliverPromptMemory(input: {
   try {
     const seq = storage.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
-    if (!agentMemoryWritable(storage)) return null;
-    const session = await readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-    );
+    const { prompt } = input;
+    if (prompt === null || !agentMemoryWritable(storage)) return null;
+    const readSession = () =>
+      readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId);
     // ADR-0726: the recall runs beside the prompt hook's other work, which the process's clocks
     // would count too, so its delivery records its size and no selection time.
-    const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
+    const memory = await readSessionMemory({
+      ...input,
+      storage,
+      delivered: (await readSession()).delivered,
+    });
     const others = (await readAgentMemory(storage, null)).entries.filter(
       (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
     );
+    const characterLimit = await input.characterLimit();
+    // The room is known once the prompt's rules are recorded, which this session file holds too, so
+    // it is read again: writing back what was read before would forget that they were delivered.
+    const session = await readSession();
     const recalled = await memoryForPrompt(memory, others, {
-      prompt: input.prompt,
+      prompt,
       executionRoot: input.executionRoot,
       delivered: session.delivered,
-      characterLimit: input.characterLimit,
+      characterLimit,
     });
     if (recalled.selectedMemoryIds.length === 0) return null;
     const turnDigest = sha256(
       `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
     );
     const version = readKnowledgeStore(storage).version;
-    const next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
     if (input.transcriptPath !== undefined)
       await leaveForObservation(
         input.evidenceRoot,
@@ -307,12 +324,18 @@ export async function deliverPromptMemory(input: {
         },
         input.now,
       );
-    await writeTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-      next,
-    );
+    // Added to the state as it is then: the prompt's rules may be marked in between.
+    const mark = async () => {
+      const current = await readSession();
+      await writeTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        { ...current, delivered: { ...current.delivered, ...recalled.deliveredText } },
+      );
+    };
+    if (input.holdMark === undefined) await mark();
+    else input.holdMark(mark);
     recordKnowledgeDelivery(
       storage,
       {

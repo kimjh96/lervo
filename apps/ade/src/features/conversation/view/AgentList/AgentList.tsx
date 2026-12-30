@@ -1,91 +1,84 @@
+import type { SessionWait } from "@lervo/session-host-contract";
 import { useEffect, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
-import { Presence, StatusRing, useArrivals, useDepartingInPlace } from "@lervo/ui";
+import { useIntl } from "react-intl";
+import { useArrivals, useDepartingInPlace } from "@lervo/ui";
 
-import { AgentMark, useAgentStore } from "../../../agents";
-import { runningForOf } from "../../model/elapsed";
-import { type LineAgent, orderedAgents, pinned } from "../../model/working-line";
+import { type RunningTask, waitWords } from "../../../workspaces";
+import { type LineAgent, orderedAgents } from "../../model/working-line";
+import { AgentEntry } from "../AgentEntry";
+import rows from "../agent-list-row.module.css";
 import styles from "./AgentList.module.css";
 import { LineAgentEntry } from "../LineAgentEntry";
+import { TaskEntry } from "../TaskEntry";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;
 
-/** One entry of the opened list: an agent's row, in its group, or the divider between groups. */
+/** One row of the opened list: an agent, or under it something that runs or that it waits for. */
 type Entry =
-  | { readonly key: string; readonly agent: LineAgent }
-  | { readonly key: "divider"; readonly agent?: undefined };
+  | { readonly key: string; readonly kind: "agent"; readonly agent: LineAgent }
+  | { readonly key: string; readonly kind: "task"; readonly task: RunningTask }
+  | { readonly key: string; readonly kind: "wait"; readonly wait: SessionWait };
 
 const entryKey = (entry: Entry) => entry.key;
 
+/** An agent's rows. They carry its state, so one that moves to another group leaves and arrives. */
+function entriesOf(agent: LineAgent): Entry[] {
+  const key = `${agent.state}:${agent.agentId}`;
+  return [
+    { key, kind: "agent", agent },
+    ...agent.tasks.map((task) => ({ key: `${key}:${task.id}`, kind: "task" as const, task })),
+    ...agent.waits.map((wait) => ({ key: `${key}:${wait.itemId}`, kind: "wait" as const, wait })),
+  ];
+}
+
 /**
- * Every agent on the line, the pinned ones first: its mark, name, state, and how long it ran. A row
- * that joins or leaves while the list is open, and the divider between the pinned agents and the
- * rest, open and close their space with their fade, so the list grows and shrinks instead of
- * jumping (ADE motion, "Coming and going", rule 4; audit 11). An agent that moves between the
- * groups leaves one and arrives in the other.
+ * Every agent on the line: who needs the owner, then who works, then who only waits, each with its
+ * mark, name, state, and how long its turn ran. Under it stand what runs beside its turn and what it
+ * waits for. A row that joins or leaves while the list is open opens and closes its space with its
+ * fade, so the list grows and shrinks instead of jumping (ADE motion, "Coming and going", rule 4;
+ * audit 11).
  */
 export function AgentList(props: { agents: readonly LineAgent[] }) {
   const now = useNow();
-  const known = useAgentStore((store) => store.agents);
   const intl = useIntl();
-  const rows = orderedAgents(props.agents);
-  const forward = rows.filter(pinned);
-  const rest = rows.filter((agent) => !pinned(agent));
-  const entries: Entry[] = [
-    ...forward.map((agent) => ({ key: `pinned:${agent.agentId}`, agent })),
-    ...(forward.length > 0 && rest.length > 0 ? [{ key: "divider" as const }] : []),
-    ...rest.map((agent) => ({ key: `rest:${agent.agentId}`, agent })),
-  ];
+  const agents = orderedAgents(props.agents);
+  const entries = agents.flatMap(entriesOf);
   const shown = useDepartingInPlace(entries, entryKey);
   // The entries the list opens with show at once; one that joins later arrives.
   const arrives = useArrivals(entries, entryKey);
-  const row = (agent: LineAgent) => {
-    const summary = known.find((candidate) => candidate.agentId === agent.agentId);
+  const row = (entry: Entry) => {
+    if (entry.kind === "agent") return <AgentEntry agent={entry.agent} now={now} />;
+    if (entry.kind === "task") return <TaskEntry task={entry.task} now={now} />;
     return (
-      <p className={styles.item}>
-        <StatusRing tone={agent.needsYou ? "attention" : "working"} label={agent.activity}>
-          {/* motion: Fixed parts */}
-          {summary === undefined ? null : <AgentMark agent={summary} size="sm" />}
-        </StatusRing>
-        <span className={styles.name}>{agent.name}</span>
-        <span className={agent.needsYou ? styles.stateWaits : styles.state}>
-          {/* A new state crossfades with the old one in place, as the working line's words do
-              (ADE motion, "Changing in place"). */}
-          <Presence as="span" fill contentKey={agent.activity}>
-            <span className={styles.stateWords}>{agent.activity}</span>
-          </Presence>
-        </span>
-        <span className={styles.time}>
-          {/* motion: Fixed parts */}
-          {agent.startedAtMs === null ? null : (
-            <FormattedMessage
-              id="conversation.working.elapsed"
-              values={runningForOf(now - agent.startedAtMs)}
-            />
-          )}
-        </span>
+      <p className={rows.under}>
+        <span className={rows.text}>{entry.wait.title}</span>
+        <span className={rows.time}>{waitWords.besideTitle(intl, entry.wait, now)}</span>
       </p>
     );
   };
   return (
     // No visible heading: the line it opens from already names who works, and a count of the rows
-    // not needing you also counted a waiting agent and missed a background one (pli_303c6d24).
+    // not needing you also counted a waiting agent (pli_303c6d24).
     <div
       className={styles.list}
       role="region"
-      aria-label={intl.formatMessage({ id: "conversation.working.listLabel" })}
+      aria-label={intl.formatMessage(
+        agents.every((agent) => agent.state === "waiting")
+          ? { id: "conversation.status.waitingListLabel" }
+          : { id: "conversation.working.listLabel" },
+      )}
     >
       {shown.map(({ item, leaving }) => (
         <LineAgentEntry key={item.key} arrived={arrives(item.key)} leaving={leaving}>
-          {item.agent === undefined ? <hr className={styles.divider} /> : row(item.agent)}
+          {row(item)}
         </LineAgentEntry>
       ))}
     </div>
   );
 }
 
-/** The time now, moving on while the list shows, so each agent's time grows. */
+/** The time now, moving on while the list shows, so each time in it grows. */
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

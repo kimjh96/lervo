@@ -6,6 +6,8 @@ import {
   documentFreshnessHeld,
   documentFreshnessPolicy,
   documentFreshnessSummaryStatus,
+  documentsUnjudgedForTheirNames,
+  type DocumentsUnjudgedForTheirNames,
   loadRepositoryKnowledgePolicy,
   sha256,
   type DocumentFreshnessCandidateV1,
@@ -17,7 +19,7 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
-import { evidenceRecoveryExhausted } from "./freshness-evidence-recovery.js";
+import { evidenceRecoveryCounts } from "./freshness-evidence-recovery.js";
 import {
   heldFreshnessCandidates,
   type HeldFreshnessCandidate,
@@ -46,6 +48,8 @@ export interface DocumentFreshnessStatusReport {
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
   codeNames?: FreshnessCycleState["codeNames"];
+  /** Additive (ADR-1070): documents never judged for their names, or why they are unknown. */
+  unjudgedNames?: DocumentsUnjudgedForTheirNames;
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
   summarySet?: DocumentFreshnessSummaryStatus | null;
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };
@@ -67,6 +71,8 @@ export interface DocumentFreshnessStatusReport {
     reasonCounts: Record<string, number>;
     /** Additive (ADR-1070): recoveries by what kept their evidence from being whole. */
     gapCounts: Record<string, number>;
+    /** Additive (ADR-1125): questions whose evidence was not whole, so a part of each is asked. */
+    narrowed?: number;
   };
   /** Additive (ADR-0561): findings Lervo holds as its own debt, oldest first. */
   debt?: Array<
@@ -91,7 +97,8 @@ export async function inspectDocumentFreshnessStatus(
   root: string,
   now: Date,
 ): Promise<DocumentFreshnessStatusReport> {
-  const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
+  const knowledgePolicy = await loadRepositoryKnowledgePolicy(root);
+  const policy = documentFreshnessPolicy(knowledgePolicy);
   const state = await knowledgeStoreViewInspectionRoot(root);
   const [candidates, holds, cycle] = await Promise.all([
     listFreshnessCandidates(state),
@@ -111,13 +118,10 @@ export async function inspectDocumentFreshnessStatus(
     enabled: policy.enabled,
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
     ...(cycle.codeNames === undefined ? {} : { codeNames: cycle.codeNames }),
+    unjudgedNames: await documentsUnjudgedForTheirNames(root, knowledgePolicy),
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
-      pending: Object.values(cycle.evidenceRecovery ?? {}).filter(
-        (item) => !evidenceRecoveryExhausted(item),
-      ).length,
-      exhausted: Object.values(cycle.evidenceRecovery ?? {}).filter(evidenceRecoveryExhausted)
-        .length,
+      ...evidenceRecoveryCounts(Object.values(cycle.evidenceRecovery ?? {})),
       reasonCounts: tally(Object.values(cycle.evidenceRecovery ?? {}).map((item) => item.reason)),
       gapCounts: tally(
         Object.values(cycle.evidenceRecovery ?? {}).flatMap((item) => [
@@ -371,9 +375,12 @@ export async function withDocumentFreshnessOwnerLock<T>(
   root: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  const result = await withRepositoryKnowledgeWorkerLock(root, async () =>
-    // A materialization journal, live or interrupted, owns repository bytes (ADR-0444, ADR-0465).
-    (await materializationTransactionState(root)) === "clear" ? run() : MATERIALIZATION_HELD,
+  const result = await withRepositoryKnowledgeWorkerLock(
+    root,
+    "freshness_owner_operation",
+    async () =>
+      // A materialization journal, live or interrupted, owns repository bytes (ADR-0444, ADR-0465).
+      (await materializationTransactionState(root)) === "clear" ? run() : MATERIALIZATION_HELD,
   );
   if (result.status === "processed" && result.result === MATERIALIZATION_HELD)
     throw new DocumentFreshnessOperationError(

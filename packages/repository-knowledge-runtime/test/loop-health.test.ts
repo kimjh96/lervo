@@ -188,7 +188,10 @@ it("reports a failed health refresh apart from a failed cycle", async () => {
   });
   try {
     await vi.advanceTimersByTimeAsync(0);
-    expect(onFailure.mock.calls).toEqual([[cycleError], [refreshError, "health_refresh"]]);
+    expect(onFailure.mock.calls).toEqual([
+      [cycleError, "convergence"],
+      [refreshError, "health_refresh"],
+    ]);
   } finally {
     await stop();
   }
@@ -294,6 +297,74 @@ it("refreshes health by its age bound while a long cycle runs, one refresh at a 
     await stop();
   }
 });
+
+it.each(["skipped", "rejected"] as const)(
+  "goes on after a %s cycle while a health refresh does not end (ADR-1110)",
+  async (kind) => {
+    vi.useFakeTimers();
+    vi.mocked(runResidentCycle).mockImplementation(async () => {
+      if (kind === "rejected") throw new Error("Observation failed");
+      return {
+        state: {
+          schemaVersion: 1,
+          fingerprint: null,
+          lastCycleAt: new Date().toISOString(),
+          lastResult: "waiting",
+          idleStreak: 0,
+        },
+        earliestAvailableAt: null,
+        observedAt: Date.now(),
+        outcome: { kind: "skipped" },
+      };
+    });
+    // It waits behind another repository's refresh and ends only a while after the resident's stop.
+    const refreshHealth = vi.fn(
+      (_movedAt: Date, ended: AbortSignal) =>
+        new Promise<void>((_resolve, reject) =>
+          ended.addEventListener("abort", () =>
+            setTimeout(() => reject(new Error("Stopped")), 1_000),
+          ),
+        ),
+    );
+    let change!: () => void;
+    const onFailure = vi.fn();
+    const stop = startAutonomousKnowledgeWorker({
+      storage: {
+        paths: { repositoryRoot: "/fixture" },
+        manifest: { projectId: "prj_fixture" },
+      } as unknown as ProjectStorage,
+      workerId: "resident",
+      provider: "codex",
+      admissionDirectory: admissionDirectory(),
+      subscribe: (notify) => {
+        change = notify;
+        return () => undefined;
+      },
+      wakeDebounceMilliseconds: 1_000,
+      refreshHealth,
+      onFailure,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      for (let cycles = 2; cycles <= 7; cycles += 1) {
+        change();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(runResidentCycle).toHaveBeenCalledTimes(cycles);
+      }
+      expect(refreshHealth).toHaveBeenCalledTimes(1);
+    } finally {
+      const stopped = vi.fn();
+      const stopping = stop().then(stopped);
+      // The stop itself still waits for it, so nothing uses the store after its caller closes it.
+      await vi.advanceTimersByTimeAsync(999);
+      expect(stopped).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await stopping;
+      vi.mocked(runResidentCycle).mockReset();
+    }
+    expect(onFailure).not.toHaveBeenCalledWith(expect.anything(), "health_refresh");
+  },
+);
 
 it("arms a bounded number of timers while a long cycle runs past a moved head's deadline (ADR-0602)", async () => {
   // A real checkout, so the projection key is computable and only the moving head differs.

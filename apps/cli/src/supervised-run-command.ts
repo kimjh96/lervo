@@ -4,12 +4,12 @@ import {
   supervisedManagedExecutionFields,
   supervisedManagedRetryCausality,
 } from "@lervo/work-controller";
-import type { CliIo, CliServices } from "./types.js";
+import type { CliIo, CommandServices } from "./types.js";
 
 export async function runSupervisedManagedCommand(
   root: string,
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   try {
     if (io.stdin === undefined) throw new Error("Standard input is required.");

@@ -15,6 +15,7 @@ import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
 import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
+import { failedPromptAnswer } from "./terminal-prompt-answer.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { answerReenteredStop } from "./terminal-stop-decision.js";
 import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
@@ -25,12 +26,11 @@ import {
 } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import {
-  endedWithEveryReplyRules,
   everyReplyEndingFor,
   everyReplyEndingInTime,
   type LoadedEveryReplyEnding,
 } from "./terminal-every-reply-rules.js";
-import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
+import { hookFailureNotRecorded, recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import {
   attachTerminalWorkspace,
@@ -42,6 +42,7 @@ import { answerWithoutTurn, isTurnlessInput } from "./terminal-turnless-hook.js"
 import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
+import { isProviderNotice } from "./terminal-knowledge-reading.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { writtenTextAtStop } from "./written-text-stop.js";
@@ -169,6 +170,7 @@ async function answerFailedTurnHook(
   error: unknown,
   failed: {
     io: CliIo;
+    provider: TerminalIntegrationProvider;
     input: { event: "UserPromptSubmit" | "Stop" };
     startedAt: number;
     timing: ReturnType<typeof budgetTerminalStages>;
@@ -199,7 +201,7 @@ async function answerFailedTurnHook(
       ...failure,
       policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
     }),
-  ).catch(() => undefined);
+  ).catch((unrecorded: unknown) => io.stderr(hookFailureNotRecorded(failure, unrecorded)));
   // A delivered context stays delivered; a failure after it loses only its records. A
   // `Stop` answered at capture already handed the answer that waits for its judgment.
   if (served.answered) return 0;
@@ -210,7 +212,7 @@ async function answerFailedTurnHook(
       failure.failureReason,
       failed.workspaceBinding,
     );
-    io.stdout(promptAnswer(endedWithEveryReplyRules(degraded, await everyReply)));
+    io.stdout(promptAnswer(failedPromptAnswer(failed.provider, degraded, await everyReply)));
   } else io.stdout(HOOK_NO_ANSWER);
   return 0;
 }
@@ -225,6 +227,7 @@ async function answerPreparedPrompt(
   const additionalContext = await prepareAndRecordTerminalPrompt({
     ...prompt,
     stderr: io.stderr,
+    ...(io.awaited === undefined ? {} : { awaited: io.awaited }),
     ...(answer === undefined
       ? {}
       : {
@@ -303,7 +306,7 @@ async function executeTerminalHookCommand(
           evidenceRoot: root,
           executionRoot,
           hook: "prompt",
-          form: "full",
+          form: isProviderNotice(provider, input.prompt!) ? "titles" : "full",
           now: new Date(occurredAt),
           deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
         });
@@ -365,6 +368,7 @@ async function executeTerminalHookCommand(
     } catch (error) {
       return await answerFailedTurnHook(error, {
         io,
+        provider,
         input,
         startedAt,
         timing,
@@ -378,7 +382,7 @@ async function executeTerminalHookCommand(
     }
   } catch (error) {
     const failure = terminalHookFailureRecord(error);
-    await recordRejectedIngress(io.cwd, timing, failure, startedAt);
+    await recordRejectedIngress(io.cwd, timing, failure, startedAt, io.stderr);
     // ADR-0635: unreadable input never blocks a prompt or forces a Stop to continue; a claim is
     // refused instead (ADR-0652). The failure is recorded above.
     io.stderr(`Lervo terminal integration failed (${failure.failureReason}).\n`);

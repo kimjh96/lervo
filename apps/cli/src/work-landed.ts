@@ -9,7 +9,6 @@ import {
   DEFAULT_BRANCH_REFS,
   heldByDefaultBranch,
   within,
-  type CallsAnswered,
 } from "./work-default-branch.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
 import { runGit } from "./workspace-base-git.js";
@@ -50,10 +49,15 @@ interface LandedOne {
   readonly misses: readonly LandedMiss[];
 }
 
-/** How an approved commit lands with a result commit, as {@link landedBy} judges the pair. */
-type LandedPair = "rebased_copy" | "carrier" | "none";
+/** How an approved commit relates to a result commit, as {@link landedBy} judges the pair. */
+type LandedPair = "rebased_copy" | "holds_result" | "none";
 
-/** Judgments kept while the default branch's tips and history stay (pli_552afa3b). */
+/** Whether every Git call a judgment made answered; a call that did not sets `all` to false. */
+interface CallsAnswered {
+  all: boolean;
+}
+
+/** Judgments kept while the repository's history stays (pli_552afa3b). */
 export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
 
 /**
@@ -188,24 +192,6 @@ async function isRebasedCopy(
   return answered(await changedLines(root, base.trim(), approved), judged) === change.lines;
 }
 
-/**
- * Whether the approved commit carries `commit` in its history and the default branch holds it: the
- * result landed as part of it, so its approval covers the result (pli_7b9dc1e7). On 2026-12-08
- * #1514 landed 13126c77b, the approved child of the result f4b5c5bb0, and a look gave the reviewer
- * a review of 13126c77b..f4b5c5bb0. A later commit the default branch does not hold covers nothing,
- * since the result landed without it; a pair Git cannot read counts nothing.
- */
-async function isLandedCarrier(
-  root: string,
-  commit: string,
-  later: string,
-  at: RefAnswersAt | null,
-  judged: CallsAnswered,
-): Promise<boolean> {
-  if (answered(await within(root, commit, later), judged) !== true) return false;
-  return answered(await heldByDefaultBranch(root, later, at, judged), judged) === true;
-}
-
 /** The change a merge lands, read once for all approved commits and only when one is judged. */
 type ChangeOnce = () => Promise<{ readonly change: MergeChange | null; readonly all: boolean }>;
 
@@ -214,14 +200,13 @@ async function landedPair(
   commit: string,
   approved: string,
   changeOf: ChangeOnce,
-  at: RefAnswersAt | null,
   judged: CallsAnswered,
 ): Promise<LandedPair> {
   const { change, all } = await changeOf();
   if (!all) judged.all = false;
   if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
     return "rebased_copy";
-  return (await isLandedCarrier(root, commit, approved, at, judged)) ? "carrier" : "none";
+  return answered(await within(root, commit, approved), judged) === true ? "holds_result" : "none";
 }
 
 /** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
@@ -259,11 +244,29 @@ async function judgedPairs(
       continue;
     }
     const judged = { all: true };
-    const pair = await landedPair(root, commit, other, changeOf, kept?.answers ?? null, judged);
+    const pair = await landedPair(root, commit, other, changeOf, judged);
     if (judged.all) kept?.keepPair(commit, other, pair);
     pairs.set(other, pair);
   }
   return pairs;
+}
+
+/**
+ * Those of `later`, commits that hold a result in their history, that the default branch holds: the
+ * result landed as part of them, so their approval covers it (pli_7b9dc1e7). On 2026-12-08 #1514
+ * landed 13126c77b, the approved child of the result f4b5c5bb0, and a look gave the reviewer a
+ * review of 13126c77b..f4b5c5bb0. A later commit the default branch does not hold covers nothing,
+ * since the result landed without it. It is asked at every look, for the branch moves.
+ */
+async function carriersOf(
+  root: string,
+  later: readonly string[],
+  at: RefAnswersAt | null,
+): Promise<string[]> {
+  const carriers: string[] = [];
+  for (const commit of later)
+    if ((await heldByDefaultBranch(root, commit, at)) === true) carriers.push(commit);
+  return carriers;
 }
 
 /**
@@ -273,7 +276,7 @@ async function judgedPairs(
  * holds that carries the commit. A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
  * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
- * while the default branch's tips and history stay (pli_552afa3b).
+ * while the repository's history stays, also when the default branch moves (pli_e8dcd090).
  */
 export async function landedBy(
   root: string,
@@ -295,10 +298,11 @@ export async function landedBy(
     const read = await judgedOne(root, commit, at);
     const others = candidates.filter((one) => one !== commit && !read.merged.includes(one));
     const pairs = await judgedPairs(root, commit, others, at);
+    const related = (as: LandedPair) => others.filter((one) => pairs.get(one) === as);
     const merged = [
       ...read.merged,
-      ...others.filter((one) => pairs.get(one) === "rebased_copy"),
-      ...others.filter((one) => pairs.get(one) === "carrier"),
+      ...related("rebased_copy"),
+      ...(await carriersOf(root, related("holds_result"), at?.answers ?? null)),
     ];
     if (merged.length > 0) landed.set(commit, merged);
     if (read.misses.length > 0) misses.set(commit, read.misses);

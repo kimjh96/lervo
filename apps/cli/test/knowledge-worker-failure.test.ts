@@ -19,6 +19,7 @@ it("names the changed source of a typed failure and shortens the repository root
       "/work/repo",
       stamp,
       conditions,
+      "convergence",
     ),
   ).toBe(
     lead +
@@ -36,6 +37,7 @@ it("keeps typed detail on one bounded line", () => {
     "/work/repo",
     stamp,
     conditions,
+    "convergence",
   );
   expect(
     line.startsWith(
@@ -59,6 +61,7 @@ it("says why Git ignored paths were unavailable instead of the bare code", () =>
       "/work/repo",
       stamp,
       conditions,
+      "convergence",
     ),
   ).toBe(
     lead +
@@ -81,28 +84,34 @@ it("names a failed health refresh as itself, not as failed convergence", () => {
   );
 });
 
-it("keeps native errors and invalid codes code-only", () => {
-  expect(
-    knowledgeWorkerFailureLine(
-      Object.assign(new Error("ENOENT: /Users/someone/private/file"), { code: "Not A Code" }),
-      "/work/repo",
-      stamp,
-      conditions,
-    ),
-  ).toBe(`${lead}Knowledge convergence failed in /work/repo: unclassified_failure${end}`);
+it("names an error without a code by its names alone, and the step it belongs to (ADR-1114)", () => {
+  const error = Object.assign(new Error("ENOENT: /Users/someone/private/file"), {
+    code: "Not A Code",
+    stack: "Error: ENOENT: /Users/someone/private/file\n    at readStore (/w/dist/a.js:1:2)",
+  });
+  expect(knowledgeWorkerFailureLine(error, "/work/repo", stamp, conditions, "memory_canon")).toBe(
+    `${lead}Check of agents' memory against owner rules failed in /work/repo: unclassified_failure (Error in readStore)${end}`,
+  );
   expect(
     knowledgeWorkerFailureLine(
       { code: "knowledge_source_unsafe" },
       "/work/repo",
       stamp,
       conditions,
+      "convergence",
     ),
   ).toBe(`${lead}Knowledge convergence failed in /work/repo: knowledge_source_unsafe${end}`);
 });
 
 it("labels a host resident scan failure that belongs to no checkout", () => {
   expect(
-    knowledgeWorkerFailureLine({ code: "repository_registry_invalid" }, "", stamp, conditions),
+    knowledgeWorkerFailureLine(
+      { code: "repository_registry_invalid" },
+      "",
+      stamp,
+      conditions,
+      "host_scan",
+    ),
   ).toBe(`${lead}Host knowledge resident scan failed: repository_registry_invalid${end}`);
 });
 
@@ -122,10 +131,16 @@ it("ends both kinds of Git time limit line with the load and the cycles", () => 
 
 it("writes a load and cycles it could not read as unknown", () => {
   expect(
-    knowledgeWorkerFailureLine({ code: "source_bytes_changed" }, "/work/repo", stamp, {
-      loadAverage: null,
-      cycles: null,
-    }),
+    knowledgeWorkerFailureLine(
+      { code: "source_bytes_changed" },
+      "/work/repo",
+      stamp,
+      {
+        loadAverage: null,
+        cycles: null,
+      },
+      "convergence",
+    ),
   ).toBe(
     `${lead}Knowledge convergence failed in /work/repo: source_bytes_changed [load unknown, cycles running unknown, waiting unknown]\n`,
   );

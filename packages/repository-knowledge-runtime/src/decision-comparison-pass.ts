@@ -42,13 +42,25 @@ import type {
 import { relationWebAtHead } from "./relation-web-at-head.js";
 
 /**
- * What each lane may spend in one UTC day. `requested` is a decision an agent just wrote, so it
- * goes first: its answer has to come before the merge. `backlog` is a merged record never compared.
- * A decision takes 1 to 11 calls, median 3.5 (60 decisions, 2026-12-25).
+ * `requested` is a decision an agent just wrote, so it goes first: its answer has to come before
+ * the merge. `backlog` is a merged record never compared.
  */
-const CALLS_PER_DAY = { requested: 240, backlog: 240 } as const;
+type DecisionComparisonLane = "requested" | "backlog";
 
-type DecisionComparisonLane = keyof typeof CALLS_PER_DAY;
+/**
+ * What a UTC day may spend. A requested decision may have all of it, and merged records nobody
+ * asked about at most half (ADR-1121): with a share of their own they were compared while requested
+ * decisions waited for the next day. A decision takes 1 to 11 calls, median 3.5 (60 decisions,
+ * 2026-12-25).
+ */
+const CALLS_PER_DAY = { all: 480, backlog: 240 } as const;
+
+/** Whether the day still has a call for a lane. */
+function dayHasCall(store: DecisionComparisonStore, day: string, lane: DecisionComparisonLane) {
+  const backlog = store.callsOn(day, "backlog");
+  if (store.callsOn(day, "requested") + backlog >= CALLS_PER_DAY.all) return false;
+  return lane === "requested" || backlog < CALLS_PER_DAY.backlog;
+}
 
 /** Why a pass asked nothing more. */
 export type DecisionComparisonEnd =
@@ -183,7 +195,7 @@ function nextQuestion({ run, due, unread }: ComparisonPass): NextQuestion | Noth
   let ended: NothingToAsk["ended"] = "none_due";
   for (const lane of ["requested", "backlog"] as const) {
     const open = due[lane].filter(({ hash }) => !settled.has(hash) && !unread.has(hash));
-    if (open.length > 0 && run.store.callsOn(utcDay(now), lane) >= CALLS_PER_DAY[lane]) {
+    if (open.length > 0 && !dayHasCall(run.store, utcDay(now), lane)) {
       ended = "budget_spent";
       moments.push(nextUtcDay(now));
       continue;

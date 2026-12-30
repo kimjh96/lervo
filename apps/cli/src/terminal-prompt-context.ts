@@ -29,6 +29,8 @@ export interface PreparedTerminalDocument {
 }
 
 export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordinates {
+  /** Marks the rules and memory the context carries as delivered; called as its answer goes out. */
+  markDelivered?: () => Promise<void>;
   /** Records the proposals the context shows; called once it was really shown. */
   contextShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
@@ -53,6 +55,8 @@ export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordin
   attention: OperatingAttentionReportV1;
   /** ADR-0549 learned notice placed in this turn, recorded as shown after the turn is prepared. */
   learnedNotice?: LearnedNoticeShown & { line: string };
+  /** ADR-0716 line of how the session's last turn changed the summary set; its newest set holds it. */
+  summaryChange?: string;
   /** ADR-1088 documents the session's last turn left unlinked, told once this turn is delivered. */
   unlinkedDocuments?: DocumentUnlinkedLine;
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */

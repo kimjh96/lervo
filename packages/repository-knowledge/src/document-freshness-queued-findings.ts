@@ -1,10 +1,6 @@
-import { promisify } from "node:util";
-
-import { execFile } from "@lervo/bounded-process";
-
-import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
 import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 import {
   recordResidentDocumentFreshnessSuspicions,
@@ -16,35 +12,61 @@ import {
   type DocumentFreshnessAnswerReading,
 } from "./document-freshness-unanswered.js";
 import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
-import { sha256 } from "./integrity.js";
 
 /**
- * ADR-0716 section 5: which queued suspicions are still open for the freshness stage, and what
- * each one names. Settlement by update reads Git; everything else is a function of the queue.
+ * ADR-0716 section 5: which queued suspicions wait for the freshness stage, and what each one
+ * names. `document-freshness-joined-suspicion.ts` decides which of them are still open.
  */
-const execute = promisify(execFile);
-const MAXIMUM_TEXT_BYTES = 1024 * 1024;
+
+type QueuedReason = QueuedDocumentFreshnessSuspicion["document"]["reasons"][number];
+
+const pathTarget = (reason: QueuedReason): string | null =>
+  reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
+
+/** The path whose change is the reason, or null when the reason is not a change of one path. */
+function reasonChangedPath(reason: QueuedReason): string | null {
+  // The named path, so a named directory expands to its changes between the two revisions.
+  if (reason.reason === "path_changed" || reason.reason === "linked_summary_changed")
+    return pathTarget(reason) ?? reason.via;
+  if (reason.reason === "path_removed" || reason.reason === "moved_target")
+    return pathTarget(reason);
+  return reason.reason === "package_removed" ? reason.via : null;
+}
+
+const sortedPaths = (paths: ReadonlyArray<string | null>): string[] =>
+  [...new Set(paths.filter((path): path is string => path !== null && path !== ""))].sort();
 
 /**
  * ADR-0716: the paths a queued suspicion names, so the evidence carries the diff of the change that
- * raised it and nothing else: the changed path or directory a path reason names, the removed or
- * moved target, and a removed package's directory.
+ * raised it and nothing else: the changed path or directory a path reason names, the linked summary
+ * document that changed (ADR-1119), the removed or moved target, and a removed package's directory.
  */
 export function suspicionChangedPaths(
   queued: QueuedDocumentFreshnessSuspicion | undefined,
 ): string[] {
-  const paths = new Set<string>();
-  for (const reason of queued?.document.reasons ?? []) {
-    const target = reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
-    // The named path, so a named directory expands to its changes between the two revisions.
-    if (reason.reason === "path_changed") paths.add(target ?? reason.via ?? "");
-    else if (reason.reason === "path_removed" || reason.reason === "moved_target")
-      paths.add(target ?? "");
-    else if (reason.reason === "package_removed" && reason.via !== null) paths.add(reason.via);
-  }
-  paths.delete("");
-  return [...paths].sort();
+  return sortedPaths((queued?.document.reasons ?? []).map(reasonChangedPath));
 }
+
+/**
+ * ADR-1117: the paths behind the reasons that are no change of one path, such as an amendment or a
+ * suspect linked document. No diff is sent for them, but the question is about what they hold.
+ */
+export function suspicionNamedPaths(
+  queued: QueuedDocumentFreshnessSuspicion | undefined,
+): string[] {
+  return sortedPaths(
+    (queued?.document.reasons ?? [])
+      .filter(
+        (reason) =>
+          documentFreshnessReasonAsks(reason.reason) && reasonChangedPath(reason) === null,
+      )
+      .flatMap((reason) => [pathTarget(reason), reason.via]),
+  );
+}
+
+/** Every path a queued suspicion's reasons name, whether its change is evidence or not. */
+export const suspicionPaths = (queued: QueuedDocumentFreshnessSuspicion): string[] =>
+  sortedPaths(queued.document.reasons.flatMap((reason) => [pathTarget(reason), reason.via]));
 
 /** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
 export interface DocumentFreshnessQueueHealth {
@@ -76,7 +98,8 @@ export interface DocumentFreshnessQueueHealth {
 
 /** The queue as the freshness stage reads it, with its health. */
 export interface DocumentFreshnessQueueReading {
-  queued: Map<string, QueuedDocumentFreshnessSuspicion>;
+  /** Every suspicion that waits, by document and newest first (ADR-1125). */
+  queued: Map<string, QueuedDocumentFreshnessSuspicion[]>;
   health: DocumentFreshnessQueueHealth;
 }
 
@@ -116,10 +139,13 @@ export async function queuedLivingSuspicions(input: {
     own: store.sets,
     agents: agentStore === null ? [] : agentStore.unreadable === null ? agentStore.sets : null,
   });
-  const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
+  const queued = new Map<string, QueuedDocumentFreshnessSuspicion[]>();
   for (const item of unanswered.queued)
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
-      queued.set(item.document.documentPath, item);
+      queued.set(item.document.documentPath, [
+        ...(queued.get(item.document.documentPath) ?? []),
+        item,
+      ]);
   const kept = unchecked.unreadable === null ? unchecked.changes : null;
   return {
     queued,
@@ -142,55 +168,13 @@ export async function queuedLivingSuspicions(input: {
   };
 }
 
-/** `sha256` of a document's bytes at a revision, or null when Git cannot read them there. */
-async function blobHash(root: string, revision: string, path: string): Promise<string | null> {
-  try {
-    const { stdout } = await execute(
-      "git",
-      ["--no-optional-locks", "-C", root, "cat-file", "blob", `${revision}:${path}`],
-      { encoding: "buffer", maxBuffer: MAXIMUM_TEXT_BYTES, timeout: 60_000, windowsHide: true },
-    );
-    return sha256(stdout);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * ADR-0716: a queued suspicion is settled when the document was updated after the change that
- * raised it (its bytes differ from those at the change's revision, or from the settled hash), or
- * when a verified no-change assessment of the current bytes came after it. When neither the
- * revision nor a settled hash gives the earlier bytes, the suspicion stays open.
- */
-export async function suspicionSettled(input: {
-  root: string;
-  suspicion: QueuedDocumentFreshnessSuspicion;
-  documentHash: string;
-  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
-}): Promise<boolean> {
-  const { suspicion, documentHash } = input;
-  const path = suspicion.document.documentPath;
-  const raisedOn =
-    (suspicion.headRevision === null
-      ? null
-      : await blobHash(input.root, suspicion.headRevision, path)) ??
-    suspicion.document.settlement?.documentHash ??
-    null;
-  if (raisedOn !== null && raisedOn !== documentHash) return true;
-  return input.assessments.some(
-    ({ assessment }) =>
-      assessment.documentPath === path &&
-      assessment.documentHash === documentHash &&
-      Date.parse(assessment.assessedAt) >= Date.parse(suspicion.occurredAt),
-  );
-}
-
 export function suspicionInput(
   queued: QueuedDocumentFreshnessSuspicion | undefined,
 ): DocumentFreshnessFindingSuspicionInput | null {
   if (queued === undefined) return null;
   return {
     baseRevision: queued.baseRevision,
+    raisedAt: queued.occurredAt,
     reasons: queued.document.reasons.map((reason) => ({
       reason: reason.reason,
       target: reason.target,

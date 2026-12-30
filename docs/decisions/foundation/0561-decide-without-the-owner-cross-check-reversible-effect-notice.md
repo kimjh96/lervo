@@ -9,6 +9,7 @@ Amended by: [ADR-0909](../knowledge/documents/freshness/0909-apply-freshness-edi
 Amended by: [ADR-0916](../operations/storage/0916-store-a-backup-copy-as-its-difference-from-what-the-effect-wrote.md) (a backup stores a large copy as its difference from what the effect wrote)
 Amended by: [ADR-0953](../knowledge/documents/capture/0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (the check finds the subject of the owner's words first, and intake gives it the owner's earlier messages), [ADR-0959](../knowledge/documents/capture/0959-keep-what-a-rule-check-compared-beside-the-rule.md) (the check answers with what it compared)
 Amended by: [ADR-0707](../knowledge/documents/capture/0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md), [ADR-0710](../knowledge/documents/capture/0710-close-held-captures-a-stored-rule-covers-or-that-only-settle-one-piece-of-work.md), [ADR-0809](../knowledge/documents/capture/0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md)
+Amended by: [ADR-1119](../knowledge/documents/freshness/answers/1119-give-a-repeated-document-question-the-change-and-the-reviewers-reason.md) (a no-change answer's disagreement passes on the reviewer's reason)
 Related: [ADR-0453 principal mandate](../coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md), [ADR-0560 core hardening](0560-remove-unused-subsystems-to-harden-the-core.md)
 
 ## Context

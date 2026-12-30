@@ -1,7 +1,9 @@
 //! What the core keeps of a session's words: the provider's own transcript, read page by page
 //! (`transcript.read`), and a message of the owner's (`message.read`).
 
-use lervo_session_core::ports::{Failure, FailureCode, TranscriptMark, TranscriptPage};
+use lervo_session_core::ports::{
+    Failure, FailureCode, PageAnswerer, TranscriptMark, TranscriptPage,
+};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
@@ -65,35 +67,36 @@ impl CoreLink {
         let generation = self
             .current_advertiser_of(DECODER_PEER_ORIGIN, COMMAND_DEADLINE)
             .await;
+        let mut asked = Vec::new();
         if let Some(generation) = generation {
-            request["peerOrigin"] = Value::from(true);
+            asked.push("peerOrigin");
             // That process also names who sent a delivered turn when it advertised so (pli_79b5ffe8).
             if self.advertised_by(generation, DECODER_PEER_SENDER) {
-                request["peerSender"] = Value::from(true);
+                asked.push("peerSender");
             }
             // The same marks a live decoder gives, so a rebuilt index holds as many.
             if self.advertised_by(generation, DECODER_HELD_ANSWERS) {
-                request["heldAnswers"] = Value::from(true);
+                asked.push("heldAnswers");
             }
         }
         // A core that resumes reads is newer than one that names where a turn came from.
         let resumes =
             generation.is_some_and(|generation| self.advertised_by(generation, TRANSCRIPT_RESUME));
-        match after {
-            Some(_) if !resumes => {
-                return Ok(TranscriptPage {
-                    after_lost: true,
-                    ..TranscriptPage::empty()
-                });
-            }
-            Some(after) => {
-                request["resume"] = Value::from(true);
-                request["after"] = Value::from(after);
-            }
-            None if resumes => request["resume"] = Value::from(true),
-            None => {}
+        if resumes {
+            asked.push("resume");
+        } else if after.is_some() {
+            return Ok(TranscriptPage {
+                after_lost: true,
+                ..TranscriptPage::empty()
+            });
         }
-        let (answer, _) = self
+        if let Some(after) = after {
+            request["after"] = Value::from(after);
+        }
+        for field in &asked {
+            request[*field] = Value::from(true);
+        }
+        let (answer, run) = self
             .ask_on(request, COMMAND_DEADLINE, generation, false)
             .await?;
         match answer {
@@ -109,6 +112,7 @@ impl CoreLink {
                     settled: resume.settled,
                 }),
                 after_lost: page.after_lost == Some(true),
+                answered_by: Some(PageAnswerer { run, asked }),
             }),
             CoreLinkResponse::CoreFailedResponse(response) => {
                 Err(failures::from_core(&response.code, None))

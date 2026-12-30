@@ -8,9 +8,14 @@ import {
   listOpenDocumentFreshnessSuspicions,
 } from "../src/document-freshness-confirmation.js";
 import {
-  documentFreshnessConnected,
+  connectionDocumentsOfWeb,
   documentFreshnessUnconnected,
+  type ConnectionDocuments,
+  type ConnectionEdge,
 } from "../src/document-freshness-connection.js";
+import { storedConnectionDocuments } from "../src/document-freshness-connection-store.js";
+import { readStoredRelationWeb } from "../src/relation-web-store-schema.js";
+import { writeRelationWebStore } from "../src/relation-web-store.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
 import { parseDocumentHeader } from "../src/document-header-grammar.js";
 import {
@@ -93,16 +98,30 @@ describe("ADR-0716 suspicion queue", () => {
     ).toEqual(["docs/a.md", "docs/c.md"]);
   });
 
-  it("queues a turn end's entry no second Stop settled once its grace passes", () => {
+  it("queues a turn end's entry no second Stop settled once its grace passes, before the older ones", () => {
     const older = set("41", "2026-12-01T00:00:00.000Z", [
       document("docs/a.md", settled("queued", "2026-12-01T00:00:00.000Z")),
     ]);
     const abandoned = set("42", "2026-12-03T11:00:00.000Z", [document("docs/a.md", null)]);
     expect(
       queuedDocumentFreshnessSuspicions([older, abandoned], now).map((item) => item.suspicionSetId),
-    ).toEqual([abandoned.suspicionSetId]);
+    ).toEqual([abandoned.suspicionSetId, older.suspicionSetId]);
     const open = set("43", "2026-12-04T11:00:00.000Z", [document("docs/a.md", null)]);
     expect(queuedDocumentFreshnessSuspicions([older, open], now)).toEqual([]);
+  });
+
+  it("reads every one that waits, newest first, up to the entry that settles the document", () => {
+    const at = (day: number) => `2026-12-0${day}T00:00:00.000Z`;
+    const queued = (id: string, day: number) =>
+      set(id, at(day), [document("docs/a.md", settled("queued", at(day)))]);
+    const settling = set("52", at(2), [document("docs/a.md", settled("updated", at(2)))]);
+    const beside = queued("53", 2);
+    const sets = [queued("51", 1), settling, beside, queued("54", 3), queued("55", 4)];
+    expect(
+      queuedDocumentFreshnessSuspicions(sets, now).map((item) =>
+        Number(item.suspicionSetId.slice(-2)),
+      ),
+    ).toEqual([55, 54, 53]);
   });
 
   it("lets the newest set naming a document decide it", () => {
@@ -444,12 +463,17 @@ describe("ADR-0716 header grammar and policy", () => {
 });
 
 describe("ADR-0716 document_unconnected", () => {
-  it("separates documents a code change reaches from those it never reaches", () => {
+  it("separates documents a code change reaches from those it never reaches", async () => {
     const web = buildRelationWeb({
       documents: [
         { path: "docs/a.md", content: "# A\n\nRun `src/a.ts`.\n", role: "canonical_documents" },
         { path: "docs/b.md", content: "# B\n\nUses @lervo/core.\n", role: "canonical_documents" },
         { path: "docs/c.md", content: "# C\n\nSee [A](a.md).\n", role: "canonical_documents" },
+        {
+          path: "docs/old.md",
+          content: "---\nstatus: superseded\n---\n\n# Old\n",
+          role: "canonical_documents",
+        },
         {
           path: "docs/decisions/0001-d.md",
           content: "# ADR-0001: D\n",
@@ -463,11 +487,41 @@ describe("ADR-0716 document_unconnected", () => {
       archiveScopes: [],
       observedRevision: null,
     }).web;
-    expect(documentFreshnessConnected(web, "docs/a.md")).toBe(true);
-    expect(documentFreshnessConnected(web, "docs/b.md")).toBe(true);
-    expect(
-      documentFreshnessUnconnected(web, (path) => !path.startsWith("docs/decisions/")),
-    ).toEqual(["docs/c.md"]);
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    const store = join(root, "relation-web.sqlite");
+    writeRelationWebStore(store, web, new Date().toISOString(), []);
+    const asked: string[] = [];
+    const unconnected = (documents: ConnectionDocuments) =>
+      documentFreshnessUnconnected(
+        {
+          documents: documents.documents,
+          edgesOf: (path) => (asked.push(path), documents.edgesOf(path)),
+        },
+        ({ path, historical }) => !historical && !path.startsWith("docs/decisions/"),
+      );
+    expect(unconnected(connectionDocumentsOfWeb(web))).toEqual(["docs/c.md"]);
+    asked.length = 0;
+    const stored = readStoredRelationWeb(store, (database) =>
+      unconnected(storedConnectionDocuments(database)),
+    );
+    expect(stored).toEqual(["docs/c.md"]);
+    // Edges of records and historical documents are never read.
+    expect(asked.sort()).toEqual(["docs/a.md", "docs/b.md", "docs/c.md"]);
+  });
+
+  it("counts a strong edge of the document's own only", () => {
+    const own = { kind: "names_path", from: "path:docs/a.md", to: "path:src/a.ts" } as const;
+    const unconnected = (edge: ConnectionEdge) =>
+      documentFreshnessUnconnected(
+        { documents: [{ path: "docs/a.md", historical: false }], edgesOf: () => [edge] },
+        () => true,
+      );
+    expect(unconnected({ ...own, strength: "strong" })).toEqual([]);
+    expect(unconnected({ ...own, strength: "weak" })).toEqual(["docs/a.md"]);
+    expect(unconnected({ ...own, from: "path:docs/b.md", strength: "strong" })).toEqual([
+      "docs/a.md",
+    ]);
   });
 
   it("aggregates into one finding with the count and at most 8 paths", () => {

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what a `problem` verdict leaves in memory), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (why lessons miss where they apply)
-Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
+Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure), [ADR-1074](1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (lessons on the file itself come before a folder's, and a named file is also looked for where the sender stands)
 Related: [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), [ADR-0701](../0701-take-agent-memory-from-work-records-not-from-reading-turns.md), pli_34cf6939707a412bbeb7ffe1
 
 ## Context
@@ -43,4 +43,4 @@ The review's record and commit are evidence, not anchors: an anchor would mark t
 
 ## Verification
 
-Tests cover the parts, the files, the author, the order before an edit, the start, and the notes. On the installed build, over the first 5.1 days, 193 of 266 judged corrections repeated an earlier mistake (72.6%), against 138 of 196 (70.4%) before, so repeats did not fall ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)). The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
+Tests cover the parts, the files, the author, the order before an edit, the start, and the notes. On the installed build, over the 7 days from 2026-12-23T00:17Z, 281 of 400 judged corrections repeated an earlier mistake (70.2%), against 138 of 196 (70.4%) before: a difference of -0.2 points, with a 95% range from -8.0 to +7.6, so no fall was found ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)). 15 more corrections could not be judged. One model judged both windows. The lesson was seldom what was missing. Of the 281 repeats, 259 had it delivered in full before the result was handed in: 86 only before that work began, 68 during it without being named as used, and 105 during it and named as used. Of the other 22, 13 were never delivered, 6 were kept only after the result, and 3 had none. Whether a lesson came before the wrong line was written, and whether one named as used was applied, is not known.

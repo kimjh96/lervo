@@ -19,20 +19,12 @@ import {
 import { handOnAgentWork } from "./agent-work-retirement.js";
 import { agentContextUsage, runAgentContextCommand } from "./agent-context-command.js";
 import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-command.js";
-import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
-import { agentMemoryReadUsage, runAgentMemoryReadCommand } from "./agent-memory-read-command.js";
-import {
-  agentMemoryReportUsage,
-  runAgentMemoryReportCommand,
-} from "./agent-memory-report-command.js";
-import {
-  agentMemoryPromoteUsage,
-  runAgentMemoryPromoteCommand,
-} from "./agent-memory-promote-command.js";
+import { runAgentMemoryAction } from "./agent-memory-actions.js";
+import { agentMemoryActionsUsage } from "./agent-memory-usage.js";
 import { agentLivenessUsage, runAgentLivenessCommand } from "./agent-liveness-command.js";
 import { hireAgent } from "./agent-hire.js";
 import { moveAgentToRole } from "./agent-role-move.js";
-import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { clearAgentMark, setAgentMark } from "./core-link-agent-marks.js";
 import type { CliIo } from "./types.js";
@@ -54,10 +46,7 @@ export const agentUsage = [
   agentLivenessUsage,
   agentContextUsage,
   agentMandateUsage,
-  agentMemoryUsage,
-  agentMemoryReadUsage,
-  agentMemoryReportUsage,
-  agentMemoryPromoteUsage,
+  agentMemoryActionsUsage,
 ].join("\n");
 
 function role(value: string | undefined): string {
@@ -324,35 +313,11 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
   role: roleAction,
 };
 
-/** Every `lervo agent memory` action, as a missing or unknown action shows them. */
-const agentMemoryCommandsUsage = [
-  agentMemoryUsage,
-  agentMemoryReadUsage,
-  agentMemoryReportUsage,
-  agentMemoryPromoteUsage,
-].join("\n");
-
 export async function runAgentCommand(args: string[], io: CliIo): Promise<number> {
   if (args[0] === "mandate") return runAgentMandateCommand(args.slice(1), io);
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
   if (args[0] === "instructions") return runAgentInstructionsCommand(args.slice(1), io);
-  if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
-    return runAgentMemoryPromoteCommand(args.slice(1), io);
-  if (args[0] === "memory") {
-    if (["show", "recall", "usage"].includes(args[1] ?? ""))
-      return runAgentMemoryReadCommand(args.slice(1), io);
-    if (args[1] === "record") return runAgentMemoryCommand(args.slice(1), io);
-    if (args[1] === "report") return runAgentMemoryReportCommand(args.slice(1), io);
-    // A missing or unknown action names every memory action, not record's alone (pli_8398ad8b).
-    writeCommandError(
-      io,
-      new CommandUsageError(
-        "Specify a memory action: record, show, recall, usage, report, promote, or retire.",
-      ),
-      { usage: agentMemoryCommandsUsage },
-    );
-    return 1;
-  }
+  if (args[0] === "memory") return runAgentMemoryAction(args.slice(1), io);
   if (["heartbeat", "inspect"].includes(args[0] ?? ""))
     return await runAgentLivenessCommand(args, io);
   const parsed = parseAgentArguments(args);

@@ -7,7 +7,7 @@ const rule = (text: string, selector: string) =>
   new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(text)?.[1] ?? "";
 
 describe("a status line's dot", () => {
-  it("says the line's state with one dot that breathes, stands amber, or stands faint (owner, 2026-12-07)", () => {
+  it("says the line's state with one dot that breathes, stands amber, or leaves its place empty (owner, 2026-12-07)", () => {
     const sheet = readFileSync(
       join(import.meta.dirname, "../src/LineDot/LineDot.module.css"),
       "utf8",
@@ -27,8 +27,10 @@ describe("a status line's dot", () => {
     expect(rule(sheet, '\\.dot\\[data-tone="attention"\\]')).toContain(
       "background: var(--color-status-needs-you);",
     );
-    expect(rule(sheet, '\\.dot\\[data-strength="faint"\\]')).toContain(
-      "opacity: var(--motion-breathe-min-opacity);",
+    expect(rule(sheet, '\\.dot\\[data-strength="none"\\]')).toContain("opacity: 0;");
+    // A dot that goes keeps its color until it is gone.
+    expect(rule(sheet, '\\.dot\\[data-tone="none"\\]')).toContain(
+      "transition-delay: var(--motion-duration-change);",
     );
   });
 });

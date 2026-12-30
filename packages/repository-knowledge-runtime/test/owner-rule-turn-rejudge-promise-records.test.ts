@@ -13,7 +13,9 @@ import {
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
+  dropWork,
   finishWork,
+  handWork,
   TURN_PROMISE_REQUIREMENT_ID,
   type OwnerRuleTurnEvidence,
   type WorkAgent,
@@ -25,6 +27,8 @@ import {
   type OwnerRuleTurnResidentAsk,
 } from "../src/owner-rule-turn-rejudge-cycle.js";
 import { readTurnJudgments, writeTurnJudgments } from "../src/owner-rule-turn-judgments.js";
+import { readSendBackRecord } from "../src/owner-rule-send-back-store.js";
+import { lastWorkChange, workBroughtSince } from "../src/turn-promise-open-work.js";
 import { moveWork } from "../src/work-record-store.js";
 
 const roots: string[] = [];
@@ -43,6 +47,55 @@ const agent = (name: string): WorkAgent => ({
 });
 const [yuna, juno] = [agent("yuna"), agent("juno")];
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
+
+/** The records an agent was brought since. */
+const brought = (...input: Parameters<typeof workBroughtSince>) =>
+  workBroughtSince(...input).map(({ itemId }) => itemId);
+
+/** Juno's unchecked turn, ended at `ended`, whose last message promises the merge. */
+async function uncheckedTurn(storage: ProjectStorage, session = false) {
+  const root = storage.paths.repositoryRoot;
+  const path = resolve(root, "session.jsonl");
+  const message = { id: "m1", model: "m", content: [{ type: "text", text: "Merging #12." }] };
+  await writeFile(path, `${JSON.stringify({ type: "assistant", message })}\n`);
+  const now = new Date(at(10));
+  await writeTurnJudgments(
+    root,
+    [
+      {
+        turnKey: "t1",
+        at: ended.toISOString(),
+        updatedAt: ended.toISOString(),
+        agentId: juno.agentId,
+        sessionDigest: "s",
+        turnDigest: "d",
+        provider: "claude",
+        ...(session ? { session: { id: "session-1", conversationId: "wsp_room" } } : {}),
+        judge: null,
+        status: "unchecked",
+        reason: "timeout",
+        rules: [],
+        violations: [],
+        transcript: { path, start: 0, end: (await readFile(path)).length },
+      },
+    ],
+    { now, waitMs: 1_000 },
+  );
+  return { root, now };
+}
+
+/** The resident's judgment of the turn, as `ask` answers. */
+const rejudge = (storage: ProjectStorage, now: Date, ask: OwnerRuleTurnResidentAsk) =>
+  runOwnerRuleTurnRejudgeCycle(
+    {
+      storage,
+      provider: "claude",
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => now,
+    },
+    { ask, rules: async () => [] },
+  );
 
 async function project(): Promise<ProjectStorage> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-promise-records-"));
@@ -131,43 +184,9 @@ it("judges a turn the resident reads late against the records open when it ended
   record(storage, id(1), "Review #11", at(-30), at(-10));
   // Open when the turn ended, and closed before the resident judged it, because the merge was done.
   record(storage, id(2), "Merge #12", at(-20), at(5));
-  const root = storage.paths.repositoryRoot;
-  const path = resolve(root, "session.jsonl");
-  const message = { id: "m1", model: "m", content: [{ type: "text", text: "Merging #12." }] };
-  await writeFile(path, `${JSON.stringify({ type: "assistant", message })}\n`);
-  const now = new Date(at(10));
-  await writeTurnJudgments(
-    root,
-    [
-      {
-        turnKey: "t1",
-        at: ended.toISOString(),
-        updatedAt: ended.toISOString(),
-        agentId: juno.agentId,
-        sessionDigest: "s",
-        turnDigest: "d",
-        provider: "claude",
-        judge: null,
-        status: "unchecked",
-        reason: "timeout",
-        rules: [],
-        violations: [],
-        transcript: { path, start: 0, end: (await readFile(path)).length },
-      },
-    ],
-    { now, waitMs: 1_000 },
-  );
+  const { root, now } = await uncheckedTurn(storage);
   const seen: OwnerRuleTurnEvidence["openWork"][] = [];
-  const result = await runOwnerRuleTurnRejudgeCycle(
-    {
-      storage,
-      provider: "claude",
-      signal: new AbortController().signal,
-      liveWorkPending: async () => false,
-      now: () => now,
-    },
-    { ask: judge(seen), rules: async () => [] },
-  );
+  const result = await rejudge(storage, now, judge(seen));
   expect(result).toEqual({ status: "judged", turnKey: "t1" });
   expect(seen).toEqual([
     [
@@ -186,4 +205,95 @@ it("judges a turn the resident reads late against the records open when it ended
     violations: [],
     rules: [{ ruleId: TURN_PROMISE_REQUIREMENT_ID, result: "kept" }],
   });
+});
+
+it("keeps with a promise it sends back the records it read, by which a later one is told (ADR-1118)", async () => {
+  const storage = await project();
+  record(storage, id(1), "Review #11", at(-30), at(-10));
+  const { root, now } = await uncheckedTurn(storage, true);
+  const through = lastWorkChange(storage)!;
+  // A record opened while the judgment runs is not among those it read.
+  let opened = false;
+  const answer = judge([]);
+  await rejudge(storage, now, async (...call) => {
+    if (!opened) record(storage, id(2), "Merge #12", at(9), at(9));
+    opened = true;
+    return answer(...call);
+  });
+  const sent = await readSendBackRecord(root, {
+    provider: "claude",
+    providerSessionId: "session-1",
+  });
+  expect(sent?.sendBacks).toMatchObject([
+    {
+      ruleId: TURN_PROMISE_REQUIREMENT_ID,
+      promise: {
+        agentId: juno.agentId,
+        endedAt: ended.toISOString(),
+        through,
+        quotes: ["Merging #12."],
+      },
+    },
+  ]);
+  expect(brought(storage, juno.agentId, through)).toEqual([id(2)]);
+  expect(brought(storage, juno.agentId, lastWorkChange(storage)!)).toEqual([]);
+  expect(brought(storage, "agt_orin", through)).toEqual([]);
+});
+
+it("tells a record handed to the agent since, and not one that only moved (ADR-1118)", async () => {
+  const storage = await project();
+  const terms = { itemId: id(3), by: yuna, title: "Merge #12", doneWhen: "Merged", after: [] };
+  const move = (decide: Parameters<typeof moveWork>[1], minutes: number) =>
+    expect(moveWork(storage, decide, { now: at(minutes) }).ok).toBe(true);
+  move((ledger) => assignWork(ledger, { ...terms, to: juno, now: at(1) }), 1);
+  const through = lastWorkChange(storage)!;
+  const result = { commit: null, branch: null, verdict: null, messageDigest: null };
+  const done = { itemId: id(3), by: juno, turnItemId: id(3), result, now: at(2) };
+  move((ledger) => finishWork(ledger, done), 2);
+  expect(brought(storage, juno.agentId, through)).toEqual([]);
+  const orin = agent("orin");
+  move((ledger) => handWork(ledger, { itemId: id(3), by: yuna, to: orin }), 3);
+  expect(brought(storage, orin.agentId, through)).toEqual([id(3)]);
+});
+
+it("checks a promise with the records of other conversations the judgment did not read (ADR-1118)", async () => {
+  const storage = await project();
+  const terms = { by: yuna, title: "Merge #12", doneWhen: "Merged", after: [], now: at(-20) };
+  const elsewhere = { ...juno, workspaceId: "wsp_elsewhere" };
+  moveWork(
+    storage,
+    (ledger) => assignWork(ledger, { ...terms, itemId: id(4), to: elsewhere, parentId: null }),
+    { now: at(-20) },
+  );
+  const { root, now } = await uncheckedTurn(storage, true);
+  const seen: OwnerRuleTurnEvidence["openWork"][] = [];
+  const answer = judge(seen);
+  const checkedWith: string[][] = [];
+  await rejudge(storage, now, async (entry, call) => {
+    if (call.stage === "judge") return answer(entry, call);
+    const { untrustedOpenWork } = call.request as unknown as {
+      untrustedOpenWork: OwnerRuleTurnEvidence["openWork"];
+    };
+    checkedWith.push(untrustedOpenWork.map(({ itemId }) => itemId));
+    return { status: "answered", value: { schemaVersion: 1, verdict: "no_violation" } };
+  });
+  expect(seen).toEqual([[]]);
+  expect(checkedWith).toEqual([[id(4)]]);
+  expect(await readTurnJudgments(root, now)).toMatchObject([{ status: "judged", violations: [] }]);
+});
+
+it("does not bring a record cancelled since, and brings one finished since (ADR-1118)", async () => {
+  const storage = await project();
+  const through = lastWorkChange(storage)!;
+  record(storage, id(5), "Merge #12", at(1), at(2));
+  expect(workBroughtSince(storage, juno.agentId, through)).toMatchObject([
+    { itemId: id(5), state: "finished since" },
+  ]);
+  const terms = { by: yuna, to: juno, title: "Merge #13", doneWhen: "Merged", after: [] };
+  const move = (decide: Parameters<typeof moveWork>[1], minutes: number) =>
+    expect(moveWork(storage, decide, { now: at(minutes) }).ok).toBe(true);
+  move((ledger) => assignWork(ledger, { ...terms, itemId: id(6), now: at(3) }), 3);
+  expect(brought(storage, juno.agentId, through)).toEqual([id(5), id(6)]);
+  move((ledger) => dropWork(ledger, { itemId: id(6), by: yuna, aside: false }), 4);
+  expect(brought(storage, juno.agentId, through)).toEqual([id(5)]);
 });
