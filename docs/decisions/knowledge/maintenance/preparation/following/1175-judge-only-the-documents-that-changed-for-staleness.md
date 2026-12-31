@@ -13,7 +13,7 @@ A lint judges for each document whether a connected path changed since the docum
 
 ## Decision
 
-A lint that keeps its Git histories also keeps what it judged of each document, in the cache `staleness-judgments` beside them. The next lint judges only the documents that this cache does not answer for. `packages/repository-knowledge/src/kept-staleness-judgments.ts` owns the cache.
+A lint that keeps its Git histories also keeps what it judged of each document, in the cache `staleness-judgments` beside them. The next lint judges only the documents that this cache does not answer for. `packages/repository-knowledge/src/kept-staleness-judgments.ts` owns the cache, and `packages/repository-knowledge/src/document-drift-lint.ts` gives it the digest of what the judgments rest on.
 
 A kept judgment is taken only when all of these are the same as when it was made:
 
@@ -53,6 +53,8 @@ CPU time of the lint in ms, after the scan, in the two clones. Source bundles, e
 
 The first four rows ran an earlier state of this change, and the last four the final code. In the last four both builds reported the same number of issues, 8 and 95. The larger clone holds more documents than the evaluation's limit of 4,096, so there the rest is not judged in either build.
 
+A second measurement, by the reviewer on another clone with 12,533 files, took the builds in turns. One edited document went from 542 to 623 ms down to 331 to 368 ms (four runs each). After a commit it saw no gain: 655 and 701 ms before, 695 and 704 ms after. The last two rows above are therefore no evidence that a lint after a commit became faster.
+
 The time in an installed release is unknown.
 
 ## Limits
@@ -62,6 +64,7 @@ The time in an installed release is unknown.
 - A change of the excluded paths, a generated path, a normalization record, or a name at the root also has every document judged again.
 - The list of documents is still walked once, to look up each judgment and to count.
 - Documents with a review answer are judged on every lint, so that part grows with their number. `pli_7205ca9b57a1fcd55a06ab93` holds the work on keeping those too.
+- Git gives one answer, `missing`, for a path that a commit does not have and for an object that this repository does not hold. The second is no property of the commit, yet a judgment made from it is kept until HEAD moves. Two ways there are known: a repository that lost an object, and a partial clone linted with `GIT_NO_LAZY_FETCH=1`. In this repository only the call that looks for the objects of a knowledge view (`packages/repository-knowledge-runtime/src/knowledge-store-view-base-commit.ts`) sets that variable, for itself. A partial clone whose remote cannot be reached fails in Git, and nothing is kept.
 
 ## Alternatives
 
