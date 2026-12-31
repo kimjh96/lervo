@@ -7,7 +7,6 @@ import {
   type CycleEnding,
   type CycleFindings,
 } from "./cycle-steps.js";
-import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -214,7 +213,6 @@ function cycleContexts(input: KnowledgeWorkerCycleInput) {
     contextFor,
     upgradePreemption,
     boundaries: workerCycleBoundaries(input),
-    practiceContext: { ...callContext, providerQuantum, now: () => new Date() },
   };
 }
 
@@ -253,7 +251,6 @@ async function runKnowledgeWorkerCycle(
         withProcessCostScope("owner_turns", () =>
           runOwnerTurnCaptureWork({ ...ownerTurnInput, mustYield }),
         ),
-      observePractice: () => runPracticeLearningCycle(contexts.practiceContext, "observe"),
       mustYield,
       yieldReason: () => yieldReasonOf(input),
     });
@@ -320,7 +317,6 @@ async function runConvergenceOwnerCycle(given: {
     findings,
     kept,
     providerQuantum,
-    practiceContext: contexts.practiceContext,
     reviewContext: context,
     freshnessContext: {
       ...contexts.upgradePreemption,
