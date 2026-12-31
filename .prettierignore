@@ -40,13 +40,13 @@ apps/ade/src/i18n/generated/
 /docs/architecture/search-and-context/composition.md
 # sha256:89d53bd32c260e43387657b90c66c64dd4bf9894f209123ca44025b83fa9ef53
 /docs/architecture/search-and-context/composition/adapter-authorization.md
-# sha256:c507585312f34fb61de468fd2533cc60519c829b88e95dc2b6a479832c9789cd
+# sha256:7601fb56c23cd4ca06598ac7f9a9ed333cd5ede126cf7d348bb84127a1575118
 /docs/architecture/search-and-context/composition/contract.md
-# sha256:7470dff11881be68612053433a38e3cb2a722afdd62953b55272abcbb2fc0ca0
+# sha256:d63122d2587c64a99bffbccfb8a19fff15916b8ffe6fe10b0fdf4a3ab8477e2e
 /docs/architecture/search-and-context/composition/operational-resolution.md
-# sha256:6d6fc3e6f2fbfd06cf7ade34e8702b42892acbc8755fad861d7741f8b2482464
+# sha256:26c80f2546d213d0d236bbb00b255c5a591926e728fde65d889fb5d2f625d9e5
 /docs/architecture/search-and-context/composition/repository-knowledge-ranking.md
-# sha256:4bf2d6502ba363a0cd1660423cf0cc47d4e3d5bfddddb956385b08c76a5e434b
+# sha256:dc354e23afe113d7d63903d3c6e34ac454263e76f25e65c5e7b6d766c6c9e85f
 /docs/architecture/search-and-context/composition/terminal-projection.md
 # sha256:ed155a2d5dcee6c423f483c8ec362949cd931ac31d504cb6d04b82612ef23735
 /docs/architecture/search-and-context/evidence.md
