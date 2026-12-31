@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
+Amended by: [ADR-1179](1179-pass-a-waiter-that-does-not-take-its-turn.md) (a wait behind a silent waiter ends)
 Related: [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md) (the signal-driven wait this holds open)
 
 ## Context

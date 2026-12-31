@@ -666,7 +666,8 @@ it("keeps the holder it last saw when lock contention hides it, so the retry is 
   const held = (nonce: string) => ({
     admitted: false,
     holder: { nonce, presence: null, expiresAt: 0 },
-    ahead: null,
+    ahead: [],
+    outOfReach: false,
     legacy: true,
   });
   expect(observedHolder(held("first"), null)).toBe("first");

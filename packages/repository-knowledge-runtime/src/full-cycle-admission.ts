@@ -102,6 +102,8 @@ export async function acquireFullCycleAdmission(input: {
   signal: AbortSignal;
   directory?: string;
   pollMilliseconds?: number;
+  /** ADR-1179: how long a waiter ahead has to take a free slot, and then to answer a wake for it. */
+  answerMilliseconds?: number;
   priority?: FullCycleAdmissionPriority;
   /**
    * ADR-0576: how long `release()` retries lock contention. By default it retries until the
@@ -154,6 +156,9 @@ export async function acquireFullCycleAdmission(input: {
         : { step: input.priority }),
       signal: input.signal,
       pollMilliseconds,
+      ...(input.answerMilliseconds === undefined
+        ? {}
+        : { answerMilliseconds: input.answerMilliseconds }),
       presence: presenceToken,
       wakes: presenceToken === null ? null : wakes,
       ...(input.onWait === undefined ? {} : { onWait: input.onWait }),

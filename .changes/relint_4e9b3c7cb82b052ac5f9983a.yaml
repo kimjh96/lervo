@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4e9b3c7cb82b052ac5f9983a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Go past a waiting process that does not take the free knowledge cycle slot, so one stuck or scratch process no longer stops knowledge upkeep of every repository, and show such a slot in the convergence status"

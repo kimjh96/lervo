@@ -24,13 +24,24 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** A row's process: its presence when it has one, else its pid (an earlier release). */
+/**
+ * A row's process: its presence when it has one, else its pid (an earlier release). `out_of_reach`
+ * lives, but its presence stands in another state directory or namespace, so no wake gets to it from
+ * here and its exit is not seen (ADR-1179).
+ */
+async function rowStanding(row: {
+  owner_pid?: unknown;
+  presence?: unknown;
+}): Promise<"alive" | "out_of_reach" | "gone"> {
+  const lives = () => alive(Number(row.owner_pid));
+  if (typeof row.presence !== "string") return lives() ? "alive" : "gone";
+  const probe = await probeProcessPresence(row.presence);
+  if (probe === "unknown") return lives() ? "out_of_reach" : "gone";
+  return probe;
+}
+
 export async function rowAlive(row: { owner_pid?: unknown; presence?: unknown }): Promise<boolean> {
-  if (typeof row.presence === "string") {
-    const probe = await probeProcessPresence(row.presence);
-    return probe === "alive" || (probe === "unknown" && alive(Number(row.owner_pid)));
-  }
-  return alive(Number(row.owner_pid));
+  return (await rowStanding(row)) !== "gone";
 }
 
 /** What an attempt saw, so the waiter knows which signals can end its wait. */
@@ -38,8 +49,10 @@ export interface AdmissionAttempt {
   admitted: boolean;
   /** The holder's presence and lease expiry while it holds; null when free. */
   holder: { nonce: string; presence: string | null; expiresAt: number } | null;
-  /** The presence of the waiter just ahead, if any. */
-  ahead: string | null;
+  /** The presences of the waiters ahead, the one just ahead last. */
+  ahead: readonly string[];
+  /** ADR-1179: the holder or a waiter ahead sends no signal to here, which only a retry can observe. */
+  outOfReach: boolean;
   /** A holder or waiter of an earlier release is present, which only a retry can observe. */
   legacy: boolean;
 }
@@ -56,12 +69,23 @@ export async function tryAcquireOrWait(
   try {
     const db = (connection.db ??= await database(input.directory));
     const holder = sqliteRow(db.prepare(HOLDER).get());
-    const holderLives = holder === undefined ? false : await rowAlive(holder);
+    const holderStanding = holder === undefined ? "gone" : await rowStanding(holder);
     const dead: string[] = [];
-    for (const row of sqliteRows(db.prepare(WAITERS).all()))
-      if (row.nonce !== input.nonce && typeof row.presence === "string" && !(await rowAlive(row)))
-        dead.push(String(row.nonce));
-    return tryAcquire(db, { ...input, probedHolder: holder?.nonce ?? null, holderLives, dead });
+    const outOfReach = new Set<string>();
+    if (holderStanding === "out_of_reach") outOfReach.add(String(holder!.nonce));
+    for (const row of sqliteRows(db.prepare(WAITERS).all())) {
+      if (row.nonce === input.nonce || typeof row.presence !== "string") continue;
+      const standing = await rowStanding(row);
+      if (standing === "gone") dead.push(String(row.nonce));
+      if (standing === "out_of_reach") outOfReach.add(String(row.nonce));
+    }
+    return tryAcquire(db, {
+      ...input,
+      probedHolder: holder?.nonce ?? null,
+      holderLives: holderStanding !== "gone",
+      dead,
+      outOfReach,
+    });
   } catch (error) {
     if (isSqliteLockContention(error)) return null;
     throw identifiedFailure(error);
@@ -124,6 +148,9 @@ function tryAcquire(
     probedHolder?: unknown;
     holderLives?: boolean;
     dead?: readonly string[];
+    outOfReach?: ReadonlySet<string>;
+    /** ADR-1179: a waiter ahead that has not asked since then loses this turn, never its place. */
+    silentSince?: number | null;
   },
 ): AdmissionAttempt {
   db.exec("BEGIN IMMEDIATE");
@@ -160,13 +187,15 @@ function tryAcquire(
     );
     const queue = sqliteRows(db.prepare(`${WAITERS} ORDER BY w.since, w.nonce`).all());
     const position = queue.findIndex((row) => row.nonce === input.nonce);
-    const admitted = !held && position === 0;
+    const ahead = queue.slice(0, position);
+    const silentSince = input.silentSince ?? null;
+    const admitted =
+      !held && ahead.every((row) => silentSince !== null && Number(row.heartbeat) < silentSince);
     if (admitted) {
       insertHolder(db, input);
       db.prepare("DELETE FROM waiters WHERE nonce=?").run(input.nonce);
     }
     db.exec("COMMIT");
-    const ahead = position > 0 ? queue[position - 1]! : null;
     return {
       admitted,
       holder:
@@ -177,7 +206,10 @@ function tryAcquire(
               expiresAt: Number(holder.expires_at),
             }
           : null,
-      ahead: ahead !== null && typeof ahead.presence === "string" ? ahead.presence : null,
+      ahead: ahead.flatMap((row) => (typeof row.presence === "string" ? [row.presence] : [])),
+      outOfReach: [...(held ? [holder!] : []), ...ahead].some(
+        (row) => input.outOfReach?.has(String(row.nonce)) === true,
+      ),
       // Mixed versions only: a holder or waiter of an earlier release either blocks this waiter
       // without a signal or deletes rows by heartbeat age, so this waiter keeps retrying, which
       // refreshes its heartbeat, until none is left.

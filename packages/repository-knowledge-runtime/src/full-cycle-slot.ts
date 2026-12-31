@@ -13,6 +13,7 @@ import {
   WAITERS,
 } from "./full-cycle-admission-queue.js";
 import { database, DATABASE_NAME, type FullCycleStep } from "./full-cycle-admission-store.js";
+import { ANSWER_MILLISECONDS } from "./full-cycle-admission-silence.js";
 import { FULL_CYCLE_HOLD_BOUND_MILLISECONDS } from "./full-cycle-hold-bound.js";
 import { PRIORITY_ADVANCE_MILLISECONDS } from "./full-cycle-admission-wait.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
@@ -27,13 +28,29 @@ export interface FullCycleSlotHolder {
   step: FullCycleStep | null;
 }
 
+/** ADR-1179: a live waiter that did not ask for the slot when it last came free. */
+export interface SilentFullCycleWaiter {
+  /** As the holder's: null when it is none of the roots the reader named. */
+  repositoryRoot: string | null;
+  pid: number;
+  lastAskedAt: number;
+}
+
 /**
- * - `free`: nothing holds the admission, or this host never used it.
+ * - `free`: nothing holds the admission and nobody waits for it, or this host never used it.
+ * - `untaken`: nothing holds it though somebody waits: for a moment as it passes on, or for as long
+ *   as the waiters do not ask for it (ADR-1179).
  * - `held`: a live holder holds it.
  * - `unreadable`: the admission database could not be reached or read, so the holder is unknown.
  */
 export type FullCycleSlotReading =
   | { status: "free" }
+  | {
+      status: "untaken";
+      waiting: number;
+      waitingSince: number;
+      silent: SilentFullCycleWaiter[];
+    }
   | {
       status: "held";
       holder: FullCycleSlotHolder;
@@ -45,11 +62,15 @@ export type FullCycleSlotReading =
        * work that has to end first. An upgrade has no such bound.
        */
       pastBound: boolean;
+      silent: SilentFullCycleWaiter[];
     }
   | { status: "unreadable"; code: string };
 
 /** The step an upgrade's admission records for itself (ADR-0960). */
 const UPGRADE_STEP: FullCycleAdmissionPriority = "upgrade";
+
+/** A waiter had this long to ask for a free slot, by itself and then on another waiter's wake. */
+const SILENT_AFTER_MILLISECONDS = 2 * ANSWER_MILLISECONDS;
 
 /** An upgrade registers its turn a year back; this is when it really started to wait. */
 function waitStart(since: number, now: number): number {
@@ -85,31 +106,47 @@ export async function readFullCycleSlot(input: {
     const db = await database(directory);
     try {
       const holder = sqliteRow(db.prepare(HOLDER).get());
-      if (
-        holder === undefined ||
-        Number(holder.expires_at) <= input.now ||
-        !(await rowAlive(holder))
-      )
-        return { status: "free" };
+      const held =
+        holder !== undefined && Number(holder.expires_at) > input.now && (await rowAlive(holder));
+      const rootOf = (hash: string) =>
+        input.repositoryRoots.find((root) => fullCycleRepositoryHash(root) === hash) ?? null;
+      const waits: number[] = [];
+      const silent: SilentFullCycleWaiter[] = [];
+      // Whoever still waits asked when the slot last came free, which is before this hold began.
+      const askedBy = (held ? Number(holder.acquired_at) : input.now) - SILENT_AFTER_MILLISECONDS;
+      for (const row of sqliteRows(
+        db
+          .prepare(`${WAITERS} WHERE p.presence IS NOT NULL OR w.heartbeat>=? ORDER BY w.since`)
+          .all(input.now - WAITER_STALE_MILLISECONDS),
+      )) {
+        if (!(await rowAlive(row))) continue;
+        waits.push(waitStart(Number(row.since), input.now));
+        const lastAskedAt = Number(row.heartbeat);
+        if (lastAskedAt < askedBy)
+          silent.push({
+            repositoryRoot: rootOf(String(row.repository_hash)),
+            pid: Number(row.owner_pid),
+            lastAskedAt,
+          });
+      }
+      if (!held)
+        return waits.length === 0
+          ? { status: "free" }
+          : {
+              status: "untaken",
+              waiting: waits.length,
+              waitingSince: Math.min(...waits),
+              silent,
+            };
       const step = sqliteRow(
         db.prepare("SELECT step, since FROM holder_step WHERE nonce=?").get(String(holder.nonce)),
       );
-      const waits: number[] = [];
-      for (const row of sqliteRows(
-        db
-          .prepare(`${WAITERS} WHERE p.presence IS NOT NULL OR w.heartbeat>=?`)
-          .all(input.now - WAITER_STALE_MILLISECONDS),
-      ))
-        if (await rowAlive(row)) waits.push(waitStart(Number(row.since), input.now));
       const repositoryHash = String(holder.repository_hash);
       const heldSince = Number(holder.acquired_at);
       return {
         status: "held",
         holder: {
-          repositoryRoot:
-            input.repositoryRoots.find(
-              (root) => fullCycleRepositoryHash(root) === repositoryHash,
-            ) ?? null,
+          repositoryRoot: rootOf(repositoryHash),
           repositoryHash,
           heldSince,
           step: step === undefined ? null : { name: String(step.step), since: Number(step.since) },
@@ -120,6 +157,7 @@ export async function readFullCycleSlot(input: {
           waits.length > 0 &&
           step?.step !== UPGRADE_STEP &&
           input.now - heldSince >= FULL_CYCLE_HOLD_BOUND_MILLISECONDS,
+        silent,
       };
     } finally {
       db.close();
