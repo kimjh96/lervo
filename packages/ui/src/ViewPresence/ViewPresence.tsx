@@ -123,14 +123,18 @@ export class ViewPresence extends Component<Props, State> {
   }
 
   override componentDidUpdate(_previous: Props, before: State, left: Left | null): void {
-    const { stage } = this.state;
+    const { names, stage } = this.state;
+    // What still leaves starts again in the commit that shows what follows it, not as that is asked
+    // for: a frame can paint between the two, and the copies were that far ahead (pli_73f36a21).
+    if (names ? !before.names : stage === "shows" && unseen(before.stage)) this.restart();
     if (left?.kind === "view") this.changed(left.ghost);
     // Asked in a commit after the change's own: by then the new view has begun to open what it
     // shows, so a place that waits has said so.
     else if (unseen(stage) && this.waiting.size === 0) this.cross();
     else if (stage === "changes") this.setState({ stage: "waits" });
     else if (stage === "shows" && unseen(before.stage)) this.endArrival();
-    if (left?.kind === "wait") this.waited(left.ghost);
+    // What named the wait leaves as a copy, with the copies that still left as it came.
+    if (left?.kind === "wait") this.stands(left.ghost);
   }
 
   /**
@@ -152,7 +156,6 @@ export class ViewPresence extends Component<Props, State> {
       this.cross();
       return;
     }
-    this.restart();
     this.setState({ names: true });
   };
 
@@ -160,16 +163,8 @@ export class ViewPresence extends Component<Props, State> {
   private readonly cross = (): void => {
     clearTimeout(this.limit);
     if (!this.mounted || !unseen(this.state.stage)) return;
-    // Behind what names the wait, the copies still leave: they start again once it is held too.
-    if (!this.state.names) this.restart();
     this.setState({ stage: "shows", arriving: "changed", names: false });
   };
-
-  /** What named the wait leaves as a copy, with the copies that still left as it came. */
-  private waited(ghost: Ghost | null): void {
-    this.restart();
-    this.stands(ghost);
-  }
 
   private stands(ghost: Ghost | null): void {
     this.setState((state) => ({
@@ -177,6 +172,7 @@ export class ViewPresence extends Component<Props, State> {
     }));
   }
 
+  /** Starts the copies that still leave again, on the clock of what comes in this commit. */
   private restart(): void {
     restartLeavingOf(this.current.current?.parentElement ?? null);
   }

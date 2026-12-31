@@ -29,6 +29,10 @@ const NAMED_BY_MS = 480;
 const APART = 0.02;
 /** Read past the rows' coming for the crossing and what follows it. */
 const FOLLOWED_MS = 500;
+/** Picked again as the words leave, and slow again: by when its words come, two copies stand. */
+const AGAIN_AS_WORDS_LEAVE = [{ readyMs: 700, nextMs: 760 }, { readyMs: 600 }];
+/** How many frames a busy page paints before it renders what it was asked to. */
+const RENDERS_LATE_BY = 3;
 /** A change no rows ever follow, before the one that stays. */
 const PASSED_MS = 100;
 
@@ -106,6 +110,30 @@ const followChanges = (page, theme, steps) =>
     [theme, steps, ENDED, FOLLOWED_MS],
   );
 
+/**
+ * Has the page paint `RENDERS_LATE_BY` frames before it renders each update, as a busy one does now
+ * and then. React's scheduler asks for its turn by a message.
+ */
+const renderLate = (page) =>
+  page.evaluate((frames) => {
+    const post = MessagePort.prototype.postMessage;
+    globalThis.__posted = post;
+    MessagePort.prototype.postMessage = function (...message) {
+      const after = (left) =>
+        left === 0
+          ? post.apply(this, message)
+          : requestAnimationFrame(() => {
+              after(left - 1);
+            });
+      after(frames);
+    };
+  }, RENDERS_LATE_BY);
+
+const renderAtOnce = (page) =>
+  page.evaluate(() => {
+    MessagePort.prototype.postMessage = globalThis.__posted;
+  });
+
 /** Every frame shows one whole conversation: the old one, the new one, or the two as they cross. */
 function assertAddsUpToOne(frames, scene) {
   const least = frames.reduce((a, b) => (a.old + a.now <= b.old + b.now ? a : b));
@@ -141,8 +169,8 @@ function assertOneScreen(frames, scene) {
   assert.ok(frames.at(-1).now > 0.99, `${scene}: the new one ends at ${frames.at(-1).now}`);
 }
 
-/** The checks of a conversation changed to before its rows are read, in `theme`. */
-export const viewWaitChecks = (theme) => [
+/** The next conversation comes before the wait is named: the old one stands until then. */
+const standsUntilReady = (theme) => [
   [
     `a conversation left stands until the next one has its rows, and the two cross, in ${theme}`,
     async (page) => {
@@ -220,6 +248,10 @@ export const viewWaitChecks = (theme) => [
       }
     },
   ],
+];
+
+/** The next conversation comes later than that, or fails: the words show in between. */
+const namesTheWait = (theme) => [
   [
     `past the wait the words alone show, and the whole conversation comes as they leave, in ${theme}`,
     async (page) => {
@@ -267,6 +299,23 @@ export const viewWaitChecks = (theme) => [
     },
   ],
   [
+    `a slow conversation picked as the words leave has them come in as the others go, in ${theme}`,
+    async (page) => {
+      await show(page, ENDED, theme);
+      await renderLate(page);
+      try {
+        const frames = await followChanges(page, theme, AGAIN_AS_WORDS_LEAVE);
+        assertOneScreen(frames, `${theme}, picked as the words leave`);
+        assert.ok(
+          frames.some(({ step, words }) => step === 1 && words > 0.99),
+          `${theme}: the second wait was never named`,
+        );
+      } finally {
+        await renderAtOnce(page);
+      }
+    },
+  ],
+  [
     `an open that fails ends the wait before and after it is named, in ${theme}`,
     async (page) => {
       for (const readyMs of [100, 800]) {
@@ -307,3 +356,6 @@ export const viewWaitChecks = (theme) => [
     },
   ],
 ];
+
+/** The checks of a conversation changed to before its rows are read, in `theme`. */
+export const viewWaitChecks = (theme) => [...standsUntilReady(theme), ...namesTheWait(theme)];
