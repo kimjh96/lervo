@@ -43,6 +43,7 @@ export {
   type EventStoreChannelIssue,
   type LocalProcessIdentity,
 } from "@lervo/event-store-sqlite";
+export { onWatchGap, watchDirectory } from "./directory-watch.js";
 export {
   watchChangeToken,
   type ChangeTokenChannel,

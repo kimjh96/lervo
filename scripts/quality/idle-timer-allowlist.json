@@ -103,6 +103,12 @@
       "reason": "An exit wait whose connection failed for a reason that proves nothing (EMFILE, EAGAIN, a full backlog) retries from one second doubling to five minutes, reported as attention; a held connection otherwise waits with no timer (ADR-0602)."
     },
     {
+      "path": "packages/project-storage/src/directory-watch.ts",
+      "kind": "rearm",
+      "count": 1,
+      "reason": "One look after a directory watch opened or closed, and one more when another did meanwhile; armed only by an opening or a closing, never while idle (ADR-1166)."
+    },
+    {
       "path": "packages/project-storage/src/published-file-lock.ts",
       "kind": "loop",
       "count": 1,
@@ -233,12 +239,6 @@
       "kind": "rearm",
       "count": 1,
       "reason": "The ADR-0602 deadline primitive: one timer for the earliest known deadline, re-armed only when a deadline is set or fires, never with none."
-    },
-    {
-      "path": "packages/repository-knowledge-runtime/src/resident-file-watch.ts",
-      "kind": "loop",
-      "count": 1,
-      "reason": "One look after an ancestor watch is armed for a missing directory, once the macOS event stream is surely running; armed only while a watched directory is missing (ADR-0602)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/resident-health-writer.ts",
