@@ -27,7 +27,24 @@ jobs:
       max-parallel: 20
       matrix:
         round: [1]
-        name: [fast, build, mid-1, mid-2, high-1, high-2, high-3, high-4, high-5, high-6, high-7, high-8, high-9, high-10, long-1]
+        name:
+          [
+            fast,
+            build,
+            mid-1,
+            mid-2,
+            high-1,
+            high-2,
+            high-3,
+            high-4,
+            high-5,
+            high-6,
+            high-7,
+            high-8,
+            high-9,
+            high-10,
+            long-1,
+          ]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
