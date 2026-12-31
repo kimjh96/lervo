@@ -2590,7 +2590,10 @@ describe("the whole text of a call told in a shorter form", () => {
     await offers.clear(digest(at.juno));
     expect(await at.run(at.juno, "list", ROOT)).toMatchObject({
       code: 1,
-      error: { code: "work_call_not_kept" },
+      error: {
+        code: "work_call_not_kept",
+        message: expect.stringContaining(`no call for ${ROOT} that this turn can still read`),
+      },
     });
     expect(await at.run(at.juno, "list", "nothing")).toMatchObject({
       code: 1,
