@@ -49,4 +49,11 @@ describe("headerRelationsHeld", () => {
     expect(held(base, document(added), current)).toBe(false);
     expect(held(base, base, current)).toBe(false);
   });
+
+  it("does not hold when the proposal also changes what a line of its base says", () => {
+    const limit = (seconds: number) => line("Amends", "0009", ` (the limit is ${seconds} seconds)`);
+    const current = document(limit(5) + line("Amended by", "0002", " (said another way)"));
+    expect(held(document(limit(5)), document(limit(5) + added), current)).toBe(true);
+    expect(held(document(limit(5)), document(limit(8) + added), current)).toBe(false);
+  });
 });

@@ -8,7 +8,10 @@ import {
 import { sha256, type DocumentFreshnessCandidateV1 } from "@lervo/repository-knowledge";
 
 import { inspectDocumentProposals } from "./knowledge-proposal-lifecycle.js";
-import { DOCUMENT_PROPOSAL_EVENT } from "./knowledge-store-document-proposal.js";
+import {
+  DOCUMENT_PROPOSAL_EVENT,
+  documentProposalEventId,
+} from "./knowledge-store-document-proposal.js";
 
 const EVENT_PAGE = 256;
 /** The code of a store or a repository that did not read, when its failure carried none. */
@@ -33,25 +36,33 @@ export type FreshnessFixPlaces =
   ({ status: "read" } & FreshnessFixCounts) | { status: "unread"; inView: number; code: string };
 
 type Place = Exclude<keyof FreshnessFixCounts, "inView">;
-interface End {
+/** What an event records of one proposal, as far as a fix's place needs it. */
+interface ProposalStep {
   at: number;
-  place: Place;
+  proposalId: string;
+  state: string;
+  reasonCode?: string;
+  nextProposalId?: string;
 }
 
 /** Where an event says its proposal's document came to rest; null when it says nothing of it. */
-function endOf(payload: { state?: string; reasonCode?: string }): Place | null {
-  if (payload.state === "applied") return "onBaseBranch";
-  if (payload.state === "declined") return "declined";
-  if (payload.state !== "ended" || payload.reasonCode === "carried") return null;
-  return payload.reasonCode === "already_held" ? "onBaseBranch" : "ended";
+function endOf({ state, reasonCode }: ProposalStep): Place | null {
+  if (state === "applied") return "onBaseBranch";
+  if (state === "declined") return "declined";
+  if (state !== "ended") return null;
+  return reasonCode === "already_held" ? "onBaseBranch" : "ended";
 }
 
 /**
- * The ends recorded since `oldest`, by document, newest first. An applied fix leaves the view's
- * state 30 days after its last change (`pruneFreshnessState`), so this never reads further back.
+ * What was recorded of each document's proposals since `since`, oldest first. An applied fix leaves
+ * the view's state 30 days after its last change (`pruneFreshnessState`), so this never reads
+ * further back.
  */
-function endsSince(storage: Pick<KnowledgeStoreStorage, "events">, oldest: number) {
-  const ends = new Map<string, End[]>();
+function proposalHistories(
+  storage: Pick<KnowledgeStoreStorage, "events">,
+  since: number,
+): Map<string, ProposalStep[]> {
+  const histories = new Map<string, ProposalStep[]>();
   let beforeSeq: number | undefined;
   for (;;) {
     const page = storage.events.listNewestFirst!({
@@ -59,18 +70,48 @@ function endsSince(storage: Pick<KnowledgeStoreStorage, "events">, oldest: numbe
       limit: EVENT_PAGE,
       ...(beforeSeq === undefined ? {} : { beforeSeq }),
     });
-    for (const event of page) {
-      const at = Date.parse(event.occurredAt);
-      if (at < oldest) return ends;
-      const payload = event.payload as Parameters<typeof endOf>[0] & { documentPathDigest: string };
-      const place = endOf(payload);
-      if (place === null) continue;
-      const known = ends.get(payload.documentPathDigest) ?? [];
-      ends.set(payload.documentPathDigest, [...known, { at, place }]);
+    const within = page.filter(({ occurredAt }) => Date.parse(occurredAt) >= since);
+    for (const { occurredAt, payload } of within) {
+      const { documentPathDigest, ...step } = payload as Omit<ProposalStep, "at"> & {
+        documentPathDigest: string;
+      };
+      const known = histories.get(documentPathDigest);
+      const recorded = { ...step, at: Date.parse(occurredAt) };
+      if (known === undefined) histories.set(documentPathDigest, [recorded]);
+      else known.push(recorded);
     }
-    if (page.length < EVENT_PAGE) return ends;
+    if (page.length < EVENT_PAGE || within.length < page.length) break;
     beforeSeq = page.at(-1)!.seq;
   }
+  for (const steps of histories.values()) steps.reverse();
+  return histories;
+}
+
+/**
+ * Where the fix made at `at` came to rest, or the proposal that still carries it; null when none was
+ * stored for it. A document can have an older proposal beside the fix's own, and that one's end says
+ * nothing of the fix (Nari, pli_980dea13), so this follows one proposal: the first stored since the
+ * fix, and each that a carried end names.
+ */
+function followFix(
+  steps: readonly ProposalStep[],
+  at: number,
+): { place: Place } | { proposalId: string } | null {
+  let proposalId: string | null = null;
+  for (const step of steps) {
+    if (proposalId === null) {
+      if (step.state === "stored" && step.at >= at) proposalId = step.proposalId;
+      continue;
+    }
+    if (step.proposalId !== proposalId) continue;
+    if (step.state === "ended" && step.nextProposalId !== undefined) {
+      proposalId = step.nextProposalId;
+      continue;
+    }
+    const place = endOf(step);
+    if (place !== null) return { place };
+  }
+  return proposalId === null ? null : { proposalId };
 }
 
 /** The fixes the view holds as applied, with when each was. */
@@ -88,10 +129,7 @@ export function appliedFreshnessFixes(
     }));
 }
 
-/**
- * The place of each fix: the first end its document's proposal had after the fix, else the
- * proposal the store still holds since then, else unknown.
- */
+/** The place of each fix: the end of its proposal, else the proposal the store still holds. */
 export async function readFreshnessFixPlaces(
   storage: KnowledgeStoreStorage,
   checkoutRoot: string,
@@ -108,15 +146,22 @@ export async function readFreshnessFixPlaces(
   };
   if (fixes.length === 0) return counts;
   const { proposals } = await inspectDocumentProposals(storage, checkoutRoot);
-  const ends = endsSince(storage, Math.min(...fixes.map(({ at }) => at)));
+  const held = new Map(
+    proposals.map(({ itemId, pending }) => [documentProposalEventId(itemId), pending]),
+  );
+  const histories = proposalHistories(storage, Math.min(...fixes.map(({ at }) => at)));
+  const heldPlace = (proposalId: string): Place => {
+    const pending = held.get(proposalId);
+    return pending === undefined ? "unknown" : pending ? "waiting" : "overtaken";
+  };
   for (const { documentPath, at } of fixes) {
-    const end = ends.get(sha256(documentPath))?.findLast((item) => item.at >= at);
-    const held = proposals.filter(
-      ({ path, storedAt }) => path === documentPath && Date.parse(storedAt) >= at,
-    );
-    const place: Place =
-      end?.place ??
-      (held.some(({ pending }) => pending) ? "waiting" : held.length > 0 ? "overtaken" : "unknown");
+    const followed = followFix(histories.get(sha256(documentPath)) ?? [], at);
+    const place =
+      followed === null
+        ? "unknown"
+        : "place" in followed
+          ? followed.place
+          : heldPlace(followed.proposalId);
     counts[place] += 1;
   }
   return counts;

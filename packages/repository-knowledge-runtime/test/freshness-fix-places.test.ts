@@ -14,13 +14,14 @@ import {
   OVERTAKEN_PROPOSAL_REST_MS,
   reviewOvertakenDocumentProposals,
 } from "../src/knowledge-proposal-overtaken.js";
+import { harvestKnowledgeStoreView } from "../src/knowledge-store-view-harvest.js";
 import {
   activateEventWriter,
   isolateKnowledgeStoreState,
   withStore,
 } from "./knowledge-store-checkout-fixture.js";
 import { git, write } from "./knowledge-store-migration-fixture.js";
-import { harvestOnly, moved, now, sync } from "./knowledge-store-view-fixture.js";
+import { harvestOnly, moved, now, proposalEnds, sync } from "./knowledge-store-view-fixture.js";
 
 isolateKnowledgeStoreState();
 
@@ -28,6 +29,8 @@ const TEXT = "# Page\n\nFirst line.\n\nMiddle line.\n\nLast line.\n";
 const FIXED = TEXT.replace("First", "Fixed");
 const EDITED = TEXT.replace("Last", "Edited");
 const CLASHING = TEXT.replace("First", "Owner's");
+const linked = (note: string) =>
+  TEXT.replace("# Page\n", `# Page\n\nAmended by: [ADR-0002](decisions/0002-b.md) (${note})\n`);
 const FIXED_AT = new Date(now().getTime() - 60_000).toISOString();
 const SESSION = sha256("session");
 const PAGES = ["applied", "held", "carried", "waiting", "overtaken", "declined", "conflict"];
@@ -45,6 +48,15 @@ async function land(root: string, texts: Record<string, string>): Promise<void> 
   git(root, "add", "docs");
   git(root, "commit", "--quiet", "-m", "docs: land pages");
   git(root, "push", "--quiet", "origin", "main");
+}
+
+/** Changes the page in the view, as a fix does, and stores it as a proposal at that time. */
+async function proposeAt(root: string, text: string, at: Date): Promise<void> {
+  const location = await sync(root);
+  await write(location.viewRoot, path("page"), text);
+  await withStore(root, (storage) =>
+    harvestKnowledgeStoreView({ location, storage, now: () => at }),
+  );
 }
 
 describe("the places of the fixes a freshness view applied", () => {
@@ -125,16 +137,12 @@ describe("the places of the fixes a freshness view applied", () => {
     await activateEventWriter(root, 35);
     await land(root, { page: TEXT });
     const minutes = (count: number) => new Date(now().getTime() + count * 60_000);
-    const propose = async (text: string) => {
-      const location = await sync(root);
-      await write(location.viewRoot, path("page"), text);
-      await harvestOnly(root, location);
-    };
+    const propose = (text: string, at: Date) => proposeAt(root, text, at);
     const held = async (store: Parameters<typeof inspectDocumentProposals>[0]) =>
       (await inspectDocumentProposals(store, root)).proposals.find(
         (proposal) => proposal.path === path("page"),
       )!;
-    await propose(FIXED);
+    await propose(FIXED, minutes(0));
     await withStore(root, async (store) =>
       declineDocumentProposal(store, {
         proposal: await held(store),
@@ -143,7 +151,7 @@ describe("the places of the fixes a freshness view applied", () => {
         now: minutes(1),
       }),
     );
-    await propose(EDITED);
+    await propose(EDITED, minutes(2));
     await withStore(root, async (store) =>
       settleAppliedDocumentProposal(store, {
         proposal: await held(store),
@@ -158,6 +166,55 @@ describe("the places of the fixes a freshness view applied", () => {
         candidate(path("page"), "applied", minutes(2).toISOString()),
       ]),
     ).toMatchObject({ inView: 2, declined: 1, onBaseBranch: 1 });
+  });
+
+  // Nari, pli_980dea13: the older proposal stays beside the fix's own until the review ends it.
+  it.each([
+    { end: "conflicts", older: FIXED, landed: CLASHING },
+    { end: "already_held", older: linked("one"), landed: linked("two") },
+  ])("do not take an older proposal's end ($end) for the fix's own", async (scene) => {
+    const root = await moved();
+    await activateEventWriter(root, 35);
+    await land(root, { page: TEXT });
+    await proposeAt(root, scene.older, now());
+    await land(root, { page: scene.landed });
+    const later = new Date(now().getTime() + 86_400_000);
+    await proposeAt(root, scene.landed.replace("Last", "Fixed"), later);
+    const fixes = [candidate(path("page"), "applied", later.toISOString())];
+    expect(await freshnessFixPlaces(root, fixes)).toMatchObject({ waiting: 1 });
+    const review = await withStore(root, (store) =>
+      reviewOvertakenDocumentProposals(
+        store,
+        root,
+        new Date(Date.now() + 2 * OVERTAKEN_PROPOSAL_REST_MS),
+      ),
+    );
+    expect(review).toEqual({ ended: 1, carried: 0, failures: [] });
+    expect(await proposalEnds(root)).toMatchObject([{ reasonCode: scene.end }]);
+    expect(await freshnessFixPlaces(root, fixes)).toMatchObject({ inView: 1, waiting: 1 });
+  });
+
+  it("follow a fix into the proposal that carried it, to that one's end", async () => {
+    const root = await moved();
+    await activateEventWriter(root, 35);
+    await land(root, { page: TEXT });
+    await proposeAt(root, FIXED, now());
+    await land(root, { page: EDITED });
+    const reviewed = new Date(Date.now() + 2 * OVERTAKEN_PROPOSAL_REST_MS);
+    await withStore(root, async (store) => {
+      expect(await reviewOvertakenDocumentProposals(store, root, reviewed)).toMatchObject({
+        carried: 1,
+      });
+      const { proposals } = await inspectDocumentProposals(store, root);
+      await declineDocumentProposal(store, {
+        proposal: proposals.find((proposal) => proposal.path === path("page"))!,
+        sessionDigest: SESSION,
+        reasonCode: "incorrect",
+        now: reviewed,
+      });
+    });
+    const fixes = [candidate(path("page"))];
+    expect(await freshnessFixPlaces(root, fixes)).toMatchObject({ inView: 1, declined: 1 });
   });
 
   it("say the store that did not read, never zero", async () => {

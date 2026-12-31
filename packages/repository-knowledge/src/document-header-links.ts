@@ -8,6 +8,8 @@ interface HeaderRelations {
    * status line stays: it says more.
    */
   rest: string;
+  /** The lines that state the relations, whole: their notes say what a relation is about. */
+  stated: readonly string[];
 }
 
 function headerRelations(path: string, content: string): HeaderRelations {
@@ -15,10 +17,11 @@ function headerRelations(path: string, content: string): HeaderRelations {
   const key = ({ relation, direction, target, part }: DocumentHeaderTarget) =>
     JSON.stringify([relation, direction, target, part ?? null]);
   const stating = new Set(targets.map(({ line }) => line).filter((line) => line !== statusLine));
+  const lines = content.split(/\r?\n/u);
   return {
+    stated: lines.filter((_, index) => stating.has(index + 1)),
     keys: new Set(targets.map(key)),
-    rest: content
-      .split(/\r?\n/u)
+    rest: lines
       .filter((_, index) => !stating.has(index + 1))
       .join("\n")
       .replace(/\n{3,}/gu, "\n\n"),
@@ -29,7 +32,7 @@ function headerRelations(path: string, content: string): HeaderRelations {
  * Whether `current` already states every relation `proposed` adds to the header of `base`, and
  * `proposed` changes nothing else (ADR-1181). Two edits that name the same record on one header line
  * conflict as text, although neither holds anything the other lacks. A relation the proposal takes
- * away, or any other changed line, is not judged here.
+ * away, a line of `base` it says in other words, or any other changed line, is not judged here.
  */
 export function headerRelationsHeld(input: {
   path: string;
@@ -40,6 +43,7 @@ export function headerRelationsHeld(input: {
   const base = headerRelations(input.path, input.base);
   const proposed = headerRelations(input.path, input.proposed);
   if (base.rest !== proposed.rest) return false;
+  if (!base.stated.every((line) => proposed.stated.includes(line))) return false;
   const current = headerRelations(input.path, input.current).keys;
   const added = [...proposed.keys].filter((key) => !base.keys.has(key));
   return (
