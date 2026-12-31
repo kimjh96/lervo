@@ -70,11 +70,14 @@ export class RepositoryScanObservations {
     });
   }
 
-  /** `listing` of every directory, in their order, for a caller that needs them all (ADR-1043). */
+  /**
+   * `listing` of every directory, in their order, for a caller that needs them all (ADR-1043); null
+   * for one that is not there.
+   */
   everyListing(
     directories: readonly string[],
     signal?: AbortSignal,
-  ): Promise<(readonly Dirent[])[]> {
+  ): Promise<(readonly Dirent[] | null)[]> {
     return this.listed.observeEvery(
       directories,
       (directory) => readdirSync(directory, { withFileTypes: true }),
@@ -82,8 +85,14 @@ export class RepositoryScanObservations {
     );
   }
 
-  /** `stat` of every file, in their order, for a caller that needs them all (ADR-1043). */
-  everyStat(absolutes: readonly string[], signal?: AbortSignal): Promise<ObservedFileStat[]> {
+  /**
+   * `stat` of every file, in their order, for a caller that needs them all (ADR-1043); null for one
+   * that is not there.
+   */
+  everyStat(
+    absolutes: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<(ObservedFileStat | null)[]> {
     return this.stats.observeEvery(
       absolutes,
       (absolute) => {
@@ -93,6 +102,12 @@ export class RepositoryScanObservations {
       signal,
     );
   }
+}
+
+/** Whether a path failed because it, or a directory above it, is gone. */
+function notThere(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
 }
 
 /** Observations by path. One that failed is not kept, so its next caller observes again. */
@@ -113,14 +128,15 @@ class KeptObservations<T> {
   /**
    * Observes every key on this thread. A promise and a thread-pool hop for each of ten thousand
    * paths cost several times what the calls themselves do. Other work gets a turn, and an abort is
-   * seen, after each `OBSERVATIONS_PER_TURN` paths.
+   * seen, after each `OBSERVATIONS_PER_TURN` paths. A path that is not there gives null, which is not
+   * kept: whoever observes it next looks again.
    */
   async observeEvery(
     keys: readonly string[],
     observe: (key: string) => T,
     signal: AbortSignal | undefined,
-  ): Promise<T[]> {
-    const observations: T[] = [];
+  ): Promise<(T | null)[]> {
+    const observations: (T | null)[] = [];
     for (const [index, key] of keys.entries()) {
       if (index % OBSERVATIONS_PER_TURN === 0) {
         if (index > 0) await nextTurn();
@@ -128,7 +144,13 @@ class KeptObservations<T> {
       }
       let known = this.kept.get(key);
       if (known === undefined) {
-        known = observe(key);
+        try {
+          known = observe(key);
+        } catch (error) {
+          if (!notThere(error)) throw error;
+          observations.push(null);
+          continue;
+        }
         this.kept.set(key, known);
       }
       observations.push(known instanceof Promise ? await known : known);

@@ -2,8 +2,10 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { DrawnLines } from "./drawn-lines";
+import { KeptPlaces, type SaidItem } from "./kept-places";
 import { hasRow, withRows } from "./row-begins";
 import { rowOf, type WindowItem } from "./row-names";
+import { placesIn, type SessionRead, timelineSpan } from "./timeline-span";
 import { WaitingLines } from "./waiting-lines";
 import type { ConversationWindow } from "./window";
 
@@ -16,7 +18,7 @@ export interface MemberLane {
 
 /** What the timeline takes of a joined agent's lane: whose session it is, and its items. */
 export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
-  readonly window: Pick<ConversationWindow, "items" | "hasEarlier">;
+  readonly window: SessionRead["window"];
 }
 
 /** A joined agent's items as the timeline names them, by the item its session holds. */
@@ -45,8 +47,9 @@ export interface RoomView {
   /** Items before which the speaking agent changed, so a speaker line precedes them. */
   readonly changes: ReadonlySet<string>;
   /**
-   * Every session's items in time order, the owner's copies the timeline folds included, so what
-   * each session followed its question with stays known (Orin, pli_18e385d1).
+   * Every session's items in time order from the first the timeline shows, or from a question asked
+   * before that, the owner's copies the timeline folds included, so what each session followed its
+   * question with stays known (Orin, pli_18e385d1).
    */
   readonly lanes: readonly ConversationItem[];
   /** Those whose line came with an item before them, to that item: it moves as that item's row does. */
@@ -55,6 +58,12 @@ export interface RoomView {
   readonly entered: ReadonlySet<string>;
   /** Each folded copy of the owner's turn, by its item ID, to the copy the timeline shows. */
   readonly copies: ReadonlyMap<string, string>;
+  /** The items that stand in a sent reply's row, by item ID, to that row's key. */
+  readonly sentRows: ReadonlyMap<string, string>;
+  /** The copies that just came of the replies on their way, by row name, to each reply's key. */
+  readonly landed: ReadonlyMap<string, string>;
+  /** The replies on their way that the window holds over later lines, by key (`KeptPlaces`). */
+  readonly standing: ReadonlySet<string>;
 }
 
 /**
@@ -86,12 +95,13 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * turn repeats a message the timeline already shows, so a peer message leaves a room's timeline,
  * unless it crossed from another conversation (its `origin`), which nothing here repeats
  * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
- * joined. A member's items older than the lead's window wait until that window reaches them, so
- * earlier pages stay in order. A reply without words has no row in it, and names no speaker, until
+ * joined. The timeline shows the time every session is read for (`timelineSpan`): before and after it,
+ * one of them has items that are not read, so the window says more exists there instead of leaving
+ * them out in silence. A reply without words has no row in it, and names no speaker, until
  * it has one (`hasRow`).
  * A line that would push those being read waits, and shows in no row until it goes in (`waiting`).
- * Whoever works the timeline out again as items arrive gives the same `named`, `drawn`, and `waiting`
- * each time.
+ * A message the person sent stays where its row stood (`places`). Whoever works the timeline out
+ * again as items arrive gives the same `named`, `drawn`, `waiting`, and `places` each time.
  */
 export function roomView(
   lead: ConversationWindow,
@@ -101,47 +111,69 @@ export function roomView(
   named: LaneItems = new WeakMap(),
   drawn: DrawnLines = new DrawnLines(),
   waiting: WaitingLines = new WaitingLines(),
+  places: KeptPlaces = new KeptPlaces(),
 ): RoomView {
   if (members.length === 0) {
     const items = withRows(lead.items);
+    const said = items.map((item) => ({ item, agentId: leadAgentId }));
+    const copies = new Map<string, string>();
+    const ordered = places.order(said, said, copies, !lead.hasLater);
     const { shown, ...lines } = linesOf(
-      items.map((item) => ({ item, agentId: leadAgentId })),
+      ordered,
       (rows) => speakersOf(rows, leadAgentId, senderOf, false),
       drawn,
       waiting,
     );
+    const whole = shown === ordered.rows && shown === said && items === lead.items;
     return {
-      window: shown === null && items === lead.items ? lead : { ...lead, items: shown ?? items },
+      window: whole ? lead : { ...lead, items: shown.map(({ item }) => item) },
       ...lines,
       lanes: lead.items,
-      copies: new Map(),
+      copies,
     };
   }
-  const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
+  const sessions = [{ window: lead }, ...members];
+  const span = timelineSpan(sessions);
   const tagged: {
     item: ConversationItem;
     agentId: string | null;
     order: number;
     row: boolean;
+    /** Whether the item was said in the time the timeline shows. */
+    within: boolean;
   }[] = [];
-  lead.items.forEach((item, order, items) =>
-    tagged.push({ item, agentId: leadAgentId, order, row: hasRow(items, order) }),
-  );
+  const leadShown = placesIn(lead.items, span);
+  const leadFrom = heldFrom(lead.items, leadShown);
+  lead.items.slice(leadFrom).forEach((item, at) => {
+    const order = leadFrom + at;
+    tagged.push({
+      item,
+      agentId: leadAgentId,
+      order,
+      row: hasRow(lead.items, order),
+      within: order >= leadShown[0] && order < leadShown[1],
+    });
+  });
   // Whether another agent spoke before these rows, or may have, since its own beginning is unread.
   let earlier = false;
   for (const member of members) {
     const other = member.agentId !== leadAgentId;
     if (other && member.window.hasEarlier) earlier = true;
-    member.window.items.forEach((item, order, items) => {
-      if (item.createdAtMs < start) {
-        if (other && spokenByAgent(item) && hasRow(items, order)) earlier = true;
-        return;
-      }
+    const { items } = member.window;
+    const places = placesIn(items, span);
+    if (other && !earlier)
+      earlier = items
+        .slice(0, places[0])
+        .some((item, at) => spokenByAgent(item) && hasRow(items, at));
+    const from = heldFrom(items, places);
+    items.slice(from).forEach((item, at) => {
+      const order = from + at;
       tagged.push({
         item: laneItem(named, member.sessionId, item),
         agentId: member.agentId,
         order: lead.items.length + order,
         row: hasRow(items, order),
+        within: order >= places[0] && order < places[1],
       });
     });
   }
@@ -154,8 +186,8 @@ export function roomView(
     // A message that crossed from another conversation shows; a peer message within the room
     // repeats what the timeline shows.
     .filter(({ item }) => item.kind !== "peer_message" || item.origin !== undefined);
-  const kept = sorted.filter(({ item, agentId, row }) => {
-    if (!row) return false;
+  const kept = sorted.filter(({ item, agentId, row, within }) => {
+    if (!row || !within) return false;
     if (item.kind !== "user_message") return true;
     // Another session's copy of a turn already shown; a session's own repeat is a new turn.
     const turn = owner.find(
@@ -178,38 +210,51 @@ export function roomView(
     });
     return true;
   });
-  const { shown, ...lines } = linesOf(
-    kept,
+  const hasLater = sessions.some(({ window }) => window.hasLater);
+  const { shown, speakers, ...lines } = linesOf(
+    places.order(sorted, kept, copies, !hasLater),
     (rows) => speakersOf(rows, leadAgentId, senderOf, earlier),
     drawn,
     waiting,
   );
+  // The card can show a question asked before or after the time the timeline shows.
+  for (const { item, agentId, within } of sorted)
+    if (!within && agentId !== null && spokenByAgent(item)) speakers.set(item.itemId, agentId);
   return {
-    window: { ...lead, items: shown ?? kept.map(({ item }) => item) },
+    window: {
+      ...lead,
+      items: shown.map(({ item }) => item),
+      hasEarlier: sessions.some(({ window }) => window.hasEarlier),
+      hasLater,
+    },
+    speakers,
     ...lines,
     lanes: sorted.map(({ item }) => item),
     copies,
   };
 }
 
-/** An item, and the agent whose session holds it. */
-interface SaidItem {
-  readonly item: ConversationItem;
-  readonly agentId: string | null;
+/**
+ * The place from which the timeline takes a session's items: the first it shows, or a question asked
+ * before that, which the card can show and which what follows it answers. The others cost nothing.
+ */
+function heldFrom(items: readonly ConversationItem[], [start]: readonly [number, number]): number {
+  const question = items.findIndex(({ kind }) => kind === "question");
+  return question === -1 ? start : Math.min(question, start);
 }
 
 /**
- * What the list shows of `rows`: the items without those that wait, or null when none does, and the
- * speaker lines among them. Who said a line is known while it waits, since the card can show its
- * question.
+ * What the list shows of `rows`: those that do not wait, and the speaker lines among them. Who said
+ * a line is known while it waits, since the card can show its question.
  */
 function linesOf(
-  rows: readonly SaidItem[],
+  { rows, sentRows, landed, standing }: ReturnType<KeptPlaces["order"]>,
   speakersIn: (rows: readonly SaidItem[]) => ReturnType<typeof speakersOf>,
   drawn: DrawnLines,
   waiting: WaitingLines,
-): Pick<RoomView, "speakers" | "changes" | "cameWith" | "entered"> & {
-  shown: readonly ConversationItem[] | null;
+): Pick<RoomView, "changes" | "cameWith" | "entered" | "sentRows" | "landed" | "standing"> & {
+  speakers: Map<string, string>;
+  shown: readonly SaidItem[];
 } {
   const nameOf = ({ item }: SaidItem) => rowOf(item);
   const { speakers, changes } = speakersIn(rows);
@@ -231,7 +276,10 @@ function linesOf(
   const itemsIn = (names: ReadonlySet<string>) =>
     names.size === 0 ? NO_ITEMS : itemIds(shown.filter((row) => names.has(nameOf(row))));
   return {
-    shown: shown === rows ? null : shown.map(({ item }) => item),
+    shown,
+    sentRows,
+    landed,
+    standing,
     speakers,
     changes: itemsIn(lines),
     cameWith: cameWith.size === 0 ? NO_PAIRS : itemPairs(shown, cameWith),

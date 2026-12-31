@@ -1,0 +1,7 @@
+/* The rows shrink and scroll inside the room the footer leaves. */
+.lists {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

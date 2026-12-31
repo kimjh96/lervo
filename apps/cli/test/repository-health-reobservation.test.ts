@@ -57,7 +57,9 @@ const resident = (root: string, state: "running" | "stopped") =>
 async function convergence(root: string, stillMinutes = 0) {
   const now = new Date();
   const movedAt = new Date(now.getTime() - stillMinutes * 60_000);
-  const { revision } = await prefetchRepositoryHealth(root, movedAt);
+  const {
+    repository: { revision },
+  } = await prefetchRepositoryHealth(root, movedAt);
   return (await readRepositoryHealth({ root, now: new Date(), repositoryRevision: revision }))
     .measures.convergence;
 }

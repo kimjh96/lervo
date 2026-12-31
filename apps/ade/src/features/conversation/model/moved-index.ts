@@ -10,7 +10,14 @@ import { shownItem } from "./delivered";
 import type { ReadPage } from "./history-reads";
 import { inSavedRows, isSameItem, rowIn, rowOf, type WindowItem } from "./row-names";
 import { FIRST_MESSAGE_ID } from "./stand-in";
-import { applyLatest, type ConversationWindow, emptyWindow, PAGE_ITEMS, settled } from "./window";
+import {
+  applyLatest,
+  applyPage,
+  type ConversationWindow,
+  emptyWindow,
+  PAGE_ITEMS,
+  settled,
+} from "./window";
 
 /** Whether `page` has each of `held` at its place. */
 function holds(page: ConversationPageMessage, held: readonly WindowItem[]): boolean {
@@ -135,4 +142,22 @@ export function withMovedPage(
       item.rowId === undefined ? rowIn(moves, item) : item,
     ),
   };
+}
+
+/**
+ * The window `newest`, a session's newest page, opens in place of `window`, which held the page
+ * before it. Once the index has moved, each message keeps the row it had, as in `withMovedPage`.
+ * When the two share no place, that is not known, and no row of the one stands for a row of the
+ * other: the page's rows get names of their own, since an ID may name a row shown before.
+ */
+export function withPageAnew(
+  window: ConversationWindow,
+  newest: ConversationPageMessage,
+): ConversationWindow {
+  const kept = keptPlaces(window, newest);
+  if (kept === undefined)
+    return applyPage({ ...emptyWindow, moves: (window.moves ?? 0) + 1 }, newest, "latest");
+  return kept && window.moves === undefined
+    ? applyPage(emptyWindow, newest, "latest")
+    : withMovedPage(window, emptyWindow, newest);
 }

@@ -23,8 +23,9 @@ export function groupByRepository<T>(
 }
 
 /**
- * The workspaces that arrived with a reload: those absent from the previous list. The first load
- * brings history, not arrivals, so nothing arrives then (ADE motion, "Live changes move").
+ * The workspaces that arrived with a reload: those absent from the list that was on screen, the one
+ * kept from the last launch too. What comes before a list was on screen is history, not an arrival,
+ * so `previous` is null then (ADE motion, principle 8).
  */
 export function arrivals(
   previous: readonly Workspace[] | null,
@@ -102,20 +103,4 @@ export function notificationFor(
   if (next === "needs_user") return "needsYou";
   if (previous === "working" && next === "idle") return "finished";
   return null;
-}
-
-/**
- * Whether the sidebar waits for the first lists: the session host is connected, so the footer
- * names no wait or failure of its own, yet the core has sent no lists, none are kept from the last
- * launch, and no reload failed, whose code shows instead.
- */
-export function awaitsFirstLists(
-  lists: {
-    readonly loaded: boolean;
-    readonly cached: boolean;
-    readonly listFailure: string | null;
-  },
-  connected: boolean,
-): boolean {
-  return connected && !lists.loaded && !lists.cached && lists.listFailure === null;
 }

@@ -285,8 +285,10 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },
+  "session.earlierContextNotCarried": { session: "s" },
   "turn.heldUnread": { failure: "e" },
   "turn.heldUnrecorded": { failure: "e" },
+  "turn.ownStartUnread": {},
   "turn.stoppedUnread": { failure: "e" },
   "turn.stoppedUnrecorded": { failure: "e" },
   "turnLines.governance": {},
@@ -339,6 +341,9 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     named: "yes",
     commit: "c",
   },
+  "workCall.notKept": { itemId: "pli_1" },
+  "writtenCheck.answersStopped": {},
+  "writtenCheck.commitsStopped": {},
 };
 
 describe("messageText", () => {

@@ -4,6 +4,7 @@
    holds what fades as a picture of its own size, two of the whole window here, and keeps a replaced
    picture for about two seconds (pli_6a41303f). */
 .frame {
+  position: relative;
   display: grid;
   grid-template-columns: auto 1fr;
   height: 100vh;

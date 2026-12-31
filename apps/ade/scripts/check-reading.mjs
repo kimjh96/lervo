@@ -12,6 +12,7 @@
 //   node scripts/check-reading.mjs
 import { drawnRowsChecks } from "./drawn-rows-checks.mjs";
 import { firstRowChecks } from "./first-row-checks.mjs";
+import { joinedHistoryChecks } from "./joined-history-checks.mjs";
 import { keyScrollChecks } from "./key-scroll-checks.mjs";
 import { latePlaceChecks } from "./late-place-checks.mjs";
 import { ENDED, runMainAreaChecks, show } from "./main-area-page.mjs";
@@ -24,6 +25,7 @@ const checks = Object.fromEntries([
   ...readingChecks(settle),
   ...drawnRowsChecks(settle),
   ...firstRowChecks(settle),
+  ...joinedHistoryChecks(settle),
   ...resizeChecks(settle),
   ...["light", "dark"].flatMap((theme) => [
     ...keyScrollChecks(theme),

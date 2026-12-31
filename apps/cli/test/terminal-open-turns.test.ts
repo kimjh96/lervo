@@ -16,7 +16,7 @@ import {
 import { carriedTurnStart, openTurnJudgmentOffset } from "../src/terminal-turn-start.js";
 import { recordStoppedTurn, turnHasStopped } from "../src/terminal-stopped-turns.js";
 
-type ReadCarried = [Parameters<typeof carriedTurnStart>[0], Parameters<typeof carriedTurnStart>[1]];
+type ReadCarried = [Parameters<typeof carriedTurnStart>[1], Parameters<typeof carriedTurnStart>[2]];
 
 const roots: string[] = [];
 const now = new Date("2026-10-31T10:00:00.000Z");
@@ -123,43 +123,50 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
     prefixBytes: Math.min(offset, 4096),
     prefixDigest: `sha256:${"d".repeat(64)}`,
   });
-  const carried = (...input: ReadCarried) => carriedTurnStart(...input, false, null).judgeFrom;
+  const turnStart = (...input: [...ReadCarried, boolean, string | null]) =>
+    carriedTurnStart("claude", ...input, 0);
+  const carried = async (...input: ReadCarried) =>
+    (await turnStart(...input, false, null)).judgeFrom;
   const open = { ...marker("a"), transcript: at(100) };
-  expect(carried(open, at(900))).toEqual(at(100));
+  expect(await carried(open, at(900))).toEqual(at(100));
   // A chain of queued prompts keeps the first start.
-  expect(carried({ ...open, transcript: at(900), judgeFrom: at(100) }, at(1500))).toEqual(at(100));
+  expect(await carried({ ...open, transcript: at(900), judgeFrom: at(100) }, at(1500))).toEqual(
+    at(100),
+  );
   // No earlier open turn, another file, a shorter file, or no position starts at the prompt.
-  expect(carried(null, at(900))).toBeUndefined();
-  expect(carried(open, at(900, "8"))).toBeUndefined();
-  expect(carried(open, at(50))).toBeUndefined();
-  expect(carried(open, null)).toBeUndefined();
-  expect(carried({ ...open, transcript: null }, at(900))).toBeUndefined();
+  expect(await carried(null, at(900))).toBeUndefined();
+  expect(await carried(open, at(900, "8"))).toBeUndefined();
+  expect(await carried(open, at(50))).toBeUndefined();
+  expect(await carried(open, null)).toBeUndefined();
+  expect(await carried({ ...open, transcript: null }, at(900))).toBeUndefined();
   // A first turn opened before its transcript existed started at offset 0 of that file.
   const first = { ...marker("a"), transcript: null, transcriptAbsent: "/tmp/session.jsonl" };
-  expect(carried(first, at(5000))).toEqual({
+  expect(await carried(first, at(5000))).toEqual({
     ...at(5000),
     offset: 0,
     prefixBytes: 0,
     prefixDigest: `sha256:${createHash("sha256").update("").digest("hex")}`,
   });
   // Another path, or no transcript yet, keeps no start.
-  expect(carried({ ...first, transcriptAbsent: "/tmp/other.jsonl" }, at(5000))).toBeUndefined();
-  expect(carried(first, null)).toBeUndefined();
+  expect(
+    await carried({ ...first, transcriptAbsent: "/tmp/other.jsonl" }, at(5000)),
+  ).toBeUndefined();
+  expect(await carried(first, null)).toBeUndefined();
   // The time the first of them opened goes with that start, and never without it.
   const opened = open.openedAt;
-  expect(carriedTurnStart(open, at(900), false, null)).toEqual({
+  expect(await turnStart(open, at(900), false, null)).toEqual({
     judgeFrom: at(100),
     turnOpenedAt: opened,
   });
   const queued = { ...open, openedAt: "2030-01-01T00:00:00.000Z", turnOpenedAt: opened };
-  expect(carriedTurnStart(queued, at(900), false, null).turnOpenedAt).toBe(opened);
-  expect(carriedTurnStart(open, null, false, null)).toEqual({});
+  expect((await turnStart(queued, at(900), false, null)).turnOpenedAt).toBe(opened);
+  expect(await turnStart(open, null, false, null)).toEqual({});
   // A turn whose Stop came is over, even when its marker stayed.
-  expect(carriedTurnStart(open, at(900), true, null)).toEqual({ judgeFrom: at(100) });
+  expect(await turnStart(open, at(900), true, null)).toEqual({ judgeFrom: at(100) });
   // One its first Stop held goes on, whether or not that Stop removed its marker yet (pli_eaab4a96).
-  expect(carriedTurnStart(null, at(900), false, opened)).toEqual({ turnOpenedAt: opened });
+  expect(await turnStart(null, at(900), false, opened)).toEqual({ turnOpenedAt: opened });
   // That Stop read the words before this prompt, so they are not read again.
-  expect(carriedTurnStart(open, at(900), true, opened)).toEqual({ turnOpenedAt: opened });
+  expect(await turnStart(open, at(900), true, opened)).toEqual({ turnOpenedAt: opened });
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
@@ -197,17 +204,21 @@ it("starts a turn's judgment where its marker says, or at a first prompt's absen
     prefixDigest: `sha256:${"d".repeat(64)}`,
   });
   const path = "/tmp/session.jsonl";
-  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: at(900) }, path)).toBe(900);
-  expect(
-    openTurnJudgmentOffset({ ...marker("a"), transcript: at(900), judgeFrom: at(100) }, path),
-  ).toBe(100);
+  const judgedFrom = (open: Parameters<typeof openTurnJudgmentOffset>[0], at?: string) =>
+    openTurnJudgmentOffset(open, at, 0);
+  expect(judgedFrom({ ...marker("a"), transcript: at(900) }, path)).toBe(900);
+  expect(judgedFrom({ ...marker("a"), transcript: at(900), judgeFrom: at(100) }, path)).toBe(100);
   const first = { ...marker("a"), transcript: null, transcriptAbsent: path };
-  expect(openTurnJudgmentOffset(first, path)).toBe(0);
+  expect(judgedFrom(first, path)).toBe(0);
+  // A transcript that begins with a copy of another session's lines starts after them, and one that
+  // cannot say where gives no start.
+  expect(openTurnJudgmentOffset(first, path, 640)).toBe(640);
+  expect(openTurnJudgmentOffset(first, path, null)).toBeUndefined();
   // Another transcript, none named, or no marker gives no start.
-  expect(openTurnJudgmentOffset(first, "/tmp/other.jsonl")).toBeUndefined();
-  expect(openTurnJudgmentOffset(first, undefined)).toBeUndefined();
-  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: null }, path)).toBeUndefined();
-  expect(openTurnJudgmentOffset(null, path)).toBeUndefined();
+  expect(judgedFrom(first, "/tmp/other.jsonl")).toBeUndefined();
+  expect(judgedFrom(first, undefined)).toBeUndefined();
+  expect(judgedFrom({ ...marker("a"), transcript: null }, path)).toBeUndefined();
+  expect(judgedFrom(null, path)).toBeUndefined();
 });
 
 it("says when the turn began only from the marker of its own prompt", async () => {

@@ -21,7 +21,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 const MAXIMUM_NOTES_BYTES = 1024 * 1024;
 /** Notes untouched for this long are deleted; no turn is settled after it. */
 const NOTES_RETENTION_MS = 24 * 60 * 60 * 1000;
-const NOTES = /^ses_[a-f0-9]{64}(?:\.ended)?\.jsonl$/u;
+const NOTES = /^(ses_[a-f0-9]{64})(?:\.ended)?\.jsonl$/u;
 
 /**
  * One line: the turn reached `checkout` at `at`, to write `written` there when an editing tool names
@@ -45,14 +45,22 @@ export interface ReachedCheckout {
   committed: boolean;
 }
 
-const notesName = (providerSessionDigest: string) =>
-  `ses_${providerSessionDigest.slice("sha256:".length)}.jsonl`;
-/** The files of a session: its running turn's notes, then those of the turn before. */
-const NOTES_FILES = [
-  notesName,
-  (providerSessionDigest: string) =>
-    notesName(providerSessionDigest).replace(/\.jsonl$/u, ".ended.jsonl"),
-];
+/** The name a session's files begin with. */
+const notesOf = (providerSessionDigest: string) =>
+  `ses_${providerSessionDigest.slice("sha256:".length)}`;
+/** The notes of a session's running turn. */
+const runningNotes = (session: string) => `${session}.jsonl`;
+/** Those of the turn before, which a prompt renames from the running ones. */
+const endedNotes = (session: string) => `${session}.ended.jsonl`;
+
+/** A line of kept notes is not a note, so they may have named a checkout nobody can read now. */
+class DamagedReachedNotesError extends Error {
+  readonly code = "reached_notes_damaged";
+  constructor() {
+    super("Damaged reached-checkout notes");
+    this.name = "DamagedReachedNotesError";
+  }
+}
 
 function isNote(value: unknown): value is ReachedNote {
   if (value === null || typeof value !== "object") return false;
@@ -187,7 +195,7 @@ export async function noteReachedCheckouts(input: {
     if (reached.size === 0) return;
     const directory = await terminalIntegrationDirectory(roots.evidenceRoot, "turn-reached", true);
     const digest = terminalProviderSessionDigest(input.provider, input.providerSessionId);
-    const path = resolve(directory, notesName(digest));
+    const path = resolve(directory, runningNotes(notesOf(digest)));
     const file = await readNotes(path);
     const known = new Set(file.notes.map(noteKey));
     const evidence = await realpath(roots.evidenceRoot);
@@ -248,11 +256,26 @@ const notesDirectory = (evidenceRoot: string): Promise<string | null> =>
     },
   );
 
-/** The notes of `paths`; it throws when any of them cannot be read whole. */
-async function wholeNotes(paths: readonly string[]): Promise<ReachedNote[]> {
-  const files = await Promise.all(paths.map(readNotes));
-  if (files.some(({ damaged }) => damaged)) throw new Error("Damaged reached-checkout notes");
+/**
+ * The kept notes of `sessions`; it throws when any of them cannot be read whole. The running turns'
+ * are read first: a prompt that renames them meanwhile leaves them to the second reading, and one
+ * that renames them before the first leaves them there too.
+ */
+async function wholeNotes(directory: string, sessions: readonly string[]): Promise<ReachedNote[]> {
+  const read = (name: (session: string) => string) =>
+    Promise.all(sessions.map((session) => readNotes(resolve(directory, name(session)))));
+  const files = [...(await read(runningNotes)), ...(await read(endedNotes))];
+  if (files.some(({ damaged }) => damaged)) throw new DamagedReachedNotesError();
   return files.flatMap(({ notes }) => notes);
+}
+
+/**
+ * The sessions with kept notes. A listing of many files can miss one that is renamed meanwhile
+ * under both its names, so a second one, begun after the first ended, adds what the first missed.
+ */
+async function notedSessions(directory: string): Promise<string[]> {
+  const listed = [...(await readdir(directory)), ...(await readdir(directory))];
+  return [...new Set(listed.flatMap((name) => NOTES.exec(name)?.[1] ?? []))];
 }
 
 /**
@@ -265,10 +288,8 @@ export async function firstReachedAt(
 ): Promise<Date | null> {
   const directory = await notesDirectory(evidenceRoot);
   if (directory === null) return null;
-  const [root, names] = await Promise.all([realpath(executionRoot), readdir(directory)]);
-  const notes = await wholeNotes(
-    names.filter((name) => NOTES.test(name)).map((name) => resolve(directory, name)),
-  );
+  const root = await realpath(executionRoot);
+  const notes = await wholeNotes(directory, await notedSessions(directory));
   const times = notes.filter(({ checkout }) => checkout === root).map(({ at }) => Date.parse(at));
   return times.length === 0 ? null : new Date(Math.min(...times));
 }
@@ -291,9 +312,7 @@ export async function reachedCheckouts(input: {
   const except = new Set(
     await Promise.all(input.except.map((root) => realpath(root).catch(() => root))),
   );
-  const notes = await wholeNotes(
-    NOTES_FILES.map((name) => resolve(directory, name(input.providerSessionDigest))),
-  );
+  const notes = await wholeNotes(directory, [notesOf(input.providerSessionDigest)]);
   const reached = new Map<string, CallsThere & { root: string; since: Date }>();
   for (const { at, checkout, written, committed } of notes) {
     const since = new Date(at);
@@ -325,10 +344,11 @@ export async function setReachedCheckoutsAside(
 ): Promise<void> {
   try {
     const directory = await terminalIntegrationDirectory(evidenceRoot, "turn-reached", false);
-    const [current, ended] = NOTES_FILES.map((name) =>
-      resolve(directory, name(providerSessionDigest)),
-    );
-    await rename(current!, ended!).catch((error: NodeJS.ErrnoException) => {
+    const session = notesOf(providerSessionDigest);
+    await rename(
+      resolve(directory, runningNotes(session)),
+      resolve(directory, endedNotes(session)),
+    ).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
     for await (const entry of await opendir(directory)) {

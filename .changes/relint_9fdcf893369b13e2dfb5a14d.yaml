@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9fdcf893369b13e2dfb5a14d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let an agent record the result of its own work after that work went one step up because its turns ended without a result, and say so in its list of work."

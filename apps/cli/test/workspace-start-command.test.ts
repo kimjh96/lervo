@@ -9,6 +9,7 @@ import {
   stat,
   symlink,
   truncate,
+  appendFile,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -30,6 +31,7 @@ import {
   locateWorkspaceSession,
   startWorkspaceFromInstruction,
 } from "../src/workspace-launch-service.js";
+import { CONTEXT_CARRIED, CONTEXT_NOT_CARRIED } from "../src/hosted-context-carry.js";
 import { planSessionLaunch } from "../src/hosted-session-rotation.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
@@ -41,6 +43,7 @@ import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
   markHostedWorkspaceRetired,
+  readHostedLaunchRecords,
 } from "../src/hosted-launch-records.js";
 import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
@@ -396,6 +399,7 @@ describe("lervo workspace start and open", () => {
         workspaceId: started.workspaceId,
         agentId: previous.agentId,
       },
+      mode: "native",
       runs: () => false,
       processNames: async () => false,
       carried: true,
@@ -1014,19 +1018,42 @@ describe("agents joining a conversation", () => {
     expect(rotated.sessionId).not.toBe(joined.sessionId);
     expect(rotated.launch.workingDirectory).toBe(joined.launch.workingDirectory);
     expect(rotated.launch.initialInput).toContain("Check the footer.");
-    // A session host that refused it gets the same launch from the next join.
-    expect(
-      await joinWorkspaceRoom({
-        workspaceId,
-        agentId: researcher.agentId,
-        instruction: "Check the footer.",
-        carriesContinues: true,
-      }),
-    ).toMatchObject({ sessionId: rotated.sessionId, continues: joined.sessionId });
+    // That record holds no compaction, so the new session starts without the old one's context, and
+    // the launch record says why (ADR-1168).
+    const launchedContext = async () =>
+      (await readHostedLaunchRecords(hostedLaunchRecordsPath())).findLast(
+        ({ sessionId }) => sessionId === rotated.sessionId,
+      )?.context;
+    expect(rotated.launch.arguments).not.toContain("--fork-session");
+    expect(await launchedContext()).toBe(CONTEXT_NOT_CARRIED.uncompacted);
+    await appendFile(
+      claudeTranscriptPath(memberSession),
+      '\n{"type":"system","subtype":"compact_boundary"}\n',
+    );
+    // A session host that refused it gets the same session from the next join, which now takes the
+    // context along.
+    const repeated = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Check the footer.",
+      carriesContinues: true,
+    });
+    expect(repeated).toMatchObject({ sessionId: rotated.sessionId, continues: joined.sessionId });
+    const from = repeated.launch.arguments.indexOf("--resume");
+    expect(repeated.launch.arguments.slice(from, from + 5)).toEqual([
+      "--resume",
+      joined.sessionId,
+      "--fork-session",
+      "--session-id",
+      rotated.sessionId,
+    ]);
+    expect(repeated.launch.initialInput).toContain("Check the footer.");
+    expect(await launchedContext()).toBe(CONTEXT_CARRIED);
     await providerRan(rotated.sessionId, rotated.launch.workingDirectory);
     const after = await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId });
     expect(after).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
     expect(after.continues).toBeUndefined();
+    expect(await launchedContext()).toBeUndefined();
     await expect(stat(claudeTranscriptPath(memberSession))).rejects.toMatchObject({
       code: "ENOENT",
     });

@@ -47,6 +47,11 @@ export function restoreWorkspaces(cache: ListCache): void {
   });
 }
 
+/** Tells that the list is on screen, so what a later load changes moves (`arrivals`). */
+export function notePainted(): void {
+  useWorkspaceStore.setState({ painted: true });
+}
+
 /**
  * Reloads the workspace and repository lists from the core and keeps them for the next launch.
  * A failure keeps the last lists and records its code, so an unreachable core never looks like an
@@ -71,8 +76,7 @@ export async function reloadWorkspaces(
   }
   const store = useWorkspaceStore.getState();
   const next = workspaces.workspaces;
-  // Workspaces new since the kept lists appeared while the app was closed, so none arrives.
-  const arrived = arrivals(store.loaded ? store.workspaces : null, next);
+  const arrived = arrivals(store.painted ? store.workspaces : null, next);
   cache?.save({ workspaces: next.map(withoutWaits), repositories: repositories.repositories });
   useWorkspaceStore.setState({
     workspaces: next,

@@ -11,6 +11,7 @@ Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.
 Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (the background recording keeps its readings)
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
 Amended by: [ADR-1143](1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md) (owner-turn capture keeps readings too)
+Amended by: [ADR-1165](../../../operations/trace/1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (the `Stop` hook and the settlement worker also inspect again when a file changed that a scan reads outside the revision, and not after a commit of the same files)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
 Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`, `pli_047485cc`
 

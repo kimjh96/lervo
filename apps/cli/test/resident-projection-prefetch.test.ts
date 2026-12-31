@@ -43,7 +43,9 @@ let cache: string | null;
 beforeEach(() => {
   root += 1;
   cache = "sha256:before-commit";
-  ports.health.mockReset().mockResolvedValue({ revision: "sha256:after-commit", failure: null });
+  ports.health
+    .mockReset()
+    .mockResolvedValue({ repository: { revision: "sha256:after-commit" }, failure: null });
   ports.cached.mockReset().mockImplementation(async () => cache);
   ports.snapshot.mockReset().mockImplementation(async (_root: string, revision: string) => {
     cache = revision;
@@ -70,7 +72,10 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(1);
   ports.head.mockReturnValue({ head: "ref", ref: ["2", "2"], packedRefs: null });
-  ports.health.mockResolvedValue({ revision: "sha256:second-commit", failure: null });
+  ports.health.mockResolvedValue({
+    repository: { revision: "sha256:second-commit" },
+    failure: null,
+  });
   await prefetchResidentProjections(checkout);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(2);
@@ -124,7 +129,7 @@ it("keeps a health failure visible and skips the scan without a readable HEAD", 
 // so the next prompt paid the full scan. The failure now comes after the scan started.
 it("starts the scan before reporting a health step that failed after publishing", async () => {
   const failure = new Error("unshown stops record not written");
-  ports.health.mockResolvedValueOnce({ revision: "sha256:after-commit", failure });
+  ports.health.mockResolvedValueOnce({ repository: { revision: "sha256:after-commit" }, failure });
   await expect(prefetchResidentProjections(`/fixture-${root}`)).rejects.toBe(failure);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledWith(`/fixture-${root}`, "sha256:after-commit");
@@ -215,7 +220,7 @@ describe("the checkout's generated knowledge (ADR-1139)", () => {
   const checkout = () => `/fixture-${root}`;
   const moveTo = (revision: string) => {
     cache = revision;
-    ports.health.mockResolvedValue({ revision, failure: null });
+    ports.health.mockResolvedValue({ repository: { revision }, failure: null });
   };
   /** Refreshes after `minutes` more and answers how often the bundle was looked at so far. */
   const looksAfter = async (minutes: number) => {

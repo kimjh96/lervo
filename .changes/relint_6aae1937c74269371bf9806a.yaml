@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6aae1937c74269371bf9806a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge work waits up to 30 seconds while another Lervo process checks the provider CLIs, instead of putting its call off at once, and the host log says how many calls a cycle that gave way had put off and why"

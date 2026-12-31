@@ -17,6 +17,7 @@ const capabilities: HostedSessionCapabilities = {
   mcp: false,
   systemPromptFile: false,
   resume: false,
+  continuesContext: false,
   readAccess: false,
   questions: false,
 };
@@ -123,6 +124,8 @@ describe("the common hosted-session checks", () => {
       "does not deliver the instruction",
       "omits the session ID",
       "an undeclared resume launch did not fail",
+      "native continue: an undeclared launch did not fail",
+      "cli continue: an undeclared launch did not fail",
       "an undeclared read-access launch did not fail",
       "the display name must be 1 to 64 characters",
       "undeclared hooks did not fail",

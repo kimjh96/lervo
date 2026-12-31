@@ -204,21 +204,26 @@ export class WorkOffers {
   }
 
   /**
-   * The agent reads, at `now`, the whole text of the newest call of the record its running turn was
-   * told or given notice of, which is then told. Null when none is kept: the turn was told all of
-   * it, no answer named it yet, or the turn's end removed it.
+   * The agent reads, at `now`, the whole text of the newest call of the record that its running turn
+   * was offered, which is then told, also when no answer had room to name it yet (pli_7c7f2b7e).
+   * Null when none is kept: the turn was told all of it, none was offered to it, or the turn's end
+   * removed it.
    */
   async readWhole(digest: string, itemId: string, now: string): Promise<string | null> {
     const path = fileOf(this.directory, digest);
     if (!(await exists(path))) return null;
     return withPrivateFileLock(path, async () => {
       const kept = await readKept(path);
-      const read = kept.findLast((one) => one.itemId === itemId && one.taken);
+      const read = kept.findLast((one) => one.itemId === itemId);
       if (read === undefined || read.text === "") return null;
       const { noticed, ...rest } = read;
-      if (noticed === true) {
+      if (noticed === true || !read.taken) {
         const ownerWordsShown = (read.ownerWords ?? []).map(({ origin }) => origin);
-        const told = asTold(rest, { ...read, ownerWordsShown, whole: false, tells: true }, now);
+        const told = asTold(
+          { ...rest, taken: true },
+          { ...read, ownerWordsShown, whole: false, tells: true },
+          now,
+        );
         await writeKept(
           path,
           kept.map((one) => (one === read ? told : one)),

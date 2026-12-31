@@ -680,6 +680,18 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       basis: "turn",
       transcript: { path: resolve(first.root, "session.jsonl"), start: 0, end: 2 },
     });
+    // Nor are the lines that a session copied from the one it continues words of its first turn.
+    const continued = await setUp({
+      lines,
+      transcriptAbsent: true,
+      createdStart: 1,
+      lastAssistantMessage: "마쳤어요.",
+    });
+    expect(await turnJudgmentAtStop(continued.input, continued.ports)).toBeNull();
+    expect((await record(continued.root))[0]).toMatchObject({
+      basis: "turn",
+      transcript: { start: 1, end: 2 },
+    });
     // A `Stop` naming another transcript never reads that file from its start as this turn.
     const other = await setUp({ lines, transcriptAbsent: true, lastAssistantMessage: "마쳤어요." });
     const elsewhere = resolve(other.root, "other.jsonl");
