@@ -25,7 +25,8 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 `ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
 
 - `knowledge_turn_quantum_spent`: only in a line of a build before [ADR-1140](../../../../../decisions/knowledge/maintenance/admission/1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md): an earlier step had spent the one call the owner-turn work then shared.
-- `knowledge_capacity_unavailable`: the host had no free call slot.
+- `knowledge_capacity_unavailable`: the host had no free call slot. In a line of a build before [ADR-1171](../../../../../decisions/knowledge/maintenance/admission/1171-wait-for-another-processs-provider-cli-check-and-say-which-calls-a-cycle-put-off.md), also what the next reason says.
+- `knowledge_provider_cli_cache_held`: another process was checking the provider CLIs for all of the 30 seconds that the call waited.
 - `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
 - `knowledge_provider_paused`: the provider is paused on this host.
 - `knowledge_cancelled`: the call was cut because the resident stopped or lost its lease. It was sent, so its tokens may be spent.
@@ -33,6 +34,8 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 - `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
 
 `{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
+
+A cycle that gives way drops `ownerTurns` with these counts in it. Its result then carries them as `ownerTurnsDeferred`, which is absent when that work put no call off.
 
 ### The check of agents' memory
 
