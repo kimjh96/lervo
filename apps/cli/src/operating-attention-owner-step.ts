@@ -1,4 +1,5 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 
 import { ATTENTION_COMMAND } from "./attention-inspect-commands.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
@@ -56,7 +57,7 @@ export function ownerStep(
           actor: "owner",
           consequence: "owner_host_file",
           waitingSince: item.since,
-          recommendation: "Make the hosted launch records readable again",
+          recommendation: messageText("attention.agentMemoryUnattributed.unreadableNext"),
           inspectCommand: ATTENTION_COMMAND,
         }
       : {
@@ -64,7 +65,9 @@ export function ownerStep(
           actor: "agent memory",
           consequence: null,
           waitingSince: item.recoveredAt,
-          recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
+          recommendation: messageText("attention.agentMemoryUnattributed.recoveredNext", {
+            deliveries: item.deliveries,
+          }),
           inspectCommand: ATTENTION_COMMAND,
         };
   return item.kind === "git_index_lock_stale"

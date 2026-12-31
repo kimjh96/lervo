@@ -52,7 +52,6 @@ import {
   readInstructionCaptureState,
   writeInstructionCaptureState,
 } from "../src/instruction-capture-state.js";
-import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
@@ -540,7 +539,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: canonicalRule("Allow a single writer", "Only one host writes."),
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: planItems("Fix the follower PATH"),
         },
       },
@@ -559,7 +557,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: canonicalRule("Allow a single writer", "Only one host writes."),
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: planItems("Repair the follower service PATH"),
         },
       },
@@ -610,7 +607,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           durableInstruction: none,
           decision: null,
           reasonIds: [],
-          practice: null,
           planItems: [],
           closedPlanItems: [
             // The shown order is most recently changed first.
@@ -1423,7 +1419,6 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ]);
     // Work no cycle can do starts none.
     expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
-    expect(await nonOwnerCapturePending(f.root)).toBe(false);
   });
 
   it("holds a retained rule visibly when the owner's words alone state no rule", async () => {

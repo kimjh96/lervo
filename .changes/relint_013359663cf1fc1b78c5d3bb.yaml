@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_013359663cf1fc1b78c5d3bb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo commands keep Git's answer about a checkout for the next command, so each one starts one or two Git processes less while the checkout's Git files are unchanged."

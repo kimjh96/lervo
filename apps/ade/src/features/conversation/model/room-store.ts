@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import type { MemberLane } from "./room";
 
 interface RoomStore {
@@ -54,4 +55,12 @@ export function noteRouting(workspaceId: string, code: string | null): void {
     if (code === null) return known === undefined ? {} : { unrouted: others };
     return { unrouted: { ...others, [workspaceId]: code } };
   });
+}
+
+/** Marks joined agents' rows, by room ID, as arriving, as the lead's are, until they have entered. */
+export function arriveInRoom(ids: readonly string[]): void {
+  useRoomStore.setState(({ arrived }) => ({ arrived: new Set([...arrived, ...ids]) }));
+  forgetArrivals(ids, (done) =>
+    useRoomStore.setState(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
+  );
 }

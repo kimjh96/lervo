@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import type { HeldWords } from "../../model/held-words";
+import type { ReadersPlace } from "../../model/waiting-lines";
 import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
@@ -78,6 +79,8 @@ interface ListInput<W extends ShownWindow> {
   writes: ReturnType<typeof useViewMoves>["writes"];
   /** Notes each judgment of whether the view stands at the end, for the same record. */
   judged: ReturnType<typeof useViewMoves>["judged"];
+  /** Told after each commit where the reader stands, so no line goes in between those in view. */
+  stands: (place: ReadersPlace) => void;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /**
@@ -106,14 +109,16 @@ interface ListView {
   opens: (row: ListRow) => boolean;
   /** The marks of a row (`rowMarks`), the same while they stay. */
   marks: RowRooms["marks"];
-  /** Measures a row of the list, and one of a page that waits to land. */
-  measure: (node: HTMLDivElement | null) => void;
+  /** Measures a row of the list, one that has just `arrived` in its commit, and one of a page that waits to land. */
+  measure: (node: HTMLDivElement | null, arrived: boolean) => void;
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
   placed: "now" | "arrive" | null;
   /** Goes to the end, once `showLatest` shows the newest page where the window ends before it. */
   follow: (showLatest: ShowLatest) => void;
+  /** Brings the row of an item to the view's middle, if the list has it. */
+  showItem: (itemId: string) => void;
 }
 
 /**
@@ -159,8 +164,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     count,
     getItemKey,
     (index) => rooms.shows(index + behind),
-    (index) => measureNow(virtualizer, index),
+    (index, overWords) => measureNow(virtualizer, index, overWords),
     (index) => landing.landed(index + behind),
+    () => keyed.runs(),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -225,13 +231,16 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
     const rests = !virtualizer.isScrolling && !keyed.awaited() && knowsItsPlace(virtualizer);
     landing.committed(rests, first?.index ?? 0);
+    if (live) input.stands("end");
+    else
+      input.stands(rests ? edgesInView(virtualizer, mounted, shown, input.dock.current) : "moving");
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
   const rows = [...landing.rows, ...mounted];
   const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
   const measure = useCallback(
-    (node: HTMLDivElement | null) => measureMounted(virtualizer, node),
+    (node: HTMLDivElement | null, arrived: boolean) => measureMounted(virtualizer, node, arrived),
     [virtualizer],
   );
   return {
@@ -249,7 +258,30 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     live,
     placed,
     follow,
+    showItem: (itemId) => {
+      const index = shown.findIndex((item) => item.itemId === itemId);
+      if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
+    },
   };
+}
+
+/**
+ * The rows whose upper edge lies in the view, above what floats over its end (`dock`): a line that
+ * goes in right before one of them would move it or the rows over it.
+ */
+function edgesInView(
+  { scrollOffset, scrollRect }: Virtualizer<HTMLDivElement, Element>,
+  mounted: readonly VirtualItem[],
+  shown: readonly ConversationItem[],
+  dock: HTMLElement | null,
+): ReadonlySet<string> {
+  const top = scrollOffset ?? 0;
+  const bottom = top + (scrollRect?.height ?? 0) - (dock?.offsetHeight ?? 0);
+  return new Set(
+    mounted.flatMap(({ index, start }) =>
+      start >= top && start < bottom && shown[index] !== undefined ? rowOf(shown[index]) : [],
+    ),
+  );
 }
 
 /** Tells whether the reader stands at the live end, while the window knows it otherwise (`readBack`). */

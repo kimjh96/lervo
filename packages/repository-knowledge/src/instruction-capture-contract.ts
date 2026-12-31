@@ -1,9 +1,4 @@
 import type { GroundedDurableInstruction } from "./durable-instruction.js";
-import {
-  parseReusablePractice,
-  reusablePracticeSchema,
-  type ReusablePractice,
-} from "./practice-contract.js";
 import { MAXIMUM_REPLACED_RULES } from "./durable-instruction-replacement.js";
 import { providerOutputSchema } from "@lervo/schemas";
 
@@ -86,8 +81,6 @@ export interface InstructionCaptureAssessment {
    * null when the reading named none, as every assessment kept from an older release does.
    */
   coveredBy?: string | null;
-  practice?: ReusablePractice | null;
-  practiceFailure?: "source_incomplete";
   /** ADR-0563 S2: work this exchange leaves open, for the plan ledger. */
   planItems?: CapturedPlanItem[];
   planItemsFailure?: "invalid";
@@ -175,7 +168,6 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    practice: { anyOf: [{ type: "null" }, reusablePracticeSchema] },
     agentFeedback: { anyOf: [{ type: "null" }, agentFeedbackSchema] },
     agentInstruction: { anyOf: [{ type: "null" }, agentInstructionSchema] },
     planItems: planItemsResponseSchema,
@@ -222,7 +214,6 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     "coveredBy",
     "decision",
     "reasonIds",
-    "practice",
     "agentFeedback",
     "agentInstruction",
     "planItems",
@@ -310,6 +301,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
   const body = record(value, "response");
   const {
     coveredBy,
+    // An assessment kept from a release that learned skills still carries it (ADR-1144).
     practice: _practice,
     agentFeedback: _agentFeedback,
     agentInstruction: _agentInstruction,
@@ -317,14 +309,13 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     closedPlanItems: _closedPlanItems,
     ...rule
   } = body;
-  // The strict schema requires `coveredBy`, `practice`, and both plan lists, but rule fields are
+  // The strict schema requires `coveredBy` and both plan lists, but rule fields are
   // validated without them, so a missing or malformed one can never fail rule capture.
   exactKeys(
     rule,
     instructionCaptureResponseSchema.required.filter(
       (key) =>
         key !== "coveredBy" &&
-        key !== "practice" &&
         key !== "agentFeedback" &&
         key !== "agentInstruction" &&
         key !== "planItems" &&
@@ -343,12 +334,6 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     reasonIds: identifiers(body.reasonIds, MAXIMUM_REASONS, "reasonIds"),
     coveredBy: typeof coveredBy === "string" && coveredBy.trim() !== "" ? coveredBy : null,
   };
-  try {
-    assessment.practice = parseReusablePractice(body.practice);
-  } catch {
-    assessment.practice = null;
-    assessment.practiceFailure = "source_incomplete";
-  }
   // Unsure or malformed feedback stays a rule, as ADR-0693 decision 2 requires.
   try {
     assessment.agentFeedback =
