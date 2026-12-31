@@ -133,7 +133,7 @@ describe("a reply on its way", () => {
     expect(rows.get("itm_1")).toBe("sending_go on");
   });
 
-  it("leaves the conversation in the end when its copy never comes", async () => {
+  it("stands until its copy comes, however late that is", async () => {
     const time = clock();
     const { sent, send } = agent();
     const outbox = new ReplyOutbox(storedDrafts(), CARD, time);
@@ -141,8 +141,9 @@ describe("a reply on its way", () => {
     outbox.post(reply("go on"));
     sent[0]?.answer();
     await settled();
-    expect(outbox.store.getState().replies).toHaveLength(1);
     time.lapse();
+    expect(outgoingRows(outbox.store.getState().replies, new Map())).toHaveLength(1);
+    outbox.land(new Map([["itm_1", "sending_go on"]]));
     expect(outbox.store.getState().replies).toEqual([]);
   });
 

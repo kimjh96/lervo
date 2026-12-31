@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { sentImages } from "../src/features/conversation/model/images";
-import { arrivedCopies, standingRows } from "../src/features/conversation/model/outgoing-rows";
+import {
+  arrivedCopies,
+  passedReplies,
+  standingRows,
+} from "../src/features/conversation/model/outgoing-rows";
 import { ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { Carrier } from "../src/features/conversation/model/reply-sending";
 import type { ReplyOutcome } from "../src/features/conversation/model/reply-sending";
@@ -152,6 +156,28 @@ describe("a reply to several agents", () => {
     expect(got).toEqual([`${REMI}: @all ship it`, `${last}: @all ship it`]);
     expect(stages(outbox)).toEqual([]);
     expect(new HeldReplies(saved, CARD).read()).toEqual([]);
+  });
+
+  it("is let go of once when it is history before all of them have it, and still offered", async () => {
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
+    outbox.connect({
+      send: (_text, _images, _numbering, handing) => {
+        handing.to([REMI, JUNO]);
+        handing.took(REMI);
+        return Promise.reject(new Error("application_timeout"));
+      },
+      check: undefined,
+    });
+    outbox.post(reply("@all ship it"));
+    await settled();
+    const passed = () =>
+      passedReplies(outbox.store.getState().replies, LEAD, windowOf([]), [
+        { agentId: REMI, window: { items: [said("itm_9", "later", 20_000)], hasEarlier: true } },
+      ]);
+    expect(passed()).toHaveLength(1);
+    outbox.pass(passed());
+    expect(passed()).toEqual([]);
+    expect(stages(outbox)).toEqual([["@all ship it", "partly"]]);
   });
 
   it("goes to each with its image, and its row to the copy that shows it", async () => {

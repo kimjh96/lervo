@@ -46,11 +46,6 @@ export interface OutboxClock {
 
 const CLOCK: OutboxClock = { now: Date.now, after: (run, ms) => void setTimeout(run, ms) };
 
-/**
- * The longest a sent reply's row waits for the session's copy. The copy comes with the answer; a
- * joined agent's comes once the room follows its session.
- */
-const LANDS_WITHIN_MS = 30_000;
 /** The rows the session's copies keep standing in, newest last. */
 const MAX_ROWS = 64;
 
@@ -225,6 +220,11 @@ export class ReplyOutbox {
     }));
   }
 
+  /** Lets go of the rows of replies that are history already (`passedReplies`). */
+  pass(passed: readonly OutgoingReply[]): void {
+    for (const { key } of passed) this.change(key, { landed: true });
+  }
+
   /** Gives the card what came back, which is then the card's to keep, its stored images too. */
   takeReturned(): TakenBack | null {
     const { returned } = this.store.getState();
@@ -314,10 +314,7 @@ export class ReplyOutbox {
       this.finish(key);
     } else {
       const partly = has.length > 0;
-      if (partly) {
-        this.change(key, { stage: "partly", has, cause });
-        this.clock.after(() => this.change(key, { landed: true }), LANDS_WITHIN_MS);
-      }
+      if (partly) this.change(key, { stage: "partly", has, cause });
       const back = replies.filter((other) =>
         other === reply ? !partly : comesBack(other, partly),
       );
@@ -333,20 +330,17 @@ export class ReplyOutbox {
     this.keep();
   }
 
-  /** The reply is done with, and its row waits for the session's copy a while longer. */
+  /**
+   * Its agents have the reply, and its row stands until the session's copy takes it, however late
+   * that comes: a joined agent's comes only once the room follows its session.
+   */
   private finish(key: string): void {
     this.change(key, { stage: "sent" });
-    this.clock.after(() => this.forget(key), LANDS_WITHIN_MS);
   }
 
   private isPartly(key: string): boolean {
     const { replies } = this.store.getState();
     return replies.some((reply) => reply.key === key && reply.stage === "partly");
-  }
-
-  private forget(key: string): void {
-    if (!this.store.getState().replies.some((reply) => reply.key === key)) return;
-    this.set((state) => ({ replies: state.replies.filter((reply) => reply.key !== key) }));
   }
 
   private change(key: string, part: Partial<OutgoingReply>): void {

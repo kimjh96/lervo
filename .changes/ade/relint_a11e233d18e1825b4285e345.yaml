@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a11e233d18e1825b4285e345"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep a sent message in the conversation until the agent's session shows it, however long that takes."
