@@ -18,7 +18,7 @@ export function earlierRetryable(code: string): boolean {
 /** The failure the window shows: none once the window starts at another item. */
 export function shownEarlierFailure(
   failure: EarlierFailure | null,
-  window: ConversationWindow,
+  window: ConversationWindow | undefined,
 ): EarlierFailure | null {
-  return failure !== null && window.items[0]?.itemId === failure.before ? failure : null;
+  return failure !== null && window?.items[0]?.itemId === failure.before ? failure : null;
 }

@@ -65,6 +65,28 @@ export class MemberLanes {
     else this.showTogether();
   }
 
+  /** The sessions with a lane. */
+  sessions(): readonly string[] {
+    return Object.keys(this.lanes);
+  }
+
+  /** Changes the window of a lane the conversation still has. */
+  change(sessionId: string, change: (window: MemberLane["window"]) => MemberLane["window"]): void {
+    const lane = this.lanes[sessionId];
+    if (lane !== undefined) this.update(lane, (held) => ({ ...held, window: change(held.window) }));
+  }
+
+  /** Changes every lane's window, in one update at most. */
+  changeEach(change: (window: MemberLane["window"]) => MemberLane["window"]): void {
+    const lanes = Object.values(this.lanes).map((lane) => {
+      const window = change(lane.window);
+      return window === lane.window ? lane : { ...lane, window };
+    });
+    if (lanes.every((lane) => this.lanes[lane.sessionId] === lane)) return;
+    this.lanes = Object.fromEntries(lanes.map((lane) => [lane.sessionId, lane]));
+    if (lanes.some(({ sessionId }) => this.shows(sessionId))) this.show();
+  }
+
   /** Marks rows the lane holds as arriving: now when it shows, or else as it does. */
   arrive(sessionId: string, itemIds: readonly string[]): void {
     if (itemIds.length === 0) return;
