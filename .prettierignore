@@ -138,11 +138,11 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
 # sha256:bf19a3c61a739426af02107e44d41f1a91218fe650489b09c6ced366071671bb
 /docs/decisions/coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md
-# sha256:7b9b88dfd3f6214bf812f1896c92c27996d669cfe3775b3b4520a645d2f5b588
+# sha256:3c9054b99ab5cb36d620a6fa456387890bfe603de231e99dcf38205ca2cc90e6
 /docs/decisions/coordination/conversations/0394-webhook-backed-discord-agent-identities.md
-# sha256:e5d8dfd2ec16422069b92861ecab456cb8d21ce4ebbeafbbc5e60838c65f59db
+# sha256:8c8c4e6c26f688f30250df0bc2117487161294a71d49329e6b5b417aee2a3f91
 /docs/decisions/coordination/conversations/0395-resumable-native-repository-work-turns.md
-# sha256:b9245ec03537210610a839d3295ec843abe0f94504326d25405744017b0de7e7
+# sha256:8cf12fb6af68643e754d96141231355278fac7995caae6b6b169b054b08e7477
 /docs/decisions/coordination/conversations/0408-conversation-task-delegation-to-hired-agents.md
 # sha256:6dcef29444b8f09a0ffb4d741d1737524c45046337a19d3648fddc978a516984
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
