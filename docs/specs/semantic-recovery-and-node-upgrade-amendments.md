@@ -11,7 +11,7 @@ This document reconciles the supplied ADRs. It distinguishes current requirement
 
 The provider-neutral owner calls optional `prepareStage(stage, input)` before its pre-stage currency check. A non-null result settles the stage without running it. Otherwise the owner performs the check and calls `runStage`. Post-stage input and currency checks apply to both paths.
 
-The runtime uses preparation for ADR-0486's bounded regeneration: stale bound context on a canonical or normalization review returns that review to its producing stage, at most three times per obligation. Other source drift still fails the pre-stage check. No new event, state, or failure code is introduced; regeneration retains the `review_context_regenerated` receipt.
+The runtime uses preparation for ADR-0486's bounded regeneration: stale bound context on a canonical review returns that review to its producing stage, at most three times per obligation. A normalization review binds no context ([ADR-1186](../decisions/knowledge/semantics/normalization/1186-send-the-normalization-review-only-the-source-and-the-rewrite.md)). Other source drift still fails the pre-stage check. No new event, state, or failure code is introduced; regeneration retains the `review_context_regenerated` receipt.
 
 The triggering observation was digimon's 03:20:16 UTC requeue on 2026-10-07 under runtime `41465145`: it settled again with `review_context_stale` after 0.18 seconds, without an assignment or evidence hash and without a regeneration count. Regeneration inside `runStage` was unreachable because `host.assertCurrent(state)` failed first.
 
