@@ -7,7 +7,6 @@ import { allPages } from "./ci-github-rest.mjs";
 import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
-import { CANCELLED_RUN, PASSED_RUN } from "./landing-verdict.mjs";
 
 /** The login of the token that a workflow run acts with. */
 export const ACTIONS_LOGIN = "github-actions[bot]";
