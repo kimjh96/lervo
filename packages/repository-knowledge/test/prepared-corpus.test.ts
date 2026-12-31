@@ -302,6 +302,23 @@ describe("prepared corpus reuse (ADR-0837)", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("records no corpus while a file that only the scan reads is within the racy window", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await writeFile(resolve(root, "notes.txt"), "notes\n");
+    const now = new Date(Date.now());
+    await utimes(resolve(root, "notes.txt"), now, now);
+    await answers(root, "reuse");
+    await expect(access(resolve(root, cacheDirectory, "corpus-witness.cache"))).rejects.toThrow();
+    const long = new Date("2020-01-01T00:00:00Z");
+    await utimes(resolve(root, "notes.txt"), long, long);
+    pastRacyWindow();
+    await answers(root, "reuse");
+    await expect(
+      access(resolve(root, cacheDirectory, "corpus-witness.cache")),
+    ).resolves.toBeUndefined();
+  });
+
   it("records no corpus while a stored knowledge read is within the racy window", async () => {
     const root = await repository();
     pastRacyWindow();

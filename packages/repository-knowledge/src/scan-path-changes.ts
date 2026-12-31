@@ -55,7 +55,7 @@ export async function repositoryScanPathChanges(asked: {
   signal: AbortSignal | undefined;
 }): Promise<FollowedScanChanges | null> {
   const { fingerprint } = asked;
-  // A stored fingerprint names no racy file, so no bytes are ever judged.
+  // A stored fingerprint gives a racy file as one that moved, so no bytes are ever judged.
   const inputs = { ...asked, bytesHold: () => false, paths: "any" as const };
   return observedScanInputs(inputs, async (observed) => {
     const folders = foldersToWalk(fingerprint, observed);

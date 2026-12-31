@@ -27,6 +27,13 @@ import { readRepositoryFile } from "./scanner-file-source.js";
 import { gitRevisionSource, type RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import type { RepositorySource } from "./types.js";
 
+/**
+ * Of the files a kept scan has, the share that may be read again to follow it. A followed scan makes
+ * the units of each such file, which a full scan takes from its cache, so past about this share a
+ * full scan is the cheaper one (ADR-1174).
+ */
+const FOLLOWED_FILES_SHARE = 1 / 10;
+
 type KeptFilesScan = Awaited<ReturnType<typeof scanKeepingFileCaches>>;
 type NeedsText = (path: string, contentHash: string) => boolean;
 
@@ -75,7 +82,7 @@ async function patchedScan(
     maxFiles: input.policy.limits.maxFiles,
     signal: input.signal,
   });
-  if (changes === null) return null;
+  if (changes === null || !cheaperToFollow(changes, earlier)) return null;
   const changed = await withChanges(input, earlier, changes);
   if (changed === null) return null;
   const { kept } = changed;
@@ -99,6 +106,15 @@ async function patchedScan(
     fingerprint: kept.fingerprint,
     unstoredScanCaches: [...unstoredFileCaches, ...unstoredScan],
   };
+}
+
+/** Whether a followed scan would read few enough files to cost less than a full one. */
+function cheaperToFollow(
+  { files, paths }: FollowedScanChanges,
+  { fingerprint }: KeptRepositoryScan,
+): boolean {
+  const found = paths?.found.filter(({ kind }) => kind === "file") ?? [];
+  return files.length + found.length <= fingerprint.files.size * FOLLOWED_FILES_SHARE;
 }
 
 /** The kept scan after what changed, its sources, and each one that was read for it, by path. */

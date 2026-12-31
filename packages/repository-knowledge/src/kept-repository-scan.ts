@@ -85,9 +85,9 @@ export function keptRepositoryScan(
 }
 
 /**
- * Stores a kept scan: its groups, and once they are stored the witness that names them. Stores
- * nothing when a file was written too recently for its stamp to vouch for its bytes; the scan that
- * is stored then stays, and the next command follows the changes since that one.
+ * Stores a kept scan: its groups, and once they are stored the witness that names them. A file that
+ * was written too recently for its stamp to vouch for its bytes is stored as one that moved, so the
+ * next command reads it again and follows the rest.
  */
 export async function storeRepositoryScan(
   store: PreparationCacheStore,
@@ -96,8 +96,6 @@ export async function storeRepositoryScan(
   /** What the store held before, if this scan follows it. */
   earlier?: KeptRepositoryScan,
 ): Promise<UnstoredPreparationCache[]> {
-  const stored = storedRepositoryScanFingerprint(fingerprint);
-  if (stored === null) return [];
   // Groups that did not move are written again only where a record says that they were not stored.
   const groups = earlier?.index.snapshotId === index.snapshotId ? null : index.projection();
   const unstoredGroups = await store.write([["kept-scan", groups]]);
@@ -106,7 +104,7 @@ export async function storeRepositoryScan(
     schemaVersion: KEPT_SCAN_SCHEMA_VERSION,
     ...key,
     snapshotId: index.snapshotId,
-    fingerprint: stored,
+    fingerprint: storedRepositoryScanFingerprint(fingerprint),
     fields,
     sourceGroups,
   };

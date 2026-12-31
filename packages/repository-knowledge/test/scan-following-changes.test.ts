@@ -115,6 +115,49 @@ describe("a scan that follows the one an earlier command kept", () => {
     }
   });
 
+  it("keeps a full scan made just after an edit, and reads that file again", async () => {
+    const root = await repository();
+    // Past the racy window of every file of the repository but the one written now.
+    vi.useRealTimers();
+    await new Promise((resolved) => setTimeout(resolved, 2_100));
+    await write(root, "src/main.ts", "export const answer = 43;\n");
+    expect((await inspected(root)).full).toBe(true);
+    // Unchanged, but its stamp could not say so.
+    const again = await inspected(root);
+    expect(again).toMatchObject({ full: false, groups: groupsOf("src/main.ts") });
+    expect(again.read).toContain("src/main.ts");
+    await write(root, "src/main.ts", "export const answer = 44;\n");
+    const edited = await inspected(root);
+    expect(edited.full).toBe(false);
+    expect(edited.scan.sources.find(({ path }) => path === "src/main.ts")?.content).toContain("44");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    expect((await inspected(root)).full).toBe(false);
+    const settled = await inspected(root);
+    expect(settled).toMatchObject({ full: false, groups: [] });
+    expect(settled.read).not.toContain("src/main.ts");
+  });
+
+  it("scans in full when more than one file in ten would be read again", async () => {
+    const root = await repository();
+    const { scan } = await inspected(root);
+    const read = scan.sources.filter(
+      ({ path, reason }) => path !== GIT_REVISION_SOURCE_PATH && reason !== "policy_excluded",
+    );
+    const share = Math.floor(read.length / 10);
+    const came = 2;
+    for (const [more, full] of [
+      [0, false],
+      [1, true],
+    ] as const) {
+      for (let at = 0; at < came; at += 1)
+        await write(root, `src/came-${more}-${at}.ts`, `export const came${at} = ${more};\n`);
+      for (let at = 0; at < share - came + more; at += 1)
+        await write(root, `src/part-${at}.ts`, `export const part${at} = "again ${more}";\n`);
+      later();
+      expect((await inspected(root)).full).toBe(full);
+    }
+  });
+
   it("follows a revision that moved with and without an edit", async () => {
     const root = await repository();
     await inspected(root);
