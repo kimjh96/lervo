@@ -143,7 +143,7 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
       },
     });
     assert.equal(outcome.exitCode, 0);
-    assert.match(outcome.text, /2 asked, 2 ran: 2 passed, 0 failed/u);
+    assert.match(outcome.text, /2 asked, 2 ran on an unknown system: 2 passed, 0 failed/u);
     assert.match(
       outcome.said[0],
       /waiting for 0 min: more than 10 checks.*last 2 waited 12, 3 min/u,

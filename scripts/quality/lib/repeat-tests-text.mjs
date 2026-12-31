@@ -45,11 +45,14 @@ export const cutText = "[cut]";
 export const noTestRanText = "No test of this file ran.";
 export const vitestEndedText = (exitCode, tail) => `Vitest ended with ${exitCode}.\n${tail}`;
 
-/** How many repetitions were asked for and came to what; a part that is 0 is left out. */
-export const countsText = ({ base, asked, ran, passed, failed, unproven, stopped }) => {
+/**
+ * How many repetitions were asked for and came to what; a part that is 0 is left out. It names the
+ * system they ran on: repetitions on macOS were once told as proof for a failure of Linux.
+ */
+export const countsText = ({ base, system, asked, ran, passed, failed, unproven, stopped }) => {
   const nothing = unproven > 0 ? `, ${unproven} proved nothing` : "";
   const rest = asked > ran ? `; ${asked - ran} did not run (${stopped ?? "unknown"})` : "";
-  return `${asked} asked, ${ran} ran: ${passed} passed, ${failed} failed${nothing}${rest}. On ${base}.`;
+  return `${asked} asked, ${ran} ran on ${system ?? "an unknown system"}: ${passed} passed, ${failed} failed${nothing}${rest}. Commit ${base}.`;
 };
 export const spansText = ({ shortest, longest, tests }) =>
   `Each took ${shortest} to ${longest} s, with ${tests} test(s) or more.`;

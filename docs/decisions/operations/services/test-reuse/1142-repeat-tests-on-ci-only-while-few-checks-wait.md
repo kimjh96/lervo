@@ -25,7 +25,7 @@ The day was replayed with repetitions of 10 minutes added, one at a time. The mo
 1. **`scripts/quality/repeat-tests.mjs` repeats named test files on CI.** It sends the checkout as it is: the newest pushed commit and the difference to the files now. The difference is an input of the run and is never pushed, so a planted fault needs no commit. The answer gives each repetition's outcome, and each failure's test, message, and the repetitions it came in. A repetition passes only when every named file ran a test; a file that ran none, such as one that needs an environment variable, is named, and the command ends with 2. So does every end without a result.
 2. **The request holds back, since GitHub cannot.** It starts only while no other repetition runs and at most 10 Linux jobs wait for a runner. It looks every two minutes, says why it waits, and names how long the newest requests waited. After four hours, or `--within`, it ends as `repeat_not_started`. While the login of `gh` has fewer than 2,000 calls left in its hour, it waits without spending one.
 3. **One at a time, for at most 10 minutes of tests.** The workflow's concurrency group holds this even when two requests start together, and drops none. What the limit cuts off is said as not run, and the command then ends with 2, not 0.
-4. **It runs on macOS,** the system the repetitions ran on before, so a failure that depends on it can still appear.
+4. **It runs on macOS,** the system the repetitions ran on before, so a failure that depends on it can still appear. The answer names the system, which the runner itself reports.
 5. **Nothing stops a repetition on the Mac.** One run of a changed file and one run of a group stay there. The guide says when to use CI.
 
 Not taken: starting always, for the 11 minutes it adds to a check; starting only when nothing waits, because half of 100 would not start within four hours; a self-hosted runner, which would be this Mac again.
@@ -38,7 +38,7 @@ Not taken: starting always, for the 11 minutes it adds to a check; starting only
 - **The order between requests is not kept.** Whichever looks first after the last one ended starts.
 - **API calls.** A look took 11 calls while 38 jobs waited, so a waiting request spends about 330 an hour of the 5,000 of the login of `gh`, which landings and all agents share. Fifteen requests at once would spend them all, so each stops looking below 2,000 and says so. While another repetition runs, a look takes one.
 - **The runs and their inputs are public,** as the repository is. Untracked files other than the named tests are not sent, and the command names them.
-- **Failures that need Linux are not looked for.** No request for that is recorded yet.
+- **Failures that need Linux are not looked for.** One request is recorded: on 2026-12-31, 16 passes on macOS ([run 52881896429](https://github.com/kimjh96/lervo/actions/runs/52881896429)) were reported as passes on Linux for a test that fails only there (`pli_520f3cc2295e4bb5f95780f2`, `pli_bb90c62a411389ca82da7fb5`). The cause was that the answer said only "CI", so the answer now names the system. A choice of system is not added for one request: a Linux repetition takes a runner of the kind that checks wait for, and the Tests job runs each changed test file on Linux once a run. A second failure that only repetitions on Linux can show reopens this.
 - **Rollback.** Delete the workflow and the command. Nothing else reads them.
 
 ## Verification

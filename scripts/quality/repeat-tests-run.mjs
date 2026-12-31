@@ -37,7 +37,9 @@ async function run() {
     runOnce: (number, limitMs) =>
       runVitest({ files, output: join(directory, `${number}.json`), limitMs }),
   });
-  const result = { base: process.env.REQUEST_BASE, files, asked: times, ...ended };
+  // The runner names its own system, so the answer stays true when the job moves to another.
+  const system = process.env.RUNNER_OS;
+  const result = { base: process.env.REQUEST_BASE, system, files, asked: times, ...ended };
   mkdirSync(process.env.RESULT_DIRECTORY, { recursive: true });
   writeFileSync(join(process.env.RESULT_DIRECTORY, RESULT_FILE), JSON.stringify(result));
   process.stdout.write(`${describeResult(result)}\n`);
