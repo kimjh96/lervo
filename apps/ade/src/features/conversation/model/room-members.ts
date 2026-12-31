@@ -231,8 +231,9 @@ export class RoomMembers {
    * that does not. A failure shows as a room line, never silently, unless the session is attached
    * once more right after, which answers for the same gap. Until the page is read after an attach,
    * a new item is not known to follow the lane's last one, so it shows with the page
-   * (`applyAttaching`), also in a lane read but not shown yet. A lane that heard its items since a
-   * read that failed is only read again.
+   * (`applyAttaching`), also in a lane read but not shown yet. A lane without a line shows none
+   * until the read ends (`MemberLanes.expect`): the first item heard can be an answer whose question
+   * only the page holds. A lane that heard its items since a read that failed is only read again.
    */
   private async read(member: RoomMember): Promise<void> {
     const { sessionId } = member;
@@ -240,7 +241,8 @@ export class RoomMembers {
     const ran = running(sessionId);
     /** Whether the session ended since it was asked for its attach. */
     let ended = false;
-    if (!unbroken && this.lanes.windowOf(sessionId) !== undefined)
+    if ((this.lanes.windowOf(sessionId)?.items ?? []).length === 0) this.lanes.expect(sessionId);
+    else if (!unbroken)
       this.lane(member, (lane) => ({ ...lane, window: applyAttaching(lane.window) }));
     try {
       // A running session attaches at once, even before its status report arrives.
@@ -256,13 +258,11 @@ export class RoomMembers {
       // A live page after a refused attach: the session started between the two.
       if (page.stored !== true && this.attaches.isRefused(sessionId)) this.again.add(sessionId);
     } catch (failure) {
-      this.lanes.read(sessionId);
+      // Read once more right after, the lane still waits for its page.
+      if (!this.again.has(sessionId)) this.lanes.read(sessionId);
       const code = failureCode(failure);
       // A session that never ran left no index, so nothing it said is missing.
-      if (code === "session_not_found")
-        this.lane(member, (lane) =>
-          lane.window.items.length === 0 ? { ...lane, window: emptyWindow } : lane,
-        );
+      if (code === "session_not_found") this.lane(member, (lane) => lane);
       else if (!this.again.has(sessionId))
         this.lane(member, (lane) => ({
           ...lane,

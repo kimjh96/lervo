@@ -178,12 +178,11 @@ function afterPage(
 }
 
 /**
- * Marks that the window's session is being attached to again, until `applyLatest`. One with more
- * later joins no new item anyway. An empty one waits too: the first item heard can be an answer
- * whose question only the page holds.
+ * Marks that the window's session is being attached to again, until `applyLatest`. An empty window
+ * has no row a new item could wrongly follow, and one with more later joins none anyway.
  */
 export function applyAttaching(window: ConversationWindow): ConversationWindow {
-  return window.hasLater ? window : { ...window, attaching: true };
+  return window.items.length === 0 || window.hasLater ? window : { ...window, attaching: true };
 }
 
 /**

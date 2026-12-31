@@ -76,11 +76,27 @@ function host(
   return fake as unknown as FakeHost;
 }
 
+/** The rooms a test opened: one left open goes on writing to the store the next test reads. */
+const rooms: RoomMembers[] = [];
+
+/** The room of `client`, which knows `follows` unless told otherwise, closed as the test ends. */
+function roomOver(client: SessionHost, follows = true): RoomMembers {
+  const room = new RoomMembers(
+    client,
+    "agt_elio",
+    () => follows,
+    () => false,
+  );
+  rooms.push(room);
+  return room;
+}
+
 const settle = async () => {
   for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
 afterEach(() => {
+  for (const room of rooms.splice(0)) room.close();
   useWorkspaceStore.setState({ statuses: {} });
   useRoomStore.setState(useRoomStore.getInitialState());
   useConversationStore.setState(useConversationStore.getInitialState());
@@ -89,12 +105,7 @@ afterEach(() => {
 describe("a joined agent's session in the open conversation", () => {
   it("follows a running session without keeping its provider running", async () => {
     const client = host(() => true);
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    ).follow([member]);
+    roomOver(client).follow([member]);
     await settle();
     expect(client.attaches).toMatchObject([{ sessionId: "ses_arin", follows: true }]);
     expect(useRoomStore.getState().members.ses_arin?.window.items).toEqual([]);
@@ -102,12 +113,7 @@ describe("a joined agent's session in the open conversation", () => {
 
   it("attaches as before to a session host that does not know `follows`", async () => {
     const client = host(() => true);
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => false,
-      () => false,
-    ).follow([member]);
+    roomOver(client, false).follow([member]);
     await settle();
     expect(client.attaches).toHaveLength(1);
     expect(client.attaches[0]).not.toHaveProperty("follows");
@@ -116,12 +122,7 @@ describe("a joined agent's session in the open conversation", () => {
   it("shows what a stopped session said without starting it, and follows it once a turn starts it (pli_37e01583)", async () => {
     let started = false;
     const client = host(() => started);
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    ).follow([member]);
+    roomOver(client).follow([member]);
     await settle();
     // Opening the conversation asks the core for nothing, so no agent starts.
     expect(client.attaches).toEqual([]);
@@ -142,12 +143,7 @@ describe("a joined agent's session in the open conversation", () => {
     let runs = true;
     const client = host(() => runs);
     useWorkspaceStore.setState({ statuses: { ses_arin: "idle" } });
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    ).follow([member]);
+    roomOver(client).follow([member]);
     await settle();
     runs = false;
     useWorkspaceStore.setState({ statuses: { ses_arin: "ended" } });
@@ -165,12 +161,7 @@ describe("a joined agent's session in the open conversation", () => {
         throw new RequestFailure(NOT_RUNNING);
       },
     );
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    ).follow([member]);
+    roomOver(client).follow([member]);
     await settle();
     expect(useRoomStore.getState().members.ses_arin?.window.items).toEqual([]);
   });
@@ -182,12 +173,7 @@ describe("a joined agent's session in the open conversation", () => {
         throw new RequestFailure("index_unreadable");
       },
     );
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    ).follow([member]);
+    roomOver(client).follow([member]);
     await settle();
     expect(useRoomStore.getState().members.ses_arin?.window.items).toMatchObject([
       {
@@ -277,12 +263,7 @@ describe("a joined agent's session in the open conversation", () => {
 
   it("keeps one lane per agent when a turn joins the agent with a new session", async () => {
     const client = host(() => true);
-    const room = new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    );
+    const room = roomOver(client);
     room.follow([member]);
     await settle();
     room.follow([{ agentId: "agt_arin", sessionId: "ses_arin_turn" }]);
@@ -311,12 +292,7 @@ describe("a joined agent's session in the open conversation", () => {
     useConversationStore.setState({ sessionId: "ses_lead" });
     const arrived: string[] = [];
     const stop = useRoomStore.subscribe((state) => arrived.push(...state.arrived));
-    const members = new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    );
+    const members = roomOver(client);
     members.follow([member]);
     await settle();
     expect(arrived).toEqual([]);
@@ -350,25 +326,18 @@ describe("a joined agent's session in the open conversation", () => {
         },
       } as unknown as SessionHost;
       useConversationStore.setState({ sessionId: "ses_lead" });
-      const room = new RoomMembers(
-        client,
-        "agt_elio",
-        () => true,
-        () => false,
-      );
-      room.follow([member]);
+      roomOver(client).follow([member]);
       await settle();
-      return { stands, room, connection };
+      return { stands, connection };
     }
 
     it("brings what was said since the lane's last item as arrivals", async () => {
-      const { stands, room } = await resting();
+      const { stands } = await resting();
       useRoomStore.setState({ arrived: new Set() });
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
       expect(arrived()).toEqual(["ses_arin:itm_9"]);
-      room.close();
     });
 
     it("brings the first words of an agent that joins now, and none of its history", async () => {
@@ -378,56 +347,76 @@ describe("a joined agent's session in the open conversation", () => {
       );
       const shown = { items: [at(5)], hasEarlier: false, hasLater: false } as never;
       useConversationStore.setState({ sessionId: "ses_lead", window: shown });
-      const room = new RoomMembers(
-        client,
-        "agt_elio",
-        () => true,
-        () => false,
-      );
-      room.follow([member]);
+      roomOver(client).follow([member]);
       await settle();
       expect(arrived()).toEqual(["ses_arin:itm_9"]);
-      room.close();
     });
 
-    it("shows an answer only with the question its session holds before it", async () => {
+    describe("of an agent called for the first time", () => {
       const asked = { ...at(8), kind: "user_message", text: "Which one?" };
-      const stands = { found: false };
-      let lands = (_: unknown) => {};
-      const client = host(
-        () => stands.found,
-        () =>
-          stands.found
-            ? new Promise((resolve) => (lands = resolve))
-            : Promise.reject(new RequestFailure(NOT_RUNNING)),
-      );
-      useConversationStore.setState({ sessionId: "ses_lead" });
-      const room = new RoomMembers(
-        client,
-        "agt_elio",
-        () => true,
-        () => false,
-      );
-      // The agent was called first and its session is still starting, so its lane shows empty.
-      room.follow([member]);
-      await settle();
-      const shown = () =>
-        useRoomStore.getState().members["ses_arin"]?.window.items.map(({ itemId }) => itemId);
-      expect(shown()).toEqual([]);
-      stands.found = true;
-      reports("working");
-      await settle();
-      client.tell({
-        kind: "conversation.appended",
-        sessionId: "ses_arin",
-        sequence: 1,
-        items: [at(9)],
-      } as unknown as HostMessage);
-      expect(shown()).toEqual([]);
-      lands({ ...page, items: [asked, at(9)] });
-      await settle();
-      expect(shown()).toEqual(["itm_8", "itm_9"]);
-      room.close();
+      const shown = () => useRoomStore.getState().members["ses_arin"]?.window.items;
+
+      /** The lane shows empty, since the session was still starting; then it runs and answers. */
+      async function answering() {
+        const stands = { found: false };
+        const read = {
+          lands: (_: unknown) => {},
+          fails: (_: unknown) => {},
+          tells: (_: HostMessage) => {},
+        };
+        const client = host(
+          () => stands.found,
+          () =>
+            stands.found
+              ? new Promise((lands, fails) => Object.assign(read, { lands, fails }))
+              : Promise.reject(new RequestFailure(NOT_RUNNING)),
+        );
+        useConversationStore.setState({ sessionId: "ses_lead" });
+        roomOver(client).follow([member]);
+        await settle();
+        expect(shown()).toEqual([]);
+        stands.found = true;
+        reports("working");
+        await settle();
+        client.tell({
+          kind: "conversation.appended",
+          sessionId: "ses_arin",
+          sequence: 1,
+          items: [at(9)],
+        } as unknown as HostMessage);
+        expect(shown()).toEqual([]);
+        read.tells = client.tell;
+        return read;
+      }
+
+      it("shows the answer only with the question its session holds before it", async () => {
+        const read = await answering();
+        read.lands({ ...page, items: [asked, at(9)] });
+        await settle();
+        expect(shown()).toMatchObject([{ itemId: "itm_8" }, { itemId: "itm_9" }]);
+      });
+
+      it("waits on while its session is attached to and read once more", async () => {
+        const read = await answering();
+        const { fails, tells } = read;
+        tells({ kind: "session.resync_required", sessionId: "ses_arin" } as HostMessage);
+        fails(new RequestFailure("request_timeout"));
+        await settle();
+        expect(shown()).toEqual([]);
+        read.lands({ ...page, items: [asked, at(9)] });
+        await settle();
+        expect(shown()).toMatchObject([{ itemId: "itm_8" }, { itemId: "itm_9" }]);
+      });
+
+      it("shows the answer after the line of a read that failed", async () => {
+        const read = await answering();
+        read.fails(new RequestFailure("request_timeout"));
+        await settle();
+        // Nothing reads the session of an agent that ended again, so what it said shows now.
+        reports("ended");
+        await settle();
+        expect(shown()).toMatchObject([{ code: "room_rejoin_failed" }, { itemId: "itm_9" }]);
+      });
     });
 
     it("marks the words of agents that join together only as their lanes show", async () => {
@@ -439,24 +428,17 @@ describe("a joined agent's session in the open conversation", () => {
       );
       const shown = { items: [at(5)], hasEarlier: false, hasLater: false } as never;
       useConversationStore.setState({ sessionId: "ses_lead", window: shown });
-      const room = new RoomMembers(
-        client,
-        "agt_elio",
-        () => true,
-        () => false,
-      );
-      room.follow([member, { agentId: "agt_noor", sessionId: "ses_noor" }]);
+      roomOver(client).follow([member, { agentId: "agt_noor", sessionId: "ses_noor" }]);
       await settle();
       expect(useRoomStore.getState().members).toEqual({});
       expect(arrived()).toEqual([]);
       late.resolve({ ...page, sessionId: "ses_noor", items: [at(10)] });
       await settle();
       expect(arrived().sort()).toEqual(["ses_arin:itm_9", "ses_noor:itm_10"]);
-      room.close();
     });
 
     it("brings what a session that ended and started again said, and only that", async () => {
-      const { stands, room } = await resting();
+      const { stands } = await resting();
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
@@ -466,32 +448,29 @@ describe("a joined agent's session in the open conversation", () => {
       reports("working");
       await settle();
       expect(arrived()).toEqual(["ses_arin:itm_12"]);
-      room.close();
     });
 
     it("restores what a resting agent said while the connection was gone", async () => {
-      const { stands, room, connection } = await resting();
+      const { stands, connection } = await resting();
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       connection.tell("connected");
       await settle();
       expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(2);
       expect(arrived()).toEqual([]);
-      room.close();
     });
 
     it("shows what starts while the conversation still opens as part of what opens", async () => {
-      const { stands, room } = await resting();
+      const { stands } = await resting();
       useRoomStore.setState({ naming: true });
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
       expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(2);
       expect(arrived()).toEqual([]);
-      room.close();
     });
 
     it("restores what a new connection brings without an arrival", async () => {
-      const { stands, room, connection } = await resting();
+      const { stands, connection } = await resting();
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
@@ -501,7 +480,6 @@ describe("a joined agent's session in the open conversation", () => {
       await settle();
       expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(3);
       expect(arrived()).toEqual([]);
-      room.close();
     });
   });
 
@@ -515,12 +493,7 @@ describe("a joined agent's session in the open conversation", () => {
         return { ...page, items: [said], stored: true };
       },
     );
-    const room = new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    );
+    const room = roomOver(client);
     // Each new value of the lanes builds the conversation's whole timeline again.
     const updates: number[] = [];
     const unsubscribe = useRoomStore.subscribe(({ members }, before) => {
@@ -535,7 +508,6 @@ describe("a joined agent's session in the open conversation", () => {
     await settle();
     unsubscribe();
     expect(updates).toEqual([3]);
-    room.close();
   });
 
   // The lane waits for the others to show, and its session is attached to again meanwhile: what
@@ -551,12 +523,7 @@ describe("a joined agent's session in the open conversation", () => {
           : new Promise(() => undefined);
       },
     );
-    const room = new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    );
+    const room = roomOver(client);
     room.follow([member, { agentId: "agt_bora", sessionId: "ses_bora" }]);
     await settle();
     expect(useRoomStore.getState().members).toEqual({});
@@ -571,7 +538,6 @@ describe("a joined agent's session in the open conversation", () => {
     const lane = () => useRoomStore.getState().members[member.sessionId];
     await vi.waitFor(() => expect(lane()).toBeDefined());
     expect(lane()?.window.items.map((item) => item.itemId)).toEqual(["itm_1"]);
-    room.close();
   });
 });
 
@@ -598,13 +564,7 @@ describe("a conversation that opens with the agents that had joined it", () => {
     return { client, land };
   };
   const leadLands = () => useConversationStore.setState({ sessionId: "ses_lead" });
-  const open = (client: SessionHost) =>
-    new RoomMembers(
-      client,
-      "agt_elio",
-      () => true,
-      () => false,
-    );
+  const open = (client: SessionHost) => roomOver(client);
 
   it("opens once the lead's rows and every joined agent's are read", async () => {
     const { client, land } = held({ ses_beth: "index_unreadable" });
@@ -618,7 +578,6 @@ describe("a conversation that opens with the agents that had joined it", () => {
     // A read that failed is over too: its room line opens with the rest.
     await land("ses_beth");
     expect(stillOpens()).toBe(false);
-    room.close();
   });
 
   it("does not open before the lead's rows when the joined agents' are read first", async () => {
@@ -630,7 +589,6 @@ describe("a conversation that opens with the agents that had joined it", () => {
     expect(stillOpens()).toBe(true);
     leadLands();
     expect(stillOpens()).toBe(false);
-    room.close();
   });
 
   it("does not wait for an agent that joins once it is open", async () => {
@@ -640,7 +598,6 @@ describe("a conversation that opens with the agents that had joined it", () => {
     leadLands();
     room.follow([member]);
     expect(stillOpens()).toBe(false);
-    room.close();
   });
 
   it("does not wait for a lane that a newer session of its agent replaced", async () => {
@@ -650,7 +607,6 @@ describe("a conversation that opens with the agents that had joined it", () => {
     leadLands();
     room.follow([{ ...member, sessionId: "ses_arin_turn" }]);
     expect(stillOpens()).toBe(false);
-    room.close();
   });
 
   it("shows at once that the open failed, and waits for nothing once closed", async () => {
@@ -694,6 +650,5 @@ describe("a conversation that opens with the agents that had joined it", () => {
     leave();
     await settle();
     expect(sent).toMatchObject([{ follows: true }]);
-    room.close();
   });
 });
