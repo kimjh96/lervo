@@ -312,6 +312,21 @@ export const textEntries: readonly Entry[] = [
           </p>
         ),
       },
+      {
+        name: "Takes no room, found after its text was painted",
+        render: () => (
+          <p>
+            <Mention tone="backed" quiet expanded={false} onPress={() => undefined}>
+              @Bora
+            </Mention>{" "}
+            and{" "}
+            <Mention tone="unsent" quiet expanded={false} onPress={() => undefined}>
+              @Orin
+            </Mention>{" "}
+            please review the fold.
+          </p>
+        ),
+      },
     ],
   },
   {

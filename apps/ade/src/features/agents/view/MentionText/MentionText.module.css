@@ -12,9 +12,10 @@
   box-decoration-break: clone;
 }
 
-/* A mention in a field: the same pill without padding or weight, which would move the glyphs off
-   the field's own; a ring of the fill stands in for the padding. */
-.inField {
+/* A mention in a field, or one found after its text was painted: the same pill without padding or
+   weight, which would move the glyphs off the field's own, or the words being read; a ring of the
+   fill stands in for the padding. */
+.still {
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
   background: color-mix(

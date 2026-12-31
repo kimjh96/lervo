@@ -6,19 +6,22 @@
   --mention-color: var(--color-accent);
   --mention-rest: var(--opacity-tint-mention);
   --mention-active: var(--opacity-tint-mention-active);
+  --mention-fill: color-mix(
+    in srgb,
+    var(--mention-color) calc(var(--mention-tint, var(--mention-rest)) * 100%),
+    transparent
+  );
 
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
   font-weight: var(--font-weight-medium);
-  background: color-mix(
-    in srgb,
-    var(--mention-color) calc(var(--mention-rest) * 100%),
-    transparent
-  );
+  background: var(--mention-fill);
   box-decoration-break: clone;
   cursor: pointer;
-  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+  transition:
+    background-color var(--motion-duration-color) var(--motion-easing-standard),
+    box-shadow var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .mention[data-unsent] {
@@ -29,13 +32,17 @@
   color: var(--color-status-failed);
 }
 
+/* Found after its text was painted: neither padding nor weight, which would move the words around
+   it. A ring of the fill stands in for the padding, as in a field (Mira, pli_0ab17031). */
+.mention[data-quiet] {
+  padding-inline: 0;
+  font-weight: inherit;
+  box-shadow: 0 0 0 var(--border-width-strong) var(--mention-fill);
+}
+
 .mention:hover,
 .mention[aria-expanded="true"] {
-  background: color-mix(
-    in srgb,
-    var(--mention-color) calc(var(--mention-active) * 100%),
-    transparent
-  );
+  --mention-tint: var(--mention-active);
 }
 
 .mention:focus-visible {
