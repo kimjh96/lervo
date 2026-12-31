@@ -16,7 +16,7 @@ const DOCUMENTATION = /^docs\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.md$/u;
 // What the Vitest configuration loads, and the planner that chooses the selection: a change
 // there can change every result or which tests run, so it is verified against the full suite.
 const PLANNER =
-  /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|ci-main-reach|ci-passed-base|ci-rerun-scope|ci-script-users|main-red-marker|main-guard)\.mjs)$/u;
+  /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|ci-main-reach|ci-passed-base|ci-rerun-scope|ci-script-users|main-red-marker|main-guard|landing-queue)\.mjs)$/u;
 const TEST_TOOLCHAIN =
   /^scripts\/quality\/(?:ci-vitest\.config\.mjs|ci-test-durations\.json|lib\/test-[a-z-]+\.mjs|lib\/ci-test-(?!shadow-)[a-z-]+\.[cm]?js)$/u;
 const DEPENDENCY_FIELDS = [
@@ -27,6 +27,14 @@ const DEPENDENCY_FIELDS = [
 ];
 /** Units whose tests read the repository at large; they run on every selection. */
 export const ALWAYS_SELECTED = ["scripts/quality"];
+/**
+ * How far a pull request's selection follows its change (ADR-1159). `dependents` runs every unit the
+ * change can reach. `change` runs the changed units and the products, for a head that a landing
+ * verifies again with `dependents`.
+ */
+export const TEST_REACH = Object.freeze({ dependents: "dependents", change: "change" });
+/** The products a person installs. Their tests run the packages together, so they notice a break first. */
+const PRODUCTS = ["apps/ade", "apps/cli"];
 /** Release intent files are read by the release tooling's tests. */
 const RELEASE_INTENT = /^\.changes\//u;
 /**
@@ -245,9 +253,10 @@ function dependents(selected, workspace) {
 
 /**
  * The selection for one run. `paths` are the changed paths of the tested merge against its base,
- * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision.
+ * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision;
+ * `reach` is a `TEST_REACH`, which narrows an affected selection and never a full one.
  */
-export function selectCiTests({ eventName, paths, workspace }) {
+export function selectCiTests({ eventName, paths, workspace, reach = TEST_REACH.dependents }) {
   if (eventName !== "pull_request") return full("not_a_pull_request");
   if (!Array.isArray(paths) || paths.length === 0) return full("changed_paths_unknown");
   const packages = new Set();
@@ -286,6 +295,7 @@ export function selectCiTests({ eventName, paths, workspace }) {
     }
     return full("path_outside_units");
   }
+  const itself = new Set([...ALWAYS_SELECTED, ...packages, ...changedScripts, ...readers]);
   // Changed units and every unit that depends on them; the always-selected units start nothing.
   const closed = dependents(new Set([...packages, ...changedScripts]), workspace);
   const selectedPackages = new Set([...closed].filter((unit) => unit in workspace.packages));
@@ -297,7 +307,12 @@ export function selectCiTests({ eventName, paths, workspace }) {
   // always-selected `scripts/quality` pulls in nothing unless it changed itself.
   for (const [directory, named] of Object.entries(workspace.packageTests ?? {}))
     if (named.some((unit) => closed.has(unit))) readers.add(directory);
-  return affected([...new Set([...selectedPackages, ...scripts, ...readers])], "affected_units");
+  const reached = [...new Set([...selectedPackages, ...scripts, ...readers])];
+  if (reach === TEST_REACH.dependents) return affected(reached, "affected_units");
+  return affected(
+    reached.filter((unit) => itself.has(unit) || PRODUCTS.includes(unit)),
+    "changed_units",
+  );
 }
 
 function affected(units, testSelectionReason) {

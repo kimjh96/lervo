@@ -27,7 +27,7 @@ Each write works in a folder of its own, `.lervo/state/knowledge/apply-<pid>-<ra
 
 - After the last file is staged and before the first one is swapped, the write puts `writes.json` in its folder: `schemaVersion` 1 and `files`, each with a repository-relative `path` and the `hashes` of its bytes that are Lervo's. Those are the planned bytes, and the replaced bytes when the plan knows them as Lervo's own. It holds no document text and stays on this device.
 - The next plan reads these records beside the manifests (`packages/repository-knowledge/src/recorded-generations.ts`). It replaces or deletes the bytes they name, so it ends the work even when the manifest was already swapped, was missing, or the documents changed again. Bytes that no record names are a person's, as before.
-- After a write succeeds, it deletes the folders whose process has ended. It keeps one that holds bytes its record does not name, because that can be the only place of someone's save.
+- After a write succeeds, it deletes the folders whose process has ended. It keeps one that holds bytes its record does not name, because that can be the only place of someone's save. `keptStructuralWriteFolders` lists those, and the resident's log names each one's path at every look (ADR-1139). Delete the folder once you took what you need.
 - A folder without the record belongs to a write that swapped nothing, so it is deleted too. A record that cannot be read grants nothing, and its folder stays.
 - Folders named `apply-<random>` come from CLI 0.111.6 and earlier. They have no record, so nothing deletes them.
 

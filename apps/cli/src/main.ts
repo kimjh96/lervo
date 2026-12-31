@@ -28,6 +28,8 @@ const defaultServices: CommandServices = {
     ),
   openProjectStorage: async (root) =>
     (await import("@lervo/project-storage")).openProjectStorage(root),
+  openExistingProjectStorage: async (root) =>
+    (await import("@lervo/project-storage")).openExistingProjectStorage(root),
   inspectDoctorEnvironment: async (input) =>
     (await import("./doctor-environment.js")).inspectDoctorEnvironment(input),
   executeEnvironmentQuery: async (input) =>

@@ -160,8 +160,7 @@ it("counts a close within the rest time as recent and says when it can have rest
   const carried = await close(["out/"]);
   const outcome = await boundHostRestingOutput({ boundBytes: 0, restMs: 60_000 });
 
-  // The two worktrees that still stand were used just now too.
-  expect(outcome).toMatchObject({ cleared: 0, recent: 3 });
+  expect(outcome).toMatchObject({ cleared: 0, recent: 1 });
   expect(outcome.restsAt).toBeGreaterThan(Date.now());
   expect(await stands(carried, "out/debug/built")).toBe(true);
 }, 60_000);

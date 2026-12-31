@@ -1,6 +1,8 @@
 import { closeSync, constants, openSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { CommitTime } from "@lervo/storage-contract";
+
 import {
   checkChannelDirectory,
   eventStoreChannelLocation,
@@ -13,7 +15,8 @@ import {
   WINDOWS,
   windowsLockState,
 } from "./change-channel-layout.js";
-import { commitTimesPath, committedBy, readCommitTimes } from "./change-channel-commit-times.js";
+import { committedBy } from "./change-channel-commit-times.js";
+import { EVENT_CHANNEL_STALL_MILLISECONDS } from "./change-channel-listener.js";
 import {
   removeRecord,
   removeSubscriberTraces,
@@ -91,13 +94,12 @@ function subscriberState(
   return { alive: known !== false, provenGone: known === false, reachable: false, relation };
 }
 
-/** A subscriber no ping has woken for longer than this, with a commit waiting, is stalled. */
-export const EVENT_CHANNEL_STALL_MILLISECONDS = 30_000;
-
 /** What inspection may read from the store to tell a stalled subscriber (ADR-0602). */
 export interface EventStoreChannelHistory {
   /** The stored head's sequence, or null for an empty store. */
   headSeq(): number | null;
+  /** When its recent commits were made. */
+  commitTimes(): readonly CommitTime[];
 }
 
 /**
@@ -158,7 +160,7 @@ export function inspectEventStoreChannel(
   }
   let runningWithoutRun = false;
   const headSeq = options.history?.headSeq() ?? null;
-  const commitTimes = headSeq === null ? [] : readCommitTimes(commitTimesPath(location.records));
+  const commitTimes = headSeq === null ? [] : (options.history?.commitTimes() ?? []);
   for (const name of recordNames) {
     if (!name.endsWith(RECORD_SUFFIX)) continue;
     const value = readJson(join(location.records, name)) as

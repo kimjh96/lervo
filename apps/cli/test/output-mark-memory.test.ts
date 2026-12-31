@@ -1,4 +1,6 @@
 // Output its tool could not mark, told by what tags covered elsewhere in the repository (ADR-0926).
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { access, appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -51,6 +53,24 @@ it("clears an untagged directory that holds only what tags covered, also once th
   await output(resolve(second.worktree, "out"), ["debug"]);
 
   expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, unread: 0, failed: 0 });
+  expect(await stands(second.worktree, "out")).toBe(false);
+}, 60_000);
+
+it("clears one also while a process works in the worktree around it", async () => {
+  const { second } = fixture;
+  await boundHostRestingOutput(LOOK);
+  await output(resolve(second.worktree, "out"), ["debug"]);
+  const working = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    cwd: second.worktree,
+    stdio: "ignore",
+  });
+  await once(working, "spawn");
+  try {
+    expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 3, inUse: 0, unread: 0 });
+  } finally {
+    working.kill();
+    await once(working, "exit");
+  }
   expect(await stands(second.worktree, "out")).toBe(false);
 }, 60_000);
 

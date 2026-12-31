@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { copyPrepared } from "@lervo/prepared-folder";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { RepositoryCoordinationRecords } from "@lervo/project-storage";
 import { afterEach, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import {
   claimAssignment,
   CONVERSATION_TASK_TYPE,
   createAssignment,
+  listAgents,
   listAssignments,
   overConversationAssignments,
   recordConversationWorkspaceGeneration,
@@ -23,6 +25,7 @@ import {
 import { acquireLock } from "../src/workforce-lock.js";
 
 const roots: string[] = [];
+const PROJECT_ID = "prj_conversation_archive";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const CONVERSATION = `wsp_${"1".repeat(24)}`;
 const GONE = { hostAbsent: true, gitMetadataAbsent: true };
@@ -31,13 +34,21 @@ afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
 
+async function prepareTeam(root: string): Promise<void> {
+  await applyInitPlan(await createInitPlan({ root, projectId: PROJECT_ID }));
+  await RepositoryCoordinationRecords.open(root);
+  await registerAgent({ repositoryRoot: root, roleId: "developer" });
+}
+
 /** A project with an agent that leads conversations. */
 async function team() {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-conversation-archive-"));
-  roots.push(root);
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_conversation_archive" }));
+  const directory = await mkdtemp(resolve(tmpdir(), "lervo-conversation-archive-"));
+  roots.push(directory);
+  const root = resolve(directory, "repository");
+  await copyPrepared("conversation-archive", root, prepareTeam);
   const { home } = await RepositoryCoordinationRecords.open(root);
-  const lead = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+  const [lead] = await listAgents(root);
+  if (lead === undefined) throw new Error("The prepared project has no agent.");
   const assignment = (options: { taskType?: string; dependencyIds?: string[] } = {}) =>
     createAssignment({
       repositoryRoot: root,
@@ -56,7 +67,7 @@ async function team() {
       conversationId,
       generation,
       repositoryInstanceId: home.repositoryInstanceId,
-      projectId: "prj_conversation_archive",
+      projectId: PROJECT_ID,
       assignmentId,
       agentId: lead.agentId,
       leaseGeneration: 1,

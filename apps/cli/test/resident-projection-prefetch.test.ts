@@ -8,8 +8,12 @@ const ports = vi.hoisted(() => ({
   recorded: vi.fn(),
   record: vi.fn(),
   bundle: vi.fn(),
+  left: vi.fn(),
 }));
-vi.mock("../src/checkout-bundle-refresh.js", () => ({ refreshCheckoutBundle: ports.bundle }));
+vi.mock("../src/checkout-bundle-refresh.js", () => ({
+  refreshCheckoutBundle: ports.bundle,
+  leftByKilledWrites: ports.left,
+}));
 vi.mock("../src/repository-health-prefetch.js", () => ({
   prefetchRepositoryHealth: ports.health,
 }));
@@ -48,6 +52,7 @@ beforeEach(() => {
   ports.recorded.mockReset().mockResolvedValue({ current: true, recordedAt: new Date() });
   ports.record.mockReset().mockResolvedValue("recorded");
   ports.bundle.mockReset().mockResolvedValue({ status: "current" });
+  ports.left.mockReset().mockResolvedValue({ status: "left", folders: [] });
   tellBundleRefresh.mockReset();
   ports.head.mockReset().mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null });
 });
@@ -202,8 +207,8 @@ it("leaves the lifecycle for a later refresh while a snapshot scan runs", async 
   await settle();
   cache = "sha256:after-commit";
   await prefetchResidentProjections(`/fixture-${root}`);
-  expect(ports.record).toHaveBeenCalledTimes(1);
   await settle();
+  expect(ports.record).toHaveBeenCalledTimes(1);
 });
 
 describe("the checkout's generated knowledge (ADR-1139)", () => {
@@ -256,6 +261,31 @@ describe("the checkout's generated knowledge (ADR-1139)", () => {
     expect(tellBundleRefresh.mock.calls).toEqual(
       [failed, ownerHold, blocked].map((refresh) => [checkout(), refresh]),
     );
+  });
+
+  it("tells what killed writes left, after the rebuild and also beside a current bundle", async () => {
+    const left = { status: "left", folders: [".lervo/state/knowledge/apply-1-a"] };
+    const rebuilt = { status: "rebuilt", files: 3 };
+    ports.left.mockImplementation(async () => {
+      expect(ports.bundle.mock.settledResults.at(-1)?.type).toBe("fulfilled");
+      return left;
+    });
+    expect(await looksAfter(0)).toBe(1);
+    ports.bundle.mockResolvedValueOnce(rebuilt);
+    moveTo("sha256:second");
+    expect(await looksAfter(60)).toBe(2);
+    expect(tellBundleRefresh.mock.calls).toEqual(
+      [left, rebuilt, left].map((news) => [checkout(), news]),
+    );
+  });
+
+  it("looks again within the hour's step when what killed writes left could not be read", async () => {
+    const unread = { status: "left_unread", code: "EACCES", detail: null };
+    ports.left.mockResolvedValueOnce(unread);
+    expect(await looksAfter(0)).toBe(1);
+    expect(await looksAfter(60)).toBe(2);
+    expect(await looksAfter(60)).toBe(2);
+    expect(tellBundleRefresh.mock.calls).toEqual([[checkout(), unread]]);
   });
 
   it("is not looked at when only the lifecycle has to be recorded again", async () => {

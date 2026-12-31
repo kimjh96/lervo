@@ -3,7 +3,7 @@ import { link, lstat, mkdir, open, readFile, unlink, type FileHandle } from "nod
 import { createFileSyncBatch } from "@lervo/filesystem-durability";
 import { resolve } from "node:path";
 
-import { type ArtifactStore } from "@lervo/storage-contract";
+import { artifactUri, type ArtifactStore } from "@lervo/storage-contract";
 import { CasError } from "./cas-error.js";
 import { loadNativeCas, type NativeCasOperation, type NativeCasResult } from "./native-cas.js";
 import { createNativeCasBatch } from "./native-cas-batch.js";
@@ -25,7 +25,7 @@ function digest(bytes: Uint8Array): string {
 }
 
 function uriForDigest(hash: string): string {
-  return `lervo-cas://sha256/${hash}`;
+  return artifactUri(`sha256:${hash}`);
 }
 
 async function ensureRealDirectory(path: string): Promise<void> {

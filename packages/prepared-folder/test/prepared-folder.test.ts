@@ -42,6 +42,11 @@ it("keeps nothing of a preparation that failed, so the next test prepares again"
   expect(await read("two")).toBe("prepared");
 });
 
+it("tells a preparation that met an existing file from another worker's folder", async () => {
+  const failure = Object.assign(new Error("The file exists."), { code: "EEXIST" });
+  await expect(copyPrepared(name, to("one"), () => Promise.reject(failure))).rejects.toBe(failure);
+});
+
 it("refuses to fill a folder that already holds one of the files", async () => {
   await copyPrepared(name, to("one"), writes("prepared"));
   await expect(copyPrepared(name, to("one"), writes("prepared"))).rejects.toMatchObject({

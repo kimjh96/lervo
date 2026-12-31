@@ -31,7 +31,8 @@ export const OUTSIDE_SHARE_PURPOSES = [
   /**
    * The scope of an owner rule text an applied statement marked and no derivation has decided
    * (ADR-0733), or the enforcement profile of a text no derivation has run on (ADR-0769). The
-   * caller bounds it to two calls per text.
+   * caller bounds it to two calls per text, and one more for each stop that cuts a call of the
+   * enforcement profile (ADR-1155).
    */
   "owner_rule_placement",
   /** One turn's judgment and its checks are several calls made one at a time (ADR-0745). */

@@ -99,7 +99,7 @@ On 2026-12-30, 64 linked worktrees on the owner's Mac held an event store. Git w
 
 - The 24 conversation worktrees made since 2026-12-22 each hold an empty one. It appeared 4 to 57 seconds after the worktree was made, when the first shell command's hook was answered (8 of the 24 looked at, the same in each). The line check of [ADR-0877](../../../knowledge/store/turn-judgment/0877-judge-the-work-records-a-turn-wrote-as-words-of-the-turn.md) opened the worktree's root instead of the repository's.
 - The stores that hold events hold those of `lervo agent` commands run in the worktree.
-- `lervo doctor` and `lervo trace` make one by reading. They still do.
+- `lervo doctor` and `lervo trace` made one by reading. `pli_eed6a6b472c820277968b2c2` corrected them, and what else makes one by reading is `pli_f939e73ee2e1c81685859434`.
 - The cause of the oldest, from 2026-11-26 to 2026-11-30, is unknown.
 
 The stores stay where they are, since some hold events.

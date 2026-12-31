@@ -33,6 +33,8 @@ export interface OutputMarkMemory {
    * several worktrees. One other entry may be the only copy, so the whole directory stays then.
    */
   covers(path: string): Promise<boolean>;
+  /** The same by the names alone, for a caller that looks for a repository inside by itself. */
+  knows(path: string): Promise<boolean>;
   /** The remembered paths that stand here and are covered, none inside another. */
   covered(): Promise<readonly string[]>;
   /** Writes what was learned, when it changed. */
@@ -85,17 +87,14 @@ export async function outputMarkMemory(
   const witness = basename(own);
   const known = await remembered(file);
   let changed = false;
-  const covers = async (path: string) => {
+  const knows = async (path: string) => {
     const entries = known.get(path);
     if (entries === undefined) return false;
-    const directory = resolve(base, path);
-    const found = await readdir(directory);
-    return (
-      found.length > 0 &&
-      found.every((name) => (entries.get(name)?.length ?? 0) >= WITNESSES) &&
-      (await holdsNoRepository(directory))
-    );
+    const found = await readdir(resolve(base, path));
+    return found.length > 0 && found.every((name) => (entries.get(name)?.length ?? 0) >= WITNESSES);
   };
+  const covers = async (path: string) =>
+    (await knows(path)) && (await holdsNoRepository(resolve(base, path)));
   return {
     async learn(path) {
       const found = await readdir(resolve(base, path));
@@ -112,6 +111,7 @@ export async function outputMarkMemory(
       changed = true;
     },
     covers,
+    knows,
     async covered() {
       const paths: string[] = [];
       for (const path of [...known.keys()].sort()) {

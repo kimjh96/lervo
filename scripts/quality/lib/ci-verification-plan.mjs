@@ -5,7 +5,13 @@ import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { rerunScope } from "./ci-rerun-scope.mjs";
 import { readFileUsers } from "./ci-script-users.mjs";
-import { readCiTestWorkspace, selectCiTests, withFailingFiles } from "./ci-test-selection.mjs";
+import {
+  TEST_REACH,
+  readCiTestWorkspace,
+  selectCiTests,
+  withFailingFiles,
+} from "./ci-test-selection.mjs";
+import { mergesItself } from "./landing-queue.mjs";
 import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
@@ -73,7 +79,14 @@ export function createCiVerificationPlan({
   // its merge's main check runs the full suite before release preparation admits it.
   const { ade, selection } =
     classification.coverage === "full"
-      ? planScope({ repositoryRoot, eventName, paths, revision, mainPaths })
+      ? planScope({
+          repositoryRoot,
+          eventName,
+          paths,
+          revision,
+          mainPaths,
+          reach: testReach(event.pull_request?.head?.ref),
+        })
       : {
           ade: adeVerificationRequired({ eventName, paths }),
           selection: {
@@ -151,12 +164,21 @@ function mainSincePass({ git, passedBase, base, head }) {
   }
 }
 
+/**
+ * ADR-1159: how far the run of the pull request from `headRef` follows its change. A landing verifies
+ * the head again with everything it reaches; a head that merges itself, or whose branch is unknown,
+ * has only this run.
+ */
+function testReach(headRef) {
+  return !headRef || mergesItself(headRef) ? TEST_REACH.dependents : TEST_REACH.change;
+}
+
 function full(testSelectionReason) {
   return { testSelection: "full", testUnits: [], testSelectionReason };
 }
 
 // A workspace or red marker that cannot be read selects the full suite rather than failing the plan.
-function planScope({ repositoryRoot, eventName, paths, revision, mainPaths }) {
+function planScope({ repositoryRoot, eventName, paths, revision, mainPaths, reach }) {
   const ownAde = adeVerificationRequired({ eventName, paths });
   let workspace;
   try {
@@ -164,7 +186,7 @@ function planScope({ repositoryRoot, eventName, paths, revision, mainPaths }) {
   } catch {
     return { ade: ownAde, selection: full("workspace_unreadable") };
   }
-  const own = selectCiTests({ eventName, paths, workspace });
+  const own = selectCiTests({ eventName, paths, workspace, reach });
   const { ade, selection } =
     mainPaths === null
       ? { ade: ownAde, selection: own }
