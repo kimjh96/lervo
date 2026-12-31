@@ -10,6 +10,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -87,7 +88,7 @@ const call = (ledger: WorkLedger) =>
     ledger,
     record: ledger.records.get(itemId)!,
     shown: [],
-    landed: { landed: new Map(), misses: new Map() },
+    landed: { landed: NOTHING_LANDED, misses: new Map() },
     message: { from: null, text: "Lervo gives you this work." },
     nameOf: (who) => (who.kind === "agent" ? who.agentId : who.kind),
   }).text;

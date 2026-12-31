@@ -44,18 +44,28 @@ const cutOff = (page, theme, messages, cut, again) =>
             motion.currentTime = time;
           }
         };
-        const cutHere = () => {
-          const card = document.querySelector('[data-enter="first"] [data-glass="card"]');
-          if (card === null || card.getAnimations({ subtree: true }).length === 0) return false;
-          seek(at);
-          const shown = read(card);
-          globalThis.__mainArea.show("start", mode);
+        // The next conversation waits unseen until its rows show; the copy leaves again from then on.
+        // Heard in the commit that ends the wait, before a frame lets time pass.
+        const crossing = () =>
+          new Promise((begun) => {
+            const waits = () => document.querySelector("[data-waits]") !== null;
+            if (!waits()) return begun();
+            const watch = new MutationObserver(() => {
+              if (waits()) return;
+              watch.disconnect();
+              begun();
+            });
+            watch.observe(document, { subtree: true, childList: true, attributes: true });
+          });
+        const follow = async (shown) => {
           const copy = document.querySelector('[data-leaving] [data-glass="card"]');
           const left = [];
           if (second) {
             seek(apart);
             left.push(read(copy));
             globalThis.__mainArea.show(count + 1, mode);
+            left.push(read(copy));
+            await crossing();
           }
           left.push(read(copy));
           for (const time of times) {
@@ -63,6 +73,14 @@ const cutOff = (page, theme, messages, cut, again) =>
             left.push(read(copy));
           }
           done({ shown, left });
+        };
+        const cutHere = () => {
+          const card = document.querySelector('[data-enter="first"] [data-glass="card"]');
+          if (card === null || card.getAnimations({ subtree: true }).length === 0) return false;
+          seek(at);
+          const shown = read(card);
+          globalThis.__mainArea.show("start", mode);
+          void follow(shown);
           return true;
         };
         const watch = new MutationObserver(() => cutHere() && watch.disconnect());

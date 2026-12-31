@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_654c8bcd50b2f0df3218344b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Following a kept scan, an inspection and a lint read only the files that were added, removed, or renamed since, instead of scanning the repository in full."

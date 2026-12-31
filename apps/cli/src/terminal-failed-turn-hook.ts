@@ -12,7 +12,7 @@ import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
 import type { ServedAnswer } from "./terminal-first-stop.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
-import { failedPromptAnswer, promptAnswer } from "./terminal-prompt-answer.js";
+import { fallbackPromptAnswer, promptAnswer } from "./terminal-prompt-answer.js";
 import { hookFailureNotRecorded } from "./terminal-rejected-ingress.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
@@ -84,7 +84,7 @@ export async function answerFailedTurnHook(
       failure.failureReason,
       failed.workspaceBinding,
     );
-    io.stdout(promptAnswer(failedPromptAnswer(failed.provider, degraded, await everyReply)));
+    io.stdout(promptAnswer(fallbackPromptAnswer(failed.provider, degraded, await everyReply)));
   } else {
     // ADR-0981: the check of the turn's changes finds its own repository, and one it cannot find
     // holds the turn once, so a `Stop` that failed before it still runs it.

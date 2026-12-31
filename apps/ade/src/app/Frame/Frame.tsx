@@ -45,6 +45,7 @@ import { MainColumn } from "../MainColumn";
 import { Sidebar } from "../Sidebar";
 import { SidebarLists } from "../SidebarLists";
 import { TitleBar } from "../TitleBar";
+import { WaitingView } from "../WaitingView";
 import { useListHold } from "./list-hold";
 
 /**
@@ -119,7 +120,7 @@ export function Frame() {
         </div>
       </Sidebar>
       <MainColumn>
-        <ViewPresence view={surface.key} firstArrives>
+        <ViewPresence view={surface.key} firstArrives waiting={<WaitingView />}>
           <MainArea surface={surface} />
         </ViewPresence>
       </MainColumn>

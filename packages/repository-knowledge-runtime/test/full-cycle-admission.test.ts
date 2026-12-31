@@ -9,6 +9,7 @@ import { SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
+import { DATABASE_NAME } from "../src/full-cycle-admission-store.js";
 import { nextAdmissionPoll } from "../src/full-cycle-admission-store.js";
 import { observedHolder } from "../src/full-cycle-admission-wait.js";
 
@@ -32,7 +33,7 @@ async function holdAdmissionDatabase(
   begin: "BEGIN IMMEDIATE" | "BEGIN EXCLUSIVE",
   milliseconds = SQLITE_BUSY_TIMEOUT_MS + 1_500,
 ): Promise<{ released: Promise<void> }> {
-  const path = resolve(admission, "full-cycle-admission.sqlite");
+  const path = resolve(admission, DATABASE_NAME);
   const holder = spawn(process.execPath, [
     "-e",
     `const { DatabaseSync } = require("node:sqlite");
@@ -95,7 +96,7 @@ it("reports contention, ends a wait on abort, and takes over a dead holder", asy
   await expect(waiting).rejects.toMatchObject({ code: "knowledge_cancelled" });
   await held.release();
 
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   db.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)").run(
     2_147_483_646,
     "dead",
@@ -180,7 +181,7 @@ it("releases through a write lock held past the SQLite busy wait (ADR-0576)", as
   const { released } = await holdAdmissionDatabase(admission, "BEGIN IMMEDIATE");
   await held.release();
   await released;
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   expect(db.prepare("SELECT count(*) AS holders FROM holder").get()).toEqual({ holders: 0 });
   db.close();
 }, 30_000);
@@ -254,7 +255,7 @@ it("keeps its heartbeat fresh while an earlier release's waiter queues behind it
     signal,
     directory: admission,
   });
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   try {
     // An earlier release removes waiters whose heartbeat is old, by age alone; it queued last.
     db.prepare("INSERT INTO waiters VALUES(?,?,?,?,?)").run(
@@ -295,7 +296,7 @@ it("admits at an earlier release's holder's lease expiry, not after a long retry
     await acquireFullCycleAdmission({ repositoryRoot: "/repo/a", signal, directory: admission })
   ).release();
   // A live holder of an earlier release: no presence, a lease that ends in 1.5 seconds.
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   const expiresAt = Date.now() + 1_500;
   db.prepare("INSERT INTO holder VALUES(1,?,?,?,?,?)").run(
     process.pid,
@@ -325,7 +326,7 @@ it("answers the holder's queue checks while another process writes (ADR-0576)", 
     signal: new AbortController().signal,
     directory: admission,
   });
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   const upgradeSince = Date.now() - 365 * 24 * 60 * 60_000;
   db.prepare("INSERT INTO waiters VALUES(?,?,?,?,?)").run(
     "upgrade",
@@ -346,7 +347,7 @@ it("answers the holder's queue checks while another process writes (ADR-0576)", 
 
 it("moves an admission database from an earlier release to WAL (ADR-0576)", async () => {
   const admission = await directory();
-  const path = resolve(admission, "full-cycle-admission.sqlite");
+  const path = resolve(admission, DATABASE_NAME);
   const earlier = new DatabaseSync(path);
   earlier.exec(
     "CREATE TABLE holder(slot INTEGER PRIMARY KEY CHECK(slot=1),owner_pid INTEGER NOT NULL,nonce TEXT NOT NULL,repository_hash TEXT NOT NULL,acquired_at INTEGER NOT NULL,expires_at INTEGER NOT NULL); CREATE TABLE waiters(nonce TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,repository_hash TEXT NOT NULL,since INTEGER NOT NULL,heartbeat INTEGER NOT NULL);",
@@ -383,14 +384,14 @@ it("gives up a short-lived caller's release after its contention wait (ADR-0576)
   expect(lockReleased).toBe(false);
   await released;
   // The row stays until this process exits or the lease lapses.
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   expect(db.prepare("SELECT count(*) AS holders FROM holder").get()).toEqual({ holders: 1 });
   db.close();
 }, 30_000);
 
 it("names the admission database in a SQLite failure (ADR-0576)", async () => {
   const admission = await directory();
-  await writeFile(resolve(admission, "full-cycle-admission.sqlite"), "not a database".repeat(64));
+  await writeFile(resolve(admission, DATABASE_NAME), "not a database".repeat(64));
   await expect(
     acquireFullCycleAdmission({
       repositoryRoot: "/repo/a",
@@ -413,7 +414,7 @@ it("names the admission database in a SQLite failure (ADR-0576)", async () => {
  * so it cannot outlive a test runner that dies before `stop()` runs.
  */
 async function residentTakingOverLapsedLeases(admission: string) {
-  const path = resolve(admission, "full-cycle-admission.sqlite");
+  const path = resolve(admission, DATABASE_NAME);
   const allowed = resolve(admission, "resident-may-take-over");
   const took = resolve(admission, "resident-took-over");
   const resident = spawn(process.execPath, [
@@ -499,7 +500,7 @@ it("detects a lease lost while its renewal timer was blocked (ADR-0577)", async 
     // Losing the admission is final, and the release leaves the new holder's row alone.
     expect(await holder.confirm()).toBe("lost");
     await holder.release();
-    const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+    const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
     expect(db.prepare("SELECT owner_pid FROM holder").get()).toEqual({ owner_pid: resident.pid });
     db.close();
   } finally {
@@ -519,7 +520,7 @@ it("never confirms when lock contention hides a takeover and the wall clock step
   });
   const resident = await residentTakingOverLapsedLeases(admission);
   const confirmedAt = Date.now();
-  const lock = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const lock = new DatabaseSync(resolve(admission, DATABASE_NAME));
   try {
     resident.takeOver();
     // Before any renewal can run, another connection holds the write lock, and the wall clock
@@ -552,7 +553,7 @@ it("keeps a lapsed lease that no other holder took (ADR-0577)", async () => {
   // than the 300 ms lease between the renewal and a later clock read.
   const beforeRenewal = Date.now();
   expect(await holder.confirm()).toBe("held");
-  const db = new DatabaseSync(resolve(admission, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(admission, DATABASE_NAME));
   const row = db.prepare("SELECT expires_at FROM holder").get() as { expires_at: number };
   expect(row.expires_at).toBeGreaterThan(beforeRenewal);
   db.close();
@@ -666,8 +667,10 @@ it("keeps the holder it last saw when lock contention hides it, so the retry is 
   const held = (nonce: string) => ({
     admitted: false,
     holder: { nonce, presence: null, expiresAt: 0 },
-    ahead: null,
+    ahead: [],
+    outOfReach: false,
     legacy: true,
+    passed: [],
   });
   expect(observedHolder(held("first"), null)).toBe("first");
   // Contention: no attempt, and nothing learned about the holder.

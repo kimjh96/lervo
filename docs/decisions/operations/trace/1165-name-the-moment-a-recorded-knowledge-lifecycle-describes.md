@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares), [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (which entries count as current, and which undone changes a recording sees), [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (which entry attention takes for the present one), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (when the end of a declared turn inspects again)
+Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a moment names the recorded judgments of the documents too, and the end of a declared turn compares no sources)
 Related: `pli_e0035224`, `pli_21615df4`
 
 ## Context

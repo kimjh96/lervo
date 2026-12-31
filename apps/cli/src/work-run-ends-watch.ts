@@ -2,9 +2,10 @@
 // its exit file and then writes the record; an older runner whose write is refused, or one that ends
 // between the two, leaves the file alone. The core watches the directory of each wait it holds, and
 // asks for a look when the file stands there and its record was not written. Nothing here polls.
-import { watch } from "node:fs";
 import { access } from "node:fs/promises";
 import { basename } from "node:path";
+
+import { watchDirectory as openDirectoryWatch } from "@lervo/project-storage";
 
 import { readFailureLine } from "./work-save-failures.js";
 import { handedWaitDirectory } from "./work-wait-files.js";
@@ -39,9 +40,7 @@ function watchDirectory(
   changed: (name: string | null) => void,
   failed: (error: unknown) => void,
 ): () => void {
-  const watcher = watch(directory, { persistent: false }, (_event, name) =>
-    changed(name?.toString() ?? null),
-  );
+  const watcher = openDirectoryWatch(directory, {}, (_event, name) => changed(name));
   watcher.on("error", (error) => {
     watcher.close();
     failed(error);

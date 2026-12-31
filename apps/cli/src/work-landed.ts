@@ -10,13 +10,13 @@ import {
   heldByDefaultBranch,
   within,
 } from "./work-default-branch.js";
+import { landedBeforeResult } from "./work-landed-before.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
+import { isGitsOwnMerge } from "./work-own-merge.js";
 import { runGit } from "./workspace-base-git.js";
 
 /** The most merges of the target branch followed back from a landed head. */
 const MAXIMUM_MERGES = 32;
-/** How long Git may take to merge one commit again before the merge counts as unreadable. */
-const REMERGE_TIMEOUT_MS = 20_000;
 
 /** Why a merge was not counted as carrying the commit before it. */
 export type LandedMissCode =
@@ -37,7 +37,7 @@ export interface LandedMiss {
 }
 
 export interface LandedReading {
-  /** Of each merge commit among the results, the commits it lands unchanged. */
+  /** Of each result commit, the commits it lands and those that had landed before it. */
   readonly landed: WorkLanded;
   /** Of each result commit, the merges that stopped what it lands, with the reason. */
   readonly misses: ReadonlyMap<string, readonly LandedMiss[]>;
@@ -50,7 +50,7 @@ interface LandedOne {
 }
 
 /** How an approved commit relates to a result commit, as {@link landedBy} judges the pair. */
-type LandedPair = "rebased_copy" | "holds_result" | "none";
+type LandedPair = "rebased_copy" | "holds_result" | "in_result" | "none";
 
 /** Whether every Git call a judgment made answered; a call that did not sets `all` to false. */
 interface CallsAnswered {
@@ -76,25 +76,15 @@ async function parentsOf(root: string, commit: string): Promise<string[] | null>
   return named === commit ? parents : null;
 }
 
-/**
- * Why a two-parent merge is not Git's own merge of its parents; null when it is. `--remerge-diff`
- * (Git 2.36) merges the parents again and lists each file whose result differs.
- */
+/** Why a two-parent merge is not Git's own merge of its parents; null when it is. */
 async function remergeMiss(
   root: string,
   merge: string,
   judged: CallsAnswered,
 ): Promise<LandedMissCode | null> {
-  const changed = answered(
-    await runGit(
-      root,
-      ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
-      { timeout: REMERGE_TIMEOUT_MS },
-    ).catch(() => null),
-    judged,
-  );
-  if (changed === null) return "merge_unreadable";
-  return changed.trim() === "" ? null : "merge_resolved_by_hand";
+  const own = answered(await isGitsOwnMerge(root, merge), judged);
+  if (own === null) return "merge_unreadable";
+  return own ? null : "merge_resolved_by_hand";
 }
 
 /**
@@ -206,7 +196,8 @@ async function landedPair(
   if (!all) judged.all = false;
   if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
     return "rebased_copy";
-  return answered(await within(root, commit, approved), judged) === true ? "holds_result" : "none";
+  if (answered(await within(root, commit, approved), judged) === true) return "holds_result";
+  return answered(await within(root, approved, commit), judged) === true ? "in_result" : "none";
 }
 
 /** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
@@ -269,11 +260,25 @@ async function carriersOf(
   return carriers;
 }
 
+/** Those of `earlier`, commits in the result's history, that had landed before it. */
+async function beforeOf(
+  root: string,
+  earlier: readonly string[],
+  result: string,
+  at: RefAnswersAt | null,
+): Promise<string[]> {
+  const before: string[] = [];
+  for (const commit of earlier)
+    if ((await landedBeforeResult(root, commit, result, at)) === true) before.push(commit);
+  return before;
+}
+
 /**
  * Of each commit among `commits`, the commits whose approval covers it, and the merges that stopped
  * them. A merge commit lands what it merged in unchanged. Of `approved`, a commit the merge lands
  * as a rebased copy of the same change counts too, and so does a later commit the default branch
- * holds that carries the commit. A commit Git cannot read lands nothing, so the rules stay as
+ * holds that carries the commit. One that an earlier merge had landed before the commit was built on
+ * it covers nothing and is told apart (pli_66fd2b3d). A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
  * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
  * while the repository's history stays, also when the default branch moves (pli_e8dcd090).
@@ -284,7 +289,8 @@ export async function landedBy(
   approved: readonly (string | null)[] = [],
   kept?: LandedKept,
 ): Promise<LandedReading> {
-  const landed = new Map<string, readonly string[]>();
+  const covering = new Map<string, readonly string[]>();
+  const before = new Map<string, readonly string[]>();
   const misses = new Map<string, readonly LandedMiss[]>();
   const candidates = [...new Set(approved)].filter(
     (commit): commit is string => commit !== null && COMMIT_ID.test(commit),
@@ -304,10 +310,12 @@ export async function landedBy(
       ...related("rebased_copy"),
       ...(await carriersOf(root, related("holds_result"), at?.answers ?? null)),
     ];
-    if (merged.length > 0) landed.set(commit, merged);
+    if (merged.length > 0) covering.set(commit, merged);
+    const earlier = await beforeOf(root, related("in_result"), commit, at?.answers ?? null);
+    if (earlier.length > 0) before.set(commit, earlier);
     if (read.misses.length > 0) misses.set(commit, read.misses);
   }
-  return { landed, misses };
+  return { landed: { covering, before }, misses };
 }
 
 /** The commits the reviews of these records approved by name, which a rebased copy may land. */

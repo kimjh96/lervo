@@ -16,6 +16,7 @@ import {
   type WorkLedger,
   type WorkLedgerEvent,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -160,7 +161,7 @@ async function callText(ledger: WorkLedger, itemId: string, to: WorkAgent): Prom
       runs: () => false,
       reasons: (id) => readWorkWords(id, directory),
       lastMessage: async () => null,
-      landed: async () => ({ landed: new Map(), misses: new Map() }),
+      landed: async () => ({ landed: NOTHING_LANDED, misses: new Map() }),
     },
     new TurnWords(),
   );
