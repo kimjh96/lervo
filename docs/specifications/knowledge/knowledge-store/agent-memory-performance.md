@@ -196,7 +196,7 @@ Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it,
 - the shared `config` and the worktree's `config.worktree`;
 - a HEAD that Git accepts.
 
-Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process still asks Git once.
+Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process asked Git again until [the answer was kept for the next process](#gits-answer-for-the-next-process).
 
 The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-18, with this change, without it, and with it again, at load 14 to 16:
 
@@ -304,6 +304,38 @@ Both read the same version, items, and memory entries, with none unreadable. `st
 
 Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
 
+### Git's answer for the next process
+
+A command is one short process, so it asked Git twice, for its worktree and for the main checkout, although neither answer had changed. This was the largest single cost found in one `lervo agent memory recall` of the installed 0.111.8 on 2026-12-31 that could go without loading other code. The CPU column is the cheapest of nine runs; the last column is the median of 24 profiles at a load of about 40, so it includes waiting for a processor and for the disk. The two were measured apart, and the steps do not match exactly:
+
+| Step                                                  | CPU time | Elapsed, load 40 |
+| ----------------------------------------------------- | -------- | ---------------- |
+| Start Node                                            | 30 ms    | not in a profile |
+| Load and run the command's files, 79 of them and 2 MB | 79 ms    | 331 ms           |
+| Two Git processes                                     | 26 ms    | 42 ms            |
+| Find the repository, the conversation, and the caller | 38 ms    | not told apart   |
+| Open the store, read the rows, and search             | 27 ms    | 50 ms            |
+| Record the read                                       | 14 ms    | 11 ms            |
+| Waiting with nothing to run                           | none     | 130 ms           |
+
+Git's answer is now kept in the checkout's Git directory, for exactly the inputs a process already compared ([workspace lifecycle](../../execution/agent-workspaces/workspace-lifecycle.md)). Two builds from the same revision, without and with this change, ran in turns, each with a home of its own and a clone of the store, 30 rounds at a load of 30 to 36. The answers were equal in every round. Median / p95 of the whole process:
+
+| Command               | Wall, before   | Wall, after  | CPU, before  | CPU, after   |
+| --------------------- | -------------- | ------------ | ------------ | ------------ |
+| `agent memory recall` | 349 / 759 ms   | 270 / 501 ms | 234 / 255 ms | 199 / 214 ms |
+| `agent memory show`   | 308 / 667 ms   | 272 / 558 ms | 220 / 235 ms | 182 / 201 ms |
+| `work list`           | 525 / 1,036 ms | 526 / 995 ms | 331 / 352 ms | 304 / 332 ms |
+| `knowledge rules`     | 520 / 881 ms   | 508 / 905 ms | 318 / 344 ms | 307 / 332 ms |
+
+The CPU time fell for each command. The wall times moved with the host's load, and those of the last two commands show no gain. A change of the repository's shared `config`, such as a new branch that tracks another, makes each checkout ask Git once more; that file changed twice in 25 minutes of work by several agents.
+
+Two other costs were tried on copies of 0.111.8 and stay:
+
+- **All of the command's files in one.** It saved about 30 ms of CPU time (224 to 194 ms, 28 rounds). It would put another 2 MB into the package for each command built that way, beside the shared files of [ADR-1102](../../../decisions/distribution/runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md).
+- **The event writer coordinate's validators, 788 KB that `recall` never uses, and the hash of the role contracts, both loaded at the start.** Without them the CPU time fell by about 6 ms (226 to 220 ms, 40 rounds).
+
+These are times of built code. The time of the installed command is unknown until a release holds this change.
+
 ## One agent's entries in a new process
 
 `lervo agent memory show` and `recall` each start a process that needs one agent's entries. It opened every agent's current texts to find them, so its cost grew with what all agents had written (pli_dd8c5c87). In the installed 0.109.0, `show` took 1.46 to 2.82 s in 5 runs on 2026-12-29, over the target of 1 s. It now opens the asking agent's texts alone. The change measured here kept a file of which agent each item belongs to; [rows](#one-agents-rows-instead-of-the-ledger) have since replaced it.
@@ -369,7 +401,7 @@ The rows of the last line were added straight to the file. `show` of all titles 
 | 31 to 39     | 40     | 385 / 809 ms              | 284 / 511 ms              | 528 / 1,055 ms    | 466 / 1,104 ms    |
 | 39 to 43     | 20     | 436 / 1,231 ms            | 364 / 589 ms              | 635 / 1,021 ms    | 525 / 1,000 ms    |
 
-`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grows with what the agent has written; `pli_8f6f8fcf939f093ef6e04085` holds that.
+`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grew with what the agent had written, until [recall read an index of words](#an-index-of-words-for-recall).
 
 ### An index of words for recall
 
@@ -384,7 +416,19 @@ Measured on 2026-12-30 from built code, on two copies of the owner's store on th
 
 The load average at the end of each was 40 and 51. The results were the same in all 35 pairs. In the second copy the old code also said each time that 727 replaced texts were past its limit. The new code opened those in its first three recalls, and then nothing was left to look at.
 
-The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once. The time of the installed command is unknown until a release holds this change.
+The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once.
+
+**The installed command.** Release 0.111.8 holds the index and 0.111.7 does not. On 2026-12-31 both installed releases ran `recall` in turns on the owner's Mac, whole process, with four queries: a phrase, a path, a word nobody wrote, and a sentence. Each release had a home of its own with a clone of the store: in one shared home each rewrote the other's hook runtime at every turn, which took about 110 ms of CPU time. In every round 0.111.8 also ran against the live store. Each set has 44 rounds. Wall time, median / p95:
+
+| Load average | 0.111.7, clone   | 0.111.8, clone | 0.111.8, live store |
+| ------------ | ---------------- | -------------- | ------------------- |
+| 39 to 47     | 576 / 1,198 ms   | 406 / 745 ms   | 371 / 847 ms        |
+| 41 to 54     | 1,398 / 2,390 ms | 784 / 1,583 ms | 766 / 1,392 ms      |
+| 40 to 81     | 1,055 / 2,268 ms | 516 / 1,425 ms | 583 / 1,232 ms      |
+
+The median CPU time was 375 to 411 ms with 0.111.7 and 224 to 246 ms with 0.111.8, on the clone and on the live store alike. Both releases gave equal answers in all 132 rounds. `recall` meets the target of 1 s in the first set and still misses it in the other two, so the target is not met at these loads. Its time at a lower load was not measured. `pli_7af6c246252483562ab2d0b9` holds what is left.
+
+The first recall after the rows were removed from the clone took 7.8 to 9.6 s in all and 2.3 to 2.5 s of CPU time, over 5 runs. It makes the rows of the whole store and learns the asking agent's words. The load average was 81 just after. The recall after it gave the same answer each time.
 
 ## The Git hook gate
 

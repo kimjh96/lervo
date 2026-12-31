@@ -174,7 +174,6 @@ export async function answerSessionStart(
         root: evidenceRoot,
         provider,
         providerSessionId: input.providerSessionId,
-        occasion: "delivery",
         occurredAt: now.toISOString(),
         environment,
       });

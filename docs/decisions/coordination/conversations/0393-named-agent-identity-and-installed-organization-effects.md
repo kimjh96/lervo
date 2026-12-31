@@ -18,7 +18,12 @@ Managed deliberation marked unprovable provider outcomes uncertain, but the inst
 
 ### Named identity and team classification
 
-Every current workforce agent has a `displayName` and `displayNameSource` of `explicit`, `generated`, or `legacy_derived`. New hires may supply a unique name; otherwise, Lervo generates a neutral name from the durable agent ID. Legacy records derive stable neutral names on read. Rename is an exact-revision workforce transition. Roles remain reusable authority and expertise contracts; providers and models remain turn-execution evidence. Neither becomes the display name.
+Every current workforce agent has a `displayName` and `displayNameSource` of `explicit`, `generated`, or `legacy_derived`.
+
+- New hires may supply a unique name; otherwise, Lervo generates a neutral name from the durable agent ID.
+- Legacy records derive stable neutral names on read.
+- Rename is an exact-revision workforce transition.
+- Roles remain reusable authority and expertise contracts; providers and models remain turn-execution evidence. Neither becomes the display name.
 
 The `agent.identity.changed` workforce event has an explicit `changeKind`:
 
@@ -30,7 +35,14 @@ The `agent.identity.changed` workforce event has an explicit `changeKind`:
 
 `organization.team.kind.changed` reclassifies one exact existing repository team between `central` and `project`. It requires immutable organization, team, project, and repository identity coordinates, previous and next kinds, a monotonic revision, and `changedAt`. Stale coordinates or unchanged kinds fail as `organization_state_conflict`. Reclassification never moves repository authority or data.
 
-Changing a deployment's provider, model, command role, conversation set, or hired-agent role binding rotates the deployment instead of mutating bound evidence. The runtime-binding transaction ends every active channel membership on the replaced deployment, retires it with `configuration_replaced`, appends the exact membership revision when needed, then binds a new deployment and channel memberships. Exact repeated configuration is idempotent. A principal bound to another active agent fails closed. Immutable deployment history survives changes to per-agent execution settings.
+Changing a deployment's provider, model, command role, conversation set, or hired-agent role binding rotates the deployment instead of mutating bound evidence. The runtime-binding transaction:
+
+1. Ends every active channel membership on the replaced deployment.
+2. Retires it with `configuration_replaced`.
+3. Appends the exact membership revision when needed.
+4. Binds a new deployment and channel memberships.
+
+Exact repeated configuration is idempotent. A principal bound to another active agent fails closed. Immutable deployment history survives changes to per-agent execution settings.
 
 The conversation-platform projection follows rotation, refreshing role coordinates only when the external principal, internal participant, and durable hired-agent ID remain exact. It never accepts a different agent ID under an existing principal. Prior normalized message events retain their original actor and role snapshot; current participation-authority changes neither discard context nor rewrite history.
 
@@ -38,7 +50,12 @@ The conversation-platform projection follows rotation, refreshing role coordinat
 
 An organization executive is an appointed named agent operating under a role and policy, not an agent named `CEO`. The surface-neutral organization execution boundary binds an allowed request to the exact effect payload, adapter, team, budget policy, automation depth, and decision hash. The installed Discord adapter supports allowlisted text-channel and public-thread creation, reads credentials only from owner-controlled Node configuration, and verifies the exact Discord response.
 
-The durable replay store reserves each external effect before dispatch. Verified receipts replay without repeating effects. Explicit platform rejection is terminal. Timeout, transport loss, malformed responses, reserved records after interruption, and all otherwise unprovable results become `uncertain` and are never automatically retried. Capacity is fixed at 10,000 records and fails closed at that bound.
+The durable replay store reserves each external effect before dispatch:
+
+- Verified receipts replay without repeating effects.
+- Explicit platform rejection is terminal.
+- Timeout, transport loss, malformed responses, reserved records after interruption, and all otherwise unprovable results become `uncertain` and are never automatically retried.
+- Capacity is fixed at 10,000 records and fails closed at that bound.
 
 ### Surface-neutral work and collaboration
 
@@ -48,7 +65,12 @@ The appointed CEO may hire internal workforce agents, assign teams, create allow
 
 The CEO and repository product owners are distinct hired agents. The Lervo repository has its own product owner; the central CEO does not implicitly own that responsibility. A product owner may be appointed delegated project operator for one exact repository team. Its allowlist may include `agent.hire`, `assignment.delegate`, and bounded deliberation for that team, but cannot change central policy, operate on another team, or create, issue, or install Discord applications and credentials. Every resulting hire records the product owner as parent, preserves responsibility-path and capability-package ancestry, and remains separately deployable.
 
-The installed `workforce_agent_hire` conversation effect implements hiring without a provider-generated shell command. Its bounded argument contains exactly the explicit display name, installed role ID, and provider policy. The Node supplies the current repository and responding product-owner parent from its immutable deployment binding. Before appending the canonical hire event, the workforce domain validates role resolution, unique human-facing identity, repository capacity, delegation depth, fixed repository responsibility, and inherited capability packages. A successful retry converges on the exact active child identity; it never creates a Discord application or external deployment.
+The installed `workforce_agent_hire` conversation effect implements hiring without a provider-generated shell command:
+
+- Its bounded argument contains exactly the explicit display name, installed role ID, and provider policy.
+- The Node supplies the current repository and responding product-owner parent from its immutable deployment binding.
+- Before appending the canonical hire event, the workforce domain validates role resolution, unique human-facing identity, repository capacity, delegation depth, fixed repository responsibility, and inherited capability packages.
+- A successful retry converges on the exact active child identity; it never creates a Discord application or external deployment.
 
 An organization-wide general conversation includes the owner, central CEO, and repository product owners. Each product owner also belongs to its project conversation. General-channel membership permits only coordination and addressed discussion; repository writes, hiring, assignments, and platform effects require their exact authority paths. Ordinary sequential discussion remains standalone; replies, threads, and mentions are selected only when they clarify the conversation.
 

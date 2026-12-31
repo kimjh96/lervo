@@ -137,7 +137,6 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       root: input.root,
       provider: input.provider,
       providerSessionId: input.providerSessionId,
-      occasion: "delivery",
       occurredAt: input.occurredAt,
       environment: input.environment,
     }),

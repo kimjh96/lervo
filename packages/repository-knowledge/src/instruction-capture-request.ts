@@ -7,14 +7,12 @@ import {
 import type { CitedSectionText } from "./cited-document-section.js";
 import type { EarlierOwnerTurn } from "./durable-instruction-cross-check.js";
 import { planItemCaptureContext, type OpenPlanItemContext } from "./plan-item-capture-contract.js";
-import { practiceWritingContract } from "./practice-contract.js";
 
 export interface InstructionCaptureRequestInput {
   surface: InstructionCaptureSurface;
   ownerTurn: string;
   precedingAgentTurn: string | null;
   semanticCatalog: unknown;
-  precedingWork?: unknown;
   /**
    * ADR-0561: why an independent cross-check rejected the previous normalization of this turn.
    * Present only when the turn regenerates once after that disagreement.
@@ -73,8 +71,6 @@ export function instructionCaptureRequest(input: InstructionCaptureRequestInput)
             precedingAgentTurn,
           })),
         }),
-    untrustedPrecedingWork: input.precedingWork ?? null,
-    practiceWritingContract: input.precedingWork === undefined ? null : practiceWritingContract,
     openPlanItems: planItemCaptureContext(input.openPlanItems ?? []),
     ...(input.citedSections === undefined || input.citedSections.length === 0
       ? {}

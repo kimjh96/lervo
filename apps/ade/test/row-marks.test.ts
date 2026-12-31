@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  changedOverWords,
   rowMarks,
   rowRoom,
   rowRooms,
@@ -91,5 +92,28 @@ describe("rowRooms", () => {
     const at = (width: number) => rowRooms(items, NONE, NONE, width).shows(2);
     expect(at(700)).toBe(at(700));
     expect(at(640)).not.toBe(at(700));
+  });
+});
+
+describe("a change over a row's words", () => {
+  const items = [message("ask", "user_message"), message("reply")];
+  const shows = (of: ConversationItem[], over = NONE, names = NONE, width = 700) =>
+    rowRooms(of, over, names, width).shows(1);
+  const was = shows(items);
+
+  it("is a speaker line, or the room under another kind of row", () => {
+    expect(changedOverWords(was, shows(items, NONE, new Set(["reply"])))).toBe(true);
+    expect(changedOverWords(was, shows([message("one"), message("reply")]))).toBe(true);
+  });
+
+  it("is no change at all, nor one of the view's width or of the row itself", () => {
+    expect(changedOverWords(was, was)).toBe(false);
+    expect(changedOverWords(was, shows(items, NONE, NONE, 640))).toBe(false);
+    expect(
+      changedOverWords(
+        was,
+        shows([message("ask", "user_message"), message("reply", "user_message")]),
+      ),
+    ).toBe(false);
   });
 });

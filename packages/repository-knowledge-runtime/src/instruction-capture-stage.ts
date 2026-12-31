@@ -15,8 +15,6 @@ import { writeCaptureExchangeWait } from "./instruction-capture-exchange-wait.js
 import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
-import { completePracticeCapture } from "./practice-capture.js";
-import { releaseUnattemptedPracticeBudget } from "./practice-budget.js";
 
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
@@ -238,10 +236,7 @@ export async function runInstructionCaptureCycle(
     // Inputs are read only once the call may run; a deferred turn reads nothing (pli_97862789).
     const turn = await assessOrTakeKeptCapture(context, capture, catalog);
     const { call } = turn;
-    const practice = turn.inputs?.practice ?? null;
     if (call.status === "deferred") {
-      if (practice !== null && call.attempted !== true)
-        await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
       deferred = call.reason;
       stoppedAt = index;
       break;
@@ -253,9 +248,7 @@ export async function runInstructionCaptureCycle(
     // An assessed call was admitted, so it read its inputs.
     const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
-      if (practice !== null)
-        await completePracticeCapture(context, practice, call.value, call.usage).catch(() => {});
-      const tokens = ruleCaptureTokens(call, practice, openPlanItems);
+      const tokens = ruleCaptureTokens(call, openPlanItems);
       state.budget.tokensToday += tokens;
       counts.usageObserved += tokens;
       outcome = await settleAssessedTurn({

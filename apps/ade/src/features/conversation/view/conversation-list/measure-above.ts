@@ -2,6 +2,7 @@ import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 import { useEffect, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
+import { changedOverWords } from "./row-marks";
 import { ROWS_A_FRAME, withRowsToMeasure } from "./rows-to-mount";
 
 type Key = string | number | bigint;
@@ -33,6 +34,9 @@ type Heights = ReadonlyMap<Key, number>;
  * is: a new width takes every height at once, and 383 rows were measured in the frame a reader then
  * jumped down past them.
  *
+ * No row is taken while a key scrolls the list (`keyScrolls`), since the write that corrects the
+ * place for its height would end that scroll. A wheel's goes on, so the rows need not wait for it.
+ *
  * `measured` is told of each row the list measures, and whether the row's space still moves, as one
  * that arrives opens it: a height on the way is not the row's, so a row that unmounts then is measured
  * again. `committed` is told of each commit's rows: the
@@ -49,8 +53,9 @@ export function useMeasuredAbove(
   count: number,
   keyOf: (index: number) => Key,
   shows: (index: number) => number,
-  measureNow: (index: number) => void,
+  measureNow: (index: number, overWords: boolean) => void,
   landed: (index: number) => "holds" | "stale" | null,
+  keyScrolls: () => boolean,
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number, moving: boolean) => void;
@@ -92,7 +97,8 @@ export function useMeasuredAbove(
     [],
   );
   const take = () => {
-    frame.current = null;
+    frame.current = keyScrolls() ? requestAnimationFrame(take) : null;
+    if (frame.current !== null) return;
     let room = ROWS_A_FRAME;
     for (let index = rows.current.count - 1; index >= 0 && room > 0; index -= 1) {
       const key = rows.current.keyOf(index);
@@ -128,10 +134,11 @@ export function useMeasuredAbove(
       const still = mounted.filter(({ key }) => watched.current.has(key));
       for (const { index, key } of still) {
         const now = shows(index);
-        if (shown.current.get(key) === now) continue;
+        const was = shown.current.get(key);
+        if (was === now) continue;
         shown.current.set(key, now);
         changed.current.add(key);
-        measureNow(index);
+        measureNow(index, was !== undefined && changedOverWords(was, now));
       }
       watched.current = new Set(still.map(({ key }) => key));
       for (const unsettled of [changed.current, opening.current])

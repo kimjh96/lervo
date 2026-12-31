@@ -1070,6 +1070,9 @@ importers:
       '@lervo/event-store-sqlite':
         specifier: workspace:*
         version: link:../event-store-sqlite
+      '@lervo/filesystem-durability':
+        specifier: workspace:*
+        version: link:../filesystem-durability
       '@lervo/project':
         specifier: workspace:*
         version: link:../project

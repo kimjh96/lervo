@@ -99,6 +99,7 @@ export const ADE_JOB_NAMES = Object.freeze([
   "ADE layout",
   "ADE questions",
   "ADE conversation",
+  "ADE live-end",
   "ADE reading",
   "ADE motion",
 ]);

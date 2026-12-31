@@ -5,7 +5,7 @@ Decision date: 2026-11-20
 Amends: [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md) (the projection key, refresh failures, and shared wake moments), [ADR-0486](../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (which hosts observe the repository), [ADR-0467](../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) and [ADR-0518](../../operations/storage/0518-retire-settled-convergence-checkouts-on-every-host.md) (the duties a non-owner keeps)
 Amended by: [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md) (resident outcome records stay out of the fence), [ADR-0599](0599-read-health-history-incrementally-and-fence-non-owners-without-git.md) (the projection key's event head, the heartbeat, and the non-owner fence), [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md) (the retention gate and the non-owner wake), [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md) (the watched poll interval)
 Amended by: [ADR-1143](preparation/1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md) (what the skill usage cursor holds, and from where its reads start)
-Amended by: [ADR-0605](../repository/source-intake/0605-queue-knowledge-jobs-only-on-the-host-that-runs-them.md)
+Amended by: [ADR-0605](../repository/source-intake/0605-queue-knowledge-jobs-only-on-the-host-that-runs-them.md), [ADR-1149](../store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md) (owner-turn work runs in every cycle of a non-owner)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0554](../../execution/verification/0554-bound-what-a-reader-retains-never-history-length.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context
@@ -111,8 +111,7 @@ The owner still scans the repository several times in each full cycle. A per-cyc
   - a non-owner cycle opens no `scan` cost scope;
   - it writes no staleness or lifecycle record and appends no knowledge event;
   - its observation names the holder with null debt;
-  - with nothing queued, only the Hub exchange runs;
-  - accepted candidates and generated skills count as practice work, and settled candidates do not.
+  - its owner-turn work runs in every cycle, also with nothing queued, and judges a turn whose `Stop` could not finish its check ([ADR-1149](../store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md)).
 - **`packages/repository-knowledge-runtime/test/convergence-owner-resident.test.ts`:** the resident's non-owner cycle reports null debt with the owner-elsewhere reason.
 - **`packages/repository-knowledge-runtime/test/resident-projection-fence.test.ts`:**
   - the key never decodes the latest event;
@@ -127,5 +126,4 @@ The owner still scans the repository several times in each full cycle. A per-cyc
   - a foreign cursor reads from zero.
 - **Wake offsets:**
   - `resident-wake-offset.test.ts`: the offset is stable, bounded and spread, and the day wake moves by it;
-  - `source-fingerprint.test.ts`: the day key rolls over at the offset;
-  - `practice-schedule.test.ts`: the daily usage wake moves by it.
+  - `source-fingerprint.test.ts`: the day key rolls over at the offset.

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b30172822272f1efc0d93908"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo no longer collects work records to learn skills from practice; skills people write, their observed use, rules, and lessons stay, and owner-turn assessments read fewer tokens."
