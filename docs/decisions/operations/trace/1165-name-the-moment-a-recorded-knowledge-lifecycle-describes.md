@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares), [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (which entries count as current, and which undone changes a recording sees)
-Related: [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md), `pli_e0035224`, `pli_21615df4`
+Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares), [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (which entries count as current, and which undone changes a recording sees), [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (which entry attention takes for the present one), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (when a stored result is inspected again)
+Related: `pli_e0035224`, `pli_21615df4`
 
 ## Context
 
