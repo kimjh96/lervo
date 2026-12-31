@@ -219,6 +219,8 @@ Minutes, median and p90, TypeScript 7 in the build:
 | The ADE's browser suites in 8 parts           | 61.7 / 91.5  | 42.1 / 75.0 |
 | The ADE's browser suites in 4 parts           | 47.8 / 73.6  | 36.9 / 69.5 |
 
+A second replay, written apart by the ADE's engineer and without the faster build, agrees: 12 parts take the medians from 78.0 to 95.6 and from 47.8 to 55.8 minutes. Two suites side by side in one job take them to 36.3 and 34.7, but scenes failed in 2 of 15 trial jobs, so that waits for a repair of the scenes that depend on time.
+
 Each part has about 55 seconds of set-up (two runs read), and every other run waits for the runner it takes. More than six test shards made the wait longer as well. On 40 runners the number of parts moves the median by at most a minute (14.7 to 15.7). So the parts of step 1 that add jobs wait until runners are free, and [ADR-1187](../../decisions/operations/services/merge-admission/1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md) frees some first.
 
 ## Limits

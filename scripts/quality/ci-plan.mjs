@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { readLandedPush } from "./lib/ci-landed-push.mjs";
+import { MAIN_REF } from "./lib/ci-main-moved.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
 import { createCiVerificationPlan } from "./lib/ci-verification-plan.mjs";
@@ -26,8 +27,7 @@ if (passed.status === "unread")
     `::notice::ci_passed_base_unread: ${passed.detail}. This rerun verifies the whole selection of the pull request.\n`,
   );
 const git = gitPort(repositoryRoot);
-const pushesMain =
-  process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/main";
+const pushesMain = process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === MAIN_REF;
 const mainPassedPush = pushesMain
   ? await readMainPassedPush({
       api: retryTransient(githubApi()),

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
 import { LANDED_PASS_STEP } from "./ci-landed-push.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import {
@@ -65,13 +66,16 @@ export function carriesRelease(git, commit) {
   );
 }
 
+/** A commit is pushed to `main` once, so its few listed runs hold the newest. */
+const LISTED_PUSH_RUNS = 5;
+
 /** The newest Code quality push runs of `commit`, newest first. */
 function codeQualityRuns(gh, repository, commit) {
   return (
     JSON.parse(
       gh([
         "api",
-        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=push&per_page=5`,
+        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=push&per_page=${LISTED_PUSH_RUNS}`,
       ]),
     ).workflow_runs ?? []
   );
@@ -79,7 +83,7 @@ function codeQualityRuns(gh, repository, commit) {
 
 /** The jobs of one attempt of a run. */
 function jobsOf(gh, repository, runId, attempt) {
-  const path = `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`;
+  const path = `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=${PAGE_SIZE}`;
   return JSON.parse(gh(["api", path])).jobs ?? [];
 }
 

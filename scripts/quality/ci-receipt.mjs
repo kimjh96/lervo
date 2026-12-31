@@ -1,6 +1,7 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { MAIN_REF } from "./lib/ci-main-moved.mjs";
 import { isLandingBranch } from "./lib/landing-queue.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 
@@ -22,7 +23,7 @@ const passes = {
   // Until the next one is due, a push may take a landing's pass.
   whole:
     ["push", "schedule"].includes(eventName) &&
-    process.env.GITHUB_REF === "refs/heads/main" &&
+    process.env.GITHUB_REF === MAIN_REF &&
     executed.tests,
 };
 const digests = { tests: plan.testDigest, ade: plan.adeDigest };

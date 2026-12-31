@@ -87,8 +87,8 @@ export function createCiVerificationPlan({
     head: event.pull_request?.head?.sha,
   });
   const mainPaths = paths === null ? null : since.mainPaths;
-  // ADR-0725: a pull request runs the tests of what it affects, pending release intent included;
-  // its merge's main check runs the full suite before release preparation admits it.
+  // ADR-0725: a pull request runs the tests of what it affects, pending release intent included.
+  // The whole suite runs on `main` every six hours (ADR-1187) and on a release candidate itself.
   const { ade, selection } =
     classification.coverage === "full"
       ? planScope({

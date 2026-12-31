@@ -1,6 +1,7 @@
 // The runs that ran the whole suite on `main` (ADR-1187). A push that took a landing's
 // pass is green too, so its conclusion alone does not say that every test ran there.
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 
 /** The artifact a run on `main` leaves once it ran and passed every test file itself. */
 export const WHOLE_MAIN_ARTIFACT = "lervo-ci-main-whole";
@@ -20,4 +21,4 @@ export async function wholeMainRuns(api, repository) {
 
 /** A fork's branch can be called `main` as well. */
 const ownMainRun = (run) =>
-  run?.head_branch === "main" && run.head_repository_id === run.repository_id;
+  run?.head_branch === MAIN_BRANCH && run.head_repository_id === run.repository_id;
