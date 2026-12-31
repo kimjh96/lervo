@@ -150,8 +150,10 @@ Versions, dates, and prices come from the linked pages, read on 2026-12-31. An u
 
 ## Replay of the new flow
 
-`flow5.py` replays the pushes and landing requests of 106 merged pull requests, 2026-12-30T11Z to 12-31T13Z. The set-up of 35 seconds, the rate of 1.65 seconds of file time a second, the fast checks, and the build are the ones measured in the next section. A test job aims at two minutes. The plan, 0.4 minutes, is left out.
+`flow6.py` replays the pushes and landing requests of 106 merged pull requests, 2026-12-30T11Z to 12-31T13Z. The set-up of 35 seconds, the rate of 1.65 seconds of file time a second, the fast checks, and the build are the ones measured in the next section. A test job aims at two minutes. The plan, 0.4 minutes, is left out. Run it in the folder named under Limits: `python3 -I tools/flow6.py 60 <part> 8`, with parts 0 to 7.
 
+- **The landing step** is a job of 60 seconds that waits for a runner like any other, one at a time. Requests, the end of a landing's check, the end of a check whose landing is asked, and a clock of 15 minutes start it. It does not exist yet, so its length is assumed. Its nearest kin, the main guard's run after a finished check, took a median of 17 seconds and at most 20 in 14 runs. At 20 seconds both together take 20.6 and 43.8 minutes on 20 runners, gaps closed and open, and 10.3 and 11.6 on 40.
+- **Without a landing step** (0 seconds, `flow5.py`, as this page first said) the four are 21.6, 41.8, 9.4, and 10.4. Twice the pull requests on 20 runners suffer most, 334 minutes against 179, because each landing then waits in the full line once more.
 - **Runners** are given first come, first served. An earlier form of this page gave them to landings first, but we know of no GitHub setting that does so.
 - **Ten whole runs a day** compete with the rest: four on `main`, and six for releases, since 14 releases were tagged in 2.3 days.
 - **Work of step 1 that is not done yet:** the six files over 90 seconds are taken as split, and the ADE as 12 parts. The last four rows leave both out but for the two longest files.
@@ -160,27 +162,27 @@ Minutes, median and p90, TypeScript 7 in the build:
 
 | What runs                             | Runners | Check       | Request to `main` | Both, without review | Within 10 |
 | ------------------------------------- | ------- | ----------- | ----------------- | -------------------- | --------- |
-| Whole suite                           | 20      | 53.6, 133.1 | 81.0, 166.5       | 127.1, 287.8         | 1         |
-| Whole suite                           | 40      | 10.4, 19.4  | 9.6, 26.0         | 22.1, 40.2           | 8         |
-| By files read, gaps open              | 20      | 19.0, 43.7  | 26.5, 66.8        | 52.4, 106.7          | 18        |
-| By files read, gaps open              | 40      | 6.0, 10.3   | 6.0, 11.7         | 12.4, 21.5           | 31        |
-| By functions, gaps open               | 20      | 14.4, 35.0  | 16.3, 51.0        | 41.8, 78.7           | 21        |
-| By functions, gaps open               | 40      | 5.0, 8.4    | 5.0, 9.7          | 10.4, 18.2           | 45        |
-| By functions, gaps closed             | 20      | 9.0, 22.9   | 8.9, 30.1         | 21.6, 47.3           | 28        |
-| By functions, gaps closed             | 40      | 4.5, 7.8    | 5.0, 8.9          | 9.4, 16.3            | 59        |
-| Gaps closed, twice the pull requests  | 20      | 70.9, 120.1 | 111.0, 240.3      | 179.4, 351.5         | 17 of 212 |
-| Gaps closed, twice the pull requests  | 40      | 5.9, 14.2   | 6.6, 17.5         | 13.8, 29.5           | 56 of 212 |
-| Gaps open, twice the pull requests    | 20      | 89.1, 163.8 | 188.6, 381.9      | 281.0, 511.8         | 4 of 212  |
-| Gaps open, twice the pull requests    | 40      | 8.4, 26.7   | 10.5, 38.4        | 24.0, 57.0           | 42 of 212 |
-| Gaps open, ADE and long files uncut   | 20      | 16.2, 38.1  | 18.3, 56.5        | 42.2, 86.8           | 19        |
-| Gaps open, ADE and long files uncut   | 40      | 6.0, 10.7   | 5.8, 14.3         | 12.8, 24.7           | 36        |
-| Gaps closed, ADE and long files uncut | 20      | 10.7, 26.4  | 11.9, 29.1        | 24.9, 52.5           | 24        |
-| Gaps closed, ADE and long files uncut | 40      | 4.8, 10.7   | 5.2, 13.7         | 11.2, 23.5           | 48        |
+| Whole suite                           | 20      | 47.9, 115.0 | 115.2, 279.9      | 176.3, 365.6         | 0         |
+| Whole suite                           | 40      | 10.0, 18.5  | 11.9, 28.5        | 23.1, 41.7           | 0         |
+| By files read, gaps open              | 20      | 17.3, 43.6  | 29.2, 118.3       | 62.2, 145.5          | 9         |
+| By files read, gaps open              | 40      | 6.1, 10.3   | 7.6, 12.6         | 14.3, 22.0           | 22        |
+| By functions, gaps open               | 20      | 13.4, 31.8  | 21.0, 69.4        | 44.4, 94.1           | 12        |
+| By functions, gaps open               | 40      | 5.0, 8.4    | 6.9, 11.0         | 12.3, 18.6           | 33        |
+| By functions, gaps closed             | 20      | 9.5, 22.9   | 10.8, 29.9        | 22.7, 54.0           | 18        |
+| By functions, gaps closed             | 40      | 4.5, 7.8    | 6.5, 9.4          | 11.4, 16.4           | 40        |
+| Gaps closed, twice the pull requests  | 20      | 65.3, 121.2 | 232.0, 475.8      | 334.3, 534.1         | 11 of 212 |
+| Gaps closed, twice the pull requests  | 40      | 5.9, 13.1   | 8.4, 21.0         | 16.2, 31.9           | 34 of 212 |
+| Gaps open, twice the pull requests    | 20      | 86.8, 158.0 | 344.2, 606.8      | 492.3, 679.0         | 1 of 212  |
+| Gaps open, twice the pull requests    | 40      | 8.4, 22.9   | 11.7, 50.4        | 27.8, 67.4           | 28 of 212 |
+| Gaps open, ADE and long files uncut   | 20      | 14.4, 32.8  | 23.1, 69.6        | 50.1, 93.7           | 10        |
+| Gaps open, ADE and long files uncut   | 40      | 6.0, 10.7   | 8.1, 15.5         | 15.1, 26.6           | 26        |
+| Gaps closed, ADE and long files uncut | 20      | 10.7, 25.8  | 13.6, 36.6        | 25.0, 62.4           | 19        |
+| Gaps closed, ADE and long files uncut | 40      | 4.7, 10.7   | 7.9, 15.1         | 13.5, 25.4           | 32        |
 
 - **Under five minutes:** 0 of 106 in every row.
-- **If landings could go first** on 20 runners, with gaps closed: check 10.6, landing 6.0, both 19.1 and 39.0.
-- **A whole run** takes a median of 19 minutes and at most 26 on 20 runners with gaps closed, 20 and 43 with gaps open, and 7 and 11 on 40. The own checks of release candidates took 10 to 59 minutes for the command line and 39 to 199 for the ADE in the two weeks.
-- **What the record of step 3 costs.** Tests chosen by files read stand for today's units here. On 20 runners, both together take 40.6 minutes without the record at a rate of 2.0, and 39.3 when only the whole runs record; at 1.83 it is 49.0 and 45.0. So recording in the whole runs costs nothing this replay can show. If every run recorded, at 1.65, it would be 63.1.
+- **If landings could go first** on 20 runners, with gaps closed and no landing step: check 10.6, landing 6.0, both 19.1 and 39.0.
+- **A whole run** takes a median of 18 minutes and at most 23 on 20 runners with gaps closed, 20 and 36 with gaps open, and 7 and 11 on 40 with gaps closed. The own checks of release candidates took 10 to 59 minutes for the command line and 39 to 199 for the ADE in the two weeks.
+- **What the record of step 3 costs,** counted without the landing step. Tests chosen by files read stand for today's units here. On 20 runners, both together take 40.6 minutes without the record at a rate of 2.0, and 39.3 when only the whole runs record; at 1.83 it is 49.0 and 45.0. So recording in the whole runs costs nothing this replay can show. If every run recorded, at 1.65, it would be 63.1.
 
 - **Why a six-hour record cannot judge a failure.** Over 14 windows of `main`, something a test runs may have changed for a median of 33% of the test files one hour after a record, 60% after three hours, and 66% after six (69%, 92%, and 94% of the test time). These are upper bounds. A function first called since then would look like a miss, and one no longer called would hide a miss. So step 3 records the failed file again on the tree where it last passed.
 - **Landings that were cut off.** Of 143 Code quality runs on landing branches in the two weeks, 28 were cancelled and 1 failed. Why was not read. A landing step must therefore bear being stopped anywhere. In Orin's model of the first text, 7 of 84 orders of a request and a last job lost the request, and 4 started two landings.
