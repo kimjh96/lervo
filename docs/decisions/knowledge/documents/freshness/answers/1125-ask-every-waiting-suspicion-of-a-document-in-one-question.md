@@ -63,7 +63,7 @@ A revision that Git no longer holds is no failure, because the commits of a stor
 - Each smaller question costs one more cycle, without a provider call, before it is asked. A question whose last read used the document's turn (ADR-1070) waits for the next one.
 - A given-up question is not read a second time when a smaller one can take its place, so a failure that would have passed also splits it. The parts are then asked one after the other.
 - When a new suspicion comes, the whole question is another one and is given up once more before a part is asked.
-- Past 16 given-up questions of one document the whole question stands, and what could be asked waits until the document or its suspicions change.
+- Until ADR-1164 the whole question stood past 16 given-up questions of one document, and what could be asked waited until the document or its suspicions changed. No number of them holds back the others now (ADR-1164, decision 6).
 - Suspicions that were dropped before this decision do not come back.
 - How many stale documents the joined questions find, and how many tokens a day they use, is not known until an installed release is measured.
 
@@ -73,7 +73,7 @@ A revision that Git no longer holds is no failure, because the commits of a stor
 - `packages/repository-knowledge/test/document-freshness-joined-suspicion.test.ts`: a single suspicion is unchanged; bases, times, and reasons of a joined one; a change too large to join; a directory, a space, and other scripts in a path; a later base; the bound on reasons; a base that is gone and a Git that fails; closing each by itself.
 - `packages/repository-knowledge/test/document-freshness-question.test.ts`: what an answer carries on and the bound.
 - `packages/repository-knowledge/test/document-freshness-suspicion-queue.test.ts` and `packages/repository-knowledge/test/document-freshness-suspicion-retention.test.ts`: the order, the entry that ends it, and that no drop loses or reopens a question uncounted.
-- `packages/repository-knowledge/test/document-freshness-askable-question.test.ts`: which part is asked by the paths of the gaps, by halves, and past one that cannot be asked alone; the whole question when no part can be asked, when no suspicion names the gap, and at the bound.
+- `packages/repository-knowledge/test/document-freshness-askable-question.test.ts`: which part is asked by the paths of the gaps, by halves, and past one that cannot be asked alone; the whole question when no part can be asked and when no suspicion names the gap.
 - `packages/repository-knowledge-runtime/test/freshness-unaskable-suspicion.test.ts`: the older change in a file whose name may hold a secret, in a name that is not read, in 300 files, and in bytes that are no text; and folders of 250 and 10 files that fit no question together. In each the newer change is asked and reviewed once, the older one stays open with its gap recorded, and the stage rests.
 - `packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts`: the stage runs again after a question was given up.
 - `packages/repository-knowledge-runtime/test/freshness-given-up-questions.test.ts`: which kept recovery says that a question was given up, at which paths, and that one with a page left does not.
