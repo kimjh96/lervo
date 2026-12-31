@@ -11,6 +11,7 @@ import {
   type CheckoutInputs,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
+import { keepTopLevel, keptTopLevel } from "./coordination-git-kept-answer.js";
 import { repositoryMarker } from "./coordination-git-marker.js";
 import { gitAnswerLimitMs } from "./git-answer-limit.js";
 import { ProjectStorageError } from "./types.js";
@@ -273,7 +274,8 @@ async function answeredCoordinates(
 
 /**
  * Git's coordinates of the checkout at `root`, or null outside Git. A warm call for a plain
- * checkout or a linked worktree whose inputs did not change spawns no Git.
+ * checkout or a linked worktree whose inputs did not change spawns no Git, nor does the first call
+ * of a process after another one asked about the same inputs.
  */
 export async function gitCoordinates(
   root: string,
@@ -286,6 +288,18 @@ export async function gitCoordinates(
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
+  const remember = (answer: GitCoordinates, key: string) => {
+    if (remembered.size >= MAXIMUM_REMEMBERED_REPOSITORIES)
+      remembered.delete(remembered.keys().next().value!);
+    remembered.set(name, { coordinates: { ...answer }, inputs: key });
+  };
+  const topLevel = inputs === null ? null : await keptTopLevel(inputs);
+  if (inputs !== null && topLevel !== null) {
+    const { gitDirectory, commonDirectory } = inputs;
+    const kept = { topLevel, gitDirectory, commonDirectory };
+    remember(kept, inputs.key);
+    return kept;
+  }
   let coordinates: GitCoordinates | null;
   try {
     coordinates = await answeredCoordinates(
@@ -308,8 +322,7 @@ export async function gitCoordinates(
     !(await namesInputs(coordinates, inputs))
   )
     return coordinates;
-  if (remembered.size >= MAXIMUM_REMEMBERED_REPOSITORIES)
-    remembered.delete(remembered.keys().next().value!);
-  remembered.set(name, { coordinates: { ...coordinates }, inputs: inputs.key });
+  remember(coordinates, inputs.key);
+  await keepTopLevel(inputs, coordinates.topLevel);
   return coordinates;
 }

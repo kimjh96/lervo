@@ -115,7 +115,7 @@ async function acceptedGitDirectory(
 }
 
 /** A small regular file this user owns, with its identity and text; null for anything else. */
-async function ownedText(path: string, uid: number | undefined) {
+export async function ownedText(path: string, uid: number | undefined) {
   try {
     const info = await lstat(path, { bigint: true });
     if (!info.isFile() || Number(info.uid) !== uid || info.size > 4_096n) return null;
