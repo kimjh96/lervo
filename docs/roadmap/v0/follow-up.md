@@ -28,4 +28,4 @@ See [completed follow-up contracts and evidence boundaries](completed-follow-up.
 
 ## Post-v0 hardening
 
-Order: [provider bootstrap](../onboarding/provider-entrypoint-bootstrap.md), [state retention](../operations/state-retention.md), [pattern promotion](../knowledge/development-pattern-promotion.md), then [version automation](../release/version-management-automation.md). Pattern promotion is historical after ADR-0533; [background practice learning](../knowledge/background-practice-learning.md) is planned separately.
+Order: [provider bootstrap](../onboarding/provider-entrypoint-bootstrap.md), [state retention](../operations/state-retention.md), [pattern promotion](../knowledge/development-pattern-promotion.md), then [version automation](../release/version-management-automation.md). Pattern promotion is historical after ADR-0533, and [background practice learning](../knowledge/background-practice-learning.md) after ADR-1144.

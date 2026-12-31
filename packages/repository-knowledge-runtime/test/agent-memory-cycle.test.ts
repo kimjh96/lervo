@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -14,13 +14,11 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import { inspectRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { checkAgentMemoryAnchors } from "../src/agent-memory-anchor-cycle.js";
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { keepPushedHeads } from "../src/agent-memory-pushed-heads.js";
-import { settleTurnEffects } from "../src/agent-memory-effects.js";
-import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { riseAgentMemory } from "../src/agent-memory-rise.js";
 import {
@@ -30,13 +28,16 @@ import {
 import { backfillLessonFiles } from "../src/agent-memory-lesson-files.js";
 import { backfillSubjectOrigins } from "../src/agent-memory-subject-origins.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
-import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
 vi.mock("@lervo/agent-workforce", async (actual) => {
   const workforce = await actual<typeof import("@lervo/agent-workforce")>();
   return { ...workforce, listAgents: vi.fn(workforce.listAgents) };
+});
+vi.mock("../src/agent-memory-anchor-cycle.js", async (actual) => {
+  const anchors = await actual<typeof import("../src/agent-memory-anchor-cycle.js")>();
+  return { ...anchors, checkAgentMemoryAnchors: vi.fn(anchors.checkAgentMemoryAnchors) };
 });
 vi.mock("../src/agent-memory-rise.js", async (actual) => {
   const rise = await actual<typeof import("../src/agent-memory-rise.js")>();
@@ -49,10 +50,6 @@ vi.mock("../src/agent-memory-lesson-files.js", async (actual) => {
 vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
   const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
   return { ...origins, backfillSubjectOrigins: vi.fn(origins.backfillSubjectOrigins) };
-});
-vi.mock("../src/agent-memory-effects.js", async (actual) => {
-  const effects = await actual<typeof import("../src/agent-memory-effects.js")>();
-  return { ...effects, settleTurnEffects: vi.fn(effects.settleTurnEffects) };
 });
 
 const execute = promisify(execFile);
@@ -109,49 +106,6 @@ async function project() {
   return { root, storage, before, after };
 }
 
-/** Queues one agent turn whose transcript holds `reply`, read back from its verified range. */
-async function queueTurn(root: string, before: string, after: string, reply: string) {
-  const directory = resolve(claudeHome, "projects", "fixture");
-  await mkdir(directory, { recursive: true });
-  const transcript = resolve(directory, `${sha256(reply).slice(7, 19)}.jsonl`);
-  await writeFile(transcript, "");
-  const start = await terminalTranscriptPosition("claude", transcript);
-  const lines = [
-    {
-      type: "user",
-      uuid: "u1",
-      sessionId: "session",
-      message: { role: "user", content: "Add the parser." },
-    },
-    {
-      type: "assistant",
-      uuid: "a1",
-      sessionId: "session",
-      message: { role: "assistant", content: [{ type: "text", text: reply }] },
-    },
-  ];
-  await appendFile(transcript, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
-  const end = await terminalTranscriptPosition("claude", transcript);
-  expect(start).not.toBeNull();
-  const contextEventId = `evt_${sha256(reply).slice(7, 31)}`;
-  expect(
-    await enqueueAgentMemoryTurn(root, {
-      agentId,
-      workspaceId: `wsp_${"b".repeat(24)}`,
-      provider: "claude",
-      providerSessionDigest: sha256("claude\0session"),
-      contextEventId,
-      start,
-      end,
-      startedAt: new Date(now.getTime() - 120_000).toISOString(),
-      enqueuedAt: new Date(now.getTime() - 60_000).toISOString(),
-      revisionBefore: before,
-      revisionAfter: after,
-    }),
-  ).toBe(true);
-  return contextEventId;
-}
-
 function context(storage: ProjectStorage) {
   return {
     storage,
@@ -170,16 +124,18 @@ const unkept = (step: string, why: string) => {
 };
 
 describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
-  it("reads every queued turn in one cycle with no AI call, and writes no entry from it", async () => {
-    const { root, storage, before, after } = await project();
-    for (const reply of ["Added the parser.", "Fixed the parser.", "Renamed the parser."])
-      await queueTurn(root, before, after, reply);
-    expect(
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
-    ).toMatchObject({ status: "completed", read: 3, unreadable: 0 });
+  it("reads no turn, makes no AI call, and records nothing of what followed (ADR-1149)", async () => {
+    const { root, storage } = await project();
+    // What an earlier release left queued.
+    const queue = resolve(root, ".lervo/state/knowledge/agent-memory/queue");
+    await mkdir(queue, { recursive: true });
+    await writeFile(resolve(queue, `evt_${"a".repeat(24)}.json`), "{}");
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept });
     expect(governed).not.toHaveBeenCalled();
-    expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
     expect((await readAgentMemory(storage, null)).entries).toEqual([]);
+    expect(
+      storage.events.list({ afterSeq: 0, limit: 50, types: ["knowledge.memory.effect_recorded"] }),
+    ).toEqual([]);
   });
 
   it("does nothing before the writer selects schema 21", async () => {
@@ -381,11 +337,11 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
   });
 
-  // Settling a turn runs outside the cycle's own steps, after the subject origin backfill. A throw
-  // from it is kept as the cycle, stops what follows it, and leaves the backfill's own record as the
+  // The anchor checks run after the subject origin backfill, and keep steps of their own. A throw
+  // out of them is kept as the cycle, stops what follows it, and leaves the backfill's own record as the
   // backfill left it (Bora, #1432).
   it("keeps a throw after the origin backfill as the cycle, and the backfill's record as it ran", async () => {
-    const { root, storage, before, after } = await project();
+    const { root, storage } = await project();
     const upkeep = () =>
       runAgentMemoryStep({
         root,
@@ -399,18 +355,15 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       expect.objectContaining({ step: "origins", failures: 1 }),
     ]);
-    // The backfill runs through and clears its record; settling the turn throws after it, and the
-    // turn stays queued.
+    // The backfill runs through and clears its record; the anchor checks throw after it.
     vi.mocked(riseAgentMemory).mockClear();
-    await queueTurn(root, before, after, "Added the parser.");
-    vi.mocked(settleTurnEffects).mockRejectedValueOnce(new Error("feedback unreadable"));
+    vi.mocked(checkAgentMemoryAnchors).mockRejectedValueOnce(new Error("base unreadable"));
     expect(await upkeep()).toBeUndefined();
     expect(await readAgentMemoryStepFailures(root)).toEqual([
-      expect.objectContaining({ step: "cycle", code: "feedback unreadable", failures: 1 }),
+      expect.objectContaining({ step: "cycle", code: "base unreadable", failures: 1 }),
     ]);
     expect(riseAgentMemory).not.toHaveBeenCalled();
-    expect((await listAgentMemoryTurns(root, now)).turns).toHaveLength(1);
-    expect(await upkeep()).toMatchObject({ status: "completed", read: 1 });
+    expect(await upkeep()).toBeDefined();
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
 });

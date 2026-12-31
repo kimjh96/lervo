@@ -248,6 +248,145 @@ describe("a joined agent's session in the open conversation", () => {
     members.close();
   });
 
+  // The message that starts a resting agent lands with the page its new attach reads: it took its
+  // whole height in one frame, 422 px in the owner's window (pli_a08152fd).
+  describe("the page read as a session starts in an open conversation", () => {
+    const at = (createdAtMs: number) => ({ ...said, itemId: `itm_${createdAtMs}`, createdAtMs });
+    const arrived = () => [...useRoomStore.getState().arrived];
+    const reports = (status: "working" | "ended") =>
+      useWorkspaceStore.setState({ statuses: { ses_arin: status } });
+
+    /** Follows one agent that rests, whose index holds one item, in a conversation that shows. */
+    async function resting() {
+      const stands = { runs: false, items: [at(5)] };
+      const running = host(
+        () => stands.runs,
+        async () => ({ ...page, items: stands.items, stored: !stands.runs }),
+      );
+      const connection = { tell: (_: string) => {} };
+      const client = {
+        ...running,
+        onState: (listener: (state: string) => void) => {
+          connection.tell = listener;
+          return () => undefined;
+        },
+      } as unknown as SessionHost;
+      useConversationStore.setState({ sessionId: "ses_lead" });
+      const room = new RoomMembers(
+        client,
+        "agt_elio",
+        () => true,
+        () => false,
+      );
+      room.follow([member]);
+      await settle();
+      return { stands, room, connection };
+    }
+
+    it("brings what was said since the lane's last item as arrivals", async () => {
+      const { stands, room } = await resting();
+      useRoomStore.setState({ arrived: new Set() });
+      Object.assign(stands, { runs: true, items: [at(5), at(9)] });
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_9"]);
+      room.close();
+    });
+
+    it("brings the first words of an agent that joins now, and none of its history", async () => {
+      const client = host(
+        () => true,
+        async () => ({ ...page, items: [at(3), at(9)] }),
+      );
+      const shown = { items: [at(5)], hasEarlier: false, hasLater: false } as never;
+      useConversationStore.setState({ sessionId: "ses_lead", window: shown });
+      const room = new RoomMembers(
+        client,
+        "agt_elio",
+        () => true,
+        () => false,
+      );
+      room.follow([member]);
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_9"]);
+      room.close();
+    });
+
+    it("marks the words of agents that join together only as their lanes show", async () => {
+      const late = Promise.withResolvers<unknown>();
+      const client = host(
+        () => true,
+        async (sessionId) =>
+          sessionId === "ses_arin" ? { ...page, items: [at(9)] } : late.promise,
+      );
+      const shown = { items: [at(5)], hasEarlier: false, hasLater: false } as never;
+      useConversationStore.setState({ sessionId: "ses_lead", window: shown });
+      const room = new RoomMembers(
+        client,
+        "agt_elio",
+        () => true,
+        () => false,
+      );
+      room.follow([member, { agentId: "agt_noor", sessionId: "ses_noor" }]);
+      await settle();
+      expect(useRoomStore.getState().members).toEqual({});
+      expect(arrived()).toEqual([]);
+      late.resolve({ ...page, sessionId: "ses_noor", items: [at(10)] });
+      await settle();
+      expect(arrived().sort()).toEqual(["ses_arin:itm_9", "ses_noor:itm_10"]);
+      room.close();
+    });
+
+    it("brings what a session that ended and started again said, and only that", async () => {
+      const { stands, room } = await resting();
+      Object.assign(stands, { runs: true, items: [at(5), at(9)] });
+      reports("working");
+      await settle();
+      reports("ended");
+      useRoomStore.setState({ arrived: new Set() });
+      stands.items = [at(5), at(9), at(12)];
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
+      room.close();
+    });
+
+    it("restores what a resting agent said while the connection was gone", async () => {
+      const { stands, room, connection } = await resting();
+      Object.assign(stands, { runs: true, items: [at(5), at(9)] });
+      connection.tell("connected");
+      await settle();
+      expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(2);
+      expect(arrived()).toEqual([]);
+      room.close();
+    });
+
+    it("shows what starts while the conversation still opens as part of what opens", async () => {
+      const { stands, room } = await resting();
+      useRoomStore.setState({ naming: true });
+      Object.assign(stands, { runs: true, items: [at(5), at(9)] });
+      reports("working");
+      await settle();
+      expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(2);
+      expect(arrived()).toEqual([]);
+      room.close();
+    });
+
+    it("restores what a new connection brings without an arrival", async () => {
+      const { stands, room, connection } = await resting();
+      Object.assign(stands, { runs: true, items: [at(5), at(9)] });
+      reports("working");
+      await settle();
+      useRoomStore.setState({ arrived: new Set() });
+      stands.items = [at(5), at(9), at(12)];
+      connection.tell("connected");
+      await settle();
+      expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(3);
+      expect(arrived()).toEqual([]);
+      room.close();
+    });
+  });
+
   it("shows the agents a conversation opens with in one update, a failed one included", async () => {
     let read = 0;
     const client = host(

@@ -132,7 +132,7 @@ routes:
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97
-    description: "Reusable practice learning and retirement of development-pattern candidates."
+    description: "Why Lervo learns no patterns or skills from practice, and what was removed."
   - id: knowledge.repository.canonicalization
     path: knowledge/repository/canonicalization
     priority: 96

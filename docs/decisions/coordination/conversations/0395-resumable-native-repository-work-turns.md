@@ -29,7 +29,9 @@ If a successful, exact-session Claude result omits its answer, the adapter first
 
 The Node supplies the repository root, model, reasoning effort, bounded timeout, abort signal, and an environment exposing the running Node executable to CLI launchers. Adapters own provider-specific arguments and result parsing. The conversation application depends only on the provider-neutral repository-work port.
 
-The default inactivity timeout is thirty minutes. Only provider-native structured progress renews that window; arbitrary stderr, unparseable output, and process liveness do not. An independent absolute bound is three times the inactivity timeout, capped at ninety minutes. Codex JSON events and Claude stream-JSON messages supply progress without granting providers deadline authority. Instructions bind an earlier exact finalization-start time, require the first bounded checkpoint immediately after the first material edit, and reserve remaining time for exact-state checkpoint refresh, required checks, and a truthful bounded result. The absolute bound provides recovery headroom for an active turn; it does not justify deferring planned finalization.
+The default inactivity timeout is thirty minutes. Only provider-native structured progress renews that window; arbitrary stderr, unparseable output, and process liveness do not. An independent absolute bound is three times the inactivity timeout, capped at ninety minutes. Codex JSON events and Claude stream-JSON messages supply progress without granting providers deadline authority.
+
+Instructions bind an earlier exact finalization-start time, require the first bounded checkpoint immediately after the first material edit, and reserve remaining time for exact-state checkpoint refresh, required checks, and a truthful bounded result. The absolute bound provides recovery headroom for an active turn; it does not justify deferring planned finalization.
 
 After a successful changed-path result, the Node may advance the exact unchanged baseline workstream once before completion gates. It never recovers a missing, switched, settled, or failed turn. Providers still checkpoint early for crash safety. The provider-execution contract, removed by ADR-0673, owned the exact boundary.
 
@@ -49,7 +51,9 @@ A named agent's explicit provider binding takes precedence over profile preferen
 
 Without a semantic profile, the most recently used provider remains the legacy continuity preference before the configured default. Every selected profile must contain a quality-preserving route for its provider or execution fails closed. Static `models` and `reasoningEfforts` remain the backward-compatible route when no semantic profile exists.
 
-Installed product-owner fleets use one reviewed deployment model policy for equivalent work classes, not per-agent names or a core hardcoded model. The policy may use a stronger medium-effort baseline for ordinary work and reserve cheaper models for separately classified, genuinely high-volume production. Model replacement changes requested routes only; provider access and observed usage require installed checks. Existing single-provider session rows migrate transactionally to the provider-qualified key before admission. Migration failure prevents Node startup without rewriting a session; session IDs remain local and opaque.
+Installed product-owner fleets use one reviewed deployment model policy for equivalent work classes, not per-agent names or a core hardcoded model. The policy may use a stronger medium-effort baseline for ordinary work and reserve cheaper models for separately classified, genuinely high-volume production. Model replacement changes requested routes only; provider access and observed usage require installed checks.
+
+Existing single-provider session rows migrate transactionally to the provider-qualified key before admission. Migration failure prevents Node startup without rewriting a session; session IDs remain local and opaque.
 
 Completion evidence records the semantic profile, allocation reason (`session_continuity`, `bound_agent_provider`, `profile_preference`, or `configured_default`), requested model, and requested effort. These establish routing, not the provider-observed model or answer quality. A null profile denotes legacy or static routing. Provider-native usage remains separately attributable; no cross-provider normalized token total is invented.
 
@@ -75,7 +79,9 @@ Source-event identity validation, running or completed replay inspection, sessio
 
 Canonical completion precedes the local turn projection. Restart recovery follows the exact reconciliation contract, removed by ADR-0673; it neither replays provider work nor publishes at startup.
 
-Later events in the same worker scope resume the exact provider session across process invocations and Node restarts. Legacy hiring without a separately deployable speaker activates the child as conversation worker, giving its next task an independent session rather than the parent's. When hiring prepares a distinct child deployment, the parent retains its configured worker identity. Existing delegate rows cannot override that identity, provider, session, or result scope. The child receives work through its own deployment. Native admission, removed by ADR-0673, defined configuration-derived selection and the historical replay boundary.
+Later events in the same worker scope resume the exact provider session across process invocations and Node restarts. Legacy hiring without a separately deployable speaker activates the child as conversation worker, giving its next task an independent session rather than the parent's.
+
+When hiring prepares a distinct child deployment, the parent retains its configured worker identity. Existing delegate rows cannot override that identity, provider, session, or result scope. The child receives work through its own deployment. Native admission, removed by ADR-0673, defined configuration-derived selection and the historical replay boundary.
 
 Each integration retains at most 4,096 completed or failed turn rows and 1,024 sessions or delegates. Project artifact policy governs CAS retention.
 

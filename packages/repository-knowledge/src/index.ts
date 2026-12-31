@@ -497,7 +497,6 @@ export * from "./knowledge-stage-lint.js";
 export { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 export { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
-export { readObservedSourceText } from "./scanner-file-source.js";
 export {
   hostTerminalRuntimeDeclares,
   terminalHookRuntimeStorePath,
@@ -508,7 +507,6 @@ export {
   hostTerminalRuntimeNeedsMaterialization,
   inspectHostTerminalRuntime,
 } from "./terminal-runtime-store-health.js";
-export * from "./practice-contract.js";
 export * from "./knowledge-acknowledgement-gate.js";
 export * from "./knowledge-change-delivery.js";
 export * from "./knowledge-memory-change.js";
@@ -639,7 +637,7 @@ export {
   landedRangeKey,
 } from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
-export * from "./practice-privacy.js";
+export * from "./private-text.js";
 export * from "./document-governing-index.js";
 export * from "./document-record-roots.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";

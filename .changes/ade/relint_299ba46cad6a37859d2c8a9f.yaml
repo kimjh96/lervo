@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_299ba46cad6a37859d2c8a9f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Page Up pressed at the end of a conversation as another agent's first message joins it now moves up the page. The list measured the rows above again in those frames, and each correction ended the key's scroll."
