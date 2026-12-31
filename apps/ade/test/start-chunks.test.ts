@@ -4,12 +4,14 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HireMenuProps } from "../src/features/agents/view/HireMenu/HireMenu";
+import type { ParticipantsMenuProps } from "../src/features/agents/view/ParticipantsMenu/ParticipantsMenu";
 import type { Adapters, Application, Drafts } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
-// the added project's notice, the sidebar footer's notices, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
-// it opens shows, never a rejection nobody handles and a place that stays blank.
+// the added project's notice, the sidebar footer's notices, the hire menu, and the participants
+// menu. A chunk whose request was cut off must leave a failed state that the place it opens shows,
+// never a rejection nobody handles and a place that stays blank.
 
 const FAILED_TEXT = "view_unavailable: Lervo could not load this part of the window.Restart";
 
@@ -60,6 +62,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
     vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
     vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
+    vi.doUnmock("../src/features/agents/view/ParticipantsMenu/ParticipantsMenu");
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
     vi.doUnmock("../src/features/connection/view/FooterNotices/FooterNotices");
     vi.doUnmock("../src/features/projects");
@@ -215,5 +218,27 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(() => menu.HireMenu(props as unknown as HireMenuProps))).toBe("");
     expect(onClose).toHaveBeenCalledOnce();
     expect(useAgentStore.getState().failure).toBe("view_unavailable");
+  });
+
+  it("closes the participants menu and names the failure when its chunk was cut off", async () => {
+    cutOff("../src/features/agents/view/ParticipantsMenu/ParticipantsMenu");
+    // A static render runs no effects, so this render runs them as it meets them.
+    vi.doMock("react", async (actual) => ({
+      ...(await actual<typeof import("react")>()),
+      useEffect: (effect: () => void) => effect(),
+    }));
+    const menu = await import("../src/features/agents/view/ParticipantsMenu/LazyParticipantsMenu");
+    const { useAgentStore } = await import("../src/features/agents/model/store");
+    menu.preloadParticipantsMenu();
+    await settle();
+
+    const onClose = vi.fn();
+    const props = { candidates: [], chosen: [], label: "", openedByKey: false, onClose };
+    expect(await text(() => menu.ParticipantsMenu(props as unknown as ParticipantsMenuProps))).toBe(
+      "",
+    );
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(useAgentStore.getState().failure).toBe("view_unavailable");
+    expect(unhandled).toEqual([]);
   });
 });
