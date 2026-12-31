@@ -126,7 +126,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0385-distinct-discord-agent-identities.md
 # sha256:da09a694029b861522ea463f29189173a5d153cd5198cd388472f83335d1ab82
 /docs/decisions/coordination/conversations/0386-organization-teams-and-agent-identities.md
-# sha256:79e850fde53166c1e1ea6d9898d923cb99a7044e645f93b124d0f309be509e22
+# sha256:0564de3d1b0515236b7a9d3c541d0f54a12664f91c96ea65bead20feefe1eae2
 /docs/decisions/coordination/conversations/0387-terminal-conversation-response-failures.md
 # sha256:4dd786418c3120224f7aabf990f58e017a359cd4c554c16fa8431df2a0b775f3
 /docs/decisions/coordination/conversations/0388-realtime-conversation-effects-and-lifecycle.md
