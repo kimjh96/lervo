@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-1038](1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (what a discovery computes again after one edit)
 Amended by: [ADR-1081](../preparation/1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (a command that runs once now keeps what it read of a document)
+Amended by: [ADR-1188](1188-follow-only-what-changed-in-the-residents-discovery.md) (a discovery follows the files that changed, and asks whether knowledge is current without a plan)
 Related: [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the observation kept between cycles), `pli_228d6c71`
 
 ## Context

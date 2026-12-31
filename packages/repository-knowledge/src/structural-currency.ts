@@ -37,6 +37,8 @@ export interface StructuralKnowledgeCurrency {
   status: KnowledgeMigrationPlan["status"];
   /** Whether every file is already as the plan would leave it. */
   current: boolean;
+  /** The entrypoints the repository lacks, which a plan would create. */
+  createdEntrypoints: readonly string[];
 }
 
 type StructuralCurrencyRequest = {
@@ -63,7 +65,8 @@ export async function inspectStructuralKnowledge(
       : { supplementalSources: input.supplementalSources }),
     ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
-  if (await surelyWaitsToBeWritten(input, configured)) return { status: "ready", current: false };
+  const waiting = await surelyWaitsToBeWritten(input, configured);
+  if (waiting !== null) return { status: "ready", current: false, ...waiting };
   const plan = await createKnowledgeMigrationPlan({
     repositoryRoot: input.repositoryRoot,
     mode: "migrate",
@@ -74,12 +77,15 @@ export async function inspectStructuralKnowledge(
   return {
     status: plan.status,
     current: plan.operations.every((operation) => operation.action === "unchanged"),
+    createdEntrypoints: plan.operations.flatMap(({ action, path }) =>
+      action === "create" && GENERATED_ENTRYPOINTS.includes(path) ? [path] : [],
+    ),
   };
 }
 
 /**
- * Whether a plan would surely be ready with something to write. False says only that a cheap look
- * does not tell, and the plan then answers, refusals included. It takes each step that can stop a
+ * What a plan would create of the entrypoints where it would surely be ready with something to
+ * write. Null says only that a cheap look does not tell, and the plan then answers, refusals included. It takes each step that can stop a
  * plan: either it asks the function the plan asks, which refuses in the same words, or it shows
  * that the step has nothing to stop at.
  */
@@ -95,13 +101,14 @@ async function surelyWaitsToBeWritten(
     Awaited<ReturnType<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnitIdentity>>>,
     "policy" | "scan"
   >,
-): Promise<boolean> {
+): Promise<Pick<StructuralKnowledgeCurrency, "createdEntrypoints"> | null> {
   const root = resolve(input.repositoryRoot);
-  if (scan.coverage !== "complete") return false;
-  if (!(await inventorySurelyOutdated(root, scan.contentSnapshotId))) return false;
-  if (!(await entrypointsGiveWay(root, scan.sources))) return false;
+  if (scan.coverage !== "complete") return null;
+  if (!(await inventorySurelyOutdated(root, scan.contentSnapshotId))) return null;
+  const createdEntrypoints = await absentEntrypoints(root, scan.sources);
+  if (createdEntrypoints === null) return null;
   const layout = await loadDocumentLayoutContract(root);
-  if (layout.blockers.length > 0) return false;
+  if (layout.blockers.length > 0) return null;
   const { publication, publicationRoot } = policy;
   const structural = structuralDocuments({
     sources: scan.sources,
@@ -109,7 +116,7 @@ async function surelyWaitsToBeWritten(
     archiveScopes: archiveScopes(layout.taxonomy),
     documentFacts: input.documentFacts,
   });
-  if (!structuralConceptsSurelyFit(structural)) return false;
+  if (!structuralConceptsSurelyFit(structural)) return null;
   const pages = structuralCategoryPages({ publicationRoot, publication, ...structural });
   await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
   await publicationIgnoreOutput({ root, publicationRoot, outputPaths: [] });
@@ -127,7 +134,7 @@ async function surelyWaitsToBeWritten(
       resolve(root, STRUCTURAL_STATE),
       registryRead === true ? resolve(root, structuralConceptDirectory) : null,
     ));
-  if (!givesWay) return false;
+  if (!givesWay) return null;
   // What was just looked at stays out; a plan would read each other file that Lervo once wrote.
   const lookedAt = new Set(pagePaths);
   await staleGeneratedOperations(
@@ -138,21 +145,21 @@ async function surelyWaitsToBeWritten(
       (path.startsWith(`${STRUCTURAL_STATE}/`) &&
         STATE_PLACE.test(path.slice(STRUCTURAL_STATE.length))),
   );
-  return true;
+  return { createdEntrypoints };
 }
 
-/** Whether each entrypoint is the repository's own, which a plan leaves, or is not there at all. */
-async function entrypointsGiveWay(
+/**
+ * The entrypoints that are not there at all. A plan leaves one that is the repository's own; null
+ * when a place holds anything else.
+ */
+async function absentEntrypoints(
   root: string,
   sources: readonly RepositorySource[],
-): Promise<boolean> {
+): Promise<string[] | null> {
   const own = new Set(sources.map((source) => source.path));
-  const free = await Promise.all(
-    GENERATED_ENTRYPOINTS.map(
-      async (path) => own.has(path) || (await stats(resolve(root, path))) === null,
-    ),
-  );
-  return free.every(Boolean);
+  const missing = GENERATED_ENTRYPOINTS.filter((path) => !own.has(path));
+  const found = await Promise.all(missing.map((path) => stats(resolve(root, path))));
+  return found.every((entry) => entry === null) ? missing : null;
 }
 
 /** The entrypoints that a plan writes where the repository has none. */
