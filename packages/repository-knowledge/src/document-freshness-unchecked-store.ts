@@ -14,29 +14,32 @@ import {
 } from "./document-freshness-suspicion-validation.js";
 
 /**
+ * Why a change went unchecked: ADR-0716 section 7's codes, plus five. Git failed to list the paths a
+ * commit changes (`staged_paths_unavailable`) or ran into its limit (`staged_paths_timed_out`),
+ * could not read what a turn changed (`turn_change_unavailable`), or found a change in a checkout
+ * the turn reached that no editing tool of the turn named (`turn_authorship_unknown`), so nothing
+ * was checked; `check_failed` is any other failure of the check, at `failedStep`.
+ */
+const UNCHECKED_REASON_CODES = [
+  "relation_web_missing",
+  "relation_web_stale",
+  "deadline_exceeded",
+  "store_unavailable",
+  "staged_paths_unavailable",
+  "staged_paths_timed_out",
+  "turn_change_unavailable",
+  "turn_authorship_unknown",
+  "check_failed",
+] as const;
+
+/**
  * ADR-0716 section 6: a change a gate could not check (`document.freshness.gate.unchecked`, kept in
  * private state until the event joins the next schema). The turn end, else the resident, checks it.
  */
 export interface DocumentFreshnessUncheckedChange {
   enforcementPoint: DocumentFreshnessEnforcementPoint;
   changeDigest: string;
-  /**
-   * ADR-0716 section 7's codes, plus five: Git failed to list the paths a commit changes
-   * (`staged_paths_unavailable`) or ran into its limit (`staged_paths_timed_out`), could not read
-   * what a turn changed (`turn_change_unavailable`), or found a change in a checkout the turn
-   * reached that no editing tool of the turn named (`turn_authorship_unknown`), so nothing was
-   * checked; `check_failed` is any other failure of the check, at `failedStep`.
-   */
-  reasonCode:
-    | "relation_web_missing"
-    | "relation_web_stale"
-    | "deadline_exceeded"
-    | "store_unavailable"
-    | "staged_paths_unavailable"
-    | "staged_paths_timed_out"
-    | "turn_change_unavailable"
-    | "turn_authorship_unknown"
-    | "check_failed";
+  reasonCode: (typeof UNCHECKED_REASON_CODES)[number];
   occurredAt: string;
   /**
    * Where the unchecked change starts. For the resident, its range: one record per start, which a
@@ -62,17 +65,7 @@ export interface DocumentFreshnessUncheckedChange {
 const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
 const MAXIMUM_UNCHECKED_CHANGES = 256;
 const MAXIMUM_FAILURE_LENGTH = 500;
-const reasonCodes = new Set([
-  "relation_web_missing",
-  "relation_web_stale",
-  "deadline_exceeded",
-  "store_unavailable",
-  "staged_paths_unavailable",
-  "staged_paths_timed_out",
-  "turn_change_unavailable",
-  "turn_authorship_unknown",
-  "check_failed",
-]);
+const reasonCodes: ReadonlySet<string> = new Set(UNCHECKED_REASON_CODES);
 
 function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {
   const change = item as Record<string, unknown> | null;
