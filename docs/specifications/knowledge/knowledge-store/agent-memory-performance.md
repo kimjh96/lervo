@@ -196,7 +196,7 @@ Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it,
 - the shared `config` and the worktree's `config.worktree`;
 - a HEAD that Git accepts.
 
-Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process still asks Git once.
+Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process asked Git again until [the answer was kept for the next process](#gits-answer-for-the-next-process).
 
 The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-18, with this change, without it, and with it again, at load 14 to 16:
 
@@ -303,6 +303,38 @@ Both read the same version, items, and memory entries, with none unreadable. `st
 - A fold saved to disk between processes skips most of the ledger read. It was first left out, because the per-directory fold kept by a long-lived process (pli_95283bb6) serves every hook the context server answers. A Git hook is not one of them: every commit and push starts a new process, and under load that process ran past the hook's watchdog. [The Git hook gate](#the-git-hook-gate) describes the fold now kept beside the store and how a process checks it before use.
 
 Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
+
+### Git's answer for the next process
+
+A command is one short process, so it asked Git twice, for its worktree and for the main checkout, although neither answer had changed. This was the largest single cost found in one `lervo agent memory recall` of the installed 0.111.8 on 2026-12-31 that could go without loading other code. The CPU column is the cheapest of nine runs; the last column is the median of 24 profiles at a load of about 40, so it includes waiting for a processor and for the disk. The two were measured apart, and the steps do not match exactly:
+
+| Step                                                  | CPU time | Elapsed, load 40 |
+| ----------------------------------------------------- | -------- | ---------------- |
+| Start Node                                            | 30 ms    | not in a profile |
+| Load and run the command's files, 79 of them and 2 MB | 79 ms    | 331 ms           |
+| Two Git processes                                     | 26 ms    | 42 ms            |
+| Find the repository, the conversation, and the caller | 38 ms    | not told apart   |
+| Open the store, read the rows, and search             | 27 ms    | 50 ms            |
+| Record the read                                       | 14 ms    | 11 ms            |
+| Waiting with nothing to run                           | none     | 130 ms           |
+
+Git's answer is now kept in the checkout's Git directory, for exactly the inputs a process already compared ([workspace lifecycle](../../execution/agent-workspaces/workspace-lifecycle.md)). Two builds from the same revision, without and with this change, ran in turns, each with a home of its own and a clone of the store, 30 rounds at a load of 30 to 36. The answers were equal in every round. Median / p95 of the whole process:
+
+| Command               | Wall, before   | Wall, after  | CPU, before  | CPU, after   |
+| --------------------- | -------------- | ------------ | ------------ | ------------ |
+| `agent memory recall` | 349 / 759 ms   | 270 / 501 ms | 234 / 255 ms | 199 / 214 ms |
+| `agent memory show`   | 308 / 667 ms   | 272 / 558 ms | 220 / 235 ms | 182 / 201 ms |
+| `work list`           | 525 / 1,036 ms | 526 / 995 ms | 331 / 352 ms | 304 / 332 ms |
+| `knowledge rules`     | 520 / 881 ms   | 508 / 905 ms | 318 / 344 ms | 307 / 332 ms |
+
+The CPU time fell for each command. The wall times moved with the host's load, and those of the last two commands show no gain. A change of the repository's shared `config`, such as a new branch that tracks another, makes each checkout ask Git once more; that file changed twice in 25 minutes of work by several agents.
+
+Two other costs were tried on copies of 0.111.8 and stay:
+
+- **All of the command's files in one.** It saved about 30 ms of CPU time (224 to 194 ms, 28 rounds). It would put another 2 MB into the package for each command built that way, beside the shared files of [ADR-1102](../../../decisions/distribution/runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md).
+- **The event writer coordinate's validators, 788 KB that `recall` never uses, and the hash of the role contracts, both loaded at the start.** Without them the CPU time fell by about 6 ms (226 to 220 ms, 40 rounds).
+
+These are times of built code. The time of the installed command is unknown until a release holds this change.
 
 ## One agent's entries in a new process
 
