@@ -80,6 +80,8 @@ The same comparison for the resident, in a clone of this repository with 12,202 
 
 The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration runs the same inspection, with the execution events added. It was not timed on its own.
 
+The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), ran in turns in two clones of this repository (2,308 documents, checkout builds). After each of seven one-line edits of the same TypeScript file, at load 33 to 61, the median CPU time without Git went from 3.9 to 2.9 s (ranges 3.1 to 4.4 and 2.5 to 3.6 s): the scan from 2.7 to 1.9 s, the layout plan from 0.12 to 0.11 s, the structural plan stayed at 0.72 s, and the instruction bridge went from 0.37 to 0.22 s. Installed times are unknown.
+
 The process after a Stop, in a clone with 12,206 files: the built hook runtime ran `prefetch-context` after each one-line edit of one TypeScript file, the build before this change and this one on the same bytes, in turns. CPU time includes Git. Five edits, load 26 to 53:
 
 | Build              | Wall time, median | Range          | CPU time, median | Range          | Peak memory, median |
@@ -90,8 +92,6 @@ The process after a Stop, in a clone with 12,206 files: the built hook runtime r
 The snapshot IDs were equal after all five. The first run, with nothing kept yet, took 11.6 s of CPU time. A prompt computes the ID with the same function. It was not timed as a prompt.
 
 The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
-
-The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), ran in turns in two clones of this repository (2,308 documents, checkout builds). After each of seven one-line edits of the same TypeScript file, at load 33 to 61, the median CPU time without Git went from 3.9 to 2.9 s (ranges 3.1 to 4.4 and 2.5 to 3.6 s): the scan from 2.7 to 1.9 s, the layout plan from 0.12 to 0.11 s, the structural plan stayed at 0.72 s, and the instruction bridge went from 0.37 to 0.22 s. Installed times are unknown.
 
 These are builds in a checkout. The time of the process after a Stop in an installed release is unknown.
 
