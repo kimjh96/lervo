@@ -95,6 +95,8 @@ export function failedLedgerFiles(ledgers) {
  *   tagged now. `carriesRelease`: whether the merge brings a release preparation.
  * - `newestPush`: whether a cancelled run is still `main`'s newest push run. GitHub drops a waiting
  *   run for a newer one but promises no order, so the newest itself can be dropped (ADR-1044).
+ * - `landedPass`: whether the run passed on a landing's word. Its plan saw no mark, so one that
+ *   stands now is newer, and the run says nothing about it (ADR-1187).
  * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
  *   file; null when that cannot be told.
  *
@@ -106,7 +108,7 @@ export function decideMainGuard(input) {
   const { conclusion, attempt, marker, kind } = input;
   if (conclusion === "success") {
     const cause = attempt >= FINAL_ATTEMPT ? "flake" : null;
-    return marker !== null && input.containsLastRed
+    return marker !== null && input.containsLastRed && !input.landedPass
       ? { action: "clear", marker, cause }
       : { action: "none", cause };
   }

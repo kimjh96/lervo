@@ -316,6 +316,8 @@ async function repository() {
 }
 
 /** Answers the guard's gh calls from fixtures and records every call. */
+const PARENT_RUN = 70;
+
 function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } = {}) {
   const calls = [];
   const gh = (args) => {
@@ -323,8 +325,12 @@ function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } 
     const path = args[1] ?? "";
     if (args[0] === "api" && path.includes("/workflows/code-quality.yml/runs"))
       return JSON.stringify({
-        workflow_runs: [{ status: "completed", conclusion: parentConclusion }],
+        workflow_runs: [
+          { id: PARENT_RUN, run_attempt: 1, status: "completed", conclusion: parentConclusion },
+        ],
       });
+    if (args[0] === "api" && path.includes(`/runs/${PARENT_RUN}/`))
+      return JSON.stringify({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
     if (args[0] === "api" && path.includes("/jobs") && jobs !== null)
       return JSON.stringify({ jobs });
     if (args[0] === "api" && path.includes("/jobs"))

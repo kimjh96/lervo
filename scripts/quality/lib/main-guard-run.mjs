@@ -2,12 +2,14 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { LANDED_PASS_STEP } from "./ci-landed-push.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import {
   PREPARED_CLI_RELEASE_COMMIT,
   RELEASE_PREPARATION_SUBJECTS,
 } from "./ci-release-metadata.mjs";
 import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
+import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import {
   classifyFailure,
@@ -15,7 +17,7 @@ import {
   failedLedgerFiles,
   FINAL_ATTEMPT,
 } from "./main-guard.mjs";
-import { probeBranch } from "./main-guard-search.mjs";
+import { probeBranch, probedEntry } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 
@@ -63,54 +65,59 @@ export function carriesRelease(git, commit) {
   );
 }
 
-/** The newest Code quality runs of `commit` for one event, newest first. */
-function codeQualityRuns(gh, repository, commit, event) {
+/** The newest Code quality push runs of `commit`, newest first. */
+function codeQualityRuns(gh, repository, commit) {
   return (
     JSON.parse(
       gh([
         "api",
-        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=${event}&per_page=5`,
+        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=push&per_page=5`,
       ]),
     ).workflow_runs ?? []
   );
 }
 
+/** The jobs of one attempt of a run. */
+function jobsOf(gh, repository, runId, attempt) {
+  const path = `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`;
+  return JSON.parse(gh(["api", path])).jobs ?? [];
+}
+
+const succeeded = ({ conclusion }) => conclusion === "success";
+
 /**
- * The verdict of `commit`'s newest Code quality push run: `passed`, `superseded` (a cancelled push
- * run on `main`, which gives no verdict of its own, ADR-1044), or `other`.
+ * The verdict of `commit`'s newest Code quality push run: `passed` with the whole suite, `partial`
+ * for a pass without it, such as one a landing gave (ADR-1187), `superseded` (a cancelled push run
+ * on `main`, which gives no verdict of its own, ADR-1044), or `other`.
  */
 export function pushVerdict(gh, repository, commit) {
-  const newest = codeQualityRuns(gh, repository, commit, "push")[0];
+  const newest = codeQualityRuns(gh, repository, commit)[0];
   if (newest?.status !== "completed") return "other";
-  if (newest.conclusion === "success") return "passed";
+  if (succeeded(newest)) {
+    const jobs = jobsOf(gh, repository, newest.id, newest.run_attempt).filter(succeeded);
+    return holdsEveryCiTestShard(jobs.map(({ name }) => name)) ? "passed" : "partial";
+  }
   return newest.conclusion === "cancelled" ? "superseded" : "other";
 }
 
 /**
- * Whether `commit` has a full pass (ADR-0741, decision 2): its newest push run passed, or a guard
- * probe of it, a dispatched run on its probe branch, passed. A superseded run is no verdict, and
- * unknown counts as not passed.
+ * Whether `commit` has a full pass (ADR-0741, decision 2): its newest push run passed the whole
+ * suite. A superseded or partial run is none, and unknown counts as not passed.
  */
 export function fullPass(gh, repository, commit) {
-  return pushVerdict(gh, repository, commit) === "passed" || probePassed(gh, repository, commit);
+  return pushVerdict(gh, repository, commit) === "passed";
 }
 
-/** Whether a guard probe of `commit`, a dispatched run on its probe branch, passed. */
-export function probePassed(gh, repository, commit) {
-  return codeQualityRuns(gh, repository, commit, "workflow_dispatch").some(
-    (run) =>
-      run.head_branch === probeBranch(commit) &&
-      run.status === "completed" &&
-      run.conclusion === "success",
+/** Whether the run passed because a landing had passed on its tree (ADR-1187). */
+function tookLandingsPass(gh, repository, runId, attempt) {
+  return jobsOf(gh, repository, runId, attempt).some(({ steps }) =>
+    steps?.some((step) => step.name === LANDED_PASS_STEP && succeeded(step)),
   );
 }
 
 /** The run attempt's failed jobs, each with the names of its failed steps. */
 export function failedJobs(gh, repository, runId, attempt) {
-  const { jobs } = JSON.parse(
-    gh(["api", `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]),
-  );
-  return (jobs ?? [])
+  return jobsOf(gh, repository, runId, attempt)
     .filter((job) => job.conclusion === "failure")
     .map((job) => ({
       name: job.name,
@@ -162,7 +169,7 @@ export function selectionMiss(git, repositoryRoot, commit, files) {
 function clear({ git, gh, repository, read, commit }) {
   deleteMainRed(git, read.commit);
   // A search still pending has nothing left to find; its probe branch is only a ref.
-  const probed = read.marker.search?.pending[0]?.commit;
+  const probed = read.marker.search && probedEntry(read.marker.search).commit;
   if (probed) git(["push", "--quiet", "origin", `:refs/heads/${probeBranch(probed)}`]);
   const revert = read.marker.revertPullRequest;
   if (!Number.isSafeInteger(revert)) return;
@@ -268,6 +275,10 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       now,
       runId: Number(runId),
       parentPassed: passed,
+      landedPass:
+        marker !== null &&
+        conclusion === "success" &&
+        tookLandingsPass(gh, repository, runId, attempt),
     });
     if (decision.action === "rerun" || decision.action === "rerun_all") {
       gh([

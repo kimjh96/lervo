@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 import { adeVerificationRequired } from "./ci-ade-scope.mjs";
-import { classifyCiChanges } from "./ci-change-classification.mjs";
+import { classifyCiChanges, LANDED_COVERAGE } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { rerunScope } from "./ci-rerun-scope.mjs";
 import { readFileUsers } from "./ci-script-users.mjs";
@@ -12,9 +12,12 @@ import {
   withFailingFiles,
 } from "./ci-test-selection.mjs";
 import { mergesItself } from "./landing-queue.mjs";
+import { isProbeRef } from "./main-guard-search.mjs";
 import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
+/** Why a probe of the main guard runs only what failed on `main`. */
+const PROBE_REASON = "main_guard_probe";
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
 /**
@@ -22,6 +25,8 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
  * (`readPassedBase`); with it the run verifies only what `main` changed since then (ADR-1035).
  * `mainPassedPush` is `readMainPassedPush`'s answer for a push to `main`, or null for any other run:
  * the push verifies everything since that pass, and the full scope without one (ADR-1044).
+ * `landedPush` is `readLandedPush`'s answer for such a push, or null: a landed one runs no check again
+ * (ADR-1187).
  */
 export function createCiVerificationPlan({
   repositoryRoot,
@@ -29,6 +34,7 @@ export function createCiVerificationPlan({
   expectedRevision = "",
   passedBase = null,
   mainPassedPush = null,
+  landedPush = null,
 }) {
   const git = (args) =>
     execFileSync("git", args, {
@@ -67,7 +73,13 @@ export function createCiVerificationPlan({
   }
   const paths = mainPassedPush === null ? ownPaths : pathsSincePass(git, mainPassedPush, revision);
   if (mainPassedPush?.status === "read") baseRevision = mainPassedPush.base;
-  const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
+  const landed = landedPush?.status === "landed";
+  const classification = landed
+    ? { coverage: LANDED_COVERAGE, reason: "tree_passed_by_landing" }
+    : classifyCiChanges(
+        paths,
+        !["push", "pull_request"].includes(eventName) || landedPush?.forced === true,
+      );
   const since = mainSincePass({
     git,
     passedBase,
@@ -82,6 +94,7 @@ export function createCiVerificationPlan({
       ? planScope({
           repositoryRoot,
           eventName,
+          ref: event.ref,
           paths,
           revision,
           mainPaths,
@@ -90,7 +103,7 @@ export function createCiVerificationPlan({
             : TEST_REACH.dependents,
         })
       : {
-          ade: adeVerificationRequired({ eventName, paths }),
+          ade: !landed && adeVerificationRequired({ eventName, paths }),
           selection: {
             testSelection: "none",
             testUnits: [],
@@ -123,7 +136,9 @@ export function createCiVerificationPlan({
     ade: String(ade),
     // ADR-1162: the run whose pass reaches `main` installs the packed CLI, pending intent or not.
     distribution: String(
-      classification.coverage === "full" && !verifiedAgain(event.pull_request?.head?.ref),
+      classification.coverage === "full" &&
+        !verifiedAgain(event.pull_request?.head?.ref) &&
+        selection.testSelectionReason !== PROBE_REASON,
     ),
     // ADR-1159: a run that a landing repeats tests its change, and any other run every dependent.
     testSelection: selection.testSelection,
@@ -133,6 +148,9 @@ export function createCiVerificationPlan({
     // read. `testSelectionReason` says whether that narrowed the tests.
     passedBase: passedBase ?? "",
     mainSincePass: since.status,
+    // ADR-1187: the landing run whose pass this push takes, or why it verifies itself.
+    landedRun: landed ? String(landedPush.run) : "",
+    mainRunReason: landed ? "" : (landedPush?.reason ?? ""),
   };
 }
 
@@ -185,7 +203,11 @@ function full(testSelectionReason) {
 }
 
 // A workspace or red marker that cannot be read selects the full suite rather than failing the plan.
-function planScope({ repositoryRoot, eventName, paths, revision, mainPaths, reach }) {
+function planScope({ repositoryRoot, eventName, ref, paths, revision, mainPaths, reach }) {
+  if (eventName === "workflow_dispatch" && isProbeRef(ref)) {
+    const probed = failedOnMain(repositoryRoot, revision);
+    if (probed !== null) return { ade: false, selection: probed };
+  }
   const ownAde = adeVerificationRequired({ eventName, paths });
   let workspace;
   try {
@@ -205,6 +227,24 @@ function planScope({ repositoryRoot, eventName, paths, revision, mainPaths, reac
           fileUsers: readFileUsers(repositoryRoot),
         });
   return { ade, selection: withRedMain(repositoryRoot, revision, selection) };
+}
+
+/**
+ * What the main guard's probe of `revision` runs: the test files that failed on the red `main`, as far
+ * as the commit has them. Null runs the whole suite, when no file stands for the failure.
+ */
+function failedOnMain(repositoryRoot, revision) {
+  const git = gitPort(repositoryRoot);
+  const red = readMainRed(git);
+  if (red.status !== "read" || red.marker.selectFull) return null;
+  const there = red.marker.failedFiles.filter(
+    (file) => git(["cat-file", "-e", `${revision}:${file}`]).status === 0,
+  );
+  if (there.length === 0) return null;
+  return withFailingFiles(
+    { testSelection: "affected", testUnits: [], testSelectionReason: PROBE_REASON },
+    there,
+  );
 }
 
 /** ADR-0725, decision 2: a pull request tested on a red `main` also runs what failed there. */

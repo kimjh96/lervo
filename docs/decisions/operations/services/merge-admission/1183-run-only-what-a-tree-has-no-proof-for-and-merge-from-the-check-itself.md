@@ -88,7 +88,7 @@ The jobs of two real landings were also run on GitHub. With runners free, the te
 
 Each step is one or a few pull requests, measured before the next. The [roadmap](../../../../roadmap/operations/test-and-merge-flow.md) has the conditions.
 
-1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice, and cut its browser suites into twelve parts.
+1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice. Cut its browser suites into more parts only once runners are free.
 2. The landing that merges itself, early requests, and the whole suite on `main` every six hours.
 3. Proofs by functions, in shadow. The six-hour runs on `main` record. After a failure, that one test file also runs once, recorded, on the exact tree where it last passed, and that record gives the mark. No pull request, landing, or release waits for either. Proofs skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. A failure whose change edited the test file itself does not count towards the 100. What counts as repaired or unsteady is settled before anyone sees the marks. One miss starts the count again.
 4. Proofs decide. The old holds, units, and shadow leave in the same change.

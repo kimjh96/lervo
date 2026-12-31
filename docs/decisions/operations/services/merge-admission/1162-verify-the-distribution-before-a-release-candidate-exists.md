@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
+Amended by: [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md) (decision 1: a landed push leaves the checks to its landing)
 Amends: [ADR-0496](../0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) ("Verification scope and aggregate result": which runs check the distribution); [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) ("Distribution on pull requests without pending intent"); [ADR-0690](../../../release/packaging/0690-run-full-tests-on-pull-requests-that-carry-release-intent.md) (its rule that distribution runs only when no intent is pending)
 Related: [ADR-0088](../../../distribution/0088-packed-cli-consumer-installation.md), [ADR-0522](../0522-reuse-ci-verification-for-identical-content.md), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md), `pli_c096d1d4d3a31577a2af0261`
 

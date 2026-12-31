@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { adeVerdictInputs, adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { classifyCiChanges } from "../lib/ci-change-classification.mjs";
 import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
+import { gitPort, writeMainRed } from "../lib/main-red-marker.mjs";
 import { createCiVerificationPlan } from "../lib/ci-verification-plan.mjs";
 
 const roots = [];
@@ -481,6 +482,88 @@ describe("a main push after dropped pushes (ADR-1044)", () => {
   });
 });
 
+it("asks a landed push for no ADE job, though its change reaches the ADE (ADR-1187)", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-landed-"));
+  roots.push(root);
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  git("init", "--quiet", "--initial-branch", "main");
+  git("config", "user.name", "CI Fixture");
+  git("config", "user.email", "ci@lervo.invalid");
+  const commit = async (file, text) => {
+    await mkdir(resolve(root, dirname(file)), { recursive: true });
+    await writeFile(resolve(root, file), text);
+    git("add", ".");
+    git("commit", "--quiet", "-m", `fixture: ${file}`);
+    return git("rev-parse", "HEAD");
+  };
+  const before = await commit("package.json", "{}\n");
+  await commit("apps/ade/package.json", '{"name":"@lervo/ade"}\n');
+  const event = { eventName: "push", ref: "refs/heads/main", before };
+  const planOf = (landedPush) =>
+    createCiVerificationPlan({ repositoryRoot: root, event, landedPush });
+  expect(planOf({ status: "landed", run: 41 })).toMatchObject({ coverage: "landed", ade: "false" });
+  expect(planOf({ status: "whole", reason: "tree_not_landed", forced: false }).ade).toBe("true");
+});
+
+describe("what a probe of the main guard runs (ADR-1187)", () => {
+  const FAILED = "apps/cli/test/red.test.ts";
+
+  /** A `main` with one commit that has `FAILED`, marked red, and the plan of a probe of it. */
+  async function probed(marker, ref = "refs/heads/lervo/main-guard/probe-abc") {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-probe-"));
+    roots.push(root);
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "--quiet", "--initial-branch", "main");
+    git("config", "user.name", "CI Fixture");
+    git("config", "user.email", "ci@lervo.invalid");
+    await mkdir(resolve(root, "apps/cli/test"), { recursive: true });
+    await writeFile(resolve(root, "package.json"), "{}\n");
+    await writeFile(resolve(root, "apps/cli/package.json"), '{"name":"@lervo/cli"}\n');
+    git("add", ".");
+    git("commit", "--quiet", "-m", "fixture: before the test");
+    await writeFile(resolve(root, FAILED), "it();\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "fixture: the test");
+    git("init", "--quiet", "--bare", resolve(root, ".git/remote.git"));
+    git("remote", "add", "origin", resolve(root, ".git/remote.git"));
+    const red = {
+      schemaVersion: 1,
+      redCommit: git("rev-parse", "HEAD"),
+      failedJobs: ["Tests (shard 1/6)"],
+      failedFiles: [FAILED],
+      selectFull: false,
+      ...marker,
+    };
+    writeMainRed(gitPort(root), red, null);
+    return createCiVerificationPlan({
+      repositoryRoot: root,
+      event: { eventName: "workflow_dispatch", ref },
+    });
+  }
+
+  it("runs only the files that failed on main, and no other check of the product", async () => {
+    expect(await probed({})).toMatchObject({
+      coverage: "full",
+      testSelection: "affected",
+      testUnits: JSON.stringify([FAILED]),
+      testSelectionReason: "main_guard_probe",
+      distribution: "false",
+      ade: "false",
+    });
+  });
+
+  it("runs the whole suite when no file of the commit stands for the failure", async () => {
+    for (const marker of [
+      { selectFull: true },
+      { failedFiles: [] },
+      { failedFiles: ["apps/cli/test/later.test.ts"] },
+    ])
+      expect((await probed(marker)).testSelection, JSON.stringify(marker)).toBe("full");
+    // Any other dispatched run, such as a release candidate's, verifies everything.
+    expect((await probed({}, "refs/heads/lervo/release-cli")).testSelection).toBe("full");
+  });
+});
+
 describe("aggregate verification", () => {
   const complete = {
     coverage: "full",
@@ -500,6 +583,14 @@ describe("aggregate verification", () => {
       for (const result of ["failure", "cancelled", "skipped", "unknown"])
         expect(aggregateCiVerification({ ...complete, [job]: result })).toBe("failed");
     expect(aggregateCiVerification({ ...complete, coverage: undefined })).toBe("failed");
+  });
+  it("passes a push that took its landing's pass on its own quality job (ADR-1187)", () => {
+    const skipped = { build: "skipped", tests: "skipped", distribution: "skipped" };
+    const landed = { ...complete, ...skipped, coverage: "landed", distributionRequired: false };
+    expect(aggregateCiVerification(landed)).toBe("passed");
+    for (const job of ["plan", "quality", "build", "tests", "distribution", "ade"])
+      for (const result of ["failure", "cancelled", "unknown"])
+        expect(aggregateCiVerification({ ...landed, [job]: result }), job).toBe("failed");
   });
   it("carries the ADE jobs' verdict whenever the plan asks for them (ADR-0800)", () => {
     const ade = { ...complete, ade: "success", adeBrowser: "success", adeRequired: true };

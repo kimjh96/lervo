@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+
+import { describe, it } from "vitest";
+
+import { landingReceipt, readLandedPush, WHOLE_REASON } from "../lib/ci-landed-push.mjs";
+import { WHOLE_MAIN_ARTIFACT, WHOLE_MAIN_INTERVAL_MS } from "../lib/ci-main-whole-run.mjs";
+
+/** ADR-1187: which push to `main` takes the pass of the landing that made it. */
+
+const NOW = Date.parse("2027-01-01T12:00:00Z");
+const TREE = "a".repeat(40);
+const own = { path: ".github/workflows/code-quality.yml", status: "completed" };
+const inside = { repository: { full_name: "o/r" }, head_repository: { full_name: "o/r" } };
+const landing = {
+  ...own,
+  ...inside,
+  id: 7,
+  event: "pull_request",
+  conclusion: "success",
+  head_branch: "landing/12-abc",
+};
+const whole = {
+  ...own,
+  id: 5,
+  conclusion: "success",
+  created_at: new Date(NOW - WHOLE_MAIN_INTERVAL_MS + 1).toISOString(),
+};
+const leftBy = (name, id, source = {}) => ({
+  name,
+  workflow_run: { id, head_branch: "main", repository_id: 1, head_repository_id: 1, ...source },
+});
+
+/** GitHub with one whole run of `main` and one landing, each as `with*` changes it. */
+function github({ runs = {}, artifacts = {}, status = null, fails = null } = {}) {
+  const known = { 5: whole, 7: landing, ...runs };
+  const left = {
+    [WHOLE_MAIN_ARTIFACT]: [leftBy(WHOLE_MAIN_ARTIFACT, 5)],
+    [landingReceipt(TREE)]: [leftBy(landingReceipt(TREE), 7, { head_branch: "landing/12-abc" })],
+    ...artifacts,
+  };
+  return async (path) => {
+    if (fails && path.includes(fails)) throw new Error("HTTP 502");
+    if (path === "graphql") {
+      const commit = { oid: "b".repeat(40), status: { context: status, urgency: null } };
+      const node = { number: 3, headRefName: "x", headRefOid: commit.oid, isDraft: false };
+      const nodes = [{ ...node, commits: { nodes: [{ commit }] } }];
+      return { data: { repository: { pullRequests: { nodes } } } };
+    }
+    const url = new URL(path, "https://api.invalid/");
+    if (url.pathname.endsWith("/actions/artifacts"))
+      return { artifacts: left[url.searchParams.get("name")] ?? [] };
+    return known[url.pathname.split("/").at(-1)];
+  };
+}
+
+const read = (hub, input = {}) =>
+  readLandedPush({
+    api: github(hub),
+    repository: "o/r",
+    tree: TREE,
+    red: "none",
+    attempt: 1,
+    now: NOW,
+    ...input,
+  });
+const reasonOf = async (hub, input) => {
+  const answer = await read(hub, input);
+  assert.equal(answer.status, "whole");
+  return [answer.reason, answer.forced];
+};
+
+describe("a push to main and the landing that made it", () => {
+  it("takes the pass of the landing that verified exactly this tree", async () => {
+    assert.deepEqual(await read(), { status: "landed", run: 7 });
+  });
+
+  it("runs the whole suite once the last whole run is six hours old, or there is none", async () => {
+    const due = [WHOLE_REASON.due, true];
+    const old = { created_at: new Date(NOW - WHOLE_MAIN_INTERVAL_MS).toISOString() };
+    assert.deepEqual(await reasonOf({ runs: { 5: { ...whole, ...old } } }), due);
+    assert.deepEqual(await reasonOf({ runs: { 5: { ...whole, conclusion: "failure" } } }), due);
+    assert.deepEqual(await reasonOf({ artifacts: { [WHOLE_MAIN_ARTIFACT]: [] } }), due);
+  });
+
+  it("counts no whole run of a fork or of another branch", async () => {
+    for (const source of [{ head_repository_id: 2 }, { head_branch: "landing/1-a" }])
+      assert.deepEqual(
+        await reasonOf({
+          artifacts: { [WHOLE_MAIN_ARTIFACT]: [leftBy(WHOLE_MAIN_ARTIFACT, 5, source)] },
+        }),
+        [WHOLE_REASON.due, true],
+      );
+  });
+
+  it("verifies itself when main is red, when it runs again, and for a tree no landing had", async () => {
+    assert.deepEqual(await reasonOf({}, { red: "read" }), [WHOLE_REASON.mainRed, false]);
+    assert.deepEqual(await reasonOf({}, { red: "unreadable" }), [WHOLE_REASON.mainRed, false]);
+    assert.deepEqual(await reasonOf({}, { attempt: 2 }), [WHOLE_REASON.rerun, false]);
+    assert.deepEqual(await reasonOf({}, { tree: "c".repeat(40) }), [WHOLE_REASON.notLanded, false]);
+  });
+
+  it("takes no word but that of a landing of this repository that passed", async () => {
+    for (const other of [
+      { conclusion: "failure" },
+      { conclusion: null, status: "in_progress" },
+      { head_branch: "haru/some-fix" },
+      { event: "workflow_dispatch" },
+      { head_repository: { full_name: "fork/r" } },
+      { path: ".github/workflows/other.yml" },
+    ])
+      assert.deepEqual(
+        await reasonOf({ runs: { 7: { ...landing, ...other } } }),
+        [WHOLE_REASON.notLanded, false],
+        JSON.stringify(other),
+      );
+  });
+
+  it("runs the whole suite while a head that failed alone waits to hear about main", async () => {
+    const asks = (rest) => ({
+      state: "PENDING",
+      description: `requested review=pli_${"0".repeat(24)}${rest}`,
+      createdAt: "2027-01-01T11:00:00Z",
+    });
+    assert.deepEqual(await reasonOf({ status: asks(" awaits-main=9") }), [
+      WHOLE_REASON.headAwaitsMain,
+      true,
+    ]);
+    assert.equal((await read({ status: asks("") })).status, "landed");
+  });
+
+  it("says what GitHub did not answer, and verifies itself", async () => {
+    for (const fails of ["artifacts", "graphql", "runs/7"]) {
+      const answer = await read({ fails });
+      assert.equal(answer.reason, WHOLE_REASON.unread, fails);
+      assert.match(answer.detail, /HTTP 502/u);
+    }
+  });
+});

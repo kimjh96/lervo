@@ -79,6 +79,9 @@ jobs:
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      # ADR-1187: the landing whose pass a push to main takes, or why the push verifies itself.
+      landedRun: ${{ steps.plan.outputs.landedRun }}
+      mainRunReason: ${{ steps.plan.outputs.mainRunReason }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
     # The workflow's own read scopes, the pull request's current base for the merge step, and the
@@ -86,7 +89,9 @@ jobs:
     permissions:
       contents: read
       actions: write
+      # A push to main reads whether a landed head waits for a verdict on main (ADR-1187).
       pull-requests: read
+      statuses: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1058,7 +1063,14 @@ jobs:
       - name: "Passed on base: ${{ needs.plan.outputs.testedBase }}"
         if: github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'
         run: echo "This head passed on this base; a rerun verifies what main changed since (ADR-1035)."
+      # The main guard tells this pass from one of the whole suite by the name of this step.
+      - name: Passed by the landing of this tree
+        if: needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'
+        env:
+          LANDED_RUN: ${{ needs.plan.outputs.landedRun }}
+        run: echo "Run ${LANDED_RUN} verified this tree as a landing; the whole suite runs on main every six hours (ADR-1187)."
       - name: Record receipts for components this run executed
+        id: receipts
         env:
           CI_JOBS: ${{ toJSON(needs) }}
         run: node scripts/quality/ci-receipt.mjs "${RUNNER_TEMP}/lervo-ci-receipts"
@@ -1095,6 +1107,24 @@ jobs:
           path: ${{ runner.temp }}/lervo-ci-receipts/ade.json
           if-no-files-found: error
           retention-days: 30
+      - name: Publish the pass of a landing for the push that merges it
+        if: steps.receipts.outputs.landing == 'true' && steps.disposition.outputs.status == 'passed'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-landing-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/lervo-ci-receipts/landing.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Publish that main passed its whole suite
+        if: steps.receipts.outputs.whole == 'true' && steps.disposition.outputs.status == 'passed'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-main-whole
+          path: ${{ runner.temp }}/lervo-ci-receipts/whole.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Report this job's outcome to a calling workflow
         # The base-change caller publishes it as the required check (pli_574b7c27). An output needs
         # no API read, and rerunning a failed publication after the token budget resets keeps it.

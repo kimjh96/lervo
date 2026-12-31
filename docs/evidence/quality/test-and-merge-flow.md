@@ -156,7 +156,7 @@ Versions, dates, and prices come from the linked pages, read on 2026-12-31. An u
 - **Without a landing step** (0 seconds, `flow5.py`, as this page first said) the four are 21.6, 41.8, 9.4, and 10.4. Twice the pull requests on 20 runners suffer most, 334 minutes against 179, because each landing then waits in the full line once more.
 - **Runners** are given first come, first served. An earlier form of this page gave them to landings first, but we know of no GitHub setting that does so.
 - **Ten whole runs a day** compete with the rest: four on `main`, and six for releases, since 14 releases were tagged in 2.3 days.
-- **Work of step 1 that is not done yet:** the six files over 90 seconds are taken as split, and the ADE as 12 parts. The last four rows leave both out but for the two longest files.
+- **Work of step 1 that is not done yet:** the six files over 90 seconds are taken as split, and the ADE as 12 parts. [More jobs need free runners](#more-jobs-need-free-runners) says why the ADE keeps its number for now. The last four rows leave both out but for the two longest files.
 
 Minutes, median and p90, TypeScript 7 in the build:
 
@@ -206,6 +206,20 @@ Minutes, median and p90, TypeScript 7 in the build:
 - So a landing takes about 4 minutes when runners are free and the long file is split. That is an addition of measured parts, not a run of the finished flow.
 - The tests took a finished build. In the same run TypeScript 7 built everything in 28.9 seconds, and TypeScript 5 in 109.4, both four packages at a time. TypeScript 7 stops at 7 declarations in two packages that need a written type (`TS2883`), one argument in the ADE, and one test. The file that differs is the bundle of `apps/node-runtime`, one of those two packages.
 - **Not measured: closing the recorder's gaps.** Two runs tried to see opened files from the kernel with `bpftrace`. The runner's kernel refused every probe but the one for new processes.
+
+## More jobs need free runners
+
+`shards.py` replays every recorded run of a day on 20 runners, with the queue between jobs. The jobs of the two days took 475 and 463 runner-hours of about 480. The first day has 204 runs with a full set of shards, the second 216, the push runs of `main` included. Each row but the first takes the faster build as done.
+
+| Minutes from start to verdict, median and p90 | First day    | Second day  |
+| --------------------------------------------- | ------------ | ----------- |
+| As recorded                                   | 78.0 / 112.3 | 47.8 / 82.0 |
+| Six shards, the ADE as recorded               | 51.1 / 77.0  | 38.9 / 72.1 |
+| The ADE's browser suites in 12 parts          | 80.0 / 111.9 | 45.7 / 80.0 |
+| The ADE's browser suites in 8 parts           | 61.7 / 91.5  | 42.1 / 75.0 |
+| The ADE's browser suites in 4 parts           | 47.8 / 73.6  | 36.9 / 69.5 |
+
+Each part has about 55 seconds of set-up (two runs read), and every other run waits for the runner it takes. More than six test shards made the wait longer as well. On 40 runners the number of parts moves the median by at most a minute (14.7 to 15.7). So the parts of step 1 that add jobs wait until runners are free, and [ADR-1187](../../decisions/operations/services/merge-admission/1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md) frees some first.
 
 ## Limits
 

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { awaitGuardedRun } from "./lib/main-guard-dispatch.mjs";
 import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
+import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
@@ -44,10 +45,11 @@ const search = () =>
     }),
   );
 
-/** The search's head pending commit, whose probe run may wake this guard, or null. */
+/** The search's commit under probe, whose probe run may wake this guard, or null. */
 function pendingHead() {
   const read = readMainRed(git);
-  return read.status === "read" ? (read.marker.search?.pending[0].commit ?? null) : null;
+  if (read.status !== "read" || !read.marker.search) return null;
+  return probedEntry(read.marker.search).commit;
 }
 
 let environment = process.env;
