@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { isMainCheck } from "./ci-main-check.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import {
   PREPARED_CLI_RELEASE_COMMIT,
@@ -65,19 +67,10 @@ export function carriesRelease(git, commit) {
   );
 }
 
-/** A commit is pushed to `main` once, so its few listed runs hold the newest. */
-const LISTED_PUSH_RUNS = 5;
-
-/** The newest Code quality push runs of `commit`, newest first. */
-function codeQualityRuns(gh, repository, commit) {
-  return (
-    JSON.parse(
-      gh([
-        "api",
-        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=push&per_page=${LISTED_PUSH_RUNS}`,
-      ]),
-    ).workflow_runs ?? []
-  );
+/** The Code quality checks of `main` among the runs that `query` lists, newest first. */
+function mainChecks(gh, repository, query) {
+  const path = `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?${query}&per_page=${PAGE_SIZE}`;
+  return (JSON.parse(gh(["api", path])).workflow_runs ?? []).filter(isMainCheck);
 }
 
 /** The jobs of one attempt of a run. */
@@ -95,12 +88,12 @@ function passedEveryShard(gh, repository, runId, attempt) {
 }
 
 /**
- * The verdict of `commit`'s newest Code quality push run: `passed` with the whole suite, `partial`
+ * The verdict of `commit`'s newest check on `main`: `passed` with the whole suite, `partial`
  * for a pass without it, such as one a landing gave (ADR-1187), `superseded` (a cancelled push run
  * on `main`, which gives no verdict of its own, ADR-1044), or `other`.
  */
 export function pushVerdict(gh, repository, commit) {
-  const newest = codeQualityRuns(gh, repository, commit)[0];
+  const newest = mainChecks(gh, repository, `head_sha=${commit}`)[0];
   if (newest?.status !== "completed") return "other";
   if (succeeded(newest)) {
     return passedEveryShard(gh, repository, newest.id, newest.run_attempt) ? "passed" : "partial";
@@ -190,15 +183,9 @@ function clear({ git, gh, repository, read, commit }) {
     ]);
 }
 
-/** Whether `runId` is still the newest Code quality push run on `main`. */
+/** Whether `runId` is still the newest check of `main`. */
 function isNewestPush(gh, repository, runId) {
-  const { workflow_runs: runs } = JSON.parse(
-    gh([
-      "api",
-      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&per_page=1`,
-    ]),
-  );
-  return String(runs?.[0]?.id) === String(runId);
+  return String(mainChecks(gh, repository, `branch=${MAIN_BRANCH}`)[0]?.id) === String(runId);
 }
 
 /** What the run saw, read once: it does not change between marker write attempts. */

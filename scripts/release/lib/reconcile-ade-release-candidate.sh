@@ -26,10 +26,10 @@ fi
 previous_sha="$(git ls-remote --heads origin "refs/heads/${ade_branch}" | cut -f1)"
 open_pr_number="$(gh pr list --base main --head "${ade_branch}" --state open --json number --jq '.[0].number // empty')"
 # An open candidate stays while main moves, under the CLI candidate's rules (ADR-0712): ADE intent
-# merged after its preparation waits for the next release, and only a dispatched run, a source main
+# merged after its preparation waits for the next release, and only a run that follows no main check, a source main
 # no longer contains, a conflict, or a failed verification of the candidate with a newer source
 # refreshes it. Only Code quality verifies an ADE candidate.
-if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
+if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ -n "${RELEASE_CI_RUN_ID:-}" ]; then
   git fetch origin "${previous_sha}"
   candidate_source="$(git rev-parse "${previous_sha}^")"
   mergeable="$(gh pr view "${open_pr_number}" --json mergeable --jq .mergeable)"

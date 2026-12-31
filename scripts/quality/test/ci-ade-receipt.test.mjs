@@ -72,8 +72,15 @@ it("leaves the pass of a landing, and of the whole suite on main, for later push
   const whole = { ...reused, testSelection: "full", testDigest: "d".repeat(64) };
   expect(await receipts(whole, pushed)).toContain("whole.json");
   expect(outputs).toBe("landing=false\nwhole=true\n");
-  await receipts(whole, { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main" });
-  expect(outputs).toBe("landing=false\nwhole=false\n");
+  // A dispatched check of `main` counts as a push's (ADR-1192); one of another branch does not.
+  const dispatched = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_HEAD_REF: "" };
+  for (const [ref, expected] of [
+    ["refs/heads/main", "landing=false\nwhole=true\n"],
+    ["refs/heads/topic", "landing=false\nwhole=false\n"],
+  ]) {
+    await receipts(whole, { ...dispatched, GITHUB_REF: ref });
+    expect(outputs).toBe(expected);
+  }
 });
 
 /** The artifact names one plan asks GitHub for; the `gh` it finds records them and has none. */

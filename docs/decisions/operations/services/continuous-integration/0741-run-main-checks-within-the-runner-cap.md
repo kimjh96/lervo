@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: [ADR-0983](../main-test-place/0983-keep-one-main-run-testing-while-merges-continue.md), [ADR-1024](../main-test-place/1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), [ADR-1037](../main-test-place/1037-leave-a-main-runs-build-and-ade-checks-to-a-newer-run-at-its-plan.md) (decision 1), [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (decisions 1 and 2), [ADR-1187](../merge-admission/1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md) (decision 3)
+Amended by: [ADR-0983](../main-test-place/0983-keep-one-main-run-testing-while-merges-continue.md), [ADR-1024](../main-test-place/1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), [ADR-1037](../main-test-place/1037-leave-a-main-runs-build-and-ade-checks-to-a-newer-run-at-its-plan.md) (decision 1), [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (decisions 1 and 2), [ADR-1187](../merge-admission/1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [ADR-1192](../merge-admission/1192-start-what-follows-a-merge-from-one-place-and-judge-main-by-a-dispatched-check-too.md) (decision 3)
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decisions 1 and 2), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2)
 Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), pli_0acad109
 

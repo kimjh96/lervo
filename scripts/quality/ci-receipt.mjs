@@ -1,6 +1,7 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { checksMain } from "./lib/ci-main-check.mjs";
 import { MAIN_REF } from "./lib/ci-main-moved.mjs";
 import { isLandingBranch } from "./lib/landing-queue.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
@@ -22,9 +23,9 @@ const passes = {
   landing: eventName === "pull_request" && isLandingBranch(process.env.GITHUB_HEAD_REF),
   // Until the next one is due, a push may take a landing's pass.
   whole:
-    ["push", "schedule"].includes(eventName) &&
-    process.env.GITHUB_REF === MAIN_REF &&
-    executed.tests,
+    executed.tests &&
+    (checksMain({ event: eventName, ref: process.env.GITHUB_REF }) ||
+      (eventName === "schedule" && process.env.GITHUB_REF === MAIN_REF)),
 };
 const digests = { tests: plan.testDigest, ade: plan.adeDigest };
 await mkdir(directory, { recursive: true });

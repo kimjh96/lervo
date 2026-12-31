@@ -1,3 +1,4 @@
+import { isMainCheck } from "./ci-main-check.mjs";
 import { probeBranch } from "./main-guard-search.mjs";
 
 // ADR-0741, decision 3: the main guard's dispatched path. A probe runs on its own branch, which the
@@ -11,11 +12,6 @@ import { probeBranch } from "./main-guard-search.mjs";
  */
 const AWAIT_RUN_MS = 45 * 60 * 1000;
 const AWAIT_POLL_MS = 30 * 1000;
-
-/** Whether the run is a Code quality push run on this repository's `main`. */
-function mainPush(run) {
-  return run.event === "push" && run.head_branch === "main";
-}
 
 /**
  * Whether the run is the probe of the search's head pending commit (ADR-0741, decision 3): a
@@ -31,9 +27,9 @@ function probe(run, probeCommit) {
 }
 
 /**
- * The finished run a dispatched guard guards, or null when it is neither a Code quality push run on
- * this repository's `main` nor the probe of `probeCommit`, the marker's head pending commit. A push
- * run comes back as the environment a `workflow_run` would give; the probe, whose last job
+ * The finished run a dispatched guard guards, or null when it is neither a check of this
+ * repository's `main` nor the probe of `probeCommit`, the marker's head pending commit. A main
+ * check comes back as the environment a `workflow_run` would give; the probe, whose last job
  * dispatches the guard, as `{ probe: true }` once it ends, and the guard only continues its search.
  * A run that does not finish in time throws, so the dispatched guard fails visibly instead of
  * passing.
@@ -52,7 +48,7 @@ export async function awaitGuardedRun({
     if (
       !String(run.path ?? "").startsWith(".github/workflows/code-quality.yml") ||
       run.head_repository?.full_name !== repository ||
-      !(mainPush(run) || probe(run, probeCommit))
+      !(isMainCheck(run) || probe(run, probeCommit))
     )
       return null;
     if (run.status === "completed" && probe(run, probeCommit)) return { probe: true };

@@ -11,7 +11,8 @@ on:
         type: string
         required: false
       base_sha:
-        description: Exact comparison base for generated release verification
+        # The landing step names the commit of `main` before its merge here (ADR-1192).
+        description: Exact comparison base for generated release verification, or main before its merge
         type: string
         required: false
   schedule:
@@ -39,7 +40,7 @@ concurrency:
   group: >-
     code-quality-${{
     github.event_name == 'schedule' && 'schedule' ||
-    github.event_name == 'push' && github.run_attempt == 1 && 'main' ||
+    github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main' ||
     github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'schedule' }}
 
@@ -110,7 +111,8 @@ jobs:
       - name: Cancel the runs nobody waits for
         # The older ones this run replaces (ADR-1033), and this one when its pull request is closed
         # already (ADR-1120). They would only spend runners, so nothing here fails or holds up this run.
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        # A check of main is never ended for a newer one (ADR-1044).
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -163,6 +165,10 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # `main` before the push, or before the merge whose check the landing step dispatched
+      # (ADR-1192). Empty for every other run.
+      MAIN_BEFORE: ${{ github.ref == 'refs/heads/main' && (github.event.before || inputs.base_sha) || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -191,7 +197,7 @@ jobs:
         # A push checks its own commits: its plan reaches back to the last passed main commit, and
         # one bad message in that range would fail every later push (ADR-1044).
         env:
-          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || needs.plan.outputs.base }}
+          BASE_SHA: ${{ env.MAIN_BEFORE || needs.plan.outputs.base }}
           HEAD_SHA: ${{ needs.plan.outputs.commitHead }}
         run: pnpm commit:lint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Check code quality
@@ -210,7 +216,7 @@ jobs:
         if: needs.plan.outputs.reuseQuality != 'true'
         run: pnpm brand:check && pnpm evaluation:natural-language:check
       - name: Check explicit verification release completion
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        if: env.MAIN_BEFORE == '' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:completion:check --base "$BASE_SHA"
@@ -234,11 +240,11 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: pnpm release:gap:check --head-ref "$HEAD_REF"
       - name: Check direct-main release completion
-        if: github.event_name == 'push'
-        run: pnpm release:completion:check --base "${{ github.event.before }}"
+        if: env.MAIN_BEFORE != ''
+        run: pnpm release:completion:check --base "$MAIN_BEFORE"
       - name: Check direct-main ADE release intent
-        if: github.event_name == 'push'
-        run: pnpm release:ade:intent:check --base "${{ github.event.before }}"
+        if: env.MAIN_BEFORE != ''
+        run: pnpm release:ade:intent:check --base "$MAIN_BEFORE"
 
   # The ADE's Rust and interface checks (ADR-0613) run inside the required check whenever the plan
   # finds a change that reaches the ADE (ADR-0800). In their own path-filtered workflow, which `main`
@@ -823,7 +829,7 @@ jobs:
     # (ADR-0779). No job needs it and it never fails the run: the times change which shard runs a
     # file, never which files run or the verdict. Only a full run on main has every file's time.
     needs: [plan, test]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5

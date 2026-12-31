@@ -21,6 +21,10 @@ export const BUSY_MAIN_REASONS = Object.freeze({
   testsCancelled: "release_tests_cancelled",
 });
 
+/** What a preparation that somebody asked for can do about such a block. */
+const BUSY_MAIN_HINT =
+  "; a dispatch prepares only from main's head once its Code quality check passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit";
+
 /** Whether the succeeded job names hold every test shard of one matrix (ADR-0774). */
 export function coversEveryTestShard(successful) {
   const byCount = new Map();
@@ -68,10 +72,10 @@ export function evaluateReleaseCi({
     run.status !== "completed"
   )
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
-  // A cancelled `main` push run is no verdict. Usually a newer push replaced it while it waited, but
+  // A cancelled check of `main` is no verdict. Usually a newer one replaced it while it waited, but
   // a person can cancel one too and the run does not say which, so the reason claims no cause
   // (ADR-1044).
-  if (run.event === "push" && run.conclusion === "cancelled")
+  if (run.head_branch === "main" && run.conclusion === "cancelled")
     return { status: "blocked", reason: BUSY_MAIN_REASONS.testsCancelled };
   if (run.conclusion !== "success")
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
@@ -104,18 +108,17 @@ export function evaluateReleaseCi({
 }
 
 /**
- * What a blocked source admission shows (ADR-0781). A dispatched preparation was asked for, so a
- * block fails its run with the reason; after a main check the block is routine and only warns.
+ * What a blocked source admission shows (ADR-0781). A preparation that follows no main check was
+ * asked for, so a block fails its run with the reason; after a main check the block is routine and only warns.
  */
-export function blockedPreparationNotice({ result, revision, eventName }) {
+export function blockedPreparationNotice({ result, revision, asked }) {
   if (result.status === "ready") return { annotation: "", failed: false };
-  const dispatched = eventName === "workflow_dispatch";
   const hint =
-    dispatched && Object.values(BUSY_MAIN_REASONS).includes(result.reason)
-      ? "; a dispatch prepares only from main's head once its push Code quality run passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit"
+    asked && Object.values(BUSY_MAIN_REASONS).includes(result.reason)
+      ? BUSY_MAIN_HINT
       : "";
   return {
-    annotation: `::${dispatched ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,
-    failed: dispatched,
+    annotation: `::${asked ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,
+    failed: asked,
   };
 }

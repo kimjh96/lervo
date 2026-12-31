@@ -3081,7 +3081,8 @@ describe("workflow wiring", () => {
     assert.deepEqual(workflow.permissions, { contents: "read" });
     assert.deepEqual(Object.keys(workflow.jobs), ["hold", "sweep"]);
     const { hold: holdJob, sweep: sweepJob } = workflow.jobs;
-    assert.equal(holdJob.if, "github.event_name == 'push'");
+    // The landing step dispatches the hold for its own merge (ADR-1192).
+    assert.equal(holdJob.if, "github.event_name == 'push' || inputs.before != ''");
     assert.deepEqual(holdJob.permissions, {
       contents: "read",
       actions: "write",
@@ -3093,10 +3094,10 @@ describe("workflow wiring", () => {
     assert.equal(holdStep.run, "node scripts/quality/ci-main-moved.mjs hold");
     assert.deepEqual(holdStep.env, {
       GH_TOKEN: "${{ github.token }}",
-      BEFORE: "${{ github.event.before }}",
+      BEFORE: "${{ github.event.before || inputs.before }}",
       AFTER: "${{ github.sha }}",
     });
-    assert.equal(sweepJob.if, "github.event_name != 'push'");
+    assert.equal(sweepJob.if, "github.event_name != 'push' && inputs.before == ''");
     assert.deepEqual(sweepJob.concurrency, {
       group: "main-moved-sweep",
       "cancel-in-progress": false,
