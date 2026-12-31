@@ -178,7 +178,8 @@ export interface WorkRoomPorts {
   wordsUnkept?(error: unknown): void;
   /**
    * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
-   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
+   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it; and those of
+   * `approved` that had landed before the result was built on them.
    */
   landed(
     root: string,

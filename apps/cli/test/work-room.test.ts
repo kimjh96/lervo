@@ -106,6 +106,8 @@ class Host {
   now = at;
   /** Each merge commit, with the commits it merged in. */
   readonly merges = new Map<string, [string, string[]][]>();
+  /** Of each result commit, the approved commits that had landed before it. */
+  readonly landedBefore = new Map<string, string[]>();
   /** The commits the default branch holds; the room cannot tell while null, as without Git. */
   mainHolds: Set<string> | null = null;
   /** The commits no main ref answers for, while the room reads Git. */
@@ -250,7 +252,10 @@ class Host {
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
       landed: async (_root, commits) => ({
-        landed: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+        landed: {
+          before: this.landedBefore,
+          covering: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+        },
         misses: new Map(),
       }),
       sessionDigest: async (sessionId) => {
@@ -452,8 +457,14 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
      * Orin's review ends with `approved`, and one of no work of Juno's with `elsewhere` when given;
      * then Juno gives `given`, while Yuna answers the owner.
      */
-    const shownAfterOwner = async (approved: string | null, given: string, elsewhere?: string) => {
+    const shownAfterOwner = async (
+      approved: string | null,
+      given: string,
+      elsewhere?: string,
+      before: string[] = [],
+    ) => {
       const host = new Host();
+      host.landedBefore.set(given, before);
       host.merges.set(MERGE, [[MERGE, [APPROVED]]]);
       await host.owner("yuna");
       const root = [...host.ledger.records.keys()][0]!;
@@ -513,6 +524,14 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       expect(text.includes(", which it lands")).toBe(lands !== "");
       expect(text).not.toContain("it does not close");
       expect(state).toBe("done");
+    });
+
+    it("stays open, and says that the approved part had landed, while nobody approved the rest", async () => {
+      const { state, text } = await shownAfterOwner(APPROVED, FIX, undefined, [APPROVED]);
+      expect(text).toContain(
+        `Orin approved ${APPROVED}, which had landed before it; it does not close: Orin last approved ${APPROVED}`,
+      );
+      expect(state).toBe("open");
     });
 
     it("stays open, and says so, when the approval was of a commit before a fix", async () => {
