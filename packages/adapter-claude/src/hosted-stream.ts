@@ -13,6 +13,7 @@ import {
   type HostedTurnEnd,
   type HostedTurnEndReporting,
   type HostedAnswerEndReporting,
+  type HostedRetoldReporting,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
@@ -74,8 +75,8 @@ function interruptLine(requestId: string): Uint8Array {
  * - The feedback of a Stop hook that held the turn adds `answer_held` after the answer.
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
  *   `context_compacted` notice. Background work (`takeBackground`), what the turn does between
- *   items (`takeActivity`), the messages that ended an answer (`takeAnswerEnds`), and when it took
- *   up work (`takeUptakes`) are reported outside the conversation. Subagent messages, the
+ *   items (`takeActivity`), the messages that ended an answer (`takeAnswerEnds`), the messages
+ *   Claude Code worded itself (`takeRetold`), and when it took up work (`takeUptakes`) are reported outside the conversation. Subagent messages, the
  *   model's own thinking, hooks, and other system lines are not part of the conversation.
  */
 
@@ -91,6 +92,7 @@ export class ClaudeHostedStreamDecoder
     HostedActivityReporting,
     HostedTurnEndReporting,
     HostedAnswerEndReporting,
+    HostedRetoldReporting,
     HostedUptakeReporting
 {
   private readonly decoder = new TextDecoder();
@@ -476,6 +478,10 @@ export class ClaudeHostedStreamDecoder
 
   takeAnswerEnds(): readonly string[] {
     return this.signals.answerEnds.take();
+  }
+
+  takeRetold(): readonly string[] {
+    return this.signals.retold.take();
   }
 
   takeUptakes(): readonly number[] {
