@@ -10,6 +10,12 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readHeldEffects } from "../src/held-effect-debt.js";
+import {
+  CONTEXT_CARRIED,
+  CONTEXT_NOT_CARRIED,
+  newSessionStart,
+  reportContextNotCarried,
+} from "../src/hosted-context-carry.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { planSessionLaunch } from "../src/hosted-session-rotation.js";
 import type { HostedTranscriptRemoval } from "../src/hosted-transcript-removals.js";
@@ -67,6 +73,7 @@ async function plan(
   return planSessionLaunch({
     adapter,
     session: { sessionId, workingDirectory, continues, workspaceId: "wsp_a", agentId: "agt_a" },
+    mode: "native",
     runs: () => false,
     processNames: async () => false,
     carried: true,
@@ -164,6 +171,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     expect(await plan(adapter, "new", { continues: "old" })).toEqual({
       continuation: "start",
       ...kept,
+      context: CONTEXT_NOT_CARRIED.unsupported,
     });
     expect(removed).toEqual([]);
   });
@@ -321,5 +329,75 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     });
     expect(await readHeldEffects(repositoryRoot)).toEqual([]);
     expect(notes.map((note) => note.step)).toEqual(["started", "failed", "started", "removed"]);
+  });
+});
+
+describe("the context a session starts with past the bound (ADR-1168)", () => {
+  /** A provider that can start a session from another's context, unless `carriable` says why not. */
+  function carrying(
+    records: Map<string, number>,
+    carriable: () => Promise<boolean> = async () => true,
+  ) {
+    const { adapter } = provider(records);
+    return Object.assign(adapter, {
+      capabilities: { resume: true, continuesContext: true },
+      contextCarriable: carriable,
+    });
+  }
+  const full = () => new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]);
+
+  it("is the context of the session it continues, also when an earlier launch never ran", async () => {
+    const rotated = await plan(carrying(full()), "old");
+    expect(rotated).toMatchObject({ continuation: "rotate", context: CONTEXT_CARRIED });
+    expect(newSessionStart(rotated, "Go on.")).toEqual({
+      kind: "continue",
+      from: "old",
+      instruction: "Go on.",
+    });
+    const again = await plan(carrying(full()), "new", { continues: "old" });
+    expect(again).toMatchObject({ continuation: "start", context: CONTEXT_CARRIED });
+    expect(newSessionStart(again)).toEqual({ kind: "continue", from: "old" });
+  });
+
+  it.each([
+    [
+      "the record holds no compaction near its end",
+      CONTEXT_NOT_CARRIED.uncompacted,
+      () => carrying(full(), async () => false),
+      {},
+    ],
+    [
+      "the record cannot be read",
+      CONTEXT_NOT_CARRIED.unreadable,
+      () =>
+        carrying(full(), async () => {
+          throw Object.assign(new Error("denied"), { code: "EACCES" });
+        }),
+      {},
+    ],
+    [
+      "the conversation runs in a terminal",
+      CONTEXT_NOT_CARRIED.terminal,
+      () => carrying(full()),
+      { mode: "cli" as const },
+    ],
+    ["the provider cannot", CONTEXT_NOT_CARRIED.unsupported, () => provider(full()).adapter, {}],
+  ])("is none when %s, and the core's log says so", async (_when, code, adapter, launch) => {
+    const planned = await plan(adapter(), "old", launch);
+    expect(planned).toMatchObject({ continuation: "rotate", context: code });
+    expect(newSessionStart(planned, "Go on.")).toEqual({ kind: "new", instruction: "Go on." });
+    const log: string[] = [];
+    reportContextNotCarried("new", planned.context, (line) => log.push(line));
+    expect(log).toEqual([`earlier_context_not_carried ${code} new\n`]);
+  });
+
+  it("is none when the earlier record is gone", async () => {
+    const planned = await plan(carrying(new Map()), "new", { continues: "old" });
+    expect(planned).toMatchObject({ continuation: "start", context: CONTEXT_NOT_CARRIED.gone });
+  });
+
+  it("is no question for a session that resumes or continues none", async () => {
+    expect(await plan(carrying(new Map([["new", 10]])), "new")).not.toHaveProperty("context");
+    expect(await plan(carrying(new Map()), "new")).not.toHaveProperty("context");
   });
 });

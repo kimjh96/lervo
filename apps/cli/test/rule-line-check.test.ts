@@ -281,6 +281,31 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     });
   });
 
+  it("judges no words a session copied from the one it continues (ADR-1168)", async () => {
+    const earlier = [prompt("p1"), assistant("m1", "Now the diffs.")];
+    const { root, path } = await transcript([
+      JSON.stringify({ type: "derived-from", sessions: [{ id: "earlier", via: "fork" }] }),
+      JSON.stringify({ type: "queue-operation", timestamp: "2026-12-31T05:18:29.156Z" }),
+      ...earlier.map((line) =>
+        JSON.stringify({ uuid: "a", timestamp: "2026-12-31T05:17:39.419Z", ...JSON.parse(line) }),
+      ),
+    ]);
+    const { ports: asked, opened } = ports();
+    expect(await checkRuleLine(input(root, path), asked)).toBe("not_claimed");
+
+    // Its own words are read from where they start, and the copied ones count as no miss.
+    await appendFile(
+      path,
+      `${JSON.stringify({ uuid: "b", timestamp: "2026-12-31T05:18:30.000Z", ...JSON.parse(assistant("m2", "Now mine.")) })}\n`,
+    );
+    expect(await checkRuleLine(input(root, path), asked)).toBe("finished");
+    expect(opened).toHaveLength(1);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [{ quote: "Now mine." }],
+    });
+  });
+
   it("reads the words of a transcript that became shorter, quiet at first, and grew again", async () => {
     const long = assistant("m1", "가".repeat(400));
     const { root, path } = await transcript([prompt("p1"), long]);

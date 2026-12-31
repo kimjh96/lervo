@@ -5,6 +5,7 @@ import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
+import { newSessionStart, reportContextNotCarried } from "./hosted-context-carry.js";
 import {
   hostedLaunchRecordsPath,
   isConversationLead,
@@ -15,7 +16,7 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch, startingPlan } from "./hosted-session-rotation.js";
 import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
@@ -277,19 +278,21 @@ async function continueSession(
             workspaceId: own.workspaceId,
             agentId,
           },
+          mode: "native",
           runs: running.anywhere,
           processNames: processNamesSession,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
           noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
         })
-      : { continuation: "start" as const, sessionId: own.sessionId, continues: own.continues };
+      : startingPlan(own);
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
   const { sessionId } = plan;
   const start = resume
     ? ({ kind: "resume" } as const)
-    : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
+    : newSessionStart(plan, instructionArgument(arguments_));
+  reportContextNotCarried(sessionId, plan.context);
   // Before the hooks are read, so the session finds the handler its worktree ends up with.
   reportClaimHandlerSkip(
     workingDirectory,
@@ -336,6 +339,7 @@ async function continueSession(
     participants,
     startedBy,
     continues: _continues,
+    context: _context,
     continuedBy: _continuedBy,
     ...kept
   } = own.room === undefined ? previous : own;
@@ -348,6 +352,7 @@ async function continueSession(
     agentId,
     ...(reads ? { access: "read" as const } : {}),
     ...(plan.continues === undefined ? {} : { continues: plan.continues }),
+    ...(plan.context === undefined ? {} : { context: plan.context }),
     conversationMode: "native",
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),

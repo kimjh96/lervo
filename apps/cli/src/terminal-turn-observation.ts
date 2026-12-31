@@ -30,6 +30,7 @@ import {
   writePreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
 import { openTerminalTurn, sessionOpenTerminalTurn } from "./terminal-open-turns.js";
+import { createdTranscriptStart } from "./transcript-own-start.js";
 import { carriedTurnStart } from "./terminal-turn-start.js";
 import { heldTurnUnread, stoppedTurnUnread } from "./terminal-stopped-turn-notices.js";
 import { takeHeldTurn } from "./terminal-held-turns.js";
@@ -192,11 +193,13 @@ export async function recordPreparedTerminalContext(input: {
       input.coordinates.providerSessionDigest,
       new Date(input.occurredAt),
     ).catch(() => null);
-    const turnStart = carriedTurnStart(
+    const turnStart = await carriedTurnStart(
+      input.provider,
       previous,
       input.transcript,
       previous !== null && (await stoppedBefore(input, previous.contextEventId)),
       await heldTurnOpenedAt(input),
+      await createdTranscriptStart(input.provider, previous, input.transcript?.path),
     );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,

@@ -253,7 +253,7 @@ describe("turns that end without a Stop hook", () => {
     const second = await marker();
     expect(second.transcript?.offset).toBe(5000);
     expect(second.judgeFrom).toMatchObject({ path: transcript, offset: 0, prefixBytes: 0 });
-    expect(openTurnJudgmentOffset(second, transcript)).toBe(0);
+    expect(openTurnJudgmentOffset(second, transcript, null)).toBe(0);
   }, 60_000);
 
   it("leaves an interrupted turn open past a cached-base prompt for the next prepared one", async () => {

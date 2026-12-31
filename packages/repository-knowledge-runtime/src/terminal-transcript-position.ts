@@ -4,6 +4,9 @@ import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 
+/** How much of a transcript's start a position keeps a digest of. */
+const PREFIX_BYTES = 4096;
+
 export interface TranscriptPosition {
   path: string;
   offset: number;
@@ -28,7 +31,7 @@ export function validTranscriptPosition(value: unknown): value is TranscriptPosi
     /^\d+$/u.test(item.device) &&
     typeof item.inode === "string" &&
     /^\d+$/u.test(item.inode) &&
-    item.prefixBytes === Math.min(item.offset, 4096) &&
+    item.prefixBytes === Math.min(item.offset, PREFIX_BYTES) &&
     typeof item.prefixDigest === "string" &&
     /^sha256:[a-f0-9]{64}$/u.test(item.prefixDigest)
   );
@@ -110,7 +113,7 @@ export async function terminalTranscriptPosition(
       const metadata = await handle.stat({ bigint: true });
       const offset = Number(metadata.size);
       if (!Number.isSafeInteger(offset)) return null;
-      const prefixBytes = Math.min(offset, 4096);
+      const prefixBytes = Math.min(offset, PREFIX_BYTES);
       return {
         path: await realpath(path),
         offset,
@@ -146,12 +149,35 @@ export async function absentTerminalTranscript(
   }
 }
 
-/** Everything in a transcript created during the turn belongs to that turn. */
-export function newTranscriptStart(end: TranscriptPosition): TranscriptPosition {
-  return {
-    ...end,
-    offset: 0,
-    prefixBytes: 0,
-    prefixDigest: `sha256:${createHash("sha256").update(Buffer.alloc(0)).digest("hex")}`,
-  };
+/**
+ * Where a turn starts in a transcript created during it, whose end is `end`: at `ownStart`, 0
+ * unless the session continues another and its transcript begins with a copy of that one's lines
+ * (ADR-1168). Null when the file can no longer be read there.
+ */
+export async function newTranscriptStart(
+  provider: "claude" | "codex",
+  end: TranscriptPosition,
+  ownStart: number,
+): Promise<TranscriptPosition | null> {
+  if (ownStart > end.offset) return null;
+  const prefixBytes = Math.min(ownStart, PREFIX_BYTES);
+  if (prefixBytes === end.prefixBytes) return { ...end, offset: ownStart };
+  if (prefixBytes === 0)
+    return {
+      ...end,
+      offset: 0,
+      prefixBytes,
+      prefixDigest: `sha256:${createHash("sha256").update(Buffer.alloc(0)).digest("hex")}`,
+    };
+  try {
+    const handle = await openProviderTranscript(provider, end.path);
+    try {
+      const prefixDigest = await transcriptPrefixDigest(handle, prefixBytes);
+      return { ...end, offset: ownStart, prefixBytes, prefixDigest };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
 }

@@ -3,6 +3,7 @@
 // after the mark (rule_e340d7b8, ADR-0824).
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 
+import { claudeOwnLinesStart } from "./hosted-session-continuation.js";
 import { claudeTranscriptPath } from "./hosted-session-record.js";
 import { ClaudeTranscriptDecoder } from "./hosted-transcript.js";
 import {
@@ -34,17 +35,20 @@ interface ClaudeSession {
  * `sinceMs`, the read starts at the last line recorded well before it, so items older than that may
  * be left out and the read costs what came since. A whole read marks where a later read may resume
  * ({@link HostedTranscriptItem.resumeAfter}); a read from a time marks nothing, since the calls made
- * before its start are unknown to it.
+ * before its start are unknown to it. Lines copied from the session this one continues are left out:
+ * the conversation already holds them from there (ADR-1168). A transcript that cannot say where its
+ * own lines start is read whole.
  */
 export async function* readClaudeTranscript(
   session: ClaudeSession & { readonly sinceMs?: number },
   environment: NodeJS.ProcessEnv = process.env,
 ): AsyncGenerator<HostedTranscriptItem> {
   const path = claudeTranscriptPath(session, environment);
+  const own = (await claudeOwnLinesStart(path)) ?? 0;
   const start =
     session.sinceMs === undefined
-      ? 0
-      : await transcriptStartSince(path, session.sinceMs, MAX_LINE_CHARACTERS);
+      ? own
+      : Math.max(own, await transcriptStartSince(path, session.sinceMs, MAX_LINE_CHARACTERS));
   const lines = transcriptLines(path, start, MAX_LINE_BYTES);
   yield* decoded(lines, new ClaudeTranscriptDecoder(), session.sinceMs === undefined);
 }

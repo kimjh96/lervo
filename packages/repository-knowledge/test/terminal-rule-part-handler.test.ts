@@ -22,7 +22,10 @@ describe("rule part handlers in provider settings (ADR-0719)", () => {
     const merged = mergeTarget("claude", null);
     expect(merged.content).toBeDefined();
     const groups = sessionStart(merged.content!);
-    expect(groups.map((group) => group.matcher ?? null)).toEqual([null, "startup|clear|compact"]);
+    expect(groups.map((group) => group.matcher ?? null)).toEqual([
+      null,
+      "startup|clear|compact|fork",
+    ]);
     expect(groups[0]!.hooks.map((hook) => hook.command)).toEqual([base]);
     expect(groups[1]!.hooks.map((hook) => hook.command)).toEqual(
       everyPart.map((part) => `${base} --rule-part ${part}`),
@@ -74,7 +77,7 @@ describe("rule part handlers in provider settings (ADR-0719)", () => {
         hooks: {
           SessionStart: [
             {
-              matcher: "startup|clear|compact",
+              matcher: "startup|clear|compact|fork",
               hooks: parts.map((part) => ({
                 type: "command",
                 command: `${base} --rule-part ${part}`,
