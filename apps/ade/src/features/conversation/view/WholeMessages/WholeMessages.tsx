@@ -1,4 +1,11 @@
-import { createContext, type PropsWithChildren, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  type PropsWithChildren,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 
 /** Reads the whole of a message of the owner's by its number; none where it cannot be read. */
 export type ReadMessage = ((messageId: string) => Promise<string>) | undefined;
@@ -6,13 +13,13 @@ export type ReadMessage = ((messageId: string) => Promise<string>) | undefined;
 /** The whole messages of one conversation: those read so far, and how to read another. */
 export interface WholeMessageSource {
   readonly read: ReadMessage;
-  /** The words of a message read before. A message that was sent never changes, so they stand. */
-  readonly known: (messageId: string) => string | undefined;
-  /** Keeps the words of a message that was read. */
+  /** The words of each message read, by its number. A sent message never changes, so they stand. */
+  readonly words: ReadonlyMap<string, string>;
+  /** Keeps the words of a message that was read, for every line that shows it. */
   readonly keep: (messageId: string, words: string) => void;
 }
 
-const NONE: WholeMessageSource = { read: undefined, known: () => undefined, keep: () => undefined };
+const NONE: WholeMessageSource = { read: undefined, words: new Map(), keep: () => undefined };
 const SourceContext = createContext<WholeMessageSource>(NONE);
 
 /**
@@ -22,15 +29,11 @@ const SourceContext = createContext<WholeMessageSource>(NONE);
  * person had open went when that reading failed (Orin, pli_e23acc81; pli_6e22da0c).
  */
 export function WholeMessages({ read, children }: PropsWithChildren<{ read: ReadMessage }>) {
-  const [words] = useState(() => new Map<string, string>());
-  const source = useMemo<WholeMessageSource>(
-    () => ({
-      read,
-      known: (messageId) => words.get(messageId),
-      keep: (messageId, whole) => void words.set(messageId, whole),
-    }),
-    [read, words],
-  );
+  const [words, setWords] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const keep = useCallback((messageId: string, whole: string) => {
+    setWords((kept) => (kept.has(messageId) ? kept : new Map(kept).set(messageId, whole)));
+  }, []);
+  const source = useMemo<WholeMessageSource>(() => ({ read, words, keep }), [read, words, keep]);
   return <SourceContext value={source}>{children}</SourceContext>;
 }
 

@@ -281,6 +281,52 @@ export const unsureChecks = {
     assert.equal(seen.moves, 0, "the line that came back opened its space again");
     assert.equal(seen.reads, 1, `the message was read ${String(seen.reads)} times`);
   },
+  "an unsure message shows its words whichever of its readings brings them": async (page) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = (ms = 300) => new Promise((done) => setTimeout(done, ms));
+      const control = () => document.querySelector("button[aria-expanded]");
+      const height = () => control().parentElement.getBoundingClientRect().height;
+      const refuses = () => Promise.reject(new Error("unread"));
+      const heights = {};
+      // Each opens the line while a first reading runs; `change` is what comes before that one ends.
+      for (const [name, change] of [
+        ["nothing else", () => undefined],
+        ["a failed reading of the line that came back", (show) => show(refuses, true)],
+        ["a failed reading over the next connection", (show) => show(refuses)],
+        [
+          "a time without any reading",
+          async (show) => {
+            show(undefined);
+            await rested();
+            show(() => new Promise(() => undefined));
+          },
+        ],
+      ]) {
+        let answer;
+        const first = new Promise((done) => (answer = () => done(text.repeat(3))));
+        const show = (read, opened = false) =>
+          globalThis.__layout.unsure(`${text}…`, opened, { message: `late: ${name}`, read });
+        show(() => first);
+        await rested();
+        control().click();
+        await rested();
+        await change(show);
+        await rested();
+        answer();
+        await rested();
+        heights[name] = { height: height(), buttons: document.querySelectorAll("button").length };
+      }
+      return heights;
+    }, LONG);
+    const { "nothing else": plain, ...others } = seen;
+    for (const [name, { height, buttons }] of Object.entries(others)) {
+      assert.ok(
+        Math.abs(height - plain.height) <= CLOSE_PX,
+        `${name}: with the words read, the open line stands at ${String(height)} px, not ${String(plain.height)}`,
+      );
+      assert.equal(buttons, 1, `${name}: the line says that reading failed, over its words`);
+    }
+  },
   "an unsure message folded while it is read again waits for its words when it opens": async (
     page,
   ) => {
