@@ -221,7 +221,7 @@ function entryNotFollowed(
       };
 }
 
-function fileLimitExceeded(): RepositoryKnowledgeError {
+export function fileLimitExceeded(): RepositoryKnowledgeError {
   return new RepositoryKnowledgeError(
     "knowledge_source_limit_exceeded",
     "The repository file count exceeds the policy limit.",
@@ -229,7 +229,7 @@ function fileLimitExceeded(): RepositoryKnowledgeError {
 }
 
 /** The stamp the walk read for a file, or the failure that ends the scan when it read none. */
-function observedStat(
+export function observedStat(
   path: string,
   stat: ScanWalkFileStat,
 ): Extract<ScanWalkFileStat, { kind: "observed" }> {

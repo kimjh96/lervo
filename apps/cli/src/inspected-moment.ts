@@ -13,9 +13,11 @@ export interface InspectedMoment {
   repositoryRevision: string;
   /** The commit HEAD names; null without one. */
   head: string | null;
-  /** What a scan reads outside the revision; null when it could not be told, and matches none. */
-  unrevisedInputsDigest: string | null;
+  unrevisedInputs: UnrevisedInputs;
 }
+
+/** What a scan reads outside the revision, or why that could not be told, which matches none. */
+export type UnrevisedInputs = { digest: string } | { digest: null; error: unknown };
 
 export async function inspectedMoment(
   root: string,
@@ -24,6 +26,9 @@ export async function inspectedMoment(
   return {
     repositoryRevision: captured.revision,
     head: captured.head,
-    unrevisedInputsDigest: await unrevisedScanInputsDigest(root, captured.leftOut),
+    unrevisedInputs: await unrevisedScanInputsDigest(root, captured.leftOut).then(
+      (digest) => ({ digest }),
+      (error: unknown) => ({ digest: null, error }),
+    ),
   };
 }

@@ -85,7 +85,7 @@ describe("document drift attention", () => {
       moment: {
         repositoryRevision: `sha256:${"a".repeat(64)}`,
         head: null,
-        unrevisedInputsDigest: `sha256:${"b".repeat(64)}`,
+        unrevisedInputs: { digest: `sha256:${"b".repeat(64)}` },
       },
       supplementalSources: [],
     };

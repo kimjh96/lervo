@@ -106,14 +106,18 @@ async function cacheCoordinates(input: {
       Pick<TerminalKnowledgeLifecycleCache, "supplementalSourcesDigest">)
   | null
 > {
-  const { repositoryRevision, head, unrevisedInputsDigest } = input.moment;
+  const { repositoryRevision, head, unrevisedInputs } = input.moment;
+  if (unrevisedInputs.digest === null)
+    throw new Error("What a scan reads outside the repository revision could not be told.", {
+      cause: unrevisedInputs.error,
+    });
   const projectionDigest = await knowledgeProjectionDigest(input.root);
-  if (projectionDigest === null || unrevisedInputsDigest === null) return null;
+  if (projectionDigest === null) return null;
   return {
     cliVersion: readCliPackageVersion(),
     repositoryRevision,
     head,
-    unrevisedInputsDigest,
+    unrevisedInputsDigest: unrevisedInputs.digest,
     supplementalSourcesDigest: supplementalSourcesDigest(input.supplementalSources),
     knowledgeProjectionDigest: projectionDigest,
   };

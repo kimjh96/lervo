@@ -19,7 +19,7 @@ import {
   freshIgnoredPaths,
   ignoredBy,
   ignoredPathJudge,
-  ignoredWithin,
+  pathsLeftOut,
   reincluded,
 } from "./repository-snapshot-ignored.js";
 import { writesDigest, type CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
@@ -385,7 +385,7 @@ export async function captureRepositorySnapshotWithCache(input: {
       ...named(files, nextEntries),
       ...coordinates,
       head: head ?? null,
-      leftOut: [...leftOut].filter((path) => !ignoredWithin(fresh!, path)).sort(),
+      leftOut: pathsLeftOut(leftOut, fresh!),
     },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };

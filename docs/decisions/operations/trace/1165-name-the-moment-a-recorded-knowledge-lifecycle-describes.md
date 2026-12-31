@@ -17,9 +17,9 @@ Nari reproduced both while reviewing #3189. Two commits with one revision gave d
 ## Decision
 
 1. An entry names the moment it describes: the revision, the commit HEAD names, and a digest of what a scan reads outside the revision (`apps/cli/src/inspected-moment.ts`). It is current, and an exact read takes it, only when all three are the present ones (`apps/cli/src/terminal-knowledge-lifecycle-cache.ts`).
-2. A capture returns `leftOut`: the paths its policy skipped, without those Git ignores (`packages/orchestrator/src/repository-snapshot.ts`). It passes them on its walk, so naming them reads nothing more.
-3. `packages/repository-knowledge/src/unrevised-scan-inputs.ts` drops the paths the knowledge policy excludes too and walks the rest with the scan's own walk. The digest holds each path and each file's stat stamp, no bytes. When nothing is left, it makes no walk.
-4. A digest that cannot be told matches no entry, and nothing is recorded with it.
+2. A capture returns `leftOut`: the paths its policy skipped, without those Git ignores, and the paths inside them that Git ignores (`packages/orchestrator/src/repository-snapshot.ts`). It passes the first on its walk and already holds Git's list, so naming both reads nothing more and starts no process.
+3. `packages/repository-knowledge/src/unrevised-scan-inputs.ts` drops the paths the knowledge policy excludes too and walks the rest with the scan's own walk, which skips what Git ignores as the scan does. The digest holds each path and each file's stat stamp, no bytes. When nothing is left, it makes no walk.
+4. A digest that cannot be told matches no entry, and nothing is recorded with it. The moment then holds the failure itself instead: an unread policy, a closed folder, and a passed file limit each keep the error a scan would end with.
 5. A recording (`apps/cli/src/terminal-knowledge-lifecycle-inspection.ts`) compares the digest before and after the inspection as well. A file outside the revision that was written and put back therefore discards the recording, also when only a step read it.
 6. A checkout that reads another checkout's entry judges it by its own files. The stamps name files of one checkout, so where it holds such files, that entry is `earlier` for it.
 
@@ -37,9 +37,8 @@ Only the staleness advisories read history, so the other findings of an entry st
 ## Limits
 
 - Every look lists and stats all scanned files in the skipped folders, also when none changed, so it costs more as those folders grow. This is a known defect, not an accepted cost: `pli_4da6efe6bc8512bc8820d467` holds the work that removes it.
-- A file that Git ignores inside a skipped folder counts, though the scan does not read it. The entry then looks `earlier` without need.
 - A folder outside the revision that came and went during a recording, and a file there that only a step read before it went, are still not seen. ADR-0923 lists the undone changes that stay unseen.
-
+- The resident drops why a recording was not stored, that failure included, so attention shows an `earlier` entry without its cause. It did so before this decision too. `pli_42d80b6b6e4fb654333acb2e` holds the correction.
 - The revision of a linked worktree holds its `.git` file, which the repository has as a folder and the revision leaves out. The repository's entry is therefore `earlier` in every linked worktree, before this decision too. `pli_7f1b8437483da0879081301d` holds the correction.
 
 ## Failure and privacy
@@ -48,8 +47,9 @@ No event or failure code is added. The entry gains a commit hash and a digest, a
 
 ## Verification
 
-- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry is no longer current after HEAD moved, after a file outside the revision was edited, came, or went, and after such a folder came, went, or was moved. An entry stays current while only `node_modules` changes. An entry of an earlier release is `earlier`. A checkout that reads another's entry judges it by its own files.
+- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry is no longer current after HEAD moved, after a file outside the revision was edited, came, or went, and after such a folder came, went, or was moved, and after Git no longer ignored a file there. A folder that Git ignores there, with more files than the limit or closed, stops no recording. An entry stays current while only `node_modules` changes. An entry of an earlier release is `earlier`. A checkout that reads another's entry judges it by its own files.
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording sees such a file written and put back by a step.
 - `packages/orchestrator/test/repository-snapshot-left-out.test.ts`: a capture names what its policy skipped, and not what Git ignores.
+- `packages/repository-knowledge/test/unrevised-scan-inputs.test.ts`: a closed folder, a passed file limit, and an unread policy fail differently.
 - Seven faults planted one at a time each failed one of these tests. With the policy filter of item 3 taken out they all pass: the walk applies the same policy, so the filter only saves the walk.
 - In this checkout and seven repositories of the owner's Mac (65 to 12,581 files, 2026-12-31) no scan reads anything outside the revision. Telling that took 0.6 to 2.0 ms of CPU, the last of seven looks each, in a source bundle. The installed release was not measured.

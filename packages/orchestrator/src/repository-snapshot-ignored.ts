@@ -6,6 +6,7 @@ import {
   repositorySnapshotGitIgnoredPaths,
 } from "./repository-snapshot-git-ignored.js";
 import { checkSnapshotDeadline, RepositorySnapshotError } from "./repository-snapshot-policy.js";
+import type { RepositoryPathsLeftOut } from "./repository-snapshot-writes.js";
 
 /**
  * Git's current ignored paths. A walk that fails first leaves the listing unawaited; its failure
@@ -113,7 +114,7 @@ function sameSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean
 }
 
 /** Whether Git ignores `path`, as a file or a directory, or a directory that holds it. */
-export function ignoredWithin(ignored: ReadonlySet<string>, path: string): boolean {
+function ignoredWithin(ignored: ReadonlySet<string>, path: string): boolean {
   return ignored.has(`${path}/`) || ignoredBy(ignored, path);
 }
 
@@ -123,6 +124,16 @@ export function ignoredBy(ignored: ReadonlySet<string>, path: string): boolean {
   for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1))
     if (ignored.has(path.slice(0, end + 1))) return true;
   return false;
+}
+
+/** What a capture's policy skipped, by Git's fresh list of ignored paths. */
+export function pathsLeftOut(
+  skipped: Iterable<string>,
+  ignored: ReadonlySet<string>,
+): RepositoryPathsLeftOut {
+  const paths = [...skipped].filter((path) => !ignoredWithin(ignored, path)).sort();
+  const inside = (path: string) => paths.some((left) => path.startsWith(`${left}/`));
+  return { paths, ignored: [...ignored].filter(inside).sort() };
 }
 
 /** Whether a path that Git ignored before, and that still exists, is no longer ignored. */

@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -38,6 +47,8 @@ async function repository(): Promise<string> {
   await mkdir(resolve(root, OUTSIDE, "one"), { recursive: true });
   await writeFile(resolve(root, OUTSIDE, "notes.md"), "# Notes\n");
   await writeFile(resolve(root, OUTSIDE, "one/notes.md"), "# One\n");
+  await writeFile(resolve(root, OUTSIDE, "draft.log.md"), "# Draft\n");
+  await appendFile(resolve(root, ".gitignore"), "*.log.md\n");
   git(root, "add", "-A");
   git(root, "commit", "-qm", "docs: start");
   git(root, "commit", "-q", "--allow-empty", "-m", "docs: again");
@@ -72,6 +83,10 @@ it.each<[string, (root: string) => Promise<unknown>]>([
   [
     "a file outside the revision came",
     (root) => writeFile(resolve(root, OUTSIDE, "more.md"), "# More\n"),
+  ],
+  [
+    "Git no longer ignores a file outside the revision",
+    async (root) => git(root, "add", "-f", `${OUTSIDE}/draft.log.md`),
   ],
   ["a file outside the revision went", (root) => rm(resolve(root, OUTSIDE, "notes.md"))],
   [
@@ -108,6 +123,26 @@ it("keeps a recorded lifecycle while only a folder no scan reads changes", async
   await mkdir(resolve(root, "node_modules/one"), { recursive: true });
   await writeFile(resolve(root, "node_modules/one/README.md"), "# One\n");
   expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+});
+
+it("records beside a folder that Git ignores outside the revision, however full or closed", async () => {
+  const root = await repository();
+  const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+  const limited = (await readFile(policy, "utf8")).replace(/maxFiles: \d+/u, "maxFiles: 60");
+  expect(limited).toContain("maxFiles: 60");
+  await writeFile(policy, limited);
+  await appendFile(resolve(root, ".gitignore"), "output/\n");
+  const output = resolve(root, OUTSIDE, "output");
+  await mkdir(output);
+  for (let at = 0; at < 80; at += 1) await writeFile(resolve(output, `${at}.js`), "x");
+  await record(root);
+  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+  await chmod(output, 0o000);
+  try {
+    expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+  } finally {
+    await chmod(output, 0o700);
+  }
 });
 
 it("shows an entry of an earlier release, which names no moment, as earlier", async () => {

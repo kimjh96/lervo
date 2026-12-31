@@ -142,10 +142,9 @@ async function readOnlyTheRevision(
   const now = await present(root);
   if (typeof now === "string") return now;
   if (!sameRepositoryMoment(repository, now)) return "repository_changed";
-  const { unrevisedInputsDigest } = await inspectedMoment(root, now);
-  if (unrevisedInputsDigest === null || moment.unrevisedInputsDigest === null)
-    return "not_recorded";
-  if (unrevisedInputsDigest !== moment.unrevisedInputsDigest) return "repository_changed";
+  const { digest } = (await inspectedMoment(root, now)).unrevisedInputs;
+  if (digest === null || moment.unrevisedInputs.digest === null) return "not_recorded";
+  if (digest !== moment.unrevisedInputs.digest) return "repository_changed";
   const others = (scan?.sources ?? []).filter(
     ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
   );

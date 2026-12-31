@@ -30,7 +30,10 @@ it("names what its policy left out, in one order, and none of it is in the revis
   const root = await repository(["a.txt", "vendor/b.txt", "docs/.vercel/c.md", ".lervo/state/d"]);
   const { files, leftOut } = await captureRepositorySnapshot(root);
   expect(Object.keys(files)).toEqual(["a.txt"]);
-  expect(leftOut).toEqual([".git", ".lervo/state", "docs/.vercel", "vendor"]);
+  expect(leftOut).toEqual({
+    paths: [".git", ".lervo/state", "docs/.vercel", "vendor"],
+    ignored: [],
+  });
 });
 
 it("does not name what Git ignores, also when Git began to ignore it since", async () => {
@@ -43,10 +46,23 @@ it("does not name what Git ignores, also when Git began to ignore it since", asy
   ]);
   const capture = createCachedRepositorySnapshotCapture();
   expect(await capture(root)).toMatchObject({
-    leftOut: [".git", ".lervo/state", "docs/.vercel", "vendor"],
+    leftOut: { paths: [".git", ".lervo/state", "docs/.vercel", "vendor"] },
   });
   await put(root, ".gitignore", "vendor/\n.lervo/state/\n");
-  expect(await capture(root)).toMatchObject({ leftOut: [".git", "docs/.vercel"] });
+  expect(await capture(root)).toMatchObject({ leftOut: { paths: [".git", "docs/.vercel"] } });
   await put(root, ".gitignore", "docs/\n.lervo/state/\n");
-  expect(await capture(root)).toMatchObject({ leftOut: [".git", "vendor"] });
+  expect(await capture(root)).toMatchObject({ leftOut: { paths: [".git", "vendor"] } });
+});
+
+it("names what Git ignores inside what its policy left out", async () => {
+  const root = await repository(["a.txt", "vendor/b.txt", "vendor/out/c.txt", "vendor/d.log"]);
+  await put(root, ".gitignore", "out/\n*.log\n");
+  await put(root, "e.log", "not inside\n");
+  const { leftOut } = await captureRepositorySnapshot(root);
+  expect(leftOut).toEqual({
+    paths: [".git", "vendor"],
+    ignored: ["vendor/d.log", "vendor/out/"],
+  });
+  execFileSync("git", ["add", "-f", "vendor/d.log"], { cwd: root });
+  expect((await captureRepositorySnapshot(root)).leftOut.ignored).toEqual(["vendor/out/"]);
 });

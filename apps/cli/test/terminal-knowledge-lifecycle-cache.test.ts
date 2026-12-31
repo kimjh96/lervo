@@ -17,11 +17,11 @@ import {
 
 const roots: string[] = [];
 const revision = `sha256:${"a".repeat(64)}`;
-const captured = { revision, head: null, leftOut: [] };
+const captured = { revision, head: null, leftOut: { paths: [], ignored: [] } };
 const moment = {
   repositoryRevision: revision,
   head: null,
-  unrevisedInputsDigest: await unrevisedScanInputsDigest(tmpdir(), []),
+  unrevisedInputs: { digest: await unrevisedScanInputsDigest(tmpdir(), captured.leftOut) },
 };
 
 function source(content: string): RepositorySupplementalSource {
