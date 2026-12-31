@@ -14,6 +14,7 @@ import {
 import { appendLive, growLive } from "../src/features/conversation/model/live-append";
 import { repeatedMessages } from "../src/features/conversation/model/repeated-messages";
 import { roomView } from "../src/features/conversation/model/room";
+import { hasRow } from "../src/features/conversation/model/row-begins";
 import {
   type ConversationWindow,
   emptyWindow,
@@ -243,6 +244,14 @@ describe("a line still being written after a held answer", () => {
     expect(seenWriting(start, "Done.\n\n- 40 of")).toEqual(["no row", "shown"]);
     const next = windowOf(...start.items, ended("e1"));
     expect(seenWriting(next, ANSWER)).toEqual(["shown"]);
+  });
+
+  it("waits on a repeat of the held answer alone, not of what the agent said before it", () => {
+    const before = "I read the test.\n\n- It reads the clock.";
+    const start = windowOf(user("u1"), says("m1", before), says("answer", ANSWER), held("h1"));
+    const rowsWith = (text: string) => hasRow([...start.items, writing("w1", text)], 4);
+    expect(rowsWith(before)).toBe(true);
+    expect(rowsWith(ANSWER)).toBe(false);
   });
 
   it("joins the line once it ends as one", () => {
