@@ -6,6 +6,7 @@
 /* global document, addEventListener, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { ROWS } from "./live-end-arrivals.mjs";
 import { endOf } from "./live-end-full-window.mjs";
 import { scrollDrawn, settle } from "./page-settle.mjs";
 
@@ -173,6 +174,42 @@ const wheelAfterKey = (theme, later, joinsAt) => async (page) => {
   assert.deepEqual(against, [], `${theme}: rows in view went against the wheel, by these px`);
 };
 
+/** Shows a conversation at rest at its end, whose agents a second one's first message names. */
+const showNamed = async (page, theme) => {
+  await page.evaluate(([count, shown]) => globalThis.__mainArea.show(count, shown), [NAMED, theme]);
+  await page.evaluate(() => globalThis.__mainArea.nameAgents());
+  await settle(page);
+  await focusList(page);
+};
+
+/** Where a line lands that comes right above the last row that ends above the view, for `joinAndLand`. */
+const ABOVE_VIEW = "above the view";
+
+/**
+ * Brings another agent's message as the item `place` puts it, and waits for the frame that makes the
+ * list longer.
+ */
+const joinAndLand = (page, place) =>
+  page.evaluate(
+    ([rows, landsAt, aboveView]) => {
+      const log = document.querySelector('[role="log"]');
+      const { top } = log.getBoundingClientRect();
+      const above = [...document.querySelectorAll(rows)].filter(
+        (row) => row.getBoundingClientRect().bottom <= top,
+      );
+      const last = Math.max(...above.map((row) => Number(row.dataset.index)));
+      // The harness's agent writes every other row, from the second, and only its rows take a name.
+      const at = landsAt === aboveView ? last - (last % 2 === 1 ? 0 : 1) - 0.5 : landsAt;
+      const before = log.scrollHeight;
+      globalThis.__mainArea.join(at);
+      return new Promise((resolve) => {
+        const read = () => (log.scrollHeight > before ? resolve() : requestAnimationFrame(read));
+        read();
+      });
+    },
+    [ROWS, place, ABOVE_VIEW],
+  );
+
 /** Each check by its name. */
 export const keyScrollChecks = (theme) => [
   [
@@ -223,14 +260,25 @@ export const keyScrollChecks = (theme) => [
   [
     `Page Up moves the view as another agent's first message joins, in ${theme}`,
     async (page) => {
-      await page.evaluate(
-        ([count, shown]) => globalThis.__mainArea.show(count, shown),
-        [NAMED, theme],
-      );
-      await page.evaluate(() => globalThis.__mainArea.nameAgents());
-      await settle(page);
-      await focusList(page);
+      await showNamed(page, theme);
       await page.evaluate((at) => globalThis.__mainArea.join(at), JOINS_AT);
+      await pageUpLeaves(page, theme);
+    },
+  ],
+  // The key comes once the row has landed, so what opens above the view would do so as its scroll runs.
+  [
+    `Page Up moves the view once another agent's first message has landed, in ${theme}`,
+    async (page) => {
+      await showNamed(page, theme);
+      await joinAndLand(page, JOINS_AT);
+      await pageUpLeaves(page, theme);
+    },
+  ],
+  [
+    `Page Up moves the view once another agent's late message has landed above it, in ${theme}`,
+    async (page) => {
+      await showNamed(page, theme);
+      await joinAndLand(page, ABOVE_VIEW);
       await pageUpLeaves(page, theme);
     },
   ],
