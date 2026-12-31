@@ -12,7 +12,9 @@ The stamp of a file that was written less than two seconds before its stat does 
 
 ## Decision
 
-A scan is kept whatever its files' stamps say. `packages/repository-knowledge/src/stored-scan-fingerprint.ts` stores, for a file whose stamp proves nothing, the stamp of no file. The next scan takes such a file for one that moved, reads it again, and follows the rest. An edit that a stamp would hide is therefore read too.
+A full scan is kept whatever its files' stamps say. `packages/repository-knowledge/src/stored-scan-fingerprint.ts` stores, for a file whose stamp proves nothing, the stamp of no file. The next scan takes such a file for one that moved, reads it again, and follows the rest. An edit that a stamp would hide is therefore read too.
+
+A scan that followed a kept one is stored only once every stamp proves its file, as before. Until then the kept one stays, and the next scan follows it again. An image that has just come shows why: from the kept scan it is a file that came, which is followed whatever it holds (ADR-1169), while from a scan that stored it without a stamp it would be an edit of a file that is no ordinary text, which is not.
 
 The kept corpus of a query still needs every stamp to prove its bytes (`packages/repository-knowledge/src/prepared-corpus.ts`). `pli_cb490f32abc552f499324b80` holds the work on what a query prepares after a change.
 
@@ -44,7 +46,8 @@ The time in an installed release is unknown.
 ## Limits
 
 - The share was measured in one repository of TypeScript and Markdown. In another the break-even may lie elsewhere; the answer is the same either way.
-- A file that is no ordinary text, such as an image, still asks for a full scan when its stamp proves nothing (ADR-0990). That ends with the first scan that begins two seconds after the write.
+- With nothing kept, a full scan that read an image or another file that is no ordinary text just after it was written is followed by a second full scan (ADR-0990). That ends with the first scan that begins two seconds after the write.
+- While every scan begins within two seconds of a write, the kept scan stays the older one, and the files that changed since are read again each time. Past the share above a full scan takes over.
 - A query that patches its corpus has no such limit yet. `pli_cb490f32abc552f499324b80` holds that.
 
 ## Alternatives
@@ -54,6 +57,6 @@ The time in an installed release is unknown.
 
 ## Verification
 
-- `packages/repository-knowledge/test/scan-following-changes.test.ts` scans in full just after an edit, and checks that the next scan reads that file again and no other group is made, that an edit of the same size is seen, and that a later scan no longer reads it. It also checks both sides of the limit, with edited files and files that came. Each scan is compared with one that reads every file.
+- `packages/repository-knowledge/test/scan-following-changes.test.ts` scans in full just after an edit, and checks that the next scan reads that file again and no other group is made, that an edit of the same size is seen, and that a later scan no longer reads it. It adds an image, an oversized text, and a file with a secret's name just before a scan, and checks that the scans after it follow. It also checks both sides of the limit, with edited files and files that came. Each scan is compared with one that reads every file.
 - `packages/repository-knowledge/test/prepared-corpus.test.ts` checks that a query keeps no corpus while a file that only its scan reads may still change.
-- Five planted faults each fail one of these tests. The first run missed the last of them, a corpus kept too early, and the query's test was added for it.
+- Six planted faults each fail one of these tests. The first run missed one of them, a corpus kept too early, and the query's test was added for it. The sixth stores a followed scan with a file whose stamp proves nothing. A reviewer measured what that cost: 1,630 to 1,918 ms of CPU time for the second scan after a new image, against 572 to 589 before.

@@ -18,7 +18,11 @@ import {
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { queryPreparationBuild } from "./preparation-build.js";
 import type { PreparedCorpusKey } from "./prepared-corpus.js";
-import { repositoryScanChanged, type RepositoryScanFingerprint } from "./scan-fingerprint.js";
+import {
+  repositoryScanChanged,
+  repositoryScanFingerprintRacy,
+  type RepositoryScanFingerprint,
+} from "./scan-fingerprint.js";
 import { repositoryScanPathChanges, type FollowedScanChanges } from "./scan-path-changes.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
@@ -94,18 +98,32 @@ async function patchedScan(
     ["file-reads", null],
     ["source-units", null],
   ]);
-  const unstoredScan =
-    repositoryScanChanged(changes) || changes.paths !== null
-      ? await storeRepositoryScan(store, kept, key, earlier)
-      : await store.write([
-          ["kept-scan", null],
-          ["kept-scan-witness", null],
-        ]);
+  const unstoredScan = standsForLater(changes, kept.fingerprint)
+    ? await storeRepositoryScan(store, kept, key, earlier)
+    : await store.write([
+        ["kept-scan", null],
+        ["kept-scan-witness", null],
+      ]);
   return {
     scan: repositoryScanOfKept(kept, sources),
     fingerprint: kept.fingerprint,
     unstoredScanCaches: [...unstoredFileCaches, ...unstoredScan],
   };
+}
+
+/**
+ * Whether the next scan does better to follow this one than the one it followed. While a stamp proves
+ * nothing, that file would be read again from either; but from this one it is an edit, and only an
+ * edit of ordinary text is followed, where the one before still finds an image that came (ADR-1174).
+ */
+function standsForLater(
+  changes: FollowedScanChanges,
+  fingerprint: RepositoryScanFingerprint,
+): boolean {
+  return (
+    (repositoryScanChanged(changes) || changes.paths !== null) &&
+    !repositoryScanFingerprintRacy(fingerprint)
+  );
 }
 
 /** Whether a followed scan would read few enough files to cost less than a full one. */

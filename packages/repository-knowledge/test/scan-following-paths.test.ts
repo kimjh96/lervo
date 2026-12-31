@@ -331,6 +331,24 @@ describe("a scan follows the paths that came and went", () => {
       expect(source?.content).toContain(`${answer}`);
     }
   });
+
+  it.each([
+    ["an image", "assets/came.png", "not really an image"],
+    ["a text over the limit", "docs/long.md", "a".repeat(1_100_000)],
+    ["a file with a secret's name", "came.key", "key"],
+    ["a skill's binary file", ".agents/skills/check/assets/came.bin", "came"],
+    ["a generated page", "docs/knowledge/came.md", `${structuralPublicationHeader}\n# Came\n`],
+  ])("still follows %s that came just before a scan", async (_, path, content) => {
+    const root = await repository();
+    await inspected(root);
+    vi.useRealTimers();
+    await write(root, path, content);
+    expect((await inspected(root)).full).toBe(false);
+    expect((await inspected(root)).full).toBe(false);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    expect((await inspected(root)).full).toBe(false);
+    expect(await inspected(root)).toMatchObject({ full: false, groups: [] });
+  });
 });
 
 describe("a path that a full scan has to judge", () => {

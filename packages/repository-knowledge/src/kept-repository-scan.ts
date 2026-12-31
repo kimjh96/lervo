@@ -87,7 +87,8 @@ export function keptRepositoryScan(
 /**
  * Stores a kept scan: its groups, and once they are stored the witness that names them. A file that
  * was written too recently for its stamp to vouch for its bytes is stored as one that moved, so the
- * next command reads it again and follows the rest.
+ * next command reads it again and follows the rest. Only a full scan with nothing kept before it is
+ * stored with such a file.
  */
 export async function storeRepositoryScan(
   store: PreparationCacheStore,
