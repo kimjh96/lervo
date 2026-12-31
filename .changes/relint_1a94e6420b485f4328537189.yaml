@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a94e6420b485f4328537189"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Never hand on Claude Code's own wording of what an agent said before a tool call as the agent's words when a turn is cut off"
