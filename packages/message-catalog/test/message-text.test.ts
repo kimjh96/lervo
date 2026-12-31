@@ -269,6 +269,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
+  "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },

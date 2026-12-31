@@ -13,7 +13,7 @@ import { formatRepositoryHealth } from "../src/repository-health-format.js";
 import { publishRepositoryHealth } from "../src/repository-health-publication.js";
 import { readRepositoryHealth } from "../src/repository-health-reader.js";
 import { recordedRefresh } from "../src/repository-health-refresh-record.js";
-import { SLOW_PROJECTION_MILLISECONDS } from "../src/slow-projection-watch.js";
+import { SLOW_REQUEST_MILLISECONDS } from "../src/slow-request-watch.js";
 import type { RefreshProjections } from "../src/resident-projection-process.js";
 import { healthNow, healthRevision, healthyProjection } from "./repository-health-fixture.js";
 
@@ -29,7 +29,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 
 const RECORD = ".lervo/state/repository-health-refresh.json";
 const minutes = (count: number) => new Date(healthNow.getTime() + count * 60_000);
-const SLOW_MINUTES = SLOW_PROJECTION_MILLISECONDS / 60_000;
+const SLOW_MINUTES = SLOW_REQUEST_MILLISECONDS / 60_000;
 const ASKED_AGAIN_MINUTES = RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS / 60_000;
 const never = new AbortController().signal;
 const onUnrecorded = vi.fn();

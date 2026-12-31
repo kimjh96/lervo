@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e3ce6c8875f4cd09593e9692"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge resident's log says when the process that checks lessons and decisions has not answered for ten minutes, with a fixed code and the repository."
