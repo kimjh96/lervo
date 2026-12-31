@@ -114,9 +114,7 @@ export function evaluateReleaseCi({
 export function blockedPreparationNotice({ result, revision, asked }) {
   if (result.status === "ready") return { annotation: "", failed: false };
   const hint =
-    asked && Object.values(BUSY_MAIN_REASONS).includes(result.reason)
-      ? BUSY_MAIN_HINT
-      : "";
+    asked && Object.values(BUSY_MAIN_REASONS).includes(result.reason) ? BUSY_MAIN_HINT : "";
   return {
     annotation: `::${asked ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,
     failed: asked,
