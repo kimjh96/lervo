@@ -1,10 +1,15 @@
 import { STABLE_ID_DIGITS } from "./integrity.js";
 import { repositorySourceCanEnterStructuralPublication } from "./publication-snapshot.js";
-import { snapshotSourceJson } from "./scan-snapshot-ids.js";
+import {
+  contentSnapshotSource,
+  contentSnapshotUnit,
+  snapshotSourceJson,
+  sourceWithoutText,
+} from "./scan-snapshot-ids.js";
 import { snapshotGroupDigest } from "./snapshot-groups.js";
-import type { RepositorySource, RepositorySourceUnitIdentity } from "./types.js";
+import type { RepositorySource, RepositorySourceUnitIdentity, SourceUnitKind } from "./types.js";
 
-/** Canonical JSON escapes every line break, so one can stand between two sources. */
+/** JSON without spaces escapes every line break, so one can stand between two sources. */
 const SOURCE_SEPARATOR = "\n";
 const ID_BYTES = STABLE_ID_DIGITS / 2;
 
@@ -14,24 +19,34 @@ interface IdColumn {
   digits: Uint8Array;
 }
 
+/** The kind of each unit: `codes` holds its position in `names`. */
+interface UnitKindColumn {
+  names: SourceUnitKind[];
+  codes: Uint8Array;
+}
+
 /**
  * One snapshot group of a kept scan index (ADR-0990), as it is stored: its part of the scan's
  * identities, in the scan's order, without an object per source or unit.
  */
 export interface KeptScanGroup {
   digest: string;
+  /** The digest of the group's part of the content snapshot, or null when it has none. */
+  contentDigest: string | null;
   /** The digest of the group's part of the publication snapshot, or null when it has none. */
   publicationDigest: string | null;
   /** Bytes of text the group's sources retain, against the policy's `maxTotalBytes`. */
   textBytes: number;
-  /** The sources' canonical JSON, one per line. */
+  /**
+   * The sources without their texts, one JSON per line, each with its keys in the scan's order: the
+   * inventory a structural publication writes follows that order.
+   */
   sources: Uint8Array;
   unitIds: IdColumn;
   unitVersionIds: IdColumn;
   /** The position of each unit's source in the group. */
   unitSources: Uint32Array;
-  /** 1 for a whole-file unit. */
-  fileUnits: Uint8Array;
+  unitKinds: UnitKindColumn;
 }
 
 /** A unit as its group holds it: `source` is the position of its source there. */
@@ -39,12 +54,12 @@ export interface KeptUnit {
   unitId: string;
   unitVersionId: string;
   source: number;
-  file: boolean;
+  unitKind: SourceUnitKind;
 }
 
 export function keptUnit(unit: RepositorySourceUnitIdentity, source: number): KeptUnit {
   const { unitId, unitVersionId, unitKind } = unit;
-  return { unitId, unitVersionId, source, file: unitKind === "file" };
+  return { unitId, unitVersionId, source, unitKind };
 }
 
 /** The group of these sources and units, or null when an id is not one `stableId` makes. */
@@ -56,25 +71,25 @@ export function keptScanGroup(
   const unitVersionIds = idColumn(units.map(({ unitVersionId }) => unitVersionId));
   if (unitIds === null || unitVersionIds === null) return null;
   const json = sources.map(snapshotSourceJson);
-  const publication = groupPublication(sources, json, units);
+  const digest = groupDigest(json, units);
   return {
-    digest: snapshotGroupDigest({
-      sources: json,
-      unitVersionIds: units.map(({ unitVersionId }) => unitVersionId),
-    }),
-    publicationDigest:
-      publication.sources.length === 0
-        ? null
-        : snapshotGroupDigest({
-            sources: publication.sources,
-            unitVersionIds: publication.units.map(({ unitVersionId }) => unitVersionId),
-          }),
+    digest,
+    // Most groups hold nothing the content snapshot leaves out, and are then the same group.
+    contentDigest: sources.every(contentSnapshotSource)
+      ? digest
+      : partDigest(
+          json.filter((_, position) => contentSnapshotSource(sources[position]!)),
+          units.filter(contentSnapshotUnit),
+        ),
+    publicationDigest: publicationDigest(sources, json, units),
     textBytes: sources.reduce((total, source) => total + retainedBytes(source), 0),
-    sources: Buffer.from(json.join(SOURCE_SEPARATOR)),
+    sources: Buffer.from(
+      sources.map((source) => JSON.stringify(sourceWithoutText(source))).join(SOURCE_SEPARATOR),
+    ),
     unitIds,
     unitVersionIds,
     unitSources: Uint32Array.from(units, ({ source }) => source),
-    fileUnits: Uint8Array.from(units, ({ file }) => Number(file)),
+    unitKinds: kindColumn(units),
   };
 }
 
@@ -91,22 +106,37 @@ export function* keptGroupUnits(group: KeptScanGroup): Generator<KeptUnit> {
       unitId: unitId(row),
       unitVersionId: unitVersionId(row),
       source: group.unitSources[row]!,
-      file: group.fileUnits[row] === 1,
+      unitKind: group.unitKinds.names[group.unitKinds.codes[row]!]!,
     };
   }
 }
 
-/** What the publication snapshot takes from a group: its sources there and their file units. */
-function groupPublication(
+function groupDigest(sources: string[], units: readonly KeptUnit[]): string {
+  const unitVersionIds = units.map(({ unitVersionId }) => unitVersionId);
+  return snapshotGroupDigest({ sources, unitVersionIds });
+}
+
+/** The digest of a part of a group, or null for one without a source: no snapshot names it. */
+function partDigest(sources: string[], units: readonly KeptUnit[]): string | null {
+  return sources.length === 0 ? null : groupDigest(sources, units);
+}
+
+/** Of what the publication snapshot takes from a group: its sources there and their file units. */
+function publicationDigest(
   sources: readonly RepositorySource[],
   json: readonly string[],
   units: readonly KeptUnit[],
-): { sources: string[]; units: KeptUnit[] } {
+): string | null {
   const enters = sources.map(repositorySourceCanEnterStructuralPublication);
-  return {
-    sources: json.filter((_, position) => enters[position]!),
-    units: units.filter(({ file, source }) => file && enters[source]!),
-  };
+  return partDigest(
+    json.filter((_, position) => enters[position]!),
+    units.filter(({ unitKind, source }) => unitKind === "file" && enters[source]!),
+  );
+}
+
+function kindColumn(units: readonly KeptUnit[]): UnitKindColumn {
+  const names = [...new Set(units.map(({ unitKind }) => unitKind))];
+  return { names, codes: Uint8Array.from(units, ({ unitKind }) => names.indexOf(unitKind)) };
 }
 
 function retainedBytes({ status, contentHash, byteCount }: RepositorySource): number {
