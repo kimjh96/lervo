@@ -17,6 +17,7 @@ import { settleTerminalTurns } from "./terminal-turn-settlement-worker.js";
 import { observeTerminalKnowledgeDeliveries } from "./terminal-knowledge-observation.js";
 import { serveTerminalContext, serveTerminalContextLaneProcess } from "./terminal-context-serve.js";
 import { TERMINAL_CONTEXT_LANE_FLAG } from "./terminal-context-lanes.js";
+import { TERMINAL_CONTEXT_SERVER_MODE } from "./terminal-context-request.js";
 
 if (
   !consumeTerminalRuntimeLaunchReceipt(fileURLToPath(import.meta.url)) &&
@@ -48,7 +49,7 @@ if (
     process.stderr.write(`Lervo could not settle ended turns: ${String(error)}\n`);
     process.exitCode = 1;
   });
-} else if (process.argv[2] === "context-server") {
+} else if (process.argv[2] === TERMINAL_CONTEXT_SERVER_MODE) {
   // Started and supervised by the host's knowledge resident (resident-context-socket.md).
   const entry = fileURLToPath(import.meta.url);
   process.env.LERVO_TERMINAL_HOOK_RUNTIME = entry;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fe9e5034de50a9c4cb7f60c6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "On a busy Mac, the process that answers Lervo's hooks no longer waits behind builds and tests, so tool calls start sooner"
