@@ -3,18 +3,17 @@
 // which the server records as `terminal.context.base_delivered` on its next served prompt there.
 import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
 import { replaceFile } from "@lervo/filesystem-durability";
 import { openProjectStorage } from "@lervo/project-storage";
+import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
 import { fallbackOwnerRulesLine, prepareTerminalBaseParts } from "./terminal-degraded-context.js";
-import {
-  endedWithEveryReplyRules,
-  readEveryReplyEnding,
-  type LoadedEveryReplyEnding,
-} from "./terminal-every-reply-rules.js";
+import { readEveryReplyEnding, type LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
+import { fallbackPromptAnswer, promptAnswer } from "./terminal-prompt-answer.js";
 import {
   baseDeliveryMarkerNames,
   recordBaseDeliveries,
@@ -54,29 +53,38 @@ export function terminalCachedBaseKey(
   return terminalCachedBaseNameDigest([cwd, ...args, values].join("\0"));
 }
 
+/** The provider whose hook a request's arguments name, or null when they name none Lervo reads. */
+function hookProvider(args: readonly string[]): TerminalIntegrationProvider | null {
+  const { provider } = parseArgs({
+    args: [...args],
+    strict: false,
+    options: { provider: { type: "string" } },
+  }).values;
+  return provider === "claude" || provider === "codex" ? provider : null;
+}
+
 /**
  * The prompt answer the launcher prints, saying it is the cached base and when it was made. The
  * rules for every reply end it whole, after the bound of the other lines, as they end every prompt
- * (ADR-0728). A rule changed since `preparedAt` still reads as it did then; the next action's own
- * delivery brings the change.
+ * (ADR-0728), and the other lines give way to them within what `provider` shows whole (ADR-1101). A
+ * rule changed since `preparedAt` still reads as it did then; the next action's own delivery brings
+ * the change.
  */
 export function formatTerminalCachedBase(
+  provider: TerminalIntegrationProvider,
   lines: readonly string[],
   preparedAt: Date,
   everyReply: LoadedEveryReplyEnding | null,
 ): string {
   const [pointer, ...rest] = lines;
   const notice = `Lervo cached base context, prepared ${preparedAt.toISOString()}: the context server could not take this prompt, so no documents, repository state, or knowledge health were inspected and this turn records no context.`;
-  const additionalContext = endedWithEveryReplyRules(
-    capContextBytes(
-      [pointer, notice, fallbackOwnerRulesLine(everyReply), ...rest]
-        .filter((line) => line !== undefined)
-        .join("\n\n"),
-      MAXIMUM_COMPACT_CONTEXT_BYTES,
-    ),
-    everyReply,
+  const base = capContextBytes(
+    [pointer, notice, fallbackOwnerRulesLine(everyReply), ...rest]
+      .filter((line) => line !== undefined)
+      .join("\n\n"),
+    MAXIMUM_COMPACT_CONTEXT_BYTES,
   );
-  return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
+  return promptAnswer(fallbackPromptAnswer(provider, base, everyReply));
 }
 
 /** Replaces `path` with `content`, synced with its directory. */
@@ -222,6 +230,9 @@ export async function keepTerminalCachedBase(input: {
   abandonedReadsMs?: number;
 }): Promise<{ recorded: number; refreshed: boolean; settled: boolean }> {
   const now = input.now ?? Date.now;
+  // A hook of a provider Lervo does not read answers no prompt, so nothing would print its base.
+  const provider = hookProvider(input.args);
+  if (provider === null) return { recorded: 0, refreshed: false, settled: true };
   const ports = { ...defaultPorts, ...input.ports };
   const directory = resolve(input.store, TERMINAL_CACHED_BASE_DIRECTORY);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -242,7 +253,8 @@ export async function keepTerminalCachedBase(input: {
   try {
     // Listed again under the hold: another process may have recorded some since.
     const names = await baseDeliveryMarkerNames(directory, key);
-    return await keepHeldCheckout({ ...input, directory, key, file, fresh, names, ports, now });
+    const held = { ...input, provider, directory, key, file, fresh, names, ports, now };
+    return await keepHeldCheckout(held);
   } finally {
     await release();
   }
@@ -295,6 +307,7 @@ async function prepareBase(
 
 /** The rest of keeping a checkout's base, while this process holds the checkout. */
 async function keepHeldCheckout(input: {
+  provider: TerminalIntegrationProvider;
   cwd: string;
   directory: string;
   key: string;
@@ -343,7 +356,7 @@ async function keepHeldCheckout(input: {
   // A base that cannot be written leaves the old one to expire and waits as after a failure.
   const written = await writeAtomically(
     file,
-    formatTerminalCachedBase(lines, new Date(now()), everyReply),
+    formatTerminalCachedBase(input.provider, lines, new Date(now()), everyReply),
   ).then(
     () => true,
     () => false,
