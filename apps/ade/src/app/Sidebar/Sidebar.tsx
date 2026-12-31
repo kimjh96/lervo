@@ -33,7 +33,8 @@ function useSidebarFold(folded: boolean) {
 /**
  * The window's sidebar, which gives its space back while it is folded. One that folds before it
  * listed anything, as the first run opens, closes the same way over the main area, which is laid out
- * for the whole window, so the welcome never travels as it closes (ADE motion, "Launch").
+ * for the whole window, so the welcome never travels as it closes (ADE motion, "Launch"). What it
+ * holds keeps the open width and its place while the edge moves over it.
  */
 export function Sidebar(props: { folded: boolean; empty?: boolean; children?: ReactNode }) {
   const { folded, empty = false } = props;
@@ -47,8 +48,10 @@ export function Sidebar(props: { folded: boolean; empty?: boolean; children?: Re
       className={styles.sidebar}
       data-folded={folded ? "" : undefined}
       data-over={over ? "" : undefined}
+      // Nobody sees what a folded sidebar holds, so Tab never stops there.
+      inert={folded}
     >
-      {props.children}
+      <div className={styles.inside}>{props.children}</div>
     </nav>
   );
 }

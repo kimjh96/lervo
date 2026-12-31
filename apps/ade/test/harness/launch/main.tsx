@@ -11,7 +11,7 @@ import { restoreTeams } from "../../../src/features/agents";
 import { restoreProjects } from "../../../src/features/projects";
 import { restoreWorkspaces } from "../../../src/features/workspaces";
 import { localLists, localProjects, localTeams } from "../../../src/platform/storage";
-import { type Adapters, RequestFailure } from "../../../src/ports";
+import { type Adapters, type ApplicationVersions, RequestFailure } from "../../../src/ports";
 import "../../../src/app/global.css";
 import "../../../src/app/launch.css";
 import "@lervo/ui/motion.css";
@@ -29,8 +29,11 @@ interface Answer {
 }
 
 /** The scene the check hands the page before it loads. */
-const { answers } = (globalThis as unknown as { __scene: { answers: Record<string, Answer> } })
-  .__scene;
+const { answers, versions } = (
+  globalThis as unknown as {
+    __scene: { answers: Record<string, Answer>; versions?: ApplicationVersions };
+  }
+).__scene;
 
 const until = (atMs: number) =>
   new Promise((done) => setTimeout(done, Math.max(0, atMs - performance.now())));
@@ -76,8 +79,17 @@ const given: Record<string, unknown> = {
   lists: localLists(),
   teams: localTeams(),
   projects: localProjects(),
-  // The shell says nothing about itself, so no notice joins the sidebar.
-  application: new Proxy({}, { get: () => () => new Promise(() => undefined) }),
+  // The shell says nothing about itself, so no notice joins the sidebar, unless the scene gives the
+  // versions whose update the footer names.
+  application: new Proxy(
+    {},
+    {
+      get: (_target, key) => () =>
+        key === "versions" && versions !== undefined
+          ? Promise.resolve(versions)
+          : new Promise(() => undefined),
+    },
+  ),
 };
 const adapters = new Proxy({} as Adapters, {
   get: (_target, key) => given[String(key)] ?? quiet,

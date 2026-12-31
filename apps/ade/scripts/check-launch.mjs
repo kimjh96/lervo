@@ -30,10 +30,15 @@ const SLACK_MS = 1_500;
 const REST_MS = 700;
 /** Places closer than this are the same place. */
 const SAME_PX = 0.5;
+/** Tab presses that pass every control of the first run, twice over. */
+const TABS = 12;
 /** A frame that took longer than two was held back by the machine. */
 const HELD_FRAME_MS = 34;
 /** The width the folded sidebar's own transparent edge keeps. */
 const FOLDED_PX = 1;
+/** A newer bundle under the running one, and what the sidebar's footer then says. */
+const UPDATED = { running: "0.27.36", installed: "0.27.37" };
+const FOOTER = ["Lervo updated", "Restart"];
 /** The most a view rises as it arrives (ADE motion, principle 1). */
 const RISE_PX = 4;
 
@@ -129,7 +134,7 @@ const read = (page, readMs) =>
         const fades = fadesOver(element);
         if (name === "" || fades.includes(0)) continue;
         const { left, top, height } = element.getBoundingClientRect();
-        if (height > 0) (seen[name] ??= []).push({ at, left, top, fades: fades.length });
+        if (height > 0) (seen[name] ??= []).push({ at, left, top, height, fades: fades.length });
       }
     }
     return seen;
@@ -148,6 +153,17 @@ const stood = (seen, ...names) => {
   for (const name of names) {
     const moved = movedBy(rowOf(seen, name));
     assert.ok(moved < SAME_PX, `"${name}" moved ${moved.toFixed(1)} px`);
+  }
+};
+/** Asserts that the words of the sidebar's footer never move sideways nor wrap anew. */
+const footerKept = (seen) => {
+  for (const name of FOOTER) {
+    const places = rowOf(seen, name);
+    for (const [what, moved] of [
+      ["moved", movedAlong(places, "left")],
+      ["changed its height", movedAlong(places, "height")],
+    ])
+      assert.ok(moved < SAME_PX, `"${name}" ${what} ${moved.toFixed(1)} px`);
   }
 };
 const cameAt = (seen, name) => rowOf(seen, name)[0].at;
@@ -294,6 +310,7 @@ const SCENES = {
   },
   "a late first run shows its welcome in the middle while the sidebar closes": {
     kept: {},
+    versions: UPDATED,
     answers: {
       "workspace.list": { atMs: LATE_MS, result: { workspaces: [], commands: COMMANDS } },
       "repository.list": { atMs: LATE_MS, result: { repositories: [] } },
@@ -315,6 +332,27 @@ const SCENES = {
         !Object.keys(seen).some((name) => name.includes("New work")),
         "the empty sidebar showed its rows",
       );
+      footerKept(seen);
+    },
+    after: async (page) => {
+      // Past every control of the welcome and back round, no key stops in the folded sidebar. WebKit
+      // steps through buttons with Option held; Tab alone does it with macOS's keyboard navigation on.
+      const reached = [];
+      for (let press = 0; press < TABS; press += 1) {
+        await page.keyboard.press("Alt+Tab");
+        reached.push(
+          await page.evaluate(() => {
+            const focused = document.activeElement;
+            return `${focused?.closest("nav") ? "sidebar" : "main"}: ${focused?.textContent.trim()}`;
+          }),
+        );
+      }
+      assert.ok(
+        reached.some((stop) => stop.includes("New project")),
+        `the keys reached no control of the welcome: ${reached.join(" | ")}`,
+      );
+      const hidden = reached.filter((stop) => stop.startsWith("sidebar"));
+      assert.deepEqual(hidden, [], "a key stopped in the folded sidebar");
     },
   },
 };
@@ -337,18 +375,19 @@ try {
     page.on("pageerror", (error) => errors.push(String(error)));
     try {
       await page.addInitScript(
-        ({ kept, answers }) => {
+        ({ kept, answers, versions }) => {
           for (const [key, value] of Object.entries(kept))
             localStorage.setItem(key, JSON.stringify(value));
-          globalThis.__scene = { answers };
+          globalThis.__scene = { answers, versions };
         },
-        { kept: scene.kept, answers: scene.answers },
+        { kept: scene.kept, answers: scene.answers, versions: scene.versions },
       );
       await openServed(page, site);
       const last = Math.max(...Object.values(scene.answers).map(({ atMs }) => atMs));
       const seen = await read(page, scene.readMs ?? last + REST_MS);
       assert.deepEqual(errors, []);
       scene.holds(seen);
+      await scene.after?.(page);
       process.stdout.write(`ok      ${name} (${theme})\n`);
     } catch (error) {
       failed += 1;
