@@ -61,7 +61,7 @@ The time in an installed release is unknown.
 - After a commit every document is judged again, because HEAD is in the header. `pli_8f131f7582b5eb3861dcef13` holds the work on judging only what the commit touched.
 - A change of the excluded paths, a generated path, a normalization record, or a name at the root also has every document judged again.
 - The list of documents is still walked once, to look up each judgment and to count.
-- Documents with a review answer are judged on every lint, so that part grows with their number.
+- Documents with a review answer are judged on every lint, so that part grows with their number. `pli_7205ca9b57a1fcd55a06ab93` holds the work on keeping those too.
 
 ## Alternatives
 
