@@ -2,6 +2,7 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 import { OWNER_RULE_JUDGMENT_ERROR_SUMMARY } from "@lervo/repository-knowledge";
 
 import { hookDeliverySummary } from "./hook-delivery-attention.js";
@@ -24,6 +25,22 @@ import { captureSourceDescription } from "./capture-source-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
+
+/** One row for a step that keeps failing, whichever background work it belongs to. */
+const failedStepSummary = (item: {
+  step: string;
+  code: string;
+  failures: number;
+  firstAt: string;
+  since: string;
+}) =>
+  messageText("attention.failedStep.summary", {
+    step: item.step,
+    code: item.code,
+    failures: item.failures,
+    firstAt: item.firstAt,
+    lastAt: item.since,
+  });
 
 /**
  * One line of detail per attention kind. The record is keyed by every kind, so a new kind fails
@@ -71,16 +88,11 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.savedPath} · older save at ${item.path} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
-  agent_memory_step_failed: (item) =>
-    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
-  knowledge_observer_failed: (item) =>
-    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
-  turn_settlement_failed: (item) =>
-    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
-  knowledge_lifecycle_recording_failed: (item) =>
-    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
-  owner_turn_step_failed: (item) =>
-    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  agent_memory_step_failed: failedStepSummary,
+  knowledge_observer_failed: failedStepSummary,
+  turn_settlement_failed: failedStepSummary,
+  knowledge_lifecycle_recording_failed: failedStepSummary,
+  owner_turn_step_failed: failedStepSummary,
   private_records_set_aside: (item) =>
     `${item.count} kept aside · ${item.records.map((record) => `${record.path} (${record.reason})`).join(", ")} · since ${item.since}`,
   turn_left_unchecked: (item) =>

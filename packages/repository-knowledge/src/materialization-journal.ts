@@ -1,6 +1,8 @@
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { messageText } from "@lervo/message-catalog";
+
 import { canonicalJson } from "./integrity.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -49,7 +51,7 @@ export function assertRecoverableJournal(journal: KnowledgeMaterializationJourna
   )
     throw new RepositoryKnowledgeError(
       "knowledge_source_limit_exceeded",
-      "The knowledge materialization transaction exceeds what recovery can read.",
+      messageText("knowledge.materialization.journalTooLarge"),
     );
 }
 

@@ -778,5 +778,17 @@
   "writtenCheck.commitsStopped": {
     "defaultMessage": "Lervo could not check what the new commits of a checkout wrote against the owner rules. A later call there, or a later turn''s end, looks again",
     "description": "Said on a hook's error output, and by code alone in the host's log, when the check of committed text could not go on. The failure's own message follows after a colon, so it has no full stop."
+  },
+  "attention.failedStep.summary": {
+    "defaultMessage": "{step} · {code} · failed {failures, plural, one {1 time} other {{failures} times}} · from {firstAt} · latest {lastAt}",
+    "description": "One row for a background step that keeps failing. step is the step's fixed name, code its failure code; firstAt and lastAt are ISO times."
+  },
+  "attention.replicaDivergence.next": {
+    "defaultMessage": "Save the losing side to a backup branch and apply the configured side",
+    "description": "Next step of Lervo's own coordinator when two copies of a repository moved apart. The losing side is the copy that the configuration does not prefer."
+  },
+  "knowledge.materialization.journalTooLarge": {
+    "defaultMessage": "The knowledge materialization transaction exceeds what recovery can read.",
+    "description": "Refusal of a write of generated knowledge files, before any file changes, because its journal would be too large for the recovery after an interruption to read."
   }
 }

@@ -200,7 +200,7 @@ function replicaDivergenceStep(
   return {
     actor: "replica coordinator",
     waitingSince: item.openedAt,
-    recommendation: "Save the losing side to a backup branch and apply the configured side",
+    recommendation: messageText("attention.replicaDivergence.next"),
   };
 }
 

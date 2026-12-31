@@ -40,6 +40,15 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     lastAt: "u",
     code: "c",
   },
+  "attention.failedStep.summary": {
+    step: "recording",
+    code: "Error",
+    failures: 2,
+    firstAt: "2026-12-31T00:00:00.000Z",
+    lastAt: "2026-12-31T01:00:00.000Z",
+  },
+  "attention.replicaDivergence.next": {},
+  "knowledge.materialization.journalTooLarge": {},
   "attention.lifecycleRecording.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",
