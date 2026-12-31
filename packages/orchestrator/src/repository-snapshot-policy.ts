@@ -105,6 +105,13 @@ export const snapshotFileChanged = () =>
     fault: "file_changed",
   });
 
+export const snapshotLimitExceeded = (limit: "file-count" | "byte") =>
+  new RepositorySnapshotError(
+    `The repository snapshot ${limit} limit was exceeded.`,
+    undefined,
+    "repository_snapshot_limit_exceeded",
+  );
+
 /** Throws the capture's typed deadline error once `deadlineMs` has passed. */
 export function checkSnapshotDeadline(deadlineMs: number | undefined): void {
   if (deadlineMs !== undefined && performance.now() >= deadlineMs)
