@@ -6,6 +6,7 @@ import { expect, it, vi } from "vitest";
 
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { watchFreeSlot } from "../src/full-cycle-admission-silence.js";
+import { DATABASE_NAME } from "../src/full-cycle-admission-store.js";
 import { readFullCycleSlot } from "../src/full-cycle-slot.js";
 import {
   admissionDirectory,
@@ -15,7 +16,7 @@ import {
 
 const ANSWER_MILLISECONDS = 200;
 const rowsOf = (path: string) => {
-  const db = new DatabaseSync(resolve(path, "full-cycle-admission.sqlite"), { readOnly: true });
+  const db = new DatabaseSync(resolve(path, DATABASE_NAME), { readOnly: true });
   try {
     return db.prepare("SELECT nonce FROM waiters ORDER BY since").all();
   } finally {
@@ -141,7 +142,7 @@ it("shows a free slot that nobody takes, and who did not ask for it, also under 
     const silent = [{ repositoryRoot: null, pid: process.pid }];
     expect(await read(now + minute)).toMatchObject({ status: "untaken", waiting: 1, silent });
 
-    const db = new DatabaseSync(resolve(path, "full-cycle-admission.sqlite"));
+    const db = new DatabaseSync(resolve(path, DATABASE_NAME));
     db.prepare("UPDATE waiters SET heartbeat=?").run(now - minute);
     db.close();
     const admitted = await behind(path, "/behind");

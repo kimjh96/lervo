@@ -9,6 +9,7 @@ import { holdProcessPresence } from "@lervo/project-storage";
 import { afterEach, expect } from "vitest";
 
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
+import { DATABASE_NAME } from "../src/full-cycle-admission-store.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -39,7 +40,7 @@ export async function freeSlotWithWaiterAhead(
   const presence = holdProcessPresence(onWake === undefined ? {} : { onWake });
   await presence.ready;
   expect(presence.issue()).toBeNull();
-  const db = new DatabaseSync(resolve(path, "full-cycle-admission.sqlite"));
+  const db = new DatabaseSync(resolve(path, DATABASE_NAME));
   db.prepare("INSERT INTO waiters VALUES(?,?,?,?,?)").run("ahead", process.pid, "x", 0, Date.now());
   db.prepare("INSERT INTO admission_presence VALUES(?,?)").run("ahead", presence.token);
   db.close();
