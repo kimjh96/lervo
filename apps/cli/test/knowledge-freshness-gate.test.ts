@@ -364,7 +364,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(await notice()).toContain("docs/architecture/system.md:3");
   });
 
-  it("checks every staged path, past the gate's 256, and says so when Git cannot list them", async () => {
+  it("checks every staged path, past the gate's 256", async () => {
     const root = await stagedCodeChange();
     for (let index = 0; index < 300; index++) {
       const path = `generated/file-${String(index).padStart(3, "0")}.txt`;
@@ -377,17 +377,6 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(await freshnessNoticeAtCommit({ workingDirectory: root, now })).toContain(
       "docs/architecture/system.md:3",
     );
-    const unlisted = await freshnessNoticeAtCommit({
-      workingDirectory: root,
-      now,
-      listPaths: async () => {
-        throw new Error("git timed out");
-      },
-    });
-    expect(unlisted).toBe(
-      "Lervo could not check documents for this commit (staged_paths_unavailable); the turn end, else the resident, checks it.",
-    );
-    expect(handedMisses(root).map((item) => item.reasonCode)).toEqual(["staged_paths_unavailable"]);
   });
 
   it("records a gate past its own bound as unchecked, inside the hook's watchdog", async () => {
@@ -479,6 +468,54 @@ describe("ADR-0716 commit gate in the CLI", () => {
     });
     return { folder, path: `${folder}:${process.env.PATH}` };
   }
+
+  const listing = (end: string) => `case "$*" in *--cached*) ${end} ;; esac`;
+  it.each([
+    {
+      cause: "Git ran into its limit",
+      git: listing("exec sleep 30"),
+      miss: { reasonCode: "staged_paths_timed_out" },
+    },
+    {
+      cause: "Git failed",
+      git: listing("echo 'fatal: index file corrupt' >&2; exit 128"),
+      miss: {
+        reasonCode: "staged_paths_unavailable",
+        failure: "git exited with 128: fatal: index file corrupt",
+      },
+    },
+    {
+      cause: "Lervo's own code failed",
+      listPaths: () => Promise.reject(new TypeError("paths.map is not a function")),
+      miss: {
+        reasonCode: "check_failed",
+        failure: "TypeError: paths.map is not a function",
+      },
+    },
+  ])("records a commit whose paths it could not list: $cause", async ({ git, listPaths, miss }) => {
+    const root = await stagedCodeChange();
+    if (miss.reasonCode === "staged_paths_timed_out") limitedTo({ commitPaths: 500 });
+    if (git !== undefined) vi.stubEnv("PATH", (await gitRunningFirst(() => git)).path);
+    try {
+      const asked = { workingDirectory: root, now: new Date() };
+      expect(
+        await freshnessNoticeAtCommit(listPaths === undefined ? asked : { ...asked, listPaths }),
+      ).toBe(
+        `Lervo could not check documents for this commit (${miss.reasonCode}); the turn end, else the resident, checks it.`,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const [{ reasonCode, failedStep, failure }, ...more] = handedMisses(root) as [
+      ReturnType<typeof handedMisses>[number],
+    ];
+    expect({ reasonCode, failedStep, failure }).toEqual({
+      failure: undefined,
+      ...miss,
+      failedStep: "staged_paths",
+    });
+    expect(more).toEqual([]);
+  });
 
   /** Runs the commit gate with a Git that runs `script` first, in an AI's session. */
   async function gateWithGit(

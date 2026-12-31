@@ -22,6 +22,7 @@ import type { KnowledgeActionCheckFailure } from "@lervo/repository-knowledge-ru
 
 import { aiSession } from "./ai-session.js";
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { CommitPathsLateError } from "./commit-paths-failure.js";
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-freshness-gate.js";
@@ -307,7 +308,7 @@ async function stagedPathsWithin(
   timeoutMs: number,
 ): Promise<string[]> {
   const changes = await within(staged, timeoutMs);
-  if (changes === null) throw new Error("Git did not list the staged paths in time.");
+  if (changes === null) throw new CommitPathsLateError();
   return changes.map(({ path }) => path);
 }
 

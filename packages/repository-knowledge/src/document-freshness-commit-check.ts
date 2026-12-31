@@ -54,6 +54,23 @@ export type DocumentFreshnessCommitCheck =
       notice: string;
     };
 
+/** Why a commit's paths are not known, in place of the list. */
+export interface DocumentFreshnessUnlistedPaths {
+  reasonCode: Extract<
+    DocumentFreshnessUncheckedChange["reasonCode"],
+    "staged_paths_unavailable" | "staged_paths_timed_out" | "deadline_exceeded" | "check_failed"
+  >;
+  /** What the listing said, when it said anything. */
+  failure?: string;
+}
+
+const isUnlisted = (
+  paths: readonly string[] | DocumentFreshnessUnlistedPaths,
+): paths is DocumentFreshnessUnlistedPaths => "reasonCode" in paths;
+
+/** The codes that say the time ran out, not that something failed. */
+const OUT_OF_TIME: ReadonlySet<string> = new Set(["staged_paths_timed_out", "deadline_exceeded"]);
+
 const SUBJECT = "this commit";
 
 /** `sha256` of the text of one line, binding a confirmation to the line that names its target. */
@@ -155,8 +172,8 @@ export async function checkDocumentFreshnessAtCommit(input: {
    * as the main checkout of a linked worktree. Defaults to `root`.
    */
   stateRoot?: string;
-  /** Every path the commit may change; null when Git could not list them. */
-  stagedPaths: readonly string[] | null;
+  /** Every path the commit may change, or why they could not be listed. */
+  stagedPaths: readonly string[] | DocumentFreshnessUnlistedPaths;
   /** Set when the commit ends a merge. */
   merge?: DocumentFreshnessMergeSides | undefined;
   /**
@@ -177,13 +194,20 @@ export async function checkDocumentFreshnessAtCommit(input: {
   const late = () => clock() - started > deadlineMs;
   const stateRoot = input.stateRoot ?? input.root;
   const checkoutDigest = documentFreshnessCheckoutDigest(input.root);
-  const unlisted = () =>
-    sha256(canonicalJson({ staged: input.stagedPaths, at: input.now.toISOString() }));
+  const { stagedPaths } = input;
+  const unlisted = isUnlisted(stagedPaths) ? stagedPaths : null;
+  const unlistedDigest = () =>
+    sha256(
+      canonicalJson({
+        staged: isUnlisted(stagedPaths) ? null : stagedPaths,
+        at: input.now.toISOString(),
+      }),
+    );
   const unchecked = async (
     reasonCode: DocumentFreshnessUncheckedChange["reasonCode"],
     changeDigest: string,
     failedStep: DocumentFreshnessCommitStep,
-    notice: string | null = null,
+    { notice = null, failure }: { notice?: string | null; failure?: string | undefined } = {},
   ): Promise<DocumentFreshnessCommitCheck> => {
     await recordDocumentFreshnessUncheckedChange(stateRoot, {
       enforcementPoint: "commit_gate",
@@ -192,6 +216,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
       occurredAt: input.now.toISOString(),
       checkoutDigest,
       failedStep,
+      ...(failure === undefined ? {} : { failure }),
       ...(input.startRevision === undefined ? {} : { baseRevision: input.startRevision }),
     }).catch(() => undefined);
     const line = documentFreshnessUncheckedNotice(SUBJECT, reasonCode);
@@ -201,12 +226,15 @@ export async function checkDocumentFreshnessAtCommit(input: {
       notice: notice === null ? line : `${notice}\n${line}`,
     };
   };
+  const withoutPaths = ({ reasonCode, failure }: DocumentFreshnessUnlistedPaths) =>
+    unchecked(reasonCode, unlistedDigest(), input.callerStep ?? "staged_paths", { failure });
+  // A listing that failed says so also when it used up the time.
+  if (unlisted !== null && !OUT_OF_TIME.has(unlisted.reasonCode)) return withoutPaths(unlisted);
   // A caller with no time left gets the unchecked record, not a read it would be stopped in.
   if (deadlineMs <= 0)
-    return unchecked("deadline_exceeded", unlisted(), input.callerStep ?? "before_check");
-  if (input.stagedPaths === null)
-    return unchecked("staged_paths_unavailable", unlisted(), "staged_paths");
-  const staged = [...new Set(input.stagedPaths)].sort();
+    return unchecked("deadline_exceeded", unlistedDigest(), input.callerStep ?? "before_check");
+  if (isUnlisted(stagedPaths)) return withoutPaths(stagedPaths);
+  const staged = [...new Set(stagedPaths)].sort();
   // A commit that changes no path can make no document suspect.
   if (staged.length === 0) return { status: "checked", suspicionSetId: null, notice: null };
   const present = new Set(staged.filter((path) => existsSync(resolve(input.root, path))));
@@ -260,7 +288,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
   try {
     await recordDocumentFreshnessSuspicionSet(stateRoot, input.now, set);
   } catch {
-    return unchecked("store_unavailable", changeDigest, "record", notice);
+    return unchecked("store_unavailable", changeDigest, "record", { notice });
   }
   return { status: "checked", suspicionSetId: set.suspicionSetId, notice };
 }

@@ -275,15 +275,31 @@ describe("ADR-0716 commit check", () => {
     for (const callerStep of [undefined, "staged_paths"] as const) {
       await checkDocumentFreshnessAtCommit({
         root,
-        stagedPaths: null,
+        stagedPaths: { reasonCode: "staged_paths_timed_out" },
         now,
         deadlineMs: 0,
         ...(callerStep === undefined ? {} : { callerStep }),
       });
-      expect((await readDocumentFreshnessUncheckedChanges(root)).at(-1)?.failedStep).toBe(
-        callerStep ?? "before_check",
-      );
+      expect((await readDocumentFreshnessUncheckedChanges(root)).at(-1)).toMatchObject({
+        reasonCode: "deadline_exceeded",
+        failedStep: callerStep ?? "before_check",
+      });
     }
+    // A listing that failed is told as that, also when it used up the time.
+    const failed = {
+      reasonCode: "staged_paths_unavailable",
+      failure: "git exited with 128",
+    } as const;
+    await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: failed,
+      now,
+      deadlineMs: 0,
+    });
+    expect((await readDocumentFreshnessUncheckedChanges(root)).at(-1)).toMatchObject({
+      ...failed,
+      failedStep: "staged_paths",
+    });
     expect(await readDocumentFreshnessSuspicionSets(root)).toEqual([]);
   });
 
@@ -317,7 +333,8 @@ describe("ADR-0716 commit check", () => {
   it("records a caller with no time left as past the bound before reading anything", async () => {
     // No web is stored, so a check that read one would report relation_web_missing instead.
     const root = await checkout();
-    for (const stagedPaths of [["packages/hub/src/server.ts"], null])
+    const late = { reasonCode: "staged_paths_timed_out" } as const;
+    for (const stagedPaths of [["packages/hub/src/server.ts"], late])
       expect(
         await checkDocumentFreshnessAtCommit({ root, stagedPaths, now, deadlineMs: 0 }),
       ).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
