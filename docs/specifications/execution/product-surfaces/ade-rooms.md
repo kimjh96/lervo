@@ -167,7 +167,7 @@ A late line can wait, or move the lines above it, and no test scene tells how of
 
 - **Not counted.** The lines a conversation opens with, earlier pages above the first line, and a line that takes the place of one that left.
 - **Privacy.** Every field is a number, a flag, or a name of the table. The shell refuses any other field, so no words and no identifier reach the file. Nothing sends the file anywhere.
-- **Failure.** What a failed write held comes with the next: the counts in full, the late lines as `view.lines_dropped`. The app shows nothing of it. A log without lines means that nothing was recorded, not that no line came late.
+- **Failure.** A write that fails answers `late_lines_unwritten`, and a call with more than 64 late lines `late_lines_too_many`. The interface's console names the code at once, as for the record of a scroll, and the next call brings what the failed one held: the counts in full, the late lines as `view.lines_dropped`. The conversation itself is whole, and the person has nothing to do. A log without lines means that nothing was recorded, not that no line came late.
 - **Limits.** An app that is killed loses the lines that wait and up to 99 counted ones for each open conversation. `lateMs` counts from the line's own time, so for a reply it holds the time until its first words, and for a line a page brought it can be hours. A late line while the scroll moves waits wherever its place is, so a short `waitedMs` can be the end of a scroll.
 
 ## Across conversations and agent-started conversations (slice 2)

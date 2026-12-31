@@ -23,7 +23,9 @@ export function shellLateLines(): LateLineLog {
       };
       dropped = 0;
       owed = null;
-      invoke("record_late_lines", brought).catch(() => {
+      invoke("record_late_lines", brought).catch((error: unknown) => {
+        // The code is what the shell answered; the next call tells the log what is missing.
+        console.warn("record_late_lines", error);
         dropped += brought.dropped + lines.length;
         owed = added(brought.counted, owed);
       });

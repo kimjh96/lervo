@@ -21,9 +21,9 @@ export function useLateLineRecord(waiting: WaitingLines, lanes: readonly Convers
   useLayoutEffect(() => {
     const steps = waiting.steps();
     if (steps.length === 0) return;
-    const items = new Map(lanes.map((item) => [rowOf(item), item]));
     const cameOf = (row: string): LineCame => {
-      const item = items.get(row);
+      // From the end, where nearly every new line stands, so what came before it is not read.
+      const item = lanes.findLast((held) => rowOf(held) === row);
       if (item === undefined) return { madeAtMs: null, arrived: false, own: false };
       return {
         madeAtMs: item.createdAtMs,

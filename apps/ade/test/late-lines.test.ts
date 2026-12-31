@@ -111,10 +111,13 @@ describe("the shell's log of late lines", () => {
   });
 
   it("brings the next call what one that failed did not write", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     invoke.mockRejectedValueOnce("late_lines_unwritten");
     const log = shellLateLines();
     log.record([late(1)], { atMs: 1, arrived: 3, read: 1 });
     await Promise.resolve();
+    expect(warned).toHaveBeenCalledWith("record_late_lines", "late_lines_unwritten");
+    warned.mockRestore();
     log.record([late(2)], { atMs: 2, arrived: 4, read: 0 });
     expect(invoke.mock.lastCall).toEqual([
       "record_late_lines",
