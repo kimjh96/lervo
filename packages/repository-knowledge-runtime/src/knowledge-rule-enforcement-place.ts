@@ -85,9 +85,9 @@ export type KnowledgeRuleEnforcementPlacement =
 
 /**
  * Where one derivation stands in the knowledge resident, which gives a cycle few provider calls.
- * `held`: the proposal is in, and its check was held back before it ran; the caller keeps the
- * proposal's answer and passes it back, so a later cycle runs only the check. `waiting`: the
- * proposal's call was held back before it ran. Otherwise the derivation's placement.
+ * `held`: the proposal is in, and its check was held back before it ran or cut; the caller keeps
+ * the proposal's answer and passes it back, so a later cycle runs only the check. `waiting`: the
+ * proposal's call was held back before it ran or cut. Otherwise the derivation's placement.
  */
 export type KnowledgeRuleEnforcementStep =
   | KnowledgeRuleEnforcementPlacement
@@ -113,8 +113,9 @@ export async function deriveKnowledgeRuleEnforcement(input: {
 }
 
 /**
- * The derivation as the resident runs it. A call held back before it ran is no answer: it leaves
- * the step `waiting` or `held`, never `not_placed`, so a full host spends no attempt of the rule.
+ * The derivation as the resident runs it. A call held back before it ran, or cut by the resident's
+ * stop, is no answer: it leaves the step `waiting` or `held`, never `not_placed`, so neither a full
+ * host nor a stop spends an attempt of the rule.
  * With `heldProposal`, the proposal is not asked again.
  */
 export async function deriveKnowledgeRuleEnforcementStep(input: {
@@ -131,7 +132,7 @@ export async function deriveKnowledgeRuleEnforcementStep(input: {
     text: `${knowledgeRuleDeliveredText(input.rule.text)}${knowledgeRulePartsNote(input.rule)}`,
   };
   const heldBack = (answer: Awaited<ReturnType<KnowledgeRuleScopeAsk>>) =>
-    answer.status === "deferred" && answer.attempted !== true;
+    answer.status === "deferred" && (answer.attempted !== true || answer.cut === true);
   const proposed: Awaited<ReturnType<KnowledgeRuleScopeAsk>> =
     input.heldProposal === undefined
       ? await input.ask({

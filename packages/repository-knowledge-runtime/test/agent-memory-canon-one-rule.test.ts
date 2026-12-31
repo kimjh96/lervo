@@ -95,6 +95,9 @@ beforeEach(() => {
     const given = answers.shift()?.(call);
     if (given === "deferred") return { status: "deferred", reason: "knowledge_provider_paused" };
     if (given === "failed") return { status: "failed" } as never;
+    // As the governed call answers when the resident's stop ends the provider.
+    if (given === "cut")
+      return { status: "deferred", reason: "knowledge_cancelled", attempted: true };
     const consistent = { schemaVersion: 1, verdict: "consistent", ruleIds: [] };
     const value = given ?? (call.oneRule ? listed(agreed(call)) : consistent);
     return { status: "assessed", provider: "claude", value, usage: null };
@@ -421,9 +424,15 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     await writeRule(storage, second, "Keep paragraphs short.");
     answers.push(() => {
       stop.abort();
-      return "failed";
+      return "cut";
     });
-    expect(await check(storage)).toMatchObject({ failed: 0, checked: 0, due: 3, ended: "stopped" });
+    expect(await check(storage)).toMatchObject({
+      failed: 0,
+      checked: 0,
+      due: 3,
+      ended: "deferred",
+      deferral: "knowledge_cancelled",
+    });
     stop = new AbortController();
     expect(await check(storage)).toMatchObject({ calls: 1, checked: 3 });
   });
