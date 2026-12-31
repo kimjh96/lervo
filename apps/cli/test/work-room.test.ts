@@ -19,6 +19,7 @@ import {
   type WorkLedger,
   type WorkMove,
   waitsRunOut,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -250,7 +251,10 @@ class Host {
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
       landed: async (_root, commits) => ({
-        landed: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+        landed: {
+          ...NOTHING_LANDED,
+          covering: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+        },
         misses: new Map(),
       }),
       sessionDigest: async (sessionId) => {

@@ -21,7 +21,7 @@ import { agent, at, haru, juno, orin, Room, yuna } from "./work-record-fixture.j
 const early = "6".repeat(40);
 const head = "2".repeat(40);
 const merge = "b".repeat(40);
-const landed = new Map([[merge, [head]]]);
+const landed = { covering: new Map([[merge, [head]]]), before: new Map() };
 const bora = agent("bora");
 
 type Verdict = "approve" | "problem";
@@ -52,7 +52,7 @@ describe("an approval said on another record (pli_46e2931a)", () => {
     give();
     expect([holding(), look()]).toEqual([[], []]);
     expect(approvalsBeside(room.ledger, room.record(work), landed)).toEqual([
-      { by: orin, commit: head, counts: true, on: review },
+      { by: orin, commit: head, counts: true, before: false, on: review },
     ]);
   });
 
@@ -62,7 +62,7 @@ describe("an approval said on another record (pli_46e2931a)", () => {
     give();
     expect(holding()).toEqual([]);
     expect(approvalsBeside(room.ledger, room.record(work), landed)).toEqual([
-      { by: orin, commit: merge, counts: true, on: review },
+      { by: orin, commit: merge, counts: true, before: false, on: review },
     ]);
   });
 
@@ -189,7 +189,7 @@ describe("an approval said on another record (pli_46e2931a)", () => {
     judge(work, orin, head, "approve");
     give();
     expect(approvalsBeside(room.ledger, room.record(work), landed)).toEqual([
-      { by: orin, commit: head, counts: true, on: null },
+      { by: orin, commit: head, counts: true, before: false, on: null },
     ]);
   });
 });
@@ -202,7 +202,7 @@ describe("the approval found by the commit it names", () => {
     give();
     expect(holding()).toEqual([]);
     expect(approvalsBeside(room.ledger, room.record(work), landed)).toEqual([
-      { by: orin, commit: head, counts: true, on: null },
+      { by: orin, commit: head, counts: true, before: false, on: null },
     ]);
   });
 

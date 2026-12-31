@@ -8,6 +8,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -126,7 +127,7 @@ class Host {
     mentioned: () => undefined,
     unrecorded: () => undefined,
     newItemId: () => id(this.next++),
-    landed: async () => ({ landed: new Map(), misses: new Map() }),
+    landed: async () => ({ landed: NOTHING_LANDED, misses: new Map() }),
     joinFailure: () => null,
     sessionDigest: async (sessionId) => {
       this.digests.push(sessionId);

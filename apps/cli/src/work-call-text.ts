@@ -75,11 +75,11 @@ function result(
 ): string {
   const { commit } = record.result!;
   const reviews = approvalsBeside(ledger, record, landed).map((beside) => {
-    const { by, commit: approved, counts, on } = beside;
+    const { by, commit: approved, counts, before, on } = beside;
     if (approved === null)
       return `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`;
     const where = on === null ? "" : ` in ${on}`;
-    return `${nameOf(by)} approved ${approved}${where}${counts && approved !== commit ? ", which it lands" : ""}`;
+    return `${nameOf(by)} approved ${approved}${where}${counts && approved !== commit ? ", which it lands" : before ? ", which had landed before it" : ""}`;
   });
   // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
   const held = unapprovedWords(ledger, record, commit, landed);
