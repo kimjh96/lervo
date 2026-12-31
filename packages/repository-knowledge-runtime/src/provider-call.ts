@@ -20,6 +20,7 @@ import { recordKnowledgeWorkerMeasurement } from "./knowledge-worker-measurement
 import type { SemanticReviewContextDocument, ReviewContextSkip } from "./review-context.js";
 import type { ConvergenceAssignmentAuthority } from "./workforce.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
+import { PROVIDER_CALL_POLL_MILLISECONDS } from "./provider-call-poll.js";
 import { readProviderReviewCache, storeProviderReviewCache } from "./provider-review-cache.js";
 import {
   abandonProviderCallOnUpgrade,
@@ -74,7 +75,7 @@ export async function withKnowledgeProviderAdmission<T>(input: {
       .finally(() => {
         polling = null;
       });
-  }, 1_000);
+  }, PROVIDER_CALL_POLL_MILLISECONDS);
   timer.unref();
   let endUpgradeWatch = async (): Promise<void> => undefined;
   const endPolling = async () => {
