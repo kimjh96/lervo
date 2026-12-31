@@ -20,6 +20,7 @@ import {
   ignoredPathJudge,
   reincluded,
 } from "./repository-snapshot-ignored.js";
+import { writesDigest, type CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
@@ -93,7 +94,7 @@ const nameOrder: { compare(left: string, right: string): number } =
 export async function captureRepositorySnapshot(
   repositoryRoot: string,
   policy: RepositorySnapshotPolicy = defaultRepositorySnapshotPolicy,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   return captureRepositorySnapshotWithCache({
     repositoryRoot,
     policy,
@@ -114,6 +115,16 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
+/** The files with the revision that names their bytes, and what names the writes to them. */
+function named(
+  files: Readonly<Record<string, string>>,
+  entries: ReadonlyMap<string, CachedSnapshotEntry>,
+): Pick<CapturedRepositorySnapshot, "revision" | "files" | "writes"> {
+  const paths = Object.keys(files).sort();
+  const revision = sha256(JSON.stringify(paths.map((path) => [path, files[path]])));
+  return { revision, files, writes: writesDigest(paths, entries) };
+}
+
 /**
  * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
  * every file (`cold`).
@@ -131,7 +142,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   previous: SnapshotCaptureState | undefined;
   readFile: RepositorySnapshotFileReader;
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
-}): Promise<{ snapshot: RepositorySnapshot; state: SnapshotCaptureState }> {
+}): Promise<{ snapshot: CapturedRepositorySnapshot; state: SnapshotCaptureState }> {
   const resolvedPolicy = resolveRepositorySnapshotPolicy(input.policy);
   const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
@@ -372,15 +383,8 @@ export async function captureRepositorySnapshotWithCache(input: {
       fault: "git_head_changed",
     });
   checkDeadline();
-  const canonicalEntries = Object.keys(files)
-    .sort()
-    .map((path) => [path, files[path]]);
   return {
-    snapshot: {
-      revision: sha256(JSON.stringify(canonicalEntries)),
-      files,
-      ...coordinates,
-    },
+    snapshot: { ...named(files, nextEntries), ...coordinates, head: head ?? null },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };
 }
