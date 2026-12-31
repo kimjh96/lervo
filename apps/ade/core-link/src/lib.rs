@@ -8,6 +8,7 @@
 //! the turns it holds.
 
 mod advertised;
+mod band;
 mod calls;
 mod changes;
 mod command_outgrew;

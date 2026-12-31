@@ -34,6 +34,7 @@ import { MainColumn } from "../../../src/app/MainColumn";
 import { MainView } from "../../../src/app/MainView";
 import { Sidebar } from "../../../src/app/Sidebar";
 import { TitleBar } from "../../../src/app/TitleBar";
+import { WaitingView } from "../../../src/app/WaitingView";
 import { useRoomStore } from "../../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
@@ -77,7 +78,7 @@ import { lateParts } from "./late-parts";
 import { grownAbove } from "./grown-above";
 import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { OUTBOX, ownMessage } from "./own-message";
-import { failOpen, OpenFailurePlace } from "./pane-failure";
+import { failChange, failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
 import { startedSession } from "./started-session";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
@@ -298,7 +299,7 @@ function render(view: string, content: ReactNode): void {
           <FrameBox>
             <Sidebar folded={false} />
             <MainColumn>
-              <ViewPresence view={view} firstArrives>
+              <ViewPresence view={view} firstArrives waiting={<WaitingView />}>
                 {content}
               </ViewPresence>
             </MainColumn>
@@ -391,6 +392,7 @@ const page = {
   showTeamRoom,
   readRoomToItsEnd,
   failOpen,
+  failChange,
   showWaitingReply,
   setStatuses,
   followRoomAnew,

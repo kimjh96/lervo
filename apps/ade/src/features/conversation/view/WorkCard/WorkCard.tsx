@@ -19,16 +19,16 @@ const KINDS: Readonly<Record<BackedWork["kind"], { id: string }>> = {
   other: { id: "conversation.work.kind.other" },
 };
 
-/** How the work stands now. */
-const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
+/** How the work stands now. Finished work has no word, so nothing marks it (rule_72fee0d3). */
+const STATUSES: Readonly<Record<BackedWork["status"], { id: string } | null>> = {
   open: { id: "conversation.work.status.open" },
-  done: { id: "conversation.work.status.done" },
+  done: null,
   dropped: { id: "conversation.work.status.dropped" },
-  approved: { id: "conversation.work.status.approved" },
+  approved: null,
   sent_back: { id: "conversation.work.status.sent_back" },
   waits: { id: "conversation.work.status.waits" },
-  taken: { id: "conversation.work.status.taken" },
-  answered: { id: "conversation.work.status.answered" },
+  taken: null,
+  answered: null,
 };
 
 /** How a status that names who has the move reads when that is the person in the conversation. */
@@ -38,7 +38,8 @@ const STATUSES_FOR_YOU: Readonly<Partial<Record<BackedWork["status"], { id: stri
 };
 
 /**
- * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an
+ * The work as the popover shows it: who gave it to whom, what it was, and how it stands now, unless
+ * it is finished, which the missing words say. Work an
  * agent gave itself names it once. A null party is the person in the conversation, as the core's
  * `work.read` answers it: it reads as "You", with no mark.
  */
@@ -64,7 +65,9 @@ export function WorkCard(props: { work: BackedWork }) {
     );
   };
   const commit = shortCommit(work.commit);
-  const statusCommit = shortCommit(work.statusCommit);
+  const status =
+    (work.statusAgentId === null ? STATUSES_FOR_YOU[work.status] : undefined) ??
+    STATUSES[work.status];
   return (
     <>
       <p className={styles.route}>
@@ -95,16 +98,15 @@ export function WorkCard(props: { work: BackedWork }) {
         </>
       )}
       <p className={styles.foot}>
-        <span>
-          <WithCommit commit={statusCommit}>
-            <FormattedMessage
-              {...((work.statusAgentId === null ? STATUSES_FOR_YOU[work.status] : undefined) ??
-                STATUSES[work.status])}
-              values={{ agent: nameOf(work.statusAgentId) }}
-            />
-          </WithCommit>
-        </span>
-        <span>{shortItem(work.itemId)}</span>
+        {/* motion: Fixed parts */}
+        {status === null ? null : (
+          <span>
+            <WithCommit commit={shortCommit(work.statusCommit)}>
+              <FormattedMessage {...status} values={{ agent: nameOf(work.statusAgentId) }} />
+            </WithCommit>
+          </span>
+        )}
+        <span className={styles.number}>{shortItem(work.itemId)}</span>
       </p>
     </>
   );
