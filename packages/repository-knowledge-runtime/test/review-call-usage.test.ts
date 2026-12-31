@@ -50,6 +50,12 @@ const UNKNOWN = {
   reasonCode: "knowledge_usage_unavailable",
   usage: null,
 };
+const DOCUMENT = {
+  path: "docs/rules.md",
+  role: "decision",
+  content: "# Rules\n",
+  contentHash: sha256("# Rules\n"),
+};
 const OBSERVED = { stage: TASK, status: "observed", usage: SPENT };
 
 let f: Awaited<ReturnType<typeof fixture>>;
@@ -71,7 +77,7 @@ type Answer = (signal: AbortSignal) => Promise<{ value: unknown; usage: typeof S
 /** One review call answered by `answer`, asked of the fixture's real stores unless replaced. */
 function review(
   answer: Answer,
-  options: { signal?: AbortSignal; events?: unknown } = {},
+  options: { signal?: AbortSignal; events?: unknown; documents?: readonly unknown[] } = {},
 ): ReturnType<typeof reviewKnowledgeJson> {
   vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValue({
     resolveObserved: (_request: unknown, signal: AbortSignal) => answer(signal),
@@ -108,7 +114,7 @@ function review(
     task: TASK,
     schema: providerOutputSchema({}),
     untrustedSourceData: {},
-    contextDocuments: [],
+    contextDocuments: (options.documents ?? []) as never,
     accept: (value: unknown) => value,
   });
 }
@@ -157,6 +163,15 @@ it.each([
     expect(recorded()).toEqual([expect.objectContaining(UNKNOWN)]);
   },
 );
+
+it("names the documents a call was given also when it failed", async () => {
+  const outcome = review(() => Promise.reject(new Error("exit 1")), { documents: [DOCUMENT] });
+  await expect(outcome).rejects.toThrow("exit 1");
+  const loaded = f.events.list({ limit: 10, types: ["document.loaded"] });
+  expect(loaded.map(({ payload }) => payload)).toEqual([
+    expect.objectContaining({ contentHash: DOCUMENT.contentHash }),
+  ]);
+});
 
 it("records what a call spent although the source moved before its answer", async () => {
   const outcome = review(async () => {
