@@ -1,12 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { readRepositoryFile } from "@lervo/context";
 import { afterEach, expect, it } from "vitest";
 
-import { captureRepositorySnapshot } from "../src/index.js";
+import {
+  captureRepositorySnapshot,
+  inspectManagedRepositoryChanges,
+  revisionWithinOneCheckout,
+} from "../src/index.js";
 import {
   captureRepositorySnapshotWithCache,
   defaultRepositorySnapshotPolicy,
@@ -72,8 +76,9 @@ it("names what Git ignores inside what its policy left out", async () => {
   expect((await captureRepositorySnapshot(root)).leftOut.ignored).toEqual(["vendor/out/"]);
 });
 
-it("gives a linked worktree of the same files the capture of its repository", async () => {
-  const root = await repository(["a.txt", "vendor/b.txt"]);
+/** A repository of these files with one commit, and a linked worktree of it. */
+async function linkedWorktree(files: readonly string[]) {
+  const root = await repository(files);
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], {
       cwd: root,
@@ -83,11 +88,55 @@ it("gives a linked worktree of the same files the capture of its repository", as
   const worktree = `${root}-linked`;
   roots.push(worktree);
   git("worktree", "add", "-q", "-b", "linked", worktree);
-  const { writes: _writes, ...expected } = await captureRepositorySnapshot(root);
-  const { writes: _own, ...linked } = await captureRepositorySnapshot(worktree);
+  return { root, worktree };
+}
+
+it("gives a linked worktree of the same files the capture of its repository", async () => {
+  const { root, worktree } = await linkedWorktree(["a.txt", "vendor/b.txt"]);
+  const { writes: _writes, gitEntry, ...expected } = await captureRepositorySnapshot(root);
+  const { writes: _own, gitEntry: named, ...linked } = await captureRepositorySnapshot(worktree);
   expect(linked).toEqual(expected);
+  expect(named).not.toBe(gitEntry);
   await put(worktree, "a.txt", "changed\n");
   expect((await captureRepositorySnapshot(worktree)).revision).not.toBe(expected.revision);
+});
+
+it.each<[string, (worktree: string) => Promise<void>]>([
+  [
+    "names another folder",
+    async (worktree) => {
+      const other = `${worktree}-other-git`;
+      roots.push(other);
+      execFileSync("git", ["clone", "-q", "--bare", worktree, other]);
+      execFileSync("git", ["--git-dir", other, "config", "core.bare", "false"]);
+      await put(worktree, ".git", `gitdir: ${other}\n`);
+    },
+  ],
+  ["is gone", (worktree) => rm(resolve(worktree, ".git"))],
+  [
+    "became a folder",
+    async (worktree) => {
+      await rename(resolve(worktree, ".git"), resolve(worktree, "vendor/git-file"));
+      execFileSync("git", ["init", "-q"], { cwd: worktree });
+    },
+  ],
+])("names the Git file of a worktree as changed once it %s", async (_how, change) => {
+  const { worktree } = await linkedWorktree(["a.txt", "vendor/b.txt"]);
+  const revision = revisionWithinOneCheckout((root) => captureRepositorySnapshot(root));
+  const before = await captureRepositorySnapshot(worktree);
+  expect([await revision(worktree), await revision(worktree)]).toEqual([
+    before.revision,
+    before.revision,
+  ]);
+
+  await change(worktree);
+  const after = await captureRepositorySnapshot(worktree);
+  expect(after.revision).toBe(before.revision);
+  expect(inspectManagedRepositoryChanges({ before, after, managedChanges: [] })).toMatchObject({
+    changedPaths: [".git"],
+    unmanagedPaths: [".git"],
+  });
+  expect(await revision(worktree)).not.toBe(before.revision);
 });
 
 it("leaves the Git file out of a capture that starts from hashes that hold it", async () => {
