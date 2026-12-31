@@ -8,6 +8,7 @@ import type { ManagedProjectVerifier } from "./provider-run-types.js";
 import { runRequiredProjectVerifications } from "./project-verification.js";
 import {
   captureRepositorySnapshot,
+  changedRepositoryPaths,
   type CaptureRepositorySnapshot,
 } from "./repository-snapshot.js";
 import type { ManagedEventSpec } from "./telemetry.js";
@@ -129,6 +130,7 @@ export async function verifyWorkspaceIntegrationCandidate(input: {
   ]);
   if (
     after.revision !== before.revision ||
+    changedRepositoryPaths(before, after).length > 0 ||
     inspectedAfter.targetCommit !== input.plan.targetBeforeCommit ||
     inspectedAfter.workspace.status !== "present" ||
     inspectedAfter.workspace.headCommit !== candidateCommit ||

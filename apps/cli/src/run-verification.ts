@@ -1,4 +1,8 @@
-import { captureRepositorySnapshot, type ManagedProjectVerifier } from "@lervo/orchestrator";
+import {
+  captureRepositorySnapshot,
+  revisionWithinOneCheckout,
+  type ManagedProjectVerifier,
+} from "@lervo/orchestrator";
 import type { ArtifactStore } from "@lervo/storage-contract";
 import { loadVerificationSuite, runVerificationSuite } from "@lervo/verification";
 import { prepareResearchVerificationEnvironment } from "./research-verification-environment.js";
@@ -44,8 +48,9 @@ export async function prepareRunVerification(input: {
             suite,
             repositoryRoot,
             repositoryRevision,
-            captureRepositoryRevision: async (root) =>
-              (await captureRepositorySnapshot(root)).revision,
+            captureRepositoryRevision: revisionWithinOneCheckout((root) =>
+              captureRepositorySnapshot(root),
+            ),
             artifactStore: input.artifactStore,
             ...(signal === undefined ? {} : { signal }),
           },

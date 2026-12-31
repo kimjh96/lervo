@@ -7,6 +7,7 @@ import {
   snapshotLimitExceeded,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
+import { repositoryRevision } from "./repository-snapshot-changes.js";
 import { requireRealDirectory } from "./repository-snapshot-root.js";
 export {
   defaultRepositorySnapshotPolicy,
@@ -14,7 +15,11 @@ export {
   RepositorySnapshotError,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
-import { repositorySnapshotGitHead, snapshotCoordinates } from "./repository-snapshot-git.js";
+import {
+  GIT_ENTRY,
+  repositorySnapshotGitHead,
+  snapshotCoordinates,
+} from "./repository-snapshot-git.js";
 import {
   freshIgnoredPaths,
   ignoredBy,
@@ -39,6 +44,11 @@ export interface RepositorySnapshot {
   commits?: Readonly<Record<string, string>>;
   /** The commits a merge still waiting for its own commit was bringing in; absent without one. */
   mergeHeads?: readonly string[];
+  /**
+   * What stands at the top as Git's own entry, which `files` and the revision leave out; null
+   * without one. In a linked worktree it names the Git folder, so it differs between checkouts.
+   */
+  gitEntry?: string | null;
 }
 
 export type CaptureRepositorySnapshot = (
@@ -78,12 +88,6 @@ function sha256(value: string | Uint8Array): string {
 }
 
 /**
- * Git's own entry at the top of a checkout: a folder, or in a linked worktree a file that names one.
- * No capture holds it, so equal files have equal revisions in a repository and its worktrees.
- */
-const GIT_ENTRY = ".git";
-
-/**
  * Files a capture reads at once. A read that is running when the deadline passes still finishes,
  * so this also bounds how long a rejection can lag the deadline on a slow disk.
  */
@@ -120,9 +124,11 @@ function named(
   files: Readonly<Record<string, string>>,
   entries: ReadonlyMap<string, CachedSnapshotEntry>,
 ): Pick<CapturedRepositorySnapshot, "revision" | "files" | "writes"> {
-  const paths = Object.keys(files).sort();
-  const revision = sha256(JSON.stringify(paths.map((path) => [path, files[path]])));
-  return { revision, files, writes: writesDigest(paths, entries) };
+  return {
+    revision: repositoryRevision(files),
+    files,
+    writes: writesDigest(Object.keys(files).sort(), entries),
+  };
 }
 
 /**
@@ -391,6 +397,8 @@ export async function captureRepositorySnapshotWithCache(input: {
 
 export {
   changedRepositoryPaths,
+  entriesOfCheckout,
   inspectManagedRepositoryChanges,
+  revisionWithinOneCheckout,
   type ManagedRepositoryChangeInspection,
 } from "./repository-snapshot-changes.js";
