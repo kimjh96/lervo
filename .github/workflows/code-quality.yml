@@ -308,9 +308,17 @@ jobs:
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-deny@0.22.0
-      - name: Check the ADE
+      # The three parts of `pnpm ade:check`. The test shards run the ADE's tests, so only a run
+      # without shards runs them here (ADR-1183).
+      - name: Build the ADE's interface and check its size
         if: env.REUSED_RUN == ''
-        run: pnpm ade:check
+        run: pnpm --filter @lervo/ade run check:interface
+      - name: Run the ADE's tests where no shard does
+        if: env.REUSED_RUN == '' && needs.plan.outputs.coverage != 'full'
+        run: pnpm --filter @lervo/ade run test
+      - name: Check the ADE's shell
+        if: env.REUSED_RUN == ''
+        run: pnpm --filter @lervo/ade run check:shell
       - name: Check the design system catalog
         if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/catalog run check

@@ -14,7 +14,9 @@
   ],
   "scripts": {
     "build": "pnpm --filter @lervo/design-tokens --filter @lervo/ui typecheck && node ../../scripts/distribution/compile.mjs --project tsconfig.json && vite build && node ../../scripts/distribution/mark-build-output.mjs .",
-    "check": "pnpm build && node scripts/check-bundle-size.mjs && pnpm test && cargo fmt --all --check && node scripts/with-shared-target.mjs cargo clippy --workspace --all-targets --locked -- -D warnings && node scripts/with-shared-target.mjs cargo test --workspace --locked && cargo deny check",
+    "check": "pnpm check:interface && pnpm test && pnpm check:shell",
+    "check:interface": "pnpm build && node scripts/check-bundle-size.mjs",
+    "check:shell": "cargo fmt --all --check && node scripts/with-shared-target.mjs cargo clippy --workspace --all-targets --locked -- -D warnings && node scripts/with-shared-target.mjs cargo test --workspace --locked && cargo deny check",
     "dev": "vite",
     "tauri": "node scripts/with-shared-target.mjs tauri",
     "bundle": "node scripts/bundle-app.mjs",

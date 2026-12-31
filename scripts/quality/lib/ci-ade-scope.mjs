@@ -96,6 +96,16 @@ function parseUnits(value) {
   }
 }
 
+/**
+ * The units whose tests are the ADE's own, which `pnpm ade:check` runs too. A run that verifies the
+ * ADE selects them in its test shards, so its "ADE checks" job runs none of them again (ADR-1183).
+ */
+export const ADE_TESTED_UNITS = Object.freeze([
+  "apps/ade",
+  "packages/design-tokens",
+  "packages/ui",
+]);
+
 /** The ADE jobs of Code quality, all of which a run needs for a verdict on the ADE. */
 export const ADE_JOB_NAMES = Object.freeze([
   "ADE checks",
