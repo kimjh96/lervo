@@ -127,7 +127,8 @@ export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.
  * that opens or closes moves its margins with its size, so they never jump when it mounts or
  * unmounts. `keeps` names what it holds along a line: each keeps the width it has now until the move
  * ends, so words that shorten to their room are uncovered whole instead of being cut anew in every
- * frame. Nothing moves under reduced motion, without the Web Animations API, or when the sizes match.
+ * frame. Nothing moves under reduced motion, without the Web Animations API, or when the sizes match,
+ * unless the space must be held at that size.
  */
 export function moveSpace(
   element: HTMLElement,
@@ -143,7 +144,10 @@ export function moveSpace(
   },
 ): Animation | null {
   if (reducedMotion() || typeof element.animate !== "function") return null;
-  if (Math.abs(move.from - move.to) < 0.5) return null;
+  const same = (one: number, other: number) => Math.abs(one - other) < 0.5;
+  // Old content that still lays out would spread to its full size with nothing to hold the space.
+  const spreads = () => move.hold && !same(sizeOf(element, move.axis), move.to);
+  if (same(move.from, move.to) && !spreads()) return null;
   const block = move.axis === "block";
   const frame = (size: number, margins: Margins | undefined) => ({
     [block ? "height" : "width"]: `${size}px`,

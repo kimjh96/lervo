@@ -1,6 +1,5 @@
 // The plan phase of the knowledge store migration (migration.md "Phases", step 1). It reads the
-// base branch, open publication pull requests, this host's learned-skill records and capture
-// queue, and the store; it changes nothing in the repository or the checkout.
+// base branch, open publication pull requests, this host's capture queue, and the store; it changes nothing in the repository or the checkout.
 import { loadDocumentRegistry } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -8,7 +7,6 @@ import {
   knowledgeStoreMigrationItemId,
   knowledgeStoreMigrationPlan,
   knowledgeRuleTitle,
-  knowledgeSkillSummary,
   listDurableInstructionCandidates,
   sha256,
   type KnowledgeItemKind,
@@ -26,7 +24,6 @@ import {
 import { checkoutKnowledgeBlockers } from "./knowledge-store-migration-checkout.js";
 import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
 import {
-  GIT_SYMLINK_MODE,
   changedPaths,
   fetchRemoteRevision,
   fetchRevision,
@@ -36,16 +33,9 @@ import {
 } from "./knowledge-store-migration-git.js";
 import { planHistory, planInboundLinks } from "./knowledge-store-migration-planned-git.js";
 import { untrackedLervoRecords } from "./knowledge-store-migration-untracked-records.js";
-import { readPracticeState } from "./practice-store.js";
 
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
-export const INVENTORY_ROOTS = [
-  ".lervo",
-  "docs/instructions/generated",
-  "docs/knowledge",
-  ".agents/skills",
-  ".claude/skills",
-];
+export const INVENTORY_ROOTS = [".lervo", "docs/instructions/generated", "docs/knowledge"];
 
 export interface KnowledgeStoreMigrationPlanning {
   plan: KnowledgeStoreMigrationPlan;
@@ -62,7 +52,7 @@ export interface KnowledgeStoreMigrationPlanning {
 interface PlanningInput {
   /** The checkout whose base branch moves. */
   repositoryRoot: string;
-  /** Where this host keeps the checkout's Lervo state: learned-skill records and the queue. */
+  /** Where this host keeps the checkout's Lervo state: the capture queue. */
   evidenceRoot: string;
   storage: KnowledgeStoreStorage;
   forge: KnowledgeStoreMigrationForge;
@@ -79,16 +69,6 @@ interface Located {
   revision: string | null;
 }
 
-/**
- * Which learned skills Lervo generated: those this host's practice state records with the same
- * content hash. ADR-0694 retired the Hub, so this host's records are the only ones; a skill no
- * record proves is user-owned and stays.
- */
-async function generatedSkillHashes(evidenceRoot: string): Promise<Map<string, string>> {
-  const state = await readPracticeState(evidenceRoot);
-  return new Map(state.generated.map((skill) => [skill.path, skill.versionHash]));
-}
-
 /** Paths under the publication root the document registry records as Lervo-generated. */
 async function generatedDocumentPaths(repositoryRoot: string): Promise<Set<string>> {
   const registry = await loadDocumentRegistry(repositoryRoot).catch(() => null);
@@ -98,19 +78,12 @@ async function generatedDocumentPaths(repositoryRoot: string): Promise<Set<strin
   return paths;
 }
 
-/** A skill moves whole or not at all: its directory holds only `SKILL.md`. */
-function skillDirectoryOnlyHoldsSkill(path: string, entries: readonly GitTreeEntry[]): boolean {
-  const directory = path.slice(0, -"SKILL.md".length);
-  return entries.every((entry) => !entry.path.startsWith(directory) || entry.path === path);
-}
-
 function classify(
   entries: readonly GitTreeEntry[],
   input: { generatedDocuments: Set<string>; revision: string; from: KnowledgeStoreMigrationSource },
   blockers: KnowledgeStoreMigrationBlocker[],
-): { located: Located[]; skillCandidates: Located[] } {
+): Located[] {
   const located: Located[] = [];
-  const skillCandidates: Located[] = [];
   for (const entry of entries) {
     const decision = knowledgeStoreMigrationDecision(entry.path);
     if (decision === null || decision.decision === "stays") continue;
@@ -120,18 +93,10 @@ function classify(
       continue;
     }
     const item = { entry, kind: decision.kind, from: input.from, revision: input.revision };
-    if (decision.decision === "moves") located.push(item);
-    else if (decision.kind === "learned_skill") {
-      if (
-        entry.path.startsWith(".agents/skills/") &&
-        entry.path.endsWith("/SKILL.md") &&
-        entry.mode !== GIT_SYMLINK_MODE &&
-        skillDirectoryOnlyHoldsSkill(entry.path, entries)
-      )
-        skillCandidates.push(item);
-    } else if (input.generatedDocuments.has(entry.path)) located.push(item);
+    if (decision.decision === "moves" || input.generatedDocuments.has(entry.path))
+      located.push(item);
   }
-  return { located, skillCandidates };
+  return located;
 }
 
 /** Files the move would take that the remote's base holds and the checkout's own base lacks. */
@@ -206,8 +171,7 @@ async function publicationChanges(
         headRevision: pull.headRevision,
       };
       located.push(
-        ...classify(entries, { generatedDocuments, revision: pull.headRevision, from }, blockers)
-          .located,
+        ...classify(entries, { generatedDocuments, revision: pull.headRevision, from }, blockers),
       );
     } catch {
       blockers.push({
@@ -227,11 +191,7 @@ async function publicationChanges(
 }
 
 function titleOf(kind: KnowledgeItemKind, bytes: Uint8Array): string | null {
-  if (kind !== "owner_rule" && kind !== "learned_skill") return null;
-  const text = new TextDecoder("utf8").decode(bytes);
-  return kind === "owner_rule"
-    ? knowledgeRuleTitle(text)
-    : (knowledgeSkillSummary(text)?.name ?? null);
+  return kind === "owner_rule" ? knowledgeRuleTitle(new TextDecoder("utf8").decode(bytes)) : null;
 }
 
 /** Plans one repository's move; `blockers` lists every reason it cannot apply as planned. */
@@ -262,8 +222,7 @@ export async function collectKnowledgeStoreMigrationPlan(
     fetched.local ? new Set(baseEntries.map((entry) => entry.path)) : null,
   );
   const byPath = new Map<string, Located>();
-  for (const item of [...base.located, ...base.skillCandidates, ...publication.located])
-    byPath.set(item.entry.path, item);
+  for (const item of [...base, ...publication.located]) byPath.set(item.entry.path, item);
   for (const path of publication.deleted) byPath.delete(path);
   const blobs = await readBlobs(
     input.repositoryRoot,
@@ -285,7 +244,6 @@ export async function collectKnowledgeStoreMigrationPlan(
     blobs.set(blob, Buffer.from(bytes));
     byPath.set(path, { entry: { path, blob }, kind, from: { source: "checkout" }, revision: null });
   }
-  const generatedSkills = await generatedSkillHashes(input.evidenceRoot);
   const items: KnowledgeStoreMigrationItem[] = [];
   const contents = new Map<string, Uint8Array>();
   const seen = new Map<string, string>();
@@ -293,8 +251,6 @@ export async function collectKnowledgeStoreMigrationPlan(
     const { entry, kind } = located;
     const bytes = new Uint8Array(blobs.get(entry.blob) ?? Buffer.alloc(0));
     const contentHash = sha256(bytes);
-    // A skill moves only where a record proves Lervo generated these exact bytes.
-    if (kind === "learned_skill" && generatedSkills.get(entry.path) !== contentHash) continue;
     const itemId = knowledgeStoreMigrationItemId(kind, entry.path);
     if (itemId === null) {
       blockers.push({ code: "knowledge_store_migration_item_unidentifiable", path: entry.path });
@@ -310,8 +266,6 @@ export async function collectKnowledgeStoreMigrationPlan(
     }
     seen.set(itemId, entry.path);
     contents.set(contentHash, bytes);
-    const skillLink =
-      kind === "learned_skill" ? `.claude/skills/${entry.path.split("/")[2]}` : undefined;
     items.push({
       itemId,
       kind,
@@ -320,10 +274,7 @@ export async function collectKnowledgeStoreMigrationPlan(
       byteCount: bytes.byteLength,
       title: titleOf(kind, bytes),
       from: located.from,
-      companions:
-        skillLink !== undefined && baseEntries.some((other) => other.path === skillLink)
-          ? [skillLink]
-          : [],
+      companions: [],
     });
   }
   blockers.push(

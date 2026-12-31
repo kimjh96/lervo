@@ -11,7 +11,6 @@ import { holdRepository, releaseRepositoryHold } from "@lervo/repository-registr
 import { writeCiReadingState } from "../src/owner-rule-ci-runs.js";
 import { convergenceSourceFingerprint } from "../src/source-fingerprint.js";
 import { writeResidentCycleState } from "../src/resident-cycle-state.js";
-import { PRACTICE_ROOT } from "../src/practice-store.js";
 import { recordKnowledgeResidentHealth } from "../src/resident-health.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { clearOfFenceTimeWindowBoundary, fixture } from "./fixture.js";
@@ -202,30 +201,7 @@ it("changes when the reading of a day's CI runs ends, and not while it fails (AD
   );
 });
 
-it("keys an unreadable practice state by its file, with no clock window to wake for (ADR-0602)", async () => {
-  const f = await fixture();
-  fixtures.push(f);
-  const start = Date.parse("2026-11-19T01:00:00.000Z");
-  vi.useFakeTimers({ toFake: ["Date"] });
-  try {
-    vi.setSystemTime(start);
-    const observe = () =>
-      convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
-    await mkdir(resolve(f.root, PRACTICE_ROOT), { recursive: true });
-    await writeFile(resolve(f.root, PRACTICE_ROOT, "state.json"), "{not json");
-    const broken = await observe();
-    // Only the UTC day boundary remains; the unreadable file adds no wake of its own.
-    expect(broken.localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z"));
-    vi.setSystemTime(start + 3 * 60 * 60_000);
-    expect((await observe()).fingerprint).toBe(broken.fingerprint);
-    await writeFile(resolve(f.root, PRACTICE_ROOT, "state.json"), "{still not json, longer");
-    expect((await observe()).fingerprint).not.toBe(broken.fingerprint);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it("keeps an unchanged repository's fence across 30 minutes and wakes for due practice (ADR-0595)", async () => {
+it("keeps an unchanged repository's fence across 30 minutes and wakes for the next day (ADR-0595)", async () => {
   const f = await fixture();
   fixtures.push(f);
   const start = Date.parse("2026-11-19T01:00:00.000Z");
@@ -236,34 +212,10 @@ it("keeps an unchanged repository's fence across 30 minutes and wakes for due pr
       convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
     const first = await observe();
     vi.setSystemTime(start + 45 * 60_000);
-    // No practice work waits, so no clock window forces a full cycle.
+    // No clock window forces a full cycle.
     expect((await observe()).fingerprint).toBe(first.fingerprint);
-    await mkdir(resolve(f.root, PRACTICE_ROOT), { recursive: true });
-    await writeFile(
-      resolve(f.root, PRACTICE_ROOT, "state.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        works: [{ workDigest: "w1", observedAt: new Date(start + 50 * 60_000).toISOString() }],
-        evidence: [],
-        candidates: [],
-        generated: [],
-        shapes: [],
-        assessed: [],
-        funnel: [],
-      }),
-    );
-    const pending = await observe();
-    expect(pending.localWakeAt).toBe(start + 80 * 60_000);
-    vi.setSystemTime(start + 79 * 60_000);
-    expect((await observe()).fingerprint).toBe(pending.fingerprint);
-    // The quiet period ends: the fence changes once, then stays put while the work waits.
-    vi.setSystemTime(start + 80 * 60_000);
-    const due = await observe();
-    expect(due.fingerprint).not.toBe(pending.fingerprint);
-    vi.setSystemTime(start + 120 * 60_000);
-    expect((await observe()).fingerprint).toBe(due.fingerprint);
     // A new UTC day changes the fence once, for the daily skill usage window.
-    expect(due.localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z"));
+    expect(first.localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z"));
     // ADR-0597: a resident's offset delays that wake, and the day key rolls over with it.
     const offset = 9 * 60_000;
     const shifted = () =>

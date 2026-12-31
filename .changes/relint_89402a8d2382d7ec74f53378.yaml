@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89402a8d2382d7ec74f53378"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Each part of the owner-turn work makes the calls its own bound allows, so the review of the rules in force is no longer held back by the scope step"

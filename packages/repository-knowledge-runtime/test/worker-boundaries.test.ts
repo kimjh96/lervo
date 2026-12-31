@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { AGENT_MEMORY_QUEUE } from "../src/agent-memory-queue.js";
+import { PUSHED_HEADS } from "../src/agent-memory-pushed-heads.js";
 import {
   OWNER_TURN_STEP_FAILURES_PATH,
   readOwnerTurnStepFailures,
@@ -127,8 +127,8 @@ describe("what owner-turn work could not keep", () => {
 
   it("is said by a host that does not own convergence", { timeout: 60_000 }, async () => {
     const f = await unkeepable();
-    await mkdir(resolve(f.root, AGENT_MEMORY_QUEUE), { recursive: true });
-    await writeFile(resolve(f.root, AGENT_MEMORY_QUEUE, "queued.json"), "{}");
+    await mkdir(resolve(f.root, PUSHED_HEADS), { recursive: true });
+    await writeFile(resolve(f.root, PUSHED_HEADS, "queued.json"), "{}");
     const outcome = await cycle(f, {
       owner: async () => ({ role: "waiting", reason: "another_host", holder: null }) as never,
       ...toAnotherRepository(() => memory.ran),

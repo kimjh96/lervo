@@ -2,6 +2,7 @@ import type { BigIntStats, Dirent } from "node:fs";
 import { sep } from "node:path";
 
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
+import { inOneOrder } from "./one-order.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -72,9 +73,6 @@ export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<Scan
 type ScanWalkMode = "concurrent" | "sequential";
 
 async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<ScanWalk> {
-  // The default collator orders names exactly as `localeCompare` without arguments, which the
-  // sequential walk used, and is faster to reuse.
-  const nameOrder = new Intl.Collator();
   let walkedFiles = 0;
   let failed = false;
 
@@ -96,7 +94,7 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
     }
     const steps: ScanWalkStep[] = [{ kind: "listing", directory, entries: listed }];
     // A sorted copy: the listing is shared with whoever observed it first.
-    const entries = [...listed].sort((left, right) => nameOrder.compare(left.name, right.name));
+    const entries = [...listed].sort((left, right) => inOneOrder(left.name, right.name));
     if (mode === "sequential") {
       for (const entry of entries) {
         if (stopped()) break;

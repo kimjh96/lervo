@@ -62,7 +62,7 @@ jobs:
       testedBase: ${{ steps.merge.outputs.testedBase }}
       base: ${{ steps.plan.outputs.baseRevision }}
       commitHead: ${{ steps.plan.outputs.commitHead }}
-      distribution: ${{ steps.distribution.outputs.required }}
+      distribution: ${{ steps.plan.outputs.distribution }}
       # ADR-0800: whether the ADE jobs run inside this required check.
       ade: ${{ steps.plan.outputs.ade }}
       tree: ${{ steps.reuse.outputs.tree }}
@@ -132,23 +132,11 @@ jobs:
           # and a push to main the newest earlier main commit that passed (ADR-1044).
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-plan.mjs
-      - name: Plan distribution verification
-        id: distribution
-        shell: bash
-        run: |
-          required=false
-          if [ '${{ steps.plan.outputs.coverage }}' = full ]; then
-            # Without pending intent, a pull request is what main will reuse, so it verifies distribution too.
-            if [ '${{ github.event_name }}' = workflow_dispatch ] || [ '${{ github.event_name }}' = schedule ] || { { [ '${{ github.event_name }}' = push ] || [ '${{ github.event_name }}' = pull_request ]; } && ! compgen -G '.changes/*.yaml' > /dev/null; }; then
-              required=true
-            fi
-          fi
-          echo "required=${required}" >>"${GITHUB_OUTPUT}"
       - name: Plan reuse of identical verified content
         id: reuse
         env:
           COVERAGE: ${{ steps.plan.outputs.coverage }}
-          DISTRIBUTION_REQUIRED: ${{ steps.distribution.outputs.required }}
+          DISTRIBUTION_REQUIRED: ${{ steps.plan.outputs.distribution }}
           ADE_REQUIRED: ${{ steps.plan.outputs.ade }}
           RELEASE_METADATA: ${{ steps.plan.outputs.releaseMetadata }}
           GH_TOKEN: ${{ github.token }}
@@ -335,7 +323,9 @@ jobs:
   # pass after them met the 15 minutes (PR #2238). The reply card's and questions' checks run on a
   # fourth: they had come to 473 to 506 s of the 795 to 837 s the layout checks took, and the job
   # was cut off at the 15 minutes (PR #2663 and PR #2623). What a reader's scrolling meets runs on a
-  # fifth: the conversation's checks had come to 793 to 883 s in 27 runs (pli_defd22d1).
+  # fifth: the conversation's checks had come to 793 to 883 s in 27 runs (pli_defd22d1). What comes
+  # to the live end runs on a sixth: those scenes took 419 s of the conversation's, which the 15
+  # minutes cut off (PR #3219).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
@@ -345,13 +335,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [layout, questions, conversation, reading, motion]
+        suite: [layout, questions, conversation, live-end, reading, motion]
         include:
           - suite: layout
             minutes: 15
           - suite: questions
             minutes: 15
           - suite: conversation
+            minutes: 15
+          - suite: live-end
             minutes: 15
           - suite: reading
             minutes: 15

@@ -26,14 +26,13 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { keepsMeasuresApart, PRIVATE_STORE } from "./opened-shell.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
-/** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
-const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
 /** What each `--core` adds to the scripted core's arguments. */
 const CORES = {
@@ -91,7 +90,7 @@ if (!Number.isInteger(frames) || frames < 1 || !(everyMs >= 0)) fail("bad --fram
 const shell = options.shell;
 if (!existsSync(shell)) fail(`no shell at ${shell}`);
 // An older shell would open the page in the user's own WebKit store, so it never opens.
-if (!readFileSync(shell).includes(PRIVATE_STORE))
+if (!keepsMeasuresApart(shell))
   fail(`${shell} predates captures kept apart from the user's window; capture a newer build`);
 
 // The scripted core comes from the shared build cache, so once its arguments and shell pass, the
@@ -113,11 +112,14 @@ mkdirSync(options.out, { recursive: true });
 const { state, close } = await serveScriptedCore(scriptedCore, ...CORES[options.core]);
 const reportPath = join(state, "report.json");
 const window = spawn(shell, [], {
-  env: environment({
-    LERVO_SESSION_HOST_DIR: state,
-    LERVO_ADE_MEASURE: scenario,
-    LERVO_ADE_MEASURE_OUT: reportPath,
-  }),
+  env: environment(
+    {
+      LERVO_SESSION_HOST_DIR: state,
+      LERVO_ADE_MEASURE: scenario,
+      LERVO_ADE_MEASURE_OUT: reportPath,
+    },
+    shell,
+  ),
   stdio: ["ignore", "ignore", "pipe"],
 });
 // The end of what the shell wrote to stderr, which a failed capture shows.

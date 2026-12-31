@@ -205,6 +205,21 @@ describe("how far the plan follows a change (ADR-1159)", () => {
   );
 });
 
+describe("where the plan asks for the distribution checks (ADR-1162)", () => {
+  const first = (options) => plan({ attempt: 1, base: revisions.unrelated, ...options });
+
+  it("leaves them to the landing for a head that lands through one", async () => {
+    expect((await first({ headRef: "remi/some-fix" })).outputs.distribution).toBe("false");
+  });
+
+  it.each(["landing/7-abc", "lervo/release-cli", "lervo/main-guard/revert-7", ""])(
+    "asks for them on the branch %j, whose own pass reaches main",
+    async (headRef) => {
+      expect((await first({ headRef })).outputs.distribution).toBe("true");
+    },
+  );
+});
+
 describe("the plan step on a rerun (ADR-1035)", () => {
   it("verifies only what main changed since the pass", async () => {
     const { code, calls, outputs, text } = await plan({
@@ -324,6 +339,11 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       expect(code).toBe(0);
       expect(outputs).toMatchObject({ coverage: "full", testSelection: "full" });
     }
+  });
+
+  it("asks for the distribution checks (ADR-1162)", async () => {
+    const { outputs } = await push({ headRef: "", passedPushes: [revisions.unrelated] });
+    expect(outputs.distribution).toBe("true");
   });
 
   it("asks nothing for a push to another branch", async () => {

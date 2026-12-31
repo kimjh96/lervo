@@ -77,7 +77,7 @@ const pagesThatDiffer = ({ missing, changed }) => {
  * Lands `live` over the saved rows, which the reader scrolled up to `stand`, and holds the entrances
  * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
  * row in view then stands from its place, how many rows above the view have yet to open, and which
- * rows stand in view before and at rest.
+ * rows stand in view before and at rest, and there again once the reader has been to the end.
  */
 const landOver = (page, theme, { saved, live }, stand) =>
   page.evaluate(
@@ -114,6 +114,8 @@ const landOver = (page, theme, { saved, live }, stand) =>
         await pause(limits.scrolled);
       }
       const first = inView();
+      // The dock floats over the list's end, so a row that starts under it is not one being read.
+      const dockTop = log().parentElement.lastElementChild.getBoundingClientRect().top;
       driver.resumeWith(after);
       // The rows mount within these frames, and each entrance is put back to its start.
       const moves = new Set();
@@ -139,14 +141,25 @@ const landOver = (page, theme, { saved, live }, stand) =>
       ).length;
       for (const move of moves) move.play();
       await pause(limits.watched);
+      const names = () =>
+        inView()
+          .toSorted((one, other) => one[1] - other[1])
+          .map(([name]) => name);
+      const rested = names();
+      const fromEnd = () => log().scrollHeight - log().clientHeight - log().scrollTop;
+      const away = fromEnd();
+      log().scrollBy(0, away);
+      await pause(limits.watched);
+      log().scrollBy(0, -away);
+      await pause(limits.scrolled);
       return {
         went: Math.max(...went),
         stayed,
         opensAbove,
         before: first.map(([name]) => name),
-        after: inView()
-          .toSorted((one, other) => one[1] - other[1])
-          .map(([name]) => name),
+        read: first.filter(([, top]) => top < dockTop).map(([name]) => name),
+        after: rested,
+        returned: names(),
       };
     },
     [
@@ -163,6 +176,12 @@ const landOver = (page, theme, { saved, live }, stand) =>
       },
     ],
   );
+
+/** Whether the rows of these names follow each other, with none left out. */
+const isWhole = (names) => {
+  const places = names.map((name) => Number(name.slice("Row ".length)));
+  return places.every((place, at) => place === places[0] + at);
+};
 
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
 export const lane = (agent, rows) =>
@@ -230,21 +249,21 @@ export const openingStillChecks = (theme) =>
       (differs.stands ?? STANDS).map(([where, stand]) => [
         `a live page with ${what} carries no row in view at once, ${where}, in ${theme}`,
         async (page) => {
-          const { went, stayed, opensAbove, before, after } = await landOver(
+          const { read, returned, ...seen } = await landOver(
             page,
             theme,
             pagesThatDiffer(differs),
             stand,
           );
-          const told = `${theme}: ${JSON.stringify({ went, stayed, opensAbove, before, after })}`;
+          const { went, stayed, opensAbove, before, after } = seen;
+          const told = `${theme}: ${JSON.stringify({ ...seen, read, returned })}`;
           assert.ok(stayed >= LEAST_ROWS, `${told}: too few rows in view to judge`);
           assert.equal(new Set(after).size, after.length, `${told}: a row shows twice`);
-          const numbers = after.map((name) => Number(name.slice(4)));
-          assert.deepEqual(
-            numbers,
-            numbers.map((_, at) => numbers[0] + at),
-            `${told}: a row is left out or out of its order`,
-          );
+          // Rows missing between those a reader above the end has in view wait, and move none.
+          if (stand.up !== 0 && !isWhole(read))
+            assert.deepEqual(after, before, `${told}: a row went in between those being read`);
+          else assert.ok(isWhole(after), `${told}: a row is left out or out of its order`);
+          assert.ok(isWhole(returned), `${told}: a row is left out once the reader was at the end`);
           assert.ok(went <= STILL_PX, `${told}: a row in view went at once`);
           // Each frame of such an opening has the list write its scroll, against a wheel too.
           assert.equal(opensAbove, 0, `${told}: a row above the view opens its space`);

@@ -18,7 +18,7 @@ use crate::images::Unnoted;
 use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::{FirstInput, Outcome};
-use crate::session::{Command, Delivery, SessionHandle};
+use crate::session::{Command, SessionHandle};
 use crate::turns::Turns;
 use crate::watch::CoreReach;
 
@@ -74,17 +74,6 @@ pub(crate) enum RoomWork {
     /// The next program is about to take over and asks for what the worker goes on from. The
     /// worker keeps it too, should that program not start.
     HandOver(oneshot::Sender<CarriedRoom>),
-}
-
-/// Gives the delivered turn to the session. False when the session cannot take it: its actor is
-/// gone, or it is a terminal session, which writes no delivered turn.
-async fn hand(handle: &SessionHandle, delivery: &RoomDelivery, arrived: u64) -> bool {
-    let turn = Command::Deliver(Delivery {
-        delivery_id: delivery.delivery_id.clone(),
-        text: delivery.text.clone(),
-        arrived,
-    });
-    handle.mode == ConversationMode::Native && handle.send(turn).await
 }
 
 impl<C: Core> Host<C> {
@@ -307,7 +296,7 @@ impl<C: Core> Host<C> {
         // A named session that ends before it takes the turn joins again below.
         if let Some(session) = delivery.session_id.as_deref()
             && let Some(handle) = self.running_session(session)
-            && hand(&handle, delivery, arrived).await
+            && self.hand(session, &handle, delivery, arrived).await
         {
             return Ok(session.to_owned());
         }
@@ -350,7 +339,8 @@ impl<C: Core> Host<C> {
             // only a check under it tells whether the launch's input would reach the session.
             if let Some(handle) = self.running_session(&launch.session_id) {
                 drop(serial);
-                return hand(&handle, delivery, arrived)
+                return self
+                    .hand(&launch.session_id, &handle, delivery, arrived)
                     .await
                     .then(|| launch.session_id.clone())
                     .ok_or_else(unavailable);
@@ -367,7 +357,11 @@ impl<C: Core> Host<C> {
             "room.joined",
             &[("session", Field::Code(&launch.session_id))],
         );
-        if resumed && !hand(&handle, delivery, arrived).await {
+        if resumed
+            && !self
+                .hand(&launch.session_id, &handle, delivery, arrived)
+                .await
+        {
             return Err(unavailable());
         }
         Ok(launch.session_id)

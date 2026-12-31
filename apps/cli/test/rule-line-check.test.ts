@@ -19,6 +19,7 @@ import {
 } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
+import { carriedLines, ownLine } from "./carried-transcript-fixture.js";
 import {
   assistant,
   englishJudge,
@@ -278,6 +279,22 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
       checkedTo: (await stat(path)).size,
       unchecked: { stretches: 0, bytes: 0 },
       sendBacks: [{ quote: "Now the diffs." }],
+    });
+  });
+
+  it("judges no words a session copied from the one it continues (ADR-1168)", async () => {
+    const { root, path } = await transcript([]);
+    await writeFile(path, carriedLines([prompt("p1"), assistant("m1", "Now the diffs.")]));
+    const { ports: asked, opened } = ports();
+    expect(await checkRuleLine(input(root, path), asked)).toBe("not_claimed");
+
+    // Its own words are read from where they start, and the copied ones count as no miss.
+    await appendFile(path, ownLine(assistant("m2", "Now mine.")));
+    expect(await checkRuleLine(input(root, path), asked)).toBe("finished");
+    expect(opened).toHaveLength(1);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 0, bytes: 0 },
+      sendBacks: [{ quote: "Now mine." }],
     });
   });
 

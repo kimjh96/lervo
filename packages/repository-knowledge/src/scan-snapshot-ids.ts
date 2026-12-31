@@ -33,6 +33,18 @@ export function snapshotSourceJson(source: RepositorySource): string {
   return json;
 }
 
+/** Whether `contentSnapshotId` covers a source of this kind: not the revision or host evidence. */
+export function contentSnapshotSource({ kind }: Pick<RepositorySource, "kind">): boolean {
+  return (
+    kind !== "revision_metadata" && kind !== "verification_result" && kind !== "execution_event"
+  );
+}
+
+/** Whether `contentSnapshotId` covers a unit of this kind: not one of what it leaves out. */
+export function contentSnapshotUnit({ unitKind }: Pick<RepositorySourceUnit, "unitKind">): boolean {
+  return unitKind !== "revision" && unitKind !== "verification" && unitKind !== "event";
+}
+
 /**
  * The two identities of a scan over its sources and units. `snapshotId` covers everything the scan
  * holds; `contentSnapshotId` leaves out the revision and the host's evidence.
@@ -49,16 +61,8 @@ export function scanSnapshotIds(scan: {
   }));
   const groups = snapshotGroups(sources, scan.units);
   const contentGroups = snapshotGroups(
-    sources.filter(
-      ({ kind }) =>
-        kind !== "revision_metadata" &&
-        kind !== "verification_result" &&
-        kind !== "execution_event",
-    ),
-    scan.units.filter(
-      ({ unitKind }) =>
-        unitKind !== "revision" && unitKind !== "verification" && unitKind !== "event",
-    ),
+    sources.filter(contentSnapshotSource),
+    scan.units.filter(contentSnapshotUnit),
   );
   const digests = new Map(
     [...groups].map(([name, group]) => [name, snapshotGroupDigest(group)] as const),

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4ac9f7895b903a313368143b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A background knowledge write that stopped part-way is now settled in its view, so the document check goes on from where it was instead of losing its place and its open questions. Freshness status counts such writes."

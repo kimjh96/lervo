@@ -48,7 +48,13 @@ import type { LineAgent } from "../../../src/features/conversation/model/working
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider, type JumpShown, type ViewMove } from "../../../src/ports";
+import {
+  type Adapters,
+  AdaptersProvider,
+  type JumpShown,
+  type LateLine,
+  type ViewMove,
+} from "../../../src/ports";
 import { commandModifier } from "../../../src/platform/keyboard";
 
 import { noPageScrolls } from "../page-scrolls";
@@ -67,9 +73,12 @@ import {
 } from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { lateParts } from "./late-parts";
-import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { grownAbove } from "./grown-above";
+import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { OUTBOX, ownMessage } from "./own-message";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
+import { startedSession } from "./started-session";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
   followRoomAnew,
@@ -121,9 +130,6 @@ function ReplyCard() {
 
 const nothing = () => undefined;
 
-/** The page's own hold of the store, through which its newest page is read. */
-const held = holdConversationStore();
-
 /** Answers every use of it with itself, and does nothing. */
 const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
@@ -134,13 +140,15 @@ const quiet: unknown = new Proxy(() => "", {
 const moves: ViewMove[] = [];
 /** The times it recorded "Jump to latest" showing. */
 const jumps: JumpShown[] = [];
+/** The late lines it recorded, for a driver to read. */
+const lateLines: LateLine[] = [];
 /** Answers as `quiet` does, but gives each of `names`, which a view follows, a way to end it. */
 const followed = (...names: readonly string[]) =>
   new Proxy(Object.fromEntries(names.map((name) => [name, () => nothing])), {
     get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
   });
 
-/** Adapters that do nothing but keep those two, and keep no scroll. */
+/** Adapters that do nothing but keep those three, and keep no scroll. */
 const ADAPTERS = new Proxy(
   {
     viewMoves: {
@@ -148,6 +156,7 @@ const ADAPTERS = new Proxy(
       jumpShown: (shown) => void jumps.push(shown),
     },
     pageScrolls: noPageScrolls,
+    lateLines: { record: (late) => void lateLines.push(...late) },
     drafts: followed("watch") as unknown as Adapters["drafts"],
     files: followed("watchDrags") as unknown as Adapters["files"],
   } satisfies Partial<Adapters> as object,
@@ -175,6 +184,7 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             sends={sends}
+            outbox={OUTBOX}
             onJumpToLatest={() => jumpToLatest(readIndex, held)}
             queuedSince={queuedSince}
             dock={() => (
@@ -270,6 +280,14 @@ function show(
   render(String(view), view === "start" ? <Start /> : <Workspace working={ending !== undefined} />);
 }
 
+/**
+ * Opens the conversation shown anew, with every item it holds now. None of them comes live once the
+ * rows that arrived have entered.
+ */
+function reopen(): void {
+  render("reopened", <Workspace working={false} />);
+}
+
 /** Shows `content` as the main area's `view`, in the window's frame. */
 function render(view: string, content: ReactNode): void {
   flushSync(() => {
@@ -357,6 +375,8 @@ const asked = () => earlierAsked;
 const takeMoves = (): ViewMove[] => moves.splice(0);
 /** The times "Jump to latest" showed since the last call. */
 const takeJumps = (): JumpShown[] => jumps.splice(0);
+/** The late lines recorded since the last call. */
+const takeLateLines = (): LateLine[] => lateLines.splice(0);
 
 const page = {
   ...lateParts,
@@ -365,6 +385,7 @@ const page = {
   readWhole,
   pagesRead,
   show,
+  reopen,
   showAgentsWork,
   showTeamRoom,
   readRoomToItsEnd,
@@ -388,12 +409,16 @@ const page = {
   repeatGrowing,
   ...liveArrivals,
   ...joinedAgents,
+  ...ownMessage,
+  ...startedSession,
+  ...grownAbove,
   joinReplying,
   growJoined,
   rowsTaken,
   hold,
   takeMoves,
   takeJumps,
+  takeLateLines,
   commandModifier,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

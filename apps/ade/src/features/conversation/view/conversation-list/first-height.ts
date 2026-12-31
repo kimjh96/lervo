@@ -25,6 +25,17 @@ export function judgeHeight(list: List, element: Element): void {
 }
 
 /**
+ * Tells the virtualizer the same before it takes the height of a mounted row that a commit changed.
+ * What came over the row's words (`overWords`) opens upward where the row starts above the view, so
+ * the words being read stay. By the virtualizer's own rule such a row grew at its end: a reader whose
+ * first row in view took a speaker line went 34.6 px down (pli_21bb560d). Any other change keeps
+ * that rule.
+ */
+export function judgeChange(list: List, overWords: boolean): void {
+  list.shouldAdjustScrollPositionOnItemSizeChange = overWords ? startsAboveView : undefined;
+}
+
+/**
  * Whether `height` is not the one the list lays the row out with. The virtualizer passes a height on
  * only then, so a row that mounts at the height it was given room for changes nothing.
  */
@@ -32,6 +43,10 @@ export function isNewHeight(list: List, element: Element, height: number): boole
   const index = list.indexFromElement(element);
   const key = list.options.getItemKey(index);
   return (list.itemSizeCache.get(key) ?? list.measurementsCache[index]?.size) !== height;
+}
+
+function startsAboveView(row: VirtualItem, _: number, list: List): boolean {
+  return row.start < (list.scrollOffset ?? 0);
 }
 
 function startsAboveReader(row: VirtualItem, _: number, list: List): boolean {

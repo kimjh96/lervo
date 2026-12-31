@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-1020](../turn-judgment/1020-review-what-an-agent-answers-for-a-break-of-committed-text.md) (which breaks a turn's end asks about, where it looks, and what a `--corrected` answer is read against), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-1156](1156-judge-a-commit-where-the-turn-made-it-and-count-the-ones-no-check-looked-at.md) (a check notes the checkout for a session that committed there, not for one that only passed)
 Related: [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md), [ADR-1041](../turn-judgment/1041-tell-every-open-break-of-committed-text-in-one-denied-call.md), pli_df357e76bbf6eb5c1d0c41eb
 
 ## Context

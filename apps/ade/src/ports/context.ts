@@ -6,6 +6,7 @@ import type { Clipboard } from "./clipboard";
 import type { Drafts } from "./drafts";
 import type { Files } from "./files";
 import type { Images } from "./images";
+import type { LateLineLog } from "./late-lines";
 import type { ListCache } from "./lists";
 import type { Menus } from "./menus";
 import type { PageScrollLog } from "./page-scrolls";
@@ -29,6 +30,7 @@ export interface Adapters {
   readonly projects: ProjectMemory;
   readonly viewMoves: ViewMoveLog;
   readonly pageScrolls: PageScrollLog;
+  readonly lateLines: LateLineLog;
 }
 
 const AdaptersContext = createContext<Adapters | null>(null);
@@ -110,4 +112,9 @@ export function useViewMoveLog(): ViewMoveLog {
 /** Where what the page did during each scroll of the conversation is kept. */
 export function usePageScrollLog(): PageScrollLog {
   return useAdapters().pageScrolls;
+}
+
+/** Where the lines that came late into a conversation are kept. */
+export function useLateLineLog(): LateLineLog {
+  return useAdapters().lateLines;
 }

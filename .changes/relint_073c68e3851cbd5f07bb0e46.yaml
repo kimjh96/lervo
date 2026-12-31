@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_073c68e3851cbd5f07bb0e46"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Ask about a document that names a large changed folder by a list of what changed below it, and ask the reasons that can be asked past the ones that cannot, in the same cycle"

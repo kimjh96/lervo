@@ -18,8 +18,11 @@ export function useJumpToLatest(
   sends: number,
   showLatest: ShowLatest,
   follow: (showLatest: ShowLatest) => void,
+  /** Lets in the lines that wait, in the commit that shows the end. */
+  letIn: () => void,
 ): () => void {
   const jump = () => {
+    letIn();
     follow(showLatest);
   };
   const jumpToSent = useEffectEvent(jump);

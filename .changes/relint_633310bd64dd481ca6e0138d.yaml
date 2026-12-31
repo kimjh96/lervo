@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_633310bd64dd481ca6e0138d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner rule no longer waits a day for its enforcement points when the knowledge resident stops while it asks about that rule"

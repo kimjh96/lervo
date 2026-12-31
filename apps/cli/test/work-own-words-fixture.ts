@@ -137,11 +137,11 @@ export async function setup() {
       };
       return { code, ...answer };
     },
-    /** The same command for a caller that reads text, with what it is told on stderr. */
+    /** The same command for a caller that reads text, with what each stream says. */
     runText: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand(args, session.value, caller(agentId));
-      return { code, stderr: session.stderr.join("") };
+      return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") };
     },
   };
 }

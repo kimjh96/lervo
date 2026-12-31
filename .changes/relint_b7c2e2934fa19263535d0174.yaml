@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b7c2e2934fa19263535d0174"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Finish a move of the base branch that was cut by an upgrade, a power loss, or a time limit, so the checkout follows its remote again instead of taking Lervo's own files for your edits"

@@ -69,8 +69,8 @@ describe("the result of repeated tests (ADR-1142)", () => {
     const { testResults } = report(test("keeps", "passed"));
     const runOnce = async () => ended(0, { testResults: [...testResults, live] });
     const result = await repeat({ files, times: 1, limitMs: 100, now: () => 0, runOnce });
-    const text = describeResult({ base: "abc", asked: 1, ...result });
-    assert.match(text, /1 asked, 1 ran: 0 passed, 0 failed, 1 proved nothing/u);
+    const text = describeResult({ base: "abc", system: "macOS", asked: 1, ...result });
+    assert.match(text, /1 asked, 1 ran on macOS: 0 passed, 0 failed, 1 proved nothing/u);
     assert.match(text, /Did not run in 1 of 1 \(1\): live\.test\.ts/u);
     assert.match(text, /Did not run in 1 of 1 \(1\): absent\.test\.ts/u);
     assert.equal(exitCodeOf({ asked: 1, ...result }), 2);
@@ -89,8 +89,8 @@ describe("the result of repeated tests (ADR-1142)", () => {
       groupReasons(result.repetitions).map(({ repetitions }) => repetitions),
       [[2, 4]],
     );
-    const text = describeResult({ base: "abc", asked: 4, ...result });
-    assert.match(text, /4 asked, 4 ran: 2 passed, 2 failed\. On abc/u);
+    const text = describeResult({ base: "abc", system: "Linux", asked: 4, ...result });
+    assert.match(text, /4 asked, 4 ran on Linux: 2 passed, 2 failed\. Commit abc/u);
     assert.match(text, /Failed in 2 of 4 \(2, 4\): \/job\/a\.test\.ts > breaks\nexpected 1/u);
     assert.equal(exitCodeOf({ asked: 4, ...result }), 1);
   });
@@ -112,8 +112,8 @@ describe("the result of repeated tests (ADR-1142)", () => {
     assert.deepEqual(limits, [100, 60, 20]);
     assert.equal(result.repetitions.length, 2);
     assert.match(
-      describeResult({ base: "abc", asked: 5, ...result }),
-      /5 asked, 2 ran: 2 passed, 0 failed; 3 did not run \(time_limit\)/u,
+      describeResult({ base: "abc", system: "macOS", asked: 5, ...result }),
+      /5 asked, 2 ran on macOS: 2 passed, 0 failed; 3 did not run \(time_limit\)/u,
     );
     assert.equal(exitCodeOf({ asked: 5, ...result }), 2);
     assert.equal(exitCodeOf({ asked: 2, ...result }), 0);

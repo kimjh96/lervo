@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (how the kept index holds a scan's identities, and the hash over all of them)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the snapshot ids no longer hash every unit version in one order)
+Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (what an entry holds, and an inspection that uses it)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md), [ADR-0724](../../repository/layout/0724-cite-what-the-index-shows-not-every-file-unit.md)
 
 ## Context

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ff83558e83bcdf1b8158f293"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Messages sent while an agent restarts now reach it in the order they were sent."

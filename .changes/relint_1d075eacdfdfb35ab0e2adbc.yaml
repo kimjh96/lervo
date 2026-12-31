@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1d075eacdfdfb35ab0e2adbc"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell an agent's running turn when work it was given midway is handed to another agent, and name who has the work now in work_not_yours."

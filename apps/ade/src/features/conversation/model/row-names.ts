@@ -24,6 +24,16 @@ export function inRowOf(known: WindowItem, item: ConversationItem): WindowItem {
   return known.rowId === undefined ? item : { ...item, rowId: known.rowId };
 }
 
+/** An item in a row of its own, named after the index's `moves`th move; before any, by its ID. */
+export function rowIn(moves: number | undefined, item: ConversationItem): WindowItem {
+  return moves === undefined ? item : { ...item, rowId: `moved${moves}:${item.itemId}` };
+}
+
+/** Whether an item is the one known by its ID, as it was or changed since: an ID can move on. */
+export function isSameItem(known: ConversationItem, item: ConversationItem): boolean {
+  return known.kind === item.kind && known.createdAtMs === item.createdAtMs;
+}
+
 /** What an item says, whichever ID and row it has. */
 function saysOf(item: WindowItem): string {
   const { itemId: _id, rowId: _row, createdAtMs: _at, ...says } = item;

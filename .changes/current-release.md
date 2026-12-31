@@ -1,13 +1,64 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.7" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.8" schema="1" -->
 
 ## What's changed
 
-- A command that runs a script is no longer stopped to read rules for files written earlier; a commit still is
-- A knowledge cache that Lervo could not store now stays in attention after a background inspection that could not store it either. The messages also cover what hooks could not store, and say when the issue leaves.
-- A Stop hook that runs late ends only its own turn, and work given after a Stop hook held a turn counts when a notification comes before the turn ends.
-- A tool call now says when its hook could not finish looking for owner rules the agent broke or for changes of its work, instead of answering as if there were none. The next call looks again, and lervo attention counts what was left.
-- Check a suspected owner rule break within its whole turn, on the strong model, with copied grounds: in 201 read cases it caught 43 of 61 real breaks instead of 21.5 and confirmed 34 wrongly instead of 62.
-- Repository health is refreshed at a higher priority that still yields to your own work, a prompt that finds it old names the cause, and events of several types are read faster
-- Tell the next turn the summary change of every checkout the last turn ended in, and say with a background notice that the kept findings could not be read.
-- The session host contract lets a client ask for a stored conversation page only when its index was brought up to the provider's transcript
-- When Git cannot answer, Lervo refuses to read or write a repository's coordination records instead of opening a second, empty set of them.
+- A background knowledge write that stopped part-way is now settled in its view, so the document check goes on from where it was instead of losing its place and its open questions. Freshness status counts such writes.
+- A command other than a hook waits up to 15 seconds for a slow Git instead of refusing after 2. Lervo no longer stops the Git that sets core.bare back, which could leave .git/config.lock behind.
+- A knowledge snapshot ID is cached only when no file the scan read was written since, so an edit that is put back during the scan leaves no wrong ID.
+- A person's commit that runs without an answer from Lervo's check now says that the regular document check looks at it once it is on the default branch.
+- A prompt answer that leaves out a turn's lines for space now names what they were about and where to read them.
+- A record of a failed knowledge cache write that a clock ahead of time left no longer makes every lint and query store that cache again.
+- A repository's checks that failed because the busy Mac gave them too little time run once more before background upkeep stops on them.
+- A terminal status, a declaration, and the background knowledge inspection no longer read the text of documents that did not change, so they take less CPU time in a large repository.
+- A write claim no longer reads every assignment and every changed folder of the repository when nobody holds the claimed paths.
+- After an edit, lervo terminal status plans less: the layout and structural checks no longer grow with every document, and the concept registry is read again only where it changed.
+- An agent that takes a result in a turn already running is no longer started again for that same result. A call that brings anything else still starts it.
+- An owner rule no longer waits a day for its enforcement points when the knowledge resident stops while it asks about that rule
+- An owner's instruction that was retired or replaced before Lervo could tell of it no longer comes back on the agent when Lervo tries the notice again.
+- Archive the assignments of closed conversations each knowledge cycle, so a write claim no longer lists every conversation that ever ran while it holds the workforce lock.
+- Ask about a break of committed text only in the session that committed it, and judge commits a session without notes saw first.
+- Ask about a document that names a large changed folder by a list of what changed below it, and ask the reasons that can be asked past the ones that cannot, in the same cycle
+- Ask about an outdated document again: Lervo reads which paths Git history held once and keeps them, so a slow Mac no longer makes paths that never existed look removed
+- Background upkeep no longer records a failed step on every turn in a repository that has no commit yet.
+- Checks of agent memory and of decision records run in a process of their own, so a busy knowledge cycle no longer holds up their answers.
+- Clear the notice that a knowledge cache could not be stored once the cache can be written again, also when the edit was taken back or the cache is empty.
+- Close a document question that was already answered from its own receipt, without asking a model, when the kept answer was lost
+- Correct the internal note on how Node 22 writes empty bytes back to SQLite. Nothing changes for users.
+- Doctor, trace, state status and knowledge reads no longer create an event store. They say that the folder has none, and in a linked worktree they name the repository that has one.
+- Each part of the owner-turn work makes the calls its own bound allows, so the review of the rules in force is no longer held back by the scope step
+- End a verification suite as cancelled when the cycle stopped before its second run outside the background band
+- Finish a move of the base branch that was cut by an upgrade, a power loss, or a time limit, so the checkout follows its remote again instead of taking Lervo's own files for your edits
+- Hand a reviewed document proposal left unapplied for 7 days to one agent at a time, at most five a day to each, instead of to every agent session at once.
+- Judge build output and installed packages by the last use of each directory, so that what lies unused inside an agent's busy place, or after a git gc, comes under the 10 GiB bound too
+- Judge commits that a turn made in another checkout against the owner rules, and show how many commits no check looked at.
+- Keep a knowledge cache that could not be stored in lervo application attention until a later try stores it, also after a query, lint, status or declare that names it ends or is killed.
+- Keep a linked worktree's evidence in its repository when Git gives no answer, and fail with a code instead of opening a second event store when Git refuses.
+- Keep the cost of the judgment at a turn's end the same however many work records are open, and search an agent's older records before a promise is said to have none.
+- Keep the times of recent commits inside the event database and write a subscriber's last seen event less often, so a commit causes fewer file events
+- Leave a session's knowledge delivery state as it is when a hook changed nothing of it, so fewer files are written for each tool call
+- Lervo keeps a rule's scope and weight when its record cannot be opened for a moment: the statement waits and is applied later instead of starting the rule again.
+- Lervo no longer reads every installed capability package, old versions included, each time it looks at the team when no agent names one. A turn's end and an agent's claim of a file wait less.
+- Lervo no longer reads snapshot ids made before 0.110.0. A repository last compiled before that shows its knowledge index as stale until the next compile.
+- Lervo no longer records a knowledge check during which a file was changed and put back, so lervo terminal status and attention cannot keep showing an answer from bytes that are gone.
+- List what background knowledge upkeep asks about living documents with lervo knowledge freshness suspects --background, and answer it with confirm --background.
+- Name in the resident log the folder of a killed generated-knowledge write that may hold a person's text
+- Never hand on Claude Code's own wording of what an agent said before a tool call as the agent's words when a turn is cut off
+- Prepare the repositories of two more of Lervo's own tests once for a run; nothing in the installed CLI changes
+- Prepare the repository that Lervo's own tests start from once for a run; nothing in the installed CLI changes
+- Rebuild the generated knowledge of a checkout in the background when its files changed, so it no longer stays stale until an upgrade.
+- Recalling an agent's memory opens only the texts it returns, instead of every text the agent wrote.
+- Rule checks of an agent in a linked worktree now read the work records it wrote. They were read from an empty store in the worktree, so titles and done-whens were never judged.
+- Say that held knowledge stages or continuity facts are unknown when their records do not read, instead of showing none
+- Shorten the time a claim of a new path holds the workforce lock: it reads each live workspace once and no removed one.
+- Take Lervo's file locks without creating and deleting a SQLite journal each time, so the Mac's file watching has less to do
+- Take none:<value> as the origin of new work only for the work whose refusal showed it, so the owner's messages are shown again for each other work given with none
+- Tell a damaged record of the knowledge residents from an absent one, and list assignments while finished ones are archived
+- Tell an agent's running turn when work it was given midway is handed to another agent, and name who has the work now in work_not_yours.
+- The background resident reads only new skill events, each commit's skills once, and only changed files for owner-turn capture
+- The bounds of 4,096 kept document answers and 256 files cited by one answer have named constants; what the reader and the writer do is unchanged.
+- The knowledge resident's log says when the process that checks lessons and decisions has not answered for ten minutes, with a fixed code and the repository.
+- When you tell one agent something that changes an instruction it already holds, the new words now take the old one's place. If Lervo cannot tell which instruction they change, nothing changes and the notice says why.
+- Write nothing for a tool call that follows no words: the line check leaves a short quiet stretch unrecorded, and a batch renews its mark once an hour
+- Write only new documents when a knowledge view moves, so each knowledge change no longer rewrites about 2,000 temporary files
+- Write the context server's counts together at most every 10 seconds instead of twice for each hook, so macOS's file event service has less to do.
+- Write what background work saw of the installed provider CLIs only when it changed, instead of several times a minute
