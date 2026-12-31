@@ -26,12 +26,12 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { INSTALLED_SHELL } from "./opened-shell.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
 /** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
 const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
@@ -79,7 +79,7 @@ const { values: options } = parseArgs({
     core: { type: "string", default: "with-projects" },
     frames: { type: "string", default: "1" },
     "every-ms": { type: "string", default: "100" },
-    shell: { type: "string", default: INSTALLED },
+    shell: { type: "string", default: INSTALLED_SHELL },
   },
 });
 const frames = Number(options.frames);
@@ -113,11 +113,14 @@ mkdirSync(options.out, { recursive: true });
 const { state, close } = await serveScriptedCore(scriptedCore, ...CORES[options.core]);
 const reportPath = join(state, "report.json");
 const window = spawn(shell, [], {
-  env: environment({
-    LERVO_SESSION_HOST_DIR: state,
-    LERVO_ADE_MEASURE: scenario,
-    LERVO_ADE_MEASURE_OUT: reportPath,
-  }),
+  env: environment(
+    {
+      LERVO_SESSION_HOST_DIR: state,
+      LERVO_ADE_MEASURE: scenario,
+      LERVO_ADE_MEASURE_OUT: reportPath,
+    },
+    shell,
+  ),
   stdio: ["ignore", "ignore", "pipe"],
 });
 // The end of what the shell wrote to stderr, which a failed capture shows.
