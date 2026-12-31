@@ -1,5 +1,7 @@
 # Operational resolution
 
+## Default resolution
+
 The operational plan resolver first checks an explicit local selection. Without one, it:
 
 1. Resolves the shipped product qualification.
@@ -9,6 +11,11 @@ The operational plan resolver first checks an explicit local selection. Without 
 5. Fuses validated coordinates.
 6. Maps selected paths to current concepts.
 
-A different local candidate still reads a content-bound bundle from `.lervo/search-retrieval-plan-bundles`, verifies immutable transitions, and requires its exact reviewed corpus. A legacy activation of the exact product-default plan no longer pins the current corpus to that historical review.
+## Local selections
+
+- A different local candidate still reads a content-bound bundle from `.lervo/search-retrieval-plan-bundles`, verifies immutable transitions, and requires its exact reviewed corpus.
+- A legacy activation of the exact product-default plan no longer pins the current corpus to that historical review.
+
+## Locality
 
 Both v2 and the v1 rollback baseline remain local and require neither a Hub nor a provider credential.
