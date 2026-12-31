@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   partyKey,
   sameParty,
@@ -115,7 +117,6 @@ export function ownersWork(
   }
   return listed.sort(
     (left, right) =>
-      left.since.localeCompare(right.since) ||
-      left.record.itemId.localeCompare(right.record.itemId),
+      inOneOrder(left.since, right.since) || inOneOrder(left.record.itemId, right.record.itemId),
   );
 }

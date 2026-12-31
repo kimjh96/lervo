@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { AgentWorkspace } from "./workspace-types.js";
 
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
@@ -53,7 +55,7 @@ function newestFirst(left: AgentWorkspace, right: AgentWorkspace): number {
   return (
     right.generation - left.generation ||
     Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
-    left.workspaceId.localeCompare(right.workspaceId)
+    inOneOrder(left.workspaceId, right.workspaceId)
   );
 }
 

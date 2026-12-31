@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { repositoryReplicaRestoreCommand } from "./repository-replica-notice.js";
 import type { RepositoryReplicaCycleResult } from "./repository-replica-coordinator.js";
 import type { RepositoryReplicaEventDisposition } from "./repository-replica-events.js";
@@ -191,7 +193,7 @@ export class RepositoryReplicaCycleReporter {
     context: RepositoryReplicaHealthContext = {},
   ): RepositoryReplicaHealthSnapshot {
     const replicas = Object.fromEntries(
-      [...this.health.entries()].sort(([left], [right]) => left.localeCompare(right)),
+      [...this.health.entries()].sort(([left], [right]) => inOneOrder(left, right)),
     );
     return {
       schemaVersion: 1,

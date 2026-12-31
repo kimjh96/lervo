@@ -35,6 +35,8 @@ export interface DocumentStalenessReport {
   status: "observed" | "unavailable";
   currentRevision: string | null;
   evaluatedAt: string;
+  /** When the next judgment changes by time alone; null when none does. Absent in an earlier record. */
+  nextReviewDueAt?: string | null;
   counts: {
     documents: number;
     evaluated: number;
@@ -83,6 +85,7 @@ function emptyReport(
     status,
     currentRevision: null,
     evaluatedAt: now.toISOString(),
+    nextReviewDueAt: null,
     counts: { documents, evaluated: 0, current: 0, stale: 0, unknown: 0, unevaluated: documents },
     stale: [],
     unknown: [],
@@ -200,6 +203,16 @@ async function judgeDocuments(
   return known.map((judgment) => judgment ?? answers.next().value!);
 }
 
+function nextReviewDueAt(judgments: readonly StalenessJudgment[], now: Date): string | null {
+  let next: number | null = null;
+  for (const { reviewDueAt } of judgments) {
+    if (reviewDueAt === null) continue;
+    const due = Date.parse(reviewDueAt);
+    if (due > now.getTime() && (next === null || due < next)) next = due;
+  }
+  return next === null ? null : new Date(next).toISOString();
+}
+
 /**
  * Evaluates every document against the snapshot at its verified revision. Uncommitted edits are not
  * evaluated.
@@ -237,6 +250,7 @@ export async function evaluateRepositoryDocumentStaleness(
     status: "observed",
     currentRevision: head,
     evaluatedAt: input.now.toISOString(),
+    nextReviewDueAt: nextReviewDueAt(judgments, input.now),
     counts: {
       documents: documents.length,
       evaluated,

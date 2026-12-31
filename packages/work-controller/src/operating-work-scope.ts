@@ -1,5 +1,6 @@
 import type { OperatingMandateV3 } from "@lervo/application-contract";
 import { validateWorkCausalityHistory } from "@lervo/execution-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { AssignmentGraphSourceV1 } from "./graph-projection.js";
 import { operatingContractHash } from "./operating-mandate-admission.js";
@@ -43,7 +44,7 @@ export function selectOperatingWorkScope<T extends Assignment>(input: {
           assignmentId: assignment.assignmentId,
           contentHash: operatingContractHash(assignment),
         }))
-        .sort((left, right) => left.assignmentId.localeCompare(right.assignmentId)),
+        .sort((left, right) => inOneOrder(left.assignmentId, right.assignmentId)),
     };
     try {
       observeOperatingWorkScope({ ...input, scope });

@@ -1,6 +1,7 @@
 // A changed folder that one question cannot carry whole (ADR-1134): what the question is told of
 // it. It gets the list of what changed below the folder and the whole changes of the files nearest
 // to what the document says; the rest is named as not read.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   freshnessEvidenceFileAllowed,
   MAXIMUM_JOINED_CHANGE_BYTES,
@@ -221,7 +222,7 @@ function nearestFirst(
   );
   const rank = (file: FreshnessChangedFile) => ranks.get(file)!;
   return [...files].sort(
-    (left, right) => rank(left) - rank(right) || left.path.localeCompare(right.path),
+    (left, right) => rank(left) - rank(right) || inOneOrder(left.path, right.path),
   );
 }
 

@@ -1,4 +1,5 @@
 import { redactDiagnosticText, writerEventSchemaVersion } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_OPEN_PLAN_ITEMS_IN_CAPTURE,
@@ -59,7 +60,7 @@ export function openPlanItemsForCapture(storage: ProjectStorage): OpenPlanItemCo
   try {
     const open = openPlanItems(readPlanLedger(storage));
     const recent = (left: PlanItem, right: PlanItem) =>
-      right.updatedAt.localeCompare(left.updatedAt) || left.itemId.localeCompare(right.itemId);
+      inOneOrder(right.updatedAt, left.updatedAt) || inOneOrder(left.itemId, right.itemId);
     return [
       ...open.filter((item) => item.state === "in_progress").sort(recent),
       ...open.filter((item) => item.state !== "in_progress").sort(recent),

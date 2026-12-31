@@ -5,6 +5,7 @@ import {
   type TerminalTurnCoverage,
 } from "@lervo/schemas";
 import { assertExecutionStageSet } from "@lervo/execution-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 export function terminalStageCoverage(
   context: EventEnvelope,
@@ -70,7 +71,7 @@ export function terminalStageCoverage(
   const expectedHooks = turn === undefined ? ["UserPromptSubmit"] : ["UserPromptSubmit", "Stop"];
   const missing = expectedHooks.filter((hook) => !byHook.has(hook));
   const observations = [...byId.values()].sort((left, right) =>
-    left.hookEvent.localeCompare(right.hookEvent),
+    inOneOrder(left.hookEvent, right.hookEvent),
   );
   return {
     completeness: invalid

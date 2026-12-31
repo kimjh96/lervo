@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { SupervisionTaskSource } from "./supervision-task-source.js";
 
 type TaskSource = Awaited<ReturnType<SupervisionTaskSource["read"]>>;
@@ -37,7 +39,7 @@ export function staleResponsibilityFacts(source: TaskSource): StaleResponsibilit
       ),
     });
   }
-  return facts.sort((left, right) => left.assignmentId.localeCompare(right.assignmentId));
+  return facts.sort((left, right) => inOneOrder(left.assignmentId, right.assignmentId));
 }
 
 /** Fails closed before any workspace or provider effect for a responsibility bound under an older goal. */

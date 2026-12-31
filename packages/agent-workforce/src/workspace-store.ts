@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   RepositoryCoordinationRecords,
   type RepositoryCoordinationRecord,
@@ -66,7 +67,7 @@ function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
       .join(",")}}`;
   return JSON.stringify(value);
@@ -160,7 +161,7 @@ export async function listWorkspaceCoordinationEvents(
     .sort(
       (left, right) =>
         Date.parse(left.occurredAt) - Date.parse(right.occurredAt) ||
-        left.workspaceId.localeCompare(right.workspaceId) ||
+        inOneOrder(left.workspaceId, right.workspaceId) ||
         left.revision - right.revision,
     );
 }
@@ -269,7 +270,7 @@ function sortedWorkspaces(
     invalid("A stored workspace record is invalid.");
   return stored
     .map((record) => structuredClone(record.value))
-    .sort((left, right) => left.workspaceId.localeCompare(right.workspaceId));
+    .sort((left, right) => inOneOrder(left.workspaceId, right.workspaceId));
 }
 
 export async function createWorkspace(input: {

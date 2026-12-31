@@ -25,6 +25,7 @@
     "@lervo/core": "workspace:*",
     "@lervo/event-contract": "workspace:*",
     "@lervo/execution-contract": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/project-storage": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "@lervo/storage-contract": "workspace:*",

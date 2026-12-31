@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { DecisionRecordIdentity } from "./decision-record-text.js";
 import { documentHeaderStatus, documentHeaderStatusNote } from "./document-header-grammar.js";
 
@@ -40,7 +42,7 @@ export function decisionsLeftProposed(
     const named = [...change.code].find((code) => content.includes(code));
     return named === undefined ? [] : [{ path, code: named, by: "record_names_code" }];
   });
-  return left.sort((one, other) => one.path.localeCompare(other.path));
+  return left.sort((one, other) => inOneOrder(one.path, other.path));
 }
 
 /** The words an agent reads about them, or null without one. */

@@ -18,6 +18,7 @@ type FreshnessCycleInput = Parameters<typeof runDocumentFreshnessCycle>[0];
 export function runReservedFreshnessCycle(input: {
   context: FreshnessCycleInput["context"];
   maximumCandidates: number;
+  turn: NonNullable<FreshnessCycleInput["turn"]>;
   convergence: Pick<KnowledgeConvergenceStatus, "state"> | null;
 }): Promise<DocumentFreshnessCycleResult> {
   const { convergence, ...cycle } = input;

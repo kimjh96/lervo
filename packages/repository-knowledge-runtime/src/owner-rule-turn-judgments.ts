@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
@@ -131,9 +132,7 @@ export async function readTurnJudgments(root: string, now: Date): Promise<TurnJu
 function kept(entries: readonly TurnJudgmentEntry[], now: Date): TurnJudgmentEntry[] {
   return entries
     .filter((entry) => now.getTime() - Date.parse(entry.at) <= TURN_JUDGMENT_RETENTION_MS)
-    .sort(
-      (left, right) => left.at.localeCompare(right.at) || (left.turnKey < right.turnKey ? -1 : 1),
-    )
+    .sort((left, right) => inOneOrder(left.at, right.at) || (left.turnKey < right.turnKey ? -1 : 1))
     .slice(-MAXIMUM_TURN_JUDGMENTS);
 }
 

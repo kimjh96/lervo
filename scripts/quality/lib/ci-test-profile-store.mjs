@@ -1,3 +1,4 @@
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import {
   createCiTestWeightProfile,
   readCiTestDurationProfile,
@@ -61,9 +62,7 @@ export function recordCiTestProfileRun({ runs, run, committed, observedAt }) {
       ([path, time]) =>
         time >= CI_TEST_PROFILE_REPORT_MS && !Object.hasOwn(committed.weights, path),
     )
-    .sort(
-      ([leftPath, left], [rightPath, right]) => right - left || leftPath.localeCompare(rightPath),
-    )
+    .sort(([leftPath, left], [rightPath, right]) => right - left || inOneOrder(leftPath, rightPath))
     .map(([path, time]) => ({ path, time: Math.round(time) }));
   return {
     store: {

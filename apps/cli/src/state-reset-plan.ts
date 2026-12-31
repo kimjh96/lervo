@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { resolveProjectPaths } from "@lervo/project";
 import { assertNoKnowledgeMaterializationTransaction } from "@lervo/repository-knowledge";
 
@@ -34,7 +35,7 @@ async function inventory(
   bindContent: boolean,
 ): Promise<void> {
   const entries = await readdir(current, { withFileTypes: true });
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of entries.sort((left, right) => inOneOrder(left.name, right.name))) {
     if (entry.isSymbolicLink())
       throw new Error("Derived state contains a symbolic link and cannot be reset safely.");
     const path = resolve(current, entry.name);

@@ -3,6 +3,7 @@
 // paths sent back, a held `Stop` and a denied tool call (ADR-0854), and what followed. ADR-0770: a
 // rule that fixes the conversation language never holds a turn, and is sent back at a tool call.
 import type { OwnerRuleViolatedAttentionItemV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { OWNER_RULE_JUDGMENT_ERROR_TEXT, turnSubjectSource } from "@lervo/repository-knowledge";
 import {
   brokenAgainRule,
@@ -136,8 +137,8 @@ export function ownerRuleViolatedItems(
   return [...groups]
     .sort(
       ([, left], [, right]) =>
-        (left.agentId ?? "").localeCompare(right.agentId ?? "") ||
-        left.ruleId.localeCompare(right.ruleId),
+        inOneOrder(left.agentId ?? "", right.agentId ?? "") ||
+        inOneOrder(left.ruleId, right.ruleId),
     )
     .map(([key, group]) => {
       const violations = judged.get(key);

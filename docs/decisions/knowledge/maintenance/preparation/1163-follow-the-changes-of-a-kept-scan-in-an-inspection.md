@@ -12,6 +12,7 @@ Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-
 Amended by: [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) (the normalization check and the lint make no unit)
 Amended by: [ADR-1174](following/1174-keep-a-full-scan-that-read-files-just-written.md) (a scan just after an edit is kept, and one with many changed files is made in full)
 Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a scan of a checkout with execution events is followed too)
+Amended by: [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) (every package and script puts names in this one order)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
 
@@ -81,7 +82,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 - `file-reads` and `source-units` are not updated by a followed scan, so the next full scan reads the files again that were edited since the last one.
 - A full scan of a file written less than two seconds before is not kept.
 - After edits of many files the followed scan saves less: in Nari's runs in a clone of 12,561 files, 300 edited files took 1,361 instead of 2,613 ms of CPU time, and 3,000 took 4,293 instead of 4,638. The full scan after that, for an added file, took 3,033 instead of 1,913 ms, and 4,812 instead of 1,886 (one run each, load 35 to 50).
-- Other names are still put in order by the locale of the process, also in generated documents. `pli_649055575244135db4b9fd89` holds the work that ends that.
+- Other names were still put in order by the locale of the process, also in generated documents. [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) ended that.
 - After going back to a release before this one, a record that one of the two caches could not be stored may show as `stopped_preparation_unread`, since that release does not know the name.
 
 ## Alternatives
@@ -93,7 +94,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 A scan put its sources and units in the order of the process's locale, and a snapshot ID is made from that order. A terminal in one language and the resident, which has none set, gave the same files two IDs. A kept scan holds the order of the process that kept it, so a followed scan then differed from a full one for good. Nari reproduced it with Korean file names, and with ASCII ones in Czech and Danish.
 
-`packages/repository-knowledge/src/one-order.ts` now gives one order to the scan, its units, and the keys of every hashed object, whatever the locale. It is the English collation, which a process without a locale used before, so IDs already recorded there stay. In a repository whose names another locale orders differently, the IDs that a process of that locale made change once.
+`packages/name-order-contract/src/one-order.mjs` now gives one order to the scan, its units, and the keys of every hashed object, whatever the locale. It is the English collation, which a process without a locale used before, so IDs already recorded there stay. In a repository whose names another locale orders differently, the IDs that a process of that locale made change once.
 
 ## Verification
 

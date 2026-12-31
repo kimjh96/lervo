@@ -167,4 +167,4 @@ export {
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
   validAgentInstructionText,
-} from "./workforce-state-validation.js";
+} from "./agent-instruction-validation.js";

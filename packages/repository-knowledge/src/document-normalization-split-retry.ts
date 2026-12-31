@@ -2,8 +2,9 @@ const refusedCall = Symbol("lervo.documentNormalizationCallRefused");
 
 /**
  * ADR-0752: marks the error of a normalization call that its caller refused before the call
- * reached the provider, such as a spent turn quantum or an exhausted batch budget. Asking again
- * one document at a time would meet the same refusal, so the compiler throws it unchanged.
+ * reached the provider, such as a spent turn quantum or an exhausted batch budget, or whose usage
+ * its caller could not record. Asking again one document at a time would meet the same refusal, so
+ * the compiler throws it unchanged.
  */
 export function markDocumentNormalizationCallRefused(error: unknown): void {
   if (typeof error === "object" && error !== null && Object.isExtensible(error))

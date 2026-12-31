@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { WorkspaceCleanupObservation } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { WorkspaceOwnershipMarker } from "@lervo/workspace-host";
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -84,7 +85,7 @@ export function stableWorkspaceCleanupJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableWorkspaceCleanupJson).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableWorkspaceCleanupJson(item)}`)
       .join(",")}}`;
   return JSON.stringify(value);

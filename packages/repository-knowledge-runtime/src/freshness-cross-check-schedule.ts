@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   pendingDocumentFreshnessCrossCheck,
   type DocumentFreshnessCandidateV1,
@@ -89,7 +90,7 @@ export async function resumePendingFreshnessCrossChecks(input: {
   const due = freshnessCrossChecksDue(input.candidates, input.day);
   const pending = input.candidates
     .filter((candidate) => freshnessCrossCheckPending(candidate) && due.has(candidate.candidateId))
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    .sort((left, right) => inOneOrder(left.createdAt, right.createdAt));
   for (const [index, candidate] of pending.entries()) {
     const result = await runFreshnessCrossCheck({
       context: input.context,

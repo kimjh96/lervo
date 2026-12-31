@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what is judged), [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (what reads a `review` point), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (what a call is denied for), [ADR-0875](0875-record-each-judgment-calls-tokens-and-report-them-beside-the-agents.md) (the sources of a call), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
 Amended by: [ADR-1020](1020-review-what-an-agent-answers-for-a-break-of-committed-text.md) (what a told break asks for, what a turn's end does, and what became of a break), [ADR-1041](1041-tell-every-open-break-of-committed-text-in-one-denied-call.md) (one denial tells every open break), [ADR-1156](../delivery-evidence/1156-judge-a-commit-where-the-turn-made-it-and-count-the-ones-no-check-looked-at.md) (which checkouts are looked at, what a first look judges, and the count of commits no check looked at)
+Amended by: [ADR-1123](../delivery-evidence/1123-follow-a-break-of-committed-text-where-its-agent-went.md) (a turn's end tells an undelivered break whose line stands, also away from its branch)
 Related: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), pli_7b4e51a60350c7693d2fbc10
 
 ## Context

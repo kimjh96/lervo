@@ -375,6 +375,8 @@ export interface KnowledgeLintResult {
     coverage: RepositoryKnowledgeScan["coverage"];
     status: "observed" | "unavailable";
     currentRevision: string | null;
+    /** When time alone changes the first of these answers; null when it changes none. */
+    nextReviewDueAt: string | null;
     documents: number;
     evaluated: number;
     current: number;

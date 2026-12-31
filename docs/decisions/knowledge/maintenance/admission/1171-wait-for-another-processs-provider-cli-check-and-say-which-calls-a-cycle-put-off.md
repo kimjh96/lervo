@@ -53,7 +53,7 @@ Limits of what was measured: one sample of 10 minutes under a high load. That th
 
 In `packages/repository-knowledge-runtime/test/`:
 
-- `provider-cli-cache-lock.test.ts`: a caller goes on when another process lets go within the wait, and fails as held when it does not.
+- `packages/repository-knowledge-runtime/test/provider-cli-cache-lock.test.ts`: a caller goes on when another process lets go within the wait, and fails as held when it does not.
 - `provider-cli-admission.test.ts`: a resolution waits for a holder.
 - `governed-placement-call.test.ts`: a call put off for the lock is counted under its own reason.
 - `owner-turn-capture-work.test.ts` and `worker-boundaries.test.ts`: the counts reach the outcome of a cycle that gives way.

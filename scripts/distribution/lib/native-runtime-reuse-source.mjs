@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import { nativeRuntimeReuseArtifactName } from "./native-runtime-reuse-key.mjs";
 
 const PRODUCER_WORKFLOW = ".github/workflows/code-quality.yml";
@@ -42,7 +43,7 @@ function listArtifacts(repository, artifactName, request) {
   // The newest build wins, so a fresh audit build replaces one that did not reproduce.
   return artifacts
     .filter((artifact) => artifact.name === artifactName && !artifact.expired)
-    .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
+    .sort((left, right) => inOneOrder(String(right.created_at), String(left.created_at)));
 }
 
 /**

@@ -1,6 +1,8 @@
 // ADR-0563: the plan ledger as its readers see it, over the items a fold holds. The fold keeps the
 // items with the work records (ADR-0826), so a lookup reads its item and that item's ancestors,
 // and the open items come from a kept index; only a whole list reads every item.
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   foldPlanItem,
   planItemOpen,
@@ -122,7 +124,7 @@ class PlanItems implements ReadonlyMap<string, PlanItem> {
 
 function capturedFirst(left: PlanItem, right: PlanItem): PlanItem {
   const order =
-    left.capturedAt.localeCompare(right.capturedAt) || left.itemId.localeCompare(right.itemId);
+    inOneOrder(left.capturedAt, right.capturedAt) || inOneOrder(left.itemId, right.itemId);
   return order <= 0 ? left : right;
 }
 
