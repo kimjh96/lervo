@@ -92,7 +92,7 @@ export interface KnowledgeDeliverySelection {
  * came. A long context took 332 different rules and lessons on 2026-12-30, so this only bounds the
  * state's file and is not reached at work.
  */
-const MAXIMUM_DELIVERED = 1_024;
+export const MAXIMUM_DELIVERED = 1_024;
 const MAXIMUM_DENIED_SCOPES = 64;
 
 /**

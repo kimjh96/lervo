@@ -4,6 +4,7 @@ import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
+  MAXIMUM_DELIVERED,
   knowledgeGlobMatch,
   knowledgeRuleProfile,
   knowledgeScopeMatch,
@@ -707,12 +708,12 @@ describe("the marks a long context keeps", () => {
   };
 
   it("does not give a rule again after the marks of a whole context at work", () => {
-    expect(select([paths], read, after(600)).selectedRuleIds).toEqual([]);
+    expect(select([paths], read, after(MAXIMUM_DELIVERED / 2)).selectedRuleIds).toEqual([]);
   });
 
   it("drops the oldest marks of a state that never empties", () => {
-    const session = after(5_000);
-    expect(Object.keys(session.delivered).length).toBeLessThan(5_000);
+    const session = after(MAXIMUM_DELIVERED * 2);
+    expect(Object.keys(session.delivered)).toHaveLength(MAXIMUM_DELIVERED);
     expect(select([paths], read, session).selectedRuleIds).toEqual([paths.ruleId]);
   });
 });

@@ -56,7 +56,7 @@ A hook that changes nothing reads the state once, as before.
 
 ## Verification
 
-- `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a rule does not come again after 600 later marks; a state that never empties still drops its oldest.
+- `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: a rule does not come again after 512 later marks; a state that never empties still drops its oldest.
 - `apps/cli/test/terminal-knowledge-session-write.test.ts`: a state whose lists are all full reads back whole.
 - `apps/cli/test/delivery-marks-of-calls-at-once.test.ts`: a hook that ends while another runs keeps its marks.
 - `apps/cli/test/terminal-kept-session.test.ts`: what two hooks add stands side by side, a compaction's emptying stays, and a failed answer takes back only its own marks.

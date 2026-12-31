@@ -8,7 +8,11 @@ import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
-import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_DELIVERED,
+  sha256,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -36,11 +40,13 @@ export {
 } from "./terminal-knowledge-session-state.js";
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
+/** Bytes the file has for each mark a context keeps: about 110 for the mark, the rest for the state's other lists. */
+const BYTES_PER_MARK = 256;
 /**
  * The most a state's file may hold. A larger one reads as empty, so all that its context was given
- * would come again: it has room for the 1,024 marks a context keeps beside the state's other bounded lists.
+ * would come again: it grows with the marks a context keeps.
  */
-const MAXIMUM_BYTES = 256 * 1024;
+const MAXIMUM_BYTES = MAXIMUM_DELIVERED * BYTES_PER_MARK;
 
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
