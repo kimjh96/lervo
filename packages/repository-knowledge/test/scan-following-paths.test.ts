@@ -5,7 +5,11 @@ import type { SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { applyKnowledgeMigrationPlan, createKnowledgeMigrationPlan } from "../src/index.js";
+import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
+  scanConfiguredKeepingFiles,
+} from "../src/index.js";
 import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { RepositoryScanObservations } from "../src/scan-observations.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
@@ -233,6 +237,13 @@ describe("a scan follows the paths that came and went", () => {
       },
     ],
     [
+      "a file comes beside the name that the scan gives the revision",
+      (root) => write(root, "@git/two.md", "# Two\n"),
+      ["@git/two.md"],
+      [],
+      (root) => write(root, "@git/one.md", "# One\n"),
+    ],
+    [
       "a folder becomes a working tree of its own",
       (root) => write(root, "docs/specs/.git", "gitdir: elsewhere\n"),
       [],
@@ -291,6 +302,15 @@ describe("a scan follows the paths that came and went", () => {
       (path) => remove(path, "src/deeper"),
       (path) => mkdir(at(path, "src/empty")),
       (path) => write(path, "src/deep/a.ts", CODE),
+      // Another working tree in a folder that came, and its end, which moves no listing that is read.
+      (path) => write(path, "src/tree/.git", "gitdir: elsewhere\n"),
+      (path) => write(path, "src/tree/b.ts", CODE),
+      (path) => remove(path, "src/tree/.git"),
+      (path) => remove(path, "src/tree"),
+      // Git ignores what it did not, and then no longer.
+      (path) => write(path, "src/deep/a.log", "log"),
+      (path) => write(path, ".gitignore", ".lervo/state/\n*.log\n"),
+      (path) => write(path, ".gitignore", ".lervo/state/\n"),
     ];
     for (const step of steps) {
       await step(root);
@@ -408,7 +428,8 @@ describe("a path that a full scan has to judge", () => {
     await inspected(root);
     await write(root, "docs/first.md", "# First again\n");
     later();
-    await expect(inspected(root)).rejects.toMatchObject({ code: "knowledge_source_unsafe" });
+    const unsafe = { code: "knowledge_source_unsafe" };
+    await expect(scanConfiguredKeepingFiles(root)).rejects.toMatchObject(unsafe);
   });
 
   it("fails as a full scan does when it is one more than the limit of files", async () => {
@@ -424,6 +445,6 @@ describe("a path that a full scan has to judge", () => {
     expect((await inspected(root)).full).toBe(false);
     await write(root, "src/two.ts", CODE);
     later();
-    await expect(inspected(root)).rejects.toMatchObject(full);
+    await expect(scanConfiguredKeepingFiles(root)).rejects.toMatchObject(full);
   });
 });

@@ -28,7 +28,7 @@ The walk goes into a folder that is new and stops at one the scan already had, w
 ### What still asks for a full scan
 
 - A path that a move of a document names, now or as its earlier place. Two paths may then claim one identity, which fails a scan.
-- A path that a generation recorded, and the manifest or any file of a verified skill package. They decide more than their own source.
+- A path that a generation recorded, and the manifest of a skill package that came. They decide more than their own source. A file that came or went in a verified package needs no check of its own: it moves the hash of the package, which is among the last cases below.
 - More files, or more text, than the policy allows.
 - A file that changed between its stat and its read, or that went after its folder was listed.
 - A changed policy, decision taxonomy, document lineage, or skill package, and an edit that ADR-0990 leaves to a full scan, such as one of an image.
@@ -39,7 +39,7 @@ The walk goes into a folder that is new and stops at one the scan already had, w
 
 ### Failure and privacy
 
-No event or failure code is added. A failure while following leads to the full scan, which meets it again and reports it. The kept fingerprint gains the names of ignored paths, in the ignored state folder that already holds the names of every scanned file.
+No event or failure code is added. A failure while following leads to the full scan, which meets it again and reports it. The kept fingerprint, which `packages/repository-knowledge/src/stored-scan-fingerprint.ts` writes and reads back, gains the names of ignored paths, in the ignored state folder that already holds the names of every scanned file.
 
 ## Measurements
 
@@ -73,5 +73,5 @@ An edit costs what it did, within the spread. The time in an installed release i
 ## Verification
 
 - `packages/repository-knowledge/test/scan-following-paths.test.ts` compares each followed scan with one that reads every file: all fields, keys, and orders, the three snapshot IDs, and each held text. Its scenes add, remove, rename, and replace files, folders, and links, change what Git ignores, and turn a folder into a working tree and back. It checks that only the groups of those paths are made again, and each case that must be scanned in full.
-- FAULTS
+- Faults were planted in the source one at a time, and the tests of this decision run on each. The first run of 27 caught 21. Of the six it missed, three had no scene, two were hidden because the full scan used for the comparison failed first, and one was in a check that another check made needless. The three scenes were added, the two tests now ask for the followed scan alone, and the needless check is gone. A run of those five faults then caught all five.
 - In 180 random steps of edits, additions, removals, renames, commits, and ignore rules in a scratch repository (three seeds), 159 scans were followed and 21 were full. None differed from a full scan.

@@ -1,4 +1,3 @@
-import { verifiedSkillPackages } from "./edited-scan-sources.js";
 import { fileStamp } from "./file-stamp.js";
 import type { ReplacedScanSource, ScanSourceChanges } from "./kept-scan-index.js";
 import type { FollowedScanChanges, FoundScanPath, ScanPathKind } from "./scan-path-changes.js";
@@ -29,8 +28,8 @@ interface FoundSourcesInput {
 /**
  * The sources of the paths that came to a repository since a scan, as a scan reads them now, and the
  * paths of those that went (ADR-1169). Null when one of them decides more than its own source: a
- * file that a generation or a document move names, one of a skill package, or one file more than
- * the policy's limit. Also null when a file changed since its stat.
+ * file that a generation or a document move names, the manifest of a skill package, or one file more
+ * than the policy's limit. Also null when a file changed since its stat.
  */
 export async function foundSourceChanges(
   input: FoundSourcesInput,
@@ -75,7 +74,6 @@ function foundSourceReader(
   const { projectId, policy } = scan;
   const { identityPathByCurrentPath } = changes.lineages;
   const movedFrom = new Set(identityPathByCurrentPath.values());
-  const inSkillPackage = verifiedSkillPackages(changes);
   const extract = memoizedScanUnits.begin(scan);
   return async (found) => {
     scan.signal?.throwIfAborted();
@@ -87,7 +85,8 @@ function foundSourceReader(
       return { source: { ...walkedPathFields(named), ...entryNotFollowed(found.kind) }, units: [] };
     const { absolute, stat } = found;
     if (scan.generatedPaths?.has(path) === true) return null;
-    if (skillManifestPath(path) || inSkillPackage(absolute)) return null;
+    // A file that came to a verified package moved its hash, so no scan was followed to here.
+    if (skillManifestPath(path)) return null;
     if (await isPublicationPage(path, absolute, policy.publicationRoot)) return "none";
     const byteCount = Number(stat.stats.size);
     const walked = walkedFileSource({ ...named, byteCount, limits: policy.limits });
