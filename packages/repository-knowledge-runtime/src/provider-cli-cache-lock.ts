@@ -9,20 +9,37 @@ import { ensurePrivateDirectory } from "./private-state-file.js";
 const pending = new Map<string, Promise<unknown>>();
 
 /**
- * Runs `run` as the host's one writer of the provider CLI cache. Callers of this process take turns;
- * while another process holds the lock it fails with `knowledge_capacity_unavailable` at once. The
- * kernel holds the lock, so it ends with its holder.
+ * Another process held the provider CLI cache for the whole wait. Callers put their call off as for
+ * a host without capacity; its own class lets them say which of the two it was (ADR-1171).
+ */
+class ProviderCliCacheHeldError extends KnowledgeConvergenceRuntimeError {
+  constructor(options?: ErrorOptions) {
+    super("knowledge_capacity_unavailable", options);
+    this.name = "ProviderCliCacheHeldError";
+  }
+}
+
+export function isProviderCliCacheHeld(error: unknown): boolean {
+  return error instanceof ProviderCliCacheHeldError;
+}
+
+/**
+ * Runs `run` as the host's one writer of the provider CLI cache. Callers of this process take turns.
+ * One that finds the lock with another process waits `waitMs` for it, not at all by default, and
+ * then fails with `knowledge_capacity_unavailable`. The kernel holds the lock, so it ends with its
+ * holder.
  */
 export async function withProviderCliCacheLock<T>(
   directory: string,
   run: () => Promise<T>,
+  { waitMs = 0 }: { waitMs?: number } = {},
 ): Promise<T> {
   const key = resolve(directory);
   const prior = pending.get(key);
   const operation = (async () => {
     await prior?.catch(() => undefined);
     await ensurePrivateDirectory(key);
-    const release = await acquireHostLock(resolve(key, "cache-lock.sqlite"));
+    const release = await acquireHostLock(resolve(key, "cache-lock.sqlite"), waitMs);
     try {
       return await run();
     } finally {
@@ -37,14 +54,11 @@ export async function withProviderCliCacheLock<T>(
   }
 }
 
-async function acquireHostLock(path: string): Promise<() => void> {
+async function acquireHostLock(path: string, waitMs: number): Promise<() => void> {
   try {
-    return await acquireSqliteFileLock(path, { waitMs: 0 });
+    return await acquireSqliteFileLock(path, { waitMs });
   } catch (error) {
-    if (isSqliteLockContention(error))
-      throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable", {
-        cause: error,
-      });
+    if (isSqliteLockContention(error)) throw new ProviderCliCacheHeldError({ cause: error });
     throw error;
   }
 }

@@ -4,6 +4,7 @@ import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
+  MAXIMUM_DELIVERED,
   knowledgeGlobMatch,
   knowledgeRuleProfile,
   knowledgeScopeMatch,
@@ -687,5 +688,32 @@ describe("the form each rule of an answer arrived in (ADR-0853)", () => {
   it("is id for a rule a read names for space, and counted for one a write only counts", () => {
     expect(forms({ kind: "read", paths: ["apps/a.ts"] })).toEqual(["full", "id", "id"]);
     expect(forms({ kind: "write", paths: ["apps/a.ts"] })).toEqual(["full", "counted", "counted"]);
+  });
+});
+
+describe("the marks a long context keeps", () => {
+  const paths = rule("a", "scope:\n  paths:\n    - apps/**");
+  const read: KnowledgeDeliveryTrigger = { kind: "read", paths: ["apps/a.ts"] };
+  const after = (others: number) => {
+    const first = select([paths], read).session;
+    const marks = Object.fromEntries(
+      Array.from({ length: others }, (_, index) => [`memory_${index}`, "sha256:m"]),
+    );
+    const later = rule("b", "scope:\n  paths:\n    - docs/**");
+    return select(
+      [later],
+      { kind: "read", paths: ["docs/b.md"] },
+      { ...first, delivered: { ...first.delivered, ...marks } },
+    ).session;
+  };
+
+  it("does not give a rule again after the marks of a whole context at work", () => {
+    expect(select([paths], read, after(MAXIMUM_DELIVERED / 2)).selectedRuleIds).toEqual([]);
+  });
+
+  it("drops the oldest marks of a state that never empties", () => {
+    const session = after(MAXIMUM_DELIVERED * 2);
+    expect(Object.keys(session.delivered)).toHaveLength(MAXIMUM_DELIVERED);
+    expect(select([paths], read, session).selectedRuleIds).toEqual([paths.ruleId]);
   });
 });
