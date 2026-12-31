@@ -55,6 +55,10 @@ const EXEMPT_STATE_PATHS: readonly RegExp[] = [
   // The worker writes it beside convergence once the day has closed, from the turn judgments and
   // the rules in the store, never from a source the session captured, and no effect reads it.
   /^knowledge\/rule-reports\/(\d{4}-\d{2}-\d{2}\.json|\.\d{4}-\d{2}-\d{2}-[\da-f-]{36}\.tmp)$/u,
+  // Answers of the normalization compiler, kept before the candidate's exact fence. Each is named
+  // by the compiler and the exact document it answers for, so an edited document asks under another
+  // name, and a candidate made from a kept answer still passes that fence and its own review.
+  /^knowledge\/normalization-shards\//u,
 ];
 
 function walkFiles(root: string, directory: string, skip: (path: string) => boolean): string[] {
