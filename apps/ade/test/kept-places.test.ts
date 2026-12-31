@@ -37,15 +37,18 @@ const says = (itemId: string, at: number): ConversationItem => ({
  */
 function conversation() {
   const waits: (() => void)[] = [];
+  let now = SENT_AT;
+  /** What each message waits for before its agent has it. */
+  let way = Promise.resolve();
   const outbox = new ReplyOutbox(storedDrafts(), undefined, {
-    now: () => SENT_AT,
+    now: () => now,
     after: (run) => void waits.push(run),
   });
   /** Whom a message goes to, when it names agents. */
   let mentioned: string[] = [];
   const send: Carrier["send"] = (_text, _images, _numbering, handing) => {
     if (mentioned.length > 0) handing.to(mentioned);
-    return Promise.resolve();
+    return way;
   };
   outbox.connect({ send, check: undefined });
   const lanes: Record<string, ConversationItem[]> = { [LEAD]: [] };
@@ -107,6 +110,16 @@ function conversation() {
     },
     /** Whether the list reaches the live end; otherwise it shows history. */
     reaches: (end: boolean) => void (reaches = end),
+    /** Keeps the messages sent from now on their way, until the answer gives them at a time. */
+    slows() {
+      let give = () => {};
+      way = new Promise((resolve) => (give = resolve));
+      return async (atMs: number) => {
+        now = atMs;
+        give();
+        await new Promise((resolve) => setTimeout(resolve));
+      };
+    },
     /** Sends a message; its answer comes at once, and its copy when the test says. */
     async sends(words: string, ...to: string[]) {
       mentioned = to;
@@ -326,6 +339,23 @@ describe("the person's own message", () => {
       expect(room.draw().rows.at(-1)).toBe("late");
     },
   );
+
+  it("stands until its copy comes though it reached its agent long after the press", async () => {
+    const room = conversation();
+    room.says(LEAD, says("l0", 1_000));
+    room.draw();
+    const reaches = room.slows();
+    await room.sends("go", "ben");
+    room.reopen();
+    room.hasEarlier(LEAD, true);
+    room.leaves(LEAD);
+    room.says(LEAD, says("l9", 90_000));
+    expect(room.draw().rows).toEqual(["l9", "[go]"]);
+    await reaches(100_000);
+    expect(room.draw().rows).toEqual(["l9", "[go]"]);
+    room.says("ben", own("u1", "go", 99_900));
+    expect(room.draw().rows).toEqual(["l9", "u1"]);
+  });
 
   it("stands at the end while a session it did not go to is read only from after it", async () => {
     const room = conversation();

@@ -179,6 +179,7 @@ export class ReplyOutbox {
           stage: "waiting",
           cause: null,
           landed: false,
+          reachedAtMs: null,
           ...known,
           sentAtMs,
         },
@@ -204,7 +205,7 @@ export class ReplyOutbox {
   /** Leaves a reply with the agents that have it. */
   letBe(key: string): void {
     if (!this.isPartly(key)) return;
-    this.finish(key);
+    this.change(key, { stage: "sent" });
     this.keepNow();
   }
 
@@ -304,17 +305,22 @@ export class ReplyOutbox {
    * Settles the reply on its way. One whose copy arrived reached its agent, whatever the answer was.
    * One that no agent has comes back, and brings those behind it, so the person's words keep their
    * order. One that some of its agents have stays where they have it, to go to the others.
+   *
+   * The row of one its agents have stands until the session's copy takes it, however late that
+   * comes: a joined agent's comes only once the room follows its session.
    */
   private settle(key: string, cause: ReturnCause | null): void {
     const { replies, returned } = this.store.getState();
     const reply = replies.find((candidate) => candidate.key === key);
     if (reply === undefined) return;
     const has = holders(reply);
+    // One asked after went before the app ended, so its press is the nearest time known.
+    const reachedAtMs = reply.held ? reply.sentAtMs : this.clock.now();
     if (cause === null || reachedAll(reply)) {
-      this.finish(key);
+      this.change(key, { stage: "sent", reachedAtMs });
     } else {
       const partly = has.length > 0;
-      if (partly) this.change(key, { stage: "partly", has, cause });
+      if (partly) this.change(key, { stage: "partly", has, cause, reachedAtMs });
       const back = replies.filter((other) =>
         other === reply ? !partly : comesBack(other, partly),
       );
@@ -328,14 +334,6 @@ export class ReplyOutbox {
         }));
     }
     this.keep();
-  }
-
-  /**
-   * Its agents have the reply, and its row stands until the session's copy takes it, however late
-   * that comes: a joined agent's comes only once the room follows its session.
-   */
-  private finish(key: string): void {
-    this.change(key, { stage: "sent" });
   }
 
   private isPartly(key: string): boolean {

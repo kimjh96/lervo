@@ -204,6 +204,16 @@ describe("a reply on its way when the app ended", () => {
     expect(new HeldReplies(saved, CARD).read()).toEqual([]);
   });
 
+  it("counts as with its agent since the press, once the agent turns out to have it", async () => {
+    const outbox = new ReplyOutbox(ended(number), CARD, { ...clock(), now: () => 90_000 });
+    outbox.connect({ send: agent().send, check: () => Promise.resolve("written") });
+    await settled();
+    const { replies } = outbox.store.getState();
+    expect(replies.map(({ stage, reachedAtMs }) => [stage, reachedAtMs])).toEqual([
+      ["sent", 10_000],
+    ]);
+  });
+
   it("comes back with its files as files, not as the lines the agent reads", async () => {
     const saved = storedDrafts();
     const path = "/Users/me/Downloads/quote.pdf";

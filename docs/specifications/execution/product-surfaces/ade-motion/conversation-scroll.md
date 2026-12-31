@@ -496,7 +496,7 @@ With it the conversation stands still about as often as the plain list beside it
 
 Of the stops in the one window that was timed, 53 of 63 in the conversation and 44 of 61 in the plain list fell in frames in which no update began. In 43 of the 53 and 25 of the 44 an earlier update was still running, and in the other 10 and 19 the page ran none (times read to 1 ms).
 
-**In the owner's own trackpad scrolls the view still stops, and more often as the page does more in the frame.** The record of ADE 0.27.35 and 0.27.36, on 2026-12-30 and 31, holds 169 scrolls. Told by `places`, the view stood still in 79 of 2,518 gliding frames (3.1%), and in 68 of the 79 the next frame made up for it. While the flick died down, at 20 px or less a wheel event, it was 7 of 451 (1.6%). Of the 1,885 frames whose page record was read:
+**In the owner's own trackpad scrolls the view still stops: at 3.7% of 1,282 frames with rows mounted around them, and at 2.0% of 603 without.** The record of ADE 0.27.35 and 0.27.36, on 2026-12-30 and 31, holds 169 scrolls. Told by `places`, the view stood still in 79 of 2,518 gliding frames (3.1%), and in 68 of the 79 the next frame made up for it. While the flick died down, at 20 px or less a wheel event, it was 7 of 451 (1.6%). Of the 1,885 frames whose page record was read:
 
 | Rows mounted around the frame | Median CPU of the page | Stood still |
 | ----------------------------- | ---------------------- | ----------- |

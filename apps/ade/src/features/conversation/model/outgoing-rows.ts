@@ -16,8 +16,8 @@ type ReadLane = Pick<MemberRows, "agentId" | "window">;
 /**
  * The replies that are history before their copy was seen, as when the person left the conversation
  * as they sent one and came back much later. An agent that has a reply holds its copy, so where its
- * session, or the lead's, which the timeline starts with, is read only from after the press, the
- * copy stands above what is read. No row at the end stands for such a reply, and its copy keeps the
+ * session, or the lead's, which the timeline starts with, is read only from after it had the reply,
+ * the copy stands above what is read. The press says less: a reply can reach its agent long after. No row at the end stands for such a reply, and its copy keeps the
  * place of its time when a page brings it.
  */
 export function passedReplies(
@@ -26,16 +26,17 @@ export function passedReplies(
   lead: ReadLane["window"],
   members: readonly ReadLane[],
 ): readonly OutgoingReply[] {
-  const startsAfter = ({ items, hasEarlier }: ReadLane["window"], sentAtMs: number) =>
-    hasEarlier && items[0] !== undefined && items[0].createdAtMs > sentAtMs;
-  const liesAbove = ({ landed, stage, sentAtMs, to }: OutgoingReply) =>
+  const startsAfter = ({ items, hasEarlier }: ReadLane["window"], reachedAtMs: number) =>
+    hasEarlier && items[0] !== undefined && items[0].createdAtMs > reachedAtMs;
+  const liesAbove = ({ landed, stage, reachedAtMs, to }: OutgoingReply) =>
     !landed &&
+    reachedAtMs !== null &&
     (stage === "sent" || stage === "partly") &&
-    (startsAfter(lead, sentAtMs) ||
+    (startsAfter(lead, reachedAtMs) ||
       members.some(
         ({ agentId, window }) =>
           (to.length === 0 ? agentId === leadAgentId : to.includes(agentId)) &&
-          startsAfter(window, sentAtMs),
+          startsAfter(window, reachedAtMs),
       ));
   return replies.filter(liesAbove);
 }
