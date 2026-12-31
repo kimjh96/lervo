@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a028670007781485f267b2fb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Everything that opens in place opens and closes alike: the arrow points to the line's end when closed and down when open, and turns with the space and the content on one clock."

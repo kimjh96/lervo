@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e1debf00ddab887a88d2bd5e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation no longer shows some messages twice and leaves others out after its session host started again and found messages it had not kept. Each message stays in its row, and a reader up in the history keeps their place."
