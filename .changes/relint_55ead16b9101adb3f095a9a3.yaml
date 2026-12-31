@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_55ead16b9101adb3f095a9a3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After an edit, lervo terminal status plans less: the layout and structural checks no longer grow with every document, and the concept registry is read again only where it changed."

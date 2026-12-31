@@ -10,6 +10,7 @@ import { createProjectStoragePool, openProjectStorage } from "../src/index.js";
 const roots: string[] = [];
 const pools: ReturnType<typeof createProjectStoragePool>[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const pool of pools.splice(0)) await pool.close().catch(() => undefined);
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
@@ -162,6 +163,8 @@ it.each(["manifest", "database", "cas_symlink"])(
   "rejects replaced %s before using a retained handle",
   async (kind) => {
     const { root, pool, closes } = await fixture();
+    // The pool's clock stands still, so it keeps the handle however long the replacing takes.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     await pool.run(root, async () => undefined);
     if (kind === "manifest") {
       const path = resolve(root, ".lervo/project.yaml");

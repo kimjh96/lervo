@@ -6,7 +6,7 @@ import {
   conceptRegistryFileHash,
 } from "./concept-registry-read.js";
 import { documentConceptId } from "./document-concepts.js";
-import { canonicalJson, sha256 } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -46,6 +46,19 @@ export async function heldConceptRegistryItems(
   return items.sort((left, right) => left.file.localeCompare(right.file));
 }
 
+/** The hash of the materials' canonical JSON: each is written with its keys in canonical order. */
+function registryDigestOf(materials: readonly ConceptRegistryMaterial[]): string {
+  return sha256(
+    JSON.stringify(
+      materials.map((material) =>
+        "contentHash" in material
+          ? { contentHash: material.contentHash, file: material.file }
+          : { file: material.file, heldReason: material.heldReason },
+      ),
+    ),
+  );
+}
+
 /**
  * The registry digest over every concept file's exact bytes in path order. A held concept, or one
  * that turns unreadable while it is hashed, binds its reason in its place, so the digest still
@@ -54,6 +67,8 @@ export async function heldConceptRegistryItems(
 export async function conceptRegistryDigest(
   root: string,
   stored: ReadonlyArray<StoredValue<StoredConcept>>,
+  /** The hash of each file whose bytes the caller read already; every other file is read here. */
+  contentHashes: ReadonlyMap<string, string> = new Map(),
 ): Promise<{ digest: string; materials: ConceptRegistryMaterial[] }> {
   const materials = await Promise.all(
     stored.map(async (item): Promise<ConceptRegistryMaterial> => {
@@ -62,7 +77,9 @@ export async function conceptRegistryDigest(
       try {
         return {
           file: item.file,
-          contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
+          contentHash:
+            contentHashes.get(item.file) ??
+            (await conceptRegistryFileHash(resolve(root, item.file))),
         };
       } catch (error) {
         if (error instanceof ConceptRegistryRefusalError)
@@ -72,7 +89,7 @@ export async function conceptRegistryDigest(
     }),
   );
   materials.sort((left, right) => left.file.localeCompare(right.file));
-  return { digest: sha256(canonicalJson(materials)), materials };
+  return { digest: registryDigestOf(materials), materials };
 }
 
 /**
@@ -83,8 +100,9 @@ export async function conceptRegistryDigests(
   root: string,
   stored: ReadonlyArray<StoredValue<StoredConcept>>,
   conceptWrites: ReadonlyArray<{ path: string; desiredHash: string }>,
+  contentHashes?: ReadonlyMap<string, string>,
 ): Promise<{ registryDigest: string; afterRegistryDigest: string }> {
-  const before = await conceptRegistryDigest(root, stored);
+  const before = await conceptRegistryDigest(root, stored, contentHashes);
   const after = new Map(before.materials.map((material) => [material.file, material]));
   for (const write of conceptWrites)
     after.set(write.path, { file: write.path, contentHash: write.desiredHash });
@@ -93,7 +111,7 @@ export async function conceptRegistryDigests(
   );
   return {
     registryDigest: before.digest,
-    afterRegistryDigest: sha256(canonicalJson(afterMaterials)),
+    afterRegistryDigest: registryDigestOf(afterMaterials),
   };
 }
 

@@ -192,6 +192,54 @@ describe("the owner's instructions for one agent (pli_713c2e93)", () => {
       expect(validAgentInstructions([{ ...held, ...broken }])).toBe(false);
   });
 
+  it("names the captures whose instruction left, each once and the newest 32", async () => {
+    const root = await project();
+    const capture = (index: number) => `kcap_${index.toString(16).padStart(24, "0")}`;
+    let now = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const of = { repositoryRoot: root, agentId: now.agentId, source: SOURCE };
+    const add = async (text: string, captureId?: string) =>
+      (now = await addAgentInstruction({
+        ...of,
+        expectedRevision: now.revision,
+        kind: "habit",
+        text,
+        ...(captureId === undefined ? {} : { captureId }),
+      }));
+    const retire = async () =>
+      (now = await retireAgentInstruction({
+        ...of,
+        expectedRevision: now.revision,
+        instructionId: now.instructions![0]!.instructionId,
+      }));
+    await add("given by a command");
+    await retire();
+    expect(now).not.toHaveProperty("endedInstructionCaptures");
+    await add("kept by a capture", capture(0));
+    expect(now).not.toHaveProperty("endedInstructionCaptures");
+    now = await replaceAgentInstruction({
+      ...of,
+      expectedRevision: now.revision,
+      instructionId: now.instructions![0]!.instructionId,
+      text: "kept by the next one",
+      captureId: capture(1),
+    });
+    expect(now.endedInstructionCaptures).toEqual([capture(0)]);
+    await retire();
+    // As a CLI that does not know the field would, one comes back and leaves again.
+    await add("back again", capture(0));
+    await retire();
+    expect(now.endedInstructionCaptures).toEqual([capture(0), capture(1)]);
+    for (let index = 2; index <= 32; index += 1) {
+      await add(`words ${index}`, capture(index));
+      await retire();
+    }
+    expect(now.endedInstructionCaptures).toEqual(
+      Array.from({ length: 32 }, (_, index) => capture(index + 1)),
+    );
+    const [read] = await listAgents(root, { readOnly: true });
+    expect(read!.endedInstructionCaptures).toEqual(now.endedInstructionCaptures);
+  });
+
   it("refuses hidden characters, a missing source, a stale revision, and a full budget", async () => {
     const root = await project();
     const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });

@@ -17,6 +17,7 @@ import {
   fail,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
+  MAXIMUM_ENDED_INSTRUCTION_CAPTURES,
   validAgentInstructionCapture,
   validAgentInstructionSource,
   validAgentInstructionText,
@@ -44,6 +45,18 @@ interface ChangedInstructions {
   replaced?: AgentInstruction;
 }
 
+/** The captures of instructions that have left the agent, with those `next` leaves out. */
+function endedCaptures(agent: WorkforceAgent, next: readonly AgentInstruction[]): string[] {
+  const held = new Set(next.map(({ captureId }) => captureId));
+  const left = (agent.instructions ?? []).flatMap(({ captureId }) =>
+    captureId === undefined || held.has(captureId) ? [] : [captureId],
+  );
+  // An older CLI can bring one back that has left before; the record names each once.
+  return [...new Set([...(agent.endedInstructionCaptures ?? []), ...left])].slice(
+    -MAXIMUM_ENDED_INSTRUCTION_CAPTURES,
+  );
+}
+
 /** Writes what `next` makes of the agent's instructions, and records the change by digests. */
 async function change(
   input: InstructionChange,
@@ -63,9 +76,11 @@ async function change(
     fail("agent_state_conflict", "The agent revision, lifecycle, or origin conflicts.");
   const { instructions, changeKind, item, replaced } = next(existing.instructions ?? [], now);
   const { instructions: _before, ...rest } = existing;
+  const ended = endedCaptures(existing, instructions);
   const agent: WorkforceAgent = {
     ...rest,
     ...(instructions.length === 0 ? {} : { instructions }),
+    ...(ended.length === 0 ? {} : { endedInstructionCaptures: ended }),
     revision: existing.revision + 1,
     updatedAt: now.toISOString(),
   };

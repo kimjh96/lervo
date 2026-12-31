@@ -1,9 +1,11 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, open, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { lervoRelativePaths } from "@lervo/project";
 
+import { allInOrder } from "./all-in-order.js";
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
+import { LOOK } from "./generated-header-file.js";
 import { sha256 } from "./integrity.js";
 import { serializableScan } from "./scanner.js";
 import type {
@@ -76,6 +78,36 @@ export function currentKnowledgeProjectionOutputs(
   });
 }
 
+/** Room for the fields that stand before the inventory's list of sources. */
+const INVENTORY_HEAD_BYTES = 4_096;
+const INVENTORY_CONTENT_SNAPSHOT = /^\{[^{}[\]]*"contentSnapshotId":"([^"]+)"/u;
+
+/**
+ * Whether the inventory on disk is surely not the one a plan over this content would write: there
+ * is none, or it names another content snapshot. Only its first bytes are read, for the rest lists
+ * every source. False also says that those bytes do not tell.
+ */
+export async function inventorySurelyOutdated(
+  root: string,
+  contentSnapshotId: string,
+): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(resolve(root, lervoRelativePaths.knowledgeInventory), LOOK);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+  try {
+    if (!(await handle.stat()).isFile()) return false;
+    const head = Buffer.alloc(INVENTORY_HEAD_BYTES);
+    const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
+    const named = INVENTORY_CONTENT_SNAPSHOT.exec(head.toString("utf8", 0, bytesRead))?.[1];
+    return named !== undefined && named !== contentSnapshotId;
+  } finally {
+    await handle.close();
+  }
+}
+
 async function deleteOperation(root: string, path: string): Promise<KnowledgeFileOperation> {
   const absolute = resolve(root, path);
   const stats = await lstat(absolute);
@@ -106,11 +138,11 @@ export async function legacyKnowledgeProjectionDeleteOperations(
     ".lervo/state/knowledge/impacts",
   ];
   const paths = (
-    await Promise.all(
+    await allInOrder(
       directories.map((directory) =>
         listKnowledgeArtifactPaths({ root, directory, extension: "json", maximumFiles: 20_000 }),
       ),
     )
   ).flat();
-  return Promise.all(paths.map((path) => deleteOperation(root, path)));
+  return allInOrder(paths.map((path) => deleteOperation(root, path)));
 }
