@@ -1,7 +1,7 @@
+import { Mention } from "@lervo/ui";
 import { teamAgents } from "../../model/decisions";
-import { type MentionPart, mentionParts } from "../../model/mentions";
+import { mentionParts } from "../../model/mentions";
 import { useAgentStore } from "../../model/store";
-import styles from "./MentionText.module.css";
 
 /**
  * Text with each mention of a team agent set apart as a quiet pill (Lervo ADE rooms, "The ADE"),
@@ -16,17 +16,17 @@ export function MentionText(props: {
   isLate?: (agentId: string, name: string) => boolean;
 }) {
   const agents = useAgentStore((store) => store.agents);
-  const styleOf = ({ agentId, name }: Exclude<MentionPart, string>) =>
-    props.inField === true || props.isLate?.(agentId, name) === true
-      ? styles.still
-      : styles.mention;
   return mentionParts(props.text, teamAgents(agents)).map((part, index) =>
     typeof part === "string" ? (
       part
     ) : (
-      <span key={index} className={styleOf(part)}>
+      <Mention
+        key={index}
+        tone="named"
+        quiet={props.inField === true || props.isLate?.(part.agentId, part.name) === true}
+      >
         {part.name}
-      </span>
+      </Mention>
     ),
   );
 }

@@ -173,7 +173,7 @@ const findLate = (page, theme) =>
               const look = getComputedStyle(span);
               return {
                 plain: look.color === getComputedStyle(text).color,
-                room: parseFloat(look.paddingInlineStart),
+                room: parseFloat(look.paddingInlineStart) + parseFloat(look.marginInlineStart),
                 heavier: look.fontWeight !== getComputedStyle(text).fontWeight,
                 unsent: span.dataset.unsent !== undefined,
                 ringed: look.boxShadow !== "none",
@@ -225,7 +225,7 @@ const mentionsKeepTheirPlace = (theme) => [
     assert.equal(moved, 0, `${told}: letters stand elsewhere`);
     for (const { plain, room, heavier, filled, ringed } of late)
       assert.ok(
-        !plain && room === 0 && !heavier && filled && ringed,
+        !plain && room === 0 && !heavier && filled && !ringed,
         `${told}: not the pill that takes no room`,
       );
     assert.ok(again.length > 0, `${told}: no name when opened again`);
