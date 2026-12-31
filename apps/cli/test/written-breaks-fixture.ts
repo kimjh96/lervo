@@ -117,8 +117,14 @@ export const openAsk = async () => ({
           },
   }),
 });
-export const check = (root: string) =>
-  startWrittenCheck(Promise.resolve({ evidenceRoot: root, executionRoot: root }), session, openAsk);
+/** For a check that must go on to its end: what it says of having stopped fails the test. */
+export const neverStopped = (line: string) => {
+  throw new Error(`The check stopped: ${line}`);
+};
+export const check = (root: string) => {
+  const roots = Promise.resolve({ evidenceRoot: root, executionRoot: root });
+  return startWrittenCheck(roots, session, openAsk, neverStopped);
+};
 export const states = async (root: string) =>
   (await readWrittenRecord(root, root))!.breaks.map(writtenBreakState);
 

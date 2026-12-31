@@ -454,6 +454,18 @@ describe("Claude Code transcripts", () => {
     expect(items).toEqual([]);
   });
 
+  it("does not read a transcript it cannot open as an empty one", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-unopened-"));
+    const file = join(configuration, "file");
+    await writeFile(file, "");
+    try {
+      const items = readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: file });
+      await expect(items.next()).rejects.toMatchObject({ code: "ENOTDIR" });
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("keeps an enclosing session's markers away from hosted sessions", () => {
     const launch = createClaudeHostedSessionAdapter("/opt/claude").prepareLaunch({
       sessionId: session.sessionId,

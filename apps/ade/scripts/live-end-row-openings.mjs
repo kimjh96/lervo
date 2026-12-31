@@ -2,7 +2,7 @@
 // reply that began without words, and one that a starting session brings, each held at set moments of its entrance, and a reply whose row
 // grows taller while it opens. The rows before it rise by its height at each moment, so its space
 // opens with it. A row that arrives under a reader who stands above the end opens its space the same
-// way, and their rows stay; one that joins among the rows in view is `late-line-checks.mjs`'s. What a
+// way, and their rows stay; one a page brings among the rows in view is `page-line-checks.mjs`'s. What a
 // run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";

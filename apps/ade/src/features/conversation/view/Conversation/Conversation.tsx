@@ -62,7 +62,7 @@ export function Conversation(props: {
   sends?: number | undefined;
 }) {
   const opening = props.opening === true;
-  const room = useTimeline(opening);
+  const room = useTimeline(opening, props.outbox);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   // A reply sent while the agent worked says it waits until that agent's next item arrives.

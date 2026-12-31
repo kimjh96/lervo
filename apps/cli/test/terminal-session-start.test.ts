@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { type DetachedLaunch, handOffDetachedLaunches } from "../src/detached-knowledge-worker.js";
+import {
+  CONTEXT_CARRIED,
+  CONTEXT_NOT_CARRIED,
+  type ContextCarry,
+} from "../src/hosted-context-carry.js";
+import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import { enrichSessionCheckpoint } from "../src/session-checkpoint-capture.js";
 import { checkpointCompletionArguments } from "../src/terminal-checkpoint-hook.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
@@ -112,6 +118,45 @@ it("answers a compaction with the base block and starts a new epoch (ADR-0562)",
   // A later start of the same session replaces its epoch rather than adding one.
   await sessionStart("resume");
   expect(await readdir(directory)).toEqual([file]);
+});
+
+it("says when a session that continues another began without its context (ADR-1168)", async () => {
+  const state = await mkdtemp(join(tmpdir(), "lervo-session-state-"));
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+  const launched = async (context?: ContextCarry) => {
+    const record = {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"a".repeat(24)}`,
+      sessionId: "session-1",
+      provider: "claude",
+      projectId: `prj_${"a".repeat(16)}`,
+      branch: "main",
+      preparedAt: "2026-12-31T00:00:00.000Z",
+      conversationMode: "native",
+      ...(context === undefined ? {} : { context }),
+    };
+    const path = hostedLaunchRecordsPath();
+    await writeFile(path, JSON.stringify({ records: [record] }), { mode: 0o600 });
+  };
+  const said = async (source: string) =>
+    ((await sessionStart(source)).output?.hookSpecificOutput as { additionalContext: string })
+      .additionalContext;
+  const failed = (code: string) =>
+    `Lervo could not carry the context of your earlier session into this one at this start (${code}).`;
+
+  await launched(CONTEXT_NOT_CARRIED.uncompacted);
+  expect(await said("startup")).toContain(failed(CONTEXT_NOT_CARRIED.uncompacted));
+  // Asked to carry it, the provider names the start a fork; any other start began empty.
+  await launched(CONTEXT_CARRIED);
+  const carried = await said("fork");
+  expect(carried).not.toContain("Lervo could not carry");
+  expect(carried).toContain(
+    "Lervo base context for this session start with an earlier session's context (epoch tepoch_",
+  );
+  expect(await said("startup")).toContain(failed(CONTEXT_NOT_CARRIED.startedEmpty));
+  await launched();
+  expect(await said("startup")).not.toContain("Lervo could not carry");
+  await rm(state, { recursive: true, force: true });
 });
 
 it("still answers with the base block when the epoch cannot be written safely", async () => {

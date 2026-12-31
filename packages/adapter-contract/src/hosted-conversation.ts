@@ -346,6 +346,15 @@ export interface HostedSessionRecords {
     readonly sessionId: string;
     readonly workingDirectory: string;
   }): Promise<boolean>;
+  /**
+   * Whether the session's record holds a context that a new session can start with and stay under
+   * the bound (ADR-1168). A record that is gone or cannot be read throws. Present on an adapter that
+   * declares `continuesContext`.
+   */
+  contextCarriable?(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<boolean>;
   /** Removes the provider's record of the session; a record already gone is no failure. */
   removeSessionRecord(session: {
     readonly sessionId: string;

@@ -47,6 +47,7 @@ import {
 } from "./marks";
 import { addedHooks, type ShownHooks } from "./added-hooks";
 import { disclosures } from "./disclosures";
+import { toolOutput } from "./tool-output";
 import { footer, footerNotice, loadFooter } from "./footer";
 import { leftFolders, unclosed } from "./left-folders";
 import { mentionTints } from "./mention-tints";
@@ -301,6 +302,7 @@ function notice(): void {
       notice: typeof notice;
       noticeDetail: () => Promise<void>;
       disclosures: () => Promise<void>;
+      toolOutput: (line: string, lines: number) => void;
       footer: (waiting: boolean) => void;
       footerNotice: typeof footerNotice;
       loadFooter: () => void;
@@ -340,6 +342,7 @@ function notice(): void {
   notice,
   noticeDetail: () => noticeDetail(root, intl),
   disclosures: () => disclosures(root, intl),
+  toolOutput: (line, lines) => toolOutput(root, intl, line, lines),
   footer: (waiting) => footer(root, intl, waiting),
   footerNotice,
   loadFooter,
