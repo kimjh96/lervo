@@ -1,10 +1,13 @@
 //! Starting a session's provider again before its next turn because it runs on outdated settings
-//! (ADR-1076). The session asks for it (`native::renewal`) and keeps what waits meanwhile.
+//! (ADR-1076). The session asks for it (`native::renewal`) and keeps what waits meanwhile. A turn
+//! delivered then stands behind what is handed over.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use lervo_session_core::ports::{CommandOutcome, Core, Launch, RENEWS_SESSION, ROOM_JOIN};
+use lervo_session_core::ports::{
+    CommandOutcome, ConversationMode, Core, Launch, RENEWS_SESSION, ROOM_JOIN, RoomDelivery,
+};
 use serde_json::{Map, Value};
 
 use crate::diagnostics::Field;
@@ -13,7 +16,7 @@ use crate::lifecycle::{Role, STOP_DEADLINE};
 use crate::messages;
 use crate::native::FirstInput;
 use crate::registry::BetweenRuns;
-use crate::session::{Command, Renewal, SessionHandle};
+use crate::session::{Command, Delivery, Renewal, SessionHandle};
 
 /// How long the core may take to prepare the next start. The turn waits for it, and goes to the
 /// provider that runs once it is over.
@@ -39,6 +42,34 @@ mod outcome {
 }
 
 impl<C: Core> Host<C> {
+    /// Gives the delivered turn to the session, behind what its renewal still hands over. False when
+    /// the session cannot take it: its actor is gone, or it is a terminal session, which writes no
+    /// delivered turn.
+    pub(super) async fn hand(
+        &self,
+        session: &str,
+        handle: &SessionHandle,
+        delivery: &RoomDelivery,
+        arrived: u64,
+    ) -> bool {
+        let Some(session) = messages::identifier(session) else {
+            return false;
+        };
+        if handle.mode != ConversationMode::Native {
+            return false;
+        }
+        let turn = Command::Deliver(Delivery {
+            delivery_id: delivery.delivery_id.clone(),
+            text: delivery.text.clone(),
+            arrived,
+        });
+        let turn = self.registry().keep_for_next(&session, turn);
+        match turn {
+            Some(turn) => handle.send(turn).await,
+            None => true,
+        }
+    }
+
     /// Starts the provider of `session`, which waits to give it a turn, again. The next start is
     /// prepared while the provider still runs, so a session that cannot start again goes on as it
     /// is, and the core resumes this very session whatever its transcript's size.

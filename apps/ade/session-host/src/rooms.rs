@@ -18,7 +18,7 @@ use crate::images::Unnoted;
 use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::{FirstInput, Outcome};
-use crate::session::{Command, Delivery, SessionHandle};
+use crate::session::{Command, SessionHandle};
 use crate::turns::Turns;
 use crate::watch::CoreReach;
 
@@ -77,34 +77,6 @@ pub(crate) enum RoomWork {
 }
 
 impl<C: Core> Host<C> {
-    /// Gives the delivered turn to the session, behind what its renewal still hands over. False when
-    /// the session cannot take it: its actor is gone, or it is a terminal session, which writes no
-    /// delivered turn.
-    async fn hand(
-        &self,
-        session: &str,
-        handle: &SessionHandle,
-        delivery: &RoomDelivery,
-        arrived: u64,
-    ) -> bool {
-        let Some(session) = messages::identifier(session) else {
-            return false;
-        };
-        if handle.mode != ConversationMode::Native {
-            return false;
-        }
-        let turn = Command::Deliver(Delivery {
-            delivery_id: delivery.delivery_id.clone(),
-            text: delivery.text.clone(),
-            arrived,
-        });
-        let turn = self.registry().keep_for_next(&session, turn);
-        match turn {
-            Some(turn) => handle.send(turn).await,
-            None => true,
-        }
-    }
-
     /// Performs the deliveries native sessions send, one at a time and in order, for as long as
     /// the host serves. A delivery a session took is ignored when it arrives again. One that
     /// failed, or that its session did not write, is tried again, because its agent never got
