@@ -199,6 +199,12 @@
       "reason": "Source and authority check while a provider call runs; it ends with the call."
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/provider-call-poll.ts",
+      "kind": "period",
+      "name": "PROVIDER_CALL_POLL_MILLISECONDS",
+      "reason": "Source and authority check while a provider call runs; it ends with the call."
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/provider-cli-invalidation.ts",
       "kind": "loop",
       "count": 1,
