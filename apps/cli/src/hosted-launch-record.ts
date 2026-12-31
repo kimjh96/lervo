@@ -1,6 +1,7 @@
 // One launch record: its shape, and which session of a conversation it is.
 import type { HostedConversationMode } from "@lervo/adapter-contract";
 
+import type { ContextCarry } from "./hosted-context-carry.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
 /**
@@ -94,6 +95,11 @@ export interface HostedLaunchRecord {
    */
   continues?: string;
   /**
+   * Whether the launch that starts this session gave it the context of the one it continues, or the
+   * code of why not (ADR-1168). Absent on a launch that resumes it.
+   */
+  context?: ContextCarry;
+  /**
    * The session that continues this record's session (ADR-0821), in the same workspace. Every write
    * marks each record of a session that a record `continues`, so the mark outlives the `continues`
    * a later launch drops. A read that chooses or identifies a session leaves the record out.
@@ -119,6 +125,7 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
     (record.membersForgotten === undefined || record.membersForgotten === true) &&
     (record.continues === undefined || typeof record.continues === "string") &&
+    (record.context === undefined || typeof record.context === "string") &&
     (record.continuedBy === undefined || typeof record.continuedBy === "string")
   );
 }

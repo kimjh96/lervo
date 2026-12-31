@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7bbec86c6ff48f31b2c8ed6f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Recalling an agent's memory opens only the texts it returns, instead of every text the agent wrote."

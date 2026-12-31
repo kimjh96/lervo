@@ -18,8 +18,8 @@ import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGenerations, type RecordedGenerations } from "./recorded-generations.js";
 import { layoutTextReader } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
-import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { repositoryScanFingerprintHolds } from "./scan-fingerprint.js";
+import { scanFollowingChanges } from "./scan-following-changes.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import { scannedBytesCheck } from "./scanned-bytes.js";
@@ -28,7 +28,6 @@ import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
-  RepositoryKnowledgeScanOptions,
   RepositorySourceUnitIdentity,
   UnstoredPreparationCache,
 } from "./types.js";
@@ -50,9 +49,7 @@ function readByPlans(taxonomy: DecisionTaxonomy | null): (path: string) => boole
     placedByText(path);
 }
 
-type ConfiguredScanOptions = Pick<RepositoryKnowledgeScanOptions, "supplementalSources">;
-
-async function configuredScanInput(root: string, options: ConfiguredScanOptions) {
+async function configuredScanInput(root: string) {
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
   const [manifest, policy, generations] = await Promise.all([
     loadProjectManifest(root),
@@ -64,9 +61,6 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
     projectId: manifest.projectId,
     policy,
     generatedPaths: generations.paths,
-    ...(options.supplementalSources === undefined
-      ? {}
-      : { supplementalSources: options.supplementalSources }),
   };
   return { input, generations };
 }
@@ -76,12 +70,10 @@ async function configuredScanInput(root: string, options: ConfiguredScanOptions)
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
  * own there, so one edit costs the reading and the parse of one file (ADR-1058). What the plans and
  * the lint ask of an unchanged document comes from its kept facts (ADR-1081), so they are given
- * `documentFacts` with the scan.
+ * `documentFacts` with the scan. It holds the repository alone: whoever judges citations is given
+ * the evidence apart (ADR-1177).
  */
-export async function scanConfiguredKeepingFiles(
-  repositoryRoot: string,
-  options: ConfiguredScanOptions = {},
-): Promise<{
+export async function scanConfiguredKeepingFiles(repositoryRoot: string): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
   /** Absent when the registry cannot be read as a whole; each plan then reads it and says why. */
@@ -92,19 +84,19 @@ export async function scanConfiguredKeepingFiles(
 }> {
   const root = resolve(repositoryRoot);
   const [{ input, generations }, { taxonomy }] = await Promise.all([
-    configuredScanInput(root, options),
+    configuredScanInput(root),
     loadDocumentLayoutContract(root),
   ]);
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
     const readByAPlan = readByPlans(taxonomy);
-    const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
+    const { scan, unstoredScanCaches } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
-      (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
-    );
+      observations: new RepositoryScanObservations(Date.now),
+      needsText: (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
+    });
     const { factsOf, snapshot } = kept.settle(scan.sources);
     const conceptFiles = new KeptConceptFiles(await store.read("concept-files"), root, Date.now);
     const preparedConcepts = await readConceptRegistry(root, conceptFiles).catch(() => undefined);
@@ -145,22 +137,22 @@ async function scanConfiguredUnattended(
   stillHolds: CheckedKnowledgeSnapshot["stillHolds"];
 }> {
   const root = resolve(repositoryRoot);
-  const { input } = await configuredScanInput(root, {});
+  const { input } = await configuredScanInput(root);
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
-    const { scan, fingerprint } = await scanKeepingFileCaches(
+    const { scan, fingerprint } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
+      observations: new RepositoryScanObservations(Date.now),
       needsText,
-    );
+    });
     return {
       policy: input.policy,
       scan,
       stillHolds: async () => {
         if (fingerprint === null) return false;
         // An input that cannot be read now vouches for nothing, and the ID was already made.
-        const now = await configuredScanInput(root, {}).catch(() => null);
+        const now = await configuredScanInput(root).catch(() => null);
         return (
           now !== null &&
           repositoryScanInputsDigest(now.input) === repositoryScanInputsDigest(input) &&

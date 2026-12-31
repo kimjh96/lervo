@@ -11,8 +11,8 @@ export const QUIET_FRAMES = 10;
 const SETTLE_LIMIT_MS = 10_000;
 /** The same for a page whose list has thousands of rows to measure, a few in each frame. */
 export const MEASURING_LIMIT_MS = 40_000;
-/** The latest a page may plan to take a thing that leaves off: past every motion and its fallback. */
-const LEAVING_WITHIN_MS = 1500;
+/** The latest a page may plan to show or take off a thing: past every motion and its fallback. */
+const CHANGING_WITHIN_MS = 1500;
 
 /**
  * Counts the page's timers from its first script on, so `settle` sees a change the page set to
@@ -133,12 +133,22 @@ export async function settle(page, { limit = SETTLE_LIMIT_MS, within = SETTLE_LI
  * takes its element off the page in the frame that ends it, so a page that draws slowly keeps the
  * element longer without holding on to it: a limit of 1.5 s of real time failed a refusal that
  * left by itself as soon as the page drew again (pli_111c8df7). What the page itself puts off past
- * `LEAVING_WITHIN_MS`, by a timer or a longer motion, is not waited for, so an element that leaves
+ * `CHANGING_WITHIN_MS`, by a timer or a longer motion, is not waited for, so an element that leaves
  * late fails as one that never leaves does.
  */
 export async function goneOnceSettled(page, selector, how) {
-  await settle(page, { within: LEAVING_WITHIN_MS });
+  await settle(page, { within: CHANGING_WITHIN_MS });
   assert.equal(await page.locator(selector).count(), 0, `${selector} stayed after ${how}`);
+}
+
+/**
+ * Asserts that something `selector` matches is there once the page has settled after `how`. As in
+ * `goneOnceSettled`, a page that draws slowly is waited for, and what the page puts off past
+ * `CHANGING_WITHIN_MS` is not, so an element that comes late fails as one that never comes does.
+ */
+export async function thereOnceSettled(page, selector, how) {
+  await settle(page, { within: CHANGING_WITHIN_MS });
+  assert.ok((await page.locator(selector).count()) > 0, `${selector} was not there after ${how}`);
 }
 
 /**

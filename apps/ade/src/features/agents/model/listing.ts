@@ -1,11 +1,19 @@
 import type { ApplicationResults } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, failureCode } from "../../../ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
 import { useAgentStore } from "./store";
 
-/** How a failed list tries again: the waits before each new try, and how to wait. */
+/**
+ * The longest one ask for the agents takes, its tries and the waits between them together. The
+ * launch holds the conversations until this ask ends (ADE motion, "Launch"), and the core's own
+ * deadline is for commands that do long work, which a list does not.
+ */
+const LIST_LIMIT_MS = 20_000;
+
+/** How a failed list tries again: the waits before each new try, their limit, and how to wait. */
 export interface ListRetry {
   readonly delaysMs: readonly number[];
+  readonly limitMs: number;
   readonly wait: (ms: number) => Promise<void>;
 }
 
@@ -15,6 +23,7 @@ export interface ListRetry {
  */
 const LIST_RETRY: ListRetry = {
   delaysMs: [1_000, 2_000, 4_000],
+  limitMs: LIST_LIMIT_MS,
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -23,11 +32,13 @@ type Listed = ApplicationResults["agents.list"];
 /**
  * Shows the selected project's agents (Lervo ADE agents, "The sidebar"). A project asked before
  * shows the list it answered with last, at once, until the new one arrives, so a conversation
- * opened there names its speakers without waiting for the core. A project never asked leaves the
+ * opened there names its speakers without waiting for the core; one only kept from the last launch
+ * shows that one the same way. A project with neither leaves the
  * shown list until its own arrives, so switching projects crossfades the rows instead of emptying
  * them (ADE craft rules, 13). A failed list tries again after each of the retry's waits, and its
- * failure shows only once the last try failed; asking again, as returning to the project or the
- * next reload does, starts over. Only the latest ask's answer shows.
+ * failure shows once the last try failed or the limit passed, which ends the try still running
+ * too; asking again, as returning to the project or the next reload does, starts over. Only the
+ * latest ask's answer shows.
  */
 export async function showProjectAgents(
   commands: ApplicationCommands,
@@ -39,22 +50,32 @@ export async function showProjectAgents(
   const current = () => useAgentStore.getState().asks === ask;
   const { projectId: shown, answered } = useAgentStore.getState();
   const last = answered[projectId];
-  if (shown !== projectId && last !== undefined) showListed(projectId, last);
+  if (shown !== projectId) {
+    if (last === undefined) showKeptTeam(projectId);
+    else showListed(projectId, last);
+  }
+  const limit = { passed: false };
+  const passed = retry.wait(retry.limitMs).then(() => {
+    limit.passed = true;
+  });
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const listed = await commands.run("agents.list", { projectId });
+      const listed = await Promise.race([
+        commands.run("agents.list", { projectId }),
+        passed.then(() => Promise.reject(new RequestFailure("request_timeout"))),
+      ]);
       if (current()) showListed(projectId, listed);
       return;
     } catch (failure) {
       if (!current()) return;
       leaveOtherProject(projectId);
       const delay = retry.delaysMs[attempt];
-      if (delay === undefined) {
+      if (!limit.passed && delay !== undefined) await Promise.race([retry.wait(delay), passed]);
+      if (!current()) return;
+      if (limit.passed || delay === undefined) {
         useAgentStore.setState({ failure: failureCode(failure) });
         return;
       }
-      await retry.wait(delay);
-      if (!current()) return;
     }
   }
 }
@@ -74,12 +95,35 @@ export async function refreshProjectAgents(
   await showProjectAgents(commands, projectId);
 }
 
-/** Shows a project's list. Only a later list of the same project has arrivals, such as a hire. */
+/**
+ * Shows the team kept from the last launch for `projectId`, when one is kept and no list of that
+ * project shows yet.
+ */
+export function showKeptTeam(projectId: string): void {
+  const { projectId: shown, kept } = useAgentStore.getState();
+  const team = kept[projectId];
+  if (team === undefined || shown === projectId) return;
+  useAgentStore.setState({
+    projectId,
+    agents: team.agents,
+    roles: team.roles,
+    models: team.models ?? [],
+    arrived: new Set(),
+    loaded: false,
+    cached: true,
+    failure: null,
+  });
+}
+
+/**
+ * Shows a project's list. Only a list that follows one of the same project, the kept one too, has
+ * arrivals, such as a hire.
+ */
 function showListed(projectId: string, listed: Listed): void {
   const before = useAgentStore.getState();
   const known = new Set(before.agents.map((agent) => agent.agentId));
   const arrived =
-    before.loaded && before.projectId === projectId
+    (before.loaded || before.cached) && before.projectId === projectId
       ? new Set(listed.agents.map((agent) => agent.agentId).filter((id) => !known.has(id)))
       : new Set<string>();
   useAgentStore.setState({
@@ -87,6 +131,7 @@ function showListed(projectId: string, listed: Listed): void {
     agents: listed.agents,
     roles: listed.roles,
     loaded: true,
+    cached: false,
     failure: null,
     arrived,
     models: listed.models ?? [],
@@ -108,6 +153,7 @@ function leaveOtherProject(projectId: string): void {
     models: [],
     arrived: new Set(),
     loaded: false,
+    cached: false,
     failure: null,
   });
 }

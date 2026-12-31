@@ -17,11 +17,14 @@ lervo work return <item-id> [--answer <text> | --reason <text>] [--message <text
 lervo work drop <item-id> [--aside] [--message <text>]
 lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]
 lervo work wait [<item-id>] --until <time>
+lervo work wait [<item-id>] --for <item-id>
 lervo work wait [<item-id>] --landed <commit>
+lervo work next <item-id>... | none
 lervo work installed [<item-id>] --check <check-id> -- <lervo argument>...
+lervo work tested [<item-id>] --check <check-id> -- <program> [<argument>...]
 ```
 
-Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`; `installed` takes no `--json`, since the installed CLI's own output is on stdout.
+Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`; `installed` takes no `--json`, since the installed CLI's own output is on stdout, and neither does `tested`. `done`, `ask`, and `return` also take `--learned <text>|none` with its `--learned-*` options ([ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md)). Every move takes `--next <item-id>|none`, and an `assign` with `--title` takes `--next new` for the work it creates ([ADR-0731](../../../decisions/coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md)). `workUsage` in `apps/cli/src/work-command-arguments.ts` holds the whole synopsis.
 
 **Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. A refusal whose words could not be taken back adds `warnings`, a list of lines ("The words of a change", below). Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`; as text, that message is followed by their usage.
 

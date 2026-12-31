@@ -8,14 +8,12 @@
 // `lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs ...`.
 // It ends with 0 when every repetition passed, 1 when one failed, and 2 when some proved nothing or
 // no result came.
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
+import { checkoutGit, withCiLogin } from "./lib/ci-request-login.mjs";
 import { packPatch, readChange } from "./lib/repeat-tests-change.mjs";
 import { refusalOf } from "./lib/repeat-tests-contract.mjs";
 import { askRepetition, orNoResult } from "./lib/repeat-tests-request.mjs";
@@ -23,15 +21,9 @@ import { leftOutText, noPushedCommitText, withinNotANumberText } from "./lib/rep
 
 /** How long a request waits for its turn unless `--within` says otherwise. */
 const DEFAULT_WITHIN_MINUTES = 240;
-const DIFF_BYTES = 256 * 1024 * 1024;
 
 const root = resolve(import.meta.dirname, "../..");
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-const run = (program, args, options = {}) =>
-  execFileSync(program, args, { cwd: root, maxBuffer: DIFF_BYTES, ...options });
-const git = (args, { env = {}, ...options } = {}) =>
-  run("git", args, { env: { ...process.env, ...env }, ...options });
-const gh = (...args) => run("gh", args, { encoding: "utf8" }).trim();
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -49,15 +41,12 @@ async function main() {
     ? refusalOf({ files, times, exists: (file) => existsSync(join(root, file)) })
     : withinNotANumberText;
   if (refusal !== null) return { exitCode: 2, text: refusal };
-  const change = readChange({ git, files });
+  const change = readChange({ git: checkoutGit(root), files });
   if (change === null) return { exitCode: 2, text: noPushedCommitText };
   if (change.left.length > 0) log(leftOutText(change.left));
-  const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
-  const directory = mkdtempSync(join(tmpdir(), "lervo-repeat-tests-"));
-  try {
-    return await askRepetition({
-      api: retryTransient(githubApi({ token: gh("auth", "token") })),
-      repository,
+  return withCiLogin(root, (login) =>
+    askRepetition({
+      ...login,
       request: {
         id: randomUUID().slice(0, 8),
         base: change.base,
@@ -67,15 +56,9 @@ async function main() {
         build: values.build,
       },
       withinMs,
-      download: (runId, artifact) => {
-        gh("run", "download", String(runId), "-R", repository, "-n", artifact, "-D", directory);
-        return directory;
-      },
       log,
-    });
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+    }),
+  );
 }
 
 const { exitCode, text } = await orNoResult(main);

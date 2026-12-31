@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { validateSchema, type SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 
+import { inOneOrder } from "./one-order.js";
 import type { RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -15,6 +16,11 @@ export interface SkillContractUnitDescriptor {
 }
 
 const manifestPath = /^(?:\.agents\/skills)\/[^/]+\/lervo-skill\.json$/u;
+
+/** Whether a file at `path` makes its folder a skill package, which a scan verifies as a whole. */
+export function skillManifestPath(path: string): boolean {
+  return manifestPath.test(path);
+}
 
 function fail(): never {
   throw new RepositoryKnowledgeError(
@@ -37,7 +43,7 @@ export async function extractSkillContractUnitDescriptors(input: {
 }): Promise<SkillContractUnitDescriptor[]> {
   const byPath = new Map(input.sources.map((source) => [source.path, source]));
   const descriptors: SkillContractUnitDescriptor[] = [];
-  for (const source of input.sources.filter((item) => manifestPath.test(item.path))) {
+  for (const source of input.sources.filter(({ path }) => skillManifestPath(path))) {
     const text = await input.readText(source);
     let manifest: SkillManifest;
     try {
@@ -75,7 +81,6 @@ export async function extractSkillContractUnitDescriptors(input: {
     }
   }
   return descriptors.sort(
-    (left, right) =>
-      left.path.localeCompare(right.path) || left.locator.localeCompare(right.locator),
+    (left, right) => inOneOrder(left.path, right.path) || inOneOrder(left.locator, right.locator),
   );
 }

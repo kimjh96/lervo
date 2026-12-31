@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_96f5772922b1207e2abf8584"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A write claim no longer reads every assignment and every changed folder of the repository when nobody holds the claimed paths."

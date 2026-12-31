@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f65c653e6bf598e68e14c641"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo no longer reads snapshot ids made before 0.110.0. A repository last compiled before that shows its knowledge index as stale until the next compile."

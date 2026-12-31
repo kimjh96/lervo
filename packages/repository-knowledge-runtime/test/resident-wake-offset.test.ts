@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { nextUtcDayAt } from "../src/practice-schedule.js";
+import { nextUtcDayAt } from "../src/resident-local-wake.js";
 import {
   RESIDENT_WAKE_OFFSET_MAXIMUM_MILLISECONDS as MAXIMUM,
   residentWakeOffset,

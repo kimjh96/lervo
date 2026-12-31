@@ -102,11 +102,14 @@ async function measure(scenario) {
     );
     const launchedEpochMs = Date.now();
     const window = spawn(shell, [], {
-      env: environment({
-        LERVO_SESSION_HOST_DIR: state,
-        LERVO_ADE_MEASURE: scenario,
-        LERVO_ADE_MEASURE_OUT: report,
-      }),
+      env: environment(
+        {
+          LERVO_SESSION_HOST_DIR: state,
+          LERVO_ADE_MEASURE: scenario,
+          LERVO_ADE_MEASURE_OUT: report,
+        },
+        shell,
+      ),
       // What the shell could not set up for the measurement stands on its error stream.
       stdio: ["ignore", "ignore", "inherit"],
     });

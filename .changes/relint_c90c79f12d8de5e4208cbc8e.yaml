@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c90c79f12d8de5e4208cbc8e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name in the resident log the folder of a killed generated-knowledge write that may hold a person's text"

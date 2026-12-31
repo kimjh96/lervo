@@ -17,7 +17,14 @@ import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import type { SessionAgent } from "./session-agent.js";
 import { answersOf, type QuestionEnded } from "./work-answer-words.js";
 import { workLine } from "./work-command-text.js";
-import { moveHint, ownerHint, ownWork, waitHint, type OwnWork } from "./work-own-records.js";
+import {
+  moveHint,
+  ownerHint,
+  ownWork,
+  waitHint,
+  wentUpHint,
+  type OwnWork,
+} from "./work-own-records.js";
 import { questionsOf, type QuestionAsked } from "./work-question-words.js";
 
 /** At most this many of each reach a turn; the rest stay one `lervo work list` away. */
@@ -194,13 +201,13 @@ export async function terminalWorkContext(
       ...lines(mine, (record) =>
         own.move.includes(record)
           ? moveHint(record, answers, questions)
-          : waitHint(record, agent, own),
+          : wentUpHint(record, agent, waitHint(record, agent, own)),
       ),
       ...(forOwner.length === 0
         ? []
         : [
             "Waiting for the owner; take up what the owner's message answers with `lervo work return <item-id>`:",
-            ...lines(forOwner, (record) => ownerHint(record)),
+            ...lines(forOwner, (record) => wentUpHint(record, agent, ownerHint(record))),
           ]),
       ...(ownerHeld.length === 0
         ? []

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bfd572c0e21553f7dadfbf36"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A recorded knowledge lifecycle is no longer shown as current after a commit, reset, or checkout moved HEAD, or after a file that knowledge reads and the repository revision leaves out changed."

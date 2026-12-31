@@ -55,6 +55,20 @@ export function asksOwnQuestion(ledger: WorkLedger, record: WorkRecord, as: Work
 }
 
 /**
+ * pli_bd589fe0: the record left its worker with neither a result, a question, nor the owner's stop,
+ * as rule 2 leaves work that did not move. Somebody else decides now what becomes of it, but until
+ * they do, the work is still its worker's, whose result ends that decision.
+ */
+export function wentUp(record: WorkRecord): boolean {
+  return (
+    !sameParty(record.with, record.worker) &&
+    !record.question &&
+    record.stopped === null &&
+    record.result === null
+  );
+}
+
+/**
  * pli_77e9d35f: the result of an agent's own work belongs to the agent, not to one of its
  * sessions. An agent often finishes in another conversation than the one its record is with, as a
  * reviewer that reads the result there; there, its `done` on its own open work, with a verdict or
@@ -62,6 +76,14 @@ export function asksOwnQuestion(ledger: WorkLedger, record: WorkRecord, as: Work
  * `--reviews` and for a plain record (Orin on pli_7855eeb5). Another agent's session is not.
  */
 export function finishingSession(record: WorkRecord, by: WorkAgent): WorkAgent {
+  if (wentUp(record) && record.worker.kind === "agent")
+    return sameAgent(record.worker, by) ? record.worker : by;
   if (record.with.kind !== "agent") return by;
   return sameParty(record.with, record.worker) && sameAgent(record.with, by) ? record.with : by;
+}
+
+/** Whether `as` may give the record's result: its worker, while nothing else is to come first. */
+export function mayGiveResult(record: WorkRecord, as: WorkAgent): boolean {
+  const open = waitsForOwnerAnswer(record) || wentUp(record) || sameParty(record.with, as);
+  return open && sameParty(record.worker, as);
 }

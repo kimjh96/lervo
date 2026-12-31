@@ -268,7 +268,7 @@ export type WorkLedgerEvent =
         readonly textDigest?: string;
         /**
          * When a running turn of the called agent was told the call at a tool call, instead of a
-         * turn of its own (ADR-0700). Such a call names no session: the turn was for another record.
+         * turn of its own (ADR-0700). Such a call names no session: another call started the turn.
          */
         readonly toldAt?: string;
       };

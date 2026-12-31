@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -20,6 +20,8 @@ it("reuses persisted stat-identity hashes without changing snapshot semantics", 
   await writeFile(resolve(root, "a.txt"), "alpha\n");
   await writeFile(resolve(root, "b.txt"), "beta\n");
   const cache = resolve(root, ".lervo/state/cache/snapshot.json");
+  // The first write would make this folder, which a capture names as left out.
+  await mkdir(resolve(root, ".lervo/state"), { recursive: true });
   const first = await capturePersistentRepositorySnapshot(root, cache);
   expect(first).toEqual(await captureRepositorySnapshot(root));
   expect(JSON.parse(await readFile(cache, "utf8"))).toMatchObject({ schemaVersion: 1 });
@@ -99,6 +101,7 @@ it("writes the cache only when a file or an ignored path changed", async () => {
   await writeFile(resolve(root, "a.txt"), "alpha\n");
   await writeFile(resolve(root, "b.txt"), "beta\n");
   const cache = resolve(root, ".lervo/state/cache/snapshot.json");
+  await mkdir(resolve(root, ".lervo/state"), { recursive: true });
   // A write replaces the file, so its inode and times tell whether one happened.
   const stored = async () => {
     const { ino, mtimeNs } = await lstat(cache, { bigint: true });

@@ -1,7 +1,6 @@
 import type { ConversationPageMessage, HostMessage, SentImage } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
-import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { sendAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import {
@@ -18,12 +17,14 @@ import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
+import { landingGoingOn } from "./pages-between";
 import { RecentWindows } from "./recent";
 import { LEAD_LANE } from "./questions";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import type { SessionTarget } from "./session-target";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
+import { newestShownAt } from "./start-points";
 import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
@@ -77,7 +78,7 @@ export class ConversationController implements ConversationSource {
       const shown = useConversationStore.getState();
       const { added, ...grown } = growLive(shown.window, shown.arrived, deltas, this.watched);
       this.hold.set({ ...grown, grownAt: Object.fromEntries(arrived) });
-      this.forget(added);
+      this.hold.forget(added);
     }, nextFrame);
     this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
@@ -101,6 +102,7 @@ export class ConversationController implements ConversationSource {
       loadingLater: false,
       latestFailure: null,
       arrived: new Set(),
+      paged: new Set(),
       grownAt: {},
       error: null,
     });
@@ -257,10 +259,15 @@ export class ConversationController implements ConversationSource {
     return this.target.holdsUnsynced?.() === true;
   }
 
-  /** Lets no item join the rows shown until the newest page tells that it follows them. */
-  private attaching(): void {
+  /**
+   * Lets no item join the rows shown until the newest page tells that it follows them. A session that
+   * was heard until now holds all it said up to the newest row shown (`heldUntil`).
+   */
+  private attaching(heard: boolean): void {
     this.hold.set(({ window }) =>
-      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
+      window.items[0]?.itemId === FIRST_MESSAGE_ID
+        ? {}
+        : { window: applyAttaching(window, heard ? newestShownAt() : undefined) },
     );
   }
 
@@ -281,7 +288,7 @@ export class ConversationController implements ConversationSource {
   }
 
   private async attachAndLoad(): Promise<void> {
-    this.attaching();
+    this.attaching(true);
     const { sessionId } = this;
     const attach = await sendAttach(this.client, {
       kind: "session.attach",
@@ -290,22 +297,36 @@ export class ConversationController implements ConversationSource {
     });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.readNewest().finally(attach.letGo);
+    const newest = await this.readNewest().finally(attach.letGo);
     performance.mark("lervo:conversation-page");
     // A session that does not run answers from the index it left: that shows, and it opens. One
     // that started after its attach was refused answers live, and is attached by opening it too.
-    if (page.stored === true || attach.refused()) {
-      this.showStored(page);
+    if (newest.stored === true || attach.refused()) {
+      this.showStored(newest);
       throw new RequestFailure("session_not_found");
     }
-    const state = useConversationStore.getState();
-    // Only rows of this session stay: the open can have answered with another one.
-    const shown = state.sessionId === this.sessionId ? this.shown : "nothing";
-    const { added = [], ...landed } = withLivePage(state.window, page, shown, !stillOpens());
+    const { page, again } =
+      this.showsThis === "live"
+        ? await landingGoingOn(
+            this.read,
+            useConversationStore.getState().window,
+            newest,
+            newestShownAt(),
+          )
+        : { page: newest };
+    const { window } = useConversationStore.getState();
+    const landing = withLivePage(window, page, this.showsThis, !stillOpens(), again);
+    const { added = [], ...landed } = landing;
     this.live = true;
     this.shown = "live";
-    this.hold.set({ sessionId: this.sessionId, ...landed, error: null });
-    this.forget(added);
+    const paged = new Set(added);
+    this.hold.set({ sessionId: this.sessionId, ...landed, paged, error: null });
+    this.hold.forget(added);
+  }
+
+  /** What shows of this session: the open can have answered with another one. */
+  private get showsThis(): Shown {
+    return useConversationStore.getState().sessionId === this.sessionId ? this.shown : "nothing";
   }
 
   /**
@@ -349,7 +370,7 @@ export class ConversationController implements ConversationSource {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
     if (message.kind === "session.resync_required") {
-      this.attaching();
+      this.attaching(false);
       void this.opening.run();
       return;
     }
@@ -368,13 +389,6 @@ export class ConversationController implements ConversationSource {
     }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
-    this.forget(added);
-  }
-
-  /** Counts `itemIds` as arriving only until their rows have entered. */
-  private forget(itemIds: readonly string[]): void {
-    forgetArrivals(itemIds, (done) =>
-      this.hold.set((current) => ({ arrived: withoutArrivals(current.arrived, done) })),
-    );
+    this.hold.forget(added);
   }
 }

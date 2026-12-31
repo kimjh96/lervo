@@ -137,6 +137,13 @@ describe("CI admission", () => {
         [intent]: '"schemaVersion": 1\n',
       }),
     ).toMatchObject({ coverage: "full", reason: "code_or_unknown_path" });
+    // ADR-1162: a landing whose tree still holds intents installs the packed CLI all the same.
+    expect(
+      await pullRequest("landing/1-intent", {
+        "main.ts": "export const value = 5;\n",
+        [intent]: '"schemaVersion": 1\n',
+      }),
+    ).toMatchObject({ coverage: "full", distribution: "true" });
     expect(
       await pullRequest("intent-only", {
         ".changes/relint_76543210fedcba9876543210.yaml": '"schemaVersion": 1\n',
@@ -161,8 +168,8 @@ describe("CI admission", () => {
         createCiVerificationPlan({
           repositoryRoot: root,
           event: { eventName, before, inputs: {} },
-        }).coverage,
-      ).toBe("full");
+        }),
+      ).toMatchObject({ coverage: "full", distribution: "true" });
   });
 
   it("scopes a pull request by its own changes on the base its merge verifies", async () => {
@@ -192,20 +199,23 @@ describe("CI admission", () => {
     const tested = git("rev-parse", "HEAD");
     git("checkout", "--quiet", "--detach", tested);
     git("merge", "--quiet", "--no-ff", "-m", "merge feature", head);
-    const plan = createCiVerificationPlan({
-      repositoryRoot: root,
-      event: {
-        eventName: "pull_request",
-        pull_request: { base: { sha: recorded }, head: { sha: head, ref: "feature" } },
-      },
-    });
+    const plan = (ref) =>
+      createCiVerificationPlan({
+        repositoryRoot: root,
+        event: {
+          eventName: "pull_request",
+          pull_request: { base: { sha: recorded }, head: { sha: head, ref } },
+        },
+      });
     // recorded..merge would include main's later code; the merge's first parent does not.
-    expect(plan).toMatchObject({
+    expect(plan("feature")).toMatchObject({
       coverage: "documentation_only",
       baseRevision: tested,
       changedPathCount: 1,
       ade: "false",
     });
+    // Documentation alone needs no distribution, even where the pass reaches main (ADR-1162).
+    expect(plan("landing/1-docs")).toMatchObject({ distribution: "false" });
   });
 });
 

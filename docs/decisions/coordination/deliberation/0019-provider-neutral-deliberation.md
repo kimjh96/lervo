@@ -18,7 +18,13 @@ High-risk design, security review, diagnosis, and document migration may require
 
 ### Structured exchange
 
-Exchange only `proposal`, `objection`, `revision`, `verification`, and `decision`. Store source in CAS and metadata coordinates for deliberation, run, session, role, round, artifact identity/hash/evidence, predecessor, target claim, blocking objection and resolution, verification suite/status, and decision owner, accepted claims, and unresolved objections.
+Exchange only `proposal`, `objection`, `revision`, `verification`, and `decision`. Store source in CAS and metadata coordinates for:
+
+- deliberation, run, session, role, and round;
+- artifact identity/hash/evidence and predecessor;
+- target claim, blocking objection and resolution;
+- verification suite/status;
+- decision owner, accepted claims, and unresolved objections.
 
 Do not copy prompts, reasoning, full conversations, tool input, or provider payloads into metadata, events, or handoffs. Human-facing artifacts use the existing writing policy and publication gate.
 
@@ -45,4 +51,7 @@ ADR-0026 defines runtime event allowlists, ADR-0028 the first persistence path, 
 
 ## Consequences
 
-Provider combinations do not alter workflow or evidence semantics. Each participant's loaded and injected sources remain independently traceable. Claims, objections, verification, and decisions are reconstructable without internal reasoning. Bounded non-convergence becomes explicit `no_consensus`, and model majority without verification is never verified knowledge.
+- Provider combinations do not alter workflow or evidence semantics.
+- Each participant's loaded and injected sources remain independently traceable.
+- Claims, objections, verification, and decisions are reconstructable without internal reasoning.
+- Bounded non-convergence becomes explicit `no_consensus`, and model majority without verification is never verified knowledge.

@@ -23,10 +23,10 @@ async function testTexts(git, textOf) {
   return new Map(read.filter((entry) => entry !== null));
 }
 
-/** What to try of the change since `base`, in the files whose path holds one of `paths`. */
-export async function partsToTry({ git, root, base, paths }) {
+/** What to try of the change since the commit `since`, in the files whose path holds one of `paths`. */
+export async function partsToTry({ git, root, since, paths }) {
   const textOf = (path) => readFile(resolve(root, path), "utf8");
-  const change = await changedSince(git, base);
+  const change = await changedSince(git, since);
   const tests = await testTexts(git, textOf);
   const files = [];
   for (const [file, lines] of change.product) {

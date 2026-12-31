@@ -40,7 +40,7 @@ When what a session started ends, every wait of that agent in that conversation 
 
 - One wait holds on a record. A new one replaces it.
 - A record has at most three waits in all. This is the one count in work records: without it, a turn that always leaves something running could be woken forever. After the third, rule 2 judges every end when what it started ends.
-- A wait lasts 60 minutes at most. Its deadline is the second timer beside a usage limit's reset time. The core sets one timer for the earliest of them, and each look at the records ends a wait whose deadline passed. A look reads that earliest time against the moment it began on the repository, not the moment it reads: a deadline that passes in between, after the look settled the waits, is still set and brings the next look at once (pli_a39b02bf).
+- A wait lasts 60 minutes at most. Its deadline is one of the times the core's one timer is set for, beside a usage limit's reset time and the times a look has to come again ([reach](reach.md#what-a-look-costs)). The core sets that timer for the earliest of them, and each look at the records ends a wait whose deadline passed. A look reads that earliest time against the moment it began on the repository, not the moment it reads: a deadline that passes in between, after the look settled the waits, is still set and brings the next look at once (pli_a39b02bf).
 
 ## A wait the agent hands Lervo
 

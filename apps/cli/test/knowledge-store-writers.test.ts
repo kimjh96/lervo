@@ -15,7 +15,6 @@ import {
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
   knowledgeRuleProfileItemId,
-  knowledgeSkillItemId,
   listDurableInstructionCandidates,
   sha256,
   storeDurableInstructionCandidate,
@@ -25,7 +24,6 @@ import {
 import {
   applyDurableInstructionCandidate,
   changeKnowledgeRule,
-  listKnowledgeSkills,
   readDeliverableKnowledgeRules,
   readInstructionApplyFailures,
   readKnowledgeContent,
@@ -54,13 +52,6 @@ import {
 } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
 import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
-import {
-  materializePracticeByRoute,
-  retirePracticeByRoute,
-} from "../../../packages/repository-knowledge-runtime/src/practice-store-materialization.js";
-import type { InstructionCaptureContext } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessment.js";
-import type { PracticeCandidate } from "../../../packages/repository-knowledge-runtime/src/practice-state.js";
-import { readPracticeState } from "../../../packages/repository-knowledge-runtime/src/practice-store.js";
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
 import { formatIntakeScope } from "../src/durable-instruction-scope.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
@@ -255,33 +246,6 @@ async function migrate(root: string): Promise<void> {
         occurredAt: "2026-12-01T08:00:00.000Z",
       },
     });
-  });
-}
-
-/** Returns the project's authority to the repository, as the end of a restore does. */
-function recordRestored(storage: KnowledgeStoreStorage): void {
-  if (storage.events.get("evt_knowledgewriterrst1") !== null) return;
-  storage.events.append({
-    eventId: "evt_knowledgewriterrst1",
-    projectId: storage.manifest.projectId,
-    runId: "run_knowledgewriterrst1",
-    sessionId: "ses_knowledgewriterrst1",
-    type: "knowledge.migration.recorded",
-    schemaVersion: 20,
-    occurredAt: "2026-12-01T09:00:00.000Z",
-    actor: { kind: "system" },
-    policyVersion: sha256("lervo.knowledge-store.v1"),
-    payload: {
-      projectId: storage.manifest.projectId,
-      repositoryId: storage.manifest.projectId,
-      planId: `kmp_${"2".repeat(24)}`,
-      phase: "restored",
-      itemCount: 1,
-      planDigest: sha256("plan"),
-      storeVersion: 1,
-      restoredFromVersion: 1,
-      occurredAt: "2026-12-01T09:00:00.000Z",
-    },
   });
 }
 
@@ -1909,188 +1873,6 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
 });
 
 describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout step 4)", () => {
-  async function practice(root: string) {
-    const storage = await openProjectStorage(root);
-    roots.push(stateDirectory);
-    const context = {
-      storage,
-      now: () => new Date("2026-12-01T10:00:00.000Z"),
-    } as unknown as InstructionCaptureContext;
-    const state = await readPracticeState(root);
-    const candidate = {
-      candidateId: "kpractice_1",
-      state: "reviewed_accepted",
-      reason: null,
-    } as unknown as PracticeCandidate;
-    return { storage, context, state, candidate };
-  }
-  const draft =
-    "---\nname: review-before-merge\ndescription: Review a change before merge.\n---\n\nReview.\n";
-
-  it("learns a reviewed skill into the store, and refuses a name a person's skill takes", async () => {
-    const root = await clone();
-    await migrate(root);
-    const { storage, context, state, candidate } = await practice(root);
-    try {
-      expect(
-        await materializePracticeByRoute(context, state, candidate, {
-          name: "review-before-merge",
-          draft,
-        }),
-      ).toBe(true);
-      expect(candidate).toMatchObject({ state: "materialized", reason: null });
-      expect(await exists(resolve(root, ".agents/skills/review-before-merge/SKILL.md"))).toBe(
-        false,
-      );
-      expect(
-        await withStore(root, async (store) => (await listKnowledgeSkills(store)).skills),
-      ).toEqual([
-        expect.objectContaining({
-          itemId: knowledgeSkillItemId("review-before-merge"),
-          name: "review-before-merge",
-        }),
-      ]);
-      // Retiring it removes the store item; history keeps it, and the checkout is untouched.
-      const skill = {
-        name: "review-before-merge",
-        path: ".agents/skills/review-before-merge/SKILL.md",
-        versionHash: sha256(draft),
-        candidateId: "kpractice_1",
-        commit: "",
-        exposedAt: null,
-        reevaluatedAt: null,
-      };
-      state.generated.push(skill);
-      expect(await retirePracticeByRoute(context, state, skill)).toBe(true);
-      expect(state.generated).toEqual([]);
-      expect(
-        await withStore(root, async (store) => (await listKnowledgeSkills(store)).skills),
-      ).toEqual([]);
-
-      // A skill a person keeps in the repository under the same name stays the only one.
-      await mkdir(resolve(root, ".agents/skills/hand-written"), { recursive: true });
-      await writeFile(
-        resolve(root, ".agents/skills/hand-written/SKILL.md"),
-        "---\nname: hand-written\ndescription: Mine.\n---\n",
-      );
-      const taken = {
-        ...candidate,
-        candidateId: "kpractice_2",
-        state: "reviewed_accepted",
-      } as PracticeCandidate;
-      expect(
-        await materializePracticeByRoute(context, state, taken, { name: "hand-written", draft }),
-      ).toBe(true);
-      expect(taken.reason).toBe("user_owned_skill");
-      expect(
-        await withStore(root, async (store) =>
-          store.events
-            .list({ afterSeq: 0, limit: 500, types: ["knowledge.write.failed"] })
-            .map((event) => event.payload),
-        ),
-      ).toEqual([expect.objectContaining({ failureCode: "skill_name_taken", origin: "lervo" })]);
-    } finally {
-      await storage.close();
-    }
-  });
-
-  it("writes the repository only before migration, and waits in a clone whose writer is older", async () => {
-    const upgraded = await clone(20);
-    const before = await practice(upgraded);
-    try {
-      // The repository route returns to the caller, which writes the skill file as before.
-      expect(
-        await materializePracticeByRoute(before.context, before.state, before.candidate, {
-          name: "review-before-merge",
-          draft,
-        }),
-      ).toBe(false);
-    } finally {
-      await before.storage.close();
-    }
-    await migrate(upgraded);
-    const lagging = await clone(19);
-    const held = await practice(lagging);
-    try {
-      await expect(
-        materializePracticeByRoute(held.context, held.state, held.candidate, {
-          name: "review-before-merge",
-          draft,
-        }),
-      ).rejects.toThrow("knowledge_writer_upgrade_pending");
-      expect(held.candidate).toMatchObject({ state: "reviewed_accepted" });
-    } finally {
-      await held.storage.close();
-    }
-  });
-
-  it("returns a skill to the repository when a restore is recorded just before its store write", async () => {
-    const root = await clone();
-    await migrate(root);
-    const { storage, context, state, candidate } = await practice(root);
-    const knowledge = await openKnowledgeStoreStorage(root, { home: stateDirectory });
-    // The clock is read after the route and before the write, so the restore lands between them.
-    const restored = {
-      ...context,
-      now: () => {
-        recordRestored(knowledge);
-        return new Date("2026-12-01T10:00:00.000Z");
-      },
-    } as unknown as InstructionCaptureContext;
-    const skill = {
-      name: "review-before-merge",
-      path: ".agents/skills/review-before-merge/SKILL.md",
-      versionHash: sha256(draft),
-      candidateId: "kpractice_1",
-      commit: "",
-      exposedAt: null,
-      reevaluatedAt: null,
-    };
-    try {
-      expect(
-        await materializePracticeByRoute(restored, state, candidate, { name: skill.name, draft }),
-      ).toBe(false);
-      expect(candidate.state).toBe("reviewed_accepted");
-      expect((await listKnowledgeSkills(knowledge)).skills).toEqual([]);
-    } finally {
-      await knowledge.close();
-      await storage.close();
-    }
-  });
-
-  it("returns a skill's removal to the repository when a restore is recorded just before it", async () => {
-    const root = await clone();
-    await migrate(root);
-    const { storage, context, state, candidate } = await practice(root);
-    const knowledge = await openKnowledgeStoreStorage(root, { home: stateDirectory });
-    const skill = {
-      name: "review-before-merge",
-      path: ".agents/skills/review-before-merge/SKILL.md",
-      versionHash: sha256(draft),
-      candidateId: "kpractice_1",
-      commit: "",
-      exposedAt: null,
-      reevaluatedAt: null,
-    };
-    try {
-      await materializePracticeByRoute(context, state, candidate, { name: skill.name, draft });
-      state.generated.push(skill);
-      const restored = {
-        ...context,
-        now: () => {
-          recordRestored(knowledge);
-          return new Date("2026-12-01T10:00:00.000Z");
-        },
-      } as unknown as InstructionCaptureContext;
-      expect(await retirePracticeByRoute(restored, state, skill)).toBe(false);
-      expect(state.generated).toEqual([skill]);
-      expect(readKnowledgeStore(knowledge).items.has(knowledgeSkillItemId(skill.name))).toBe(true);
-    } finally {
-      await knowledge.close();
-      await storage.close();
-    }
-  });
-
   it("leaves a freshness change verified in the checkout under store authority", async () => {
     // Under store authority freshness runs in the convergence view, and harvest proposes its
     // change; the checkout itself is never written, and no proposal comes from it.

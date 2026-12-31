@@ -3,7 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what attention does when no entry matches its revision)
-Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here), [ADR-1139](../../knowledge/maintenance/preparation/1139-rebuild-a-checkouts-generated-knowledge-where-its-health-is-refreshed.md) (a checkout's bundle is rebuilt first in the slot)
+Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here), [ADR-1139](../../knowledge/maintenance/preparation/1139-rebuild-a-checkouts-generated-knowledge-where-its-health-is-refreshed.md) (a checkout's bundle is rebuilt first in the slot), [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an entry is current only for the same HEAD and the same files outside the revision too)
+Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a gate takes the resident's entry too)
 Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`, `pli_acaa8509`
 
 ## Context
@@ -39,7 +40,7 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. That includes a file that was put back before the recording ended: the revision is then the same at both ends, but a step may have read the other bytes. The captures at both ends, which `packages/orchestrator/src/index.ts` exports with their comparison, therefore also compare `writes`, which differs after any write to a file of the revision, and the commit HEAD names, because some findings read the history. A file that the scan read and the revision leaves out must still hold the bytes the scan read. The same holds for the inspection of a command, which answers but records nothing. These changes stay unseen when they are undone before the recording ends:
   - A folder that the scan could not enter for a moment, because it was moved away or held a `.git`. No file in it was written.
   - A HEAD that moved away and back.
-  - Outside the files of the revision, a write or a file that came and went that only a step read, and a file that was missing or no text while the scan ran.
+  - Outside the files of the revision, a file that came and went that only a step read, and a file that was missing while the scan ran.
 
   The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
 

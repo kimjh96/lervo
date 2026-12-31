@@ -467,7 +467,8 @@ it("reads and parses only the code file that changed", async () => {
     };
   };
   expect(await work()).toEqual({ read: [], parsed: 0 });
-  await writeFile(resolve(root, "src/main.ts"), "export const changed = 43;\n");
+  // Bytes no other test holds: this process extracts the same bytes once.
+  await writeFile(resolve(root, "src/main.ts"), "export const parsedOnce = 1;\n");
   expect(await work()).toEqual({ read: ["src/main.ts"], parsed: 1 });
 });
 

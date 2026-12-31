@@ -1,13 +1,15 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.7" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.9" schema="1" -->
 
 ## What's changed
 
-- A command that runs a script is no longer stopped to read rules for files written earlier; a commit still is
-- A knowledge cache that Lervo could not store now stays in attention after a background inspection that could not store it either. The messages also cover what hooks could not store, and say when the issue leaves.
-- A Stop hook that runs late ends only its own turn, and work given after a Stop hook held a turn counts when a notification comes before the turn ends.
-- A tool call now says when its hook could not finish looking for owner rules the agent broke or for changes of its work, instead of answering as if there were none. The next call looks again, and lervo attention counts what was left.
-- Check a suspected owner rule break within its whole turn, on the strong model, with copied grounds: in 201 read cases it caught 43 of 61 real breaks instead of 21.5 and confirmed 34 wrongly instead of 62.
-- Repository health is refreshed at a higher priority that still yields to your own work, a prompt that finds it old names the cause, and events of several types are read faster
-- Tell the next turn the summary change of every checkout the last turn ended in, and say with a background notice that the kept findings could not be read.
-- The session host contract lets a client ask for a stored conversation page only when its index was brought up to the provider's transcript
-- When Git cannot answer, Lervo refuses to read or write a repository's coordination records instead of opening a second, empty set of them.
+- After an edit, lervo knowledge lint, lervo terminal status, a declaration, and the resident read only the files that changed, and no longer build every source and unit of the repository again
+- Ask a stale-document question that needs too many requests in smaller ones, each finished within its document's turns, so one large document no longer takes most of the daily token budget for weeks
+- Find who reached a checkout first while a prompt renames the notes, and say with a code when the check of committed text could not go on
+- Knowledge of one repository gets the same snapshot ID from processes that run in different locales.
+- Lervo commands keep Git's answer about a checkout for the next command, so each one starts one or two Git processes less while the checkout's Git files are unchanged.
+- Lervo no longer collects work records to learn skills from practice; skills people write, their observed use, rules, and lessons stay, and owner-turn assessments read fewer tokens.
+- Lervo no longer reads each agent turn again to record what followed a lesson. Nothing read those records, and the checks they held were always wrong. Records that a store already holds stay readable.
+- Let an agent record the result of its own work after that work went one step up because its turns ended without a result, and say so in its list of work.
+- Redact a password or token in a failed check's output also when it stands behind another name, as in "Error: password=...", or its name is in quotes.
+- Start a session that takes over past the transcript bound with the context of the one it continues, and say with a code why when it cannot.
+- The session host contract that the CLI carries names the code of a page of a conversation that cannot be answered once, for the ADE to use. What the CLI does and answers stays the same.

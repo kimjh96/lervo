@@ -4,7 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import { fileStamp, fileStampRacy } from "./file-stamp.js";
-import type { RepositoryScanObservations } from "./scan-observations.js";
+import type { ObservedFileStat, RepositoryScanObservations } from "./scan-observations.js";
 
 /**
  * Racy files read at once: enough that a repository just written, whose every file is racy, does
@@ -43,13 +43,34 @@ async function verifiedByBytes(
   return verified;
 }
 
-/** The files whose stamp moved, or whose racy stamp cannot vouch for bytes the scan read. */
+/** A file whose bytes are not vouched for, with the stat the walk took of it. */
+export interface MovedFile {
+  path: string;
+  file: FileStamp;
+  stats: BigIntStats;
+}
+
+/** A file as a scan records it; `observedAtMilliseconds` is when its stat was asked for. */
+export function scannedFileStamp(
+  absolute: string,
+  stats: BigIntStats,
+  observedAtMilliseconds: number,
+  bytesRead: boolean,
+): FileStamp {
+  const racy = fileStampRacy(stats, observedAtMilliseconds);
+  return { absolute, stamp: fileStamp(stats), racy, bytesRead };
+}
+
+/**
+ * The files whose stamp moved, or whose racy stamp cannot vouch for bytes the scan read, and those
+ * that are not there.
+ */
 export async function movedFiles(
   scanned: ReadonlyMap<string, FileStamp>,
   bytesHold: ScannedBytesCheck,
   observations: RepositoryScanObservations,
   signal: AbortSignal | undefined,
-): Promise<{ path: string; file: FileStamp; stats: BigIntStats }[]> {
+): Promise<{ moved: MovedFile[]; missing: string[] }> {
   const files = [...scanned];
   const observed = await observations.everyStat(
     files.map(([, file]) => file.absolute),
@@ -57,18 +78,28 @@ export async function movedFiles(
   );
   const verified = await verifiedByBytes(
     files.flatMap(([path, { absolute, racy, bytesRead, stamp }], index) =>
-      racy && bytesRead && fileStamp(observed[index]!.stats) === stamp ? [{ path, absolute }] : [],
+      racy && bytesRead && sameStamp(observed[index]!, stamp) ? [{ path, absolute }] : [],
     ),
     bytesHold,
     signal,
   );
-  const moved: { path: string; file: FileStamp; stats: BigIntStats }[] = [];
+  const moved: MovedFile[] = [];
+  const missing: string[] = [];
   for (const [index, [path, file]] of files.entries()) {
-    const { stats, observedAtMilliseconds } = observed[index]!;
-    const stamp = fileStamp(stats);
-    if (stamp === file.stamp && (!file.racy || !file.bytesRead || verified.has(path))) continue;
-    const racy = fileStampRacy(stats, observedAtMilliseconds);
-    moved.push({ path, file: { absolute: file.absolute, stamp, racy, bytesRead: true }, stats });
+    const observation = observed[index]!;
+    if (observation === null) {
+      missing.push(path);
+      continue;
+    }
+    const vouched = !file.racy || !file.bytesRead || verified.has(path);
+    if (vouched && sameStamp(observation, file.stamp)) continue;
+    const { stats, observedAtMilliseconds } = observation;
+    const now = scannedFileStamp(file.absolute, stats, observedAtMilliseconds, true);
+    moved.push({ path, file: now, stats });
   }
-  return moved;
+  return { moved, missing };
+}
+
+function sameStamp(observed: ObservedFileStat | null, stamp: string): boolean {
+  return observed !== null && fileStamp(observed.stats) === stamp;
 }

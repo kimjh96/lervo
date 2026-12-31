@@ -130,7 +130,7 @@ async function crossCheckWait(
 export interface CaptureTurnCall {
   call: InstructionCaptureAssessmentCall;
   /** Set once the turn's inputs are read; a kept assessment brings its own plan items. */
-  inputs?: Pick<CaptureAssessmentInputs, "catalog" | "practice" | "openPlanItems">;
+  inputs?: Pick<CaptureAssessmentInputs, "catalog" | "openPlanItems">;
   kept: boolean;
   /**
    * The rules whose state the catalog of the assessment did not know, by their paths. The catalog
@@ -174,7 +174,7 @@ export async function assessOrTakeKeptCapture(
     return { call: { status: "deferred", reason: wait }, kept: true, rulesOfUnknownState };
   return {
     call: { status: "assessed", provider: kept.provider, value: kept.value, usage: null },
-    inputs: { catalog: await catalog.read(), practice: null, openPlanItems: kept.openPlanItems },
+    inputs: { catalog: await catalog.read(), openPlanItems: kept.openPlanItems },
     kept: true,
     rulesOfUnknownState,
   };

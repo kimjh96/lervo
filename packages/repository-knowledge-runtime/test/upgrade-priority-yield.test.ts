@@ -8,17 +8,12 @@ import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
-import { runPracticeLearningCycle } from "../src/practice-stage.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
 vi.mock("../src/agent-memory-cycle.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/agent-memory-cycle.js")>();
   return { ...actual, runAgentMemoryCycle: vi.fn(actual.runAgentMemoryCycle) };
-});
-vi.mock("../src/practice-stage.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/practice-stage.js")>();
-  return { ...actual, runPracticeLearningCycle: vi.fn(actual.runPracticeLearningCycle) };
 });
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -284,7 +279,6 @@ it(
     const f = await fixture(true);
     fixtures.push(f);
     vi.mocked(runAgentMemoryCycle).mockClear();
-    vi.mocked(runPracticeLearningCycle).mockClear();
     await runAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: "resident",
@@ -294,10 +288,7 @@ it(
       yieldToUpgrade: async () => false,
     });
     const [memory] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
-    const [practice, mode] = vi.mocked(runPracticeLearningCycle).mock.calls[0]!;
-    expect(mode).toBe("write");
     expect(memory).not.toHaveProperty("yieldToUpgrade");
-    expect(practice).not.toHaveProperty("yieldToUpgrade");
   },
 );
 
