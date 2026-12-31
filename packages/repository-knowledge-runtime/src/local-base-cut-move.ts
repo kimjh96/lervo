@@ -29,7 +29,11 @@ export async function moveFileMarks(root: string, from: string, to: string): Pro
     marks.push(
       await lstat(resolve(root, path), { bigint: true }).then(
         ({ ino, mode, size, mtimeNs, ctimeNs }) => [ino, mode, size, mtimeNs, ctimeNs].join(" "),
-        (error: NodeJS.ErrnoException) => error.code ?? "unknown",
+        (error: NodeJS.ErrnoException) => {
+          // Nothing is at the path. Any other failure leaves open what Git did there.
+          if (error.code === "ENOENT" || error.code === "ENOTDIR") return "absent";
+          throw error;
+        },
       ),
     );
   }
