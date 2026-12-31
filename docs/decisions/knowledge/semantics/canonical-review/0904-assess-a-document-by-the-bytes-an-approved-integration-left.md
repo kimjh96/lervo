@@ -41,6 +41,6 @@ Two alternatives were rejected. Skipping the comparison for documents Lervo wrot
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/canonical-own-writes.test.ts` runs the stages on a repository whose first batch rewrites a later document. Before this change both tests failed with 15 stale assessments and then `knowledge_retry_exhausted`. With it, one reaches currency and the other parks the document by the bytes that were rejected.
+- `packages/repository-knowledge-runtime/test/canonical-own-writes.test.ts` and `canonical-own-writes-parking.test.ts` run the stages on a repository whose first batch rewrites a later document. Before this change both tests failed with 15 stale assessments and then `knowledge_retry_exhausted`. With it, one reaches currency and the other parks the document by the bytes that were rejected.
 - `packages/repository-knowledge-runtime/test/assessment-scope.test.ts` covers the rule without a repository: documents ahead, behind, settled, held, and written more than once, a new pass, and an outside change that still fails.
 - Not verified here: the effect on the installed build. The repeated stale assessments in `flemo` are counted again after a release, under pli_0ba0279a3bd25d3645087cdb.

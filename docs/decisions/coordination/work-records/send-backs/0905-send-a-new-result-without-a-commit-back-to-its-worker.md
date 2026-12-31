@@ -47,7 +47,7 @@ The count is kept in `sentBack.by`, which now names a sender once for each send-
 ## Verification
 
 - `packages/repository-knowledge/test/work-record.test.ts`: three new results go back and the fourth goes up; the same commit goes up at the second; a new commit starts the count again; each sender is counted alone.
-- `apps/cli/test/work-command.test.ts`: the same through `lervo work done` and `lervo work return`.
+- `apps/cli/test/work-command-send-backs.test.ts`: the same through `lervo work done` and `lervo work return`.
 - Installed CLI 0.105.8, on 2026-12-23: `lervo work` run as two hired agents in a scratch repository, one record for each row.
 
   | Before each send-back, the worker gave    | Went back to the worker | Went up to the owner |
