@@ -13,7 +13,7 @@ import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRuns, newestOfRuns, rerunRun } from "./landing-run.mjs";
 
 /** The workflow whose runs take the queue's steps. */
-const LANDING_WORKFLOW = "landing.yml";
+const LANDING_WORKFLOW = "repeat-tests.yml";
 const STEP_RUNS_READ = 10;
 /** A head has about ten check suites, and each new run adds one. */
 const SUITES_READ = 30;

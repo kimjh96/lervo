@@ -21,26 +21,10 @@ export const MERGED_ADE_RELEASE_TITLE = "ADE release of main";
  */
 export const AFTER_MERGE = [
   { workflow: CODE_QUALITY_WORKFLOW, inputs: (before) => ({ base_sha: before }) },
-  { workflow: "commit-convention.yml", inputs: (before) => ({ before }) },
-  {
-    workflow: "code-quality-main-moved.yml",
-    inputs: (before) => ({ before }),
-    title: HOLD_TITLE,
-  },
-  { workflow: "event-channel-windows.yml", inputs: () => ({}) },
-  {
-    workflow: "ade-release.yml",
-    inputs: () => ({}),
-    title: MERGED_ADE_RELEASE_TITLE,
-  },
 ];
 
 /** What the end of a check of `main` starts, and for which conclusions it has something to do. */
-export const AFTER_CHECK = [
-  { workflow: "main-guard.yml", follows: () => true },
-  { workflow: "release-preparation.yml", follows: (conclusion) => conclusion !== CANCELLED_RUN },
-  { workflow: "ade-release-preparation.yml", follows: (conclusion) => conclusion === PASSED_RUN },
-];
+export const AFTER_CHECK = [];
 
 /** How the name of a run ends that follows `attempt` of the check `id`. */
 export const followsTitle = ({ id, run_attempt: attempt }) => ` after run ${id} attempt ${attempt}`;

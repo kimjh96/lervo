@@ -7,7 +7,7 @@ import { mainReach, sharedInput } from "./ci-main-reach.mjs";
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
 /** The branch whose merges the required check guards. */
-export const MAIN_BRANCH = "main";
+export const MAIN_BRANCH = "haru/trial-main";
 /** That branch as GitHub names it in `GITHUB_REF`. */
 export const MAIN_REF = `refs/heads/${MAIN_BRANCH}`;
 /** The output title that marks a check run as a hold this workflow opened. */

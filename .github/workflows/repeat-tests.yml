@@ -1,49 +1,29 @@
-name: Repeat tests
-run-name: ${{ inputs.title }}
+name: Landing trial
 
-# Runs test files of an agent's checkout again and again, or tries the removable parts of its change
-# (ADR-1090), so that the owner's Mac does not (ADR-1142). `scripts/quality/repeat-tests.mjs` and
-# `scripts/quality/untried-parts.mjs` start it when few checks wait for a runner, and read its result. It decides nothing about a pull request.
+# ADR-1193: moves the landing queue on. One run merges the landing that passed, starts what a push to
+# `main` starts, and opens the next landing with its check. Everything that can make a step possible
+# starts it: a request, the end of a check, and a timer. It reads the state from GitHub each time and
+# does only what is missing, so a run that was cut off is continued by the next one.
 on:
+  # `landing.mjs` dispatches it for each request.
   workflow_dispatch:
     inputs:
-      title:
-        description: The request's name, by which its command finds the run
-        type: string
-        required: true
-      base:
-        description: Commit the checkout's difference is against
-        type: string
-        required: true
-      patch:
-        description: The difference, as gzip in base64; empty for none
+      run_id:
+        description: Code quality run whose last job asks for this step; empty for a request
         type: string
         required: false
-      files:
-        description: Test files, as a JSON list; empty for a trial
+      refuse:
+        description: Pull request whose merge main has to refuse
         type: string
-        required: true
-      times:
-        description: How many times to run them
-        type: string
-        required: true
-      build:
-        description: Build the workspace first
-        type: boolean
-        default: false
-      trial:
-        description: A trial of removable parts, as JSON; empty for a repetition
-        type: string
-        default: ""
+        required: false
 
 permissions:
   contents: read
 
-# One at a time, and a request that waits is not dropped for a newer one: each takes one of the 20
-# runners that checks and landings use.
+# One step at a time. A second one waits, and a third replaces the one that waits: whichever runs
+# later reads everything the others would have.
 concurrency:
-  group: repeat-tests
-  queue: max
+  group: landing-step-trial
   cancel-in-progress: false
 
 env:
@@ -53,29 +33,31 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
-  repeat:
-    name: Repeat tests
-    # The kind of computer the tests were repeated on before.
-    runs-on: macos-15
-    # The longest trial takes 20 minutes, and the file it is at then goes on to its end.
-    timeout-minutes: ${{ inputs.trial != '' && 45 || 25 }}
+  step:
+    name: Move the landing queue on
+    # The workflow text and the scripts are those of `main`, never of a pull request.
+    if: inputs.refuse == '' && github.ref == 'refs/heads/haru/trial-main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Merges the landing, and writes and deletes its branch.
+      contents: write
+      # Opens and closes the landing's pull request.
+      pull-requests: write
+      # Says on each head where its request stands.
+      statuses: write
+      # Starts, reruns, and cancels checks, and starts what follows a merge.
+      actions: write
+      # Reads the checks that `main` requires.
+      checks: read
     steps:
-      # The scripts are main's, since the checkout under test can be older than they are. They get a
-      # repository of their own: a sparse checkout fetches no file contents it does not need, and the
-      # next checkout would go on with that repository and lack the contents of older commits.
-      - name: Check out the scripts
+      - name: Check out main
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          path: request-scripts
-          sparse-checkout: scripts/quality
-          persist-credentials: false
-      - name: Keep the scripts beside the checkout
-        run: cp -R request-scripts/scripts/quality "${RUNNER_TEMP}/repeat-tests"
-      - name: Check out the commit under test
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ inputs.base }}
+          # Git joins a head that GitHub alone calls a conflict, which takes the history (ADR-1083).
+          # File contents are fetched only when a step needs them.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -84,45 +66,25 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Apply the difference
+      - name: Take every step that is possible now
         env:
-          REQUEST_PATCH: ${{ inputs.patch }}
-        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" apply
-      - name: Set up pnpm
-        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
-      - name: Configure Git identity for repository fixtures
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/quality/landing-step.mjs
+  refused:
+    if: inputs.refuse != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Try to get an unchecked commit in
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ inputs.refuse }}
         run: |
-          git config --global user.name "Lervo CI"
-          git config --global user.email "ci@lervo.invalid"
-          git config --global init.defaultBranch main
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Build the workspace
-        if: inputs.build
-        run: pnpm build
-      # A trial may write nothing in the checkout, where its tests would otherwise make these.
-      - name: Generate the validators
-        if: inputs.trial != ''
-        run: node packages/schemas/scripts/generate-validators.mjs
-      - name: Try the parts
-        if: inputs.trial != ''
-        env:
-          REQUEST_BASE: ${{ inputs.base }}
-          REQUEST_TRIAL: ${{ inputs.trial }}
-          RESULT_DIRECTORY: ${{ runner.temp }}/repeat-tests-result
-        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" try
-      - name: Repeat the tests
-        if: inputs.trial == ''
-        env:
-          REQUEST_BASE: ${{ inputs.base }}
-          REQUEST_FILES: ${{ inputs.files }}
-          REQUEST_TIMES: ${{ inputs.times }}
-          RESULT_DIRECTORY: ${{ runner.temp }}/repeat-tests-result
-        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" run
-      - name: Publish the result
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: repeat-tests-result
-          path: ${{ runner.temp }}/repeat-tests-result
-          if-no-files-found: error
-          retention-days: 3
+          head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${N}" --jq .head.sha)"
+          echo "merge endpoint:"; gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${N}/merge" -f "sha=${head}" && echo "MERGED" || echo "refused"
+          echo "ref update:"; gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/heads/haru/trial-main" -f "sha=${head}" -F force=true && echo "MOVED" || echo "refused"
+          echo "merges endpoint:"; gh api -X POST "repos/${GITHUB_REPOSITORY}/merges" -f base=haru/trial-main -f "head=${head}" && echo "JOINED" || echo "refused"
