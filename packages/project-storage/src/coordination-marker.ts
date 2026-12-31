@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 
 import { ProjectStorageError, type RepositoryCoordinationHome } from "./types.js";
 
+/** The coordination home's folder in the Git directory every checkout of a repository shares. */
+export const COORDINATION_HOME_DIRECTORY = "lervo-coordination-v1";
 /** Only the user who runs Lervo reads or writes the folders of the coordination home. */
 export const COORDINATION_DIRECTORY_MODE = 0o700;
 const MARKER_BYTES = 16 * 1024;
