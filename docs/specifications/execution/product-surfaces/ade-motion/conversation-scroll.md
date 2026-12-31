@@ -610,7 +610,7 @@ A jump that shows only now and then cannot be found from test scenes alone, so t
 
 **Limits.**
 
-1. A change inside a row whose top stays in place is not seen, and neither is a row in mid-view that grows and pushes only the rows under it.
+1. A change inside a row whose top stays in place is not seen, and neither is a row in mid-view that grows and pushes only the rows under it. So this record cannot tell how often a growing reply pushes another reply down above the live end, which still breaks rule_d4965261 ([ADE rooms](../ade-rooms.md), "A line that comes late"); pli_8d93496f counts it.
 2. A frame that shares no row with the one before it cannot be judged. `unreadFrames` counts those frames.
 3. The scroll thread's own movement that a scroll write discards is not seen on its own.
 4. A smooth scroll the interface starts, or one that focus causes, counts as the reader's.
