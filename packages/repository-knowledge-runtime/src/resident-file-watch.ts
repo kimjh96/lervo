@@ -41,6 +41,8 @@ class KnownPaths {
     private readonly directory: string,
     /** The names watched in it, or null for every path below it. */
     private readonly names: ReadonlySet<string> | null,
+    /** Hears why a tree could not be listed. */
+    private readonly onFailure: (error: unknown) => void,
   ) {
     this.marks = this.read();
   }
@@ -68,20 +70,24 @@ class KnownPaths {
 
   private read(): Map<string, string> {
     const marks = new Map<string, string>();
-    for (const name of this.names ?? this.below()) {
+    let names: Iterable<string>;
+    try {
+      names = this.names ?? readdirSync(this.directory, { recursive: true, encoding: "utf8" });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "unreadable";
+      // A tree that is gone holds no paths. One that cannot be listed is not known to be empty, so
+      // it is told, and its reason stands as what is known of it.
+      if (code !== ABSENT) {
+        this.onFailure(error);
+        marks.set("", code);
+      }
+      return marks;
+    }
+    for (const name of names) {
       const mark = pathMark(join(this.directory, name));
       if (mark !== ABSENT) marks.set(name, mark);
     }
     return marks;
-  }
-
-  private below(): string[] {
-    try {
-      return readdirSync(this.directory, { recursive: true, encoding: "utf8" });
-    } catch {
-      // Gone or closed: every path it had is missing now, which `changed` tells.
-      return [];
-    }
   }
 }
 
@@ -172,7 +178,7 @@ export function watchFiles(
   // Watches `directory`, or the nearest ancestor that exists for the next directory on the way.
   const arm = (directory: string, names: Set<string> | null, appeared: boolean): boolean => {
     // Read before the watch opens, so a change while it opens is found after the gap.
-    const known = new KnownPaths(directory, names);
+    const known = new KnownPaths(directory, names, onFailure);
     const target = open(
       directory,
       (name) => {

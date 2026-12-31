@@ -13,6 +13,8 @@ const EVERY_LOOK_MS = 5_000;
 /** The listener of each open watch, for the test to call as the kernel would. */
 const kernel = vi.hoisted(() => ({
   open: new Map<string, (event: string, name: string) => void>(),
+  /** Why no directory can be listed, or null. */
+  unlisted: null as string | null,
   /** How many paths were read. */
   reads: 0,
 }));
@@ -22,6 +24,11 @@ vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
   return {
     ...real,
+    readdirSync: (...input: Parameters<typeof real.readdirSync>) => {
+      if (kernel.unlisted !== null)
+        throw Object.assign(new Error("not listed"), { code: kernel.unlisted });
+      return real.readdirSync(...input);
+    },
     statSync: (...input: Parameters<typeof real.statSync>) => {
       kernel.reads += 1;
       return real.statSync(...input);
@@ -134,6 +141,26 @@ it("reads only the named path for a change in a tree, and keeps it known after t
   expect(notify).toHaveBeenCalledTimes(3);
   gap();
   expect(notify).toHaveBeenCalledTimes(3);
+});
+
+it("tells why a tree cannot be listed, and does not take it for an empty one", () => {
+  const { root, notify, gap } = scene();
+  mkdirSync(join(root, "tree"));
+  writeFileSync(join(root, "tree/role.json"), "{}");
+  const failures: unknown[] = [];
+  const failed = (error: unknown) => void failures.push((error as NodeJS.ErrnoException).code);
+  const watch = watchFiles([], notify, failed, [join(root, "tree")]);
+  onTestFinished(() => watch.stop());
+  onTestFinished(() => void (kernel.unlisted = null));
+  kernel.unlisted = "EACCES";
+  gap();
+  expect(new Set(failures)).toEqual(new Set(["EACCES"]));
+  expect(notify).toHaveBeenCalledTimes(1);
+
+  // Readable again: what is there now is read by whoever is told.
+  kernel.unlisted = null;
+  gap();
+  expect(notify).toHaveBeenCalledTimes(2);
 });
 
 it("follows a directory that appeared, or was replaced, inside a gap", () => {
