@@ -1,6 +1,7 @@
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { stringify } from "yaml";
 
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES, REGISTRY_READ_FLAGS } from "./concept-registry-read.js";
@@ -166,8 +167,8 @@ async function machineArtifactMoves(
     }
   }
   return {
-    moves: moves.sort((left, right) => left.fromPath.localeCompare(right.fromPath)),
-    held: held.sort((left, right) => left.path.localeCompare(right.path)),
+    moves: moves.sort((left, right) => inOneOrder(left.fromPath, right.fromPath)),
+    held: held.sort((left, right) => inOneOrder(left.path, right.path)),
   };
 }
 

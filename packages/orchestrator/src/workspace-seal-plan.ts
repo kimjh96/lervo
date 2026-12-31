@@ -12,6 +12,7 @@ import {
   type WorkspaceVerificationResult,
   type WorkspaceWorkstreamBinding,
 } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { repositoryCoordinateDigest } from "@lervo/project-storage";
 import {
   WorkspaceHostError,
@@ -202,7 +203,7 @@ export async function planWorkspaceSeal(input: {
     resultArtifactId: input.resultArtifactId,
     resultArtifactHash: input.resultArtifactHash,
     verificationResults: [...input.verificationResults].sort((left, right) =>
-      left.suiteId.localeCompare(right.suiteId),
+      inOneOrder(left.suiteId, right.suiteId),
     ),
     approvalPending: false,
     recoveryPending: false,

@@ -122,7 +122,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0384-explicit-discord-read-and-continuation-modes.md
 # sha256:7ef2288782590e6339978da079d104b03dfabc99e114937070bc5618c8e7650e
 /docs/decisions/coordination/conversations/0385-distinct-discord-agent-identities.md
-# sha256:da09a694029b861522ea463f29189173a5d153cd5198cd388472f83335d1ab82
+# sha256:2d21b18e5d59a5a4fde64d7136e401d825a1177a797e3c9b95063eb660139d7f
 /docs/decisions/coordination/conversations/0386-organization-teams-and-agent-identities.md
 # sha256:0564de3d1b0515236b7a9d3c541d0f54a12664f91c96ea65bead20feefe1eae2
 /docs/decisions/coordination/conversations/0387-terminal-conversation-response-failures.md
@@ -246,7 +246,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0414-remove-change-driven-batch-barriers.md
 # sha256:feadbd0632affd0d8780ea94b85a6ebc93fed9ab188d8ce7012c75c0f4abcdd4
 /docs/decisions/coordination/sync/0456-hand-off-repositories-atomically-with-a-writer-lease.md
-# sha256:4e2353c323faf68d698a9736aedc8fb35d1be0ecb08f224aca33abe5619a3a63
+# sha256:2b9f25da6721a46cfd009cec6a44db562610310d9d86ed935522d22dcb0fa91e
 /docs/decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md
 # sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md
@@ -1956,8 +1956,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/execution-stages-observed.md
 # sha256:791f6aa059cefc17a7eda5e83471e12b2ed9210853d72691a5446e7d1ccbacbc
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/repository-work-completed.md
-# sha256:c961723e191f284f6e8c9ba282c9f154212e7452f4e1ec9fe213c4eb697c21f9
-/docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/resource-usage-recorded.md
 # sha256:d7d7f540c0f5dc8e2d707383b72cf38c72335e20c218dcb0141fff8e005fe4bb
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/work-causality-recorded.md
 # sha256:09e3ef969ebfa89f2a227c786b2903400b3c398def610161d802e6c04684d53c
@@ -2556,8 +2554,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-compilation/structural-publication/policy/preservation-boundaries.md
 # sha256:0729b3c4c5c40ed1009b77771ca6355502d0d07dbbdea4877ab001c8d503c02e
 /docs/specs/repository-knowledge-compilation/structural-publication/sources.md
-# sha256:57131c7ff134b0dbf6bbf1a629ebeaa1f8b101fe1d4b758cc167ce17b407b1f8
-/docs/specs/repository-knowledge-compilation/structural-publication/sources/discovery-and-units.md
 # sha256:e42a18543dd9ff1d00cd4044515b596ffdbda492ec2d505a859adad7066abd21
 /docs/specs/repository-knowledge-compilation/structural-publication/sources/verification-results.md
 # sha256:3042d930afc367a80e02e1e217f3b0d3915099a3531af57fb123ad8774b95ffd

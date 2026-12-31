@@ -1,4 +1,5 @@
 import type { ProcessObservation } from "@lervo/node-runtime";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { assertRealRuntimeRoot } from "./node-runtime-root-guard.js";
 import {
   recoverRuntimeRetirement,
@@ -57,9 +58,7 @@ export function runtimeRetirementCandidates(
 ): RetainedRuntimeDirectory[] {
   const others = inventory
     .filter((item) => !protectedNames.has(item.name) && item.modifiedAt < materializedSince)
-    .sort(
-      (left, right) => right.modifiedAt - left.modifiedAt || right.name.localeCompare(left.name),
-    );
+    .sort((left, right) => right.modifiedAt - left.modifiedAt || inOneOrder(right.name, left.name));
   return others.slice(RECENT_RUNTIMES_KEPT);
 }
 

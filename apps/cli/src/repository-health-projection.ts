@@ -2,6 +2,7 @@ import type {
   OperatingAttentionReportV1,
   RepositoryHealthProjectionV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   RELATION_WEB_STATE_PATH,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
@@ -177,7 +178,7 @@ function convergence(
         (stop) => stop.until === null && (status.reason === null || stop.reason === status.reason),
       );
   const since =
-    open.sort((a, b) => a.since.localeCompare(b.since))[0]?.since ??
+    open.sort((a, b) => inOneOrder(a.since, b.since))[0]?.since ??
     (input.continuity?.continuationFailure?.code === status.reason
       ? input.continuity.continuationFailure.firstObservedAt
       : null);

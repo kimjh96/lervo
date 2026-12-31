@@ -23,7 +23,7 @@ it("records an attributed knowledge-worker usage record and its review-context r
     agentId: "agt_aaaaaaaaaaaaaaaaaaaaaaaa",
     task: "independent_canonical_review",
     snapshotHash: `sha256:${"3".repeat(64)}`,
-    observationArtifactHash: `sha256:${"4".repeat(64)}`,
+    callHash: `sha256:${"4".repeat(64)}`,
     admissionObservationHash: `sha256:${"5".repeat(64)}`,
     usage: {
       inputTokens: 900,
@@ -101,7 +101,7 @@ it("fails with measurement_unavailable when the records cannot be stored", async
       agentId: "agt_aaaaaaaaaaaaaaaaaaaaaaaa",
       task: "lifecycle_exact_plan_review",
       snapshotHash: `sha256:${"3".repeat(64)}`,
-      observationArtifactHash: `sha256:${"7".repeat(64)}`,
+      callHash: `sha256:${"7".repeat(64)}`,
       admissionObservationHash: `sha256:${"5".repeat(64)}`,
       usage: {
         inputTokens: 1,

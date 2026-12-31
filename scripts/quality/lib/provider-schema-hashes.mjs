@@ -3,6 +3,8 @@ import { join, relative, sep } from "node:path";
 
 import ts from "typescript";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
+
 /*
  * ADR-0608: every provider output schema is built through `providerOutputSchema`, which brands it
  * and checks it at runtime; this scan keeps any other construction out of production source. It
@@ -256,7 +258,7 @@ export function findProviderSchemaIssues(code, fileName = "source.ts") {
     ts.forEachChild(node, (child) => visit(child, inside));
   };
   visit(source, false);
-  return found.sort((left, right) => left.line - right.line || left.name.localeCompare(right.name));
+  return found.sort((left, right) => left.line - right.line || inOneOrder(left.name, right.name));
 }
 
 /** The ways around the brand, refused in a non-provider scope as anywhere else. */

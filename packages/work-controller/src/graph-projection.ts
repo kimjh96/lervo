@@ -4,6 +4,7 @@ import type {
   WorkGraphNodeV1,
   WorkGraphV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { sha256, shortId } from "./hash.js";
 
@@ -100,7 +101,7 @@ export function projectWorkGraph(input: {
         ).length,
       };
     })
-    .sort((left, right) => left.assignmentId.localeCompare(right.assignmentId));
+    .sort((left, right) => inOneOrder(left.assignmentId, right.assignmentId));
   const reasonCodes = graphValidity(nodes, input.attempts);
   const graphState = {
     schemaVersion: 1 as const,

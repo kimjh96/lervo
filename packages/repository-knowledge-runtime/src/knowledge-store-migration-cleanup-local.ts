@@ -8,6 +8,7 @@ import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   knowledgeStoreMigrationDecision,
   linkIdentity,
@@ -255,7 +256,7 @@ async function changedSincePlan(
   for (const entry of entries)
     if (sha256(blobs.get(entry.blob)!) !== items.get(entry.path)!.contentHash)
       changed.push({ path: entry.path, change: "edited" });
-  return changed.sort((left, right) => left.path.localeCompare(right.path));
+  return changed.sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 /**

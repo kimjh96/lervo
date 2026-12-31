@@ -1,6 +1,8 @@
 import { lstat, readdir } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { KnowledgeLintIssue } from "./types.js";
 
 const MAXIMUM_REPORTED_FILES = 32;
@@ -29,7 +31,7 @@ export async function lintPublicationRootResidents(input: {
     } catch {
       continue;
     }
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    for (const entry of entries.sort((left, right) => inOneOrder(left.name, right.name))) {
       visited += 1;
       if (visited > MAXIMUM_VISITED_ENTRIES) {
         input.issues.push({

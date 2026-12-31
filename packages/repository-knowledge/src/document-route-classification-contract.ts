@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { DecisionTaxonomy } from "@lervo/project";
 
 import { placeableDocumentRoles } from "./document-role-catalog.js";
@@ -107,7 +108,7 @@ export function createDocumentRouteClassificationRequest(input: {
     routes: routeCatalog(input.taxonomy),
     roles: roleCatalog(input.taxonomy),
     documents: [...input.documents]
-      .sort((left, right) => left.path.localeCompare(right.path))
+      .sort((left, right) => inOneOrder(left.path, right.path))
       .map(({ content, ...target }) => ({ ...target, ...excerpt(content) })),
   };
   return { request, requestDigest: sha256(canonicalJson(request)) };

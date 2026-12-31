@@ -164,6 +164,7 @@ export async function lintDocumentDrift(input: {
       coverage: report.coverage,
       status: report.status,
       currentRevision: report.currentRevision,
+      nextReviewDueAt: report.nextReviewDueAt ?? null,
       ...counts,
       verificationDue,
     },

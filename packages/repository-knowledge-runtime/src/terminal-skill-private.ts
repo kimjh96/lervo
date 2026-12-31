@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { EventDraftV7 } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { validateSchema } from "@lervo/schemas";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
 
@@ -46,7 +47,7 @@ export async function retainPrivateTerminalSkillTurn(
     (old) => old.contextEventId !== turn.contextEventId,
   );
   turns.push(turn);
-  turns.sort((a, b) => a.observedAt.localeCompare(b.observedAt));
+  turns.sort((a, b) => inOneOrder(a.observedAt, b.observedAt));
   while (
     turns.length > 128 ||
     Buffer.byteLength(JSON.stringify(turns, null, 2)) + 1 > MAXIMUM_BYTES

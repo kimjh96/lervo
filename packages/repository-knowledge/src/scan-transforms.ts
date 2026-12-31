@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   agentArtifactFields,
   repositorySourceKindForPath,

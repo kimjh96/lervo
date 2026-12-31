@@ -1,3 +1,5 @@
+import { isSameName } from "@lervo/name-order-contract";
+
 import type { WorkforceAgent } from "./types.js";
 
 const AGENT_DISPLAY_NAMES = [
@@ -41,10 +43,7 @@ export function generateAgentDisplayName(agentId: string): string {
  * taken, the nickname with the ID's last four characters, as older hires were named.
  */
 export function availableAgentNickname(agentId: string, taken: readonly string[]): string {
-  const used = (name: string) =>
-    taken.some(
-      (existing) => existing.localeCompare(name, undefined, { sensitivity: "accent" }) === 0,
-    );
+  const used = (name: string) => taken.some((existing) => isSameName(existing, name));
   const start = Number.parseInt(agentId.slice(4, 6), 16) % AGENT_DISPLAY_NAMES.length;
   for (let offset = 0; offset < AGENT_DISPLAY_NAMES.length; offset += 1) {
     const name = AGENT_DISPLAY_NAMES[(start + offset) % AGENT_DISPLAY_NAMES.length]!;

@@ -2,6 +2,7 @@
 // "The profile").
 import { projectAgentContextFromEventSource } from "@lervo/agent-organization";
 import { listAgents, listAssignments, readConversationChangedPaths } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   type AgentContextResult,
@@ -61,7 +62,7 @@ export async function learnedEntries(
             entry.expiresAt === null ||
             Date.parse(entry.expiresAt) > now.getTime()),
       )
-      .sort((left, right) => observed(right).localeCompare(observed(left)))
+      .sort((left, right) => inOneOrder(observed(right), observed(left)))
       .slice(0, MAXIMUM_LEARNED_ENTRIES);
     return await Promise.all(
       active.map(async (entry): Promise<LearnedEntry> => {

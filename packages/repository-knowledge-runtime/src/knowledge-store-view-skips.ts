@@ -4,6 +4,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { canonicalJson } from "@lervo/repository-knowledge";
 
 import type { KnowledgeStoreViewSkipReason } from "./knowledge-store-view-classify.js";
@@ -58,7 +59,7 @@ export async function recordKnowledgeStoreViewSkips(
   const value: KnowledgeStoreViewSkips = {
     schemaVersion: 1,
     observedAt: now.toISOString(),
-    skipped: [...current.values()].sort((left, right) => key(left).localeCompare(key(right))),
+    skipped: [...current.values()].sort((left, right) => inOneOrder(key(left), key(right))),
   };
   const path = skipsPath(location);
   await mkdir(dirname(path), { recursive: true });

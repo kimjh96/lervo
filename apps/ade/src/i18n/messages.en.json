@@ -487,17 +487,9 @@
     "defaultMessage": "Open · with you",
     "description": "How a next step's work stands now: still open, and you, the person in the conversation, have the move."
   },
-  "conversation.work.status.done": {
-    "defaultMessage": "Done",
-    "description": "How a backed mention's work stands now: finished; its commit may follow."
-  },
   "conversation.work.status.dropped": {
     "defaultMessage": "Dropped",
     "description": "How a backed mention's work stands now: dropped or put aside."
-  },
-  "conversation.work.status.approved": {
-    "defaultMessage": "Approved",
-    "description": "How a backed mention's review stands now: it approved."
   },
   "conversation.work.status.sent_back": {
     "defaultMessage": "Sent back",
@@ -510,14 +502,6 @@
   "conversation.work.status.waitsYou": {
     "defaultMessage": "Waits for you",
     "description": "How a next step's result, question, or answer stands now: you, the person in the conversation, have not taken it up yet."
-  },
-  "conversation.work.status.taken": {
-    "defaultMessage": "Taken",
-    "description": "How a backed mention's result or answer stands now: the named agent took it up."
-  },
-  "conversation.work.status.answered": {
-    "defaultMessage": "Answered",
-    "description": "How a backed mention's question stands now: it was answered."
   },
   "conversation.work.unreadable": {
     "defaultMessage": "{code}: Lervo could not open this work.",

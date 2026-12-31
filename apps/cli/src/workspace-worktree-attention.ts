@@ -3,6 +3,7 @@
 // `workspace_worktree_foreign`, and a failure alone shows only in the conversation it stopped.
 // The operating attention report names each one, with the path and what clears it.
 import type { WorkspaceWorktreeForeignAttentionItemV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import {
   hostedLaunchRecordsPath,
@@ -56,7 +57,7 @@ export async function foreignWorktrees(
   if (branches.size === 0) return { foreign: [], partial };
   const listing = await listWorktrees(repositoryRoot);
   const foreign: ForeignWorktree[] = [];
-  for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => inOneOrder(a, b))) {
     if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
     if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
     if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")

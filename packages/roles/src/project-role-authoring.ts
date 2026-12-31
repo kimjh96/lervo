@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 
 import { canonicalJson } from "@lervo/event-contract";
+import { isSameName } from "@lervo/name-order-contract";
 import type { RoleProfile } from "@lervo/schemas";
 
 import {
@@ -173,11 +174,7 @@ export function assertRoleNameAvailable(
   name: string,
   roleId: string,
 ): void {
-  const taken = roles.find(
-    (role) =>
-      role.roleId !== roleId &&
-      role.name.localeCompare(name.trim(), undefined, { sensitivity: "accent" }) === 0,
-  );
+  const taken = roles.find((role) => role.roleId !== roleId && isSameName(role.name, name.trim()));
   if (taken !== undefined)
     throw new RoleContractError(
       "role_name_conflict",

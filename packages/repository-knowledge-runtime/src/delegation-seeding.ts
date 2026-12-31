@@ -7,6 +7,7 @@ import {
   resolveAgentCapabilityBinding,
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { createKnowledgeMigrationPlan } from "@lervo/repository-knowledge";
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { loadProjectManifest } from "@lervo/project";
@@ -71,8 +72,8 @@ async function localParent(input: {
     .sort(
       (left, right) =>
         left.delegationDepth - right.delegationDepth ||
-        left.createdAt.localeCompare(right.createdAt) ||
-        left.agentId.localeCompare(right.agentId),
+        inOneOrder(left.createdAt, right.createdAt) ||
+        inOneOrder(left.agentId, right.agentId),
     )[0];
   if (parent !== undefined) return parent;
   if (input.roleId === null) return seedFailure("convergence_seed_parent_missing");
