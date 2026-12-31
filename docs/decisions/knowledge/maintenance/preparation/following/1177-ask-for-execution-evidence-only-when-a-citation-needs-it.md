@@ -8,7 +8,8 @@ Amends: [ADR-1107](../1107-inspect-a-changed-repository-from-the-readings-a-lint
 Amends: [ADR-0356](../../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares)
 Amends: [ADR-0923](../../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (a gate takes what the resident recorded)
 Amends: [ADR-1165](../../../../operations/trace/1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (the end of a declared turn no longer compares sources)
-Related: [ADR-0934](../0934-plan-structural-knowledge-from-the-repository-alone.md), [ADR-0776](../../../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md)
+Amends: [ADR-0776](../../../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what the first inspection of an attention report reads)
+Related: [ADR-0934](../0934-plan-structural-knowledge-from-the-repository-alone.md)
 Work record: `pli_27c6736b718fa04f50780eeb`
 
 ## Context
@@ -69,4 +70,5 @@ No event or failure code is added. The entry loses a digest and gains one boolea
 - `packages/repository-knowledge/test/evidence-when-cited.test.ts` compares every lint with one whose scan holds the evidence: with no citation, after an edit, with a claim whose unit the window holds, and after the window lost it. It counts the collections, and shows that an unreadable window fails only the lint that asks.
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a gate takes the resident's record without a scan or a collection, until a claim cites a missing unit.
 - `apps/cli/test/terminal-knowledge-lifecycle-cache.test.ts`: an entry that asked, or does not say, answers no gate, and a report still shows it.
+- `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: attention inspects, and later shows what was recorded, without collecting an event.
 - Eight planted faults were tried, and these tests caught seven. The eighth, collecting again at every ask, was missed, and now has a test of its own.
