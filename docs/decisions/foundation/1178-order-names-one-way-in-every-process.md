@@ -40,7 +40,8 @@ No event, failure code, or stored field is added.
 
 - A process that ran in another locale, in a repository whose names that locale orders differently, makes its hashes and generated files once more after the upgrade. One that ran in English or without a locale makes the same ones as before.
 - The collation comes from the Unicode data of Node. Whether two versions of Node order some name differently was not checked.
-- The rule reads calls. A `localeCompare` that is handed over as a value is not seen.
+- The rule reads calls by their usual spelling. A `localeCompare` that is handed over as a value or named in brackets, a collator taken from a stored `Intl`, and a locale that is `undefined` through a variable are not seen. A review of the present sources found none of them.
+- The rule is about order. It does not see text that is formatted in the locale of the process, such as `toLocaleString`, `toLocaleDateString`, or `Intl.DateTimeFormat`.
 - Nothing was measured in an installed release.
 
 ## Verification
