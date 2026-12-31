@@ -670,6 +670,7 @@ it("keeps the holder it last saw when lock contention hides it, so the retry is 
     ahead: [],
     outOfReach: false,
     legacy: true,
+    passed: [],
   });
   expect(observedHolder(held("first"), null)).toBe("first");
   // Contention: no attempt, and nothing learned about the holder.

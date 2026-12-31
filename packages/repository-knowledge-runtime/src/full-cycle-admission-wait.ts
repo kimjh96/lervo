@@ -10,7 +10,11 @@ import {
   wakeWaiters,
   type AdmissionAttempt,
 } from "./full-cycle-admission-queue.js";
-import { ANSWER_MILLISECONDS, watchFreeSlot } from "./full-cycle-admission-silence.js";
+import {
+  ANSWER_MILLISECONDS,
+  watchFreeSlot,
+  type WaiterAhead,
+} from "./full-cycle-admission-silence.js";
 import { nextAdmissionPoll } from "./full-cycle-admission-store.js";
 
 /**
@@ -29,14 +33,14 @@ const LONGEST_TIMER_MILLISECONDS = 2 ** 31 - 1;
  * holder's exact lease expiry, or abort. Only when an earlier release or a process whose signals do
  * not get here (ADR-1179) is in the way, the attempt met lock contention, or no presence is held
  * does it fall back to a bounded retry delay, and a known holder's lease expiry still bounds that
- * wait. A free slot that a waiter ahead has yet to take is looked at again after the time that
- * waiter has to answer. Resolves whether it used the retry delay.
+ * wait. A free slot that the waiters ahead have yet to take is looked at again when their
+ * time to take it is over. Resolves whether it used the retry delay.
  */
 function nextSignal(input: {
   attempt: AdmissionAttempt | null;
   woken: Promise<void> | null;
   retryMilliseconds: number;
-  answerMilliseconds: number;
+  freeSlotMilliseconds: number;
   signal: AbortSignal;
   onIssue: (issue: string | null) => void;
 }): Promise<"retry" | "signal"> {
@@ -72,7 +76,8 @@ function nextSignal(input: {
         attempt?.holder === null || attempt?.holder === undefined
           ? Infinity
           : Math.max(0, attempt.holder.expiresAt - Date.now()) + 1;
-      again(Math.min(delay, expiry));
+      const free = attempt?.holder === null ? input.freeSlotMilliseconds : Infinity;
+      again(Math.min(delay, expiry, free));
       return;
     }
     if (attempt.holder !== null) {
@@ -82,7 +87,7 @@ function nextSignal(input: {
         );
       // The exact lease expiry: a holder that lives but stopped renewing is replaced then.
       again(Math.max(0, attempt.holder.expiresAt - Date.now()) + 1);
-    } else again(input.answerMilliseconds);
+    } else again(input.freeSlotMilliseconds);
     const ahead = attempt.ahead.at(-1);
     if (ahead !== undefined)
       cancels.push(waitForProcessExit(ahead, finish, { onIssue: input.onIssue }));
@@ -113,7 +118,7 @@ export function observedHolder(
   return attempt === null ? previous : (attempt.holder?.nonce ?? null);
 }
 
-/** Waits until this waiter is admitted and returns the admission time. */
+/** Waits until this waiter is admitted; answers when, and past which waiters ahead (ADR-1179). */
 export async function waitForAdmission(input: {
   directory: string;
   repositoryHash: string;
@@ -126,24 +131,23 @@ export async function waitForAdmission(input: {
   immediate?: boolean;
   signal: AbortSignal;
   pollMilliseconds: number;
-  /** ADR-1179: how long a waiter ahead has to answer a free slot, and then a wake for it. */
+  /** ADR-1179: how long the waiters ahead have for each step of a free slot. */
   answerMilliseconds?: number;
   presence: string | null;
   wakes: { next(): Promise<void> } | null;
   onWait?: () => void;
   /** An exit wait that cannot see its process, then null once it can again. */
   onIssue?: (issue: string | null) => void;
-}): Promise<number> {
+}): Promise<{ admittedAt: number; passed: readonly WaiterAhead[] }> {
   if (input.immediate === true) {
     const admittedAt = await admitImmediately({ ...input, now: Date.now() });
     if (admittedAt === null)
       throw new KnowledgeConvergenceRuntimeError("knowledge_admission_occupied");
-    return admittedAt;
+    return { admittedAt, passed: [] };
   }
   const connection: { db: DatabaseSync | null } = { db: null };
   let retry = input.pollMilliseconds;
-  const answerMilliseconds = input.answerMilliseconds ?? ANSWER_MILLISECONDS;
-  const freeSlot = watchFreeSlot(answerMilliseconds);
+  const freeSlot = watchFreeSlot(input.answerMilliseconds ?? ANSWER_MILLISECONDS);
   let holderNonce: string | null = null;
   let wokenHolder: string | null = null;
   try {
@@ -159,9 +163,12 @@ export async function waitForAdmission(input: {
       const now = Date.now();
       // Taken before the attempt, so a wake that lands while it runs is never lost.
       const woken = input.wakes?.next() ?? null;
-      const silentSince = freeSlot.silentSince();
-      const attempt = await tryAcquireOrWait(connection, { ...input, now, silentSince });
-      if (attempt?.admitted === true) return now;
+      const attempt = await tryAcquireOrWait(connection, {
+        ...input,
+        now,
+        mayTake: freeSlot.mayTake,
+      });
+      if (attempt?.admitted === true) return { admittedAt: now, passed: attempt.passed };
       if (!waited) input.onWait?.();
       // Every waiter tells each holder it waits behind, once per holder, also when lock contention
       // hid the holder at first. The holder decides: it stops for an upgrade at its next stage
@@ -172,7 +179,7 @@ export async function waitForAdmission(input: {
         await wakeProcessPresence(holder);
       }
       // A waiter ahead that missed the wake of a release is sent another one, once for a free slot.
-      if (attempt !== null && freeSlot.saw(attempt.holder === null))
+      if (attempt !== null && freeSlot.toWake())
         await Promise.all(attempt.ahead.map((token) => wakeProcessPresence(token)));
       // A new holder starts the retry over; only a wait that fell back to it grows it.
       const nonce = observedHolder(attempt, holderNonce);
@@ -184,7 +191,7 @@ export async function waitForAdmission(input: {
         attempt,
         woken,
         retryMilliseconds: retry,
-        answerMilliseconds,
+        freeSlotMilliseconds: freeSlot.lookAgainIn(),
         signal: input.signal,
         onIssue: input.onIssue ?? (() => undefined),
       });

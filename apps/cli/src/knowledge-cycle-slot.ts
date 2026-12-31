@@ -27,6 +27,8 @@ export type KnowledgeCycleSlot =
       /** Nobody holds the slot though somebody waits for it. */
       status: "untaken";
       registryUnreadable: string | null;
+      /** Null when nobody recorded it, so which waiters are silent is unknown. */
+      freeSince: string | null;
       waiting: number;
       waitingSince: string;
       silent: SilentCycleWaiter[];
@@ -93,6 +95,7 @@ export async function readKnowledgeCycleSlot(
     return {
       status: "untaken",
       registryUnreadable: unreadable,
+      freeSince: reading.freeSince === null ? null : iso(reading.freeSince),
       waiting: reading.waiting,
       waitingSince: iso(reading.waitingSince),
       silent,
@@ -126,7 +129,7 @@ export function knowledgeCycleSlotAttentionItems(
     slot === null ||
     slot === undefined ||
     slot.status === "free" ||
-    // A slot nobody takes ends within half a minute (ADR-1179); the convergence status shows it.
+    // Any waiter that can still take it ends this by itself (ADR-1179); the convergence status shows it.
     slot.status === "untaken"
   )
     return [];

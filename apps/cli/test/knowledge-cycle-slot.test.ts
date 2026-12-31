@@ -110,14 +110,17 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
     });
     await waiting;
     const later = new Date(Date.now() + 3 * 60_000);
-    // The holder's row goes without a word to the waiter, as when no wake gets to it.
+    const freeSince = Date.now() + 1;
+    // The slot comes free without a word to the waiter, as when no wake gets to it.
     const database = new DatabaseSync(join(directory, "full-cycle-admission.sqlite"));
     database.exec("DELETE FROM holder");
+    database.prepare("INSERT INTO slot_free VALUES(1,?)").run(freeSince);
     database.close();
     const slot = await readKnowledgeCycleSlot(later, { directory, registryPath });
     expect(slot).toMatchObject({
       status: "untaken",
       registryUnreadable: null,
+      freeSince: new Date(freeSince).toISOString(),
       waiting: 1,
       silent: [{ repository: null, pid: process.pid }],
     });

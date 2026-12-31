@@ -47,6 +47,8 @@ export type FullCycleSlotReading =
   | { status: "free" }
   | {
       status: "untaken";
+      /** Null when neither the last holder nor a waiter recorded it, so who is silent is unknown. */
+      freeSince: number | null;
       waiting: number;
       waitingSince: number;
       silent: SilentFullCycleWaiter[];
@@ -69,8 +71,16 @@ export type FullCycleSlotReading =
 /** The step an upgrade's admission records for itself (ADR-0960). */
 const UPGRADE_STEP: FullCycleAdmissionPriority = "upgrade";
 
-/** A waiter had this long to ask for a free slot, by itself and then on another waiter's wake. */
-const SILENT_AFTER_MILLISECONDS = 2 * ANSWER_MILLISECONDS;
+/**
+ * Before when a live waiter must have asked last to be silent; null when nobody can be called so.
+ * Every waiter asks when the slot comes free, and once in each time to answer while it stays free.
+ * Right after a change its wake may still be on its way.
+ */
+function silentBefore(slot: { held: boolean; since: number | null }, now: number): number | null {
+  if (slot.since === null || now - slot.since < ANSWER_MILLISECONDS) return null;
+  const twice = 2 * ANSWER_MILLISECONDS;
+  return slot.held ? slot.since - twice : Math.max(slot.since, now - twice);
+}
 
 /** An upgrade registers its turn a year back; this is when it really started to wait. */
 function waitStart(since: number, now: number): number {
@@ -112,8 +122,10 @@ export async function readFullCycleSlot(input: {
         input.repositoryRoots.find((root) => fullCycleRepositoryHash(root) === hash) ?? null;
       const waits: number[] = [];
       const silent: SilentFullCycleWaiter[] = [];
-      // Whoever still waits asked when the slot last came free, which is before this hold began.
-      const askedBy = (held ? Number(holder.acquired_at) : input.now) - SILENT_AFTER_MILLISECONDS;
+      const free = sqliteRow(db.prepare("SELECT since FROM slot_free WHERE slot=1").get());
+      const freeSince = free === undefined ? null : Number(free.since);
+      const since = held ? Number(holder.acquired_at) : freeSince;
+      const askedBy = silentBefore({ held, since }, input.now);
       for (const row of sqliteRows(
         db
           .prepare(`${WAITERS} WHERE p.presence IS NOT NULL OR w.heartbeat>=? ORDER BY w.since`)
@@ -122,7 +134,7 @@ export async function readFullCycleSlot(input: {
         if (!(await rowAlive(row))) continue;
         waits.push(waitStart(Number(row.since), input.now));
         const lastAskedAt = Number(row.heartbeat);
-        if (lastAskedAt < askedBy)
+        if (askedBy !== null && lastAskedAt < askedBy)
           silent.push({
             repositoryRoot: rootOf(String(row.repository_hash)),
             pid: Number(row.owner_pid),
@@ -134,6 +146,7 @@ export async function readFullCycleSlot(input: {
           ? { status: "free" }
           : {
               status: "untaken",
+              freeSince,
               waiting: waits.length,
               waitingSince: Math.min(...waits),
               silent,

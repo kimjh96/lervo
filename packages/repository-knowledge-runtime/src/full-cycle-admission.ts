@@ -10,6 +10,7 @@ import {
   type FullCycleAdmissionConfirmation,
 } from "./full-cycle-admission-hold.js";
 import { othersWaiting } from "./full-cycle-admission-queue.js";
+import type { WaiterAhead } from "./full-cycle-admission-silence.js";
 import { POLL_MILLISECONDS, type FullCycleStep } from "./full-cycle-admission-store.js";
 import { issueAttention } from "./repository-watch-state.js";
 import {
@@ -102,7 +103,7 @@ export async function acquireFullCycleAdmission(input: {
   signal: AbortSignal;
   directory?: string;
   pollMilliseconds?: number;
-  /** ADR-1179: how long a waiter ahead has to take a free slot, and then to answer a wake for it. */
+  /** ADR-1179: how long the waiters ahead have to take a free slot, and then to answer a wake. */
   answerMilliseconds?: number;
   priority?: FullCycleAdmissionPriority;
   /**
@@ -141,9 +142,9 @@ export async function acquireFullCycleAdmission(input: {
   const presenceToken = presence.issue() === null ? presence.token : null;
   // A holder or waiter ahead whose exit cannot be seen is attention while this waiter waits.
   const exitWaitIssues = issueAttention(input.repositoryRoot, "process_exit_wait_unavailable");
-  let admittedAt: number;
+  let admission: { admittedAt: number; passed: readonly WaiterAhead[] };
   try {
-    admittedAt = await waitForAdmission({
+    admission = await waitForAdmission({
       directory,
       repositoryHash,
       nonce,
@@ -170,6 +171,7 @@ export async function acquireFullCycleAdmission(input: {
   } finally {
     await exitWaitIssues.clear();
   }
+  const { admittedAt, passed } = admission;
   holding = true;
   if (presenceToken !== null) signalCapableHolders += 1;
   let counted = presenceToken !== null;
@@ -193,12 +195,11 @@ export async function acquireFullCycleAdmission(input: {
   });
   return {
     ...hold,
-    contended: () => othersWaiting(directory, nonce, Date.now()).catch(() => false),
+    contended: () => othersWaiting(directory, nonce, Date.now(), passed).catch(() => false),
     preempted: () => {
       const now = Date.now();
-      return othersWaiting(directory, nonce, now, now - PRIORITY_ADVANCE_MILLISECONDS / 2).catch(
-        () => false,
-      );
+      const upgrades = now - PRIORITY_ADVANCE_MILLISECONDS / 2;
+      return othersWaiting(directory, nonce, now, passed, upgrades).catch(() => false);
     },
   };
 }
