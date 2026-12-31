@@ -751,6 +751,10 @@
     "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
     "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
   },
+  "workCall.notKept": {
+    "defaultMessage": "Lervo keeps no call for {itemId} that this turn can still read: the turn was told all of it, or none was given to it. A call that did not reach the turn comes after it ends. `lervo work list` shows your work, and its `--json` holds under `problems` why a result was sent back.",
+    "description": "Refusal of `lervo work list <item-id>`, which shows the whole text of a call the agent's running turn was offered. itemId is a work record. The commands and `problems` stay as they are."
+  },
   "writtenCheck.answersStopped": {
     "defaultMessage": "Lervo could not review the answers given for breaks of owner rules in a checkout''s commits. A later call there, or a later turn''s end, looks again",
     "description": "Said on a hook's error output, and by code alone in the host's log, when the review of what agents answered for breaks in commits could not go on. The failure's own message follows after a colon, so it has no full stop."

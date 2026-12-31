@@ -72,6 +72,7 @@ import {
   writesAfterHold,
 } from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
+import { joinedHistory } from "./joined-history";
 import { lateParts } from "./late-parts";
 import { grownAbove } from "./grown-above";
 import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
@@ -410,6 +411,7 @@ const page = {
   ...liveArrivals,
   ...joinedAgents,
   ...ownMessage,
+  ...joinedHistory,
   ...startedSession,
   ...grownAbove,
   joinReplying,

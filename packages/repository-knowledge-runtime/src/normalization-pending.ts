@@ -64,12 +64,17 @@ export interface NormalizationWork {
   regenerating: boolean;
   /** Every admitted path of the chosen group, sorted, whether or not the delegation covers it. */
   admitted: string[];
-  /** The paths to pack from, in rotation order. Held ones appear only when nothing is free. */
+  /**
+   * The paths to pack from, those changed most of late first, then in rotation order. Held ones
+   * appear only when nothing is free.
+   */
   paths: string[];
   /** Whether at least one of `paths` is free of another writer's hold. */
   free: boolean;
   /** Who holds the documents that were left out or, when nothing is free, that are waited for. */
   held: AssignmentPathRefusal[];
+  /** Whether Git told which documents changed of late; without it only the rotation decided. */
+  recentChangesRead: boolean;
 }
 
 /**
@@ -84,26 +89,41 @@ export async function chooseNormalizationWork(input: {
   normalizationRoots: readonly string[];
   fresh: readonly string[];
   regenerate: ReadonlyMap<string, DocumentNormalizationReviewFeedback>;
+  /** ADR-1161: the commits that changed each document of late; absent or `null` is not known. */
+  recentChanges?: ReadonlyMap<string, number> | null;
 }): Promise<NormalizationWork> {
   // Rotate lexicographically after the last family, so rejected families cannot monopolize a cycle.
   const cursor =
     typeof input.state.stageData.normalizationCursor === "string"
       ? input.state.stageData.normalizationCursor
       : "";
+  const changes = (path: string) =>
+    // The last batch's end had its turn, however often it changes; the others go first.
+    path === cursor ? -1 : (input.recentChanges?.get(path) ?? 0);
+  const recentChangesRead = input.recentChanges != null;
   const group = (paths: readonly string[], regenerating: boolean) => {
     const admitted = paths.toSorted();
     const scoped = [
       ...admitted.filter((path) => path > cursor),
       ...admitted.filter((path) => path <= cursor),
-    ].filter((path) => pathWithinConvergenceRoots(path, [...input.normalizationRoots]));
-    return { regenerating, admitted, scoped };
+    ]
+      .filter((path) => pathWithinConvergenceRoots(path, [...input.normalizationRoots]))
+      .toSorted((left, right) => changes(right) - changes(left));
+    return { regenerating, admitted, scoped, recentChangesRead };
   };
   const groups = [group(input.fresh, false), group([...input.regenerate.keys()], true)].filter(
     ({ admitted }) => admitted.length > 0,
   );
   const first = groups[0];
   if (first === undefined)
-    return { regenerating: false, admitted: [], paths: [], free: false, held: [] };
+    return {
+      regenerating: false,
+      admitted: [],
+      paths: [],
+      free: false,
+      held: [],
+      recentChangesRead,
+    };
   const waiting = { ...first, paths: first.scoped, free: false };
   // Documents outside the delegation are reported before any other group is tried.
   if (first.scoped.length === 0) return work(waiting, []);
@@ -124,6 +144,6 @@ function work(
   chosen: Omit<NormalizationWork, "held">,
   held: AssignmentPathRefusal[],
 ): NormalizationWork {
-  const { regenerating, admitted, paths, free } = chosen;
-  return { regenerating, admitted, paths, free, held };
+  const { regenerating, admitted, paths, free, recentChangesRead } = chosen;
+  return { regenerating, admitted, paths, free, held, recentChangesRead };
 }

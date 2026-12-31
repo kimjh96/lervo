@@ -2,7 +2,7 @@
 // user's Lervo state directory, not under a checkout. Every checkout and worktree of a project on one
 // host opens the same store, so they read one version, and the store outlives any checkout.
 import { join } from "node:path";
-import { mkdir } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore, userStateDirectory } from "@lervo/event-store-sqlite";
@@ -65,6 +65,24 @@ export async function knowledgeStoreDirectoryOf(
   await validateRepositoryRoot(paths);
   const manifest = await loadProjectManifest(paths.repositoryRoot);
   return knowledgeStoreDirectory(manifest.projectId, options.home);
+}
+
+/**
+ * Whether the checkout's project has a knowledge store. Only a store that is not there answers no;
+ * one that cannot be looked at throws.
+ */
+export async function knowledgeStoreCreated(
+  repositoryRoot: string,
+  options: { home?: string } = {},
+): Promise<boolean> {
+  const directory = await knowledgeStoreDirectoryOf(repositoryRoot, options);
+  try {
+    await access(join(directory, KNOWLEDGE_STORE_DATABASE));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 /**

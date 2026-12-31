@@ -3,8 +3,8 @@
 // hook would print. The launcher is the client. Nothing here runs before the client commits with
 // `G`, so a turn is recorded once: either here, or by the client's in-process fallback, never both.
 import { createServer, type Server, type Socket } from "node:net";
-import { rmSync, statSync } from "node:fs";
-import { chmod, rm, stat } from "node:fs/promises";
+import { chmodSync, renameSync, rmSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 
 import {
   effectiveTerminalContextEnvironment,
@@ -32,6 +32,8 @@ import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
+/** Only this user may connect: a request carries prompt text (resident-context-socket.md). */
+const SOCKET_MODE = 0o600;
 
 export interface TerminalContextServer {
   readonly ready: Promise<void>;
@@ -120,6 +122,8 @@ function readRequestLine(
 export function startTerminalContextServer(
   input: {
     socketPath: string;
+    /** Whether the follower that started this server is gone; it then never takes the socket name. */
+    orphaned?: () => boolean;
     runtimeHash: string;
     environment: NodeJS.ProcessEnv;
     lanes?: TerminalContextLanes;
@@ -216,7 +220,11 @@ export function startTerminalContextServer(
     });
   }
 
-  const { ready, releaseSocket } = bindTerminalContextSocket(server, input.socketPath);
+  const { ready, releaseSocket } = bindTerminalContextSocket(
+    server,
+    input.socketPath,
+    input.orphaned ?? (() => false),
+  );
   return {
     ready,
     releaseSocket,
@@ -244,8 +252,15 @@ export function startTerminalContextServer(
   };
 }
 
-/** Binds the server to its socket name, and removes that name only while it is still this server's. */
-function bindTerminalContextSocket(server: Server, socketPath: string) {
+/**
+ * Gives the server the socket name, and removes that name only while it is still this server's.
+ *
+ * The server listens under a name of its own and then moves that socket onto the shared name.
+ * Closing a listener unlinks the name it listened under, whoever holds it by then, so a server that
+ * listened under the shared name would take the next server's socket away when it ends. An orphaned
+ * server leaves the shared name alone: the next follower's server may already hold it.
+ */
+function bindTerminalContextSocket(server: Server, socketPath: string, orphaned: () => boolean) {
   let bound: { dev: number; ino: number } | null = null;
   const owned = () => {
     try {
@@ -255,23 +270,28 @@ function bindTerminalContextSocket(server: Server, socketPath: string) {
       return false;
     }
   };
+  const ownPath = `${socketPath}.${process.pid}`;
   const ready = (async () => {
-    // Only the follower that holds the host lock starts a server, and one whose follower died
-    // exits when its parent disconnects, so a socket left here belongs to no live server.
-    await rm(socketPath, { force: true });
+    // Left by a process that had this ID before and was killed between listening and the move.
+    await rm(ownPath, { force: true });
     await new Promise<void>((resolveListen, reject) => {
       server.once("error", reject);
-      server.listen(socketPath, () => {
+      server.listen(ownPath, () => {
         server.off("error", reject);
         resolveListen();
       });
     });
-    await chmod(socketPath, 0o600);
-    const listening = await stat(socketPath);
+    // Nothing may run between the look at the parent and the move, so these are synchronous.
+    if (orphaned()) return;
+    chmodSync(ownPath, SOCKET_MODE);
+    const listening = statSync(ownPath);
+    // Only the follower that holds the host lock starts a server, so a socket replaced here
+    // belongs to no server that is still wanted.
+    renameSync(ownPath, socketPath);
     bound = { dev: listening.dev, ino: listening.ino };
   })();
   const releaseSocket = () => {
-    // Another server may have bound the name since; only this server's socket is removed.
+    // Another server may have taken the name since; only this server's socket is removed.
     if (owned()) rmSync(socketPath, { force: true });
   };
   return { ready, releaseSocket };
