@@ -18,6 +18,8 @@ export const MAXIMUM_TIMES = 200;
 export const MAXIMUM_FILES = 20;
 /** The job holds a runner that checks could use, so no new repetition starts, or goes on, after this. */
 export const REPEAT_LIMIT_MS = 10 * 60_000;
+/** The same for a trial of removable parts (ADR-1090), whose own default on a Mac this is. */
+export const MAXIMUM_TRIAL_MINUTES = 20;
 /** Checks run on Linux; jobs of these other runner kinds do not count as waiting checks. */
 export const OTHER_RUNNER_KINDS = ["macos", "windows"];
 /** How many of the newest requests a waiting one tells the waits of, and the runs read to find them. */

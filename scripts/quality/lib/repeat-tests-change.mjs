@@ -43,7 +43,7 @@ export function readChange({ git, files }) {
       env,
       input: git([...staged, "HEAD"]),
     });
-    git(["add", "--", ...files], { env });
+    if (files.length > 0) git(["add", "--", ...files], { env });
     return {
       base,
       // The plumbing command, since `git diff` follows the user's prefix and color settings.

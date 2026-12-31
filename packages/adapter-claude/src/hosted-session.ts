@@ -17,6 +17,7 @@ import { claudeHostedModels } from "./hosted-models.js";
 import { claudeSignInState } from "./hosted-sign-in.js";
 import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
+import { claudeContextCarriable } from "./hosted-session-continuation.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
 import {
   claudeKeepsSessionRecord,
@@ -65,6 +66,7 @@ export const claudeHostedCapabilities: HostedSessionCapabilities = {
   mcp: false,
   systemPromptFile: false,
   resume: true,
+  continuesContext: true,
   readAccess: true,
   questions: true,
 };
@@ -207,6 +209,13 @@ export function claudeSystemPromptArguments(path: string): string[] {
   return ["--append-system-prompt-file", path, "--system-prompt-snapshot", "off"];
 }
 
+/** Which session Claude Code runs, and what it starts from. */
+function claudeSessionArguments({ start, sessionId }: HostedLaunchIntent): string[] {
+  if (start.kind === "resume") return ["--resume", sessionId];
+  if (start.kind === "new") return ["--session-id", sessionId];
+  return ["--resume", start.from, "--fork-session", "--session-id", sessionId];
+}
+
 /**
  * Claude Code's hosted sessions through `executable`. With `systemPrompt`, what the probe found of
  * that executable, the adapter declares `systemPromptFile` for a CLI that takes the snapshot
@@ -232,6 +241,7 @@ export function createClaudeHostedSessionAdapter(
     resumeTranscript: (session) => resumeClaudeTranscript(session),
     sessionRecordBytes: (session) => claudeTranscriptBytes(session),
     keepsSessionRecord: (session) => claudeKeepsSessionRecord(session),
+    contextCarriable: (session) => claudeContextCarriable(session),
     removeSessionRecord: (session) => removeClaudeTranscript(session),
     settingsOutdated: claudeSettingsOutdated,
     provider: "claude",
@@ -255,15 +265,13 @@ export function createClaudeHostedSessionAdapter(
     signInState: (environment) => claudeSignInState(executable, environment),
     prepareLaunch(intent: HostedLaunchIntent): HostedLaunch {
       assertHostedLaunchIntent(intent, capabilities);
-      const session =
-        intent.start.kind === "new"
-          ? ["--session-id", intent.sessionId]
-          : ["--resume", intent.sessionId];
+      const session = claudeSessionArguments(intent);
       const model = [
         ...(intent.model === undefined ? [] : ["--model", intent.model]),
         ...(intent.effort === undefined ? [] : ["--effort", intent.effort]),
       ];
-      const instruction = intent.start.kind === "new" ? (intent.start.instruction ?? null) : null;
+      const instruction =
+        intent.start.kind === "resume" ? null : (intent.start.instruction ?? null);
       const native = intent.mode === "native";
       const settings = intent.hooks === undefined ? [] : ["--settings", intent.hooks.settingsPath];
       const prompt =

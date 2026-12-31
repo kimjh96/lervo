@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d5d79c839981afae1d4c8860"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "In an open conversation, a line that arrives late now goes to the bottom instead of between the lines already shown, and a sent message keeps its place when a session is read again."

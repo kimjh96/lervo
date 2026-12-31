@@ -148,7 +148,7 @@ it("tells when any session first reached a checkout, and fails on notes it canno
   expect(await firstReachedAt(main, side)).toEqual(at(2));
   const another = terminalProviderSessionDigest("claude", "another").slice("sha256:".length);
   await writeFile(join(notes, `ses_${another}.jsonl`), "{\n");
-  await expect(firstReachedAt(main, side)).rejects.toThrow("Damaged reached-checkout notes");
+  await expect(firstReachedAt(main, side)).rejects.toMatchObject({ code: "reached_notes_damaged" });
 });
 
 it("keeps the ended turn's notes apart from those of the next one", async () => {
