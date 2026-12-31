@@ -335,6 +335,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     named: "yes",
     commit: "c",
   },
+  "writtenCheck.answersStopped": {},
+  "writtenCheck.commitsStopped": {},
 };
 
 describe("messageText", () => {

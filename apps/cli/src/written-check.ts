@@ -3,6 +3,7 @@
 // moved over a commit made there, so no tool call pays for it. Its reads run in the hook's slot;
 // its judgment is parked. What it confirms goes to the checkout's record, from which a later tool
 // call is denied once (`written-send-back-delivery.ts`).
+import { messageText, type MessageId } from "@lervo/message-catalog";
 import type { WrittenFile } from "@lervo/repository-knowledge";
 import {
   claimWrittenCommits,
@@ -21,6 +22,8 @@ import {
   type WrittenRule,
 } from "@lervo/repository-knowledge-runtime";
 
+import { codedFailureMessage } from "./terminal-coded-message.js";
+import { NoEnclosingRepositoryError } from "./terminal-repository-root.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { reviewWrittenAnswers, writtenAnswerPorts } from "./written-answer-check.js";
@@ -209,18 +212,27 @@ const checkoutPorts = {
   clock: () => performance.now(),
 };
 
+/** How a check that could not go on is said: its fixed code, and the words after it. */
+const STOPPED = {
+  commits: { code: "written_commits_unchecked", words: "writtenCheck.commitsStopped" },
+  answers: { code: "written_answers_unreviewed", words: "writtenCheck.answersStopped" },
+} as const satisfies Record<string, { code: string; words: MessageId }>;
+
 /**
  * Starts the checks of the checkout `roots` names, for a hook already answered, without waiting for
  * them: of its new commits, and of what agents answered for earlier breaks (ADR-1020). Their reads
  * drain with the hook's slot; from its first provider call each is parked as `written_check`. The
- * result is the commit check's. Never rejects.
+ * result is the commit check's. Never rejects: a check that could not go on is told to `tell`, the
+ * hook's error output. A directory of no project has nothing to check.
  */
 export async function startWrittenCheck(
   roots: Promise<{ evidenceRoot: string; executionRoot: string }>,
   session: Pick<WrittenCheckInput, "provider" | "providerSessionId" | "passing">,
   openAsk: OpenTurnJudgmentAsk,
+  tell: (line: string) => void,
 ): Promise<WrittenCheckResult | "failed"> {
   const parkedCheck = <Result>(
+    { code, words }: (typeof STOPPED)[keyof typeof STOPPED],
     check: (input: WrittenCheckInput, parked: OpenTurnJudgmentAsk) => Promise<Result>,
   ) =>
     parkedTurnJudgment(
@@ -229,17 +241,19 @@ export async function startWrittenCheck(
         try {
           const { evidenceRoot, executionRoot } = await roots;
           return await check({ ...session, evidenceRoot, executionRoot }, parked);
-        } catch {
+        } catch (error) {
+          if (!(error instanceof NoEnclosingRepositoryError))
+            tell(codedFailureMessage(code, [], messageText(words), error));
           return "failed" as const;
         }
       },
       "written_check",
     );
   const [checked] = await Promise.all([
-    parkedCheck((input, parked) =>
+    parkedCheck(STOPPED.commits, (input, parked) =>
       checkWrittenCommits(input, { ...checkoutPorts, openAsk: parked }),
     ),
-    parkedCheck((input, parked) =>
+    parkedCheck(STOPPED.answers, (input, parked) =>
       reviewWrittenAnswers(input, { ...writtenAnswerPorts, openAsk: parked }),
     ),
   ]);
