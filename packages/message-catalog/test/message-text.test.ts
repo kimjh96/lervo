@@ -323,6 +323,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     verdict: "passed",
     seconds: 3,
   },
+  "work.wentUp": { state: "it stopped" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },

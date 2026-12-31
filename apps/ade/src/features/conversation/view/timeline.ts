@@ -32,5 +32,5 @@ export function useTimeline(opening: boolean) {
     return { ...view, judgments };
   }, [lead, leadAgentId, members, named]);
   const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
-  return useMemo(() => ({ ...view, changes, listed }), [view, changes, listed]);
+  return useMemo(() => ({ ...view, changes }), [view, changes]);
 }

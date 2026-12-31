@@ -375,7 +375,10 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
-export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
+export {
+  freshnessQuestionParts,
+  type GivenUpFreshnessQuestion,
+} from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -612,6 +615,7 @@ export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
 export * from "./work-record-lift.js";
+export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";

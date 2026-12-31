@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ed0c0e61d626f4b5ae2d08f5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The session host contract that the CLI carries names the code of a page of a conversation that cannot be answered once, for the ADE to use. What the CLI does and answers stays the same."

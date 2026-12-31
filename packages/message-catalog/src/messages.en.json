@@ -711,6 +711,10 @@
     "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
     "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
+  "work.wentUp": {
+    "defaultMessage": "{state}; if you finished it, `lervo work done` still gives its result",
+    "description": "In an agent's list of its own work, on work that went one step up because the agent's turns ended without a result. state says who has it now. The command stays as it is."
+  },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
     "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."

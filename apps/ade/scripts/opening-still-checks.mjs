@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { holdArrival, openedTheirSpace } from "./live-end-row-openings.mjs";
 
 /** How many agents speak in the room, and how many rows each one's page brings. */
-const AGENTS = 3;
+export const AGENTS = 3;
 const ROWS = 40;
 /** How late a part comes: on the conversation just shown, and once every row above it has landed. */
 const LATE_MS = [300, 900];
@@ -18,8 +18,154 @@ const WATCHED_MS = 700;
 /** How many rows the live page holds after the saved ones. */
 const ADDED = 3;
 
+/** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
+export const LANDED_MS = 900;
+export const SCROLLED_MS = 300;
+/**
+ * Where the reader stands as the live page lands: `up` px above the end, which is at it, a little, and
+ * most of a view above it.
+ */
+const STANDS = [0, 120, 600].map((up) => [`${up} px above the end`, { up }]);
+/**
+ * The same where the first of the missing rows comes `under` px below the view's top. The list takes
+ * the first height of a row that starts within its start room, 62 px, for one above the reader, unless
+ * that row opens its space there (Orin, pli_8a1ba0cc).
+ */
+const UNDER_TOP = [10, 40].map((under) => [`${under} px below the view's top`, { under }]);
+/** How far off that place the scroll may rest, in px: it rests on whole pixels. */
+const PLACED_PX = 1;
+/** The frames within which the rows of a live page have mounted. */
+const MOUNT_FRAMES = 5;
+/** The fewest rows that must stay in view for a check to judge them. */
+const LEAST_ROWS = 4;
+/** How far a row in view may stand from its place while no arriving row has opened yet, in px. */
+const STILL_PX = 1;
+
+/**
+ * How a live page differs from the saved rows other than by what follows them, by which of its rows
+ * the saved ones lacked and which one says something else now. The session host names items by their
+ * place, so each of the saved rows after a missing one has another ID on the live page.
+ */
+const DIFFERS = {
+  "rows missing among those in view": { missing: [36, 37, 38] },
+  "rows missing in the middle of the view": { missing: [32, 33, 34] },
+  "rows missing under the first ones in view": { missing: [24, 25, 26], stands: UNDER_TOP },
+  "rows missing just above the view": { missing: [24, 25, 26] },
+  "rows missing far above": { missing: [5, 6, 7] },
+  "an old row that says something else now, and rows after the last": {
+    missing: [40, 41, 42],
+    changed: 5,
+  },
+};
+
+/** The saved rows and the live page of a conversation that differ so, each item named by its place. */
+const pagesThatDiffer = ({ missing, changed }) => {
+  const said = lane(1, ROWS + ADDED).map((item, at) => ({
+    ...item,
+    text: `Row ${at}. ${item.text}`,
+  }));
+  const placed = (items) => items.map((item, at) => ({ ...item, itemId: `item_${at}` }));
+  return {
+    saved: placed(said.filter((_, at) => !missing.includes(at))),
+    live: placed(
+      said.map((item, at) => (at === changed ? { ...item, text: `Row ${at}. Now this.` } : item)),
+    ),
+  };
+};
+
+/**
+ * Lands `live` over the saved rows, which the reader scrolled up to `stand`, and holds the entrances
+ * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
+ * row in view then stands from its place, how many rows above the view have yet to open, and which
+ * rows stand in view before and at rest.
+ */
+const landOver = (page, theme, { saved, live }, stand) =>
+  page.evaluate(
+    async ([mode, before, after, { up = 0, under }, limits]) => {
+      const driver = globalThis.__mainArea;
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const log = () => document.querySelector('[role="log"]');
+      const inView = () => {
+        const view = log().getBoundingClientRect();
+        return [...log().querySelectorAll("[data-index]")].flatMap((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          const name = /Row \d+/u.exec(row.textContent)?.[0];
+          return name !== undefined && bottom > view.top && top < view.bottom ? [[name, top]] : [];
+        });
+      };
+      driver.open(mode);
+      driver.bringLanes([before]);
+      await pause(limits.landed);
+      if (under !== undefined) {
+        // The first missing row comes where the first saved row that a later one follows starts now.
+        const next = before.findIndex(({ text }, at) => text !== after[at].text);
+        const name = /Row \d+\./u.exec(before[next].text)[0];
+        const row = [...log().querySelectorAll("[data-index]")].find((each) =>
+          each.textContent.includes(name),
+        );
+        const below = () => row.getBoundingClientRect().top - log().getBoundingClientRect().top;
+        log().scrollBy(0, below() - under);
+        await pause(limits.scrolled);
+        if (Math.abs(below() - under) > limits.placed)
+          throw new Error(`the row stands ${below()} px under`);
+      } else if (up > 0) {
+        log().scrollBy(0, -up);
+        await pause(limits.scrolled);
+      }
+      const first = inView();
+      driver.resumeWith(after);
+      // The rows mount within these frames, and each entrance is put back to its start.
+      const moves = new Set();
+      for (let count = 0; count < limits.frames; count += 1) {
+        await frame();
+        for (const move of log().getAnimations({ subtree: true })) moves.add(move);
+        for (const move of moves) {
+          move.pause();
+          move.currentTime = 0;
+        }
+      }
+      const held = new Map(inView());
+      const went = first.map(([name, top]) =>
+        held.has(name) ? Math.abs(held.get(name) - top) : 0,
+      );
+      const stayed = first.filter(([name]) => held.has(name)).length;
+      const { top: viewTop } = log().getBoundingClientRect();
+      const opensAbove = [...log().querySelectorAll("[data-index]:not([data-silent])")].filter(
+        (row) => {
+          const { bottom, height } = row.getBoundingClientRect();
+          return height === 0 && bottom < viewTop;
+        },
+      ).length;
+      for (const move of moves) move.play();
+      await pause(limits.watched);
+      return {
+        went: Math.max(...went),
+        stayed,
+        opensAbove,
+        before: first.map(([name]) => name),
+        after: inView()
+          .toSorted((one, other) => one[1] - other[1])
+          .map(([name]) => name),
+      };
+    },
+    [
+      theme,
+      saved,
+      live,
+      stand,
+      {
+        landed: LANDED_MS,
+        scrolled: SCROLLED_MS,
+        frames: MOUNT_FRAMES,
+        watched: WATCHED_MS,
+        placed: PLACED_PX,
+      },
+    ],
+  );
+
 /** The rows of one agent's page, made between those of the others; the last one still grows. */
-const lane = (agent, rows) =>
+export const lane = (agent, rows) =>
   Array.from({ length: rows }, (_, at) => ({
     kind: "agent_message",
     itemId: `item_${agent}_${at}`,
@@ -79,4 +225,30 @@ export const openingStillChecks = (theme) =>
         openedTheirSpace(theme, await holdArrival(page, [["resumeWith", rows]]));
       },
     ],
-  ]);
+  ]).concat(
+    Object.entries(DIFFERS).flatMap(([what, differs]) =>
+      (differs.stands ?? STANDS).map(([where, stand]) => [
+        `a live page with ${what} carries no row in view at once, ${where}, in ${theme}`,
+        async (page) => {
+          const { went, stayed, opensAbove, before, after } = await landOver(
+            page,
+            theme,
+            pagesThatDiffer(differs),
+            stand,
+          );
+          const told = `${theme}: ${JSON.stringify({ went, stayed, opensAbove, before, after })}`;
+          assert.ok(stayed >= LEAST_ROWS, `${told}: too few rows in view to judge`);
+          assert.equal(new Set(after).size, after.length, `${told}: a row shows twice`);
+          const numbers = after.map((name) => Number(name.slice(4)));
+          assert.deepEqual(
+            numbers,
+            numbers.map((_, at) => numbers[0] + at),
+            `${told}: a row is left out or out of its order`,
+          );
+          assert.ok(went <= STILL_PX, `${told}: a row in view went at once`);
+          // Each frame of such an opening has the list write its scroll, against a wheel too.
+          assert.equal(opensAbove, 0, `${told}: a row above the view opens its space`);
+        },
+      ]),
+    ),
+  );

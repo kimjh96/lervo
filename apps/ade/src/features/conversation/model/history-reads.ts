@@ -79,7 +79,13 @@ export async function readLatest(read: ReadPage, hold: ConversationStoreHold): P
   hold.set({ latestFailure: null });
   try {
     const page = await read("latest");
-    hold.set({ window: applyPage(emptyWindow, page, "latest") });
+    hold.set(({ window: { moves } }) => ({
+      window: applyPage(
+        moves === undefined ? emptyWindow : { ...emptyWindow, moves },
+        page,
+        "latest",
+      ),
+    }));
     return hold.holds();
   } catch (failure) {
     hold.set({

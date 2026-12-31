@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
-Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (what the plans of an inspection do after an edit)
+Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (what the plans of an inspection do after an edit), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (the scan after an edit)
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (which commands use the kept caches)
 Amends: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (who keeps the facts, and a scan handed in with them)
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (an inspection that plans without applying passes the cache of file readings too)
@@ -92,7 +92,7 @@ The process after a Stop, in a clone with 12,206 files: the built hook runtime r
 
 The snapshot IDs were equal after all five. The first run, with nothing kept yet, took 11.6 s of CPU time. A prompt computes the ID with the same function. It was not timed as a prompt.
 
-The hook runtime grew from 3,566,530 to 3,566,726 bytes, because it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
+The hook runtime grew by 196 bytes; it already held the modules that read the caches. Its start took 223 ms of CPU time before and 212 ms after (medians of 20 starts each, 167 to 258 ms and 179 to 249 ms).
 
 These are builds in a checkout. The times of the resident and of the process after a Stop in an installed release are unknown.
 
@@ -107,7 +107,7 @@ The first two runs of 0.111.5 are its slowest, 32.8 and 20.1 s. The first could 
 
 ## What still follows the size of the repository
 
-- The walk looks at every file. Only that finds an edit that nobody announced.
+- The look at every file. Only that finds an edit that nobody announced.
 - The plans no longer follow it beyond a few microseconds for each document. [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) says how, and what is left.
 
 ## Alternatives

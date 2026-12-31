@@ -14,8 +14,8 @@ import { sendChecks } from "./live-end-sends.mjs";
  * Follows one row for `FOLLOWED_MS` while `change`, a call of the harness's page and its
  * arguments, changes the list's rows. `back` px above the end is where the reader stands: the row
  * followed is the first in view there, and the newest at the end. Answers the row's farthest move
- * between any two painted frames, how far the list then ends from the view's end, and how many rows
- * it gained.
+ * between any two painted frames, how far it ever rose from where it was, how far the list then ends
+ * from the view's end, and how many rows it gained.
  */
 const followChange = (page, [call, ...args], back) =>
   page.evaluate(
@@ -41,6 +41,7 @@ const followChange = (page, [call, ...args], back) =>
             else
               resolve({
                 moved: Math.max(...tops) - Math.min(...tops),
+                rose: tops[0] - Math.min(...tops),
                 rest:
                   log.getBoundingClientRect().bottom -
                   log.querySelector("[data-list-end]").getBoundingClientRect().bottom,
@@ -262,6 +263,12 @@ const shortenWhileGrowing = (page) => {
 
 /** How far above the end a reader reads back, in px. */
 const READING_BACK = 900;
+/**
+ * How far above the end a reader stands who has just left it, in px: past the end's own reach. The
+ * rows above grow by 34 px each as their speakers are named, four in view at first and four more
+ * later, so the first three meet the old end and the last a place kept for a view at the end.
+ */
+const JUST_ABOVE = [10, 40, 60, 160];
 
 /** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
 export const liveEndChecks = (theme, count, open) => [
@@ -349,6 +356,20 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(moved < 1, `${theme}: the row being read moved ${moved} px in ${frames} frames`);
     },
   ],
+  // The list went down with each row its speaker's name made taller before it was laid out longer, so
+  // the last of those writes stopped at the old end, and the reader was thrown to the new one
+  // (pli_d6b91da0).
+  ...JUST_ABOVE.map((above) => [
+    `another agent's first message, which names the rows above, leaves a reader ${above} px above the end there, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate(() => globalThis.__mainArea.nameAgents());
+      const { rose, rest, gained } = await followChange(page, ["join", count - 1.5], above);
+      assert.equal(gained, 1, `${theme}: the message joined as ${gained} rows`);
+      assert.ok(rose < 1, `${theme}: the row being read went up ${rose} px`);
+      assert.ok(-rest > above, `${theme}: the list ends ${-rest} px under the view's end`);
+    },
+  ]),
   [
     `the last page that lands under a reader at a loaded end leaves their rows, in ${theme}`,
     async (page) => {
