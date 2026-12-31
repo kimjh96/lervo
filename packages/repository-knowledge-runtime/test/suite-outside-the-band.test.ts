@@ -91,7 +91,11 @@ it("lets the only failure stand where no background band is", async () => {
 it("ends as cancelled, not failed, when the cycle stopped after the first command had failed", async () => {
   const { judged, programs, told, stop } = suite([FAILED, PASSED]);
   stop.abort();
-  await expect(judged()).rejects.toMatchObject({ code: "knowledge_cancelled" });
+  // The failure names the first run's result, so its record says what had failed.
+  await expect(judged()).rejects.toMatchObject({
+    code: "knowledge_cancelled",
+    dependencyHash: "sha256:failed",
+  });
   expect(programs).toEqual([PROGRAM]);
   expect(told).toEqual([]);
   const missing = suite([answer("failed", { status: "execution_error" }, "sha256:e")]);
