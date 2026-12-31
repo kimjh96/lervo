@@ -21,13 +21,14 @@ const unsureState = (page) =>
     };
   });
 
-/** Where an opening stands as the whole message comes, or reading it fails. */
+/** When the whole message comes, or reading it fails. */
 const READS = [
+  { when: "before the press", whole: true },
   { when: "at once", whole: true },
-  { when: "mid-opening", whole: true },
-  { when: "after the opening", whole: true },
-  { when: "mid-opening", whole: false },
-  { when: "after the opening", whole: false },
+  { when: "just after the press", whole: true },
+  { when: "long after the press", whole: true },
+  { when: "just after the press", whole: false },
+  { when: "long after the press", whole: false },
 ];
 /** How far a height may stand from another that it goes on from: rounding to whole pixels. */
 const CLOSE_PX = 1;
@@ -72,20 +73,20 @@ const readWhole = (page, { when, whole }, text, message) =>
         return drawn;
       };
       const changes = {};
-      if (when === "at once") answer();
+      if (when === "at once" || when === "before the press") answer();
+      // The words are here a while before the person presses.
+      if (when === "before the press") await rested();
       changes.press = await change(() => control.click());
-      if (when === "mid-opening") {
+      changes.press.expanded = control.getAttribute("aria-expanded");
+      if (when === "just after the press") {
         await frame();
         await frame();
-        for (const move of moves()) {
-          move.pause();
-          move.currentTime = 100;
-        }
       }
-      if (when === "after the opening") await rested();
-      if (when !== "at once") changes.words = await change(answer);
+      if (when === "long after the press") await rested();
+      const here = when === "at once" || when === "before the press";
+      if (!here) changes.words = await change(answer);
       await rested();
-      changes[when === "at once" ? "press" : "words"].rests = height();
+      changes[here ? "press" : "words"].rests = height();
       changes.close = await change(() => control.click());
       await rested();
       changes.close.rests = height();
@@ -124,20 +125,133 @@ export const unsureChecks = {
   "an unsure message read whole moves one space, whenever its words come": async (page) => {
     for (const [index, read] of READS.entries()) {
       const changes = await readWhole(page, read, LONG, `m${String(index)}`);
+      assert.equal(changes.press.expanded, "true", `${read.when}: the press got no answer`);
       for (const [name, { before, after, spaces, rests }] of Object.entries(changes)) {
         const at = `${read.whole ? "read" : "unread"} ${read.when}, ${name}`;
         assert.ok(
           Math.abs(after - before) <= CLOSE_PX,
           `${at}: the line went from ${String(before)} to ${String(after)} px in one frame`,
         );
-        assert.equal(spaces.length, 1, `${at}: ${String(spaces.length)} spaces move one height`);
-        // Words that come during an opening change where it ends, so only later moves are held to it.
-        if (name !== "press")
-          assert.ok(
-            Math.abs(spaces[0].at(-1) - spaces[0][0] - (rests - before)) <= CLOSE_PX,
-            `${at}: the space moves ${JSON.stringify(spaces[0])}, and the line rests at ${String(rests)} px`,
-          );
+        // A press before the words are here turns the caret, and the height waits for them.
+        const waits = name === "press" && "words" in changes;
+        assert.equal(spaces.length, waits ? 0 : 1, `${at}: ${String(spaces.length)} spaces move`);
+        if (waits) continue;
+        assert.ok(
+          Math.abs(spaces[0].at(-1) - spaces[0][0] - (rests - before)) <= CLOSE_PX,
+          `${at}: the space moves ${JSON.stringify(spaces[0])}, and the line rests at ${String(rests)} px`,
+        );
       }
     }
+  },
+  "an unsure message that could not be read before the press is read again by it": async (page) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let reads = 0;
+      const read = () => {
+        reads += 1;
+        return reads === 1 ? Promise.reject(new Error("unread")) : Promise.resolve(text.repeat(3));
+      };
+      globalThis.__layout.unsure(`${text}…`, false, { message: "again", read });
+      await rested();
+      const shown = () => ({ reads, buttons: document.querySelectorAll("button").length });
+      const closed = shown();
+      const failures = [];
+      const watched = new MutationObserver(() => failures.push(shown().buttons));
+      watched.observe(document.body, { subtree: true, childList: true });
+      document.querySelector("button[aria-expanded]").click();
+      await rested();
+      return {
+        closed,
+        opened: shown(),
+        most: Math.max(...failures),
+        text: document.body.innerText,
+      };
+    }, LONG);
+    // One button is the line's own; a second would be the failure's.
+    assert.deepEqual(
+      seen.closed,
+      { reads: 1, buttons: 1 },
+      "a closed line says its reading failed",
+    );
+    assert.deepEqual(seen.opened, { reads: 2, buttons: 1 }, "opening did not read once more");
+    assert.equal(seen.most, 1, "opening showed the failure of a reading nobody asked for");
+    assert.ok(seen.text.includes(LONG.repeat(3).trim()), "the whole message does not show");
+  },
+  "an unsure message left open keeps its words as reading comes and goes": async (page) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let answer;
+      const show = (read) =>
+        globalThis.__layout.unsure(`${text}…`, false, { message: "readable-late", read });
+      show(undefined);
+      await rested();
+      const control = document.querySelector("button[aria-expanded]");
+      const height = () => control.parentElement.getBoundingClientRect().height;
+      control.click();
+      await rested();
+      const opened = height();
+      show(() => new Promise((done) => (answer = () => done(text.repeat(3)))));
+      await rested();
+      const reading = height();
+      answer();
+      await rested();
+      const whole = height();
+      show(undefined);
+      await rested();
+      return { opened, reading, whole, lost: height() };
+    }, LONG);
+    assert.ok(
+      Math.abs(seen.reading - seen.opened) <= CLOSE_PX,
+      `once it could be read, the open line went from ${String(seen.opened)} to ${String(seen.reading)} px`,
+    );
+    assert.ok(seen.whole > seen.opened, "the whole message does not show");
+    assert.ok(
+      Math.abs(seen.lost - seen.whole) <= CLOSE_PX,
+      `with the connection lost, the read words went from ${String(seen.whole)} to ${String(seen.lost)} px`,
+    );
+  },
+  "an unsure message folded while it is read again waits for its words when it opens": async (
+    page,
+  ) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let reads = 0;
+      let answer;
+      // Two readings fail, the second under the open line; the third is the one the person asks for.
+      const read = () => {
+        reads += 1;
+        return reads < 3
+          ? Promise.reject(new Error("unread"))
+          : new Promise((done) => (answer = () => done(text.repeat(3))));
+      };
+      globalThis.__layout.unsure(`${text}…`, false, { message: "folded-again", read });
+      await rested();
+      const control = document.querySelector("button[aria-expanded]");
+      const height = () => control.parentElement.getBoundingClientRect().height;
+      const heights = { closed: height() };
+      control.click();
+      await rested();
+      [...document.querySelectorAll("button")].find((button) => button !== control).click();
+      await rested();
+      heights.again = height();
+      control.click();
+      await rested();
+      control.click();
+      await rested();
+      heights.reopened = height();
+      const caret = control.getAttribute("aria-expanded");
+      answer();
+      await rested();
+      return { ...heights, caret, whole: height(), reads };
+    }, LONG);
+    const { closed, again, reopened, whole } = seen;
+    assert.equal(seen.reads, 3, `the message was read ${String(seen.reads)} times`);
+    assert.ok(again > closed, "reading again folded the text the person had open");
+    assert.equal(seen.caret, "true", "the press got no answer");
+    assert.ok(
+      Math.abs(reopened - closed) <= CLOSE_PX,
+      `opened before its words, the line went from ${String(closed)} to ${String(reopened)} px`,
+    );
+    assert.ok(whole > again, "the whole message does not show");
   },
 };

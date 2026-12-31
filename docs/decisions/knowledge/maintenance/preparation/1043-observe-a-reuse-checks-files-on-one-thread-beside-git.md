@@ -5,6 +5,7 @@ Decision date: 2026-12-28
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (how and in what order the reuse check observes files)
 Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (its thread pool stays for a scan's walk, not for the check)
 Amends: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the reuse check sees an abort after every 256 paths, not at each file stamp)
+Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (a path that is not there gives null, for the scan that follows what came and went)
 Related: [ADR-0988](0988-search-a-stored-inverted-index.md), [ADR-0990](0990-prepare-only-what-an-edit-changed.md)
 
 ## Context
@@ -17,7 +18,7 @@ Measured apart, the check is the larger one: 334 of the CPU milliseconds of a qu
 
 ### The check observes on one thread
 
-`everyListing` and `everyStat` in `packages/repository-knowledge/src/scan-observations.ts` observe many paths with synchronous calls, in order. After every 256 paths, about a millisecond of work when the metadata is cached, other work gets a turn and an abort is seen. Each observation is kept as before, so the scan that follows a missed check still reads it, and one that failed is observed again. A stat's time is still taken before its call.
+`everyListing` and `everyStat` in `packages/repository-knowledge/src/scan-observations.ts` observe many paths with synchronous calls, in order. After every 256 paths, about a millisecond of work when the metadata is cached, other work gets a turn and an abort is seen. Each observation is kept as before, so the scan that follows a missed check still reads it, and one that failed or is not there is observed again. A stat's time is still taken before its call.
 
 A scan's own walk keeps the thread pool of ADR-0835. It observes what the check did not, often for the first time.
 
@@ -57,7 +58,7 @@ Ranking needs a record of every document. Two ways to make the read cheaper were
 
 ## Verification
 
-- `packages/repository-knowledge/test/scan-observations.test.ts` checks that many paths are observed in order and kept for the scan, that one missing path fails and only that one is observed again, that other work gets a turn and an abort is seen, that a stat's time comes before the stat, that a file with the same stamp but other bytes counts as changed, in the first group read and in the last, that an abort during one group leaves the next unread, and that the walk ends before a failed or changed Git answer is reported.
+- `packages/repository-knowledge/test/scan-observations.test.ts` checks that many paths are observed in order and kept for the scan, that missing paths are named and only they are observed again, that other work gets a turn and an abort is seen, that a stat's time comes before the stat, that a file with the same stamp but other bytes counts as changed, in the first group read and in the last, that an abort during one group leaves the next unread, and that the walk ends before a failed or changed Git answer is reported.
 - Eleven planted faults each fail it or `scan-reuse.test.ts` in the same folder: no turn for other work, no look at the abort, observations not kept, the time taken after the stat, ignored paths or listings not compared, a walk left running, bytes never read, only the first group read, later groups trusted unread, and no look at the abort between groups.
 - [The measurements](../../../../evidence/quality/knowledge-query-unchanged-check.md), with every run in `docs/evidence/quality/knowledge-query-unchanged-check.json`, compare built CLIs at two sizes. Over an unchanged repository a query used less CPU time in all 48 pairs, 125 ms and 119 ms less at the paired median, and less wall time in 41 of them. Every pair gave the same results.
 

@@ -5,6 +5,7 @@
 - Amended by: [ADR-0464](../../knowledge/documents/0464-report-document-drift-and-historical-documents.md) (the cached inspection also holds the drift advisories)
 - Amended by: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (operating attention reads the entry recorded for its revision without an exact source match)
 - Amended by: [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (`lervo terminal status` with no exact entry inspects from the readings a lint keeps)
+- Amended by: [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an exact match also compares HEAD and what a scan reads outside the revision)
 
 ## Context
 

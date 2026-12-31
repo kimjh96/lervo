@@ -1,4 +1,5 @@
-import type { CitedUnits, EvidenceOutsideScan } from "./impact.js";
+import type { EvidenceOutsideScan } from "./impact.js";
+import type { CitedUnits } from "./scan-unit-lookup.js";
 import { supplementalEvidenceUnit } from "./repository-source-units.js";
 import {
   supplementalRepositorySource,

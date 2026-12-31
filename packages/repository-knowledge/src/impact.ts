@@ -18,6 +18,7 @@ import type {
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 import { observedOnlySource } from "./scan-retention.js";
+import { heldScanUnits, type CitedUnits } from "./scan-unit-lookup.js";
 
 /** What impact analysis reads of a scan; its units are read once, and only when one is cited. */
 export interface ImpactScan extends Pick<
@@ -80,33 +81,17 @@ function evaluateSubject(input: {
   };
 }
 
-/** The cited unit versions and units the scan still holds. */
-export interface CitedUnits {
-  versionIds: Set<string>;
-  unitIds: Set<string>;
-}
-
 /** Units cited from outside the repository, such as verification and execution evidence. */
 export interface EvidenceOutsideScan {
   /** Of what is asked, the unit versions and units it holds. */
   held(asked: CitedUnits): CitedUnits;
 }
 
-/**
- * Looks up only what the subjects cite. Every query runs this over the whole scan, which holds
- * every unit of the repository (172,600 in this one), so an index of all units would cost the
- * repository's size on each query; with no subject it reads no unit at all (rule_e340).
- */
 function citedUnitsInScan(subjects: readonly EvidenceSubject[], scan: ImpactScan): CitedUnits {
-  const current: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
-  const citedVersionIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitVersionIds));
-  const citedUnitIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitIds ?? []));
-  if (citedVersionIds.size === 0 && citedUnitIds.size === 0) return current;
-  for (const unit of scan.units) {
-    if (citedVersionIds.has(unit.unitVersionId)) current.versionIds.add(unit.unitVersionId);
-    if (citedUnitIds.has(unit.unitId)) current.unitIds.add(unit.unitId);
-  }
-  return current;
+  return heldScanUnits(scan, {
+    versionIds: new Set(subjects.flatMap((subject) => subject.evidenceUnitVersionIds)),
+    unitIds: new Set(subjects.flatMap((subject) => subject.evidenceUnitIds ?? [])),
+  });
 }
 
 function subjectForClaim(claim: StoredClaim): EvidenceSubject {

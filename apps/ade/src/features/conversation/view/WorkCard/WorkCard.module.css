@@ -62,3 +62,8 @@
   border-top: 1px solid var(--color-border-subtle);
   color: var(--color-text-tertiary);
 }
+
+/* At the end of the line, also when no words stand before it. */
+.number {
+  margin-inline-start: auto;
+}

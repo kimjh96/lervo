@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { Arriving } from "@lervo/ui";
 
 import styles from "./Conversation.module.css";
@@ -8,14 +8,13 @@ import type { ReplyOutbox } from "../../model/reply-outbox";
 import { NOTHING_QUEUED, type QueuedSince } from "../../model/turns";
 import { useConversationList } from "../conversation-list";
 import { useJumpToLatest } from "./jump-to-latest";
-import { ListPaces } from "../paced";
-import { listPaces } from "../../model/pacing";
 import { ConversationDock } from "../ConversationDock";
 import { ConversationRow } from "../ConversationRow";
 import { EarlierFailureLine } from "../EarlierFailureLine";
 import { useEarlierPages } from "../earlier-pages";
 import { useBoxHeight } from "./box-height";
 import { useFoldedRows } from "./folded-rows";
+import { KeptForRows } from "../KeptForRows";
 import { ListEnd } from "../ListEnd";
 import { lineOpener, useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
@@ -73,8 +72,6 @@ export function Conversation(props: {
     props.queuedSince ?? NOTHING_QUEUED,
     opening,
   );
-  // A streaming reply's row continues its pace when the list mounts it again.
-  const [paces] = useState(listPaces);
   const arrives = useArrivals(arriving, room.entered);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
@@ -141,7 +138,7 @@ export function Conversation(props: {
                 those of the other place the view may stand at, apart (`.row[data-apart]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
             <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
-              <ListPaces value={paces}>
+              <KeptForRows>
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
                   if (item === undefined) return null;
@@ -151,6 +148,7 @@ export function Conversation(props: {
                   return (
                     <ConversationRow
                       key={row.key}
+                      row={String(row.key)}
                       item={item}
                       at={row.index}
                       lies={at}
@@ -168,7 +166,7 @@ export function Conversation(props: {
                     />
                   );
                 })}
-              </ListPaces>
+              </KeptForRows>
             </div>
             <ListEnd length={virtualizer.getTotalSize()} />
           </div>

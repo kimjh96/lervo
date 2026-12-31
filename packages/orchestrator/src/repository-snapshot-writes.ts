@@ -3,6 +3,14 @@ import { createHash } from "node:crypto";
 
 import type { RepositorySnapshot } from "./repository-snapshot.js";
 
+/** What a capture's policy left out of the revision. */
+export interface RepositoryPathsLeftOut {
+  /** Folders and files the policy skipped, though Git ignores none of them. */
+  paths: readonly string[];
+  /** The untracked paths inside them that Git ignores; a folder ends in `/`. */
+  ignored: readonly string[];
+}
+
 /** A snapshot as a capture returns it, which a stored one no longer is. */
 export interface CapturedRepositorySnapshot extends RepositorySnapshot {
   /**
@@ -12,6 +20,8 @@ export interface CapturedRepositorySnapshot extends RepositorySnapshot {
   writes: string;
   /** The commit HEAD named; null without one. */
   head: string | null;
+  /** A reader that leaves out less, as a knowledge scan can, has to look at these itself. */
+  leftOut: RepositoryPathsLeftOut;
 }
 
 /** A path without an identity is no file or link, and has no bytes to write. */
