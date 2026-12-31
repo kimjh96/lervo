@@ -7,6 +7,7 @@ Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histori
 Amends: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (who patches a kept index, and what the index holds)
 Amends: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (a group's kept fields)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (two more caches, `kept-scan` and `kept-scan-witness`)
+Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (files that came and went are followed too)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
 
@@ -21,13 +22,13 @@ A query has not done that since ADR-0990: it keeps an index of the scan and make
 `scanFollowingChanges` in `packages/repository-knowledge/src/scan-following-changes.ts` makes the scan of `scanConfiguredKeepingFiles`, `snapshotConfiguredKeepingFiles`, `scanInstructionsKeepingFiles`, and a `lervo knowledge lint` that keeps its readings (`packages/repository-knowledge/src/lint-scan.ts`). They share one kept scan.
 
 - After a full scan it keeps the scan: its groups in `kept-scan`, and in `kept-scan-witness` the fingerprint of everything the scan read, the order of its sources, and the build and inputs that made it (`packages/repository-knowledge/src/kept-repository-scan.ts`).
-- The next command observes each input again (ADR-0990). When only the bytes of included text files or the revision moved, it reads those files, makes their groups again, and stores the moved groups and the witness.
+- The next command observes each input again (ADR-0990). When only the bytes of included text files, which files there are, or the revision moved, it reads the files that changed or came, makes their groups again, and stores the moved groups and the witness.
 - The text of an unchanged file is read only when the caller asks for it, as before, and must have the hash the kept source names. At the end the revision must still be the one the scan names.
 - Units are read from the index when a caller first asks for them.
 
 The result is the scan that reading every file gives, down to the order of its keys, because the written inventory follows that order. The index therefore keeps each source with its keys in the scan's order, the kind of each unit, and the group's digest in the content snapshot. A query's `scan-index` holds the same groups. An index of the schema before this one is not used, so the first query of a new CLI prepares in full, as it does with any new build.
 
-The repository is scanned in full, as before, in every case ADR-0990 names, and also:
+The repository is scanned in full, as before, in every case ADR-0990 names except most files that came or went ([ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md)), and also:
 
 - when the scan is given execution events or verification results. Their window moves with each recorded event, and they are no part of the repository. Such a scan keeps nothing.
 - when a file cache of the full scan could not be stored. The scan is then not kept, so the next command tries that cache again.
@@ -73,7 +74,6 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan. This is a known defect, not an accepted cost: `pli_d99e4f7a4d195a079b521df5` holds the work that makes such a change followed too.
 - `file-reads` and `source-units` are not updated by a followed scan, so the next full scan reads the files again that were edited since the last one.
 - A full scan of a file written less than two seconds before is not kept.
 - After edits of many files the followed scan saves less: in Nari's runs in a clone of 12,561 files, 300 edited files took 1,361 instead of 2,613 ms of CPU time, and 3,000 took 4,293 instead of 4,638. The full scan after that, for an added file, took 3,033 instead of 1,913 ms, and 4,812 instead of 1,886 (one run each, load 35 to 50).
