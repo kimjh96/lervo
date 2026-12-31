@@ -13,6 +13,7 @@ import {
 import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
+import { claudeOwnLinesStart } from "./hosted-session-continuation.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
 import { claudeSubagentTranscript } from "./transcript-activity.js";
 import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
@@ -258,14 +259,16 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
   wholeAnswerCharacters: CLAUDE_WHOLE_ANSWER_CHARACTERS,
   knowledgeTools: CLAUDE_KNOWLEDGE_TOOLS,
-  // A resume keeps the transcript, so the model still holds what it was given.
-  contextResetSources: ["startup", "clear", "compact"],
+  // A resume keeps the transcript, so the model still holds what it was given. A fork has a new
+  // session ID, whose delivered set is empty, so what its copied context holds comes once more.
+  contextResetSources: ["startup", "clear", "compact", "fork"],
   // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
   compactionTakesInstruction: true,
   providerNotice: (prompt) => TASK_NOTICES.test(prompt),
   // Claude Code 2.1.358 gave the hooks before and after `/clear` the same number, its own process's.
   sessionProcess: ({ CLAUDE_PID: process }) =>
     process !== undefined && /^\d{1,10}$/u.test(process) ? process : null,
+  ownLinesStart: claudeOwnLinesStart,
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,

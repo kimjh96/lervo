@@ -63,7 +63,9 @@ function draw(
       window: windowOf(items),
     })),
   );
-  outbox.land(arrivedCopies(view.window.items, replies, standingRows(rows, view.copies)));
+  outbox.land(
+    arrivedCopies(view.window.items, replies, standingRows(view.lanes, rows, view.copies)),
+  );
 }
 
 /** A conversation whose core routes each `@` turn to `agents`; those in `fails` take nothing. */

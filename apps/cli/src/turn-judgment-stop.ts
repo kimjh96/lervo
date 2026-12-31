@@ -114,8 +114,10 @@ export async function identify(
   const opened =
     marker?.contextEventId ??
     (prompt === null ? `unmarked:${now.toISOString()}` : `prompt:${prompt.id}`);
-  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
-  const start = prompt?.offset ?? openTurnJudgmentOffset(marker, path);
+  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's own lines.
+  const start =
+    prompt?.offset ??
+    openTurnJudgmentOffset(marker, path, await ports.createdStart(input.provider, marker, path));
   return {
     namedBy,
     turnKey: sha256(`${input.provider}\0${input.providerSessionId}\0${opened}`),

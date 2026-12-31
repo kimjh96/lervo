@@ -28,8 +28,6 @@ apps/ade/src/i18n/generated/
 /apps/cli/README/first-use.md
 # sha256:77df5de0d84e83ea7bcc1750f12abbb62e4b97bd5e48ebf2c1ce938d6d8d5b62
 /apps/cli/README/install.md
-# sha256:981e00b9caf87ee59220b9e6a9f80f06dc49e56e370ec2f07d1ab19a1f2bcf74
-/docs/architecture/data-ownership-and-failure.md
 # sha256:29f8f6aa67d08cdce32fd7f89d4df98e60ba482ff252a0800f05acdb492eade4
 /docs/architecture/repository-knowledge.md
 # sha256:0abafab8023ce9923e9433cc12970161ada1f040d3b2f86c2d860c58517d691b
@@ -134,17 +132,17 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0389-single-managed-conversation-turn.md
 # sha256:05d333596a2c229ccc4d99d2a66ef8262b20ab74ab60fec770346a08f0b7ecac
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
-# sha256:a7cdbea5ccd36585dde1d6b8fab7ed7a85825eb84b624420f7a4055ef1a39062
+# sha256:4ef4bb0654c35e6ce8c46061f0f3b7094742cf001a9bd9682ea781969c2b6478
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
-# sha256:01034f44bb8191ba5b52129f542ecfaccc8d78efb36dcf7cc1354ce804718489
+# sha256:0fb52bafb26e1f1e8443a6ed0ef9f8cfa7942b013f7e86199eb4e014f0f35603
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
-# sha256:7861634ce15bcb827c74527665b1e11ce9b547d64b28d877527fcfb8508bc12e
+# sha256:bf19a3c61a739426af02107e44d41f1a91218fe650489b09c6ced366071671bb
 /docs/decisions/coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md
-# sha256:9e7ad639a9987086dbfe614f3f6aecadf8823604b8fae65a99f27a84b9eab2a2
+# sha256:7b9b88dfd3f6214bf812f1896c92c27996d669cfe3775b3b4520a645d2f5b588
 /docs/decisions/coordination/conversations/0394-webhook-backed-discord-agent-identities.md
-# sha256:4f29174b16221e37b12972c39d7749d7cf5e196df43115a13e1e3e15ecafe2eb
+# sha256:e5d8dfd2ec16422069b92861ecab456cb8d21ce4ebbeafbbc5e60838c65f59db
 /docs/decisions/coordination/conversations/0395-resumable-native-repository-work-turns.md
-# sha256:c70e6e2e5d100a234f0330eba961a622277f864d089d2e1fb67b42998f9f12ca
+# sha256:b9245ec03537210610a839d3295ec843abe0f94504326d25405744017b0de7e7
 /docs/decisions/coordination/conversations/0408-conversation-task-delegation-to-hired-agents.md
 # sha256:6dcef29444b8f09a0ffb4d741d1737524c45046337a19d3648fddc978a516984
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
@@ -386,7 +384,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/improvement/0348-measure-exact-repeated-verification-failures.md
 # sha256:454591ae7711a1aae3cde24b9e6ee0b6da7c4c16b0ba3dc1d0d9a7dada20d3f7
 /docs/decisions/execution/orchestration/improvement/0349-expose-local-improvement-observations-through-an-explicit-cli-host.md
-# sha256:c011f72c52c23af453c24037c02358db011811ffcd4dc44aba0c00060f1efbf6
+# sha256:08d9a8e28797ddd625b6c16070f7a2e568c3b694dafd529bfddb533be474d5bb
 /docs/decisions/execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md
 # sha256:4e851517595e229ca5dac6d7593ffa0bec11ee4a5af3692b00dc7f554b734e39
 /docs/decisions/execution/orchestration/improvement/0459-measure-context-hits-and-usage-on-every-channel.md
@@ -1590,8 +1588,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/knowledge/autonomous-background-convergence/rollout.md
 # sha256:aa083f7ab6f0377a8264bc9d59c8edda00e13adef6461fa61da5a450f9375577
 /docs/roadmap/knowledge/bounded-document-layout.md
-# sha256:66007502ae15eeb8e511873745a7deef00ee1f26c2ebae01d775a66a69b4cdd4
-/docs/roadmap/knowledge/development-pattern-promotion.md
 # sha256:b444ea3570390ae219226fee7b6b5637dd2e79ba31b24aaca9d5194795acb4ee
 /docs/roadmap/knowledge/document-normalization-renewal.md
 # sha256:913207500da2fec44f2679cc4fa5a4d30e5b9d53e0225974ed91b487ccc16c18
@@ -1646,8 +1642,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/execution.md
 # sha256:7241b277c73e740f64283b6817c870d8009fc27656c702e3a22103f040bf0b8c
 /docs/roadmap/product-outcome-convergence/execution/agent-communication.md
-# sha256:4d80e160041ae869d648516b672d1ad16ca69c182e3c94988035d6401a63e893
-/docs/roadmap/product-outcome-convergence/execution/agent-profile-candidates.md
 # sha256:aab8b229d6f6453db7874d90d8606ed579ca89fd675726dfba05401d57e15797
 /docs/roadmap/product-outcome-convergence/execution/bounded-work-graph.md
 # sha256:340aef0c320a916294fd7e4cd59d6bdb3c2a3411ba6d68e20f9fb0679b77a044
@@ -1704,8 +1698,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/execution/outcome-supervision/reporting.md
 # sha256:cc68662a8fffa192762734637116c1347f7400e5196be3fc131d59efd5d6ab65
 /docs/roadmap/product-outcome-convergence/execution/portable-continuation.md
-# sha256:64ed52b75da80a9b5db16210252b3dc6342812a125e25a42c642e7e8ef2f5626
-/docs/roadmap/product-outcome-convergence/execution/portable-skill-candidates.md
 # sha256:34b14d2fec7dea3f93da1cd5a03bb6425354137248f5069e97b62282df945baf
 /docs/roadmap/product-outcome-convergence/execution/provider-native-resume.md
 # sha256:13eaa4c7e9644f5f2fc750aa4f991e4fd5ef00f0c2cce68064fb166e882b5a33
@@ -1804,8 +1796,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/host-products/operating-view.md
 # sha256:88f6c7db997e72b44fdfa0144be983ebf68e16555c767f42032bf49c86b593d4
 /docs/roadmap/product-outcome-convergence/host-products/replaceability.md
-# sha256:6fa5fa65dcae0ec42305f76aa7ef4662ecabd08ea74c3936668d9a37f278b1d5
-/docs/roadmap/product-outcome-convergence/repository-knowledge.md
 # sha256:7f21f7d0d16dba50f57977713ecb49ae869b48f8107b6f9b277706ea364b65a5
 /docs/roadmap/product-outcome-convergence/repository-knowledge/canonical-knowledge-and-authority.md
 # sha256:976fcde8eab03f52a8b8dc9cfe2527e4967e1116777425c3d638088183309210
@@ -1822,12 +1812,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/repository-knowledge/retrieval-and-capabilities/current-document-retrieval.md
 # sha256:b7cedbe3338c68cf8429f555aff46eb7bf5898d5349b57c9e9d6f745de2b656f
 /docs/roadmap/product-outcome-convergence/repository-knowledge/retrieval-and-capabilities/evidence-states.md
-# sha256:7e44d5a4faeffd47957d3b22031e4c7a89bc77e0da939dd4a6034ef8c42fbcea
-/docs/roadmap/product-outcome-convergence/repository-knowledge/reusable-patterns.md
-# sha256:aa2a52504d8bc0065f5eb051f594c4176811ae5ff027b37ec2f96b0a5e84e560
-/docs/roadmap/product-outcome-convergence/repository-knowledge/reusable-patterns/later-effects.md
-# sha256:22d1c7a683c3eeb5b02fd84aba7b93e673229304d6f9125571cf49e9b1ecc2dd
-/docs/roadmap/product-outcome-convergence/repository-knowledge/reusable-patterns/portable-skill-candidates.md
 # sha256:f800168575d00fcdc4e53a3e076a481a74c60a4bc1eb99e5c306bb6121e0ed92
 /docs/roadmap/release/version-management-automation.md
 # sha256:728df42eedb8fda9bf00a774ff2692c8bc5489ba8e552f0b756143678eb2b127
@@ -1846,8 +1830,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/v0/completed-follow-up/terminal-workforce-deployment.md
 # sha256:beff3b331ac11aa171d61218effeb0fcb7ef2c28fe0b9d5f68715d6d5f1cf850
 /docs/roadmap/v0/completion.md
-# sha256:41b4ec1eef8c264c1bdbdee8a9e7bc605b96de3efc86f807937a3b5c485b80c4
-/docs/roadmap/v0/follow-up.md
 # sha256:d01ef2460b4b7865f615df091c40e4cf98d7526769e738bddb59fb1f570edfd1
 /docs/roadmap/v0/repository-knowledge-hardening.md
 # sha256:b91032fdc6909c7b5d49a87045665bd8e24feab61eaeb9a339249320521f82c4
@@ -2008,8 +1990,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/terminal-observations/additive-evolution.md
 # sha256:b85d42a91508ad8a2e3301c732fa4fb613309aefc91047501f10dd53b36ba8ef
 /docs/specifications/execution/events-and-privacy/terminal-observations/deliberation-publication-failure.md
-# sha256:ae382c159204be002c37d334702ace0e71c2bed40839d41bd6c2597b9d1dde0c
-/docs/specifications/execution/events-and-privacy/workforce-events.md
 # sha256:67c8c53fceb6e6f48e49b4bd3ccb09c7a70b27bef8cfbed44588364eca22c707
 /docs/specifications/execution/events-and-privacy/workforce-events/cancellation.md
 # sha256:c5953d05256766d2b6e6283cbf40ce5760f841b2bbb7d586ffb5a710fcbb5288
@@ -2562,8 +2542,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-agent-surfaces/rewrite-ownership.md
 # sha256:534d24ca6cc41698fd50371bbbf10fde0973c9fe2e1bfbd6240fdc439308d691
 /docs/specs/repository-development-pattern-lifecycle.md
-# sha256:03ca8b002736f3ee077d5208407611d4742ad7606e143c16f0178c1c763cd3f3
-/docs/specs/repository-knowledge-compilation.md
 # sha256:0cc92f4952171b6642058cf5c2f7979e3a541a26e1c464af9195890100c93a20
 /docs/specs/repository-knowledge-compilation/document-drift.md
 # sha256:9b90541ce019112605dec4f1c746a74231e0ea7534f08d22b1be2b567577ff19

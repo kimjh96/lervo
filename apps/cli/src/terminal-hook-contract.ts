@@ -1,3 +1,4 @@
+import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import type { ContextPreparationReport } from "@lervo/schemas";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
@@ -79,7 +80,7 @@ export interface ParsedPostToolUseInput {
 export interface ParsedSessionStartInput {
   event: "SessionStart";
   providerSessionId: string;
-  source: "startup" | "resume" | "clear" | "compact";
+  source: KnowledgeSessionStartSource;
   /** The subagent the start runs inside, whose context is not the session's (ADR-0941). */
   subagentId?: string;
   /** The provider transcript, whose size marks where this start's base block will appear. */

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7ce65b02dba9de7e4cb8beb7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When another agent speaks in a conversation, also when its message arrives late, the messages you are reading stay where they are"

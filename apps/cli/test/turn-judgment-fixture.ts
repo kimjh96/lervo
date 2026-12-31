@@ -176,6 +176,8 @@ export async function setUp(options: {
    * as absent and records no position, and the `Stop` names the path (default false).
    */
   transcriptAbsent?: boolean;
+  /** Where that transcript holds the session's own lines; its first line unless given. */
+  createdStart?: number;
   /** The rules the turn selects; RULE alone by default. */
   rules?: (typeof RULE & { fixedLanguage?: string })[];
   /** The agent's own instructions in force; none by default (ADR-0852, section 3). */
@@ -249,6 +251,7 @@ export async function setUp(options: {
         earlierNotRead: false,
       };
     },
+    createdStart: async () => options.createdStart ?? 0,
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
     turnPrompt: async (path, end, turnPrompt) => {
       const lines = (transcripts.get(path) ?? []).slice(0, end);

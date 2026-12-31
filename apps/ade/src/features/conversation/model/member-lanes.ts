@@ -1,7 +1,7 @@
 // The joined agents' lanes, and when the open conversation shows them.
 import { rowsBegun } from "./live-append";
 import type { MemberLane } from "./room";
-import { useRoomStore } from "./room-store";
+import { arriveInRoom, useRoomStore } from "./room-store";
 import { applyDelta, emptyWindow } from "./window";
 
 /** One agent's session in the conversation. */
@@ -17,12 +17,15 @@ const TOGETHER_WITHIN_MS = 300;
  * Holds each joined agent's lane, and shows the lanes that a conversation opens with together. Every
  * update of the shown lanes builds the conversation's whole timeline again, and one update for each
  * of ten agents made 92 to 159 MB of script memory at every opening (pli_6e4f7888). A slow agent
- * holds the others back for a bounded time, and a lane that shows never waits.
+ * holds the others back for a bounded time, and a lane that shows lines never waits. A lane whose
+ * first page is still being read keeps what it heard to itself until the read ends.
  */
 export class MemberLanes {
   private lanes: Readonly<Record<string, MemberLane>> = {};
-  /** The sessions whose first page is still being read. */
+  /** The sessions whose lanes have no line yet and are being read. */
   private readonly unread = new Set<string>();
+  /** The rows, by session and room ID, that arrive once their lanes show. */
+  private arriving: ReadonlyMap<string, readonly string[]> = new Map();
   private wait: ReturnType<typeof setTimeout> | undefined;
 
   /** The lane's window now, shown or not yet. */
@@ -30,12 +33,15 @@ export class MemberLanes {
     return this.lanes[sessionId]?.window;
   }
 
-  /** Whether the conversation shows the lane. */
+  /** Whether the conversation shows the lane as it is now. */
   shows(sessionId: string): boolean {
-    return useRoomStore.getState().members[sessionId] !== undefined;
+    return !this.unread.has(sessionId) && useRoomStore.getState().members[sessionId] !== undefined;
   }
 
-  /** Expects the first page of a session's lane, which the lanes read before it wait for. */
+  /**
+   * Expects the page of a session's lane that has no line yet. The lanes read before it wait for it,
+   * and what it hears meanwhile shows once the read ends (`read`), with the page or without one.
+   */
   expect(sessionId: string): void {
     this.unread.add(sessionId);
   }
@@ -45,12 +51,25 @@ export class MemberLanes {
     this.unread.delete(sessionId);
   }
 
-  update(member: RoomMember, change: (lane: MemberLane) => MemberLane): void {
+  /** Changes the member's lane. The items of `arriving` arrive as it shows, however long it waits. */
+  update(
+    member: RoomMember,
+    change: (lane: MemberLane) => MemberLane,
+    arriving: readonly string[] = [],
+  ): void {
     const { sessionId } = member;
     const lane = this.lanes[sessionId] ?? { ...member, window: emptyWindow };
     this.lanes = { ...this.lanes, [sessionId]: change(lane) };
+    this.hold(sessionId, arriving);
     if (this.shows(sessionId)) this.show();
     else this.showTogether();
+  }
+
+  /** Marks rows the lane holds as arriving: now when it shows, or else as it does. */
+  arrive(sessionId: string, itemIds: readonly string[]): void {
+    if (itemIds.length === 0) return;
+    this.hold(sessionId, itemIds);
+    if (this.shows(sessionId)) this.letArrive();
   }
 
   /**
@@ -96,6 +115,7 @@ export class MemberLanes {
     clearTimeout(this.wait);
     this.wait = undefined;
     this.unread.clear();
+    this.arriving = new Map();
     this.lanes = {};
   }
 
@@ -108,6 +128,34 @@ export class MemberLanes {
   private show(grown: { readonly grownAt?: Readonly<Record<string, number>> } = {}): void {
     clearTimeout(this.wait);
     this.wait = undefined;
-    useRoomStore.setState({ members: this.lanes, ...grown });
+    this.letArrive();
+    useRoomStore.setState({ members: this.readLanes(), ...grown });
+  }
+
+  /** The lanes as the conversation shows them: one still being read stays as it was. */
+  private readLanes(): Readonly<Record<string, MemberLane>> {
+    if (this.unread.size === 0) return this.lanes;
+    const { members } = useRoomStore.getState();
+    const lanes = { ...this.lanes };
+    for (const sessionId of this.unread) {
+      const shown = members[sessionId];
+      if (shown === undefined) delete lanes[sessionId];
+      else if (sessionId in lanes) lanes[sessionId] = shown;
+    }
+    return lanes;
+  }
+
+  private hold(sessionId: string, itemIds: readonly string[]): void {
+    if (itemIds.length === 0) return;
+    const held = this.arriving.get(sessionId) ?? [];
+    const rows = itemIds.map((itemId) => `${sessionId}:${itemId}`);
+    this.arriving = new Map(this.arriving).set(sessionId, [...held, ...rows]);
+  }
+
+  private letArrive(): void {
+    const all = [...this.arriving];
+    const arriving = all.filter(([sessionId]) => !this.unread.has(sessionId));
+    this.arriving = new Map(all.filter(([sessionId]) => this.unread.has(sessionId)));
+    if (arriving.length > 0) arriveInRoom(arriving.flatMap(([, rows]) => rows));
   }
 }

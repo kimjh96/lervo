@@ -55,7 +55,7 @@ A delivered send-back is `pending` until the first judged words after its delive
 
 ### The line check
 
-After a served `PreToolUse` has answered, the hook starts a check of the session's words written since the last check. It runs for the session agent of every provider whose reading separates turn messages; never for a subagent's call, and never for a call answered outside the context server. The hook does not wait for it: its judgment is parked as `line_check`, beside the other parked judgments.
+After a served `PreToolUse` has answered, the hook starts a check of the session's words written since the last check. It runs for the session agent of every provider whose reading separates turn messages; never for a subagent's call, and never for a call answered outside the context server. The hook does not wait for it: its judgment is parked as `line_check`, beside the other parked judgments. `apps/cli/src/rule-line-check.ts` holds the check.
 
 - **Claim.** Under the record's lock (200 ms wait), a check claims the stretch from `checkedTo`, the transcript size through which words were read, to the current size. A claim younger than 120 s blocks another check; an older one is taken over, and the older check's finding is dropped. A different transcript, or one shorter than `checkedTo`, is read from its start.
 - **Read.** It reads at most 512 KiB of whole lines and judges only the words after the stretch's last prompt; words before it in a longer stretch are counted as `unchecked` stretches and bytes, never passed. A stretch with no agent words or records makes no call; up to 128 KiB of one with no retold message either is left unrecorded, without a lock, and read again by the next call. Messages the transcript holds only in the provider's words are shown to no judge; a finished check counts them in the record as `retold`, whatever the judgment did, and they are no `unchecked` stretch, since no later judgment can read them either.
@@ -63,7 +63,7 @@ After a served `PreToolUse` has answered, the hook starts a check of the session
 - **Record.** What it confirmed broken is added as `line_check` send-backs; its words settle pending send-backs as above. Rules that cannot be read, or a judgment that did not finish, count the stretch as `unchecked`.
 - **Failure.** A read that fails releases the claim, so the next call claims the stretch again. A check that throws leaves its claim; a call after 120 s takes it over, and the `Stop` still judges the whole turn.
 
-Agent instructions, which ADR-0852 section 3 adds to the subjects, are not yet judged; the line check takes them when the turn judge does.
+The agent's own instructions (ADR-0852, section 3) are subjects too, judged beside the rules in the same call. When they cannot be read, the stretch counts as `unchecked`, as it does for the rules.
 
 ### What a `Stop` holds
 

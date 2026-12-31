@@ -5,6 +5,7 @@ import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
+import { newSessionStart, reportContextNotCarried } from "./hosted-context-carry.js";
 import {
   hostedLaunchRecordsPath,
   isConversationLead,
@@ -15,7 +16,7 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch, startingPlan } from "./hosted-session-rotation.js";
 import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
@@ -262,10 +263,7 @@ async function continueSession(
   const leads = isConversationLead(own, workspaceId);
   // The lead of a conversation it started opens its prepared session from the delivered turn.
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
-  // A session that keeps its ID resumes when it runs, or when the provider holds a record of it
-  // under the bound: one that never ran starts under its ID, and one whose record reached the
-  // bound starts under a new ID that continues it (ADR-0821), when the session host says with
-  // `carriesContinues` that it carries the conversation there.
+  // Whether it resumes, starts, or goes on under a new ID past the transcript bound (ADR-0821).
   const plan =
     starting === null
       ? await planSessionLaunch({
@@ -277,19 +275,21 @@ async function continueSession(
             workspaceId: own.workspaceId,
             agentId,
           },
+          mode: "native",
           runs: running.anywhere,
           processNames: processNamesSession,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
           noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
         })
-      : { continuation: "start" as const, sessionId: own.sessionId, continues: own.continues };
+      : startingPlan(own);
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
   const { sessionId } = plan;
   const start = resume
     ? ({ kind: "resume" } as const)
-    : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
+    : newSessionStart(plan, instructionArgument(arguments_));
+  reportContextNotCarried(sessionId, plan.context);
   // Before the hooks are read, so the session finds the handler its worktree ends up with.
   reportClaimHandlerSkip(
     workingDirectory,
@@ -336,6 +336,7 @@ async function continueSession(
     participants,
     startedBy,
     continues: _continues,
+    context: _context,
     continuedBy: _continuedBy,
     ...kept
   } = own.room === undefined ? previous : own;
@@ -348,6 +349,7 @@ async function continueSession(
     agentId,
     ...(reads ? { access: "read" as const } : {}),
     ...(plan.continues === undefined ? {} : { continues: plan.continues }),
+    ...(plan.context === undefined ? {} : { context: plan.context }),
     conversationMode: "native",
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),

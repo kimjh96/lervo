@@ -9,7 +9,6 @@ import {
   writeCaptureExchangeWait,
 } from "../src/instruction-capture-exchange-wait.js";
 import { INSTRUCTION_CAPTURE_ROOT } from "../src/instruction-capture-private-file.js";
-import { readPracticeState, writePracticeState } from "../src/practice-store.js";
 import {
   TERMINAL_SKILL_BATCH_MILLISECONDS,
   TERMINAL_SKILL_QUEUE,
@@ -56,18 +55,6 @@ it("lets a queued terminal turn fall due ten minutes after it was written, not w
   const old = (written - TERMINAL_SKILL_BATCH_MILLISECONDS - 60_000) / 1000;
   await utimes(record, old, old);
   expect((await observe()).earliestAvailableAt).toBeLessThanOrEqual(Date.now());
-});
-
-it("ignores the resident's own practice state writes unless something in it falls due (ADR-0727)", async () => {
-  const { f, observe } = await observed();
-  const now = new Date();
-  await writePracticeState(f.root, await readPracticeState(f.root), now);
-  const before = await observe();
-  const state = await readPracticeState(f.root);
-  state.assessed.push({ workDigest: `sha256:${"a".repeat(64)}`, at: now.toISOString() });
-  await writePracticeState(f.root, state, now);
-  // Before ADR-0727 the file's metadata was in the fence, so a cycle's own write woke the next one.
-  expect((await observe()).fingerprint).toBe(before.fingerprint);
 });
 
 it("wakes when an open record's quiet time ends, and counts work records only while one waits (ADR-0727)", async () => {

@@ -213,7 +213,7 @@ export class ReplyOutbox {
     this.keepNow();
   }
 
-  /** The session's copies that arrived, by item ID, to the key of the reply each one is. */
+  /** The session's copies that arrived, by row name (`rowOf`), to the key of the reply each one is. */
   land(copies: ReadonlyMap<string, string>): void {
     if (copies.size === 0) return;
     const keys = new Set(copies.values());
