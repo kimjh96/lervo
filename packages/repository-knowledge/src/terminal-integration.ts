@@ -52,6 +52,7 @@ export {
   rulePartOfCommand,
   terminalHookEventsRunning,
   providerHookSettingsFiles,
+  SESSION_START_SOURCES,
 } from "./terminal-integration-provider.js";
 export { terminalHookCommand, terminalHookWindowsCommand } from "./terminal-hook-commands.js";
 export {

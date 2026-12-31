@@ -84,7 +84,7 @@ export async function answerKnowledgeHook(
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
     // for its judgment, which the context server keeps parked. The check of what the checkout's new
     // commits wrote starts the same way (ADR-0968).
-    if (checks !== null) startChecks(checks, input, provider, io.cwd);
+    if (checks !== null) startChecks(checks, input, provider, io);
   }
   try {
     await shown();
@@ -125,11 +125,11 @@ function startChecks(
   { openAsk, words }: ChecksOfCall,
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
-  cwd: string,
+  { cwd, stderr }: Pick<CliIo, "cwd"> & Partial<Pick<CliIo, "stderr">>,
 ): void {
   const { providerSessionId } = input;
   const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
-  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
+  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk, (line) => stderr?.(line));
   if (words === undefined) return;
   const { reading, transcriptPath } = words;
   const ports = { openAsk, now: () => new Date(), clock: () => performance.now() };

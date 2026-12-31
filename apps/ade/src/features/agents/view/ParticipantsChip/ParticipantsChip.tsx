@@ -1,11 +1,11 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { useState } from "react";
 import { useIntl } from "react-intl";
-import { ChevronDownIcon, Chip, PopoverMenu, Presence } from "@lervo/ui";
+import { ChevronDownIcon, Chip, Presence } from "@lervo/ui";
 
-import { AgentMark } from "../AgentMark";
 import { MarkStack } from "../MarkStack";
-import { HIRE_PRODUCT_OWNER, toggleParticipant } from "../../model/decisions";
+import { ParticipantsMenu } from "../ParticipantsMenu";
+import { HIRE_PRODUCT_OWNER } from "../../model/decisions";
 import styles from "./ParticipantsChip.module.css";
 
 /** An agent the chip offers, or the Product Owner that Lervo would hire. */
@@ -90,18 +90,13 @@ export function ParticipantsChip(props: {
       </Presence>
       {/* motion: Overlays: command palette, menus, popovers */}
       {menuAt === null ? null : (
-        <PopoverMenu
+        <ParticipantsMenu
           control={menuAt.control}
           label={intl.formatMessage({ id: "agents.participants.choose" })}
           openedByKey={menuAt.byKey}
-          multiple
-          items={candidates.map((agent) => ({
-            leading: <AgentMark agent={agent} size="sm" />,
-            text: agent.displayName,
-            detail: agent.roleName,
-            checked: props.chosen.includes(agent.agentId),
-            run: () => props.onChange(toggleParticipant(props.chosen, agent.agentId)),
-          }))}
+          candidates={candidates}
+          chosen={props.chosen}
+          onChange={props.onChange}
           onClose={() => setMenuAt(null)}
         />
       )}

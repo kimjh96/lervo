@@ -18,6 +18,7 @@ const CAUSE_LABELS: Record<TerminalEpochCause, string> = {
   resume: "session resume",
   clear: "context clear",
   compact: "context compaction",
+  fork: "session start with an earlier session's context",
 };
 
 /**

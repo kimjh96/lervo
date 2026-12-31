@@ -9,7 +9,7 @@ import { FORMAT, type TerminalIntegrationProvider } from "./terminal-integration
 import { isObject } from "./terminal-integration-files.js";
 
 /** The session-start sources whose model holds none of the session's earlier hook context. */
-export const RULE_PART_SOURCES = "startup|clear|compact";
+export const RULE_PART_SOURCES = "startup|clear|compact|fork";
 const RULE_PART_TIMEOUT_SECONDS = 30;
 
 /** Whether `command` runs Lervo's terminal hook as a rule part handler, through any launcher. */

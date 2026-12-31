@@ -36,6 +36,7 @@ import {
   sessionOpenTerminalTurn,
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { createdTranscriptStart } from "./transcript-own-start.js";
 import { openTurnTranscriptStart } from "./terminal-turn-start.js";
 import { turnFileSteps, turnLoaded, type TurnFileSteps } from "./terminal-turn-reads.js";
 import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
@@ -250,10 +251,7 @@ async function stopTurnSteps(
   sources: readonly string[],
   changes: Promise<TurnChanges>,
 ): Promise<TurnFileSteps> {
-  const start =
-    ownMarker === null
-      ? null
-      : openTurnTranscriptStart(ownMarker, end, input.hookInput.transcriptPath);
+  const start = ownMarker === null ? null : await ownTurnStart(input, ownMarker, end);
   return await turnFileSteps({
     provider: input.provider,
     start,
@@ -265,6 +263,16 @@ async function stopTurnSteps(
       () => [],
     ),
   });
+}
+
+/** Where the closing turn starts in its transcript ({@link openTurnTranscriptStart}). */
+async function ownTurnStart(
+  { provider, hookInput: { transcriptPath } }: StoppedTerminalTurn,
+  marker: OpenTerminalTurn,
+  end: TranscriptPosition | null,
+): Promise<TranscriptPosition | null> {
+  const created = await createdTranscriptStart(provider, marker, transcriptPath);
+  return openTurnTranscriptStart(provider, marker, end, transcriptPath, created);
 }
 
 /** Queues a settled turn for the resident, which observes the skills it used. */
@@ -279,10 +287,7 @@ async function queueSettledTurn(turn: {
 }): Promise<void> {
   const { input, ownMarker } = turn;
   // The transcript range starts at this turn's own prompt only.
-  const start =
-    ownMarker === null
-      ? null
-      : openTurnTranscriptStart(ownMarker, turn.end, input.hookInput.transcriptPath);
+  const start = ownMarker === null ? null : await ownTurnStart(input, ownMarker, turn.end);
   await enqueueTerminalSkillTurn(input.root, {
     provider: input.provider,
     providerSessionDigest: input.coordinates.providerSessionDigest,

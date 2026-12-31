@@ -31,6 +31,7 @@ import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 import { turnWordsRules, type TurnJudgmentRule } from "./turn-judgment-rules.js";
+import { transcriptOwnStart } from "./transcript-own-start.js";
 import { sessionWrittenRecords } from "./turn-written-records.js";
 
 /** How long one check's judgment may take; past it its words are counted unchecked. */
@@ -288,8 +289,17 @@ export async function checkRuleLine(
   const stats = await lstat(input.transcriptPath).catch(() => null);
   if (!stats?.isFile()) return "not_claimed";
   const session = { provider: input.provider, providerSessionId: input.providerSessionId };
-  const call = { path: input.transcriptPath, size: stats.size, now: ports.now() };
   const record = await readSendBackRecord(input.evidenceRoot, session);
+  const call = {
+    path: input.transcriptPath,
+    size: stats.size,
+    // Read only for a transcript no check has read; one that cannot say is read from its first line.
+    ownStart:
+      record?.transcriptPath === input.transcriptPath && (record.checkedTo ?? 0) > 0
+        ? 0
+        : ((await transcriptOwnStart(input.provider, input.transcriptPath)) ?? 0),
+    now: ports.now(),
+  };
   const next = claimedLineStretch(record, {
     ...call,
     provider: input.provider,
