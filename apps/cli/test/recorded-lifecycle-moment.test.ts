@@ -328,3 +328,40 @@ it("judges an entry of another checkout by what the checkout asked about holds",
   await writeFile(resolve(clone, OUTSIDE, "notes.md"), "# Notes\n");
   expect(await read()).toMatchObject({ current: false });
 });
+
+it("shows the repository's entry as the present one in a linked worktree of the same files", async () => {
+  const root = await repository();
+  await rm(resolve(root, OUTSIDE), { recursive: true });
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "docs: no folder outside");
+  await record(root);
+  const worktree = `${root}-linked`;
+  roots.push(worktree);
+  git(root, "worktree", "add", "-q", "-b", "linked", worktree);
+  const judge = async (checkout: string) => {
+    await mkdir(resolve(checkout, ".lervo/state/knowledge"), { recursive: true });
+    await writeFile(resolve(checkout, documentRouteClassificationStatePath), "{}");
+  };
+  const current = async () =>
+    (
+      await readRecordedKnowledgeLifecycle({
+        root,
+        checkoutRoot: worktree,
+        repository: await captureTerminalRepositorySnapshot(worktree),
+      })
+    )?.current;
+  expect(await current()).toBe(true);
+  // The entry rests on the repository's judgments, so only those tell whether it still holds.
+  await judge(root);
+  expect(await current()).toBe(false);
+  await record(root);
+  expect(await current()).toBe(true);
+  await judge(worktree);
+  expect(await current()).toBe(true);
+  await rm(resolve(root, documentRouteClassificationStatePath));
+  expect(await current()).toBe(false);
+  await record(root);
+  expect(await current()).toBe(true);
+  await appendFile(resolve(worktree, "guide.md"), "\nOnly here.\n");
+  expect(await current()).toBe(false);
+});

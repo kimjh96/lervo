@@ -120,14 +120,15 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
     await inspectOperatingAttention({ repositoryRoot: root });
     const worktree = resolve(root, "../linked");
     await git(root, "worktree", "add", "-q", "-b", "linked", worktree);
-    await writeFile(resolve(worktree, "NOTES.md"), "# Notes\n\nOnly in the worktree.\n");
     collected.mockClear();
+    const inWorktree = async () =>
+      (await inspectOperatingAttention({ repositoryRoot: root, checkoutRoot: worktree })).coverage
+        .knowledgeLifecycle;
 
-    const report = await inspectOperatingAttention({
-      repositoryRoot: root,
-      checkoutRoot: worktree,
-    });
-    expect(report.coverage.knowledgeLifecycle).toBe("earlier");
+    // The worktree holds the files the record describes, so the record is the present one there too.
+    expect(await inWorktree()).toBe("cached");
+    await writeFile(resolve(worktree, "NOTES.md"), "# Notes\n\nOnly in the worktree.\n");
+    expect(await inWorktree()).toBe("earlier");
     expect(collected).not.toHaveBeenCalled();
   }, 60_000);
 

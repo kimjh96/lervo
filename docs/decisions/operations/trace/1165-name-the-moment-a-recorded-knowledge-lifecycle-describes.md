@@ -24,6 +24,7 @@ Nari reproduced both while reviewing #3189. Two commits with one revision gave d
 5. A recording (`apps/cli/src/terminal-knowledge-lifecycle-inspection.ts`) compares the digest before and after the inspection as well. A file outside the revision that was written and put back therefore discards the recording, also when only a step read it.
 6. A checkout that reads another checkout's entry judges it by its own files. The stamps name files of one checkout, so where it holds such files, that entry is `earlier` for it.
 7. The digest of the generated knowledge reads the generation manifest whatever its size. A limit of 512 KiB made that digest unknown once the manifest of this repository had grown to 529,090 bytes, so no inspection was recorded there any more (`pli_5ff4a136f317f2e84d65ced5`). ADR-1180 replaced that digest by one of stamps, which reads no file and has no limit.
+8. The revision leaves out the `.git` entry at the top of a checkout, whatever kind of entry it is (`packages/orchestrator/src/repository-snapshot.ts`). The snapshot policy skips folders by name, and in a linked worktree `.git` is a file that names the worktree's Git folder. Hashing that file gave every worktree a revision of its own, so the repository's entry was `earlier` in each of them although the files were the same (`pli_7f1b8437483da0879081301d`).
 
 An entry of an earlier release names no moment. It is shown as `earlier` until the next inspection or recording replaces it. The two fields are optional in schema version 2, so an earlier release still reads the entry after a rollback, by its own rule.
 
@@ -47,7 +48,7 @@ A commit of the same files can change the staleness advisories, which read histo
 - Every look lists and stats all scanned files in the skipped folders, also when none changed, so it costs more as those folders grow. This is a known defect, not an accepted cost: `pli_4da6efe6bc8512bc8820d467` holds the work that removes it.
 - A folder outside the revision that came and went during a recording, and a file there that only a step read before it went, are still not seen. ADR-0923 lists the undone changes that stay unseen.
 - The resident drops why a recording was not stored, that failure included, so attention shows an `earlier` entry without its cause. It did so before this decision too. `pli_42d80b6b6e4fb654333acb2e` holds the correction.
-- The revision of a linked worktree holds its `.git` file, which the repository has as a folder and the revision leaves out. The repository's entry is therefore `earlier` in every linked worktree, before this decision too. `pli_7f1b8437483da0879081301d` holds the correction.
+- A turn in a linked worktree that began under a release before item 8 and ends under one with it compares a list of files that holds `.git` with one that does not, so `.git` counts as changed in that turn. The next turn compares two lists of one release.
 
 ## Failure and privacy
 
@@ -55,9 +56,10 @@ No event or failure code is added. The entry gains a commit hash and a digest, a
 
 ## Verification
 
-- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry is no longer current after HEAD moved, after a file outside the revision was edited, came, or went, and after such a folder came, went, or was moved, and after Git no longer ignored a file there. A folder that Git ignores there, with more files than the limit or closed, stops no recording. An entry stays current while only `node_modules` changes. An entry of an earlier release is `earlier`. A checkout that reads another's entry judges it by its own files.
+- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry is no longer current after HEAD moved, after a file outside the revision was edited, came, or went, and after such a folder came, went, or was moved, and after Git no longer ignored a file there. A folder that Git ignores there, with more files than the limit or closed, stops no recording. An entry stays current while only `node_modules` changes. An entry of an earlier release is `earlier`. A checkout that reads another's entry judges it by its own files. A linked worktree of the same files takes the repository's entry for the present one, whatever judgments the worktree holds, until a judgment comes to the repository or a file of the worktree differs.
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording sees such a file written and put back by a step.
-- `packages/orchestrator/test/repository-snapshot-left-out.test.ts`: a capture names what its policy skipped, and not what Git ignores.
+- `packages/orchestrator/test/repository-snapshot-left-out.test.ts`: a capture names what its policy skipped, and not what Git ignores. A linked worktree of the same files gets the capture of its repository, also when it starts from hashes that an earlier release kept.
+- `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: attention in a linked worktree of the same files shows the repository's entry as the present one, and as `earlier` once a file differs.
 - `packages/repository-knowledge/test/unrevised-scan-inputs.test.ts`: a closed folder, a passed file limit, and an unread policy fail differently.
 - `apps/cli/test/terminal-stop-after-commit.test.ts`: through the real hooks, a declared turn ends without a scan and without an open gate, also when its work was committed after the declaration.
 - In a clone of this repository Orin measured the check of a `Stop` after such a commit at 19.7, 19.3, and 28.2 s with the first version (load 35 to 41), where the build before this decision took 2, 33, and 2 ms. It now takes 5, 6, 19, 50, and 135 ms, with 2 to 3 ms of CPU (load 42). These are source bundles.

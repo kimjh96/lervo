@@ -3,9 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
+import { readRepositoryFile } from "@lervo/context";
 import { afterEach, expect, it } from "vitest";
 
 import { captureRepositorySnapshot } from "../src/index.js";
+import {
+  captureRepositorySnapshotWithCache,
+  defaultRepositorySnapshotPolicy,
+} from "../src/repository-snapshot.js";
 import { createCachedRepositorySnapshotCapture } from "../src/repository-snapshot-cache.js";
 
 const roots: string[] = [];
@@ -65,4 +70,45 @@ it("names what Git ignores inside what its policy left out", async () => {
   });
   execFileSync("git", ["add", "-f", "vendor/d.log"], { cwd: root });
   expect((await captureRepositorySnapshot(root)).leftOut.ignored).toEqual(["vendor/out/"]);
+});
+
+it("gives a linked worktree of the same files the capture of its repository", async () => {
+  const root = await repository(["a.txt", "vendor/b.txt"]);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], {
+      cwd: root,
+    });
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  const worktree = `${root}-linked`;
+  roots.push(worktree);
+  git("worktree", "add", "-q", "-b", "linked", worktree);
+  const { writes: _writes, ...expected } = await captureRepositorySnapshot(root);
+  const { writes: _own, ...linked } = await captureRepositorySnapshot(worktree);
+  expect(linked).toEqual(expected);
+  await put(worktree, "a.txt", "changed\n");
+  expect((await captureRepositorySnapshot(worktree)).revision).not.toBe(expected.revision);
+});
+
+it("leaves the Git file out of a capture that starts from hashes that hold it", async () => {
+  const root = await repository(["a.txt"]);
+  execFileSync("git", ["init", "-q", `--separate-git-dir=${root}-git`], { cwd: root });
+  roots.push(`${root}-git`);
+  const { snapshot, state } = await captureRepositorySnapshotWithCache({
+    repositoryRoot: root,
+    policy: defaultRepositorySnapshotPolicy,
+    previous: undefined,
+    readFile: readRepositoryFile,
+  });
+  expect(Object.keys(snapshot.files)).toEqual(["a.txt"]);
+  // An earlier release kept the hash of the file; its own stat identity still holds.
+  const held = { kind: "file", identity: "1:2:3:4:5", hash: "sha256:0", byteLength: 1 } as const;
+  const next = await captureRepositorySnapshotWithCache({
+    repositoryRoot: root,
+    policy: defaultRepositorySnapshotPolicy,
+    previous: { ...state, entries: new Map([...state.entries, [".git", held]]) },
+    readFile: readRepositoryFile,
+  });
+  expect(next.snapshot).toEqual(snapshot);
+  expect([...next.state.entries.keys()]).toEqual(["a.txt"]);
 });

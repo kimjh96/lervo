@@ -78,6 +78,12 @@ function sha256(value: string | Uint8Array): string {
 }
 
 /**
+ * Git's own entry at the top of a checkout: a folder, or in a linked worktree a file that names one.
+ * No capture holds it, so equal files have equal revisions in a repository and its worktrees.
+ */
+const GIT_ENTRY = ".git";
+
+/**
  * Files a capture reads at once. A read that is running when the deadline passes still finishes,
  * so this also bounds how long a rejection can lag the deadline on a slow disk.
  */
@@ -141,7 +147,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
   const excludedDirectories = new Set(resolvedPolicy.excludedDirectoryNames);
-  const excludedPaths = new Set(resolvedPolicy.excludedPaths);
+  const excludedPaths = new Set([...resolvedPolicy.excludedPaths, GIT_ENTRY]);
   const root = resolve(input.repositoryRoot);
   const cacheKey = snapshotCacheKey(root, resolvedPolicy);
   const previous = input.previous?.cacheKey === cacheKey ? input.previous : undefined;
@@ -220,7 +226,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     }
     live();
     // A nested `.git` marks another checkout, such as a linked worktree, with its own snapshot.
-    if (directory !== root && entries.some((entry) => entry.name === ".git")) return [];
+    if (directory !== root && entries.some((entry) => entry.name === GIT_ENTRY)) return [];
     entries.sort((left, right) => inOneOrder(left.name, right.name));
     const visitEntry = async (entry: (typeof entries)[number]): Promise<[string, string][]> => {
       live();
