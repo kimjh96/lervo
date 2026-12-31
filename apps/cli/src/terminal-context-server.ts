@@ -32,6 +32,8 @@ import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
+/** Only this user may connect: a request carries prompt text (resident-context-socket.md). */
+const SOCKET_MODE = 0o600;
 
 export interface TerminalContextServer {
   readonly ready: Promise<void>;
@@ -281,7 +283,7 @@ function bindTerminalContextSocket(server: Server, socketPath: string, orphaned:
     });
     // Nothing may run between the look at the parent and the move, so these are synchronous.
     if (orphaned()) return;
-    chmodSync(ownPath, 0o600);
+    chmodSync(ownPath, SOCKET_MODE);
     const listening = statSync(ownPath);
     // Only the follower that holds the host lock starts a server, so a socket replaced here
     // belongs to no server that is still wanted.
