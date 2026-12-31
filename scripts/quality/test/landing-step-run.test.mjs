@@ -124,13 +124,17 @@ describe("one run of the landing step", () => {
     assert.deepEqual(stuck.journal, ["open", "startCheck"]);
   });
 
-  it("fails its run when GitHub refuses a merge the checks allow, or any call", async () => {
+  it("says that GitHub refused a merge, and tries it again in the next run", async () => {
     const queue = await scene({ held: 1 });
     await queue.run();
     queue.finishRuns();
-    await assert.rejects(queue.run(), /^Error: landing_merge_refused: /u);
+    assert.deepEqual(await queue.run(), ["merge_refused"]);
+    assert.ok(queue.log.some((line) => line.startsWith("landing_merge_refused: ")));
     await queue.run();
     assert.deepEqual(queue.state.main, ["h1"]);
+  });
+
+  it("fails its run when GitHub does not answer", async () => {
     const down = await scene();
     down.github.openPullRequests = async () => {
       throw new GitHubCallError("HTTP 502", 502);

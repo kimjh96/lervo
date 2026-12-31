@@ -1,6 +1,6 @@
 // What a landing reads from and writes to GitHub (ADR-1047): the pull requests, the statuses,
 // and the checks. `landing-branches.mjs` builds the branch, and `landing-run.mjs` reads the run.
-import { refusedWith, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
+import { refusedCall, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
@@ -146,17 +146,17 @@ export function landingGitHub({ api, repository, git }) {
       await cancelRuns(api, repository, await landingChecks(api, repository, head));
     },
 
-    /** Merges exactly `head`; false when GitHub refuses it for now, as it does for a held head. */
+    /** Merges exactly `head`. `refused` is GitHub's answer when it does not merge it, or null. */
     async merge(number, head) {
       try {
         await api(at(`pulls/${number}/merge`), {
           method: "PUT",
           body: { sha: head, merge_method: "merge" },
         });
-        return true;
+        return { refused: null };
       } catch (error) {
-        if (refusedWith(error, 405, 409)) return false;
-        throw error;
+        if (!refusedCall(error)) throw error;
+        return { refused: { status: error.status, cause: error.message } };
       }
     },
   };

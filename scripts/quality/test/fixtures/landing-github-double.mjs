@@ -1,6 +1,7 @@
 // The GitHub port of a landing (lib/landing-github.mjs) as a small repository in memory: branches
 // hold heads, a landing's run judges what its branch holds, and a merge marks each held pull request
 // merged, as GitHub does.
+import { GitHubCallError } from "../../lib/ci-github-rest.mjs";
 import { REQUIRED_CHECK } from "../../lib/ci-main-moved.mjs";
 import { LANDING_BRANCH_PREFIX } from "../../lib/landing-queue.mjs";
 import { CHECK_STATE } from "../../lib/landing-verdict.mjs";
@@ -30,7 +31,8 @@ class StatusSlots extends Map {
 
 /**
  * `fails(heads)` judges a landing that holds `heads`; `conflicts` lists pairs that do not merge, with
- * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
+ * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each, and
+ * `forbids(heads)` every merge of a landing that holds such `heads`.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
  * `changes` lists heads whose merge GitHub does not keep as Git made it.
@@ -44,6 +46,7 @@ export function landingGitHubDouble({
   leaks = () => false,
   conflicts = [],
   refuses = [],
+  forbids = () => false,
   changes = [],
   held = 0,
   starts = true,
@@ -206,7 +209,7 @@ export function landingGitHubDouble({
       return head;
     },
     async startCheck({ head }) {
-      if (!starts) return;
+      if (!starts) throw new GitHubCallError("dispatched_run_unlisted", 0);
       const id = 1000 + runs.length + pullRequests.size;
       runs.push({
         id,
@@ -227,15 +230,16 @@ export function landingGitHubDouble({
     async merge(number) {
       if (state.held > 0) {
         state.held -= 1;
-        return false;
+        return { refused: { status: 405, cause: "HTTP 405" } };
       }
       const { branch } = pullRequests.get(number);
+      if (forbids(branches.get(branch))) return { refused: { status: 403, cause: "HTTP 403" } };
       main.splice(0, main.length, ...branches.get(branch));
       verifyMain(new Date(now()).toISOString());
       mark(number, { state: "closed", merged: true });
       for (const entry of open())
         if (main.includes(entry.head)) mark(entry.number, { state: "closed", merged: true });
-      return true;
+      return { refused: null };
     },
   };
 

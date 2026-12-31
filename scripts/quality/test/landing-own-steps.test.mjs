@@ -4,6 +4,7 @@ import { describe, it } from "vitest";
 
 import { requestDescription } from "../lib/landing-queue.mjs";
 import { takeOwnSteps } from "../lib/landing-own-steps.mjs";
+import { CHECK_ENDING } from "../lib/landing-step.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -123,6 +124,27 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
     await stuck.run();
     stuck.landings()[0].mergeState = "UNKNOWN";
     assert.deepEqual(await stuck.run(), ["verifying"]);
+  });
+
+  it("waits for the check of a landing that passed to end, whatever started the run", async () => {
+    const passedEarly = async () => {
+      const queue = ownQueue([1]);
+      await queue.ask(1);
+      await queue.run();
+      queue.finishRuns();
+      queue.state.runs[0].status = "in_progress";
+      return queue;
+    };
+    const queue = await passedEarly();
+    let pauses = 0;
+    const sleep = async () => {
+      if ((pauses += 1) === 3) queue.state.runs[0].status = "completed";
+    };
+    assert.deepEqual(await queue.run({ sleep }), ["merged", "empty"]);
+    // The next start goes on where this one gave up.
+    const stuck = await passedEarly();
+    assert.deepEqual(await stuck.run(), [CHECK_ENDING]);
+    assert.deepEqual(stuck.landed(), []);
   });
 
   it("loses no request that arrives at any moment of a run", async () => {

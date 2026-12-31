@@ -1,7 +1,6 @@
 // One run of the landing step (ADR-1193): what follows the newest merge and check of `main`, then every
 // step of the queue that is possible now. All state is on GitHub and each part does only what is
 // missing, so a run that was cut off anywhere is continued by the next one.
-import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { changedPaths } from "./landing-git-diff.mjs";
 import { takeOwnSteps } from "./landing-own-steps.mjs";
 import { RUN_ENDED } from "./landing-verdict.mjs";
@@ -25,10 +24,7 @@ async function waitForEnd({ api, repository, runId, log, sleep }) {
   }
 }
 
-/**
- * Runs the step. `runId` is the check whose last job started it, or empty. A landing GitHub does not
- * merge although its checks allow it fails the run, because nothing else would tell of it.
- */
+/** Runs the step. `runId` is the check whose last job started it, or empty. */
 export async function runLandingStep({
   api,
   repository,
@@ -52,7 +48,7 @@ export async function runLandingStep({
       sleep,
     });
   await followUps();
-  const steps = await takeOwnSteps({
+  return takeOwnSteps({
     github,
     afterMerge: followUps,
     readMainRed,
@@ -60,9 +56,4 @@ export async function runLandingStep({
     log,
     sleep,
   });
-  if (steps.at(-1) === "merge_refused")
-    throw new Error(
-      `landing_merge_refused: GitHub did not merge the landing into ${MAIN_BRANCH}, though its checks allow it. The next step tries again; read the reason on its pull request.`,
-    );
-  return steps;
 }

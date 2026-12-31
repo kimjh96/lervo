@@ -12,7 +12,8 @@ import {
   requestDescription,
 } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
-import { landingStep } from "../lib/landing-step.mjs";
+import { requeue } from "../lib/landing-requeue.mjs";
+import { CHECK_ENDING, landingStep, MERGE_REFUSED_LIMIT_MS } from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
@@ -175,6 +176,37 @@ describe("the steps of a landing (ADR-1047)", () => {
     assert.equal(await step(double), "merged");
   });
 
+  it("closes a landing GitHub keeps refusing to merge, so that the others land", async () => {
+    const double = waiting(6, { forbids: (heads) => heads.includes("h1") });
+    const lines = [];
+    for (let looks = 0; looks < 60 && (await readQueue(double)).requests.length > 0; looks += 1) {
+      await step(double, { log: (line) => lines.push(line) });
+      double.finishRuns();
+      clock += MERGE_REFUSED_LIMIT_MS / 2;
+    }
+    assert.deepEqual(double.state.main.toSorted(), ["h2", "h3", "h4", "h5", "h6"]);
+    const { state, description } = double.state.statuses.get("h1");
+    assert.equal(state, "failure");
+    assert.match(description, /^landing_merge_refused: .*#\d+.*HTTP 403/u);
+    assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
+    assert.match(lines[0], /^landing_merge_refused: GitHub did not merge #\d+\. HTTP 403$/u);
+  });
+
+  it("marks a refused landing, and gives GitHub the whole time from then on", async () => {
+    const double = waiting(2, { held: Infinity });
+    await step(double);
+    double.finishRuns();
+    const [{ head }] = double.landings();
+    for (const passed of [0, MERGE_REFUSED_LIMIT_MS - 10]) {
+      clock += passed;
+      assert.equal(await step(double), "merge_refused");
+      assert.match(double.state.statuses.get(head).description, /^landing_merge_refused: /u);
+    }
+    clock += 10;
+    assert.equal(await step(double), "split");
+    assert.deepEqual(parseRequest(double.state.statuses.get("h1")), { review, limit: 1 });
+  });
+
   it("builds a landing again when main conflicts with it, blaming no head", async () => {
     const double = waiting(2, { fails: () => true });
     await step(double);
@@ -202,10 +234,21 @@ describe("the steps of a landing (ADR-1047)", () => {
     double.finishRuns();
     const [run] = double.state.runs;
     run.status = "in_progress";
-    assert.equal(await step(double), "verifying");
+    assert.equal(await step(double), CHECK_ENDING);
     assert.deepEqual(double.state.main, []);
     run.status = "completed";
     assert.equal(await step(double), "merged");
+  });
+
+  it("merges no head whose withdrawal a write of the queue covered", async () => {
+    const double = waiting(2);
+    await step(double);
+    double.finishRuns();
+    const { github } = double;
+    await withdraw({ github, head: "h2" });
+    await requeue({ github, head: "h2", request: { review }, link: "pull/1" });
+    assert.equal(await step(double), "members_changed");
+    assert.deepEqual([double.state.main, double.landings()], [[], []]);
   });
 
   it("starts the check that the step before did not, once", async () => {
@@ -216,6 +259,8 @@ describe("the steps of a landing (ADR-1047)", () => {
     };
     await assert.rejects(step(double), /HTTP 502/u);
     double.github.startCheck = startCheck;
+    // However late the next step comes, a landing nobody checked has not failed.
+    clock += 2 * SILENCE_LIMIT_HOURS * 3_600_000;
     assert.equal(await step(double), "check_started");
     assert.equal(await step(double), "verifying");
     assert.equal(double.state.runs.length, 1);
@@ -321,18 +366,20 @@ describe("the steps of a landing (ADR-1047)", () => {
 
   it("closes a landing whose checks never start, or do not start again, once it is silent", async () => {
     const scenes = {
-      "never started": [{ starts: false }, () => {}, "check_started"],
-      "not started again": [{ reruns: false }, cancel, "verifying"],
+      "never started": { options: { starts: false }, end: () => {} },
+      "not started again": { options: { reruns: false }, end: cancel },
     };
-    for (const [name, [options, end, first]] of Object.entries(scenes)) {
+    for (const [name, { options, end }] of Object.entries(scenes)) {
       const double = waiting(2, options);
-      await step(double);
+      const attempt = () => step(double).catch(({ message }) => message);
+      const waits = options.starts === false ? "dispatched_run_unlisted" : "verifying";
+      await attempt();
       end(double);
-      assert.equal(await step(double), first, name);
+      assert.equal(await attempt(), waits, name);
       clock += SILENCE_LIMIT_HOURS * 3_600_000;
       assert.equal(await step(double), "split", name);
       assert.equal(parseRequest(double.state.statuses.get("h1")).limit, 1, name);
-      await step(double);
+      await attempt();
       end(double);
       clock += SILENCE_LIMIT_HOURS * 3_600_000;
       assert.equal(await step(double), "split", name);

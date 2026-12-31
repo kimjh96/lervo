@@ -4,7 +4,7 @@
 // cut off is continued by the next one.
 import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
-import { landingStep } from "./landing-step.mjs";
+import { CHECK_ENDING, landingStep } from "./landing-step.mjs";
 
 /** The steps after which the queue may have another one to take at once. */
 const LEADS_ON = new Set([
@@ -18,6 +18,12 @@ const LEADS_ON = new Set([
 const NOT_COMPUTED = "UNKNOWN";
 const COMPUTING_PAUSE_MS = 5_000;
 const COMPUTING_READS_LIMIT = 12;
+/**
+ * The jobs of a check that judge nothing end up to minutes after its verdict. Mostly the check itself
+ * starts the step and is waited for first; a start that names no check waits here.
+ */
+const ENDING_PAUSE_MS = 20_000;
+const ENDING_READS_LIMIT = 15;
 /** More steps than one run needs: it closes, splits, or merges the one landing and opens the next. */
 const STEPS_LIMIT = 20;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -38,9 +44,14 @@ async function readQueue({ github, sleep }) {
  */
 export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSleep, ...rest }) {
   const steps = [];
+  let endings = 0;
   while (steps.length < STEPS_LIMIT) {
     const queue = await readQueue({ github, sleep });
     const taken = await landingStep({ github, queue, log, ...rest });
+    if (taken.step === CHECK_ENDING && (endings += 1) <= ENDING_READS_LIMIT) {
+      await sleep(ENDING_PAUSE_MS);
+      continue;
+    }
     log(stepLine(taken));
     steps.push(taken.step);
     if (taken.step === "merged") await afterMerge();

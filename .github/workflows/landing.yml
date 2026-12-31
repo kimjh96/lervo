@@ -25,7 +25,8 @@ permissions:
   contents: read
 
 # One step at a time. A second one waits, and a third replaces the one that waits: whichever runs
-# later reads everything the others would have.
+# later reads the same state from GitHub. Only the `run_id` of the replaced one is lost; a landing
+# that passed is waited for without it.
 concurrency:
   group: landing-step
   cancel-in-progress: false

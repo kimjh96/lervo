@@ -161,6 +161,8 @@ const LEFT_QUEUE = {
     `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
   headNotPassed: ({ reason, values }) =>
     `landing_head_not_passed: ${ENDED_WITHOUT_PASS[reason](values)} on this head. Read its checks, then ask again.`,
+  mergeRefused: ({ number, status }) =>
+    `landing_merge_refused: GitHub does not merge #${number}, which passed (HTTP ${status}). Read its Landing run.`,
   mainUnverified: ({ number }) =>
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
@@ -200,6 +202,10 @@ export const stepLine = ({ step, landing }) =>
 /** The log line of a head that Git could not join to a landing that others opened. */
 export const headWaitsLine = ({ number, cause }) =>
   `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
+
+/** The log line of a merge that GitHub refused although the checks of the landing allow it. */
+export const mergeRefusedLine = ({ landing, cause }) =>
+  `landing_merge_refused: GitHub did not merge #${landing}. ${cause}`;
 
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>
