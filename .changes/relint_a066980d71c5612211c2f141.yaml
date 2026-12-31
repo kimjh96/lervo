@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a066980d71c5612211c2f141"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Inspect a repository without reading its execution events, lint it without them unless a claim cites one, and inspect again after a document was judged."
