@@ -223,8 +223,13 @@ describe("a conversation attached to again", () => {
     expect(texts()).toEqual(allSaid(said).slice(-texts().length));
   });
 
-  for (const first of [0, 1])
-    it(`keeps a reader's rows when an agent that joined with ${first} said spoke more than a page unheard`, async () => {
+  for (const [first, unheard] of [
+    [0, 120],
+    [1, 120],
+    // More than a window holds, so the newest page does not reach what was shown.
+    [0, 700],
+  ] as const)
+    it(`keeps a reader's rows when an agent that joined with ${first} said spoke ${unheard} unheard`, async () => {
       const at = (place: number) => 600 + place * 10 + 1;
       const said = {
         [LEAD]: several(LEAD, 60, (place) => place * 10),
@@ -236,7 +241,7 @@ describe("a conversation attached to again", () => {
       reads.readerAtLiveEnd(false);
       const before = texts();
       expect(before).toHaveLength(77);
-      for (let place = 17; place < 137; place += 1)
+      for (let place = 17; place < 17 + unheard; place += 1)
         host.say("ses_mina", message("ses_mina", place, at(place)), true);
       await reattach(host);
       expect(texts()).toEqual(expect.arrayContaining(before));
@@ -271,7 +276,8 @@ describe("a conversation attached to again", () => {
     unheard(50);
     host.failing.set("ses_mina", "request_timeout");
     await reattach(host);
-    for (let at = 20; at < 60; at += 1) leadSays(host, message(LEAD, at, at * 10 + 5));
+    // Past everything the joined agent says, so its lane ends before what shows.
+    for (let at = 20; at < 60; at += 1) leadSays(host, message(LEAD, at, 7_900 + at));
     host.failing.clear();
     unheard(700);
     await reattach(host);
