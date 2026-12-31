@@ -12,12 +12,17 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { evidenceRecoveryCounts } from "./freshness-evidence-recovery.js";
+import { freshnessFixPlaces, type FreshnessFixPlaces } from "./freshness-fix-places.js";
 import {
   listFreshnessCandidates,
   listFreshnessHolds,
   readFreshnessCycleState,
   type FreshnessCycleState,
 } from "./freshness-state-store.js";
+import {
+  readOvertakenProposalReview,
+  type OvertakenProposalReviewRead,
+} from "./knowledge-proposal-review-record.js";
 import { knowledgeStoreViewInspection } from "./knowledge-store-view-inspection.js";
 import { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 import {
@@ -41,6 +46,12 @@ export interface DocumentFreshnessStatusReport {
    * stage runs in no view.
    */
   viewRecoveries?: KnowledgeStoreViewRecoveriesRead;
+  /**
+   * Additive (ADR-1181): where the fixes applied in the store view stand, and how the last review
+   * of overtaken proposals went. Absent when the stage runs in no view.
+   */
+  fixes?: FreshnessFixPlaces;
+  proposalReview?: OvertakenProposalReviewRead;
   /** Additive (ADR-0716): the suspicion queue's health from the last observed cycle. */
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
@@ -123,6 +134,10 @@ export async function inspectDocumentFreshnessStatus(
       ? {}
       : {
           viewRecoveries: await readKnowledgeStoreViewRecoveries(
+            knowledgeStoreViewLocation(checkoutRoot),
+          ),
+          fixes: await freshnessFixPlaces(checkoutRoot, candidates),
+          proposalReview: await readOvertakenProposalReview(
             knowledgeStoreViewLocation(checkoutRoot),
           ),
         }),

@@ -1,5 +1,5 @@
 import { workforceAgentIdSchema } from "./common.js";
-import { knowledgeStoreItemKindsV20 } from "./knowledge-store-event.js";
+import { documentProposalEndReasons, knowledgeStoreItemKindsV20 } from "./knowledge-store-event.js";
 
 /**
  * Schema 19 stays exactly as 0.76.0 shipped it, and what the knowledge records added since starts
@@ -189,5 +189,23 @@ export const knowledgeStoreBeforeV34 = {
   },
   then: whenType("knowledge.delivery.recorded", {
     propertyNames: { not: { enum: ["subagentDigest"] } },
+  }),
+} as const;
+
+/**
+ * ADR-1181: a proposal can end without a commit or a session, with its reason, the bytes it held,
+ * and the proposal that goes on with them. Nothing below 35 may carry it.
+ */
+export const knowledgeStoreBeforeV35 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 34 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.proposal.recorded", {
+    properties: {
+      state: { not: { const: "ended" } },
+      reasonCode: { not: { enum: documentProposalEndReasons } },
+    },
+    propertyNames: { not: { enum: ["baseHash", "contentHash", "nextProposalId"] } },
   }),
 } as const;

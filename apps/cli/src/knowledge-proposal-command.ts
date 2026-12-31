@@ -17,6 +17,7 @@ import {
   agedDocumentProposals,
   declineDocumentProposal,
   inspectDocumentProposals,
+  mergeThreeWays,
   readDocumentProposalContent,
   type DocumentProposalDeclineReason,
   type TimedDocumentProposal,
@@ -24,7 +25,7 @@ import {
 
 import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { mergeThreeWays, workingBytes } from "./knowledge-proposal-git.js";
+import { workingBytes } from "./knowledge-proposal-git.js";
 import { updateProposalGateState } from "./knowledge-proposal-state.js";
 import { lookUpCommandSessionAgent } from "./session-agent.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -119,7 +120,7 @@ function find<T extends TimedDocumentProposal>(proposals: readonly T[], id: stri
 function frozenListAfter(
   prettierignore: string,
   path: string,
-  bytes: Buffer | null,
+  bytes: Uint8Array | null,
 ): string | null {
   const entries = knowledgeFrozenListEntries(prettierignore);
   if (entries === null || !entries.some((entry) => entry.path === path)) return null;

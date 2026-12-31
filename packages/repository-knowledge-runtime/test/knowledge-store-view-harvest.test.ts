@@ -10,6 +10,8 @@ import {
   applyCommittedKnowledgeEffect,
   knowledgeEffectPreflight,
 } from "../src/knowledge-effect-guard.js";
+import { declineDocumentProposal } from "../src/knowledge-proposal-lifecycle.js";
+import { readDocumentProposals } from "../src/knowledge-store-document-proposal.js";
 import { readKnowledgeItemPaths } from "../src/knowledge-store-item-paths.js";
 import { runConvergenceInKnowledgeStoreView } from "../src/knowledge-store-view-convergence.js";
 import {
@@ -18,7 +20,11 @@ import {
   writeKnowledgeStoreViewHarvest,
 } from "../src/knowledge-store-view-harvest.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
-import { isolateKnowledgeStoreState, withStore } from "./knowledge-store-checkout-fixture.js";
+import {
+  activateEventWriter,
+  isolateKnowledgeStoreState,
+  withStore,
+} from "./knowledge-store-checkout-fixture.js";
 import { git, rulePath, write } from "./knowledge-store-migration-fixture.js";
 import {
   exists,
@@ -29,6 +35,7 @@ import {
   LAYOUT_MOVED,
   moved,
   now,
+  proposalEnds,
   proposals,
   RECORD,
   record,
@@ -176,7 +183,7 @@ describe("the harvest of the knowledge store view", () => {
     }
   });
 
-  it("replaces this checkout's proposal when a commit moves the document's base", async () => {
+  it("keeps this checkout's proposal beside a new one when a commit moves the base", async () => {
     const root = await moved();
     let location = await sync(root);
     await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nProposed.\n");
@@ -190,14 +197,55 @@ describe("the harvest of the knowledge store view", () => {
     expect(await readFile(join(location.viewRoot, "docs/guide.md"), "utf8")).toBe(committed);
     await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nProposed again.\n");
     await harvestOnly(root, location);
-    expect((await proposals(root)).filter((proposal) => proposal.path === "docs/guide.md")).toEqual(
-      [
+    // The one the commit overtook stays until it is judged (ADR-1181), so none is lost unread.
+    const kept = (await proposals(root)).filter((proposal) => proposal.path === "docs/guide.md");
+    expect(kept).toHaveLength(2);
+    expect(kept).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ baseHash: sha256(GUIDE), text: "# Guide\n\nProposed.\n" }),
         expect.objectContaining({
           baseHash: sha256(committed),
           text: "# Guide\n\nProposed again.\n",
         }),
-      ],
+      ]),
     );
+  });
+
+  it.each([
+    ["returned", GUIDE],
+    ["declined_before", "# Guide\n\nDeclined.\n"],
+  ])("ends a proposal as %s with its bytes and its reason", async (reasonCode, text) => {
+    const root = await moved();
+    await activateEventWriter(root, 35);
+    const guide = async (content: string) => {
+      const location = await sync(root);
+      await writeFile(join(location.viewRoot, "docs/guide.md"), content);
+      await harvestOnly(root, location);
+    };
+    if (reasonCode === "declined_before") {
+      await guide(text);
+      await withStore(root, async (store) => {
+        const [proposal] = await readDocumentProposals(store, readKnowledgeStore(store));
+        await declineDocumentProposal(store, {
+          proposal: proposal!,
+          sessionDigest: sha256("session"),
+          reasonCode: "incorrect",
+          now: now(),
+        });
+      });
+    }
+    const proposed = "# Guide\n\nProposed.\n";
+    await guide(proposed);
+    await guide(text);
+    expect(await proposals(root)).toEqual([]);
+    expect(await proposalEnds(root)).toEqual([
+      expect.objectContaining({
+        documentPathDigest: sha256("docs/guide.md"),
+        baseHash: sha256(GUIDE),
+        contentHash: sha256(proposed),
+        reasonCode,
+      }),
+    ]);
   });
 
   it("holds the harvest on a checkout whose event writer is below schema 21", async () => {

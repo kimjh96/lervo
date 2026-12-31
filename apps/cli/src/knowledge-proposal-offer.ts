@@ -18,12 +18,14 @@ import {
   DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   knowledgeStoreWritable,
+  mergeThreeWays,
   readDocumentProposalContent,
   readKnowledgeStore,
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   documentProposalOffered,
   type InspectedDocumentProposal,
+  type ThreeWayMerge,
   type TimedDocumentProposal,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -43,11 +45,9 @@ import {
 import {
   branchChangedPaths,
   lastCommitOf,
-  mergeThreeWays,
   stagedBytes,
   stagedPaths,
   workingBytes,
-  type ThreeWayMerge,
 } from "./knowledge-proposal-git.js";
 import {
   readProposalGateState,

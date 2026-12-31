@@ -15,6 +15,7 @@ import {
 
 import { loadConvergenceDelegation } from "./delegation.js";
 import { NORMALIZATION_RECORD_ROOT } from "./knowledge-output-selection.js";
+import { endDocumentProposal } from "./knowledge-proposal-end.js";
 import {
   checkoutDigest,
   readDocumentProposalContent,
@@ -191,6 +192,7 @@ export async function withdrawUndoneSplits(
   for (let start = 0; start < withdrawable.length; start += MAXIMUM_CHANGES_PER_VERSION) {
     const batch = withdrawable.slice(start, start + MAXIMUM_CHANGES_PER_VERSION);
     const held = new Map(batch.map((proposal) => [proposal.itemId, proposal.itemContentHash]));
+    const ends = batch.map((proposal) => endDocumentProposal(storage, proposal, "split_undone"));
     const baseVersion = readKnowledgeStore(storage).version;
     try {
       const decision = await writeKnowledge(storage, {
@@ -199,14 +201,11 @@ export async function withdrawUndoneSplits(
           origin: "lervo",
           baseVersion,
           afterRequestIds: [],
-          changes: batch.map((proposal) => ({
-            itemId: proposal.itemId,
-            kind: "document_proposal" as const,
-            contentHash: null,
-          })),
+          changes: ends.map(({ change }) => change),
         },
         contents: new Map(),
         writer: "local",
+        withVersion: () => ends.flatMap(({ events }) => events),
         whileItemsHold: held,
       });
       if (decision.outcome !== "publish") return withdrawn;

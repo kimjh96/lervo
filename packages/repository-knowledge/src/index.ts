@@ -350,6 +350,7 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export { headerRelationsHeld } from "./document-header-links.js";
 export * from "./decision-comparison-contract.js";
 export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";

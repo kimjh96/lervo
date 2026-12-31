@@ -1,12 +1,9 @@
 // The Git boundary of document proposals at the commit gate, at Stop, and in `lervo knowledge
 // proposal`: what a session's branch and index change, the bytes it staged or has in the working
-// tree, the commit that last changed a path, and a three-way merge of a proposal's base, the
-// session's bytes, and the proposal. It reads the checkout and writes only temporary files
-// outside it.
+// tree, and the commit that last changed a path. It only reads the checkout.
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 function git(
   root: string,
@@ -82,40 +79,4 @@ export async function lastCommitOf(
     .toString("utf8")
     .trim();
   return /^[0-9a-f]{40}$/u.test(found) ? found : null;
-}
-
-export type ThreeWayMerge = { status: "clean"; bytes: Buffer | null } | { status: "conflict" };
-
-/**
- * Merges what a session holds (`ours`) with a proposal (`theirs`) over the proposal's base.
- * `null` is an absent file. A deletion merges cleanly only where the session left the base as it
- * was; anything else that disagrees about whether the file exists conflicts.
- */
-export async function mergeThreeWays(
-  base: Buffer | null,
-  ours: Buffer | null,
-  theirs: Buffer | null,
-): Promise<ThreeWayMerge> {
-  const same = (left: Buffer | null, right: Buffer | null) =>
-    left === null || right === null ? left === right : left.equals(right);
-  if (same(ours, theirs)) return { status: "clean", bytes: ours };
-  if (same(base, ours)) return { status: "clean", bytes: theirs };
-  if (same(base, theirs)) return { status: "clean", bytes: ours };
-  if (ours === null || theirs === null) return { status: "conflict" };
-  const directory = await mkdtemp(join(tmpdir(), "lervo-proposal-merge-"));
-  try {
-    const files = ["ours", "base", "theirs"].map((name) => join(directory, name));
-    await Promise.all([
-      writeFile(files[0]!, ours),
-      writeFile(files[1]!, base ?? Buffer.alloc(0)),
-      writeFile(files[2]!, theirs),
-    ]);
-    // `git merge-file -p` exits with the number of conflicts; a negative code is a failure.
-    const merged = await git(directory, ["merge-file", "-p", ...files], {
-      okCodes: Array.from({ length: 127 }, (_, index) => index + 1),
-    });
-    return merged.code === 0 ? { status: "clean", bytes: merged.stdout } : { status: "conflict" };
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 }

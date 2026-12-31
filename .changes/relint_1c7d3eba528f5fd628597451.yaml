@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1c7d3eba528f5fd628597451"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "End an overtaken document fix with a recorded reason, carry what still merges to the newer text, and say in the freshness status which fixes are on the base branch"

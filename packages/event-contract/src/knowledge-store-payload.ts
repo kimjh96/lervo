@@ -116,6 +116,9 @@ export const knowledgeStorePayloadAllowlists = {
     "sessionDigest",
     "commitSha",
     "reasonCode",
+    "baseHash",
+    "contentHash",
+    "nextProposalId",
     "occurredAt",
   ],
   "knowledge.intake.turn.dropped": [

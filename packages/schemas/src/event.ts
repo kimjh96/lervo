@@ -32,6 +32,7 @@ import {
   knowledgeStoreBeforeV29,
   knowledgeStoreBeforeV31,
   knowledgeStoreBeforeV34,
+  knowledgeStoreBeforeV35,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -348,7 +349,12 @@ export const eventTypesV33 = eventTypesV32;
  * (`knowledgeStoreBeforeV34`); no new event type.
  */
 export const eventTypesV34 = eventTypesV33;
-export const eventTypes = eventTypesV34;
+/**
+ * ADR-1181 `knowledge.proposal.recorded` says how a proposal ended that no commit applied and no
+ * session declined (`knowledgeStoreBeforeV35`); no new event type.
+ */
+export const eventTypesV35 = eventTypesV34;
+export const eventTypes = eventTypesV35;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -434,6 +440,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV29,
   knowledgeStoreBeforeV31,
   knowledgeStoreBeforeV34,
+  knowledgeStoreBeforeV35,
   roomMentionFailedBeforeV21,
 ] as const;
 
@@ -539,6 +546,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV32 }, schemaVersion: { const: 32 } } },
     { properties: { type: { enum: eventTypesV33 }, schemaVersion: { const: 33 } } },
     { properties: { type: { enum: eventTypesV34 }, schemaVersion: { const: 34 } } },
+    { properties: { type: { enum: eventTypesV35 }, schemaVersion: { const: 35 } } },
   ],
 } as const;
 
@@ -672,7 +680,11 @@ export type EventEnvelopeV34 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 34;
   type: (typeof eventTypesV34)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV34, "schemaVersion"> & {
+export type EventEnvelopeV35 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 35;
+  type: (typeof eventTypesV35)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV35, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -707,7 +719,8 @@ export type EventEnvelope = Omit<EventEnvelopeV34, "schemaVersion"> & {
     | 31
     | 32
     | 33
-    | 34;
+    | 34
+    | 35;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any

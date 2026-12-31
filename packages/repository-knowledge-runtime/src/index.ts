@@ -909,6 +909,7 @@ export {
   type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "./knowledge-proposal-lifecycle.js";
+export { mergeThreeWays, type ThreeWayMerge } from "./document-three-way-merge.js";
 export {
   readDocumentProposalContent,
   type StoredDocumentProposal,

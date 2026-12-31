@@ -4,9 +4,9 @@ import { messageText } from "@lervo/message-catalog";
 import {
   KNOWLEDGE_PROPOSAL_AGE_DAYS,
   type InspectedDocumentProposal,
+  type ThreeWayMerge,
 } from "@lervo/repository-knowledge-runtime";
 
-import type { ThreeWayMerge } from "./knowledge-proposal-git.js";
 import { PROPOSAL_HOLD_HOURS } from "./knowledge-proposal-handing.js";
 
 /** The longest text one offer makes, whatever waits: about seven proposals. */

@@ -327,3 +327,73 @@ describe("cut-off background writes in freshness status", () => {
     );
   });
 });
+
+describe("where the fixes of the view stand in freshness status", () => {
+  type Report = DocumentFreshnessStatusReport;
+  const lines = (fixes: Report["fixes"], proposalReview?: Report["proposalReview"]) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      ...(fixes && { fixes }),
+      ...(proposalReview && { proposalReview }),
+    }).split("\n");
+  const starting = (text: string[], start: string) => text.find((line) => line.startsWith(start));
+  const fixes = {
+    status: "read",
+    inView: 21,
+    onBaseBranch: 1,
+    waiting: 2,
+    overtaken: 3,
+    declined: 4,
+    ended: 5,
+    unknown: 6,
+  } as const;
+
+  it("says the view, the base branch, and the wait apart", () => {
+    expect(starting(lines(fixes), "fixes")).toBe(
+      "fixes applied in Lervo's view: 21 · on the base branch 1 · waiting for a commit 2 · overtaken by a newer commit 3 · declined 4 · ended without a commit 5 · unknown 6",
+    );
+    expect(lines(fixes)[0]).toBe(
+      "Document freshness: enabled · stale in Lervo's view 0 · held by Lervo 0 · Lervo debt 0 (no owner action)",
+    );
+    expect(starting(lines(undefined), "fixes")).toBeUndefined();
+  });
+
+  it("says unknown with the code when the proposals did not read", () => {
+    const said = starting(lines({ status: "unread", inView: 21, code: "EACCES" }), "fixes")!;
+    expect(said).toContain("21 · EACCES");
+    expect(said).toContain("unknown");
+    expect(said).not.toContain("on the base branch");
+  });
+
+  it("says how the last review of overtaken proposals went", () => {
+    const review = {
+      schemaVersion: 1,
+      at: "2026-12-31T09:00:00.000Z",
+      ended: 3,
+      carried: 1,
+      failed: 0,
+      failureCode: null,
+    } as const;
+    const said = (read: Report["proposalReview"]) => starting(lines(fixes, read), "overtaken");
+    expect(said({ status: "read", review })).toBe(
+      "overtaken proposals: last review 2026-12-31T09:00:00.000Z · 3 ended · 1 carried to the newer text",
+    );
+    expect(
+      said({ status: "read", review: { ...review, failed: 2, failureCode: "EACCES" } }),
+    ).toContain("2 could not be judged (EACCES)");
+    expect(said({ status: "unreadable", code: "knowledge_proposal_review_unreadable" })).toContain(
+      "unknown",
+    );
+    expect(said({ status: "none" })).toBeUndefined();
+  });
+
+  it("says a debt nobody observed and a hold", () => {
+    const [first] = formatDocumentFreshnessStatus({
+      ...status(undefined),
+      lastCycleAt: null,
+      zeroSuccessHold: { until: "2026-12-31T09:00:00.000Z" },
+    } as Report).split("\n");
+    expect(first).toContain("Lervo debt not observed: no cycle ran here");
+    expect(first).toContain("generation on hold until 2026-12-31T09:00:00.000Z");
+  });
+});

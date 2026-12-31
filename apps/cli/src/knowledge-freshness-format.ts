@@ -153,6 +153,38 @@ function viewRecoveryLines(recoveries: DocumentFreshnessStatusReport["viewRecove
   ];
 }
 
+/** ADR-1181: a fix applied in the view is not in the repository until a commit takes it. */
+function fixLines(status: DocumentFreshnessStatusReport): string[] {
+  const { fixes, proposalReview: read } = status;
+  if (fixes === undefined) return [];
+  const places = fixes.status === "read" ? fixes : null;
+  const line = messageText("freshness.status.fixes", {
+    status: fixes.status,
+    inView: fixes.inView,
+    onBaseBranch: places?.onBaseBranch ?? 0,
+    waiting: places?.waiting ?? 0,
+    overtaken: places?.overtaken ?? 0,
+    declined: places?.declined ?? 0,
+    ended: places?.ended ?? 0,
+    unknown: places?.unknown ?? 0,
+    code: fixes.status === "unread" ? fixes.code : "",
+  });
+  if (read === undefined || read.status === "none") return [line];
+  if (read.status === "unreadable")
+    return [line, messageText("freshness.status.proposalReviewUnreadable", { code: read.code })];
+  const { at, ended, carried, failed, failureCode } = read.review;
+  return [
+    line,
+    messageText("freshness.status.proposalReview", {
+      at,
+      ended,
+      carried,
+      failed,
+      code: failureCode ?? "",
+    }),
+  ];
+}
+
 function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
   if (names === undefined) return [];
   if (names === null) return [CODE_NAMES_TEXT.notObserved];
@@ -179,12 +211,18 @@ function pathHistoryLines(history: DocumentFreshnessStatusReport["pathHistory"])
 }
 
 export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusReport): string {
-  // Before any cycle wrote this state, no debt was observed, which is not the same as none.
-  const debt =
-    status.lastCycleAt === null ? "not observed: no cycle ran here" : (status.debt?.length ?? 0);
   return [
-    `Document freshness: ${status.enabled ? "enabled" : "disabled"} · stale ${status.summary.staleCount} · held by Lervo ${status.summary.awaitingReviewCount} · Lervo debt ${debt}${status.zeroSuccessHold ? ` · generation on hold until ${status.zeroSuccessHold.until}` : ""} (no owner action)`,
-    `candidates by state: ${counts(status.counts.byState)}`,
+    messageText("freshness.status.summary", {
+      state: status.enabled ? "enabled" : "disabled",
+      stale: status.summary.staleCount,
+      held: status.summary.awaitingReviewCount,
+      debt: status.lastCycleAt === null ? "unobserved" : "observed",
+      debts: status.debt?.length ?? 0,
+      hold: status.zeroSuccessHold ? "held" : "none",
+      until: status.zeroSuccessHold?.until ?? "",
+    }),
+    ...fixLines(status),
+    messageText("freshness.status.byState", { counts: counts(status.counts.byState) }),
     `candidates by priority: ${counts(status.counts.byPriority)}`,
     ...(status.technicalRecovery === undefined
       ? []
@@ -220,9 +258,12 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
       (debt) =>
         `Lervo debt ${debt.documentPath} · ${debt.reason} since ${debt.since} · attempts ${debt.attempts} · retry ${debt.retryAt}`,
     ),
-    ...status.recentApplies.map(
-      (apply) =>
-        `applied ${apply.candidateId} ${apply.documentPath} · time to fresh ${apply.timeToFreshSeconds}s`,
+    ...status.recentApplies.map((apply) =>
+      messageText("freshness.status.appliedInView", {
+        candidateId: apply.candidateId,
+        path: apply.documentPath,
+        seconds: apply.timeToFreshSeconds,
+      }),
     ),
     "",
   ].join("\n");

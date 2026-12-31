@@ -148,6 +148,15 @@ export async function proposals(root: string) {
   );
 }
 
+/** What the events say of the proposals that ended without a commit or a session (ADR-1181). */
+export const proposalEnds = (root: string) =>
+  withStore(root, async (store) =>
+    store.events
+      .list({ afterSeq: 0, limit: 500, types: ["knowledge.proposal.recorded"] })
+      .filter(({ payload }) => (payload as { state?: string }).state === "ended")
+      .map(({ schemaVersion, payload }) => ({ ...(payload as object), schemaVersion })),
+  );
+
 /** Another checkout's proposal for the guide on the same commit, written straight to the store. */
 export async function storeProposal(root: string, text: string): Promise<void> {
   await withStore(root, async (store) => {

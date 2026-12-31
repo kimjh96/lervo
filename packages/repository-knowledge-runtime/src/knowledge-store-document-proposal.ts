@@ -37,6 +37,9 @@ export interface StoredDocumentProposal extends DocumentProposal {
   itemContentHash: string;
 }
 
+/** The event that records what became of a proposal: stored, offered, applied, declined, or ended. */
+export const DOCUMENT_PROPOSAL_EVENT = "knowledge.proposal.recorded" as const;
+
 /** The store item of the proposal for `path` at `baseHash`; one per document and base. */
 export function documentProposalItemId(path: string, baseHash: string | null): string {
   return knowledgeProposalItemId(`document:${path}\0${baseHash ?? "absent"}`);
@@ -63,9 +66,7 @@ export function documentProposalDeclined(
   contentHash: string | null,
 ): boolean {
   const identity = declinedDocumentProposalIdentity(itemId, contentHash);
-  return (
-    storage.events.get(knowledgeStoreEventId("knowledge.proposal.recorded", identity)) !== null
-  );
+  return storage.events.get(knowledgeStoreEventId(DOCUMENT_PROPOSAL_EVENT, identity)) !== null;
 }
 
 export function encodeDocumentProposal(proposal: DocumentProposal): Uint8Array {

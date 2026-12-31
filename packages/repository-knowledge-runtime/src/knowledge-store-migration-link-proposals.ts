@@ -16,6 +16,7 @@ import {
 import { readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import {
+  DOCUMENT_PROPOSAL_EVENT,
   checkoutDigest,
   documentProposalDeclined,
   documentProposalEventId,
@@ -47,7 +48,7 @@ export async function proposeLinkRewrites(
   const stored = readKnowledgeStore(storage);
   const changes: { itemId: string; kind: "document_proposal"; contentHash: string }[] = [];
   const contents = new Map<string, Uint8Array>();
-  const events: { type: "knowledge.proposal.recorded"; payload: Record<string, unknown> }[] = [];
+  const events: { type: typeof DOCUMENT_PROPOSAL_EVENT; payload: Record<string, unknown> }[] = [];
   const proposed: string[] = [];
   for (const entry of entries) {
     const before = blobs.get(entry.blob);
@@ -73,7 +74,7 @@ export async function proposeLinkRewrites(
     contents.set(sha256(encoded), encoded);
     changes.push({ itemId, kind: "document_proposal", contentHash: sha256(encoded) });
     events.push({
-      type: "knowledge.proposal.recorded",
+      type: DOCUMENT_PROPOSAL_EVENT,
       payload: {
         projectId: storage.manifest.projectId,
         proposalId: documentProposalEventId(itemId),
