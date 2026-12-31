@@ -3129,7 +3129,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
 
   // The hook tells the turn what became of its own record, an answer with its words
   // (terminal-work-change.ts); an offer would tell it twice.
-  it("is not offered for the record the running turn is for", async () => {
+  it("is not offered for the record the running turn is for when it brings no result", async () => {
     const { host, offered } = await offering();
     await host.owner("yuna");
     const work = standalone(host, "juno");
@@ -3140,6 +3140,59 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(of(await host.end("yuna"))).toEqual([]);
     expect(offered).toEqual([]);
     expect(of(await host.end("juno"))).toContain("juno");
+  });
+
+  /** Juno's turn is for work of Yuna's, and Orin's result on a step Juno gave out comes back. */
+  async function ownResultWhileJunoRuns() {
+    const offers = await offering();
+    const { host } = offers;
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    const step = host.assign("juno", "orin", work);
+    await host.deliver(await host.room.due());
+    host.done("orin", step);
+    expect(await host.end("orin", KEY)).toEqual([]);
+    return { ...offers, work, step };
+  }
+
+  // pli_7c7f2b7e: Bora sent a commit back at 05:07Z on 2026-12-31 while Noel's turn for that record
+  // ran. The turn was told nothing, and then changed the record, which ended the call.
+  it("is offered for the record the running turn is for when it brings a result", async () => {
+    const { host, store, offered, texts, work, step } = await ownResultWhileJunoRuns();
+    expect(offered).toEqual([digestOf("juno")]);
+    expect(texts[0]).toContain(KEY);
+    const revision = host.ledger.records.get(work)!.revision;
+    expect(traced(host)).toContainEqual([
+      ...[work, revision, "running", digestOf("juno"), "offered"],
+    ]);
+    // Told, it is the turn's: its end takes the result, and nothing calls Juno with it again.
+    await tellAll(store, offered[0]!, at);
+    host.done("juno", work);
+    const after = await host.end("juno");
+    expect(host.called).toContainEqual(expect.objectContaining({ itemId: work, toldAt: at }));
+    expect(host.ledger.records.get(step)?.state).toBe("done");
+    expect(after.filter(({ text }) => text.includes(KEY))).toEqual([]);
+  });
+
+  it("calls after the turn with a result of its own record that no tool call told", async () => {
+    const { host, texts, step } = await ownResultWhileJunoRuns();
+    const after = await host.end("juno", "I go on with the rest.");
+    expect(host.ledger.records.get(step)?.state).toBe("open");
+    expect(after.filter(({ text }) => text.includes(KEY))).toHaveLength(1);
+    expect(texts).toHaveLength(1);
+  });
+
+  it("is not offered again for a result the turn's own call showed", async () => {
+    const { host, offered, work, step } = await ownResultWhileJunoRuns();
+    await host.deliver(await host.end("juno", "I go on with the rest."));
+    expect(host.ledger.records.get(step)?.state).toBe("open");
+    // Yuna's word on the record is told on the turn's own line.
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    await host.room.due();
+    expect(offered).toEqual([digestOf("juno")]);
+    expect(traced(host).at(-1)!.at(-1)).toBe("own_record");
   });
 
   it("waits for the turn's end when it cannot be offered, and says why", async () => {

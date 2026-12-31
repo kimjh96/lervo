@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ownersWork } from "../src/work-record-owner.js";
+import { bringsNewResult } from "../src/work-record-told.js";
 import { OWNER, type WorkAgent } from "../src/work-record.js";
 import { agent, at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
@@ -60,18 +61,28 @@ describe("the worker gives the result of work that went up (pli_bd589fe0)", () =
     expect(room.calls()).toEqual([]);
   });
 
-  it("stays with the agent that decides when its turn, told of the result or not, ends", () => {
-    for (const told of [false, true]) {
-      const { room, work } = raised(yuna);
-      room.calls();
-      expect(room.done(juno, work, MERGE, null, null).ok).toBe(true);
-      const { revision } = room.record(work);
-      const call = { itemId: work, revision, shown: [], toldAt: at };
-      room.end(yuna, work, told ? { told: [call] } : {});
-      expect(room.record(work)).toMatchObject({ with: yuna, result: { commit: MERGE } });
-      expect(ownerList(room)).toEqual([]);
-      expect(room.calls()).toEqual([`yuna:${work}`]);
-    }
+  it("stays with the agent that decides when its turn ends without being told the result", () => {
+    const { room, work } = raised(yuna);
+    room.calls();
+    expect(bringsNewResult(room.ledger, work)).toBe(false);
+    expect(room.done(juno, work, MERGE, null, null).ok).toBe(true);
+    expect(bringsNewResult(room.ledger, work)).toBe(true);
+    room.end(yuna, work);
+    expect(room.record(work)).toMatchObject({ with: yuna, result: { commit: MERGE } });
+    expect(ownerList(room)).toEqual([]);
+    expect(room.calls()).toEqual([`yuna:${work}`]);
+  });
+
+  // pli_7c7f2b7e: the turn is told the result at a tool call, as a call would show it.
+  it("is taken by the turn of the agent that decides when it was told the result and leaves it", () => {
+    const { room, work } = raised(yuna);
+    room.calls();
+    expect(room.done(juno, work, MERGE, null, null).ok).toBe(true);
+    const { revision } = room.record(work);
+    room.end(yuna, work, { told: [{ itemId: work, revision, shown: [], toldAt: at }] });
+    expect(room.record(work)).toMatchObject({ state: "done", result: { commit: MERGE } });
+    expect(ownerList(room)).toEqual([]);
+    expect(room.calls()).toEqual([]);
   });
 
   it("starts the work that waited for it", () => {
