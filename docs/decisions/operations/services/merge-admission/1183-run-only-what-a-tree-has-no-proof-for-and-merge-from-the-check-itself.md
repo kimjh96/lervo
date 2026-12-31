@@ -6,7 +6,7 @@ Related: `pli_153622936c561ddb3389f13c`, `pli_d6502902af6a96c20afad954`, `pli_f3
 
 ## Context
 
-The owner asked for the tests and the way to `main` to be designed again from nothing. The aim was ten minutes, then five from the last fix to `main` without the review, and never at the price of a defect caught. Without a wait a landing takes 22 to 24 minutes. With the waits of 2026-12-30 and 12-31, the last fix took a median of 1.24 hours to pass and the landing 1.44 more.
+The owner asked for the tests and the way to `main` to be designed again from nothing. The aim was ten minutes, then five from the last fix to `main` without the review, and never at the price of a defect caught. Without a wait a landing takes 22 to 24 minutes. With the waits of 2026-12-30 and 12-31, the last fix took a median of 2.53 hours to reach `main`, without the time before somebody asked for the landing.
 
 Three causes hold nearly all of it:
 
@@ -32,32 +32,42 @@ Three causes hold nearly all of it:
 7. **An agent may ask for the landing before the check ends.** The request still names the approved head, and it takes effect when that head passes.
 8. **The landing joins up to ten heads on `main` and runs what the joined tree has no proof for.** That is what two sides both reach, and the fast checks. When `main` has not moved since the check, everything has a proof and nothing runs. The last job of the landing merges exactly the verified commit and starts the next landing, so nobody polls. That job runs the code of `main` only, and it alone may write. If `main` moved, it starts over with what the move reaches. A failed landing is halved as today.
 9. **A failed test runs once more in the same job.** If it then passes, the test is unsteady. The check goes on only when the list of unsteady tests on `main` already holds it, or when nothing it used differs from `main`. Otherwise the change may have caused it, and the check fails. Every such event is recorded with its count and opens or updates a work record. An unsteady pass is no proof.
-10. **`main` runs nothing for a tree that is proven.** Every six hours, and before each release, the whole suite runs on `main` without any proof. That run is the only one that can see a hole in the proofs. When it finds one, the guard runs the failed files on the merges since the last whole run, halving them, and opens the revert as ADR-0725 says. The reason is recorded as `proof_missed`, and reuse stops for every test with that kind of input until the cause is repaired.
+10. **`main` runs nothing for a tree that is proven.** Every six hours the whole suite runs on `main` without any proof. Only a whole run can see a hole in the proofs. When it finds one, the guard runs the failed files on the merges since the last whole run, halving them, and opens the revert as ADR-0725 says. The reason is recorded as `proof_missed`, and reuse stops for every test with that kind of input until the cause is repaired.
+
+### The release
+
+11. **The whole run before a release is the candidate's own.** It runs without any proof on the exact commit that the tag will name, as today, and no second one runs on `main` for it. The tag still needs that run (ADR-0712, ADR-0767).
+12. **A landing starts what a passed push to `main` starts today.** Its last job starts both release preparations at the commit it merged, which its own check verified. An open candidate stays as it is. No candidate is prepared while `main` is marked red.
+13. **A red `main` still holds back no verified tag** (ADR-0725, decision 4). The step that only tags runs after every landing and every whole run, whatever its verdict. When the candidate's own run fails on a test, nothing is tagged. If a proof had covered that test, it is a `proof_missed`, and the guard searches as in decision 10.
+14. **Nobody goes first.** We know of no GitHub setting that puts one waiting job before another, so a candidate, a landing, and a check wait alike.
 
 ### What stays out
 
-The commit status that holds a head (ADR-0786, ADR-1000), reruns after `main` moved (ADR-1035), test units, the separate shadow job, and the whole suite after each merge end with the step that replaces them. The approval by work records, the landing of ten, the halving, the guard, and the release checks stay. Until such a step lands, the older records hold unchanged; that step's change amends them.
+The commit status that holds a head (ADR-0786, ADR-1000), reruns after `main` moved (ADR-1035), test units, the separate shadow job, and the whole suite after each merge end with the step that replaces them. The approval by work records, the landing of ten, the halving, the guard, and the release and distribution checks (ADR-1162) stay. Until such a step lands, the older records hold unchanged; that step's change amends them.
 
 ## How long it takes
 
-Five minutes is a direction and not a line. These are medians in minutes, replayed for 106 real pull requests with every step below done. The plan, 0.4 minutes, comes on top:
+Five minutes is a direction and not a line. No pull request of the replay came under it. These are minutes, median and p90, replayed for 106 real pull requests with ten whole runs a day: four on `main` and six for releases. The plan, 0.4 minutes, comes on top. The same 106 took 152 and 248 minutes in fact.
 
-| Runners | Check | Landing | Both | Both with twice the pull requests |
-| ------- | ----- | ------- | ---- | --------------------------------- |
-| 20      | 8.3   | 5.3     | 15.4 | 124.8                             |
-| 40      | 4.5   | 4.6     | 9.4  | 12.5                              |
+| Runners | What is done                           | Check      | Landing    | Both       | Within 10 minutes |
+| ------- | -------------------------------------- | ---------- | ---------- | ---------- | ----------------- |
+| 20      | Every step                             | 9.0, 22.9  | 8.9, 30.1  | 21.6, 47.3 | 28 of 106         |
+| 20      | Step 4, the recorder's gaps still open | 14.4, 35.0 | 16.3, 51.0 | 41.8, 78.7 | 21 of 106         |
+| 40      | Every step                             | 4.5, 7.8   | 5.0, 8.9   | 9.4, 16.3  | 59 of 106         |
+| 40      | Step 4, the recorder's gaps still open | 5.0, 8.4   | 5.0, 9.7   | 10.4, 18.2 | 45 of 106         |
 
 The jobs of two real landings were also run on GitHub. With runners free, the tests of one at the median took 2.5 minutes and of one at p75 3.3, beside 80 seconds of fast checks and about three minutes of the typed lint rule. One unsplit file took 4.8.
 
-- **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 5 minutes on either number of runners. How long reviews alone take was not measured.
-- **Why both together stay over five.** Both the check and the landing pay a plan, half a minute of set-up, and then the longest job, which is the typed lint rule, a part of the ADE, or the build with the tests that read it.
+- **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 5 minutes on 40 runners and 9 on 20. How long reviews alone take was not measured.
+- **Why both together stay over five.** Both the check and the landing pay a plan, half a minute of set-up, and then the longest job, which is the typed lint rule, a part of the ADE, or the build with the tests that read it. On 20 runners they also wait for one.
 - **What going lower would lose.** Without the check of the joined tree, the duplicate number, the type error, and the count of two weeks that only a joined tree showed would have reached `main`. Without the function records of child processes, defects behind a spawned command line would.
-- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests. 40 do. GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
-- **After step 4, with the recorder's gaps still open,** both together take 23.0 minutes on 20 runners and 10.1 on 40.
+- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests: both together then take a median of 179 minutes. On 40 they take 13.8. GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
+- **Releases.** A whole run takes a median of 19 minutes on 20 runners and 7 on 40.
 
 ## What it catches and what it misses
 
-- **Two weeks of real failures.** Of 226 failures of a test that a change repaired, 202 would rerun. Of the other 24, 22 are unsteady tests, one is a link the documentation check finds, and one is a function that moved after the failure. No defect is known to be missed. Zero in 202 still allows a rate up to 1.5% (95%).
+- **Two weeks of real failures.** Of 228 failures of a test that a change repaired, 203 would rerun. Of the other 25, 22 are unsteady tests and one is a link the documentation check finds. **Two are real defects the replay misses:** `work-move` and `terminal-turn-end-deadline-steps`. The replay knows only which functions a test runs today, and both functions that broke them have since moved or gone. By the stack of one and the code of the other, those tests ran the changed function, so a record of that week would have named them. That is read, not measured. Step 3 measures it before any test is skipped.
+- **How sure that is.** The failures come from few changes, so runs are counted: 2 of 114 missed allows a rate up to 5.4% (95%).
 - **Later than today, up to six hours:** a defect that depends on time, on load, or on an input the recorder does not see. 52 of 77 failures of unsteady tests would have shown only in a whole run.
 - **Not judged here:** defects the present suite does not catch either.
 
@@ -65,16 +75,16 @@ The jobs of two real landings were also run on GitHub. With runners free, the te
 
 Each step is one or a few pull requests, measured before the next. The [roadmap](../../../../roadmap/operations/test-and-merge-flow.md) has the conditions.
 
-1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the longest files, and stop running the ADE's Vitest tests twice.
+1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice, and cut its browser suites into twelve parts.
 2. The landing that merges itself, early requests, and the whole suite on `main` every six hours.
-3. Proofs by functions, in shadow. They skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. One miss starts the count again.
+3. Proofs by functions, in shadow. Only the six-hour runs on `main` record, so no pull request, landing, or release gets slower. They skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. What counts as repaired or unsteady is settled before anyone sees the marks. One miss starts the count again.
 4. Proofs decide. The old holds, units, and shadow leave in the same change.
 5. The recorder sees child processes. Then the ADE's scenes get proofs.
 6. Overlapping tests are judged one by one, in their own reviewed changes. A test goes only when every fault planted in what it runs is still caught by another. No test is deleted or loosened before.
 
 ## Alternatives
 
-- **Keep results by files read alone.** It is simpler and was right in 264,456 of 264,457 comparisons, and that one test is unsteady. But it keeps 12% of the time in real runs, 31% without gaps, because of the barrels.
+- **Keep results by files read alone.** It is simpler. But the 99 runs compared held only four failed test files, and it would have kept one of them as passed, an unsteady one, so they prove little. And it keeps 12% of the time in real runs, 31% without gaps, because of the barrels.
 - **Import past the barrels.** 3,451 seconds become 2,668, and nine test files break.
 - **More workers, a memory disk, Arm, newer Node, huge pages, Vitest 5.** None gained more than the difference between two runners. Vitest 5 may come later by itself.
 - **Merge first and revert.** `main` would break for everyone, and other teams' reverts found only part of the causes.
@@ -86,7 +96,7 @@ The evidence page has versions, dates, links, and prices.
 ## Consequences
 
 - The recorder and the comparison become part of what guards `main`. A fault in them can pass a defect for up to six hours. Decisions 2, 4, and 10 and the matrix of planted changes hold that risk.
-- Recording functions makes a test file up to a third slower.
+- Recording functions makes a test file up to a third slower. From step 4 that falls on the few tests a check runs.
 - About 13,000 lines of scripts and 17,000 of their tests run the present flow. Step 4 removes more than it adds, or its review says why not.
 - **Rollback.** A repository variable turns proofs off, and every check runs the whole suite again. It needs no commit.
 

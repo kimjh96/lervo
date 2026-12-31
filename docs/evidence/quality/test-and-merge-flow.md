@@ -5,16 +5,17 @@ Scope: the measurements behind [ADR-1183](../../decisions/operations/services/me
 
 ## What the flow costs today
 
-**From the last fix to `main`.** 117 merged pull requests, 2026-12-30T00:00Z to 2026-12-31T13:45Z:
+**From the last fix to `main`.** 117 pull requests merged from 2026-12-30T13:11Z to 12-31T13:45Z. The list holds the newest 150 merges, so it lacks 50 of the 162 since 2026-12-30T00:00Z. The start is the last commit or the opening, whichever is later, as in the replay:
 
-| Part                              | Median | p90     | Counted |
-| --------------------------------- | ------ | ------- | ------- |
-| Last fix to passed checks         | 1.24 h | 2.15 h  | 110     |
-| Landing request to `main`         | 1.44 h | 2.86 h  | 108     |
-| Opened to merged, review included | 3.81 h | 10.38 h | 117     |
-| Last push to landing request      | 63 min | 137 min | 108     |
+| Part                                                    | Median | p90     | Counted |
+| ------------------------------------------------------- | ------ | ------- | ------- |
+| Last fix to passed checks                               | 0.96 h | 1.69 h  | 106     |
+| Landing request to `main`                               | 1.36 h | 2.67 h  | 106     |
+| Both, without the time between the pass and the request | 2.53 h | 4.14 h  | 106     |
+| Last fix to `main`, review included                     | 2.85 h | 5.24 h  | 117     |
+| Opened to merged, review included                       | 3.81 h | 10.38 h | 117     |
 
-The third row holds the review and the wait for the check, which today must pass before anyone may ask. A pull request took a median of 2 runs, a p90 of 4, and at most 9. The window holds waits from before #3192.
+From the last commit alone, passing took 1.24 and 2.15 hours (110), because half of the pull requests were opened after it. A pull request took a median of 2 runs, a p90 of 4, and at most 9. The window holds waits from before #3192.
 
 **Where the runners go.** From 2026-12-29T23:30Z to 2026-12-30T23:30Z the Linux jobs took 27,773 of the 28,800 minutes that 20 runners have: pull requests 22,662, landings 2,956, `main` 2,155. By work, tests of pull requests took 53%, their ADE jobs 18%, tests of landings 7%, lint 6%, tests of `main` 5%, ADE jobs of landings 3%, and builds 3%.
 
@@ -55,29 +56,39 @@ What each of the 361 merges since 2026-12-28 has to run, in seconds of file time
 | The modules its imports reach by name, barrels looked through | 2,668 | 6,335 | 8,172 | 1,305                          |
 | The functions it ran, and what it read besides modules        | 827   | 4,379 | 8,228 | 599                            |
 
-388 files with 4,334 seconds have an input the recorder cannot see, almost always a child process that started without it: a provider fixture, `ps`, a shell, or Git inside the repository. Until those gaps close, such a file runs when a package it touches changes. The medians are then 5,750 seconds by files read and 4,481 by functions.
+388 files with 4,334 seconds have an input the recorder cannot see, almost always a child process that started without it: a provider fixture, `ps`, a shell, or Git inside the repository. Until those gaps close, such a file runs when a package it touches changes. The medians are then 5,750 seconds by files read and 4,481 by functions. The table leaves out source files that a test reads as text, as ADR-1183 counts them. With them the median by functions is 829.
 
 ## What would have been caught
 
-**Two weeks of failures.** 5,510 Code quality runs from 2026-12-17 to 12-31, 231 with a failed test: 131 repaired by a later change, 72 that passed again unchanged, 16 of another cause, and 12 unknown. They hold 329 pairs of a run and a failed file that still exists.
+**Two weeks of failures.** 5,510 Code quality runs from 2026-12-17 to 12-31, 231 with a failed test: 131 repaired by a later change, 72 that passed again unchanged, 16 of another cause, and 12 unknown. They hold 329 pairs of a run and a failed file that still exists. The script called a failure repaired only when the repair touched a file the failed test had read. So the 26 pairs left over were read one by one as well, and two of them are real and moved to the first row.
 
 | Verdict of the failure     | Pairs | Rerun by files read | Rerun by functions |
 | -------------------------- | ----- | ------------------- | ------------------ |
-| Repaired by a later change | 226   | 207                 | 202                |
+| Repaired by a later change | 228   | 209                 | 203                |
 | Passed again unchanged     | 77    | 31                  | 25                 |
-| Other cause or unknown     | 26    | 13                  | 8                  |
+| Other cause or unknown     | 24    | 11                  | 8                  |
 
-The 24 repaired pairs that functions would not rerun were read one by one:
+The 25 repaired pairs that functions would not rerun:
 
 - 22 are tests that fail now and then on several branches that share no change: `knowledge-host-resident-newer-schema`, `workspace-start-command` (`ENOTEMPTY`), `checkout-changed-files`, `loop-owner-deadline`, `terminal-memory-meter`, `managed-deliberation`, `query-read-observation`, and one race each in `supervision-process-recovery` and `conversation-closed-lease`.
 - 1 is a missing back link, which the documentation check finds on every tree.
-- 1 is real, `work-move` (`this.ports.handsOut is not a function`). The function moved to another file after that failure, and the replay knows only today's places. A record of the same week would have named it. That is an inference, not a measurement.
+- **2 are real, and the replay misses them.** It knows only which functions a test runs today.
+  - `work-move` (run 50397060921, `this.ports.handsOut is not a function`). Its stack names `dueAfterCutOffs`, which that change edited in place. The function has since moved.
+  - `terminal-turn-end-deadline-steps` (run 51790770819). The change edited `preTurnTips`, which `turnAuthoredFiles` always called and this test runs. The function is gone today.
+  - A record of the same week would have named both. That follows from the stack and the code, and is not a measurement.
 
-So the replay shows no missed defect in 202 to 203 caught. With no miss among 202, the true rate can still be up to 1.5% (95%).
+One more real failure, `custom-properties` (run 50757476129), was repaired in `dock-room.ts`, a source file the test reads as text. The first replay looked only at functions and missed it. With text included, as decision 1 of ADR-1183 says, it reruns, and it stands among the 203.
+
+Of the 24 pairs of another or unknown cause, 16 would not rerun:
+
+- 11 show the same failing test on 2 to 16 branches: `knowledge-host-resident-newer-schema` (16), `checkout-changed-files` (13), `loop-health` and `resident-full-cycle` (6 each), `long-stage-upgrade-yield` (3, two pairs), `knowledge-freshness-gate` (3, two pairs), `coordination-initialization-lock` (3), `canonical-integration-upgrade-yield` and `terminal-session-start-knowledge` (2 each).
+- 5 were seen once and stay unknown: `resident-wake-fence` twice (a clock ten seconds off, a timeout), `workspace-room-running` (`EEXIST`), `source-fingerprint` (a timeout), and `checkout-kept-index` (a file rewritten within one second). None of those changes edited a function the test runs today.
+
+The 203 come from 112 runs, so they are not independent. Counted by runs, 2 of 114 missed, which allows a true rate up to 5.4% (95%).
 
 **Failures beside the tests.** Of 348 failed jobs, 155 are merge conflicts with `main`, about 42 documentation checks, 28 lint, convention, and length checks, 65 ADE browser suites, 32 ADE checks, 12 release attestations, and 10 builds. The new flow runs the same checks. Failures that only a joined tree showed were one test (a count of validators, rerun by files read) and checks of the whole tree: a duplicate decision number, a back link, a document over its bound, a folder of 25 files, function length, conventions, a missing release intent, and one type error. Six landings failed on a test, and all six tests passed on the same heads later.
 
-**Results kept across branches.** 99 runs of 2026-12-29T18:50Z to 12-31 with complete ledgers hold 264,457 results. Each was compared with the last ten passed runs of any branch by the bytes of its recorded inputs. One result would have been kept although the run failed: `resident-full-cycle.test.ts` on `lervo/release-ade`, a test that also failed and passed on unchanged trees. The official shadow, which keeps results only within one branch and 24 hours, had no false reuse in 100 reports and 268,724 results.
+**Results kept across branches.** 99 runs of 2026-12-29T18:50Z to 12-31 with complete ledgers hold 264,457 results. Each was compared with the last ten passed runs of any branch by the bytes of its recorded inputs. Only four of these results are failures, and one of the four would have been kept as passed: `resident-full-cycle.test.ts` on `lervo/release-ade`, a test that also failed and passed on unchanged trees. Four are too few to say how often reuse hides a failure. The official shadow, which keeps results only within one branch and 24 hours, had no false reuse in 100 reports and 268,724 results.
 
 | Rule                                                           | Time kept |
 | -------------------------------------------------------------- | --------- |
@@ -135,24 +146,35 @@ Versions, dates, and prices come from the linked pages, read on 2026-12-31. An u
 
 ## Replay of the new flow
 
-`flow3.py` replays the pushes and landing requests of 106 merged pull requests, 2026-12-30T11Z to 12-31T13Z. Runners are given first come, first served, and to a landing first. The set-up of 35 seconds, the rate of 1.65 seconds of file time a second, the fast checks, and the build are the ones measured in the next section. A test job aims at two minutes. The plan, 0.4 minutes, is left out. A file longer than 90 seconds is taken as split and the ADE as 12 parts; neither is done. With the whole suite and no cancelling of overtaken pushes, an earlier form gave 84 minutes from request to `main`, and the day had 86.
+`flow5.py` replays the pushes and landing requests of 106 merged pull requests, 2026-12-30T11Z to 12-31T13Z. The set-up of 35 seconds, the rate of 1.65 seconds of file time a second, the fast checks, and the build are the ones measured in the next section. A test job aims at two minutes. The plan, 0.4 minutes, is left out.
+
+- **Runners** are given first come, first served. An earlier form of this page gave them to landings first, but we know of no GitHub setting that does so.
+- **Ten whole runs a day** compete with the rest: four on `main`, and six for releases, since 14 releases were tagged in 2.3 days.
+- **Work of step 1 that is not done yet:** the six files over 90 seconds are taken as split, and the ADE as 12 parts. The last four rows leave both out but for the two longest files.
 
 Minutes, median and p90, TypeScript 7 in the build:
 
-| What runs                            | Runners | Check        | Request to `main` | Both, without review |
-| ------------------------------------ | ------- | ------------ | ----------------- | -------------------- |
-| Whole suite                          | 20      | 113.8, 231.9 | 17.1, 21.9        | 129.0, 251.2         |
-| Whole suite                          | 40      | 10.0, 24.6   | 8.7, 14.6         | 19.9, 34.1           |
-| By files read, gaps open             | 20      | 35.1, 91.3   | 9.5, 17.8         | 48.1, 102.6          |
-| By files read, gaps open             | 40      | 6.0, 10.2    | 5.9, 9.7          | 12.0, 18.0           |
-| By functions, gaps open              | 20      | 13.4, 47.8   | 7.8, 17.2         | 23.0, 62.4           |
-| By functions, gaps open              | 40      | 5.0, 8.2     | 5.0, 8.6          | 10.1, 15.3           |
-| By functions, gaps closed            | 20      | 8.3, 21.7    | 5.3, 13.0         | 15.4, 30.7           |
-| By functions, gaps closed            | 40      | 4.5, 6.9     | 4.6, 8.0          | 9.4, 13.4            |
-| The same with TypeScript 5           | 20      | 10.3, 28.2   | 6.2, 14.8         | 18.3, 40.1           |
-| The same with TypeScript 5           | 40      | 5.0, 7.6     | 5.0, 9.1          | 10.1, 14.5           |
-| Gaps closed, twice the pull requests | 20      | 114.1, 201.1 | 11.0, 16.7        | 124.8, 212.8         |
-| Gaps closed, twice the pull requests | 40      | 5.9, 14.6    | 5.9, 10.3         | 12.5, 23.3           |
+| What runs                             | Runners | Check       | Request to `main` | Both, without review | Within 10 |
+| ------------------------------------- | ------- | ----------- | ----------------- | -------------------- | --------- |
+| Whole suite                           | 20      | 53.6, 133.1 | 81.0, 166.5       | 127.1, 287.8         | 1         |
+| Whole suite                           | 40      | 10.4, 19.4  | 9.6, 26.0         | 22.1, 40.2           | 8         |
+| By files read, gaps open              | 20      | 19.0, 43.7  | 26.5, 66.8        | 52.4, 106.7          | 18        |
+| By files read, gaps open              | 40      | 6.0, 10.3   | 6.0, 11.7         | 12.4, 21.5           | 31        |
+| By functions, gaps open               | 20      | 14.4, 35.0  | 16.3, 51.0        | 41.8, 78.7           | 21        |
+| By functions, gaps open               | 40      | 5.0, 8.4    | 5.0, 9.7          | 10.4, 18.2           | 45        |
+| By functions, gaps closed             | 20      | 9.0, 22.9   | 8.9, 30.1         | 21.6, 47.3           | 28        |
+| By functions, gaps closed             | 40      | 4.5, 7.8    | 5.0, 8.9          | 9.4, 16.3            | 59        |
+| Gaps closed, twice the pull requests  | 20      | 70.9, 120.1 | 111.0, 240.3      | 179.4, 351.5         | 17 of 212 |
+| Gaps closed, twice the pull requests  | 40      | 5.9, 14.2   | 6.6, 17.5         | 13.8, 29.5           | 56 of 212 |
+| Gaps open, ADE and long files uncut   | 20      | 16.2, 38.1  | 18.3, 56.5        | 42.2, 86.8           | 19        |
+| Gaps open, ADE and long files uncut   | 40      | 6.0, 10.7   | 5.8, 14.3         | 12.8, 24.7           | 36        |
+| Gaps closed, ADE and long files uncut | 20      | 10.7, 26.4  | 11.9, 29.1        | 24.9, 52.5           | 24        |
+| Gaps closed, ADE and long files uncut | 40      | 4.8, 10.7   | 5.2, 13.7         | 11.2, 23.5           | 48        |
+
+- **Under five minutes:** 0 of 106 in every row.
+- **If landings could go first** on 20 runners, with gaps closed: check 10.6, landing 6.0, both 19.1 and 39.0.
+- **A whole run** takes a median of 19 minutes and at most 26 on 20 runners with gaps closed, 20 and 43 with gaps open, and 7 and 11 on 40. The own checks of release candidates took 10 to 59 minutes for the command line and 39 to 199 for the ADE in the two weeks.
+- **What the record of step 3 costs.** Tests chosen by files read stand for today's units here. On 20 runners, both together take 40.6 minutes without the record at a rate of 2.0, and 39.3 when only the whole runs record; at 1.83 it is 49.0 and 45.0. So recording in the whole runs costs nothing this replay can show. If every run recorded, at 1.65, it would be 63.1.
 
 ## The new flow, run whole
 
@@ -175,6 +197,6 @@ Minutes, median and p90, TypeScript 7 in the build:
 ## Limits
 
 - The function record saw only the test's own process. Child processes that run product code count as gaps.
-- The replay holds two days. It knows today's reach of each test, not the reach on the day of the change.
+- The replay holds two days. It knows today's reach of each test, not the reach on the day of the change. That is why it misses two real failures.
 - The verdicts "passed again unchanged" come from reruns of the same tree or from the same failure on branches without a common change.
-- The recordings, scripts, and raw answers are in `~/.lervo/audits/haru/pli_15362293/` on the owner's Mac.
+- The recordings, scripts, and raw answers are in `~/.lervo/audits/haru/pli_15362293/` on the owner's Mac. Bora counted the times, the failures, and the replay again in `~/.lervo/audits/bora/flow-fa3d/`.
