@@ -1,10 +1,22 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { applyAppended, type ConversationWindow } from "./window";
+import { applyAppended, type ConversationWindow, settled } from "./window";
 
 const CODE = "room_rejoin_failed";
 const saysSo = (item: ConversationItem | undefined): boolean =>
   item?.kind === "lervo_notice" && item.code === CODE;
+
+/**
+ * What a lane holds without a gap: its items before the first line that says some could not be read.
+ * The page that is read after all goes on from there, and brings what the gap left out.
+ */
+export function beforeFailedRead(window: ConversationWindow): ConversationWindow {
+  const gap = window.items.findIndex(saysSo);
+  if (gap === -1) return window;
+  const { arrivedLater: _past, attaching: _read, ...held } = settled(window);
+  const items = held.items.slice(0, gap);
+  return { ...held, items, hasLater: false, ...(gap === 0 ? {} : { attaching: true }) };
+}
 
 /**
  * The lane after its newest page could not be read, with a line that says so where the items it

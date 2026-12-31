@@ -24,6 +24,7 @@ import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import type { SessionTarget } from "./session-target";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
+import { newestShownAt } from "./start-points";
 import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
@@ -260,7 +261,9 @@ export class ConversationController implements ConversationSource {
   /** Lets no item join the rows shown until the newest page tells that it follows them. */
   private attaching(): void {
     this.hold.set(({ window }) =>
-      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
+      window.items[0]?.itemId === FIRST_MESSAGE_ID
+        ? {}
+        : { window: applyAttaching(window, newestShownAt()) },
     );
   }
 

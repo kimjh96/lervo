@@ -6,6 +6,8 @@ import { useWorkspaceStore } from "../../workspaces/model";
 import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
+import { LaneLanding } from "./lane-landing";
+import { LanePages, type ReadLanePage } from "./lane-pages";
 import { rowsBegun } from "./live-append";
 import { MemberAttaches } from "./member-attaches";
 import { MemberLanes, type RoomMember } from "./member-lanes";
@@ -13,15 +15,9 @@ import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
-import { StartPoints } from "./start-points";
+import { newestShownAt, StartPoints } from "./start-points";
 import { useConversationStore } from "./store";
-import {
-  applyAppended,
-  applyAttaching,
-  applyPage,
-  type ConversationWindow,
-  emptyWindow,
-} from "./window";
+import { applyAppended, applyAttaching, applyReaderAtLiveEnd, emptyWindow } from "./window";
 
 /** Whether the session host reports the session running: known, and not ended. */
 function running(sessionId: string): boolean {
@@ -55,7 +51,12 @@ export class RoomMembers {
   private readonly again = new Set<string>();
   /** Where the words of each session that starts while the conversation shows go on from. */
   private readonly starts = new StartPoints();
-  private readonly pages: PageReader;
+  private readonly reader: PageReader;
+  private readonly landing: LaneLanding;
+  /** Whether the person stands at the live end, which decides what a full lane drops. */
+  private live = useConversationStore.getState().window.readBack !== true;
+  /** Reads the lanes' history, before and after what they hold. */
+  readonly pages: LanePages;
   /** Every lane's streamed text, by room ID (`<session>:<item>`), so one frame updates them once. */
   private readonly deltas: DeltaBuffer;
   private closed = false;
@@ -78,8 +79,18 @@ export class RoomMembers {
       for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
         this.arrive(sessionId, itemIds);
     }, nextFrame);
-    this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
-    useRoomStore.setState({ leadAgentId, members: {}, opening: new Set() });
+    this.reader = new PageReader(client, pagesNameSequence, () => this.deltas.release());
+    const read: ReadLanePage = (sessionId, side, anchor) =>
+      this.reader.read(sessionId, side, anchor);
+    this.landing = new LaneLanding(read, this.lanes);
+    this.pages = new LanePages(this.lanes, read, () => !this.closed);
+    useRoomStore.setState({
+      leadAgentId,
+      members: {},
+      opening: new Set(),
+      earlierFailure: null,
+      latestFailure: null,
+    });
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
@@ -124,6 +135,12 @@ export class RoomMembers {
     return undefined;
   }
 
+  /** Takes where the person stands, as the lead's window does (`applyReaderAtLiveEnd`). */
+  readerAtLiveEnd(live: boolean): void {
+    this.live = live;
+    this.lanes.changeEach((window) => applyReaderAtLiveEnd(window, live));
+  }
+
   close(): void {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
@@ -137,6 +154,8 @@ export class RoomMembers {
       arrived: new Set(),
       grownAt: {},
       opening: new Set(),
+      earlierFailure: null,
+      latestFailure: null,
     });
   }
 
@@ -149,6 +168,7 @@ export class RoomMembers {
       this.members.delete(known.sessionId);
       this.attaches.drop(known.sessionId);
       this.shown.delete(known.sessionId);
+      this.landing.forget(known.sessionId);
       this.starts.forget(known.sessionId);
       this.waitOnlyFor((sessionId) => sessionId !== known.sessionId);
       void this.client
@@ -245,21 +265,22 @@ export class RoomMembers {
     const ran = running(sessionId);
     /** Whether the session ended since it was asked for its attach. */
     let ended = false;
-    if (!unbroken && this.lanes.windowOf(sessionId) !== undefined)
-      this.lane(member, (lane) => ({ ...lane, window: applyAttaching(lane.window) }));
+    if (!unbroken)
+      this.lanes.change(sessionId, (window) => applyAttaching(window, newestShownAt()));
     try {
       // A running session attaches at once, even before its status report arrives.
       if (!unbroken) await this.attaches.ask(sessionId, () => this.sendAttach(member, ran));
-      const page = await this.pages.read(sessionId, "latest").finally(() => {
+      const landing = await this.landing.read(sessionId).finally(() => {
         ended = !this.attaches.has(sessionId);
       });
       this.lanes.read(sessionId);
       // A stored page comes from the index of a session that does not run.
-      if (page.stored === true) this.attaches.drop(sessionId);
+      if (landing.page.stored === true) this.attaches.drop(sessionId);
       else this.attaches.read(sessionId);
-      this.land(member, applyPage(emptyWindow, page, "latest"), page.stored === true);
+      this.land(member, landing);
       // A live page after a refused attach: the session started between the two.
-      if (page.stored !== true && this.attaches.isRefused(sessionId)) this.again.add(sessionId);
+      if (landing.page.stored !== true && this.attaches.isRefused(sessionId))
+        this.again.add(sessionId);
     } catch (failure) {
       this.lanes.read(sessionId);
       const code = failureCode(failure);
@@ -278,16 +299,18 @@ export class RoomMembers {
   }
 
   /**
-   * Shows `window`, the member's newest page. What a session that started in the open conversation
-   * said since arrives; its history, and what a new connection or a resync brings back, does not.
+   * Shows the member's newest page (`LaneLanding`). What a session that started in the open
+   * conversation said since arrives; its history, and what a new connection or a resync brings
+   * back, does not.
    */
-  private land(member: RoomMember, window: ConversationWindow, stored: boolean): void {
+  private land(member: RoomMember, landing: Awaited<ReturnType<LaneLanding["read"]>>): void {
     if (!this.isFollowed(member)) return;
     const { sessionId } = member;
     const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+    const window = this.landing.land(sessionId, before, landing, this.live);
     const said = this.starts.take(sessionId, before, window);
     this.lanes.update(member, (lane) => ({ ...lane, window }), stillOpens() ? [] : said);
-    if (stored) this.starts.rest(sessionId, window);
+    if (landing.page.stored === true) this.starts.rest(sessionId, window);
   }
 
   /**
@@ -328,7 +351,7 @@ export class RoomMembers {
     const member = this.members.get(message.sessionId);
     if (member === undefined) return;
     if (message.kind === "conversation.delta" || message.kind === "conversation.appended")
-      this.pages.hear(message);
+      this.reader.hear(message);
     if (message.kind === "session.resync_required") this.attach(member);
     else if (message.kind === "conversation.delta")
       this.deltas.add(`${member.sessionId}:${message.itemId}`, message.append);

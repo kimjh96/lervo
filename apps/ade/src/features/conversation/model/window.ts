@@ -42,6 +42,12 @@ export interface ConversationWindow {
    */
   readonly arrivedLater?: string;
   /**
+   * Until when a window that says more exists later holds all its session said, when that is past
+   * its last item: the time of the first item it did not take, or of the newest row shown as the
+   * window was attached to again. The other sessions' rows show up to there (`timelineSpan`).
+   */
+  readonly heldUntil?: number;
+  /**
    * The whole text of each item streamed text grew, by item ID. It stands beside `items`, which
    * stay the same while an agent writes, so what is worked out from the rows (their order, their
    * speakers, the list's layout) waits for a row to arrive or change, whatever the window holds
@@ -181,8 +187,14 @@ function afterPage(
  * Marks that the window's session is being attached to again, until `applyLatest`. An empty window
  * has no row a new item could wrongly follow, and one with more later joins none anyway.
  */
-export function applyAttaching(window: ConversationWindow): ConversationWindow {
-  return window.items.length === 0 || window.hasLater ? window : { ...window, attaching: true };
+export function applyAttaching(
+  window: ConversationWindow,
+  /** When the newest row the conversation shows was said. */
+  shownUntil?: number,
+): ConversationWindow {
+  if (window.items.length === 0 || window.hasLater) return window;
+  const heldUntil = shownUntil === undefined ? {} : { heldUntil: shownUntil };
+  return { ...window, attaching: true, ...heldUntil };
 }
 
 /**
@@ -288,7 +300,8 @@ function atLiveEnd(
   const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
   if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };
   const joined = [...items, ...fresh.slice(0, room)];
-  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
+  const heldUntil = (fresh[room] ?? newest).createdAtMs;
+  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId, heldUntil };
 }
 
 /**
