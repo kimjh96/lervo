@@ -13,6 +13,12 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 export const TERMINAL_HOOK_BUDGET_MS = 15_000;
 
 /**
+ * How long one Git process may take to say where a checkout belongs, when a hook asks. A hook asks
+ * for several checkouts, some more than once, inside its own limit; the Git hooks' gate has less.
+ */
+export const HOOK_GIT_ANSWER_LIMIT_MS = 2_000;
+
+/**
  * How long one store write of the pre-tool hook waits for another writer of the event store. The
  * wait blocks the hook's thread, so its deadline cannot fire during it: a few such waits must fit
  * in the hook's time together (ADR-0855).

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3517270ca5f394cd97d90a70"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Shorten the time a claim of a new path holds the workforce lock: it reads each live workspace once and no removed one."

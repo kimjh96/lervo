@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
+Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (the room a prompt has for rules not yet received, and that it always holds one whole rule), [ADR-0956](../../../coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md) (a prompt without room names the note on an ended command and brings it later)
 Related: [ADR-0919](0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (the same bound for a session start), [ADR-1046](1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (the rules that end a prompt's answer), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#the-end-of-each-prompt-and-tool-answer), `pli_b00bf7c4a33a98d3d5881f9e`
 
 ## Context

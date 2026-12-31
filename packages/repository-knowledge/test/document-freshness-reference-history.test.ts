@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runDocumentFreshnessChecks } from "../src/document-freshness-checks.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
 import { documentFreshnessFinding } from "../src/document-freshness-finding.js";
-import { neverTrackedReferenceTargets } from "../src/document-freshness-reference-history.js";
+import { referenceTargetHistory } from "../src/document-freshness-reference-history.js";
 import {
   documentFreshnessReferences,
   freshnessReferenceMissing,
@@ -68,10 +68,13 @@ const absentOracle = {
   topLevel: () => true,
 };
 
+const askHistory = (input: Omit<Parameters<typeof referenceTargetHistory>[0], "assembledCommit">) =>
+  referenceTargetHistory({ assembledCommit: null, ...input });
+
 describe("never-tracked reference targets (ADR-0558)", () => {
   it("separates removed targets from targets the repository never contained", async () => {
     const { root, head } = await repository();
-    const neverTracked = await neverTrackedReferenceTargets({
+    const { neverTracked } = await askHistory({
       root,
       head,
       targets: [
@@ -107,52 +110,58 @@ describe("never-tracked reference targets (ADR-0558)", () => {
     git(root, "commit", "-q", "-m", "remove both");
     const head = git(root, "rev-parse", "HEAD").trim();
     expect(
-      await neverTrackedReferenceTargets({
+      await askHistory({
         root,
         head,
         targets: ["root-only/file.ts", "merge-only/", "fixtures/never.json"],
       }),
-    ).toEqual(new Set(["fixtures/never.json"]));
+    ).toMatchObject({ neverTracked: new Set(["fixtures/never.json"]), undecided: new Set() });
   });
 
-  it("treats every target as tracked when history cannot answer", async () => {
+  it("counts a path Git cannot take as tracked, without asking", async () => {
     const { root, head } = await repository();
-    // A path git cannot take literally is never asked, so it keeps today's behaviour.
-    expect(
-      await neverTrackedReferenceTargets({ root, head, targets: ["../outside.md", "/abs.md"] }),
-    ).toEqual(new Set());
-    // A missing revision fails the lookup as a whole.
-    expect(
-      await neverTrackedReferenceTargets({
-        root,
-        head: "0".repeat(40),
-        targets: ["fixtures/sample-input.json"],
-      }),
-    ).toEqual(new Set());
+    expect(await askHistory({ root, head, targets: ["../outside.md", "/abs.md"] })).toEqual({
+      neverTracked: new Set(),
+      undecided: new Set(),
+      health: { status: "read", waitingDocuments: 0 },
+    });
+  });
+
+  it("decides nothing when Git does not answer (ADR-1152)", async () => {
+    const { root, head } = await repository();
     const plain = await mkdtemp(resolve(tmpdir(), "lervo-reference-history-nogit-"));
     roots.push(plain);
-    expect(
-      await neverTrackedReferenceTargets({
-        root: plain,
-        head,
-        targets: ["fixtures/sample-input.json"],
-      }),
-    ).toEqual(new Set());
+    for (const at of [
+      { root, head: "0".repeat(40) },
+      { root: plain, head },
+    ])
+      expect(await askHistory({ ...at, targets: ["fixtures/sample-input.json"] })).toEqual({
+        neverTracked: new Set(),
+        undecided: new Set(["fixtures/sample-input.json"]),
+        health: {
+          ...{ status: "unavailable", waitingDocuments: 0 },
+          ...{ reasonCode: "freshness_path_history_unreadable", detail: "128" },
+        },
+      });
   });
 
-  it("treats every target as tracked in a shallow clone", async () => {
+  it("treats every target as tracked in a shallow clone, and says that it is one", async () => {
     const { root } = await repository();
     const shallow = await mkdtemp(resolve(tmpdir(), "lervo-reference-history-shallow-"));
     roots.push(shallow);
     git(shallow, "clone", "-q", "--depth", "1", `file://${root}`, "clone");
     const clone = resolve(shallow, "clone");
     expect(
-      await neverTrackedReferenceTargets({
+      await askHistory({
         root: clone,
         head: git(clone, "rev-parse", "HEAD").trim(),
         targets: ["fixtures/sample-input.json", "v2/live/engine.py"],
       }),
-    ).toEqual(new Set());
+    ).toEqual({
+      neverTracked: new Set(),
+      undecided: new Set(),
+      health: { status: "shallow", waitingDocuments: 0 },
+    });
   });
 
   it("marks only path mentions, never Markdown links, as never tracked", () => {

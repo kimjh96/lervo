@@ -26,7 +26,8 @@ import { committedFiles, revision } from "./knowledge-store-view-git.js";
 import { isKnowledgeSetupPath, uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
-export const KNOWLEDGE_PROPOSAL_AGE_MS = 7 * 24 * 60 * 60_000;
+export const KNOWLEDGE_PROPOSAL_AGE_DAYS = 7;
+const KNOWLEDGE_PROPOSAL_AGE_MS = KNOWLEDGE_PROPOSAL_AGE_DAYS * 24 * 60 * 60_000;
 
 export type DocumentProposalDeclineReason = "out_of_scope" | "incorrect" | "superseded";
 

@@ -13,7 +13,7 @@ use crate::lifecycle::{Role, STOP_DEADLINE};
 use crate::messages;
 use crate::native::FirstInput;
 use crate::registry::BetweenRuns;
-use crate::session::{Command, Renewal};
+use crate::session::{Command, Renewal, SessionHandle};
 
 /// How long the core may take to prepare the next start. The turn waits for it, and goes to the
 /// provider that runs once it is over.
@@ -77,10 +77,12 @@ impl<C: Core> Host<C> {
             Renewal::Stopped => Err(outcome::ENDED),
             Renewal::Late => Err(outcome::NOT_ENDED),
         };
-        if left.is_ok() {
-            self.start_as(&request, &launch, role, FirstInput::Other)
-                .await;
-        }
+        let next = if left.is_ok() {
+            let start = self.start_silent(&request, &launch, role, FirstInput::Other);
+            start.await.1
+        } else {
+            None
+        };
         // From here the next run takes what comes, or nothing does.
         let between = self.registry().renewing.take();
         let written = between.map(|between| between.words).unwrap_or_default();
@@ -94,10 +96,12 @@ impl<C: Core> Host<C> {
             }
         };
         left.words.extend(written);
-        // Handed over under the lock, so no turn that comes later is given first.
-        match self.running_session(session) {
+        // Handed over at once, before what was kept is shown and its file saved, so no turn that
+        // comes later is given first.
+        match next.filter(SessionHandle::is_running) {
             Some(handle) => {
                 left.go_on(&handle).await;
+                self.show_kept(session, &handle).await;
                 outcome::RENEWED
             }
             None => {

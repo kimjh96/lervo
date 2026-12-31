@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_133f9a4081b072be6fb9a756"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge commits that a turn made in another checkout against the owner rules, and show how many commits no check looked at."
