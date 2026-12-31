@@ -1,44 +1,64 @@
-/* A mention pill: its tone's color over a tint of it. A backed name rests at 14% and deepens to 24%
-   under the pointer and while its popover is open (Mira's mockup, pli_9c40afe0). An unsent name
-   stays at 10% and 15%, the most that keeps the failed color at 4.5:1 on the darkest conversation
-   backdrop in both modes (Mira, 2026-12-03). */
+/* A mention pill: the name in the link color over the neutral fill of a chosen place, since the accent
+   is for actions, focus, and selection (rule_72fee0d3; Mira, pli_549480db). Under the pointer and while
+   its popover is open the fill steps as every control's own fill does. */
 .mention {
-  --mention-color: var(--color-accent);
-  --mention-rest: var(--opacity-tint-mention);
-  --mention-active: var(--opacity-tint-mention-active);
-
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
   font-weight: var(--font-weight-medium);
-  background: color-mix(
-    in srgb,
-    var(--mention-color) calc(var(--mention-rest) * 100%),
-    transparent
-  );
+  background: var(--color-surface-selected-filled);
   box-decoration-break: clone;
+}
+
+.opens {
   cursor: pointer;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.mention[data-unsent] {
-  --mention-color: var(--color-status-failed);
-  --mention-rest: var(--opacity-tint-unsent);
-  --mention-active: var(--opacity-tint-unsent-active);
-
-  color: var(--color-status-failed);
-}
-
-.mention:hover,
-.mention[aria-expanded="true"] {
+.opens:hover,
+.opens[aria-expanded="true"] {
   background: color-mix(
     in srgb,
-    var(--mention-color) calc(var(--mention-active) * 100%),
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-surface-selected-filled)
+  );
+}
+
+/* A name that called nobody. Its fill is the most that keeps the failed color at 4.5:1 on the darkest
+   conversation backdrop in both modes (Mira, 2026-12-03). The dotted line says it without the color, and
+   takes no room, so a name that turns unsent moves no word (Mira, pli_8cc51fac). */
+.mention[data-unsent] {
+  color: var(--color-status-failed);
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-unsent) * 100%),
+    transparent
+  );
+  text-decoration: underline dotted;
+  text-decoration-thickness: var(--underline-width);
+  text-underline-offset: var(--underline-offset);
+}
+
+.opens[data-unsent]:hover,
+.opens[data-unsent][aria-expanded="true"] {
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-unsent-active) * 100%),
     transparent
   );
 }
 
-.mention:focus-visible {
+/* Found after its text was painted, or in a field, under its own letters. The padding that keeps the fill off the letters is taken back by the
+   margin, and the weight is the text's, so no word around it moves. A clone would add padding at every
+   line break (Mira, pli_caa38f3d). */
+.mention[data-quiet] {
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  font-weight: inherit;
+  box-decoration-break: slice;
+}
+
+.opens:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
