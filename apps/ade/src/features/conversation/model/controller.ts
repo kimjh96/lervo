@@ -13,11 +13,11 @@ import {
 import { appendLive, growLive } from "./live-append";
 import { withLivePage, withSavedPage } from "./live-page";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
-import { landingPage } from "./moved-index";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
+import { landingGoingOn } from "./pages-between";
 import { RecentWindows } from "./recent";
 import { LEAD_LANE } from "./questions";
 import { type MessageNumbering, sendReply } from "./reply-sending";
@@ -306,7 +306,12 @@ export class ConversationController implements ConversationSource {
     }
     const { page, again } =
       this.showsThis === "live"
-        ? await landingPage(this.read, useConversationStore.getState().window, newest)
+        ? await landingGoingOn(
+            this.read,
+            useConversationStore.getState().window,
+            newest,
+            newestShownAt(),
+          )
         : { page: newest };
     const { window } = useConversationStore.getState();
     const landing = withLivePage(window, page, this.showsThis, !stillOpens(), again);
