@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-18
-Amends: [ADR-0825](0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the abandonment covers every read-only repository observation of a resident cycle, not only convergence discovery)
-Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a long stage also yields to a repository that waits past the bound)
-Related: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (provider calls), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (stage boundaries), [ADR-0484](../../../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (exclusion)
+Amends: [ADR-0825](0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the abandonment covers every read-only repository observation of a resident cycle, not only convergence discovery), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a stage gives way between its turns and inside a scan, not only at its boundary)
+Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a long stage also yields to a repository that waits past the bound), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (an abandoned document check keeps what it read)
+Related: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (provider calls), [ADR-0484](../../../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (exclusion)
 
 ## Context
 
@@ -39,7 +39,7 @@ Every resident stage that can outlast the upgrade wait listens for a waiting upg
 
 Convergence discovery and the freshness preparation's lint observation both run through this helper. The resident worker ends the cycle with health `busy` and reason `knowledge_cycle_yielded_to_upgrade` when any stage rejects with the upgrade preemption error. The freshness stage rethrows that error instead of reporting freshness `unavailable`.
 
-Only an observation that writes nothing before its reads finish may run under the helper. `lintRepositoryKnowledge` records its evaluation, and `observeDocumentFreshnessFindings` records document lifecycle state, only after every scan completes. An abandoned observation leaves nothing half-written.
+Only an observation that writes no judgment before its reads finish may run under the helper. `lintRepositoryKnowledge` records its evaluation, and `observeDocumentFreshnessFindings` records document lifecycle state, only after every scan completes. An abandoned document check leaves what it read of each file, which holds for those bytes whoever reads it next (ADR-1173), and nothing half-written.
 
 ### Terminal skill observation stops between turns
 
@@ -63,7 +63,7 @@ No event, field, failure code, file, or column is added.
 
 An upgrade that arrives during freshness preparation waits about one second plus the time to the next scan check. One that arrives during terminal skill observation waits for the turn in progress. Estimated, not measured: the traced cycle would have yielded within seconds of the upgrade instead of after its whole freshness preparation and its 128 turns.
 
-The read spent before abandonment is lost, and the next cycle reads again.
+The read that convergence discovery spent before abandonment is lost, and the next cycle reads again. A document check goes on from what the abandoned one read (ADR-1173).
 
 A stage that is not listed here still yields only at its boundary. The trace shows no other scope above 60 seconds; a stage that grows beyond the upgrade wait needs its own decision.
 

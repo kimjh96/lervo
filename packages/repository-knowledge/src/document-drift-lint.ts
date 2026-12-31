@@ -13,6 +13,7 @@ import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
 } from "./document-staleness-state.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
@@ -126,28 +127,35 @@ export async function lintDocumentDrift(input: {
 }> {
   const documents = currentMarkdownDocuments(input.scan, input.taxonomy, input.factsOf);
   const oracle = repositoryPathOracle(input.root, input.scan);
-  const issues = await lintDocumentReferences({ ...input, documents, oracle });
-  if (input.staleness === "skip")
+  const issues = await withProcessCostScope("references", () =>
+    lintDocumentReferences({ ...input, documents, oracle }),
+  );
+  const { staleness: mode } = input;
+  if (mode === "skip")
     return { issues, documentStaleness: undefined, unstoredPreparationCaches: [] };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
   const now = input.now ?? new Date();
-  const unconnected = await lintUnconnectedDocuments({ ...input, now });
+  const unconnected = await withProcessCostScope("connections", () =>
+    lintUnconnectedDocuments({ ...input, now }),
+  );
   issues.push(...unconnected.issues);
   const { recordRoots } = documentFreshnessPolicy(input.policy);
   const record = (path: string) => documentFreshnessRecord(path, recordRoots);
-  const report = await observeRepositoryDocumentStaleness({
-    root: input.root,
-    coverage: input.scan.coverage,
-    retentionDigest: scanRetentionDigest(input.scan),
-    mode: input.staleness,
-    documents: documents.map(({ source, facts }) => ({ path: source.path, facts })),
-    normalizationRecords: input.normalizationRecords,
-    ignored: ignoredReferenceTargets(input),
-    topLevel: oracle.topLevel,
-    connections: connectionsDigest(input, oracle),
-    git: input.stalenessGit,
-    now,
-  });
+  const report = await withProcessCostScope("staleness", () =>
+    observeRepositoryDocumentStaleness({
+      root: input.root,
+      coverage: input.scan.coverage,
+      retentionDigest: scanRetentionDigest(input.scan),
+      mode,
+      documents: documents.map(({ source, facts }) => ({ path: source.path, facts })),
+      normalizationRecords: input.normalizationRecords,
+      ignored: ignoredReferenceTargets(input),
+      topLevel: oracle.topLevel,
+      connections: connectionsDigest(input, oracle),
+      git: input.stalenessGit,
+      now,
+    }),
+  );
   const { stale: verificationDue, ...counts } = report.counts;
   return {
     issues: [...issues, ...documentStalenessLintIssues(report, record)],
