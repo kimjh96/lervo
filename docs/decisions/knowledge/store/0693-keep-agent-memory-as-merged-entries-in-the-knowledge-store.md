@@ -9,6 +9,7 @@ Amended by: [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-a
 Amended by: [ADR-1149](agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md) (decision 4: nothing records what followed an entry)
 Amended by: [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md)
 Amended by: [ADR-1144](../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md) (a procedure is named to the owner, not handed to skill learning)
+Amended by: [ADR-1074](agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (how often an entry's text comes in one session)
 Related: [ADR-0458](../../execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md), [ADR-0543](../repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md), [core outcomes](../../../product/vision/core-outcomes.md), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0692](../../distribution/0692-raise-the-event-writer-target-to-schema-20-for-the-knowledge-store.md), [agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#agent-memory), [delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context

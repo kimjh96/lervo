@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:6d9358ca00ade68c0da3d00ad75d269832686e5f57d856c240b76ce7e66e6967",
+      "contentHash": "sha256:d528cdee70d1180444d38fa5dcb775050346b32b37894b815f9f0d0e26489646",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
       "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages, passing, unjudged ends, and pauses of a turn live in work-messages.ts, work-link-pass.ts, work-session-ends.ts, and work-turn-pauses.ts. The queue, its steps by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:8d70e66816d1a1b453e7c7dc80ff5d0ba8eff9eac3dd95c2892c96083b1a7ceb",
+      "contentHash": "sha256:0141ba2580c81cb67aae8069082f802aadefd65467c039cafc657182e545e94d",
       "responsibility": "Decoding Claude Code's stream-json conversation",
-      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, reworded messages, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
       "disposition": "cohesive"
     },
     {
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:931986c8a01141622fc346cb7db12aa02aa1cc6e013476d8af2e77ad9aa3418e",
+      "contentHash": "sha256:c7edbe0f92d8f82298c004834d2999516b2c4e62eb97a42888a39e7c6be41052",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:ccab1192612a825929da7555724c57b646db2a267a985028d3052a2e9049ae28",
+      "contentHash": "sha256:48529db07e2bf82615854fc28009dd08d0e6b0ffb83ed5a0dd7b352f991d33fe",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:82e2f6863af3fc246145b2d6095d413a05683f2636ea1d33164275e7eafd603c",
+      "contentHash": "sha256:6f2b0a40198ff40d772f1b72edbdc698dc69bf8928e56ffd56431d76ddace695",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

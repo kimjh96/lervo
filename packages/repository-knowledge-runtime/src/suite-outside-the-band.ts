@@ -8,6 +8,7 @@ import type {
   RunVerificationSuiteResult,
 } from "@lervo/verification";
 
+import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { VERIFICATION_FAILED } from "./verification-failure-status.js";
 import { convergenceVerificationFailure } from "./verification-outcome.js";
 
@@ -25,7 +26,8 @@ export interface SuiteJudgmentPorts {
  * Runs a suite where the resident runs, and gives that result unless a command of it failed or ran
  * out of time. A test with a time limit of its own fails there when the Mac is busy, whatever the
  * sources say, so such a failure is no verdict: the suite runs once more as an application does, and
- * that result stands. A command that could not start needs no core and is not tried again.
+ * that result stands. A command that could not start needs no core and is not tried again. When the
+ * cycle was stopped before the second run, nothing judged the sources, so the suite is cancelled.
  */
 export async function suiteJudgedOutsideTheBand(
   input: Parameters<typeof runVerificationSuite>[0],
@@ -35,7 +37,9 @@ export async function suiteJudgedOutsideTheBand(
   const first = await ports.run(input, options);
   if (!hasBackgroundBand(ports.platform) || first.result.status !== "failed") return first;
   const code = convergenceVerificationFailure(first.result, first.resultArtifact.contentHash)?.code;
-  if (code === undefined || !NEEDS_A_CORE.has(code) || input.signal?.aborted === true) return first;
+  if (code === undefined || !NEEDS_A_CORE.has(code)) return first;
+  if (input.signal?.aborted === true)
+    throw new KnowledgeConvergenceRuntimeError("knowledge_cancelled");
   const startedAt = performance.now();
   let verdict = "unfinished";
   try {

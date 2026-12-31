@@ -2,6 +2,7 @@ import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js"
 import { parseArgs } from "node:util";
 
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
+import { withGitAnswersWithin } from "@lervo/project-storage";
 import { BATCH_HOOK_VARIABLE, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -18,7 +19,11 @@ import { promptAnswer } from "./terminal-prompt-answer.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { answerReenteredStop } from "./terminal-stop-decision.js";
 import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
-import { budgetTerminalStages, TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
+import {
+  HOOK_GIT_ANSWER_LIMIT_MS,
+  budgetTerminalStages,
+  TERMINAL_HOOK_BUDGET_MS,
+} from "./terminal-hook-budget.js";
 import { everyReplyEndingFor, type LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
@@ -125,7 +130,9 @@ export function runTerminalHookCommand(
   startedAt = performance.now(),
 ): Promise<number> {
   return withTerminalSnapshotDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS / 2, () =>
-    executeTerminalHookCommand(args, io, services, startedAt),
+    withGitAnswersWithin(HOOK_GIT_ANSWER_LIMIT_MS, () =>
+      executeTerminalHookCommand(args, io, services, startedAt),
+    ),
   );
 }
 

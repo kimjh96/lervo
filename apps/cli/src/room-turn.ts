@@ -6,8 +6,10 @@ import { mentionedAgents } from "./room-mentions.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface SessionTurn {
-  /** The agent message the turn ended with: the last one it published. */
+  /** The agent message the turn ended with: the last one in the agent's own words. */
   last: string | null;
+  /** The last message the person saw, also one the provider worded (`HostedRetoldReporting`). */
+  latest: string | null;
   streaming: string | null;
   /**
    * Every message the turn published that holds an `@` or ended a model answer, in order, the last
@@ -21,24 +23,34 @@ export interface SessionTurn {
    * as an answer, also when a Stop hook then held the turn (pli_f04ac257).
    */
   shown: string[];
+  /** Those of `said` that the provider worded: they name an agent, and no call carries them. */
+  retold: string[];
 }
 
 export function newSessionTurn(): SessionTurn {
-  return { last: null, streaming: null, said: [], shown: [] };
+  return { last: null, latest: null, streaming: null, said: [], shown: [], retold: [] };
 }
 
-function published(turn: SessionTurn, text: string): void {
-  turn.last = text;
-  if (text.includes("@") && turn.said.at(-1) !== text) turn.said.push(text);
+function published(turn: SessionTurn, text: string, retold: readonly string[] = []): void {
+  const worded = retold.includes(text);
+  turn.latest = text;
+  if (!worded) turn.last = text;
+  if (!text.includes("@") || turn.said.at(-1) === text) return;
+  turn.said.push(text);
+  if (worded) turn.retold.push(text);
 }
 
-/** Follows the agent's messages through one decoded event. */
-export function followTurn(turn: SessionTurn, event: HostedDecodedEvent): void {
+/** Follows the agent's messages through one decoded event; `retold` holds those the provider worded. */
+export function followTurn(
+  turn: SessionTurn,
+  event: HostedDecodedEvent,
+  retold: readonly string[] = [],
+): void {
   const agentText = (content: HostedDecodedContent) =>
     content.kind === "agent_message" ? content.text : null;
   if (event.kind === "item") {
     const text = agentText(event.content);
-    if (text !== null) published(turn, text);
+    if (text !== null) published(turn, text, retold);
   } else if (event.kind === "start") turn.streaming = agentText(event.content);
   else if (event.kind === "delta" && turn.streaming !== null) turn.streaming += event.text;
   else if (event.kind === "finish" && turn.streaming !== null) {
@@ -56,19 +68,23 @@ export function answerEnded(turn: SessionTurn, text: string): void {
   if (!turn.shown.includes(text)) turn.shown.push(text);
 }
 
-/** What a turn said: its last message, the messages it kept, and those that ended an answer. */
+/** What a turn said: its last message, those it kept, those that ended an answer or were retold. */
 export interface TurnMessages {
   readonly text: string | null;
   readonly said: readonly string[];
   readonly shown: readonly string[];
+  readonly retold?: readonly string[];
 }
 
 /** What the ended turn said, taken out of the session so the next turn starts with nothing. */
 export function takeTurnWords(turn: SessionTurn): TurnMessages {
-  const words = { text: turn.last, said: turn.said, shown: turn.shown };
+  const { last: text, said, shown, retold } = turn;
+  const words = { text, said, shown, ...(retold.length === 0 ? {} : { retold }) };
   turn.last = null;
+  turn.latest = null;
   turn.said = [];
   turn.shown = [];
+  turn.retold = [];
   return words;
 }
 
@@ -92,6 +108,7 @@ export function leaveTurn(
   turn: SessionTurn,
   events: readonly HostedDecodedEvent[],
   answers: readonly string[],
+  retold: readonly string[] = [],
 ): { readonly events: readonly HostedDecodedEvent[]; readonly answers: readonly string[] } {
   const end = events.findIndex(
     (event) => event.kind === "status" && event.event === "turn_finished",
@@ -99,7 +116,7 @@ export function leaveTurn(
   const its = end === -1 ? events : events.slice(0, end + 1);
   const words = new Set([turn.last]);
   for (const event of its) {
-    followTurn(turn, event);
+    followTurn(turn, event, retold);
     words.add(turn.last);
   }
   takeTurnWords(turn);
@@ -122,13 +139,16 @@ export function addressedBy(
  * another agent, then the message the turn ended with. A Stop hook holds a turn after its answer is
  * shown, and the agent then acts and ends without more words (ADR-0878); a turn whose last
  * message came after the hold would otherwise leave the called agent without the words, named or
- * not (pli_f04ac257). Null when the turn said nothing.
+ * not (pli_f04ac257). A message the provider worded is not the agent's and is left out
+ * (pli_59f549ee). Null when the turn said nothing else.
  */
 export function callWords(
-  { text: last, said, shown }: TurnMessages,
+  { text: last, said, shown, retold = [] }: TurnMessages,
   addressed: Addressed,
 ): string | null {
-  const words = said.filter((text) => text !== last && (shown.includes(text) || addressed(text)));
+  const words = said.filter(
+    (text) => text !== last && !retold.includes(text) && (shown.includes(text) || addressed(text)),
+  );
   if (last !== null) words.push(last);
   return words.length === 0 ? null : words.join("\n\n");
 }
