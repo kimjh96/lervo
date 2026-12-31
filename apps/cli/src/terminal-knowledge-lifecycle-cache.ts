@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  canonicalJson,
-  sha256,
-  type RepositorySupplementalSource,
-} from "@lervo/repository-knowledge";
+import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import { readRepositoryFile, repositoryFileExists } from "@lervo/context";
 
 import { inspectedMoment, type CapturedMoment, type InspectedMoment } from "./inspected-moment.js";
@@ -23,7 +19,11 @@ interface TerminalKnowledgeLifecycleCache {
   /** Absent in an entry of an earlier release, which then describes no known moment. */
   head?: string | null;
   unrevisedInputsDigest?: string;
-  supplementalSourcesDigest: string;
+  /**
+   * Whether a citation asked for evidence outside the repository, which moves with every recorded
+   * event; such an entry is no gate's answer (ADR-1177). Absent in an entry of an earlier release.
+   */
+  evidenceAsked?: boolean;
   knowledgeProjectionDigest: string;
   issues: LifecycleIssue[];
   /** Agent-owned document drift attention (ADR-0464); never gates lifecycle status. */
@@ -50,24 +50,6 @@ const KNOWLEDGE_PROJECTION_COORDINATE_PATHS = [
 ] as const;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
-function supplementalSourcesDigest(sources: RepositorySupplementalSource[]): string {
-  return sha256(
-    canonicalJson(
-      sources.map((source) => ({
-        path: source.path,
-        kind: source.kind,
-        classification: source.classification,
-        contentHash: sha256(source.content),
-        origin: source.origin,
-        unitKind: source.unitKind,
-        locator: source.locator,
-        title: source.title,
-        adapter: source.adapter,
-      })),
-    ),
-  );
-}
-
 async function knowledgeProjectionDigest(root: string): Promise<string | null> {
   const coordinates: Array<{ path: string; contentHash: string | null }> = [];
   for (const path of KNOWLEDGE_PROJECTION_COORDINATE_PATHS) {
@@ -85,7 +67,7 @@ async function knowledgeProjectionDigest(root: string): Promise<string | null> {
   return sha256(canonicalJson(coordinates));
 }
 
-/** What names the state of a repository an entry describes, its supplemental sources aside. */
+/** What names the state of a repository an entry describes. */
 type RepositoryStateCoordinates = Required<
   Pick<
     TerminalKnowledgeLifecycleCache,
@@ -100,12 +82,7 @@ type RepositoryStateCoordinates = Required<
 async function cacheCoordinates(input: {
   root: string;
   moment: InspectedMoment;
-  supplementalSources: RepositorySupplementalSource[];
-}): Promise<
-  | (RepositoryStateCoordinates &
-      Pick<TerminalKnowledgeLifecycleCache, "supplementalSourcesDigest">)
-  | null
-> {
+}): Promise<RepositoryStateCoordinates | null> {
   const { repositoryRevision, head, unrevisedInputs } = input.moment;
   if (unrevisedInputs.digest === null)
     throw new Error("What a scan reads outside the repository revision could not be told.", {
@@ -118,7 +95,6 @@ async function cacheCoordinates(input: {
     repositoryRevision,
     head,
     unrevisedInputsDigest: unrevisedInputs.digest,
-    supplementalSourcesDigest: supplementalSourcesDigest(input.supplementalSources),
     knowledgeProjectionDigest: projectionDigest,
   };
 }
@@ -152,8 +128,7 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
     (cache.unrevisedInputsDigest !== undefined &&
       (typeof cache.unrevisedInputsDigest !== "string" ||
         !HASH.test(cache.unrevisedInputsDigest))) ||
-    typeof cache.supplementalSourcesDigest !== "string" ||
-    !HASH.test(cache.supplementalSourcesDigest) ||
+    (cache.evidenceAsked !== undefined && typeof cache.evidenceAsked !== "boolean") ||
     typeof cache.knowledgeProjectionDigest !== "string" ||
     !HASH.test(cache.knowledgeProjectionDigest) ||
     !Array.isArray(cache.issues) ||
@@ -170,20 +145,19 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
 }
 
 /**
- * The gates found for these files, sources, knowledge projection, and CLI version, whichever commit
- * HEAD named then. The end of a turn asks this: its declaration was judged for these files, and a
+ * The gates found for these files, knowledge projection, and CLI version, whichever commit HEAD
+ * named then. The end of a turn asks this: its declaration was judged for these files, and a
  * commit of them is no new work to judge (ADR-1165). A report of the present takes the whole entry.
  */
 export async function readTerminalKnowledgeLifecycleGates(input: {
   root: string;
   moment: InspectedMoment;
-  supplementalSources: RepositorySupplementalSource[];
 }): Promise<LifecycleIssue[] | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
   const expected = await readableCoordinates(input);
   return expected !== null &&
-    stored.cache.supplementalSourcesDigest === expected.supplementalSourcesDigest &&
+    stored.cache.evidenceAsked === false &&
     sameFiles(stored.cache, expected)
     ? stored.cache.issues
     : null;
@@ -209,18 +183,17 @@ async function readStoredCache(
   }
 }
 
-/** The entry for exactly this moment, knowledge projection, CLI version, and these sources. */
+/** The entry for exactly this moment, knowledge projection, and CLI version. */
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
   moment: InspectedMoment;
-  supplementalSources: RepositorySupplementalSource[];
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
   const expected = await readableCoordinates(input);
   if (
     expected === null ||
-    stored.cache.supplementalSourcesDigest !== expected.supplementalSourcesDigest ||
+    stored.cache.evidenceAsked !== false ||
     !sameRepositoryState(stored.cache, expected)
   )
     return null;
@@ -250,8 +223,8 @@ function sameFiles(
 /**
  * The last entry a complete inspection recorded in this checkout, for a reader that only reports
  * (ADR-0923). `current` tells whether it describes this moment, knowledge projection, and CLI
- * version; an entry that does not is still returned, with when it was recorded. The execution
- * events it read are never compared: they change with every hook and cost a full traversal to read
+ * version; an entry that does not is still returned, with when it was recorded. Whether it asked for
+ * execution events is never compared: they change with every hook and cost a full traversal to read
  * (ADR-0776).
  */
 export async function readRecordedKnowledgeLifecycle(input: {
@@ -266,7 +239,6 @@ export async function readRecordedKnowledgeLifecycle(input: {
   const expected = await readableCoordinates({
     root: input.root,
     moment: await inspectedMoment(input.checkoutRoot ?? input.root, input.repository),
-    supplementalSources: [],
   });
   return {
     issues: stored.cache.issues,
@@ -279,7 +251,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
 export async function writeTerminalKnowledgeLifecycleCache(input: {
   root: string;
   moment: InspectedMoment;
-  supplementalSources: RepositorySupplementalSource[];
+  evidenceAsked: boolean;
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
 }): Promise<void> {
@@ -304,6 +276,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   const cache: TerminalKnowledgeLifecycleCache = {
     schemaVersion: 2,
     ...coordinates,
+    evidenceAsked: input.evidenceAsked,
     issues: input.issues,
     ...(advisories.length === 0 ? {} : { advisories }),
   };

@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 
 import {
   assertNoKnowledgeMaterializationTransaction,
+  EvidenceWhenCited,
   sha256,
   type KnowledgeMaterializationSettlement,
-  type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
@@ -44,7 +44,8 @@ interface TerminalRepositoryKnowledgeInput {
   root: string;
   /** A capture of `root` from before the inspection; a result is recorded for its revision. */
   repository: CapturedRepositorySnapshot;
-  supplementalSources: RepositorySupplementalSource[];
+  /** The evidence a citation may name; whether it was asked is part of what is recorded. */
+  evidence: EvidenceWhenCited;
   /** Defaults to the hook-bounded wait; foreground commands pass their own settlement. */
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
@@ -87,8 +88,8 @@ type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_reco
 /**
  * Records the lifecycle of the repository's present bytes for the readers above. The resident runs
  * it away from every command. It reads no execution events, as the resident's own currency
- * inspection does not, because collecting them walks the whole event log; a gate that needs them
- * still inspects for itself. It keeps its readings, in a held repository too: like this record,
+ * inspection does not, because collecting them walks the whole event log. The entry says whether a
+ * citation asked for them, and then a gate still inspects for itself (ADR-1177). It keeps its readings, in a held repository too: like this record,
  * they are rebuildable state of the resident's own (ADR-1107). Nobody asked for it, so a cache it
  * could not store is recorded for attention as a hook's is (ADR-0838).
  */
@@ -100,7 +101,8 @@ export async function recordRepositoryKnowledgeLifecycle(
   const repository = await present(root);
   if (typeof repository === "string") return repository;
   if (repository.revision !== repositoryRevision) return "repository_changed";
-  const input = { root, repository, supplementalSources: [], keepReadings };
+  const evidence = new EvidenceWhenCited(root, () => Promise.resolve([]));
+  const input = { root, repository, evidence, keepReadings };
   return (await inspectAndRecord(input, await settledMoment(input))).recording;
 }
 
@@ -207,8 +209,8 @@ async function settledMoment(
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
-  const { root, repository, supplementalSources } = input;
-  return { root, moment: await inspectedMoment(root, repository), supplementalSources };
+  const { root, repository } = input;
+  return { root, moment: await inspectedMoment(root, repository) };
 }
 
 /** One inspection, and what became of its record: `recorded` when the entry is on disk. */
@@ -219,7 +221,7 @@ async function inspectAndRecord(
   entry: TerminalKnowledgeLifecycleCacheEntry;
   recording: KnowledgeLifecycleRecording;
 }> {
-  const { root, repository, supplementalSources, keepReadings } = input;
+  const { root, repository, evidence, keepReadings } = input;
   const { moment } = recordedFor;
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
   if (cached !== null) return { entry: cached, recording: "recorded" };
@@ -228,14 +230,17 @@ async function inspectAndRecord(
   const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
     const documentFacts = reading?.documentFacts;
     const preparedConcepts = reading?.preparedConcepts;
-    const inspected = { root, supplementalSources, preparedScan, preparedConcepts };
+    const inspected = { root, preparedScan, preparedConcepts };
     return Promise.all([
       inspectStructuralLifecycle({
         ...inspected,
         documentFacts,
         generations: reading?.generations,
       }),
-      inspectValidationLifecycle({ ...inspected, stalenessGit, documentFacts, keepReadings }),
+      inspectValidationLifecycle({
+        ...{ ...inspected, evidence },
+        ...{ stalenessGit, documentFacts, keepReadings },
+      }),
     ]);
   });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
@@ -246,7 +251,9 @@ async function inspectAndRecord(
     const complete =
       preparedScan !== undefined &&
       !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code));
-    recording = complete ? await store({ ...recordedFor, ...entry }) : "not_recorded";
+    recording = complete
+      ? await store({ ...recordedFor, ...entry, evidenceAsked: evidence.asked })
+      : "not_recorded";
   }
   return { entry, recording };
 }

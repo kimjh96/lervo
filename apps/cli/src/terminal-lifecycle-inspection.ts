@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { openExistingProjectStorage, openProjectStorage } from "@lervo/project-storage";
 import {
+  EvidenceWhenCited,
   inspectTerminalIntegration,
   type KnowledgeMaterializationSettlement,
 } from "@lervo/repository-knowledge";
@@ -64,10 +65,7 @@ interface LifecycleInspectionReads {
  * the gates of what it declared, and gets no advisories.
  */
 async function inspectLifecycleKnowledge(
-  coordinates: Omit<
-    Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
-    "supplementalSources"
-  >,
+  coordinates: Omit<Parameters<typeof inspectTerminalRepositoryKnowledge>[0], "evidence">,
   repositoryRoot: string,
   knowledgeEvidence: KnowledgeEvidence | "declared_turn_gates",
 ) {
@@ -86,7 +84,9 @@ async function inspectLifecycleKnowledge(
   }
   const input = {
     ...coordinates,
-    supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
+    evidence: new EvidenceWhenCited(coordinates.root, () =>
+      collectLocalKnowledgeSources(coordinates.root),
+    ),
   };
   if (knowledgeEvidence === "declared_turn_gates") {
     const issues = await inspectDeclaredTurnKnowledgeGates(input);

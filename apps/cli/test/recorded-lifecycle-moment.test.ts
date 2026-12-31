@@ -70,7 +70,6 @@ async function takenForPresent(root: string) {
   const present = {
     root,
     moment: await inspectedMoment(root, captured),
-    supplementalSources: [],
   };
   const exact = await readTerminalKnowledgeLifecycleCacheEntry(present);
   const gates = await readTerminalKnowledgeLifecycleGates(present);

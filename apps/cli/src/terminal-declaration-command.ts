@@ -7,6 +7,7 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import { validateSchema, type TerminalTurnDeclaredEventPayload } from "@lervo/schemas";
 import {
   assessCanonicalization,
+  EvidenceWhenCited,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -206,7 +207,6 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       repositoryChanged && preparedSnapshot === null
         ? await unassessedReason(root, options.observation)
         : null;
-    const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =
       repositoryChanged && preparedSnapshot !== null
         ? await assessCanonicalization({
@@ -229,7 +229,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       ? await inspectTerminalRepositoryKnowledgeLifecycle({
           root,
           repository,
-          supplementalSources,
+          evidence: new EvidenceWhenCited(root, () => collectLocalKnowledgeSources(root)),
           materialization: foregroundKnowledgeMaterializationSettlement({
             repositoryRoot: root,
             io,

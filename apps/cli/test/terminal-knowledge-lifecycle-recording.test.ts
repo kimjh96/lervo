@@ -7,16 +7,22 @@ import { dirname, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { PREPARATION_CACHE_DIRECTORY } from "@lervo/repository-knowledge";
+import {
+  EvidenceWhenCited,
+  PREPARATION_CACHE_DIRECTORY,
+  sha256,
+} from "@lervo/repository-knowledge";
 
 import { readRecordedKnowledgeLifecycle } from "../src/terminal-knowledge-lifecycle-cache.js";
 import { readStoppedPreparationAttention } from "../src/stopped-preparation-attention.js";
 import {
+  inspectDeclaredTurnKnowledgeGates,
   inspectTerminalRepositoryKnowledge,
   recordRepositoryKnowledgeLifecycle,
 } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import { inspectionScan } from "../src/terminal-knowledge-lifecycle-readings.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+import { noEvidence } from "./no-evidence.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -77,7 +83,7 @@ it.each<[string, (root: string) => () => void]>([
     putBack?.();
     putBack = null;
   };
-  const input = { root, repository, supplementalSources: [] };
+  const input = { root, repository, evidence: noEvidence(root) };
   await inspectTerminalRepositoryKnowledge({ ...input, keepReadings });
   expect(putBack).toBeNull();
   expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
@@ -107,9 +113,9 @@ it("records an inspection that read a file the revision leaves out", async () =>
   const root = await inspectedRepository();
   const repository = await captureTerminalRepositorySnapshot(root);
   expect(Object.keys(repository.files)).not.toContain(".vercel/notes.md");
-  const { scan } = await inspectionScan({ root, supplementalSources: [] });
+  const { scan } = await inspectionScan({ root });
   expect(scan.sources.map(({ path }) => path)).toContain(".vercel/notes.md");
-  await inspectTerminalRepositoryKnowledge({ root, repository, supplementalSources: [] });
+  await inspectTerminalRepositoryKnowledge({ root, repository, evidence: noEvidence(root) });
   expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
     current: true,
   });
@@ -126,6 +132,65 @@ it("does not call a file changed that it could not look at", async () => {
     chmodSync(folder, 0o700);
   }
 });
+
+it("lets a gate take the resident's record, whatever was recorded since, until a citation asks (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  const repository = await captureTerminalRepositorySnapshot(root);
+  let collected = 0;
+  const gates = async () => {
+    // A new window for every gate, as every hook of a turn records events.
+    const evidence = new EvidenceWhenCited(root, () => {
+      collected += 1;
+      return Promise.resolve([]);
+    });
+    let inspected = false;
+    const keepReadings = () => void (inspected = true);
+    const issues = await inspectDeclaredTurnKnowledgeGates({
+      ...{ root, repository, evidence, keepReadings },
+    });
+    return { codes: issues.map(({ code }) => code), inspected };
+  };
+  const { revision } = repository;
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
+    "recorded",
+  );
+  const { issues } = (await readRecordedKnowledgeLifecycle({ root, repository }))!;
+  expect(await gates()).toEqual({ codes: issues.map(({ code }) => code), inspected: false });
+  expect(collected).toBe(0);
+
+  await writeClaimOnMissingUnit(root);
+  const cited = await captureTerminalRepositorySnapshot(root);
+  expect(await recordRepositoryKnowledgeLifecycle(root, cited.revision, () => undefined)).toBe(
+    "recorded",
+  );
+  Object.assign(repository, cited);
+  // The resident had no window to ask, so its record answers no gate; neither does a gate's own.
+  for (const asked of [1, 2]) {
+    expect((await gates()).inspected).toBe(true);
+    expect(collected).toBe(asked);
+  }
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
+    current: true,
+  });
+});
+
+/** Stores a claim whose cited unit is nowhere in the repository. */
+async function writeClaimOnMissingUnit(root: string): Promise<void> {
+  const claimId = `claim_${"a".repeat(24)}`;
+  const statement = "Rests on an event.";
+  const folder = resolve(root, ".lervo/knowledge/claims");
+  await mkdir(folder, { recursive: true });
+  // JSON is YAML too.
+  await writeFile(
+    resolve(folder, `${claimId}.yaml`),
+    JSON.stringify({
+      ...{ schemaVersion: 1, claimId, conceptId: "concept_missing" },
+      ...{ statement, statementDigest: sha256(statement) },
+      ...{ evidenceUnitVersionIds: ["unit_version_gone"], evidenceUnitIds: ["unit_gone"] },
+      ...{ assurance: "human_reviewed", freshness: "current", reviewId: "review_cited" },
+    }),
+  );
+}
 
 async function inspectedRepository(): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-put-back-"));
@@ -170,7 +235,7 @@ it("leaves for attention what it could not store, until a later try stores it (A
       await inspectTerminalRepositoryKnowledge({
         root,
         repository,
-        supplementalSources: [],
+        evidence: noEvidence(root),
         keepReadings,
       });
     return told.sort();

@@ -12,9 +12,9 @@ import {
   inspectStructuralKnowledge,
   lintRepositoryKnowledge,
   RepositoryKnowledgeError,
+  type EvidenceOutsideScan,
   type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
-  type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 
 import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
@@ -70,7 +70,6 @@ function sharedScan(scan: InspectionScan | undefined) {
  */
 export async function inspectStructuralLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
   /** The concept registry, read once for every step that asks it. */
@@ -86,7 +85,6 @@ export async function inspectStructuralLifecycle(input: {
   try {
     const instructionBootstrap = await createKnowledgeInstructionBootstrapPlan({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
     });
     instructionBootstrapStatus = instructionBootstrap.status;
@@ -111,7 +109,6 @@ export async function inspectStructuralLifecycle(input: {
     try {
       layout = await createRepositoryLayoutMigrationPlan({
         repositoryRoot: input.root,
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         generatedPaths: input.generations?.paths,
@@ -146,7 +143,6 @@ export async function inspectStructuralLifecycle(input: {
     try {
       const structural = await inspectStructuralKnowledge({
         repositoryRoot: input.root,
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         generations: input.generations,
@@ -175,7 +171,6 @@ export async function inspectStructuralLifecycle(input: {
       const bridge = await createKnowledgeInstructionBridgePlan({
         repositoryRoot: input.root,
         provider: "claude",
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         derivations,
@@ -202,7 +197,8 @@ export async function inspectStructuralLifecycle(input: {
 /** What the lint and the document normalization find. */
 export async function inspectValidationLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
+  /** Asked by the lint for a citation the scan does not hold. */
+  evidence: EvidenceOutsideScan;
   preparedScan: InspectionScan | undefined;
   stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
@@ -219,7 +215,6 @@ export async function inspectValidationLifecycle(input: {
   try {
     normalization = await inspectConfiguredDocumentNormalization({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...documentFacts,
     });
@@ -229,7 +224,7 @@ export async function inspectValidationLifecycle(input: {
 
   try {
     const lint = await lintRepositoryKnowledge(input.root, {
-      supplementalSources: input.supplementalSources,
+      evidence: input.evidence,
       ...sharedScan(input.preparedScan),
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
       ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),

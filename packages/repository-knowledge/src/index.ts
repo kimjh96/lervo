@@ -208,6 +208,7 @@ export {
   RecentExecutionEventProjection,
 } from "./recent-execution-event-source.js";
 export * from "./git-revision-source.js";
+export { EvidenceWhenCited } from "./evidence-when-cited.js";
 export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";

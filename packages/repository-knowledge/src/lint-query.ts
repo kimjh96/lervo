@@ -25,6 +25,7 @@ import type { JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
 import type { LintRelationWeb } from "./document-unconnected-lint.js";
+import type { EvidenceOutsideScan } from "./impact.js";
 import {
   leavesOutRecordedGenerations,
   scanForLint,
@@ -471,6 +472,11 @@ export type RepositoryKnowledgeLintOptions = {
   preparedConcepts?: ConceptRegistryReading | undefined;
   /** Where the relation web comes from; by default a lint that keeps its readings refreshes it. */
   relationWeb?: LintRelationWeb;
+  /**
+   * Verification results and execution events apart from the scan: asked only for a citation the
+   * repository does not hold (ADR-1177). A lint given this needs no `supplementalSources`.
+   */
+  evidence?: EvidenceOutsideScan;
 } & RepositoryKnowledgeScanOptions &
   RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
@@ -630,6 +636,7 @@ async function lintRepositoryOnce(
     scan,
     materialized: currentManifest !== undefined,
     issues,
+    evidence: options.evidence,
     preparedConcepts: options.preparedConcepts,
   });
   return {

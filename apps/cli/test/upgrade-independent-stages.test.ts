@@ -17,6 +17,7 @@ import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-sn
 import * as terminalRuntime from "../src/terminal-runtime.js";
 import { TERMINAL_HOOK_STUB } from "../src/terminal-hook-stub.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
+import { noEvidence } from "./no-evidence.js";
 
 const runCli = withIsolatedUpgradeHost(runUnisolatedCli);
 
@@ -217,7 +218,7 @@ describe("lervo upgrade with a blocked stage", () => {
     const knowledge = await inspectTerminalRepositoryKnowledge({
       root,
       repository: await captureTerminalRepositorySnapshot(root),
-      supplementalSources: [],
+      evidence: noEvidence(root),
     });
     expect(knowledge.advisories).toContainEqual({
       code: "document_route_classification_deferred",
