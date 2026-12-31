@@ -742,5 +742,13 @@
   "workApproved.verdict": {
     "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
     "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
+  },
+  "writtenCheck.answersStopped": {
+    "defaultMessage": "Lervo could not review the answers given for breaks of owner rules in a checkout''s commits. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the review of what agents answered for breaks in commits could not go on. The failure's own message follows after a colon, so it has no full stop."
+  },
+  "writtenCheck.commitsStopped": {
+    "defaultMessage": "Lervo could not check what the new commits of a checkout wrote against the owner rules. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the check of committed text could not go on. The failure's own message follows after a colon, so it has no full stop."
   }
 }

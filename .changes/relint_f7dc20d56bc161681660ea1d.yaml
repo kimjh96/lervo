@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f7dc20d56bc161681660ea1d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Find who reached a checkout first while a prompt renames the notes, and say with a code when the check of committed text could not go on"
