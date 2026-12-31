@@ -24,7 +24,7 @@ export interface Coming {
   readonly replies: readonly OutgoingReply[];
   /** The copies that stand in a sent reply's row, by the row's name, to that row's key. */
   readonly rows: ReadonlyMap<string, string>;
-  /** Whether the list reaches the live end, where the replies on their way show. */
+  /** Whether the conversation shows its rows, so not while it still opens. */
   readonly shows: boolean;
   /** Whether an item came live while the conversation was open; a page brought any other. */
   readonly cameLive: (itemId: string) => boolean;
@@ -80,14 +80,17 @@ export class KeptPlaces {
 
   /**
    * Puts `rows` where they stand. `lines` is every session's line in time order, the folded copies
-   * included, and `copies` names the copy shown for each folded one.
+   * included, and `copies` names the copy shown for each folded one. The replies on their way show
+   * where the list `reaches` the live end, which it does once every session is read to its end.
    */
   order(
     lines: readonly SaidItem[],
     rows: readonly SaidItem[],
     copies: ReadonlyMap<string, string>,
+    reaches: boolean,
   ): OrderedRows {
-    const { replies, shows } = this.coming;
+    const { replies } = this.coming;
+    const shows = this.coming.shows && reaches;
     const keys = standingRows(
       lines.map(({ item }) => item),
       this.coming.rows,
@@ -111,7 +114,7 @@ export class KeptPlaces {
       const key = found.get(shown) ?? keys.get(shown);
       return key === undefined ? undefined : this.sent.get(key);
     };
-    this.keep(lines, rows, sentPlace);
+    this.keep(lines, rows, sentPlace, shows);
     const moved = new Map<string, Place>();
     if (this.sent.size + this.kept.size > 0)
       for (const { item } of rows) {
@@ -176,6 +179,7 @@ export class KeptPlaces {
     lines: readonly SaidItem[],
     rows: readonly SaidItem[],
     sentPlace: (itemId: string) => Place | undefined,
+    shows: boolean,
   ): void {
     const { end, coming } = this;
     if (end === null) return;
@@ -187,7 +191,7 @@ export class KeptPlaces {
       const over = lanes.get(agentId);
       let place = sentPlace(item.itemId) ?? this.kept.get(row);
       if (place === undefined && shown.has(item.itemId) && !this.listed.has(row)) {
-        const least = coming.shows && coming.cameLive(item.itemId) ? later(over, next(end)) : over;
+        const least = shows && coming.cameLive(item.itemId) ? later(over, next(end)) : over;
         if (least !== undefined && compare(least, timeOf(item)) > 0) {
           place = least;
           this.kept.set(row, place);

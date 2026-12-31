@@ -84,7 +84,7 @@ function evaluateSubject(input: {
 /** Units cited from outside the repository, such as verification and execution evidence. */
 export interface EvidenceOutsideScan {
   /** Of what is asked, the unit versions and units it holds. */
-  held(asked: CitedUnits): CitedUnits;
+  held(asked: CitedUnits): CitedUnits | Promise<CitedUnits>;
 }
 
 function citedUnitsInScan(subjects: readonly EvidenceSubject[], scan: ImpactScan): CitedUnits {
@@ -120,11 +120,11 @@ function subjectForRelation(relation: StoredRelation): EvidenceSubject {
  * The cited versions and units the scan does not hold, asked of the evidence only when there are
  * any, so a repository whose claims cite no evidence never makes an evidence unit (ADR-0840).
  */
-function citedUnitsWithEvidence(
+async function citedUnitsWithEvidence(
   subjects: readonly EvidenceSubject[],
   scan: ImpactScan,
   evidence: EvidenceOutsideScan | undefined,
-): CitedUnits {
+): Promise<CitedUnits> {
   const current = citedUnitsInScan(subjects, scan);
   if (evidence === undefined) return current;
   const asked: CitedUnits = {
@@ -140,7 +140,7 @@ function citedUnitsWithEvidence(
     ),
   };
   if (asked.versionIds.size === 0 && asked.unitIds.size === 0) return current;
-  const held = evidence.held(asked);
+  const held = await evidence.held(asked);
   return {
     versionIds: new Set([...current.versionIds, ...held.versionIds]),
     unitIds: new Set([...current.unitIds, ...held.unitIds]),
@@ -175,7 +175,7 @@ export async function analyzeRepositoryKnowledgeImpact(input: {
   // Historical source-unit snapshots are deliberately not retained. New semantic
   // records carry stable unit IDs; legacy version-only evidence becomes unknown
   // after state cleanup instead of making a rebuildable cache canonical.
-  const current = citedUnitsWithEvidence(subjects, input.scan, input.evidence);
+  const current = await citedUnitsWithEvidence(subjects, input.scan, input.evidence);
 
   // Unit ids are one-way digests, so an absent cited unit cannot be attributed to a source. Any
   // observed-only source (ADR-0544) may own it, so absence proves deletion only when every source

@@ -12,6 +12,7 @@ Amends: [ADR-0923](../../../operations/trace/0923-show-the-last-recorded-knowled
 Amends: [ADR-0356](../../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what a `lervo terminal status` with no exact entry costs)
 Amended by: [ADR-1143](1143-read-only-what-is-new-in-the-residents-skill-and-capture-steps.md) (owner-turn capture keeps readings too)
 Amended by: [ADR-1165](../../../operations/trace/1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (the `Stop` hook and the settlement worker also inspect again when a file changed that a scan reads outside the revision, and not after a commit of the same files)
+Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (no inspection scans the execution events)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
 Work records: `pli_212d744b`, `pli_f61d4565`, `pli_0bf8d5be`, `pli_047485cc`
 
@@ -79,7 +80,7 @@ The same comparison for the resident, in a clone of this repository with 12,202 
 | Recording of the lifecycle | every file   |            38.1 s | 24.6 to 41.9 s |           20.1 s | 18.0 to 21.2 s |
 | Recording of the lifecycle | what changed |            10.8 s | 7.3 to 11.4 s  |            5.7 s | 5.4 to 6.0 s   |
 
-The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration runs the same inspection, with the execution events added. It was not timed on its own.
+The snapshot IDs, issues, and advisories were equal after all ten edits. The recording from kept readings, but without the kept facts and the stored web, took 7.4 s of CPU time in five earlier edits (7.1 to 8.2 s, load 39 to 52). A declaration ran the same inspection, then with the execution events added. It was not timed on its own.
 
 The scan and the three plans of an inspection, before and after the plans took kept facts and shared their derivations (`pli_047485cc`), ran in turns in two clones of this repository (2,308 documents, checkout builds). After each of seven one-line edits of the same TypeScript file, at load 33 to 61, the median CPU time without Git went from 3.9 to 2.9 s (ranges 3.1 to 4.4 and 2.5 to 3.6 s): the scan from 2.7 to 1.9 s, the layout plan from 0.12 to 0.11 s, the structural plan stayed at 0.72 s, and the instruction bridge went from 0.37 to 0.22 s. Installed times are unknown.
 

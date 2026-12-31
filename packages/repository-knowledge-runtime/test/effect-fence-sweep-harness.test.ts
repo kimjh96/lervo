@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -111,6 +112,24 @@ it("proves the kept readings on edits that change no size, from readings that ar
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("proves the kept staleness judgments on a commit that leaves the judged document alone", async () => {
+  const { f } = await boundState();
+  const git = (...args: string[]) => execFileSync("git", ["-C", f.root, ...args]);
+  const commitTool = async (word: string) => {
+    await writeFile(resolve(f.root, "src/tool.ts"), `export const tool = "${word}";\n`);
+    git("add", "src/tool.ts", "docs/tool.md");
+    git("commit", "-qm", `tool ${word}`);
+  };
+  await mkdir(resolve(f.root, "src"), { recursive: true });
+  await writeFile(resolve(f.root, "docs/tool.md"), "# Tool\n\nIt is `src/tool.ts`.\n");
+  await commitTool("first");
+  expect(await falseKeptReadings(f.root)).toEqual([]);
+  await commitTool("other");
+  const { documentStaleness } = await lintRepositoryKnowledge(f.root);
+  expect(documentStaleness?.verificationDue).toBe(1);
+  expect(await falseKeptReadings(f.root)).toEqual([]);
 });
 
 it("fails an event appended after an exact fence refused", async () => {
