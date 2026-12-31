@@ -83,9 +83,6 @@ class FakeAnimation {
     this.startTime = this.timeline.currentTime - ran;
     return this;
   }
-  pause() {
-    this.playState = "paused";
-  }
   cancel() {
     this.playState = "idle";
   }

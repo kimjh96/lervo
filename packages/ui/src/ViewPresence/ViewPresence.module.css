@@ -18,6 +18,11 @@
    until the two cross. It takes the keyboard, and no click meant for what is still on screen. */
 .view[data-waits] {
   opacity: 0;
+}
+
+/* Every part, since one that floats over what it lets clicks through takes its own back. */
+.view[data-waits],
+.view[data-waits] * {
   pointer-events: none;
 }
 

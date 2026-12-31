@@ -58,12 +58,14 @@ export function startOnItsFrame(animation: Animation): void {
 }
 
 /**
- * Stops a motion where it is until `startOnItsFrame` starts it again. A motion paused as it still
- * waited for its first frame would run on from that frame, which takes it for one it held itself.
+ * Stops a motion where it is until `startOnItsFrame` starts it again. It takes the start time away, as
+ * that hold does, which acts at once. `pause` ends in a later frame, and WebKit put a leaving at 167
+ * ms back to 4 ms there, so a view almost gone stood whole again (Orin, pli_9d1e4a6b). A motion that
+ * still waited for its first frame no longer starts on it.
  */
 export function holdStill(animation: Animation): void {
   forFrame.delete(animation);
-  animation.pause();
+  animation.startTime = null;
 }
 
 /** The two motions of the light over words, or over an image, in progress (`motion.css`). */

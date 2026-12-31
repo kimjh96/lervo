@@ -14,6 +14,13 @@ import { ENDED, show } from "./main-area-page.mjs";
 const READY_MS = [0, 60, 150, 240];
 /** The least of a conversation the main area may show in a frame, of 1. */
 const LEAST = 0.9;
+/** The most it may show: more, and a conversation that had left stands over the next one again. */
+const MOST = 1.05;
+/** How much is left of the conversation before when the next change comes: half to almost none. */
+const CHANGED_AT = [0.6, 0.3, 0.08];
+/** Changes in a row, each as the one before it still crosses. */
+const OFTEN = 8;
+const OFTEN_MS = 150;
 /** The most of itself a conversation may show in its first frame when it comes on its own. */
 const FIRST_FRAME = 0.15;
 /** Read past the rows' coming for the crossing and what follows it. */
@@ -84,12 +91,17 @@ const followChanges = (page, theme, steps) =>
     [theme, steps, ENDED, FOLLOWED_MS],
   );
 
-/** Every frame shows a whole conversation, the old one, the new one, or the two as they cross. */
-function assertNeverEmpty(frames, scene) {
+/** Every frame shows one whole conversation: the old one, the new one, or the two as they cross. */
+function assertAddsUpToOne(frames, scene) {
   const least = frames.reduce((a, b) => (a.old + a.now <= b.old + b.now ? a : b));
   assert.ok(
     least.old + least.now >= LEAST,
     `${scene}: at ${least.at} ms the main area shows ${(least.old + least.now).toFixed(2)} of a conversation, the old one ${least.old.toFixed(2)} and the new one ${least.now.toFixed(2)}`,
+  );
+  const most = frames.reduce((a, b) => (a.old + a.now >= b.old + b.now ? a : b));
+  assert.ok(
+    most.old + most.now <= MOST,
+    `${scene}: at ${most.at} ms the main area shows ${(most.old + most.now).toFixed(2)} of a conversation, the ones left ${most.old.toFixed(2)} and the new one ${most.now.toFixed(2)}`,
   );
   assert.ok(
     frames.at(-1).now > 0.99,
@@ -105,7 +117,7 @@ export const viewWaitChecks = (theme) => [
       for (const readyMs of READY_MS) {
         await show(page, ENDED, theme);
         const frames = await followChanges(page, theme, [{ readyMs }]);
-        assertNeverEmpty(frames, `${theme}, rows after ${readyMs} ms`);
+        assertAddsUpToOne(frames, `${theme}, rows after ${readyMs} ms`);
       }
     },
   ],
@@ -114,22 +126,59 @@ export const viewWaitChecks = (theme) => [
     async (page) => {
       await show(page, ENDED, theme);
       const frames = await followChanges(page, theme, [{ nextMs: PASSED_MS }, { readyMs: 60 }]);
-      assertNeverEmpty(frames, `${theme}, passed over`);
+      assertAddsUpToOne(frames, `${theme}, passed over`);
     },
   ],
   [
     `a conversation left as it came in stands where it was until the next one has its rows, in ${theme}`,
     async (page) => {
+      for (const nextBelow of CHANGED_AT) {
+        await show(page, ENDED, theme);
+        const frames = await followChanges(page, theme, [
+          { readyMs: 0, nextBelow },
+          { readyMs: 120 },
+        ]);
+        assert.ok(
+          frames.some(({ step, now }) => step === 0 && now > 0.1 && now < 0.99),
+          `${theme}: the first change was never seen on its way`,
+        );
+        assertAddsUpToOne(frames, `${theme}, changed with ${nextBelow} left of the one before`);
+      }
       await show(page, ENDED, theme);
-      const frames = await followChanges(page, theme, [
-        { readyMs: 0, nextBelow: 0.6 },
-        { readyMs: 120 },
-      ]);
-      assert.ok(
-        frames.some(({ step, now }) => step === 0 && now > 0.1 && now < 0.9),
-        `${theme}: the first change was never seen on its way`,
+      const often = Array.from({ length: OFTEN }, () => ({ readyMs: 10, nextMs: OFTEN_MS }));
+      const frames = await followChanges(page, theme, [...often, { readyMs: 10 }]);
+      assertAddsUpToOne(frames, `${theme}, changed ${OFTEN} times ${OFTEN_MS} ms apart`);
+    },
+  ],
+  [
+    `a click during the wait reaches neither conversation, and the keyboard is the next one's, in ${theme}`,
+    async (page) => {
+      await show(page, ENDED, theme);
+      const places = await page.evaluate(() =>
+        ['[data-glass="card"]', "textarea", '[role="log"]'].map((part) => {
+          const box = document.querySelector(`main ${part}`).getBoundingClientRect();
+          return { part, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        }),
       );
-      assertNeverEmpty(frames, `${theme}, left as it came in`);
+      const read = await page.evaluate(
+        ([mode, places]) => {
+          globalThis.__mainArea.change("next", mode);
+          const view = (element) => element?.closest("[data-views] > *") ?? null;
+          const waits = document.querySelector("[data-waits]");
+          waits?.querySelector("textarea").focus();
+          return {
+            waits: waits !== null,
+            reached: places
+              .filter(({ x, y }) => view(document.elementFromPoint(x, y)) !== null)
+              .map(({ part }) => part),
+            keyboard: waits !== null && view(document.activeElement) === waits,
+          };
+        },
+        [theme, places],
+      );
+      assert.ok(read.waits, `${theme}: the next conversation did not wait`);
+      assert.deepEqual(read.reached, [], `${theme}: a click reaches a view during the wait`);
+      assert.ok(read.keyboard, `${theme}: the next conversation's field takes no typing`);
     },
   ],
   [

@@ -191,13 +191,6 @@ const endingIn = (layer: Element) =>
     (motion) => motion.effect?.getComputedTiming().iterations !== Infinity,
   );
 
-/** The other copies in a layer's place that still leave. */
-const leavingBeside = (views: Element | null, layer: HTMLElement | null) =>
-  [...(views?.children ?? [])].filter(
-    (other): other is HTMLElement =>
-      other !== layer && other instanceof HTMLElement && other.hasAttribute("data-leaving"),
-  );
-
 /** What holds the layers under a standing copy's floating surfaces, until it leaves. */
 const heldUnder = new WeakMap<Element, readonly Animation[]>();
 
@@ -261,15 +254,19 @@ export function leave(
 }
 
 /**
- * Holds the copies that still leave where they are, while the view that replaces them waits: what
- * shows then goes on adding up to one view.
+ * Holds a view and the copies that still leave at the frame they last showed, as the view is replaced:
+ * what shows then goes on adding up to one view. The view's copy is made after it (`copyOf`). Between
+ * frames WebKit gives a style of that moment and a motion's time of the last frame, so a copy made
+ * before the others were held stood up to 0.16 ahead of them (pli_0d6234eb).
  */
-export function pauseLeaving(views: Element | null): void {
-  for (const layer of leavingBeside(views, null))
+export function holdViews(views: Element | null): void {
+  for (const layer of views?.children ?? [])
     for (const motion of endingIn(layer)) holdStill(motion);
 }
 
 /** Starts the copies that still leave again with the view that arrives, on one clock (rule 3). */
 export function restartLeavingOf(views: Element | null): void {
-  for (const layer of leavingBeside(views, null)) restartLeaving(layer, endingIn(layer));
+  for (const layer of views?.children ?? [])
+    if (layer instanceof HTMLElement && layer.hasAttribute("data-leaving"))
+      restartLeaving(layer, endingIn(layer));
 }

@@ -2,7 +2,7 @@ import { Component, createRef, type ReactNode } from "react";
 import { motion } from "@lervo/design-tokens";
 
 import { afterMotion, Arriving, motionsOf } from "../motion";
-import { copyOf, type Ghost, leave, pauseLeaving, place, restartLeavingOf } from "./ghost";
+import { copyOf, type Ghost, holdViews, leave, place, restartLeavingOf } from "./ghost";
 import styles from "./ViewPresence.module.css";
 import { Stand, type ViewStand } from "./view-stand";
 
@@ -89,7 +89,9 @@ export class ViewPresence extends Component<Props, State> {
   override getSnapshotBeforeUpdate(previous: Props, state: State): Left | null {
     const layer = this.current.current;
     if (previous.view === this.props.view || layer === null) return null;
-    return { ghost: state.stage === "waits" ? null : copyOf(layer) };
+    if (state.stage === "waits") return { ghost: null };
+    holdViews(layer.parentElement);
+    return { ghost: copyOf(layer) };
   }
 
   override componentDidMount(): void {
@@ -108,7 +110,6 @@ export class ViewPresence extends Component<Props, State> {
 
   /** Puts the old view's copy over the new view, and gives the wait its limit. */
   private changed(ghost: Ghost | null): void {
-    pauseLeaving(this.current.current?.parentElement ?? null);
     clearTimeout(this.limit);
     this.limit = setTimeout(this.cross, motion.waitMs);
     this.setState((state) => ({
