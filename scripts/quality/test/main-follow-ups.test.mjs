@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -12,6 +13,7 @@ import {
   followsTitle,
   HOLD_TITLE,
   MERGED_ADE_RELEASE_TITLE,
+  pushPathsOf,
   startMainFollowUps,
 } from "../lib/main-follow-ups.mjs";
 
@@ -22,6 +24,9 @@ const CHANNEL_SOURCE = "packages/event-store-sqlite/src/index.ts";
 const EVERY_COMMIT = ["code-quality.yml", "commit-convention.yml", "code-quality-main-moved.yml"];
 const PREPARATIONS = ["release-preparation.yml", "ade-release-preparation.yml"];
 const CUT = new Error("the run was cut off");
+
+const WORKFLOWS = resolve(import.meta.dirname, "../../../.github/workflows");
+const workflowText = (name) => readFileSync(resolve(WORKFLOWS, name), "utf8");
 
 const main = { event: "push", head_branch: "main", head_sha: HEAD, display_title: "a merge" };
 /** The ended check of an earlier merge, as the landing step dispatched it. */
@@ -107,6 +112,7 @@ const start = (hub, { changed = [], sleep = async () => {} } = {}) =>
       assert.deepEqual([from, to], [BEFORE, HEAD]);
       return changed;
     },
+    workflowText,
     log: () => {},
     sleep,
   });
@@ -231,17 +237,24 @@ describe("a step that was cut off or repeated (ADR-1192)", () => {
 });
 
 describe("the workflows it starts", () => {
-  const read = async (name) =>
-    parse(await readFile(resolve(import.meta.dirname, "../../../.github/workflows", name), "utf8"));
+  const read = async (name) => parse(await readFile(resolve(WORKFLOWS, name), "utf8"));
 
   it("are all those of a push to main, by the same paths, and take the inputs it gives", async () => {
-    for (const { workflow, inputs, paths } of AFTER_MERGE) {
+    for (const { workflow, inputs } of AFTER_MERGE) {
       const { on } = await read(workflow);
       assert.deepEqual(on.push.branches, ["main"], workflow);
-      assert.deepEqual(on.push.paths, paths, workflow);
+      assert.deepEqual(pushPathsOf(workflow, workflowText(workflow)), on.push.paths ?? null);
       const known = Object.keys(on.workflow_dispatch?.inputs ?? {});
       for (const name of Object.keys(inputs(BEFORE))) assert.ok(known.includes(name), workflow);
     }
+  });
+
+  it("are refused when their paths are no plain list, never started for the wrong merge", () => {
+    for (const paths of ["    paths: [a, b]\n", "    paths-ignore:\n      - a\n"])
+      assert.throws(
+        () => pushPathsOf("x.yml", `on:\n  push:\n    branches: [main]\n${paths}`),
+        /main_follow_up_paths_unread: x\.yml/u,
+      );
   });
 
   it("are all those that follow the end of a check of main, named by it", async () => {
@@ -262,10 +275,9 @@ describe("the workflows it starts", () => {
   });
 
   it("leave none out", async () => {
-    const directory = resolve(import.meta.dirname, "../../../.github/workflows");
     const pushed = [];
     const following = [];
-    for (const file of await readdir(directory)) {
+    for (const file of await readdir(WORKFLOWS)) {
       const { on } = await read(file);
       if (on.push?.branches?.includes("main")) pushed.push(file);
       if (on.workflow_run?.branches?.includes("main")) following.push(file);

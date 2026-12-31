@@ -16,8 +16,7 @@ export const HOLD_TITLE = "Hold what a newer main can break, moved from ";
 export const MERGED_ADE_RELEASE_TITLE = "ADE release of main";
 
 /**
- * What a push to `main` starts. `paths` repeats the workflow's own path filter, which a dispatch does
- * not apply, and `title` tells its run from others of the workflow on the same commit.
+ * What a push to `main` starts. `title` tells its run from others of the workflow on the same commit.
  */
 export const AFTER_MERGE = [
   { workflow: CODE_QUALITY_WORKFLOW, inputs: (before) => ({ base_sha: before }) },
@@ -27,15 +26,10 @@ export const AFTER_MERGE = [
     inputs: (before) => ({ before }),
     title: HOLD_TITLE,
   },
-  {
-    workflow: "event-channel-windows.yml",
-    inputs: () => ({}),
-    paths: ["packages/event-store-sqlite/**", ".github/workflows/event-channel-windows.yml"],
-  },
+  { workflow: "event-channel-windows.yml", inputs: () => ({}) },
   {
     workflow: "ade-release.yml",
     inputs: () => ({}),
-    paths: [".changes/ade/current-release.md"],
     title: MERGED_ADE_RELEASE_TITLE,
   },
 ];
@@ -66,13 +60,30 @@ const touches = (paths, changed) =>
   );
 
 /**
+ * The path filter that a workflow file gives its push, or null when it has none. A dispatch does not
+ * apply it. The step installs no YAML reader, so a filter that is not a plain list is an error.
+ */
+export function pushPathsOf(workflow, text) {
+  const [, push = ""] = /^ {2}push:\n((?: {4}.*\n)*)/mu.exec(text) ?? [];
+  if (!/^ {4}paths/mu.test(push)) return null;
+  const [, list] = /^ {4}paths:\n((?: {6}- .+\n)+)/mu.exec(push) ?? [];
+  if (!list) throw new Error(`main_follow_up_paths_unread: ${workflow}`);
+  return list
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.replace(/^ {6}- /u, "").replaceAll('"', ""));
+}
+
+/**
  * Starts what is missing after the newest merge of `main` and after its newest ended checks. Returns
- * the names of the workflows it started. `changedPaths(before, after)` reads Git.
+ * the names of the workflows it started. `changedPaths(before, after)` and
+ * `workflowText(name)` read the checkout of `main`.
  */
 export async function startMainFollowUps({
   api,
   repository,
   changedPaths,
+  workflowText,
   log,
   sleep = defaultSleep,
 }) {
@@ -118,7 +129,8 @@ export async function startMainFollowUps({
     const before = parents[0].sha;
     const changed = changedPaths(before, head);
     const started = [];
-    for (const { workflow, inputs, paths, title = "" } of AFTER_MERGE) {
+    for (const { workflow, inputs, title = "" } of AFTER_MERGE) {
+      const paths = pushPathsOf(workflow, workflowText(workflow));
       if (paths && !touches(paths, changed)) continue;
       const query = `head_sha=${head}`;
       started.push(

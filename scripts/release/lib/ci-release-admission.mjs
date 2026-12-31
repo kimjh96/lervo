@@ -21,6 +21,10 @@ export const BUSY_MAIN_REASONS = Object.freeze({
   testsCancelled: "release_tests_cancelled",
 });
 
+/** What a preparation that somebody asked for can do about such a block. */
+const BUSY_MAIN_HINT =
+  "; a dispatch prepares only from main's head once its Code quality check passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit";
+
 /** Whether the succeeded job names hold every test shard of one matrix (ADR-0774). */
 export function coversEveryTestShard(successful) {
   const byCount = new Map();
@@ -111,7 +115,7 @@ export function blockedPreparationNotice({ result, revision, asked }) {
   if (result.status === "ready") return { annotation: "", failed: false };
   const hint =
     asked && Object.values(BUSY_MAIN_REASONS).includes(result.reason)
-      ? "; a dispatch prepares only from main's head once its Code quality check passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit"
+      ? BUSY_MAIN_HINT
       : "";
   return {
     annotation: `::${asked ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,

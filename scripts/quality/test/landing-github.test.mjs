@@ -203,12 +203,16 @@ describe("building and merging a landing", () => {
     );
   });
 
-  it("reads the newest push runs of main", async () => {
-    const runs = [{ id: 8 }, { id: 7 }];
+  it("reads the newest checks of main, a push's and a dispatched one", async () => {
+    const runs = [
+      { id: 9, event: "schedule", head_branch: "main" },
+      { id: 8, event: "workflow_dispatch", head_branch: "main" },
+      { id: 7, event: "push", head_branch: "main" },
+    ];
     const main = { head_branch: "main", repository_id: 1, head_repository_id: 1 };
     const name = "lervo-ci-main-whole";
     const { github } = adapter({
-      "GET actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=100": {
+      "GET actions/workflows/code-quality.yml/runs?branch=main&per_page=100": {
         workflow_runs: runs,
       },
       [`GET actions/artifacts?name=${name}&per_page=100`]: {
@@ -217,8 +221,8 @@ describe("building and merging a landing", () => {
     });
     // Only run 7 passed the whole suite, so only its pass clears `main` (ADR-1187).
     assert.deepEqual(await github.mainRuns(), [
-      { id: 8, whole: false },
-      { id: 7, whole: true },
+      { ...runs[1], whole: false },
+      { ...runs[2], whole: true },
     ]);
   });
 
