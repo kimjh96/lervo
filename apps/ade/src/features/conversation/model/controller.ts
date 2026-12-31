@@ -258,10 +258,15 @@ export class ConversationController implements ConversationSource {
     return this.target.holdsUnsynced?.() === true;
   }
 
-  /** Lets no item join the rows shown until the newest page tells that it follows them. */
+  /**
+   * Lets no item join the rows shown until the newest page tells that it follows them. With no row
+   * shown but the stand-in of the first message, what the session sends shows at once.
+   */
   private attaching(): void {
     this.hold.set(({ window }) =>
-      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
+      window.items.length === 0 || window.items[0]?.itemId === FIRST_MESSAGE_ID
+        ? {}
+        : { window: applyAttaching(window) },
     );
   }
 

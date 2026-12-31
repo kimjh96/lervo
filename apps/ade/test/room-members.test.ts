@@ -362,6 +362,46 @@ describe("a joined agent's session in the open conversation", () => {
       room.close();
     });
 
+    it("shows an answer only with the question its session holds before it", async () => {
+      const asked = { ...at(8), kind: "user_message", text: "Which one?" };
+      const stands = { found: false };
+      let lands = (_: unknown) => {};
+      const client = host(
+        () => stands.found,
+        () =>
+          stands.found
+            ? new Promise((resolve) => (lands = resolve))
+            : Promise.reject(new RequestFailure(NOT_RUNNING)),
+      );
+      useConversationStore.setState({ sessionId: "ses_lead" });
+      const room = new RoomMembers(
+        client,
+        "agt_elio",
+        () => true,
+        () => false,
+      );
+      // The agent was called first and its session is still starting, so its lane shows empty.
+      room.follow([member]);
+      await settle();
+      const shown = () =>
+        useRoomStore.getState().members["ses_arin"]?.window.items.map(({ itemId }) => itemId);
+      expect(shown()).toEqual([]);
+      stands.found = true;
+      reports("working");
+      await settle();
+      client.tell({
+        kind: "conversation.appended",
+        sessionId: "ses_arin",
+        sequence: 1,
+        items: [at(9)],
+      } as unknown as HostMessage);
+      expect(shown()).toEqual([]);
+      lands({ ...page, items: [asked, at(9)] });
+      await settle();
+      expect(shown()).toEqual(["itm_8", "itm_9"]);
+      room.close();
+    });
+
     it("marks the words of agents that join together only as their lanes show", async () => {
       const late = Promise.withResolvers<unknown>();
       const client = host(

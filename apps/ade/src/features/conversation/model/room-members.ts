@@ -259,7 +259,10 @@ export class RoomMembers {
       this.lanes.read(sessionId);
       const code = failureCode(failure);
       // A session that never ran left no index, so nothing it said is missing.
-      if (code === "session_not_found") this.lane(member, (lane) => lane);
+      if (code === "session_not_found")
+        this.lane(member, (lane) =>
+          lane.window.items.length === 0 ? { ...lane, window: emptyWindow } : lane,
+        );
       else if (!this.again.has(sessionId))
         this.lane(member, (lane) => ({
           ...lane,
