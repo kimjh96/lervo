@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_643cf80935b6127a3e3f83eb"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Fix parts of the window that could show for a moment without their styles just after the app opens, such as the notice at the foot of the sidebar."
