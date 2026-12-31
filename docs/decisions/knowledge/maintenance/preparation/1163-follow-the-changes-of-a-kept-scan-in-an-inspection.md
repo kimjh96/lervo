@@ -73,7 +73,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan.
+- Adding, removing, or renaming a file costs a full scan. This is a known defect, not an accepted cost: `pli_d99e4f7a4d195a079b521df5` holds the work that makes such a change followed too.
 - `file-reads` and `source-units` are not updated by a followed scan, so the next full scan reads the files again that were edited since the last one.
 - A full scan of a file written less than two seconds before is not kept.
 - After going back to a release before this one, a record that one of the two caches could not be stored may show as `stopped_preparation_unread`, since that release does not know the name.

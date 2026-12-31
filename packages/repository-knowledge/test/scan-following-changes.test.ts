@@ -16,6 +16,7 @@ import {
 } from "../src/index.js";
 import { GIT_REVISION_SOURCE_PATH, observeGitHeadRevision } from "../src/git-revision-source.js";
 import { keptScanGroup } from "../src/kept-scan-group.js";
+import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { queryPreparationBuild } from "../src/preparation-build.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
 import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
@@ -258,7 +259,7 @@ describe("a change that a full scan has to judge", () => {
     [
       "the policy excludes a folder",
       async (root) => {
-        const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+        const policy = resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
         const kept = await readFile(policy, "utf8");
         await writeFile(policy, kept.replace(/^exclude:$/mu, 'exclude:\n  - "src/**"'));
       },
@@ -266,7 +267,7 @@ describe("a change that a full scan has to judge", () => {
     [
       "the texts no longer fit the budget",
       async (root) => {
-        const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+        const policy = resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
         const kept = await readFile(policy, "utf8");
         await writeFile(policy, kept.replace(/maxTotalBytes: \d+/u, "maxTotalBytes: 1200"));
       },
@@ -286,7 +287,7 @@ describe("a change that a full scan has to judge", () => {
 
   it("scans in full once the edited texts pass the budget", async () => {
     const root = await repository();
-    const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+    const policy = resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
     const kept = await readFile(policy, "utf8");
     await writeFile(policy, kept.replace(/maxTotalBytes: \d+/u, "maxTotalBytes: 40000"));
     later();
