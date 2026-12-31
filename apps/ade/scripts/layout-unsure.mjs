@@ -210,6 +210,77 @@ export const unsureChecks = {
       `with the connection lost, the read words went from ${String(seen.whole)} to ${String(seen.lost)} px`,
     );
   },
+  "an unsure message left open keeps the words it read when reading them again would fail": async (
+    page,
+  ) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let reads = 0;
+      const show = (read) =>
+        globalThis.__layout.unsure(`${text}…`, false, { message: "read-once", read });
+      show(() => Promise.resolve(text.repeat(3)));
+      await rested();
+      const control = document.querySelector("button[aria-expanded]");
+      const height = () => control.parentElement.getBoundingClientRect().height;
+      control.click();
+      await rested();
+      const whole = height();
+      // The connection is lost, and the next one answers no reading.
+      show(undefined);
+      await rested();
+      show(() => {
+        reads += 1;
+        return Promise.reject(new Error("unread"));
+      });
+      await rested();
+      return { whole, after: height(), reads, buttons: document.querySelectorAll("button").length };
+    }, LONG);
+    assert.ok(
+      Math.abs(seen.after - seen.whole) <= CLOSE_PX,
+      `connected again, the read words went from ${String(seen.whole)} to ${String(seen.after)} px`,
+    );
+    assert.equal(seen.buttons, 1, "the line says that reading failed, over words it had read");
+    assert.equal(seen.reads, 0, "words already read were read again");
+  },
+  "an unsure message left open comes back to the list at the height of all its words": async (
+    page,
+  ) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let reads = 0;
+      const read = () => {
+        reads += 1;
+        return Promise.resolve(text.repeat(3));
+      };
+      // Another `opened` mounts the line anew under the same conversation, as the list does.
+      const show = (opened) =>
+        globalThis.__layout.unsure(`${text}…`, opened, { message: "comes-back", read });
+      const line = () => document.querySelector("button[aria-expanded]").parentElement;
+      const height = () => line().getBoundingClientRect().height;
+      show(false);
+      await rested();
+      line().querySelector("button[aria-expanded]").click();
+      await rested();
+      const whole = height();
+      show(true);
+      const back = height();
+      const moves = line()
+        .getAnimations({ subtree: true })
+        .filter(({ effect }) => effect.getKeyframes().some((key) => "height" in key)).length;
+      await rested();
+      return { whole, back, moves, rests: height(), reads };
+    }, LONG);
+    for (const [name, height] of [
+      ["as it came back", seen.back],
+      ["at rest", seen.rests],
+    ])
+      assert.ok(
+        Math.abs(height - seen.whole) <= CLOSE_PX,
+        `${name}, the open line stood at ${String(height)} px, not ${String(seen.whole)}`,
+      );
+    assert.equal(seen.moves, 0, "the line that came back opened its space again");
+    assert.equal(seen.reads, 1, `the message was read ${String(seen.reads)} times`);
+  },
   "an unsure message folded while it is read again waits for its words when it opens": async (
     page,
   ) => {

@@ -23,7 +23,7 @@ import { PaneFrame } from "../PaneFrame";
 import { QuestionDock } from "../QuestionDock";
 import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
 import { ToolLinesProvider } from "../ToolLinesProvider";
-import { WholeMessages } from "../whole-messages";
+import { WholeMessages } from "../WholeMessages";
 import type { Mentionable } from "../../model/mentionables";
 import type { RoomPause } from "../../model/room-pause";
 import { WorkingRow } from "../WorkingRow";
@@ -131,7 +131,7 @@ export function ConversationPane(props: {
       <QuestionAnswers value={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
           <ConversationImagesProvider read={readImage}>
-            <WholeMessages value={readMessage}>
+            <WholeMessages read={readMessage}>
               <Conversation
                 // What the view keeps by item id names a session's items, so another session's
                 // items start a view of their own. They replace the rows in one frame, as before

@@ -18,7 +18,7 @@ import { ToolLine } from "../../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { UnknownNotice } from "../../../src/features/conversation/view/UnknownNotice";
 import { UnsureMessage } from "../../../src/features/conversation/view/UnsureMessage";
-import { WholeMessages } from "../../../src/features/conversation/view/whole-messages";
+import { WholeMessages } from "../../../src/features/conversation/view/WholeMessages";
 import { ProjectSwitcher } from "../../../src/features/projects";
 import { restoreWorkspaces } from "../../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../../src/ports";
@@ -121,7 +121,7 @@ export async function disclosures(root: Root, intl: IntlShape): Promise<void> {
     root.render(
       <AdaptersProvider value={ADAPTERS}>
         <RawIntlProvider value={intl}>
-          <WholeMessages value={undefined}>
+          <WholeMessages read={undefined}>
             <ToolLinesProvider conversation={CONVERSATION}>
               <div style={{ display: "grid", gap: "var(--space-16)" }}>
                 {VIEWS.map(([name, width, view]) => (

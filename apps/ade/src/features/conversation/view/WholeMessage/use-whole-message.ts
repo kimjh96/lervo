@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { ReadMessage } from "../whole-messages";
+import type { WholeMessageSource } from "../WholeMessages";
 
 /** What an open line shows: all the words once they are here, or that reading them failed. */
 export interface WholeMessageRead {
@@ -18,15 +18,19 @@ export interface WholeMessageRead {
  * asked for the words says nothing, and opening the line reads again. The view that draws the
  * disclosure holds this, so the words come with a render of the disclosure, which moves its space
  * in that same commit. Held inside the details, words that came after the opening stood at their
- * full height for a frame before the space heard of them (pli_0d4ff971).
+ * full height for a frame before the space heard of them (pli_0d4ff971). Words the conversation
+ * has already are there from the first render, and are not read again.
  */
 export function useWholeMessage(
-  read: ReadMessage,
+  { read, known, keep }: WholeMessageSource,
   message: string | undefined,
   opened: boolean,
 ): WholeMessageRead {
   // `again` is a reading under text that is already unfolded, which stays so until it is done.
-  const [whole, setWhole] = useState<{ words: string } | "failed" | "again" | null>(null);
+  const [whole, setWhole] = useState<{ words: string } | "failed" | "again" | null>(() => {
+    const words = message === undefined ? undefined : known(message);
+    return words === undefined ? null : { words };
+  });
   const [tries, setTries] = useState(0);
   const readAgain = (from: "again" | null) => {
     setWhole(from);
@@ -47,16 +51,19 @@ export function useWholeMessage(
     if (readable && wasOpened && opened && whole === null) setWhole("again");
   }
   useEffect(() => {
-    if (read === undefined || message === undefined) return;
+    if (read === undefined || message === undefined || known(message) !== undefined) return;
     let current = true;
     read(message).then(
-      (words) => current && setWhole({ words }),
+      (words) => {
+        keep(message, words);
+        if (current) setWhole({ words });
+      },
       () => current && setWhole("failed"),
     );
     return () => {
       current = false;
     };
-  }, [read, message, tries]);
+  }, [read, known, keep, message, tries]);
   return {
     words: opened && whole !== null && typeof whole === "object" ? whole.words : null,
     failed: opened && whole === "failed",
