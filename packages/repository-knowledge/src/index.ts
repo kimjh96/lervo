@@ -446,6 +446,12 @@ export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
+export type { RecordedGenerations } from "./recorded-generations.js";
+export type { ConceptRegistryReading } from "./concept-registry-reading.js";
+export {
+  inspectStructuralKnowledge,
+  type StructuralKnowledgeCurrency,
+} from "./structural-currency.js";
 export * from "./structural-projection.js";
 export { keptStructuralWriteFolders } from "./unfinished-structural-writes.js";
 export * from "./terminal-integration.js";

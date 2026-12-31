@@ -1,3 +1,4 @@
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { lintConceptPublication } from "./concept-publication-lint.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import {
@@ -164,10 +165,12 @@ export async function lintStoredKnowledge(input: {
   /** Whether a generation materializes the snapshot of this scan. */
   materialized: boolean;
   issues: KnowledgeLintIssue[];
+  /** The concept registry as the caller just read it; without it every file is read here. */
+  preparedConcepts: ConceptRegistryReading | undefined;
 }): Promise<number> {
   const { root, scan, materialized, issues } = input;
   const currentUnitVersions = new Set(scan.units.map((unit) => unit.unitVersionId));
-  const concepts = await loadStoredConcepts(root);
+  const concepts = input.preparedConcepts?.concepts ?? (await loadStoredConcepts(root));
   const claims = await loadStoredClaims(root);
   const relations = await loadStoredRelations(root);
   const impact =

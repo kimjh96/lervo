@@ -1,6 +1,5 @@
-import { relative, resolve, sep } from "node:path";
+import { posix } from "node:path";
 
-import { documentConceptTitle } from "./document-concepts.js";
 import type { RepositoryPublicationMessages } from "./publication-language.js";
 import { structuralPublicationHeader } from "./structural-publication-ownership.js";
 import type { RepositorySource } from "./types.js";
@@ -20,11 +19,50 @@ interface StructuralNavigationPage {
 /** The longest document title a navigation line shows. */
 const NAVIGATION_TITLE_LENGTH = 160;
 
+/** A path whose parts are all names: none is empty, `.`, or `..`. */
+const NAMED_PARTS = /^(?!\.{0,2}(?:\/|$))(?!.*\/\.{0,2}(?:\/|$))/su;
+/** What `encodeURIComponent` leaves as it is, part by part. */
+const PLAIN_LINK = /^[A-Za-z0-9\-_.!~*'()/]*$/u;
+
+/** `target` seen from a directory, by their shared parts; null where only `relative` can tell. */
+function relativeByParts(directory: string, target: string): string | null {
+  if (target.startsWith(`${directory}/`)) return target.slice(directory.length + 1);
+  if (directory === target || directory.startsWith(`${target}/`)) return null;
+  let shared = directory;
+  let up = "";
+  while (!target.startsWith(`${shared}/`)) {
+    up += "../";
+    const cut = shared.lastIndexOf("/");
+    if (cut < 0) return `${up}${target}`;
+    shared = shared.slice(0, cut);
+  }
+  return `${up}${target.slice(shared.length + 1)}`;
+}
+
+/**
+ * Makes the relative links of one repository page. A page of navigation makes one for every
+ * document it lists, so the common case resolves no path, and the page's own is looked at once.
+ */
+function linksFrom(indexPath: string): (target: string) => string {
+  const directory = NAMED_PARTS.test(indexPath) ? posix.dirname(indexPath) : null;
+  const byParts = (target: string): string | null => {
+    if (directory === null || !NAMED_PARTS.test(target)) return null;
+    return directory === "." ? target : relativeByParts(directory, target);
+  };
+  return (target) => {
+    const link =
+      byParts(target) ??
+      posix.relative(
+        posix.resolve("/repository", indexPath, ".."),
+        posix.resolve("/repository", target),
+      );
+    return PLAIN_LINK.test(link) ? link : link.split("/").map(encodeURIComponent).join("/");
+  };
+}
+
 /** The relative link from one repository page to a repository path. */
 export function markdownLink(indexPath: string, target: string): string {
-  const from = resolve("/repository", indexPath, "..");
-  const to = resolve("/repository", target);
-  return relative(from, to).split(sep).join("/").split("/").map(encodeURIComponent).join("/");
+  return linksFrom(indexPath)(target);
 }
 
 function categoryPublication(input: {
@@ -44,18 +82,15 @@ function categoryPublication(input: {
 }
 
 function sourceNavigationLine(
-  path: string,
+  linkTo: (target: string) => string,
   source: RepositorySource,
-  language: string,
+  titleOf: (source: RepositorySource) => string,
   messages: RepositoryPublicationMessages,
   historical: boolean,
 ): string {
-  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(
-    0,
-    NAVIGATION_TITLE_LENGTH,
-  );
+  const title = titleOf(source).slice(0, NAVIGATION_TITLE_LENGTH);
   const label = historical ? ` — ${messages.historicalLabel}` : "";
-  return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
+  return `- [${title}](${linkTo(source.path)}) — \`${source.path}\`${label}`;
 }
 
 function assertNavigationBound(path: string, content: string, maxBytes: number): void {
@@ -75,18 +110,20 @@ export function categoryPublications(input: {
   messages: RepositoryPublicationMessages;
   maxEntries: number;
   maxBytes: number;
-  language: string;
+  titleOf: (source: RepositorySource) => string;
   historical: boolean;
 }): StructuralNavigationPage[] {
-  const direct = categoryPublication({
-    title: input.label,
-    lines: input.sources.map((source) =>
-      sourceNavigationLine(input.path, source, input.language, input.messages, input.historical),
-    ),
-    messages: input.messages,
-  });
-  if (input.sources.length <= input.maxEntries && Buffer.byteLength(direct) <= input.maxBytes) {
-    return [{ path: input.path, mediaType: "text/markdown", content: direct }];
+  if (input.sources.length <= input.maxEntries) {
+    const linkTo = linksFrom(input.path);
+    const direct = categoryPublication({
+      title: input.label,
+      lines: input.sources.map((source) =>
+        sourceNavigationLine(linkTo, source, input.titleOf, input.messages, input.historical),
+      ),
+      messages: input.messages,
+    });
+    if (Buffer.byteLength(direct) <= input.maxBytes)
+      return [{ path: input.path, mediaType: "text/markdown", content: direct }];
   }
 
   const pages: Array<{ path: string; content: string; count: number }> = [];
@@ -112,12 +149,13 @@ export function categoryPublications(input: {
     lines = [];
     bytes = Buffer.byteLength(page(number + 1, []));
   };
+  // Pages share one directory, so a document's line is the same on whichever page it lands.
+  const linkTo = linksFrom(pagePath(1));
   for (const source of input.sources) {
-    // Pages share one directory, so a document's line is the same on whichever page it lands.
     const line = sourceNavigationLine(
-      pagePath(pages.length + 1),
+      linkTo,
       source,
-      input.language,
+      input.titleOf,
       input.messages,
       input.historical,
     );

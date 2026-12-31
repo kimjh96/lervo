@@ -130,7 +130,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     root,
     undefined,
     signal,
-    kept === undefined ? undefined : (file) => kept.concept(file),
+    kept === undefined ? undefined : { known: (file) => kept.concept(file) },
   );
   signal?.throwIfAborted();
   const { language } = input.scan.policy.publication;
