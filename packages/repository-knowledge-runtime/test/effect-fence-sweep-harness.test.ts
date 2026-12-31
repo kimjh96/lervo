@@ -8,7 +8,6 @@ import {
   assertConvergenceSourceExact,
 } from "../src/convergence-source-fence.js";
 import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
-import { appendPracticeEvent } from "../src/practice-events.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import type { ConvergenceSourceObservation } from "../src/source-observation.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
@@ -33,7 +32,7 @@ afterEach(async () => {
 });
 
 async function boundState() {
-  // Schema version 8 admits the practice event the misbehaving worker appends.
+  // Schema version 8 admits the event the misbehaving worker appends.
   const f = await fixture(false, false, false, 0, 8);
   fixtures.push(f);
   const state = {
@@ -78,11 +77,23 @@ it("fails an event appended after an exact fence refused", async () => {
     try {
       assertConvergenceSourceExact(context(observation), state);
     } catch (error) {
-      appendPracticeEvent(f.storage, "knowledge.skill.retired", {
-        skillName: "harness",
-        versionHash: `sha256:${"0".repeat(64)}`,
-        retirementCommit: "0".repeat(40),
-        occurredAt: new Date().toISOString(),
+      const occurredAt = new Date().toISOString();
+      f.storage.events.append({
+        eventId: `evt_${"0".repeat(32)}`,
+        projectId: f.storage.manifest.projectId,
+        runId: `run_${"0".repeat(32)}`,
+        sessionId: `ses_${"0".repeat(32)}`,
+        type: "knowledge.skill.retired",
+        schemaVersion: 8,
+        occurredAt,
+        actor: { kind: "system" },
+        policyVersion: `sha256:${"0".repeat(64)}`,
+        payload: {
+          skillName: "harness",
+          versionHash: `sha256:${"0".repeat(64)}`,
+          retirementCommit: "0".repeat(40),
+          occurredAt,
+        },
       });
       throw error;
     }

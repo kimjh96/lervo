@@ -1,8 +1,8 @@
 import { execFile } from "@lervo/bounded-process";
 
 import type { QueuedAgentMemoryTurn } from "./agent-memory-queue.js";
-import { extractPracticeSteps } from "./practice-transcript.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
+import { extractTurnSteps, type TurnStep } from "./terminal-turn-steps.js";
 
 /** What Lervo reads of one agent turn from its own verified transcript range, without an AI. */
 export interface AgentMemoryTurnRead {
@@ -90,9 +90,7 @@ export function sameCommit(left: string, right: string): boolean {
   return a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
 }
 
-function checksOf(
-  steps: readonly { verification: boolean; outcome: string }[],
-): AgentMemoryTurnRead["checks"] {
+function checksOf(steps: readonly TurnStep[]): AgentMemoryTurnRead["checks"] {
   const checks = steps.filter((step) => step.verification);
   if (checks.length === 0) return "none";
   if (checks.some((step) => step.outcome === "failed")) return "failed";
@@ -121,7 +119,6 @@ export async function readAgentMemoryTurn(input: {
     repositoryRevision: turn.revisionAfter,
   });
   if (transcript.status !== "observed") return null;
-  const extracted = extractPracticeSteps(transcript.entries, input.root);
   const history = await turnCommits(input.root, turn);
-  return { checks: checksOf(extracted.steps), reverts: history.reverts };
+  return { checks: checksOf(extractTurnSteps(transcript.entries)), reverts: history.reverts };
 }

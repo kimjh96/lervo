@@ -17,7 +17,6 @@ import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
-import { readPracticeState } from "./practice-store.js";
 import type { KnowledgeCycleYieldReason } from "./worker-cycle-contract.js";
 import {
   compactConvergenceWorkspaces,
@@ -45,32 +44,16 @@ export function waitingOwnerStatus(): KnowledgeConvergenceStatus {
   };
 }
 
-/** Candidate states the practice stage still acts on, as the practice schedule counts them. */
-const ACTIVE_PRACTICE_CANDIDATE_STATES = new Set([
-  "assessed",
-  "unresolved",
-  "drafted",
-  "reviewed_accepted",
-]);
-
 /**
- * Whether this host has queued owner turns or practice work of its own (ADR-0467): unassessed
- * work, an active candidate, or a generated skill whose daily usage is assessed here. A queue that
- * cannot be read counts as waiting: the step that drains it then runs and keeps why it failed.
+ * Whether this host has queued owner turns or agent turns of its own (ADR-0467, ADR-0693). A queue
+ * that cannot be read counts as waiting: the step that drains it then runs and keeps why it failed.
  */
 export async function nonOwnerCapturePending(root: string): Promise<boolean> {
   if (await assessableInstructionCaptureWaits(root).catch(() => true)) return true;
   // ADR-0693: an agent's settled turn waits for its memory capture.
-  const memoryWaits = await readdir(resolve(root, AGENT_MEMORY_QUEUE)).then(
+  return readdir(resolve(root, AGENT_MEMORY_QUEUE)).then(
     (names) => names.length > 0,
     (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
-  );
-  if (memoryWaits) return true;
-  const practice = await readPracticeState(root);
-  return (
-    practice.works.length > 0 ||
-    practice.generated.length > 0 ||
-    practice.candidates.some((candidate) => ACTIVE_PRACTICE_CANDIDATE_STATES.has(candidate.state))
   );
 }
 
@@ -85,7 +68,7 @@ export type NonOwnerCycleResult =
 
 /**
  * ADR-0597 (amending ADR-0466, ADR-0467 and ADR-0518): a host that does not own convergence runs
- * only its host-local duties: its own queued owner turns and practice observation, and retirement of its own convergence checkouts. It never scans, lints or
+ * only its host-local duties: its own queued owner turns, and retirement of its own convergence checkouts. It never scans, lints or
  * records staleness or lifecycle, because the owner discards a non-owner's observation. ADR-0605:
  * it holds no repository knowledge job either; any it still has, from before it lost ownership or
  * from an earlier release, settle as `stale` (`convergence_owner_elsewhere`).
@@ -94,20 +77,13 @@ export async function runNonOwnerCycle(input: {
   storage: ProjectStorage;
   owner: ConvergenceOwnerVerdict;
   captureOwnerTurns: () => Promise<OwnerTurnCaptureWorkResult>;
-  observePractice: () => Promise<void>;
   mustYield: () => Promise<boolean>;
   yieldReason: () => KnowledgeCycleYieldReason;
 }): Promise<NonOwnerCycleResult> {
   const yielded = () => ({ status: "busy", reason: input.yieldReason() }) as const;
   const root = input.storage.paths.repositoryRoot;
   if (await input.mustYield()) return yielded();
-  const work = (await nonOwnerCapturePending(root))
-    ? async () => {
-        const captured = await input.captureOwnerTurns();
-        await input.observePractice();
-        return captured;
-      }
-    : null;
+  const work = (await nonOwnerCapturePending(root)) ? input.captureOwnerTurns : null;
   const ownerTurns =
     work === null ? null : await withRepositoryKnowledgeWorkerLock(root, "owner_turns", work);
   if (await input.mustYield()) return yielded();
