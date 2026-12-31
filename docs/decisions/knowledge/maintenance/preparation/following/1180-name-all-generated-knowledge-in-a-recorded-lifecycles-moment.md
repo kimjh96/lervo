@@ -44,7 +44,6 @@ The first look of a process took 12 to 23 ms in these six runs. Nari's review me
 - Stamps only err toward `earlier`. A generated file that is written again with the same bytes ends the entry. Lervo writes only those whose bytes differ.
 - A stamp holds the device number. If a restart of the Mac changes that number, every repository's entry ends once and its resident records again. Nobody has compared a digest across a restart, so whether it does is unknown.
 - After a date passed, attention shows the entry as `earlier` until the resident records again after a refresh (ADR-0923). How long that takes in an idle repository was not measured.
-
 - A date ends the entry of a whole repository, and each commit that last verified a document brings one. If no document changed again, this repository would have 468 such dates from 2027-08-24 to the end of that year, up to 35 in a day, and argo 203, up to 53 in a day. Those counts take every Markdown file, so they are upper bounds. The resident records at most once an hour for them, which is 366 hours here and 100 in argo.
 
 ## Failure and privacy
