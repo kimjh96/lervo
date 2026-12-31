@@ -164,13 +164,19 @@ it("reads a first turn from the start of a transcript the provider created after
 
 it("counts no skill use that a first turn's transcript copied from the session it continues (ADR-1168)", async () => {
   const f = await fixture(false, "claude", true, false);
-  const said = JSON.stringify({ type: "assistant", message: { content: [] } });
+  const said = JSON.stringify({
+    type: "assistant",
+    sessionId: "session",
+    message: { content: [] },
+  });
   await writeFile(f.transcriptPath, carriedLines([skillLine("eli5")]) + ownLine(said));
   await f.stop();
   const events = await f.resident();
   expect(events.some((e) => e.type === "terminal.skill.observed")).toBe(false);
   // The turn itself was read.
-  expect(events.some((e) => e.type === "terminal.skill.turn_assessed")).toBe(true);
+  expect(
+    events.find((e) => e.type === "terminal.skill.turn_assessed")!.payload.skillTelemetry,
+  ).toBe("observed");
 });
 
 it("keeps an absent-at-prompt transcript unavailable when Stop names a different transcript", async () => {
