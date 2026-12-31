@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import { chmod, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import {
+  documentFreshnessPolicy,
+  loadRepositoryKnowledgePolicy,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,7 +14,7 @@ import {
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { makePreparationDue } from "./preparation-due.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { pagedFinding } from "./freshness-paged-finding.js";
+import { pagedFinding, startDay } from "./freshness-paged-finding.js";
 import { testNow } from "./utc-day-clock.js";
 
 // The fixture repository stands in for the store's view; the route is tested with the store.
@@ -18,6 +22,20 @@ vi.mock("../src/knowledge-write-route.js", async (original) => ({
   ...(await original<typeof import("../src/knowledge-write-route.js")>()),
   readKnowledgeOwnerWriteRoute: async () => ({ route: "view" }),
 }));
+
+const observed = vi.hoisted(() => ({ times: 0 }));
+vi.mock("@lervo/repository-knowledge", async (original) => {
+  const actual = await original<typeof import("@lervo/repository-knowledge")>();
+  return {
+    ...actual,
+    observeDocumentFreshnessFindings: (
+      ...input: Parameters<typeof actual.observeDocumentFreshnessFindings>
+    ) => {
+      observed.times += 1;
+      return actual.observeDocumentFreshnessFindings(...input);
+    },
+  };
+});
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -33,11 +51,35 @@ async function reservedTurns(left = 150_000) {
   return turnsOver(f);
 }
 
-/** Two documents that each name a file that moved: two findings, each settled by an edit. */
-async function twoEdits() {
+/** Documents that each name a file whose content changed; the change needs no edit. */
+async function changedParts(names: readonly string[]) {
   const f = await freshnessFixture(5);
   fixtures.push(f);
-  const names = ["first", "second"];
+  for (const name of names) {
+    await f.write(`src/${name}.ts`, `export const ${name} = 1;\n`);
+    await f.write(`docs/specs/${name}.md`, `# Use\n\n\`src/${name}.ts\` holds the ${name} part.\n`);
+  }
+  await f.commit("add the parts");
+  for (const name of names) {
+    await f.write(`src/${name}.ts`, `export const ${name} = 2;\n`);
+    await f.commit(`change the ${name} part`);
+    await f.queueSuspicion(`docs/specs/${name}.md`, `src/${name}.ts`);
+  }
+  await f.plan(
+    Object.fromEntries(
+      names.map((name) => [`docs/specs/${name}.md`, { operation: "no_change_needed", hunks: [] }]),
+    ),
+  );
+  return turnsOver(f);
+}
+
+/**
+ * Documents that each name a file that moved: one finding each. The answer that no change is
+ * needed is refused without a review call, because the name leads nowhere.
+ */
+async function movedParts(names: readonly string[], operation: "edit" | "no_change_needed") {
+  const f = await freshnessFixture(5);
+  fixtures.push(f);
   for (const name of names) {
     await f.write(`docs/old/${name}.md`, `# ${name}\n\nThe ${name} part.\n`);
     await f.write(`docs/specs/${name}.md`, `# Use\n\nRead \`docs/old/${name}.md\`.\n`);
@@ -48,20 +90,21 @@ async function twoEdits() {
     await f.commit(`move the ${name} part`);
     await f.queueSuspicion(`docs/specs/${name}.md`, `docs/old/${name}.md`);
   }
+  const edited = (name: string) => ({
+    operation: "edit" as const,
+    hunks: [
+      {
+        before: `Read \`docs/old/${name}.md\`.`,
+        after: `Read \`docs/${name}.md\`.`,
+        evidencePaths: [`docs/${name}.md`],
+      },
+    ],
+  });
   await f.plan(
     Object.fromEntries(
       names.map((name) => [
         `docs/specs/${name}.md`,
-        {
-          operation: "edit" as const,
-          hunks: [
-            {
-              before: `Read \`docs/old/${name}.md\`.`,
-              after: `Read \`docs/${name}.md\`.`,
-              evidencePaths: [`docs/${name}.md`],
-            },
-          ],
-        },
+        operation === "edit" ? edited(name) : { operation, hunks: [] },
       ]),
     ),
   );
@@ -238,16 +281,110 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
     expect([await states(), await calls()]).toEqual([["generated"], 4]);
   });
 
-  it("admits one finding, though calls are left for the next", { timeout: 240_000 }, async () => {
-    const { f, turn } = await twoEdits();
-    const asked = async () => new Set((await f.providerCalls()).map((call) => call.document)).size;
+  it.each([
+    ["edit", (names: string[]) => movedParts(names, "edit")],
+    ["no change", changedParts],
+  ] as const)(
+    "settles one finding after another from one observation while calls are left (%s)",
+    { timeout: 240_000 },
+    async (_answer, parts) => {
+      const { f, turn } = await parts(["first", "second", "third"]);
+      observed.times = 0;
+      expect(await turn()).toMatchObject({
+        result: {
+          findingCount: 3,
+          admittedCount: 3,
+          candidateCount: 3,
+          verifiedCount: 3,
+          deferred: null,
+          reviewDue: false,
+        },
+        shared: 0,
+      });
+      expect(observed.times).toBe(1);
+      // Both calls about a document come before the first one about the next.
+      const documents = (await f.providerCalls()).map((call) => call.document);
+      expect(documents).toHaveLength(6);
+      expect([0, 2, 4].every((at) => documents[at] === documents[at + 1])).toBe(true);
+      expect(new Set(documents).size).toBe(3);
+      // The last cycle counts what was open when it began: the one finding it settled itself.
+      expect((await readFreshnessCycleState(f.root)).summary.staleCount).toBe(1);
+    },
+  );
+
+  it("goes on to the next finding after an answer it refused", { timeout: 240_000 }, async () => {
+    const { turn, states, calls } = await movedParts(["first", "second"], "no_change_needed");
     expect(await turn()).toMatchObject({
-      result: { findingCount: 2, admittedCount: 1, candidateCount: 1, reviewDue: false },
-      shared: 0,
+      result: { admittedCount: 2, candidateCount: 2, verifiedCount: 0, deferred: null },
     });
-    expect(await asked()).toBe(1);
+    expect([await states(), await calls()]).toEqual([["rejected", "rejected"], 2]);
+  });
+
+  it("starts no finding that the calls left could not settle", { timeout: 240_000 }, async () => {
+    const { turn, states, calls } = await changedParts(["first", "second"]);
+    expect(await turn({ calls: 3 })).toMatchObject({
+      result: { admittedCount: 1, verifiedCount: 1, deferred: null },
+    });
+    expect([await states(), await calls()]).toEqual([["verified"], 2]);
     await turn();
-    expect(await asked()).toBe(2);
+    expect([await states(), await calls()]).toEqual([["verified", "verified"], 4]);
+  });
+
+  it("starts no next finding once a call was put off", { timeout: 240_000 }, async () => {
+    const { f, turn, calls } = await changedParts(["first", "second"]);
+    const { result } = await turn({ executable: resolve(f.directory, "no-such-claude") });
+    expect(result).toMatchObject({ admittedCount: 1, candidateCount: 0 });
+    expect(result).not.toMatchObject({ deferred: null });
+    expect(await calls()).toBe(0);
+  });
+
+  it("starts no next finding when the cycle must give way", { timeout: 240_000 }, async () => {
+    const { turn, states, calls } = await changedParts(["first", "second"]);
+    let settled = 0;
+    const mustYield = async () => settled++ > 0;
+    expect(await turn({ mustYield })).toMatchObject({
+      result: { admittedCount: 1, verifiedCount: 1 },
+    });
+    expect([await states(), await calls()]).toEqual([["verified"], 2]);
+  });
+
+  it(
+    "answers no later finding from what the turn read before its source moved",
+    { timeout: 240_000 },
+    async () => {
+      const { f, turn, states } = await changedParts(["first", "second"]);
+      let asked = 0;
+      // After the first finding settled, other work changes the source of the second.
+      const mustYield = async () => {
+        if (++asked !== 2) return false;
+        const waiting = (await f.providerCalls())[0]!.document!.includes("first")
+          ? "second"
+          : "first";
+        await f.write(`src/${waiting}.ts`, `export const ${waiting} = 3;\n`);
+        await f.commit(`change the ${waiting} part again`);
+        return false;
+      };
+      await turn({ mustYield });
+      await turn();
+      const calls = await f.providerCalls();
+      const first = calls[0]!.document;
+      const later = calls.filter(
+        (call) => call.document !== first && call.task === "document_freshness_candidate",
+      );
+      expect(await states()).toContain("verified");
+      expect(later.length).toBeGreaterThan(0);
+      expect(later.at(-1)!.diffs!.some(({ diff }) => diff?.includes("= 3") === true)).toBe(true);
+    },
+  );
+
+  it("starts no finding that today's token budget cannot pay", { timeout: 240_000 }, async () => {
+    const { f, turn, calls } = await changedParts(["first", "second"]);
+    const { maximumTokensPerCandidate, maximumTokensPerDay } = documentFreshnessPolicy(
+      await loadRepositoryKnowledgePolicy(f.root),
+    );
+    await startDay(f, maximumTokensPerCandidate + 100, maximumTokensPerDay);
+    expect(await turn()).toMatchObject({ result: { admittedCount: 1, candidateCount: 1 } });
+    expect(await calls()).toBe(1);
   });
 
   it("makes no call once the shared one is spent", { timeout: 240_000 }, async () => {

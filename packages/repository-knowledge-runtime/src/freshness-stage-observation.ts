@@ -7,6 +7,7 @@ import {
 import { closeAnsweredFindings } from "./freshness-answered-findings.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
+import type { ReservedFreshnessTurn } from "./freshness-reserved-turn.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";
 
 /**
@@ -48,11 +49,15 @@ export async function openFreshnessFindings(input: {
   now: Date;
   givenUp: GivenUpFreshnessQuestion;
   candidates: readonly DocumentFreshnessCandidateV1[];
+  turn: ReservedFreshnessTurn;
 }) {
   const { context, now, givenUp, candidates } = input;
   const { storage } = context;
   const root = storage.paths.repositoryRoot;
-  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now, givenUp);
+  const observation = await input.turn.observation(
+    () => observeFreshnessUnlessUpgradeWaits(context, root, now, givenUp),
+    candidates,
+  );
   return observation?.status === "observed"
     ? closeAnsweredFindings({ storage, observation, candidates })
     : undefined;
