@@ -8,7 +8,7 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
-import { ADE_JOB_NAMES } from "../lib/ci-ade-scope.mjs";
+import { ADE_JOB_NAMES, ADE_TESTED_UNITS } from "../lib/ci-ade-scope.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
@@ -103,10 +103,34 @@ describe("code-quality workflow", () => {
     const commands = workflow.jobs.ade.steps.map((step) => step.run ?? "");
     for (const command of [
       "node scripts/release/commands/check-ade-release.mjs",
-      "pnpm ade:check",
+      "pnpm --filter @lervo/ade run check:interface",
+      "pnpm --filter @lervo/ade run check:shell",
       "pnpm --filter @lervo/catalog run check",
     ])
       assert.ok(commands.includes(command), command);
+  });
+
+  it("runs the ADE's tests once, in the shards or, without shards, in the ADE checks job (ADR-1183)", async () => {
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    const { scripts } = JSON.parse(
+      await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
+    );
+    // The job's three steps are the whole of `pnpm ade:check`, which a person runs.
+    assert.equal(scripts.check, "pnpm check:interface && pnpm test && pnpm check:shell");
+    // The plan adds exactly the units those tests are in to the shards' selection.
+    const [vitest, run, root, at, ...units] = scripts.test.split(" ");
+    assert.deepEqual([vitest, run, root, at], ["vitest", "run", "--root", "../.."]);
+    assert.deepEqual(units.toSorted(), [...ADE_TESTED_UNITS].toSorted());
+    const { ade, test } = workflow.jobs;
+    const tests = ade.steps.find((step) => step.run === "pnpm --filter @lervo/ade run test");
+    // An ADE verdict is taken only from a run that passed whole, its shards included (ADR-1120).
+    for (const coverage of ["full", "documentation_only"]) {
+      const build = { result: coverage === "full" ? "success" : "skipped" };
+      const needs = { plan: { outputs: { coverage } }, "release-artifacts": build };
+      const inJob = holds(tests.if, { needs, env: { REUSED_RUN: "" } });
+      const inShards = holds(test.if, { needs, functions: { cancelled: () => false } });
+      assert.deepEqual([inJob, inShards], [coverage !== "full", coverage === "full"]);
+    }
   });
 
   it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {

@@ -334,6 +334,18 @@ export function withFailingFiles(selection, failingFiles) {
 }
 
 /**
+ * `selection` with `units` as well, whatever the change reaches. A full selection holds them
+ * already, and a test file one of them holds runs with its unit.
+ */
+export function withUnits(selection, units) {
+  if (selection.testSelection !== "affected") return selection;
+  const others = selection.testUnits.filter(
+    (selected) => !units.some((unit) => selected === unit || selected.startsWith(`${unit}/`)),
+  );
+  return affected([...others, ...units], selection.testSelectionReason);
+}
+
+/**
  * The Vitest `include` for a run. An unset or empty `written` keeps `baseInclude`, the full suite.
  * Otherwise it must be a valid unit list as the plan wrote it; anything else fails the shard
  * rather than running fewer tests than the plan chose. A shard that the sequencer gives no

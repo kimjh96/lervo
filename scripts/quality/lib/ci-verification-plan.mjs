@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { adeVerificationRequired } from "./ci-ade-scope.mjs";
+import { ADE_TESTED_UNITS, adeVerificationRequired } from "./ci-ade-scope.mjs";
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { rerunScope } from "./ci-rerun-scope.mjs";
@@ -10,6 +10,7 @@ import {
   readCiTestWorkspace,
   selectCiTests,
   withFailingFiles,
+  withUnits,
 } from "./ci-test-selection.mjs";
 import { mergesItself } from "./landing-queue.mjs";
 import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
@@ -204,7 +205,9 @@ function planScope({ repositoryRoot, eventName, paths, revision, mainPaths, reac
           workspace,
           fileUsers: readFileUsers(repositoryRoot),
         });
-  return { ade, selection: withRedMain(repositoryRoot, revision, selection) };
+  const tested = withRedMain(repositoryRoot, revision, selection);
+  // ADR-1183: the shards run the ADE's own tests for every run whose ADE jobs run, and only they do.
+  return { ade, selection: ade ? withUnits(tested, ADE_TESTED_UNITS) : tested };
 }
 
 /** ADR-0725, decision 2: a pull request tested on a red `main` also runs what failed there. */

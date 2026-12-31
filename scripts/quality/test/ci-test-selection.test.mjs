@@ -15,6 +15,7 @@ import {
   readCiTestWorkspace,
   selectCiTests,
   withFailingFiles,
+  withUnits,
 } from "../lib/ci-test-selection.mjs";
 
 const roots = [];
@@ -247,6 +248,26 @@ describe("affected test selection (ADR-0725)", () => {
       "apps/ade/**/*.test.ts",
       "apps/cli/test/a.test.ts",
     ]);
+  });
+
+  it("adds units to an affected selection alone, each once and without its own files (ADR-1183)", () => {
+    const own = withFailingFiles(select([".changes/ade/relint_x.yaml"]), [
+      "apps/ade/test/b.test.ts",
+      "apps/cli/test/a.test.ts",
+    ]);
+    expect(own.testUnits).toContain("apps/ade/test/b.test.ts");
+    const { testSelection, testUnits } = withUnits(own, ["apps/ade", "packages/ui"]);
+    expect(testSelection).toBe("affected");
+    expect(testUnits).toEqual([
+      "apps/ade",
+      "apps/cli/test/a.test.ts",
+      "packages/ui",
+      "scripts/quality",
+      "scripts/release",
+    ]);
+    const full = select(["unknown.file"]);
+    expect(full.testSelection).toBe("full");
+    expect(withUnits(full, ["apps/ade"])).toBe(full);
   });
 
   it("reads package names by scope or path, never by a prefix of another name", () => {

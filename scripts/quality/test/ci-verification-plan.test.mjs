@@ -154,6 +154,22 @@ describe("CI admission", () => {
       testSelection: "affected",
       testUnits: JSON.stringify(["scripts/quality", "scripts/release"]),
     });
+    // ADR-1183: a run that verifies the ADE runs the ADE's own tests in its shards, whatever the
+    // change reaches, since its "ADE checks" job no longer runs them.
+    await mkdir(resolve(root, ".changes/ade"));
+    expect(
+      await pullRequest("ade-intent-only", {
+        ".changes/ade/relint_76543210fedcba9876543210.yaml": '"schemaVersion": 1\n',
+      }),
+    ).toMatchObject({
+      coverage: "full",
+      ade: "true",
+      testSelection: "affected",
+      testUnits: JSON.stringify([
+        ...["apps/ade", "packages/design-tokens", "packages/ui"],
+        ...["scripts/quality", "scripts/release"],
+      ]),
+    });
     // An intent already waiting on the base belongs to the base, not to a later pull request.
     git("checkout", "--quiet", "main");
     await writeFile(resolve(root, intent), '"schemaVersion": 1\n');

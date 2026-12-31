@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_244c12acf4b439062e92f397"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo's own checks of its screens finish sooner before a release. Nothing you see or do in the app changes."
