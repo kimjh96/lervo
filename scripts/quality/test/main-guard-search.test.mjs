@@ -144,13 +144,17 @@ function github(pushRuns) {
     const query = url.searchParams;
     if (url.pathname.endsWith("/workflows/code-quality.yml/runs")) {
       if (query.get("branch") === "main")
-        return JSON.stringify({ workflow_runs: state.newestPush ? [onMain(state.newestPush)] : [] });
+        return JSON.stringify({
+          workflow_runs: state.newestPush ? [onMain(state.newestPush)] : [],
+        });
       if (query.get("head_sha") && !query.get("event")) {
         const commit = query.get("head_sha");
         if (!pushRuns[commit]) return JSON.stringify({ workflow_runs: [] });
         const id = FIRST_PUSH_RUN + Object.keys(pushRuns).indexOf(commit);
         state.jobs[id] = pushRuns[commit].jobs ?? WHOLE;
-        return JSON.stringify({ workflow_runs: [onMain({ id, run_attempt: 1, ...pushRuns[commit] })] });
+        return JSON.stringify({
+          workflow_runs: [onMain({ id, run_attempt: 1, ...pushRuns[commit] })],
+        });
       }
       const runs = state.runs.filter(
         (run) =>
