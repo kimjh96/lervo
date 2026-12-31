@@ -4,6 +4,7 @@
 import {
   assertNoKnowledgeMaterializationTransaction,
   createKnowledgeMigrationPlan,
+  keptStructuralWriteFolders,
 } from "@lervo/repository-knowledge";
 import { readRepositoryHold, residentCycleFailure } from "@lervo/repository-knowledge-runtime";
 
@@ -25,6 +26,12 @@ export type CheckoutBundleRefresh =
   | { status: "held"; code: CheckoutBundleHold }
   /** The refresh began and could not end; the files are as they were. */
   | { status: "failed"; code: string; detail: string | null };
+
+/** What writes that were killed left in a checkout and Lervo does not delete. */
+export type CheckoutBundleLeft =
+  /** Each folder, by its path in the repository, may be the only place of a person's save. */
+  | { status: "left"; folders: string[] }
+  | { status: "left_unread"; code: string; detail: string | null };
 
 /**
  * Rebuilds the generated knowledge of a checkout from its present files. It calls no model and
@@ -54,5 +61,14 @@ export async function refreshCheckoutBundle(
     return { status: "rebuilt", files: changed.length };
   } catch (error) {
     return { status: "failed", ...residentCycleFailure(error, repositoryRoot) };
+  }
+}
+
+/** Looks for what killed writes left with a person's bytes in it. It changes nothing, never throws. */
+export async function leftByKilledWrites(repositoryRoot: string): Promise<CheckoutBundleLeft> {
+  try {
+    return { status: "left", folders: await keptStructuralWriteFolders(repositoryRoot) };
+  } catch (error) {
+    return { status: "left_unread", ...residentCycleFailure(error, repositoryRoot) };
   }
 }

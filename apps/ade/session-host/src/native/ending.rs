@@ -13,10 +13,12 @@ use tokio::time::Sleep;
 
 use super::known::Known;
 
-/// How long a provider asked to end with SIGTERM may take to run its own shutdown, such as its
-/// session-end hook, before the session host kills it and what it started. It stays below the
-/// lifecycle's 10-second stop deadline, so a mode switch never times out on a slow hook; a hook cut
-/// short leaves the end to the exit report.
+/// How long a provider that is to end may take to run its own shutdown, such as its session-end
+/// hook, before the session host kills it and what it started. It stays below the lifecycle's
+/// 10-second stop deadline, so a mode switch never times out on a slow hook; a hook cut short leaves
+/// the end to the exit report. It counts from when the end began, as that deadline does, so finding
+/// what to ask, 0.4 to 1.0 seconds on a busy Mac, takes its time from this and not from the 2
+/// seconds the kill has.
 const STOP_GRACE: Duration = Duration::from_secs(8);
 /// How long a provider that closed its output by itself, and what it started, may take to end.
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(5);
@@ -36,7 +38,7 @@ pub(super) struct Ending {
 
 impl Ending {
     /// Asks the provider and what it started to end, and arms the kill that follows `STOP_GRACE`
-    /// later. A provider asked once is not asked again.
+    /// after this began. A provider asked once is not asked again.
     pub(super) async fn ask(
         &mut self,
         process: &mut StreamProcess,
@@ -49,13 +51,14 @@ impl Ending {
         if process.id().is_none() {
             return;
         }
+        let until = Instant::now() + STOP_GRACE;
         let Some(family) = ask(known).await else {
             let _ = process.kill().await;
             return;
         };
         self.family = Some(family);
-        self.until = Some(Instant::now() + STOP_GRACE);
-        kill.reset(tokio::time::Instant::now() + STOP_GRACE);
+        self.until = Some(until);
+        kill.reset(until.into());
         self.armed = true;
     }
 
@@ -117,3 +120,7 @@ async fn end(family: Option<Family>, process: &mut StreamProcess, until: Instant
     }
     ended.ok().flatten()
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/unit/native/ending.rs"]
+mod tests;

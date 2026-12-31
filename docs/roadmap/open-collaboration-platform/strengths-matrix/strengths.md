@@ -131,10 +131,10 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 
 ### Agent-managed skills
 
-- Current: `wired`; zero portable skills promoted.
-- Target: skills from one verified workflow, promoted when used in practice, with provenance and rollback.
-- Mechanism: ADR-0458.
-- Installed proof: ADR-0458 item 5.
+- Current: `removed`; zero portable skills were promoted in 45,801 observed turns.
+- Target: none now. ADR-1144 says which measurement opens it again.
+- Mechanism: skills that people write, and the lessons agents keep (ADR-0726).
+- Installed proof: none; ADR-0458 item 5 no longer applies.
 
 ## Strengths absent from all four references
 

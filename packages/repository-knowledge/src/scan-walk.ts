@@ -2,6 +2,7 @@ import type { BigIntStats, Dirent } from "node:fs";
 import { sep } from "node:path";
 
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
+import { inOneOrder } from "./one-order.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -15,6 +16,7 @@ export type ScanWalkStep =
   | { kind: "excluded"; path: string }
   | { kind: "symbolic_link"; path: string }
   | { kind: "nested_working_tree"; absolute: string }
+  | { kind: "directory_not_entered"; path: string }
   | { kind: "file"; path: string; absolute: string; stat: ScanWalkFileStat }
   | { kind: "failure"; error: unknown };
 
@@ -31,8 +33,12 @@ export interface ScanWalk {
 }
 
 export interface ScanWalkInput {
-  /** Absolute and resolved. */
+  /** The directory the walk begins in, absolute and resolved. */
   root: string;
+  /** The repository path of `root`; the repository itself when absent. */
+  prefix?: string;
+  /** Whether the walk goes into a directory it meets; into every one when absent. */
+  enters?: (absolute: string) => boolean;
   /**
    * Where the walk reads listings and stats: what an earlier reuse check of the same attempt
    * observed is not observed again (ADR-0837).
@@ -72,9 +78,6 @@ export async function walkRepositoryScanTree(input: ScanWalkInput): Promise<Scan
 type ScanWalkMode = "concurrent" | "sequential";
 
 async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<ScanWalk> {
-  // The default collator orders names exactly as `localeCompare` without arguments, which the
-  // sequential walk used, and is faster to reuse.
-  const nameOrder = new Intl.Collator();
   let walkedFiles = 0;
   let failed = false;
 
@@ -96,7 +99,7 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
     }
     const steps: ScanWalkStep[] = [{ kind: "listing", directory, entries: listed }];
     // A sorted copy: the listing is shared with whoever observed it first.
-    const entries = [...listed].sort((left, right) => nameOrder.compare(left.name, right.name));
+    const entries = [...listed].sort((left, right) => inOneOrder(left.name, right.name));
     if (mode === "sequential") {
       for (const entry of entries) {
         if (stopped()) break;
@@ -137,7 +140,9 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
       } catch (error) {
         return [failure(error)];
       }
-      return nested ? [{ kind: "nested_working_tree", absolute }] : visit(absolute, path);
+      if (nested) return [{ kind: "nested_working_tree", absolute }];
+      if (input.enters?.(absolute) === false) return [{ kind: "directory_not_entered", path }];
+      return visit(absolute, path);
     }
     if (!entry.isFile()) return [];
     walkedFiles += 1;
@@ -158,7 +163,7 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
     return [{ kind: "file", path, absolute, stat }];
   };
 
-  const steps = await visit(input.root, "");
+  const steps = await visit(input.root, input.prefix ?? "");
   return { steps, passedFileLimit: passedFileLimit() };
 }
 

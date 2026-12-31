@@ -22,9 +22,8 @@ export type GroundAsked =
   | { status: "judged"; judgment: AgentMemoryGroundJudgment; answeredIn: number }
   /** The call gave no judgment to read. */
   | { status: "unanswered"; answeredIn: number }
-  | { status: "deferred"; reason: GovernedCallDeferral }
-  /** The resident's stop cut the call short, which says nothing about the entry. */
-  | { status: "stopped" };
+  /** The call was put off; the resident's stop, which cuts a call short, is one of the reasons. */
+  | { status: "deferred"; reason: GovernedCallDeferral };
 
 /** Asks about one entry once. `asking` tells the second, separate judgment from the first. */
 export async function askAboutGround(
@@ -53,8 +52,7 @@ export async function askAboutGround(
   });
   if (call.status === "deferred") return { status: "deferred", reason: call.reason };
   const answeredIn = askedAt === null ? 0 : context.now().getTime() - askedAt;
-  if (call.status !== "assessed")
-    return context.signal.aborted ? { status: "stopped" } : { status: "unanswered", answeredIn };
+  if (call.status !== "assessed") return { status: "unanswered", answeredIn };
   try {
     const judgment = parseAgentMemoryGroundResponse(call.value, material);
     return { status: "judged", judgment, answeredIn };

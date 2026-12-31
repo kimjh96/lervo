@@ -19,6 +19,7 @@ import {
   KNOWLEDGE_MOVED_ROOTS,
 } from "@lervo/repository-knowledge";
 
+import { writeBaseCommit } from "./knowledge-store-view-base-commit.js";
 import {
   documentProposalPending,
   readDocumentProposalContent,
@@ -27,7 +28,7 @@ import {
 import { readKnowledgeItemPaths } from "./knowledge-store-item-paths.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
-import { committedFiles, committedPaths, writeBaseCommit } from "./knowledge-store-view-git.js";
+import { committedFiles, committedPaths } from "./knowledge-store-view-git.js";
 import { undoneSplits, type UndoneSplits } from "./knowledge-store-view-split-parts.js";
 
 export const KNOWLEDGE_POLICY_PATH = ".lervo/knowledge/policy.yaml";

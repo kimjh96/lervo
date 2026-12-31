@@ -160,7 +160,7 @@ describe("which approval answers a problem (Nari, pli_d1b5974c)", () => {
   it("ends it when the approval closes the work's result, as the gate counts it", () => {
     expect(twoReviewsOpen(FOUND, OLD, OLD).stands(NO_PROBLEM_ANSWERS)).toEqual(none);
     const merged = twoReviewsOpen(FOUND, OLD, FIX);
-    const landed = new Map([[FIX, [OLD]]]);
+    const landed = { covering: new Map([[FIX, [OLD]]]), before: new Map() };
     expect(
       unapprovedWords(merged.room.ledger, merged.room.record(merged.work), FIX, landed),
     ).toEqual([]);

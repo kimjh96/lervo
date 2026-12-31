@@ -3,6 +3,7 @@ import { memo } from "react";
 import { shallow } from "zustand/shallow";
 
 import { BackedMention } from "../BackedMention";
+import { LateMentionsProvider, useLateMentions } from "../late-mentions";
 import { HeldWordProvider } from "../held-words-context";
 import { MentionJudgmentProvider } from "../mention-judgment";
 import { NoticeOver } from "../notices-over-context";
@@ -13,9 +14,13 @@ import { SpeakerPlace } from "../SpeakerPlace";
 import { UnsentMention } from "../UnsentMention";
 
 interface RowItemProps {
+  /** The row's name in the list, which stays its own while its item is replaced. */
+  row: string;
   item: ConversationItem;
   reads: RowReads;
-  history: string;
+  history: number;
+  /** Whether a speaker line it takes now opens its space. */
+  lineOpens: boolean;
 }
 
 /** Whether what a row holds is given the same as before. What it reads is compared by value. */
@@ -32,10 +37,17 @@ function sameItem(before: RowItemProps, after: RowItemProps): boolean {
  */
 export const RowItem = memo(function RowItem(props: RowItemProps) {
   const { item } = props;
+  const isLate = useLateMentions(props.row);
   const { speaks, agentId, judgment, over, held, question } = props.reads;
   return (
     <>
-      <SpeakerPlace item={item} history={props.history} speaks={speaks} agentId={agentId} />
+      <SpeakerPlace
+        item={item}
+        history={props.history}
+        speaks={speaks}
+        opens={props.lineOpens}
+        agentId={agentId}
+      />
       <NoticeOver value={over}>
         <MentionJudgmentProvider
           value={
@@ -46,7 +58,9 @@ export const RowItem = memo(function RowItem(props: RowItemProps) {
         >
           <HeldWordProvider value={held}>
             <RowQuestionProvider value={question}>
-              <ConversationItemView item={item} />
+              <LateMentionsProvider value={isLate}>
+                <ConversationItemView item={item} />
+              </LateMentionsProvider>
             </RowQuestionProvider>
           </HeldWordProvider>
         </MentionJudgmentProvider>

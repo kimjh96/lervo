@@ -1,6 +1,6 @@
 # ADR-0543: Learn portable skills from practice in the knowledge resident
 
-Status: `accepted`
+Status: `superseded` by [ADR-1144](1144-learn-no-skills-from-practice.md) (Lervo learns no skills from practice)
 Decision date: 2026-10-31
 Implements: [background reusable-practice learning](../../../../../roadmap/knowledge/background-practice-learning.md)
 Amends: [ADR-0458](../../../../execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md) (portable-skill entry), [ADR-0467](../../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (capture input and output)

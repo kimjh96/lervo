@@ -4,15 +4,16 @@
 import {
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
-  createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
+  documentDerivations,
   documentDriftAttentionIssues,
   documentNormalizationProcedure,
   inspectConfiguredDocumentNormalization,
+  inspectStructuralKnowledge,
   lintRepositoryKnowledge,
   RepositoryKnowledgeError,
+  type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
-  type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 
 import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
@@ -63,20 +64,26 @@ function sharedScan(scan: InspectionScan | undefined) {
 
 /**
  * What waits for a structural plan. A plan is made only once the one before it has nothing to do,
- * because each reads what the earlier one would write.
+ * because each reads what the earlier one would write. They share what a document came to, so none
+ * writes a concept file again (ADR-1045).
  */
 export async function inspectStructuralLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
+  documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
+  /** The concept registry, read once for every step that asks it. */
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
+  /** What Lervo's generations record, read with the scan. */
+  generations?: RecordedGenerations | undefined;
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
+  const prepared = { preparedScan: input.preparedScan, documentFacts: input.documentFacts };
+  const derivations = documentDerivations();
   const issues: LifecycleIssue[] = [];
   let instructionBootstrapStatus:
     Awaited<ReturnType<typeof createKnowledgeInstructionBootstrapPlan>>["status"] | null = null;
   try {
     const instructionBootstrap = await createKnowledgeInstructionBootstrapPlan({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
     });
     instructionBootstrapStatus = instructionBootstrap.status;
@@ -101,8 +108,10 @@ export async function inspectStructuralLifecycle(input: {
     try {
       layout = await createRepositoryLayoutMigrationPlan({
         repositoryRoot: input.root,
-        supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
+        ...prepared,
+        preparedConcepts: input.preparedConcepts,
+        generatedPaths: input.generations?.paths,
+        derivations,
       });
     } catch (error) {
       issues.push(
@@ -131,13 +140,14 @@ export async function inspectStructuralLifecycle(input: {
   let structuralCurrent = false;
   if (layout?.status === "current") {
     try {
-      const structural = await createKnowledgeMigrationPlan({
+      const structural = await inspectStructuralKnowledge({
         repositoryRoot: input.root,
-        mode: "migrate",
-        supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
+        ...prepared,
+        preparedConcepts: input.preparedConcepts,
+        generations: input.generations,
+        derivations,
       });
-      structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
+      structuralCurrent = structural.current;
       if (!structuralCurrent) {
         issues.push({
           code: `repository_knowledge_${structural.status}`,
@@ -160,8 +170,9 @@ export async function inspectStructuralLifecycle(input: {
       const bridge = await createKnowledgeInstructionBridgePlan({
         repositoryRoot: input.root,
         provider: "claude",
-        supplementalSources: input.supplementalSources,
-        ...sharedScan(input.preparedScan),
+        ...prepared,
+        preparedConcepts: input.preparedConcepts,
+        derivations,
       });
       if (bridge.status !== "current") {
         issues.push({
@@ -182,13 +193,18 @@ export async function inspectStructuralLifecycle(input: {
   return { issues, advisories };
 }
 
-/** What the lint and the document normalization find. */
+/**
+ * What the lint and the document normalization find. The lint gets no execution evidence: whether a
+ * cited event is still held is a warning, and this takes only the errors, the coverage, and the
+ * document drift of a lint (ADR-1177).
+ */
 export async function inspectValidationLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
   stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
+  /** The concept registry, read once for every step that asks it. */
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
   keepReadings: KeepReadings | undefined;
 }): Promise<TerminalKnowledgeLifecycleCacheEntry> {
   const lintIssues: LifecycleIssue[] = [];
@@ -200,7 +216,6 @@ export async function inspectValidationLifecycle(input: {
   try {
     normalization = await inspectConfiguredDocumentNormalization({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...documentFacts,
     });
@@ -210,11 +225,11 @@ export async function inspectValidationLifecycle(input: {
 
   try {
     const lint = await lintRepositoryKnowledge(input.root, {
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
       ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),
       ...documentFacts,
+      preparedConcepts: input.preparedConcepts,
       relationWeb: input.keepReadings === undefined ? "read" : "refresh",
     });
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);

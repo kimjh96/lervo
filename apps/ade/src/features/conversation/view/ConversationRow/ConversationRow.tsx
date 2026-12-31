@@ -13,18 +13,21 @@ import { sameFields } from "../same-fields";
 
 interface RowProps {
   item: ConversationItem;
-  /** The row's index in the virtual list. */
+  /** The row's name in the list, and its index there. */
+  row: string;
   at: number;
   lies: RowLies;
   /** How far a row that lies apart stands from where the flow of those in view starts. */
   fromFlow: number | undefined;
-  measure: (node: HTMLDivElement | null) => void;
+  measure: (node: HTMLDivElement | null, arrived: boolean) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
-  /** Whether it opens its space as it arrives. */
+  /** Whether the row, which arrived, opens its space as it mounts. */
   opens: boolean;
+  /** Whether a speaker line it takes now opens its space (`SpeakerPlace`). */
+  lineOpens: boolean;
   reads: RowReads;
-  history: string;
+  history: number;
   queued: boolean;
   leads: boolean;
   lead: ReactNode;
@@ -63,7 +66,13 @@ export const ConversationRow = memo(function ConversationRow(props: RowProps) {
       arrived={props.arrived}
       opens={props.opens}
     >
-      <RowItem item={props.item} reads={props.reads} history={props.history} />
+      <RowItem
+        row={props.row}
+        item={props.item}
+        reads={props.reads}
+        history={props.history}
+        lineOpens={props.lineOpens}
+      />
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>

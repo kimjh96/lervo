@@ -9,7 +9,7 @@ import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
 import { readOwnerRuleUnenforcedAttention } from "./owner-rule-enforcement-attention.js";
 import { readDenialEffectAttention } from "./denial-effect-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
-import type { RepositorySnapshot } from "@lervo/orchestrator";
+import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   defaultWorkstreamFreshnessPolicy,
@@ -22,6 +22,7 @@ import {
   readAgentMemoryStepFailures,
   readOwnerTurnStepFailures,
   inspectSetAsidePrivateRecords,
+  knowledgeStoreViewLocation,
 } from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
@@ -100,14 +101,14 @@ function recordedCoverage(recorded: { current: boolean; at: Date }) {
  */
 async function readLifecycleAttention(
   input: InspectOperatingAttentionInput,
-  repositoryCapture: Promise<RepositorySnapshot>,
+  repositoryCapture: Promise<CapturedRepositorySnapshot>,
   checkoutRoot: string,
 ): Promise<LifecycleAttention> {
   try {
     if (input.cachedSourcesOnly) {
       const recorded = await readRecordedKnowledgeLifecycle({
         root: input.repositoryRoot,
-        repositoryRevision: (await repositoryCapture).revision,
+        repository: await repositoryCapture,
       });
       if (recorded === null) return { coverage: "unavailable", issues: [] };
       return {
@@ -206,7 +207,12 @@ async function readStoreUpkeepIssues(
     // pli_dd8c5c87: owners of agents' memory that are not kept, so every read opens every text.
     readAgentMemoryRowsAttention(repositoryRoot),
     // ADR-0838: what queries and lints that were stopped could not keep for the next one.
-    readStoppedPreparationAttention([repositoryRoot, checkoutRoot]),
+    // ADR-1173: the document check keeps its readings in the knowledge store view.
+    readStoppedPreparationAttention([
+      repositoryRoot,
+      checkoutRoot,
+      knowledgeStoreViewLocation(repositoryRoot).viewRoot,
+    ]),
     readUnreadIntegrationAttention(repositoryRoot),
     readLeftAssignmentsAttention(repositoryRoot),
   ]);

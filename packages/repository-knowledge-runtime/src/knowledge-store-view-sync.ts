@@ -6,8 +6,14 @@ import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { canonicalJson, parseRepositoryKnowledgePolicy, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  parseRepositoryKnowledgePolicy,
+  sha256,
+  withProcessCostScope,
+} from "@lervo/repository-knowledge";
 
+import { writeBaseCommit } from "./knowledge-store-view-base-commit.js";
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import {
@@ -20,12 +26,8 @@ import {
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
 } from "./knowledge-store-view-base.js";
-import {
-  revision,
-  viewChangedPaths,
-  viewGit,
-  writeBaseCommit,
-} from "./knowledge-store-view-git.js";
+import { putViewFilesAt, viewChangedPaths } from "./knowledge-store-view-files.js";
+import { revision, viewGit } from "./knowledge-store-view-git.js";
 import {
   knowledgeStoreViewLocation,
   readKnowledgeStoreViewRegistration,
@@ -141,17 +143,22 @@ export async function syncKnowledgeStoreView(
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
   const start = await commitWithSetup(location.checkoutRoot, head);
-  let base = await knowledgeStoreViewBase(location.checkoutRoot, storage, start);
-  if (await withdrawUndoneSplits(storage, base.undoneSplits.withdrawable))
-    base = await knowledgeStoreViewBase(location.checkoutRoot, storage, start);
+  const readBase = () =>
+    withProcessCostScope("base", () =>
+      knowledgeStoreViewBase(location.checkoutRoot, storage, start),
+    );
+  let base = await readBase();
+  if (await withdrawUndoneSplits(storage, base.undoneSplits.withdrawable)) base = await readBase();
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
   if (exists && registration?.baseDigest === base.digest && registration.baseCommit !== null) {
     await copyDelegation(location);
     return location;
   }
-  const commit = await writeKnowledgeStoreViewBase(location.checkoutRoot, base);
-  let moved = false;
+  const commit = await withProcessCostScope("base", () =>
+    writeKnowledgeStoreViewBase(location.checkoutRoot, base),
+  );
+  let moved: boolean;
   if (!exists) {
     // A view directory removed by hand leaves a stale worktree record; prune it first.
     await viewGit(location.checkoutRoot, ["worktree", "prune"], "worktree");
@@ -162,11 +169,12 @@ export async function syncKnowledgeStoreView(
       "worktree",
     );
     moved = true;
-  } else if (!(await viewHolds(location, commit))) {
-    await viewGit(location.viewRoot, ["checkout", "--detach", "--force", commit], "checkout");
-    // `-fd` without `-x`: untracked results go, ignored state such as `.lervo/state` stays.
-    await viewGit(location.viewRoot, ["clean", "-fd"], "clean");
-    moved = true;
+  } else {
+    moved = await withProcessCostScope("files", async () => {
+      if (await viewHolds(location, commit)) return false;
+      await putViewFilesAt(location.viewRoot, commit);
+      return true;
+    });
   }
   // Before the registration: a sync that stops here runs again and records it again.
   await recordVerificationBase(location.viewRoot, commit);

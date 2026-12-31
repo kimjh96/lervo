@@ -1,7 +1,10 @@
 // ADR-1125: a suspicion nobody can ask is left out of the joined question and holds back no other.
 import { expect, it } from "vitest";
 
-import { askableFinding } from "../src/document-freshness-askable-question.js";
+import {
+  askableFinding,
+  freshnessQuestionParts,
+} from "../src/document-freshness-askable-question.js";
 import type { DocumentFreshnessFindingV1 } from "../src/document-freshness-contract.js";
 import type { QueuedDocumentFreshnessSuspicion } from "../src/document-freshness-suspicion-queue.js";
 
@@ -113,9 +116,105 @@ it.each([
   );
 });
 
-it("looks past a bounded number of given-up questions", async () => {
+it("asks the others however many cannot be asked alone", async () => {
   const many = Array.from({ length: 64 }, (_, at) => suspicion(`s${at}`));
-  const { question, questions } = await asked(many, () => []);
-  expect(question.split(",")).toHaveLength(64);
-  expect(questions).toBeLessThanOrEqual(17);
+  // Every second one, so each half of a half still holds some of them.
+  const large = many.map((item) => item.suspicionSetId).filter((_, at) => at % 2 === 0);
+  const { question, questions } = await asked(many, barredUnnamed(...large));
+  expect(question.split(",")).toEqual(Array.from({ length: 32 }, (_, at) => `s${at * 2 + 1}`));
+  // The halves down to one, each part alone, and the rest: no more, however they are mixed.
+  expect(questions).toBeLessThanOrEqual(64 + 8);
+  // The whole question stands when every part was given up, after as many looks.
+  const none = await asked(many, () => []);
+  expect(none.question.split(",")).toHaveLength(64);
+  expect(none.questions).toBeLessThanOrEqual(64 + 8);
+});
+
+type Reason = QueuedDocumentFreshnessSuspicion["document"]["reasons"][number];
+const reason = (kind: Reason["reason"], target: string, line = 1, via: string | null = null) => ({
+  ...{ reason: kind, target, line, via },
+});
+
+it.each<[string, number, Reason[]]>([
+  ["no suspicion", 1, []],
+  [
+    "several lines that name one file",
+    1,
+    [5, 9, 13].map((line) => reason("path_changed", "path:src/a.ts", line)),
+  ],
+  [
+    "a removed and a changed reason about one file",
+    1,
+    [reason("path_removed", "path:src/a.ts"), reason("path_changed", "path:src/a.ts")],
+  ],
+  [
+    "two files",
+    2,
+    [reason("path_changed", "path:src/a.ts"), reason("path_changed", "path:src/b.ts")],
+  ],
+  [
+    "two names of one linked summary that changed",
+    1,
+    ["document:one", "document:two"].map((target) =>
+      reason("linked_summary_changed", target, 1, "docs/linked.md"),
+    ),
+  ],
+  [
+    "one name behind which two linked summaries changed",
+    2,
+    ["docs/one.md", "docs/two.md"].map((via) =>
+      reason("linked_summary_changed", "document:linked", 1, via),
+    ),
+  ],
+  [
+    "two linked documents that are suspect",
+    2,
+    ["docs/one.md", "docs/two.md"].map((via) =>
+      reason("linked_document_suspect", "document:linked", 1, via),
+    ),
+  ],
+  [
+    "a file and amendments that ask nothing",
+    2,
+    [
+      reason("path_changed", "path:src/a.ts"),
+      reason("target_amended", "path:docs/one.md", 1, "docs/two.md"),
+      reason("target_amended", "path:docs/one.md", 1, "docs/three.md"),
+    ],
+  ],
+])("counts the parts of a question over %s", (_, parts, suspicions) => {
+  expect(freshnessQuestionParts({ suspicions })).toBe(parts);
+});
+
+it("asks every line that names one file together, and no part that asks nothing", async () => {
+  const one = {
+    suspicionSetId: "one",
+    document: {
+      reasons: [
+        reason("path_changed", "path:src/a.ts", 5),
+        reason("path_changed", "path:src/b.ts", 7),
+        reason("path_changed", "path:src/a.ts", 9),
+        reason("target_amended", "decision:ADR-0001", 11, "docs/two.md"),
+      ],
+    },
+  } as unknown as QueuedDocumentFreshnessSuspicion;
+  const first = async (barredLines: string[]) =>
+    (
+      await askableFinding({
+        open: [one],
+        findingOf: async (part) =>
+          ({
+            findingDigest: part
+              .flatMap(({ document }) => document.reasons.map(({ line }) => line))
+              .join(),
+          }) as DocumentFreshnessFindingV1,
+        givenUp: ({ findingDigest }) => (barredLines.includes(findingDigest) ? [] : null),
+      })
+    ).findingDigest;
+  // First without the amendment, which only informs.
+  const whole = "5,7,9,11";
+  expect(await first([whole])).toBe("5,9,7");
+  expect(await first([whole, "5,9,7"])).toBe("5,9");
+  expect(await first([whole, "5,9,7", "5,9"])).toBe("7");
+  expect(await first([whole, "5,9,7", "5,9", "7"])).toBe(whole);
 });

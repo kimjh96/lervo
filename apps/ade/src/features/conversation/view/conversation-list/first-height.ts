@@ -1,3 +1,4 @@
+import { movesItsSpace } from "@lervo/ui";
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -13,17 +14,25 @@ type List = Virtualizer<HTMLDivElement, Element>;
  * So a row's first height counts from the start room's lower edge, where the reader's rows begin.
  * The virtualizer still makes the correction, and any later height keeps its own rule.
  *
- * A row that opens its space came while the reader watched, in view or below it, and not with a page.
- * It counts from the view's own top: taken for one of a page's in that room's depth of the view, its
- * estimate was given back as it began at nothing, and every row in view went down by it (pli_c0f5ceca).
+ * So does the first height of a row that opens its space, which starts at nothing where the reader
+ * sees it (`opens` of the list). Counted from the room's lower edge, one that arrived just under the
+ * view's top took its whole estimate off the reader's place (Orin, pli_8a1ba0cc).
  */
-export function judgeHeight(list: List, element: Element, opening: boolean): void {
+export function judgeHeight(list: List, element: Element): void {
   const key = list.options.getItemKey(list.indexFromElement(element));
-  list.shouldAdjustScrollPositionOnItemSizeChange = list.itemSizeCache.has(key)
-    ? undefined
-    : opening
-      ? startsAboveView
-      : startsAboveReader;
+  const ownRule = list.itemSizeCache.has(key) || movesItsSpace(element);
+  list.shouldAdjustScrollPositionOnItemSizeChange = ownRule ? undefined : startsAboveReader;
+}
+
+/**
+ * Tells the virtualizer the same before it takes the height of a mounted row that a commit changed.
+ * What came over the row's words (`overWords`) opens upward where the row starts above the view, so
+ * the words being read stay. By the virtualizer's own rule such a row grew at its end: a reader whose
+ * first row in view took a speaker line went 34.6 px down (pli_21bb560d). Any other change keeps
+ * that rule.
+ */
+export function judgeChange(list: List, overWords: boolean): void {
+  list.shouldAdjustScrollPositionOnItemSizeChange = overWords ? startsAboveView : undefined;
 }
 
 /**

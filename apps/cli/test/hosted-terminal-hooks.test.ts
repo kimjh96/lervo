@@ -254,7 +254,7 @@ describe("the terminal hooks a hosted session adds", () => {
     const planned = await plan(project, { home: user });
     // The part runs at a startup already, so it is added for the other sources alone.
     expect(planned?.handlers).toMatchObject([
-      { event: "SessionStart", option: "--rule-part 8", matcher: "clear|compact" },
+      { event: "SessionStart", option: "--rule-part 8", matcher: "clear|compact|fork" },
     ]);
     expect(planned).not.toHaveProperty("environment");
   });
@@ -336,7 +336,7 @@ describe("the terminal hooks a hosted session adds", () => {
       }),
     });
     expect((await plan(worktree))?.events).toEqual([
-      { name: "SessionStart", matcher: "resume|compact" },
+      { name: "SessionStart", matcher: "resume|compact|fork" },
       { name: "PreCompact" },
     ]);
   });

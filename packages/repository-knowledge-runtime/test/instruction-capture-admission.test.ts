@@ -16,15 +16,16 @@ import {
   listQueuedInstructionCaptures,
 } from "../src/instruction-capture-queue.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
-import { preparePracticeCapture } from "../src/practice-capture.js";
+import { openPlanItemsForCapture } from "../src/plan-ledger-capture.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { fixture } from "./fixture.js";
 import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
-// The real practice read, counted, so a read before admission shows (instruction-capture-inputs.ts).
-vi.mock("../src/practice-capture.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/practice-capture.js")>();
-  return { ...actual, preparePracticeCapture: vi.fn(actual.preparePracticeCapture) };
+// The real read of the open plan items, counted, so a read before admission shows
+// (instruction-capture-inputs.ts).
+vi.mock("../src/plan-ledger-capture.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/plan-ledger-capture.js")>();
+  return { ...actual, openPlanItemsForCapture: vi.fn(actual.openPlanItemsForCapture) };
 });
 
 // The real runner, whose preparation a test can fail as an unanswered version check does.
@@ -41,7 +42,7 @@ const TURN_TWO = "Keep runtime requirements unchanged when a test fails.";
 
 const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
 afterEach(async () => {
-  vi.mocked(preparePracticeCapture).mockClear();
+  vi.mocked(openPlanItemsForCapture).mockClear();
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -120,10 +121,10 @@ async function admissionFixture() {
 }
 
 describe("owner-turn capture inputs wait for the admitted call (pli_97862789)", () => {
-  it("reads neither the catalog nor the practice state for a turn deferred for capacity", async () => {
+  it("reads neither the catalog nor the open plan items for a turn deferred for capacity", async () => {
     const f = await admissionFixture();
     await f.assessFirstTurn();
-    expect(preparePracticeCapture).toHaveBeenCalledTimes(1);
+    expect(openPlanItemsForCapture).toHaveBeenCalledTimes(1);
     await f.enqueue(TURN_TWO, "msg_0000000000000000000000b2");
     const waiting = await f.anotherWaits();
     const deferred = await measureProcessCost(() => runInstructionCaptureCycle(f.context));
@@ -133,14 +134,14 @@ describe("owner-turn capture inputs wait for the admitted call (pli_97862789)", 
       deferred: "knowledge_capacity_unavailable",
     });
     expect(deferred.cost.scopes.scan).toBeUndefined();
-    expect(preparePracticeCapture).toHaveBeenCalledTimes(1);
+    expect(openPlanItemsForCapture).toHaveBeenCalledTimes(1);
     expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
     // With a slot free, the same turn reads its inputs once and is assessed.
     waiting.leave();
     const admitted = await measureProcessCost(() => runInstructionCaptureCycle(f.context));
     expect(admitted.value).toMatchObject({ status: "completed", assessedCount: 1, deferred: null });
     expect(admitted.cost.scopes.scan?.calls).toBeGreaterThan(0);
-    expect(preparePracticeCapture).toHaveBeenCalledTimes(2);
+    expect(openPlanItemsForCapture).toHaveBeenCalledTimes(2);
   });
 
   it("calls prepare only once a slot is admitted", async () => {

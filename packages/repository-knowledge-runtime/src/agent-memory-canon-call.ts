@@ -21,13 +21,10 @@ export type AgainstCanonJudged =
   | { status: "judged"; verdicts: (AgentMemoryCanonVerdict | null)[] }
   /** The call gave no verdict on any entry. */
   | { status: "unanswered" }
-  | { status: "deferred"; reason: GovernedCallDeferral }
-  | { status: "stopped" };
+  /** The call was put off; the resident's stop, which cuts a call short, is one of the reasons. */
+  | { status: "deferred"; reason: GovernedCallDeferral };
 
-/**
- * Asks one question. A call the resident's stop cut short says nothing about its entries, so it is
- * told apart from one that failed.
- */
+/** Asks one question. */
 async function judge(
   context: InstructionCaptureContext,
   ruleSetDigest: string,
@@ -55,8 +52,7 @@ async function judge(
     },
   });
   if (call.status === "deferred") return { status: "deferred", reason: call.reason };
-  if (call.status !== "assessed")
-    return { status: context.signal.aborted ? "stopped" : "unanswered" };
+  if (call.status !== "assessed") return { status: "unanswered" };
   try {
     const verdicts = read(call.value);
     const nothing = verdicts.every((verdict) => verdict === null);

@@ -86,7 +86,7 @@ const reviewable = (holding: readonly HoldingWord[]) =>
 
 /** The head a landed commit brought: a merge commit lands the head it merged in. */
 const landedHead = (commit: string, landed: WorkLanded): string =>
-  landed.get(commit)?.[0] ?? commit;
+  landed.covering.get(commit)?.[0] ?? commit;
 
 /** The words another review of what landed answers and that have none yet; none beside an open one. */
 function wordsToAsk(

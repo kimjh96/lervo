@@ -8,10 +8,16 @@ import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
-import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_DELIVERED,
+  sha256,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  withDeliveryChanges,
+  type DeliveryChanges,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session-state.js";
 import {
@@ -25,6 +31,7 @@ export {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   filesLastWritten,
   withDeliveryChanges,
+  type DeliveryChanges,
   withWrittenPaths,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
@@ -33,7 +40,13 @@ export {
 } from "./terminal-knowledge-session-state.js";
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
-const MAXIMUM_BYTES = 64 * 1024;
+/** Bytes the file has for each mark a context keeps: about 110 for the mark, the rest for the state's other lists. */
+const BYTES_PER_MARK = 256;
+/**
+ * The most a state's file may hold. A larger one reads as empty, so all that its context was given
+ * would come again: it grows with the marks a context keeps.
+ */
+const MAXIMUM_BYTES = MAXIMUM_DELIVERED * BYTES_PER_MARK;
 
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
@@ -46,6 +59,14 @@ const KEPT_FILES = [
   { names: SESSION_FILE, maximum: 256, rest: 192 },
   { names: SUBAGENT_FILE, maximum: 256, rest: 192 },
 ] as const;
+
+/**
+ * How long a state rests before the same content is written again. The oldest files go first, so a
+ * session at work keeps its file young, while its tool calls do not each replace it.
+ */
+const SAME_STATE_RESTS_MS = 60 * 60 * 1_000;
+/** A state file is its owner's alone. */
+const STATE_FILE_MODE = 0o600;
 
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
@@ -171,16 +192,37 @@ async function prune(directory: string, keep: string): Promise<void> {
 }
 
 /**
+ * Whether the file already holds `stored`, for its owner alone, and is young enough to stay as it
+ * is. One that cannot be compared does not: replacing it mends a file that cannot be read, and
+ * throws when that fails too.
+ */
+async function holdsState(path: string, stored: string): Promise<boolean> {
+  try {
+    const stats = await lstat(path);
+    return (
+      stats.isFile() &&
+      (stats.mode & 0o777) === STATE_FILE_MODE &&
+      Date.now() - stats.mtimeMs < SAME_STATE_RESTS_MS &&
+      (await readFile(path, "utf8")) === stored
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Takes the write that marks a prompt's text as delivered, so the caller makes it as its answer goes
  * out: a text marked before that and never shown would not come again in the session.
  */
 export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
 
 /**
- * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. No lock is
+ * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it; a state the
+ * file already holds is not written. No lock is
  * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
  * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,
- * so an emptying is written as soon as the state is read (ADR-0989).
+ * so an emptying is written as soon as the state is read (ADR-0989). A hook that changes a state it
+ * read a while ago uses `mergeTerminalKnowledgeSession`.
  */
 export async function writeTerminalKnowledgeSession(
   root: string,
@@ -191,6 +233,36 @@ export async function writeTerminalKnowledgeSession(
 ): Promise<void> {
   const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = sessionFile(root, provider, providerSessionId, subagentKey);
-  await replaceFile(path, storedKnowledgeSession(session), { mode: 0o600, syncDirectory: false });
+  const stored = storedKnowledgeSession(session);
+  if (await holdsState(path, stored)) return;
+  await replaceFile(path, stored, { mode: STATE_FILE_MODE, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
+}
+
+/**
+ * Writes only what changed between `before` and `after` into the state the file holds by now. The
+ * provider runs the hooks of calls it makes at once beside each other, so a hook that wrote back the
+ * whole state it read would take away the marks another made meanwhile.
+ */
+export async function mergeTerminalKnowledgeSession(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+  changes: DeliveryChanges,
+  subagentKey: string | null = null,
+): Promise<void> {
+  if (JSON.stringify(changes.before) === JSON.stringify(changes.after)) return;
+  const current = await readTerminalKnowledgeSession(
+    root,
+    provider,
+    providerSessionId,
+    subagentKey,
+  );
+  await writeTerminalKnowledgeSession(
+    root,
+    provider,
+    providerSessionId,
+    withDeliveryChanges(current, changes),
+    subagentKey,
+  );
 }

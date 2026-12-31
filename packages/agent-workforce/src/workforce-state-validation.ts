@@ -158,6 +158,12 @@ export function validAgent(agent: unknown, projectId: string): agent is Workforc
     (value.model === undefined || validAgentModel(value.model)) &&
     (value.mark === undefined || validAgentMark(value.mark)) &&
     (value.instructions === undefined || validAgentInstructions(value.instructions)) &&
+    (value.endedInstructionCaptures === undefined ||
+      boundedStrings(
+        value.endedInstructionCaptures,
+        MAXIMUM_ENDED_INSTRUCTION_CAPTURES,
+        CAPTURE_ID,
+      )) &&
     Number.isSafeInteger(value.revision) &&
     value.revision >= 1 &&
     validTime(value.createdAt) &&
@@ -172,6 +178,8 @@ export function validAgent(agent: unknown, projectId: string): agent is Workforc
 export const MAXIMUM_AGENT_INSTRUCTION_BYTES = 1536;
 /** The most instructions one agent keeps. */
 export const MAXIMUM_AGENT_INSTRUCTIONS = 8;
+/** The most captures an agent keeps of instructions that left it; the oldest go first. */
+export const MAXIMUM_ENDED_INSTRUCTION_CAPTURES = 32;
 const INSTRUCTION_ID = /^ain_[a-f0-9]{24}$/u;
 const CAPTURE_ID = /^kcap_[a-f0-9]{24}$/u;
 /**

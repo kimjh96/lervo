@@ -6,6 +6,7 @@ Amended by: [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-on
 Amends: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (every effect lands as its own commit), [ADR-0478](../../coordination/sync/0478-renew-each-delegation-with-one-writer.md) (the delegation stays untracked)
 Amended by: [ADR-0704](../../operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (the base branch follows its remote copy, and holds effects on top of the owner's commits)
 Amended by: [ADR-0942](cycle-observation/0942-start-upkeep-from-the-branch-that-holds-the-setup.md) (while the default branch has no Lervo setup, the view starts from the branch the store was moved from)
+Amended by: [ADR-1158](cycle-observation/1158-end-a-base-branch-move-that-was-cut-before-starting-another.md) (a move that was cut is ended before the next one)
 
 ## Context
 

@@ -4,6 +4,8 @@ Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0537](0537-degrade-over-budget-scans-by-priority.md) (budget admission, coverage, priority classes)
 Amended by: [ADR-0831](../../maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (a file whose stamp matches is not read during the scan)
+Amended by: [ADR-0840](../../maintenance/preparation/0840-read-the-evidence-window-apart-from-a-querys-scan.md) (what a query's scan retains)
+Amended by: [ADR-1177](../../maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (the same for a lint and an inspection)
 
 ## Context
 

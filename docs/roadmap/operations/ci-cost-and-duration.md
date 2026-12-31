@@ -5,6 +5,8 @@ As of: 2026-11-15
 Implementation authority: the owner confirmed this design on 2026-10-08.
 Task base: `7a5cce30966063861b2927be85d20be31f7e4627`.
 
+[ADR-1183](../../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) designs the next flow from nothing. Its order of work is [Test and merge flow](test-and-merge-flow.md); until a step there replaces a part, this page holds.
+
 ## Outcome and scope
 
 Give each revision one verification pipeline, share its build among consumers, and separate release generation from verification and consequential Git effects. Reduce repeated work while preserving full tests for code changes, exact release evidence, supported-platform consumer checks, and local verification without GitHub.
@@ -355,6 +357,11 @@ Landings wait for runners more than for their checks: 10.6 of the 19.3 hours tha
 
 - [ ] The ADE jobs take the verdict of an earlier run on identical inputs, and a run of a closed pull request ends itself (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when it is on `main` and one run there took an ADE verdict.
 - [ ] The wait and the median landing are measured for a day after the merge, by the scripts that measured the day before (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when both are lower, or when the next largest load is named with its minutes.
+
+Waits did not fall that day, because more pull requests ran: 27,773 of 28,800 runner minutes were used from 2026-12-29T23:30Z to 2026-12-30T23:30Z, 14,153 of them by the tests of pull request runs. [ADR-1159](../../decisions/operations/services/merge-admission/1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) leaves the dependents of a change to the landing that verifies them anyway:
+
+- [ ] The runner wait of the next five landings is written beside that of the five before, 57, 43, 32, 91, and 84 minutes (Remi, `pli_11ec38ad8e4ff48ca633b54d`). Done when all ten are recorded.
+- [ ] A day's landing median, its share of waiting, and the breaks only a landing found are measured by the same scripts (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when they are recorded beside the days before.
 
 [ADR-1142](../../decisions/operations/services/test-reuse/1142-repeat-tests-on-ci-only-while-few-checks-wait.md) lets agents repeat test files on CI instead of the owner's Mac, while few checks wait:
 

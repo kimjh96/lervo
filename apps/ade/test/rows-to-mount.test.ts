@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   drawnFor,
   firstInFlow,
-  opensItsSpace,
   rowLies,
   withRowsToMeasure,
   withRowsTold,
@@ -99,24 +98,5 @@ describe("drawnFor", () => {
       drawnFor({ startIndex: 0, endIndex: 1 }, rows(0, 3), { view: null, starts: new Map() }, 2),
     ).toBe(false);
     expect(drawnFor(null, [], drawn, 2)).toBe(true);
-  });
-});
-
-describe("opensItsSpace", () => {
-  const view = { startIndex: 6 };
-
-  it("opens a row that arrives in view or below it, wherever the reader stands", () => {
-    for (const live of [true, false])
-      for (const index of [6, 9]) expect(opensItsSpace("flow", index, view, live)).toBe(true);
-  });
-
-  it("opens one above the view only where the view follows the end", () => {
-    expect(opensItsSpace("flow", 5, view, true)).toBe(true);
-    expect(opensItsSpace("flow", 5, view, false)).toBe(false);
-  });
-
-  it("opens none that lies out of the flow of the rows in view", () => {
-    expect(opensItsSpace("aside", 7, view, true)).toBe(false);
-    expect(opensItsSpace("apart", 7, view, true)).toBe(false);
   });
 });

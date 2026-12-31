@@ -11,18 +11,15 @@ import {
   type CheckoutInputs,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
+import { gitAcceptedBefore, keepGitAccepted } from "./coordination-git-kept-answer.js";
 import { repositoryMarker } from "./coordination-git-marker.js";
+import { gitAnswerLimitMs } from "./git-answer-limit.js";
 import { ProjectStorageError } from "./types.js";
 
 export type { GitDiscovery } from "./coordination-git-checkout-inputs.js";
 
 const execute = promisify(execFile);
 const MAXIMUM_REMEMBERED_REPOSITORIES = 64;
-/**
- * How long one Git process may run when the caller names no limit. A terminal hook asks for several
- * checkouts, some more than once, and must end within its own deadline.
- */
-const GIT_ANSWER_LIMIT_MS = 2_000;
 /** How long a repository whose Git ran out of time is not asked about again. */
 const HUNG_GIT_ASKED_AGAIN_MS = 5_000;
 
@@ -37,7 +34,7 @@ export interface GitCoordinatesOptions {
   discovery?: GitDiscovery;
   /**
    * How long one Git process may run before it is stopped, which leaves Git without an answer;
-   * `GIT_ANSWER_LIMIT_MS` unless given.
+   * the surrounding `withGitAnswersWithin`'s, or a command's, unless given.
    */
   timeoutMs?: number;
   /** A clock in milliseconds that never goes back; this process's unless given. */
@@ -51,6 +48,8 @@ interface RememberedGitCoordinates {
 
 interface HungGit {
   failure: unknown;
+  /** How long it was waited for; a caller with more time asks for itself. */
+  waitedMs: number;
   askAgainAt: number;
 }
 
@@ -160,9 +159,10 @@ async function restoreBareCheckout(root: string, timeoutMs: number): Promise<boo
       () => false,
     );
     if (!bare) return false;
+    // Without a limit: a Git stopped here can leave `.git/config.lock`, which blocks every later
+    // change of the configuration. It answered the question above in time, and the write is one value.
     await execute("git", ["--git-dir", gitDirectory, "config", "core.bare", "false"], {
       env: environment,
-      timeout: timeoutMs,
     });
     process.stderr.write(
       `Lervo restored ${root} as a work tree: Git's core.bare was true in its checkout.\n`,
@@ -199,13 +199,15 @@ async function observeGitUnlessHung(
   const repository = inputs?.commonDirectory;
   if (repository === undefined) return observeGit(root, discovery, timeoutMs);
   const earlier = hung.get(repository);
-  if (earlier !== undefined && now() < earlier.askAgainAt) return { failure: earlier.failure };
+  if (earlier !== undefined && now() < earlier.askAgainAt && timeoutMs <= earlier.waitedMs)
+    return { failure: earlier.failure };
   hung.delete(repository);
   const answer = await observeGit(root, discovery, timeoutMs);
   if ("failure" in answer && ranOutOfTime(answer.failure)) {
     if (hung.size >= MAXIMUM_REMEMBERED_REPOSITORIES) hung.delete(hung.keys().next().value!);
     hung.set(repository, {
       failure: answer.failure,
+      waitedMs: timeoutMs,
       askAgainAt: now() + HUNG_GIT_ASKED_AGAIN_MS,
     });
   }
@@ -272,7 +274,8 @@ async function answeredCoordinates(
 
 /**
  * Git's coordinates of the checkout at `root`, or null outside Git. A warm call for a plain
- * checkout or a linked worktree whose inputs did not change spawns no Git.
+ * checkout or a linked worktree whose inputs did not change spawns no Git, nor does the first call
+ * of a process after another one asked about the same inputs.
  */
 export async function gitCoordinates(
   root: string,
@@ -285,12 +288,23 @@ export async function gitCoordinates(
   const prior = remembered.get(name);
   if (inputs !== null && prior?.inputs === inputs.key) return { ...prior.coordinates };
   remembered.delete(name);
+  const remember = (answer: GitCoordinates, key: string) => {
+    if (remembered.size >= MAXIMUM_REMEMBERED_REPOSITORIES)
+      remembered.delete(remembered.keys().next().value!);
+    remembered.set(name, { coordinates: { ...answer }, inputs: key });
+  };
+  if (inputs !== null && (await gitAcceptedBefore(inputs))) {
+    const { realRoot, gitDirectory, commonDirectory } = inputs;
+    const kept = { topLevel: realRoot, gitDirectory, commonDirectory };
+    remember(kept, inputs.key);
+    return kept;
+  }
   let coordinates: GitCoordinates | null;
   try {
     coordinates = await answeredCoordinates(
       root,
       discovery,
-      options.timeoutMs ?? GIT_ANSWER_LIMIT_MS,
+      options.timeoutMs ?? gitAnswerLimitMs(),
       inputs,
       now,
     );
@@ -307,8 +321,8 @@ export async function gitCoordinates(
     !(await namesInputs(coordinates, inputs))
   )
     return coordinates;
-  if (remembered.size >= MAXIMUM_REMEMBERED_REPOSITORIES)
-    remembered.delete(remembered.keys().next().value!);
-  remembered.set(name, { coordinates: { ...coordinates }, inputs: inputs.key });
+  remember(coordinates, inputs.key);
+  // A `core.worktree` elsewhere stays Git's to resolve in each process.
+  if (coordinates.topLevel === inputs.realRoot) await keepGitAccepted(inputs);
   return coordinates;
 }

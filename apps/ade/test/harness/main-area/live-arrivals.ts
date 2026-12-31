@@ -49,6 +49,9 @@ let countSend: () => void = nothing;
 /** What comes right after the conversation asked to go to its end, before it has gone there. */
 let sentLands: () => void = nothing;
 
+/** Counts a message sent through the outbox. */
+export const countSent = (): void => countSend();
+
 /** How many messages the person sent, for the conversation the calling workspace shows. */
 export function useSends(): number {
   const [sends, setSends] = useState(0);

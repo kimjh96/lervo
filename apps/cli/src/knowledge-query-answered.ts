@@ -8,7 +8,7 @@ import {
   knowledgeUseObservedEventSchemaVersion,
   writerEventSchemaVersion,
 } from "@lervo/event-contract";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { openExistingProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { errorCode } from "./command-error-output.js";
@@ -56,8 +56,9 @@ export function failedQueryOutcome(error: unknown): KnowledgeQueryRunOutcome {
 /**
  * Records one query run in `root`'s event store. A run inside an open provider turn names that
  * turn as the query found it at its start; any other run names no session and is recorded as the
- * user's. `below_writer` when the store writes below schema 28, which no earlier reader reads;
- * otherwise `recorded`, or the code of why it could not be.
+ * user's. `below_writer` when the store writes below schema 28, which no earlier reader reads, and
+ * `no_store` when the project never made one, since a query makes none; otherwise `recorded`, or
+ * the code of why it could not be.
  */
 export async function recordKnowledgeQueryAnswered(input: {
   root: string;
@@ -66,9 +67,12 @@ export async function recordKnowledgeQueryAnswered(input: {
   outcome: KnowledgeQueryRunOutcome;
   durationMs: number;
   occurredAt: string;
-}): Promise<{ status: "recorded" | "below_writer" } | { status: "failed"; code: string }> {
+}): Promise<
+  { status: "recorded" | "below_writer" | "no_store" } | { status: "failed"; code: string }
+> {
   try {
-    const storage = await openProjectStorage(input.root);
+    const storage = await openExistingProjectStorage(input.root);
+    if (storage === null) return { status: "no_store" };
     try {
       if (
         writerEventSchemaVersion(storage.writableEventSchemaVersion) <

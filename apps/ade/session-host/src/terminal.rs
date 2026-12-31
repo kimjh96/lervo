@@ -13,7 +13,7 @@ use lervo_session_pty::{PtyCommand, PtyError, PtyProcess};
 use tokio::sync::mpsc;
 
 use crate::messages;
-use crate::session::{Command, Fanout, SessionHandle, StatusSink, linger};
+use crate::session::{Command, Fanout, SessionHandle, StatusSink, Unheard, linger};
 use lervo_session_core::ports::{ConversationMode, Launch};
 
 const INITIAL_COLUMNS: u16 = 120;
@@ -53,8 +53,8 @@ pub(crate) fn prepare(
 }
 
 impl Prepared {
-    /// Starts the session's actor and returns its handle.
-    pub(crate) fn start(self, watchers: StatusSink) -> SessionHandle {
+    /// The session's actor, which has yet to run.
+    pub(crate) fn start(self, watchers: StatusSink) -> Unheard {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Cli, self.channel);
         let handle = handle.with_provider(self.process.id());
         let actor = Terminal {
@@ -64,8 +64,7 @@ impl Prepared {
             pending: VecDeque::new(),
             pending_bytes: 0,
         };
-        tokio::spawn(actor.run(self.process, commands));
-        handle
+        Unheard::new(handle, actor.run(self.process, commands))
     }
 }
 

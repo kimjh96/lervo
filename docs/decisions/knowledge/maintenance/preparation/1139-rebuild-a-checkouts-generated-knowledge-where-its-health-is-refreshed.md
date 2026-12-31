@@ -21,16 +21,18 @@ The plan for the bundle does not depend on the layout plan. It was `ready` in bo
 2. **Only files that are Lervo's own and that Git ignores.** `leavesOnlyRebuildableFiles` in `apps/cli/src/generated-effect.ts` holds the rule, and ADR-0933 uses the same one to keep no copy. One tracked file, or one page that a person edited, holds the whole rebuild.
 3. **At most once an hour, and only after a change.** A checkout is looked at again when its revision moved since the last look and an hour passed. After a failure, and while the owner holds the repository, it is looked at every hour without a change. A new process looks once.
 4. **In the slot of ADR-0923, before the lifecycle recording.** `apps/cli/src/resident-projection-prefetch.ts` holds the hour and the order. One checkout at a time, and the lifecycle recorded next describes the rebuilt bundle.
-5. **The resident's log says what happened** in one line (`apps/cli/src/checkout-bundle-line.ts`): how many files were rebuilt, why the bundle was left, or the code of the failure. A current bundle gets no line.
+5. **The resident's log says what happened** in one line (`apps/cli/src/checkout-bundle-line.ts`): how many files were rebuilt, why the bundle was left, or the code of the failure. A current bundle gets no line. After that, a second line names the folders that killed writes left and that may hold a person's text (`leftByKilledWrites`), also when the bundle is current. It comes back at each look until the folder is gone, so in a checkout whose revision stays, once for each new process. A folder that CLI 0.111.7 or earlier left, `apply-<random>`, gets no line.
 
 ### Failure meaning
 
-| Result   | Code                              | Meaning                                                                    |
-| -------- | --------------------------------- | -------------------------------------------------------------------------- |
-| `held`   | `repository_owner_hold`           | The owner holds the repository. Tried every hour.                          |
-| `held`   | `knowledge_plan_blocked`          | The plan has blockers. `lervo knowledge refresh` names them.               |
-| `held`   | `checkout_bundle_not_rebuildable` | A changed file is tracked by Git or was edited. The same command names it. |
-| `failed` | the code of the error             | Nothing changed, or what was written was put back. Tried after an hour.    |
+| Result        | Code                              | Meaning                                                                    |
+| ------------- | --------------------------------- | -------------------------------------------------------------------------- |
+| `held`        | `repository_owner_hold`           | The owner holds the repository. Tried every hour.                          |
+| `held`        | `knowledge_plan_blocked`          | The plan has blockers. `lervo knowledge refresh` names them.               |
+| `held`        | `checkout_bundle_not_rebuildable` | A changed file is tracked by Git or was edited. The same command names it. |
+| `failed`      | the code of the error             | Nothing changed, or what was written was put back. Tried after an hour.    |
+| `left`        | `checkout_bundle_write_left`      | A killed write's folder may hold a person's text. The line names its path. |
+| `left_unread` | the code of the error             | The folders of killed writes could not be read. Looked at after an hour.   |
 
 While it is held or failed, health keeps saying `materialization_stale`.
 
@@ -63,7 +65,7 @@ So every structural write first records, in its own folder, which bytes it reads
 
 - **Time in the slot.** The rebuild of the `lervo` copy took 214 seconds at that load. The snapshot scan and lifecycle recording of the other repositories wait for a later refresh meanwhile.
 - **Memory.** The measuring process held 170 MB after the rebuild of the `argo` copy and 452 MB after that of `lervo`. What it adds to the installed process is not measured.
-- **A killed rebuild leaves two folders.** Its `.lervo/state/knowledge/apply-*` stays until the next write that succeeds, and longer only when it holds bytes that are not Lervo's. The undo copy of ADR-0933 stays for its 30 days. The largest bundle measured is 13 MB, in `lervo`, and a folder holds at most what the write replaced and wrote. No checkout under `~/Lervo` had such a folder on 2026-12-30. The installed day counts them.
+- **A killed rebuild leaves two folders.** Its `.lervo/state/knowledge/apply-*` stays until the next write that succeeds, and longer only when it holds bytes that are not Lervo's. The log then names it. The undo copy of ADR-0933 stays for its 30 days. The largest bundle measured is 13 MB, in `lervo`, and a folder holds at most what the write replaced and wrote. No checkout under `~/Lervo` had such a folder on 2026-12-30. The installed day counts them.
 - **A page that a person edited keeps the whole bundle stale** until someone runs the command, which keeps a copy of the edit.
 
 ## Verification

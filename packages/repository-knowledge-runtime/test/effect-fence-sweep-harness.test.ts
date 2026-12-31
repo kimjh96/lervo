@@ -1,19 +1,24 @@
-import { rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  lintRepositoryKnowledge,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 
 import {
   assertConvergenceSourceCurrent,
   assertConvergenceSourceExact,
 } from "../src/convergence-source-fence.js";
 import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
-import { appendPracticeEvent } from "../src/practice-events.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import type { ConvergenceSourceObservation } from "../src/source-observation.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { durableEffectState, durableStateChanges } from "./durable-effect-state.js";
 import { sweepSourceFences, type Fixture } from "./effect-fence-sweep.js";
+import { falseKeptReadings } from "./false-kept-readings.js";
 import { fixture } from "./fixture.js";
 
 // The sweep's own failure modes: each test hands it a worker that misbehaves on purpose.
@@ -33,7 +38,7 @@ afterEach(async () => {
 });
 
 async function boundState() {
-  // Schema version 8 admits the practice event the misbehaving worker appends.
+  // Schema version 8 admits the event the misbehaving worker appends.
   const f = await fixture(false, false, false, 0, 8);
   fixtures.push(f);
   const state = {
@@ -72,17 +77,84 @@ it("observes artifacts in the content store", async () => {
   ]);
 });
 
+it("exempts the readings a document check keeps, and no other file beside them", async () => {
+  const { f } = await boundState();
+  const before = durableEffectState(f, "README.md");
+  await lintRepositoryKnowledge(f.root, { preparationCache: "reuse" });
+  const kept = resolve(f.root, ".lervo/state/knowledge/indexes/query-preparation");
+  expect(await readdir(kept)).toContain("file-reads.cache");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([]);
+  await writeFile(resolve(kept, "settled.json"), "{}");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
+    expect.stringContaining("query-preparation/settled.json"),
+  ]);
+});
+
+it("proves the kept readings on edits that change no size, from readings that are used", async () => {
+  const { f } = await boundState();
+  const page = (index: number, word: string) =>
+    writeFile(resolve(f.root, `docs/pages/${index}.md`), `# Page ${index}\n\nThe ${word} line.\n`);
+  await mkdir(resolve(f.root, "docs/pages"), { recursive: true });
+  // So many files that one edit is followed from the kept scan instead of scanned in full.
+  for (let index = 0; index < 40; index++) await page(index, "first");
+  const later = (minutes: number) =>
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + minutes * 60_000 });
+  try {
+    // Past the moments after a write in which no reading of the file is kept.
+    later(1);
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+    await page(1, "other");
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+    // More than one file in ten: the scan is made in full, from the kept reading of each file.
+    for (let index = 0; index < 20; index++) await page(index, "third");
+    later(2);
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("proves the kept staleness judgments on a commit that leaves the judged document alone", async () => {
+  const { f } = await boundState();
+  const git = (...args: string[]) => execFileSync("git", ["-C", f.root, ...args]);
+  const commitTool = async (word: string) => {
+    await writeFile(resolve(f.root, "src/tool.ts"), `export const tool = "${word}";\n`);
+    git("add", "src/tool.ts", "docs/tool.md");
+    git("commit", "-qm", `tool ${word}`);
+  };
+  await mkdir(resolve(f.root, "src"), { recursive: true });
+  await writeFile(resolve(f.root, "docs/tool.md"), "# Tool\n\nIt is `src/tool.ts`.\n");
+  await commitTool("first");
+  expect(await falseKeptReadings(f.root)).toEqual([]);
+  await commitTool("other");
+  const { documentStaleness } = await lintRepositoryKnowledge(f.root);
+  expect(documentStaleness?.verificationDue).toBe(1);
+  expect(await falseKeptReadings(f.root)).toEqual([]);
+});
+
 it("fails an event appended after an exact fence refused", async () => {
   const { f, state, context } = await boundState();
   const result = await sweep(f, async (observation) => {
     try {
       assertConvergenceSourceExact(context(observation), state);
     } catch (error) {
-      appendPracticeEvent(f.storage, "knowledge.skill.retired", {
-        skillName: "harness",
-        versionHash: `sha256:${"0".repeat(64)}`,
-        retirementCommit: "0".repeat(40),
-        occurredAt: new Date().toISOString(),
+      const occurredAt = new Date().toISOString();
+      f.storage.events.append({
+        eventId: `evt_${"0".repeat(32)}`,
+        projectId: f.storage.manifest.projectId,
+        runId: `run_${"0".repeat(32)}`,
+        sessionId: `ses_${"0".repeat(32)}`,
+        type: "knowledge.skill.retired",
+        schemaVersion: 8,
+        occurredAt,
+        actor: { kind: "system" },
+        policyVersion: `sha256:${"0".repeat(64)}`,
+        payload: {
+          skillName: "harness",
+          versionHash: `sha256:${"0".repeat(64)}`,
+          retirementCommit: "0".repeat(40),
+          occurredAt,
+        },
       });
       throw error;
     }

@@ -6,7 +6,7 @@ import {
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
 import { OWNER_TURN_PARTS, type OwnerTurnPartName } from "./cycle-step-order.js";
-import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
+import type { NotedCallDeferral } from "./instruction-capture-assessment.js";
 import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import {
@@ -92,7 +92,7 @@ export interface OwnerTurnCaptureWorkResult {
 
 type UnkeptOutcomeStep = OwnerTurnStep | `agent_memory.${AgentMemoryStep}`;
 
-type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
+type DeferredCalls = Record<string, Partial<Record<NotedCallDeferral, number>>>;
 
 /** What the work reports of a step that failed; why it failed is kept as that step's failure. */
 const UNAVAILABLE = { status: "unavailable" } as const;
@@ -125,6 +125,8 @@ export interface OwnerTurnWorkInput {
    * them, and a cycle that gives way after the work ended drops the result.
    */
   onUnkept?: (step: UnkeptOutcomeStep, why: string) => void;
+  /** Gets `deferredCalls` each time it grows, for the same reason. */
+  onDeferredCalls?: (deferredCalls: DeferredCalls) => void;
 }
 
 /**
@@ -148,9 +150,10 @@ function partContext(input: OwnerTurnWorkInput, deferredCalls: DeferredCalls) {
       : { admissionDirectory: input.admissionDirectory }),
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
-    noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
+    noteDeferredCall(stage: string, reason: NotedCallDeferral) {
       const reasons = (deferredCalls[stage] ??= {});
       reasons[reason] = (reasons[reason] ?? 0) + 1;
+      input.onDeferredCalls?.(deferredCalls);
     },
     now: () => new Date(),
   };
@@ -341,7 +344,7 @@ export async function runOwnerTurnCaptureWork(
 /**
  * One agent memory cycle. ADR-0542: transcript reading is the resident's, so the hook bundle never
  * loads the cycle's module. A cycle that throws, from its import or from a part outside its own
- * steps (opening the store, reading or settling a queued turn), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
+ * steps (opening the store), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
  * Only a storage with no repository root, which has nowhere to keep it, throws to the caller.
  */
 async function runAgentMemoryUpkeep(

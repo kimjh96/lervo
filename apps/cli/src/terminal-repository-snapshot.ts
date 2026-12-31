@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import {
   capturePersistentRepositorySnapshot,
   defaultRepositorySnapshotPolicy,
-  type RepositorySnapshot,
+  type CapturedRepositorySnapshot,
   type RepositorySnapshotCacheTemperature,
 } from "@lervo/orchestrator";
 
@@ -34,7 +34,7 @@ export function captureTerminalRepositorySnapshot(
   root: string,
   deadlineMs?: number,
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   deadlineMs ??= hookSnapshotDeadline.getStore();
   return capturePersistentRepositorySnapshot(
     root,
@@ -57,7 +57,7 @@ export function captureTerminalRepositorySnapshot(
 export function measureTerminalRepositorySnapshot(
   root: string,
   timing: TerminalStageObservationPort,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   return timing.measure("repository_snapshot", () =>
     captureTerminalRepositorySnapshot(root, timing.deadlineMs, (temperature) =>
       timing.coldState?.("repository_snapshot", temperature),
@@ -73,7 +73,7 @@ export function measureTerminalRepositorySnapshot(
  */
 export function captureTerminalRepositorySnapshotWithoutDeadline(
   root: string,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   return hookSnapshotDeadline.exit(() => captureTerminalRepositorySnapshot(root));
 }
 

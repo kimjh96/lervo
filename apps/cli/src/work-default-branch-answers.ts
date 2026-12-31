@@ -18,7 +18,7 @@ export const DEFAULT_BRANCH_ANSWERS_KEPT = 1024;
 
 interface RefAnswers {
   readonly tip: string;
-  /** Whether Git said the tip holds each commit, in the order the answers came. */
+  /** What Git said of the tip for each commit or question asked, in the order the answers came. */
   readonly answers: Map<string, boolean>;
 }
 
@@ -37,10 +37,13 @@ export interface RefAnswersAt {
   readonly history: string;
   /** The commit the ref named when it was read; undefined when it is not there. */
   tip(ref: string): string | undefined;
-  /** Whether Git said this ref's tip holds the commit; undefined when that must be asked. */
-  known(ref: string, commit: string): boolean | undefined;
+  /**
+   * What Git said at this ref's tip: whether it holds the commit `key` names, or another question
+   * of the tip that `key` names; undefined when that must be asked.
+   */
+  known(ref: string, key: string): boolean | undefined;
   /** Keeps Git's answer; null, which says Git could not tell, is asked again. */
-  keep(ref: string, commit: string, answer: boolean | null): void;
+  keep(ref: string, key: string, answer: boolean | null): void;
 }
 
 export class DefaultBranchAnswers {
@@ -73,11 +76,11 @@ export class DefaultBranchAnswers {
     return {
       history,
       tip: (ref) => reading.get(ref)?.tip,
-      known: (ref, commit) => reading.get(ref)?.answers.get(commit),
-      keep: (ref, commit, answer) => {
+      known: (ref, key) => reading.get(ref)?.answers.get(key),
+      keep: (ref, key, answer) => {
         const answers = reading.get(ref)?.answers;
         if (answers === undefined || answer === null) return;
-        answers.set(commit, answer);
+        answers.set(key, answer);
         if (answers.size > DEFAULT_BRANCH_ANSWERS_KEPT)
           answers.delete(answers.keys().next().value!);
       },

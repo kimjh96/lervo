@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import {
-  evaluateDocumentLayout,
+  documentLayoutFindings,
   type DocumentLayoutCapacityFinding,
   type DocumentLayoutSnapshotEntry,
 } from "@lervo/documents";
@@ -82,7 +82,7 @@ export function holdRepositoryLayoutMovesOverCapacity(input: {
   let admitted = [...input.candidates];
   // Each round holds at least one move or ends, so the loop is bounded by the candidate count.
   for (;;) {
-    const evaluation = evaluateDocumentLayout({
+    const evaluation = documentLayoutFindings({
       snapshot,
       operations: admitted.map((candidate) => ({
         operationId: candidate.source.path,

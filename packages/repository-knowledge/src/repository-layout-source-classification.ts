@@ -1,9 +1,14 @@
-import type { DecisionTaxonomy } from "@lervo/project";
+import { removedFallbackRoute, type DecisionTaxonomy } from "@lervo/project";
 
-import { classifyFlatDecision, type DecisionLayoutBlockerCode } from "./decision-layout.js";
+import {
+  classifyFlatDecision,
+  flatDecisionName,
+  type DecisionLayoutBlockerCode,
+} from "./decision-layout.js";
 import {
   classifyClaudeRule,
   classifyRepositoryDocument,
+  structuralMigrationCandidate,
   type DocumentLayoutBlockerCode,
   type DocumentRolePlacement,
 } from "./document-layout.js";
@@ -61,6 +66,59 @@ export type RepositoryLayoutSourceOutcome =
   | { kind: "deferred"; deferral: DeferredDocumentRoute }
   | { kind: "retained"; retained: RetainedDocumentPlacement }
   | { kind: "none" };
+
+const providerRuleOrSkill = /(?:^|\/)\.claude\/(?:rules|skills)\//u;
+
+/**
+ * The route path of a decision placed under the decision root when a lineage repair may place it
+ * again: its route is retired, or is the default taxonomy's removed fallback.
+ */
+export function repairableDecisionRoute(
+  path: string,
+  taxonomy: DecisionTaxonomy,
+): { retired: boolean } | null {
+  const prefix = `${taxonomy.decisionRoot}/`;
+  if (!path.startsWith(prefix)) return null;
+  const below = path.slice(prefix.length);
+  const routePath = below.slice(0, below.lastIndexOf("/"));
+  const retired = !taxonomy.routes.some((route) => route.path === routePath);
+  return retired || removedFallbackRoute(taxonomy, routePath) ? { retired } : null;
+}
+
+/**
+ * Whether placing this file asks for its text. Every other file is placed by its path alone, so a
+ * scan may leave its text unread (ADR-1107).
+ */
+export function layoutReadsText(path: string, taxonomy: DecisionTaxonomy): boolean {
+  return (
+    providerRuleOrSkill.test(path) ||
+    flatDecisionName(path, taxonomy) !== null ||
+    repairableDecisionRoute(path, taxonomy) !== null ||
+    structuralMigrationCandidate(path, taxonomy)
+  );
+}
+
+/** Any name a document may have; one that is no document or an entrypoint asks for its text less. */
+const ANY_DOCUMENT = "any.md";
+
+/**
+ * `layoutReadsText` for one caller that asks it of a whole repository. In every folder but a
+ * decision root the folder decides it, so a folder that places its documents is judged once.
+ */
+export function layoutTextReader(taxonomy: DecisionTaxonomy): (path: string) => boolean {
+  const byName = new Set([taxonomy.decisionRoot, ...taxonomy.legacyRoots]);
+  const placing = new Map<string, boolean>();
+  return (path) => {
+    const folder = path.slice(0, path.lastIndexOf("/") + 1);
+    let placed = placing.get(folder);
+    if (placed === undefined) {
+      placed =
+        !byName.has(folder.slice(0, -1)) && !layoutReadsText(`${folder}${ANY_DOCUMENT}`, taxonomy);
+      placing.set(folder, placed);
+    }
+    return !placed && layoutReadsText(path, taxonomy);
+  };
+}
 
 export function includedRepositorySource(
   source: RepositorySource,

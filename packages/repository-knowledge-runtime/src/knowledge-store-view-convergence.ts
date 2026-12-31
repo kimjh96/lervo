@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 import { resolveProjectPaths } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
-import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
+import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
 import { loadConvergenceDelegation } from "./delegation.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -24,6 +24,7 @@ import {
   readKnowledgeStoreViewRegistration,
   type KnowledgeStoreViewLocation,
 } from "./knowledge-store-view-location.js";
+import { recoverKnowledgeStoreView } from "./knowledge-store-view-recovery.js";
 import { syncKnowledgeStoreView } from "./knowledge-store-view-sync.js";
 import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
@@ -36,12 +37,11 @@ function knowledgeStoreViewStorage(
 }
 
 /**
- * Removes the view, its worktree record, and its ref. Everything in a view is rebuildable: the
- * next turn builds it again from the checkout and the store.
+ * Removes the view, its worktree record, its ref, and its state. The next turn under store
+ * authority builds its files again, but not where the document check stood or what it asked about,
+ * so only a repository that left store authority loses its view.
  */
-export async function removeKnowledgeStoreView(
-  location: KnowledgeStoreViewLocation,
-): Promise<void> {
+async function removeKnowledgeStoreView(location: KnowledgeStoreViewLocation): Promise<void> {
   await viewGit(
     location.checkoutRoot,
     ["worktree", "remove", "--force", location.viewRoot],
@@ -111,29 +111,35 @@ export async function syncedKnowledgeStoreView(
   )
     return null;
   const root = storage.paths.repositoryRoot;
-  const location = await withKnowledgeStoreAt(root, (knowledge) =>
-    syncedLocation(root, knowledge, now),
+  const location = await withProcessCostScope("view_sync", () =>
+    withKnowledgeStoreAt(root, (knowledge) => syncedLocation(storage, knowledge, now)),
   );
   return { location, storage: knowledgeStoreViewStorage(storage, location) };
 }
 
 /**
- * Harvests what the previous turn left, then moves the view to its base. A view whose effect
- * crashed mid-write is rebuilt rather than recovered: its bytes are rebuildable by definition.
+ * Settles a write that stopped part-way, harvests what the previous turns finished, then moves the
+ * view to its base.
  */
 async function syncedLocation(
-  root: string,
+  storage: ProjectStorage,
   knowledge: KnowledgeStoreStorage,
   now: () => Date,
 ): Promise<KnowledgeStoreViewLocation> {
+  const root = storage.paths.repositoryRoot;
   const existing = await existingLocation(root);
   if (existing !== null) {
     const transaction = await materializationTransactionState(existing.viewRoot);
-    if (transaction === "recovery_required") await removeKnowledgeStoreView(existing);
-    else if (transaction === "clear")
-      await harvestKnowledgeStoreView({ location: existing, storage: knowledge, now });
     // A live transaction belongs to a convergence turn still running; the view stays as it is.
-    else return existing;
+    if (transaction === "busy") return existing;
+    if (transaction === "recovery_required")
+      await recoverKnowledgeStoreView(
+        { location: existing, storage: knowledgeStoreViewStorage(storage, existing) },
+        now(),
+      );
+    await withProcessCostScope("harvest", () =>
+      harvestKnowledgeStoreView({ location: existing, storage: knowledge, now }),
+    );
   }
   return syncKnowledgeStoreView(root, knowledge);
 }

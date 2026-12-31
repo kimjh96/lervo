@@ -461,12 +461,16 @@ export type PreparationCacheName =
   | "source-units"
   | "ranker"
   | "scan-index"
+  | "kept-scan"
+  | "kept-scan-witness"
   | "corpus"
   | "corpus-witness"
   | "patch-readings"
   | "author-histories"
   | "document-revisions"
-  | "document-facts";
+  | "staleness-judgments"
+  | "document-facts"
+  | "concept-files";
 
 /**
  * A projection this preparation computed but did not store. The answer is unaffected; the next

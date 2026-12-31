@@ -7,7 +7,6 @@ import {
   type CycleEnding,
   type CycleFindings,
 } from "./cycle-steps.js";
-import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -22,14 +21,15 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
-import { ownerTurnWork, runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
+import {
+  ownerTurnWork,
+  runOwnerTurnCaptureWork,
+  type OwnerTurnCaptureWorkResult,
+} from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { isUpgradePreemption, upgradePreemptionOf } from "./upgrade-preemption.js";
-import {
-  readMaintenanceObservation,
-  recordMaintenanceObservation,
-} from "./maintenance-observation.js";
+import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { beginMaintenanceTurn } from "./maintenance-schedule.js";
 import type {
   KeptFindings,
@@ -45,8 +45,8 @@ const yielded = (input: KnowledgeWorkerCycleInput) =>
   ({ status: "busy", reason: yieldReasonOf(input) }) as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
-import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
+import { recordConvergence } from "./convergence-record.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
 import { observeTerminalSkillsUnlessUpgradeWaits } from "./terminal-skill-observation.js";
 import { runTurnSteps, type TurnEnd } from "./turn-steps.js";
@@ -72,10 +72,9 @@ export async function runAutonomousKnowledgeWorker(
       runKnowledgeWorkerCycle(input, kept),
     );
     if (outcome.status === "busy") return { ...outcome, ...kept };
-    // A whole result of the owner-turn work carries these within it.
-    const { ownerTurnsUnkept, ...findings } = kept;
-    const carried = !("ownerTurns" in outcome) && ownerTurnsUnkept !== undefined;
-    return { ...outcome, ...findings, ...(carried ? { ownerTurnsUnkept } : {}) };
+    // A whole result of the owner-turn work carries these two within it.
+    const { ownerTurnsUnkept: _, ownerTurnsDeferred: __, ...findings } = kept;
+    return { ...outcome, ...("ownerTurns" in outcome ? findings : kept) };
   } catch (error) {
     if (isUpgradePreemption(error)) return { ...yielded(input), ...kept };
     throw error;
@@ -115,26 +114,6 @@ async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
     repositoryRoot: storage.paths.repositoryRoot,
     events: storage.events,
   });
-}
-
-/**
- * Records what the cycle found of convergence, as soon as it is known: a cycle that gives way or
- * fails in a later step has still looked at the repository. ADR-0562 section 3: the recorded stop
- * names its cause, such as the failed verification command.
- */
-async function recordConvergence(
-  storage: ProjectStorage,
-  owner: ConvergenceOwnerVerdict | null,
-  convergence: KnowledgeConvergenceStatus,
-): Promise<KnowledgeConvergenceStatus> {
-  await recordMaintenanceObservation({
-    root: storage.paths.repositoryRoot,
-    projectId: storage.manifest.projectId,
-    status: await withStopCauseStatus(storage, convergence),
-    owner,
-    source: "worker",
-  });
-  return convergence;
 }
 
 interface KnownConvergence {
@@ -214,7 +193,6 @@ function cycleContexts(input: KnowledgeWorkerCycleInput) {
     contextFor,
     upgradePreemption,
     boundaries: workerCycleBoundaries(input),
-    practiceContext: { ...callContext, providerQuantum, now: () => new Date() },
   };
 }
 
@@ -234,6 +212,8 @@ async function runKnowledgeWorkerCycle(
     ...contexts.callContext,
     onUnkept: (step: string, why: string) =>
       void Object.assign((kept.ownerTurnsUnkept ??= {}), { [step]: why }),
+    onDeferredCalls: (deferredCalls: OwnerTurnCaptureWorkResult["deferredCalls"]) =>
+      void (kept.ownerTurnsDeferred = deferredCalls),
   };
   const retainArtifacts = () =>
     fullCycleRetentionSlice(
@@ -253,7 +233,6 @@ async function runKnowledgeWorkerCycle(
         withProcessCostScope("owner_turns", () =>
           runOwnerTurnCaptureWork({ ...ownerTurnInput, mustYield }),
         ),
-      observePractice: () => runPracticeLearningCycle(contexts.practiceContext, "observe"),
       mustYield,
       yieldReason: () => yieldReasonOf(input),
     });
@@ -320,7 +299,6 @@ async function runConvergenceOwnerCycle(given: {
     findings,
     kept,
     providerQuantum,
-    practiceContext: contexts.practiceContext,
     reviewContext: context,
     freshnessContext: {
       ...contexts.upgradePreemption,

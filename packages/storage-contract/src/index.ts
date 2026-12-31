@@ -133,6 +133,14 @@ export interface OutboxTransaction extends EventStoreTransaction {
   purgeAcknowledged(request: PurgeAcknowledgedOutboxRequest): PurgeAcknowledgedOutboxResult;
 }
 
+/** One commit's sequence range and the time it was made. */
+export interface CommitTime {
+  from: number;
+  to: number;
+  /** Epoch milliseconds just before the commit, on the committing host. */
+  at: number;
+}
+
 /**
  * The callback must be synchronous. A provider may extend the transaction with
  * outbox operations while preserving one commit boundary.
@@ -154,6 +162,8 @@ export interface EventStore<TTransaction extends EventStoreTransaction = EventSt
   latestHash?(): string | null;
   /** ADR-0602: the head sequence with no row decode; optional, `latest()` serves without it. */
   latestSeq?(): number | null;
+  /** ADR-0602: when the recent commits that a subscriber waited for were made; optional. */
+  commitTimes?(): readonly CommitTime[];
   /**
    * The hash of the latest event whose type is not in `types`, read like `latestHash`. A resident
    * uses it to ignore the records it appends itself (ADR-0598). Optional: without it,

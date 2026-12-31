@@ -12,9 +12,9 @@ import type {
   DocumentFreshnessRemovedName,
 } from "./document-freshness-contract.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
-import { gitBlobNames } from "./document-freshness-joined-suspicion.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
 import { documentFreshnessReferences } from "./document-freshness-references.js";
+import { gitBlobNames } from "./git-blob-name.js";
 import type { archiveScopes } from "./historical-documents.js";
 import { sha256 } from "./integrity.js";
 

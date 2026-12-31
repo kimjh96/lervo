@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7155444393d6370120c1e01e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Notice file changes that another watch swallowed"

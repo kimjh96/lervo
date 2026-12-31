@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { viewChangedPaths } from "../src/knowledge-store-view-git.js";
+import { viewChangedPaths } from "../src/knowledge-store-view-files.js";
 import { isolateKnowledgeStoreState } from "./knowledge-store-checkout-fixture.js";
 import { git, write } from "./knowledge-store-migration-fixture.js";
 import {

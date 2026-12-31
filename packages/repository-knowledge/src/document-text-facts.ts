@@ -1,4 +1,5 @@
 import { declaredContinuationSource } from "./continuation-source-declaration.js";
+import { documentFirstHeading } from "./document-concepts.js";
 import {
   extractDocumentReferences,
   type DocumentReference,
@@ -11,10 +12,14 @@ import { referenceCheckedEntrypoint, userOwnedProse } from "./entrypoint-prose.j
 import { historicalTextMarker, type HistoricalDocumentMarker } from "./historical-documents.js";
 import { userRegionHash } from "./document-user-region.js";
 import { sha256 } from "./integrity.js";
-import type { RepositorySource } from "./types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 /**
- * Everything a lint asks of one document's text (ADR-1081). Each fact is a pure function of the
+ * Everything a lint and the structural plan ask of one document's text (ADR-1081, ADR-1107). Each fact is a pure function of the
  * document's path and bytes, so facts kept under both stand in for the text.
  */
 export interface DocumentTextFacts {
@@ -22,6 +27,8 @@ export interface DocumentTextFacts {
   readonly textHash: string;
   readonly textBytes: number;
   readonly historicalMarker: Exclude<HistoricalDocumentMarker, "archive_scope"> | null;
+  /** The first top heading, which titles the document's concept; null when it has none. */
+  readonly firstHeading: string | null;
   readonly references: readonly Readonly<DocumentReference>[];
   /** The references of an entrypoint's user-owned prose; null for every other document. */
   readonly proseReferences: readonly Readonly<DocumentReference>[] | null;
@@ -36,6 +43,19 @@ export interface DocumentTextFacts {
 
 /** The facts of an included document whose text the scan admitted; null for any other source. */
 export type DocumentTextFactsReader = (source: RepositorySource) => DocumentTextFacts | null;
+
+/**
+ * The scan a caller already took, for a plan that reads documents. Such a scan may leave texts
+ * unread, so whoever hands one on says where their facts are, or that it holds every text
+ * (`undefined`). One without the other does not type-check: a forgotten reader would otherwise show
+ * only once a plan asks for a text that is not there.
+ */
+export type PreparedScanWithFacts =
+  | { preparedScan?: undefined; documentFacts?: undefined }
+  | {
+      preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity> | undefined;
+      documentFacts: DocumentTextFactsReader | undefined;
+    };
 
 const BYTE_ORDER_MARK = "\uFEFF";
 const BYTE_ORDER_MARK_BYTES = Buffer.byteLength(BYTE_ORDER_MARK);
@@ -60,6 +80,7 @@ export function documentTextFacts(
   const textHash = once(() => sha256(content));
   const textBytes = once(() => Buffer.byteLength(content));
   const historicalMarker = once(() => historicalTextMarker(content));
+  const firstHeading = once(() => documentFirstHeading(content));
   const references = once(() => referencesOf({ path, content }));
   const proseReferences = once(() =>
     referenceCheckedEntrypoint(path)
@@ -88,6 +109,9 @@ export function documentTextFacts(
     },
     get historicalMarker() {
       return historicalMarker();
+    },
+    get firstHeading() {
+      return firstHeading();
     },
     get references() {
       return references();

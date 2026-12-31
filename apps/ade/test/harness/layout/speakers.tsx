@@ -91,6 +91,7 @@ export function speakers(root: Root, intl: IntlShape): { row: string; speaks: bo
             {items.map((item, index) => (
               <ConversationRow
                 key={item.itemId}
+                row={item.itemId}
                 item={item}
                 at={index}
                 lies="flow"
@@ -99,8 +100,9 @@ export function speakers(root: Root, intl: IntlShape): { row: string; speaks: bo
                 marks={rowMarks(items, index, NONE)}
                 arrived={false}
                 opens={false}
+                lineOpens={false}
                 reads={rowReads(item, TIMELINE, NONE, NONE_HELD, ASKS_NOTHING)}
-                history=""
+                history={0}
                 queued={false}
                 leads={false}
                 lead={undefined}

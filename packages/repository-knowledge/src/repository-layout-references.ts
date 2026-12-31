@@ -147,6 +147,8 @@ export async function planRepositoryLayoutReferenceRewrites(input: {
   const { root, scan, taxonomy, generatedPaths, movePaths } = input;
   const referenceChanges = new Map<string, RepositoryLayoutReferenceChange>();
   const movedContentChanges = new Map<string, { content: string; count: number }>();
+  // No file names a document that moves when none does.
+  if (movePaths.length === 0) return { referenceChanges, movedContentChanges };
   for (const scanned of scan.sources) {
     if (
       scanned.status !== "included" ||
@@ -161,9 +163,7 @@ export async function planRepositoryLayoutReferenceRewrites(input: {
     // so it is read once here; only the rewritten text of a changed file stays in memory.
     const content =
       scanned.content ??
-      (scanned.contentRetention !== undefined &&
-      movePaths.length > 0 &&
-      !scanned.path.startsWith("@")
+      (scanned.contentRetention !== undefined && !scanned.path.startsWith("@")
         ? await readObservedSourceText(root, scanned)
         : undefined);
     if (content === undefined) continue;

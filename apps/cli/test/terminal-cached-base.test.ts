@@ -309,6 +309,7 @@ it("tells a Stop when the session's latest prompt was answered from the cached b
 it("says that a cached base carries no owner rule where none is placed for every reply (ADR-0719)", () => {
   const answer = JSON.parse(
     formatTerminalCachedBase(
+      "claude",
       ["Read AGENTS.md.", "Lervo workstream: W (revision 1)."],
       new Date(0),
       null,
@@ -322,8 +323,8 @@ it("says that a cached base carries no owner rule where none is placed for every
 
 it("caps the cached context like any compact context, and never the rules that end it", () => {
   const long = ["Read AGENTS.md.", "x".repeat(10_000)];
-  const context = (ending: Parameters<typeof formatTerminalCachedBase>[2]) =>
-    JSON.parse(formatTerminalCachedBase(long, new Date(0), ending)).hookSpecificOutput
+  const context = (ending: Parameters<typeof formatTerminalCachedBase>[3]) =>
+    JSON.parse(formatTerminalCachedBase("claude", long, new Date(0), ending)).hookSpecificOutput
       .additionalContext as string;
   expect(Buffer.byteLength(context(null))).toBeLessThanOrEqual(4096);
   const text = `Owner rules for every reply\n\n${"rule ".repeat(1_000)}whole`;
@@ -331,6 +332,63 @@ it("caps the cached context like any compact context, and never the rules that e
   expect(ended.endsWith(`\n\n${text}`)).toBe(true);
   expect(Buffer.byteLength(ended.slice(0, -text.length - 2))).toBeLessThanOrEqual(4096);
   expect(ended).toContain("in full, as Lervo knowledge v9 has them");
+});
+
+/** What the server stores for a hook of `provider` where the rules have `characters`. */
+async function storedBeside(provider: string, characters: number) {
+  const path = await store();
+  const text = `${"Owner rules for every reply\n\n".padEnd(characters - 6, "규")} whole`;
+  const hook = ["--provider", provider, "--contract", "2"];
+  await keepTerminalCachedBase({
+    store: path,
+    cwd: "/repository",
+    args: hook,
+    environment,
+    ports: ports({
+      prepare: async () => ({ ...prepared, lines: ["Read AGENTS.md.", "workstream ".repeat(500)] }),
+      everyReply: async () => ({ text, version: 7, ruleForms: [], fullRules: [] }),
+    }).value,
+  });
+  const key = terminalCachedBaseKey("/repository", hook, environment);
+  const answer = JSON.parse(await readFile(resolve(path, "base", `${key}.json`), "utf8"));
+  return { text, context: answer.hookSpecificOutput.additionalContext as string };
+}
+
+const CLAUDE_SHOWS_WHOLE = 9_998;
+
+it("cuts the other lines, never the rules, once both pass what the provider shows whole", async () => {
+  const fits = await storedBeside("claude", 5_900);
+  expect(fits.context).toHaveLength(CLAUDE_SHOWS_WHOLE);
+  expect(fits.context).not.toContain("cut here for room");
+  for (const characters of [5_901, 6_500, 9_000]) {
+    const { text, context } = await storedBeside("claude", characters);
+    expect(context.length).toBeLessThanOrEqual(CLAUDE_SHOWS_WHOLE);
+    expect(context.startsWith("Read AGENTS.md.\n\nLervo cached base context, prepared ")).toBe(
+      true,
+    );
+    expect(context).toContain("[Lervo context cut here for room;");
+    expect(context.endsWith(`\n\n${text}`)).toBe(true);
+  }
+});
+
+it("leaves only the rules where they fill the answer, and bounds nothing for Codex", async () => {
+  const alone = await storedBeside("claude", CLAUDE_SHOWS_WHOLE);
+  expect(alone.context).toBe(alone.text);
+  const codex = await storedBeside("codex", 9_000);
+  expect(codex.context.length).toBeGreaterThan(CLAUDE_SHOWS_WHOLE);
+  expect(codex.context).not.toContain("cut here for room");
+});
+
+it("keeps no base for a hook that names no provider Lervo reads", async () => {
+  const path = await store();
+  const { value } = ports();
+  const hook = { store: path, cwd: "/repository", environment, ports: value };
+  expect(await keepTerminalCachedBase({ ...hook, args: ["--provider", "other"] })).toEqual({
+    recorded: 0,
+    refreshed: false,
+    settled: true,
+  });
+  expect(value.prepare).not.toHaveBeenCalled();
 });
 
 const rules = {

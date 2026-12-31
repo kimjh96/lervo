@@ -71,13 +71,14 @@ export function groupReasons(repetitions) {
 }
 
 /** The result as text. What did not run is said, never counted as passed. */
-export function describeResult({ base, asked, repetitions, stopped }) {
+export function describeResult({ base, system, asked, repetitions, stopped }) {
   const count = (named) => repetitions.filter(({ outcome }) => outcome === named).length;
   const ran = repetitions.length;
   const seconds = repetitions.map((repetition) => repetition.seconds);
   const lines = [
     countsText({
       base,
+      system,
       asked,
       ran,
       passed: count("passed"),

@@ -8,6 +8,7 @@ import {
   foldWorkLedger,
   type WorkAgent,
   type WorkLedger,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -93,7 +94,7 @@ class Host {
       mentioned: () => undefined,
       unrecorded: () => undefined,
       newItemId: () => this.id(),
-      landed: async () => ({ landed: new Map(), misses: new Map() }),
+      landed: async () => ({ landed: NOTHING_LANDED, misses: new Map() }),
       joinFailure: () => null,
       sessionDigest: async (sessionId) => `sha256:${sessionId}`,
       callTraced: ({ outcome }) => this.outcomes.push(outcome),

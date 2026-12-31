@@ -1,5 +1,6 @@
 import type {
   DocumentFreshnessCandidateV1,
+  DocumentFreshnessPolicy,
   DocumentFreshnessTurns,
 } from "@lervo/repository-knowledge";
 
@@ -11,6 +12,11 @@ const MAXIMUM_FRESHNESS_TURNS = 512;
 
 /** Requests of one day that a document asked over several pages leaves to the documents waiting. */
 const REQUESTS_KEPT_FOR_WAITING_DOCUMENTS = 2;
+
+/** Daily turns one question over several parts may take: a longer one is asked in smaller ones. */
+const TURNS_FOR_JOINED_PARTS = 2;
+/** The same for a question of one part, in whose place no smaller one can be asked. */
+const TURNS_FOR_ONE_PART = 7;
 
 /** How long one cycle keeps giving the slot of a finding that asked nothing to the next one. */
 const FRESHNESS_STANDBY_MILLISECONDS = 20_000;
@@ -61,6 +67,28 @@ export function freshnessTurnTokens(input: {
     Math.min(available, maximumTokensPerCandidate),
     available - REQUESTS_KEPT_FOR_WAITING_DOCUMENTS * maximumTokensPerCandidate,
   );
+}
+
+/**
+ * ADR-1164: the most requests a question of `parts` parts may take: what its document's turns
+ * pay while other documents wait. A longer one would hold the first turn of each day until
+ * its last page, and lose every answer when one of its files changes before that.
+ */
+export function freshnessQuestionRequests(
+  {
+    maximumTokensPerCandidate,
+    maximumTokensPerDay,
+  }: Pick<DocumentFreshnessPolicy, "maximumTokensPerCandidate" | "maximumTokensPerDay">,
+  parts: number,
+): number {
+  const turn = freshnessTurnTokens({
+    available: maximumTokensPerDay,
+    maximumTokensPerCandidate,
+    othersWait: true,
+  });
+  // A day that pays less than one request pays none, and admission says so by itself.
+  const requests = Math.max(1, Math.floor(turn / maximumTokensPerCandidate));
+  return (parts > 1 ? TURNS_FOR_JOINED_PARTS : TURNS_FOR_ONE_PART) * requests;
 }
 
 /** ADR-1070: what the order of the findings reads about earlier turns. */

@@ -4,7 +4,7 @@ import {
   type ResidentLogConditions,
 } from "./resident-log-conditions.js";
 import { stampedTextLine, type ResidentLogStamp } from "./resident-log-stamp.js";
-import type { SlowProjection } from "./slow-projection-watch.js";
+import type { SlowRequest } from "./slow-request-watch.js";
 
 /** Stable classifier of the line; nothing failed, so it is no failure line's code. */
 export const SLOW_REFRESH_CODE = "health_refresh_slow";
@@ -13,7 +13,7 @@ const minutes = (milliseconds: number) => Math.round(milliseconds / 60_000);
 
 /** The resident log's line for a refresh that has held the projection process long (ADR-1110). */
 export function slowProjectionLine(
-  slow: SlowProjection,
+  slow: SlowRequest,
   stamp: ResidentLogStamp,
   conditions: ResidentLogConditions,
 ): string {

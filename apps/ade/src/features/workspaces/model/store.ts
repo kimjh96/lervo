@@ -15,7 +15,9 @@ interface WorkspaceStore {
   readonly loaded: boolean;
   /** Whether the lists shown are the ones kept from the last launch, until the core answers. */
   readonly cached: boolean;
-  /** Workspaces that appeared after the first load, while the user watched. */
+  /** Whether a frame showed the list, kept or loaded: what changes after it moves. */
+  readonly painted: boolean;
+  /** Workspaces that appeared after the list was on screen, while the user watched. */
   readonly arrived: ReadonlySet<string>;
   /** The code of the last failed reload, until a reload succeeds. */
   readonly listFailure: string | null;
@@ -51,6 +53,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set) => ({
   workspaces: [],
   loaded: false,
   cached: false,
+  painted: false,
   arrived: new Set(),
   listFailure: null,
   changeFailure: null,

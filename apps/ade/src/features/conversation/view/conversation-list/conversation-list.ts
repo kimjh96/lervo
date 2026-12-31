@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import type { HeldWords } from "../../model/held-words";
+import type { ReadersPlace } from "../../model/waiting-lines";
 import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
@@ -23,21 +24,16 @@ import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
+import { type Placed, usePlacement } from "./placement";
 import { estimatedRowHeight } from "./row-estimate";
 import { useRowKeys } from "./row-keys";
 import { type RowRooms, rowRooms } from "./row-marks";
-import {
-  firstInFlow,
-  opensItsSpace,
-  OVERSCAN_ROWS,
-  type RowLies,
-  rowLies,
-  withRowsTold,
-} from "./rows-to-mount";
+import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { startRoomOf } from "./start-room";
 import { knowsItsPlace, rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewSize } from "./view-size";
+import { rowOf } from "../../model/row-names";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -78,12 +74,14 @@ interface ListInput<W extends ShownWindow> {
   dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
-  /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
-  arriving: boolean;
+  /** Whether the sessions it opens with are still being read. */
+  opening: boolean;
   /** Notes how far each write moves the scroll, for the record of the view's moves. */
   writes: ReturnType<typeof useViewMoves>["writes"];
   /** Notes each judgment of whether the view stands at the end, for the same record. */
   judged: ReturnType<typeof useViewMoves>["judged"];
+  /** Told after each commit where the reader stands, so no line goes in between those in view. */
+  stands: (place: ReadersPlace) => void;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /**
@@ -104,18 +102,26 @@ interface ListView {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
-  /** Whether a row that arrives there opens its space. */
-  opens: (index: number) => boolean;
+  /**
+   * Whether a row that arrives now opens its space: one that lies in the flow where the view starts or
+   * below. One that lands above the view takes its space at once, and the virtualizer keeps the row
+   * being read: opened there, it had the list write its scroll each frame, against a wheel too.
+   */
+  opens: (row: ListRow) => boolean;
   /** The marks of a row (`rowMarks`), the same while they stay. */
   marks: RowRooms["marks"];
-  /** Measures a row of the list, and one of a page that waits to land. */
-  measure: (node: HTMLDivElement | null) => void;
+  /** Measures a row of the list, one that has just `arrived` in its commit, and one of a page that waits to land. */
+  measure: (node: HTMLDivElement | null, arrived: boolean) => void;
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
-  placed: "now" | "arrive" | null;
+  /** Whether and how the list shows, and what marks its scroller until then (`usePlacement`). */
+  placed: Placed;
+  arrival: ReturnType<typeof usePlacement>["arrival"];
   /** Goes to the end, once `showLatest` shows the newest page where the window ends before it. */
   follow: (showLatest: ShowLatest) => void;
+  /** Brings the row of an item to the view's middle, if the list has it. */
+  showItem: (itemId: string) => void;
 }
 
 /**
@@ -161,8 +167,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     count,
     getItemKey,
     (index) => rooms.shows(index + behind),
-    (index) => measureNow(virtualizer, index),
+    (index, overWords) => measureNow(virtualizer, index, overWords),
     (index) => landing.landed(index + behind),
+    () => keyed.runs(),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -175,7 +182,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over, held);
+      return landing.heightOf(rowOf(item)) ?? estimatedRowHeight(item, over, held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
@@ -186,11 +193,11 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     ...scroll,
     ...drawing.options,
     measureElement: (element, entry, list) => {
-      const opening = movesItsSpace(element);
-      judgeHeight(list, element, opening);
+      judgeHeight(list, element);
       const index = list.indexFromElement(element);
-      above.measured(index, opening);
-      landing.taken(shown[index]?.itemId);
+      above.measured(index, movesItsSpace(element));
+      const item = shown[index];
+      landing.taken(item === undefined ? undefined : rowOf(item));
       return drawing.options.measureElement(element, entry, list);
     },
   });
@@ -227,15 +234,19 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
     const rests = !virtualizer.isScrolling && !keyed.awaited() && knowsItsPlace(virtualizer);
     landing.committed(rests, first?.index ?? 0);
+    if (live) input.stands("end");
+    else
+      input.stands(rests ? edgesInView(virtualizer, mounted, shown, input.dock.current) : "moving");
   });
-  const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
+  const awaited = input.opening || items.length > 0;
+  const placement = usePlacement({ awaited, hasRows: count > 0, settled }, input.continues);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
   const rows = [...landing.rows, ...mounted];
+  const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
   const measure = useCallback(
-    (node: HTMLDivElement | null) => measureMounted(virtualizer, node),
+    (node: HTMLDivElement | null, arrived: boolean) => measureMounted(virtualizer, node, arrived),
     [virtualizer],
   );
-  const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
   return {
     shown,
     behind,
@@ -245,12 +256,36 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     measure,
     measureWaiting: landing.measure,
     lies,
-    opens: (index) => opensItsSpace(lies(index), index, range, live),
+    opens: ({ index, start }) =>
+      start !== undefined && lies(index) === "flow" && start >= (virtualizer.scrollOffset ?? 0),
     marks: (index) => rooms.marks(index + behind),
     live,
-    placed,
+    ...placement,
     follow,
+    showItem: (itemId) => {
+      const index = shown.findIndex((item) => item.itemId === itemId);
+      if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
+    },
   };
+}
+
+/**
+ * The rows whose upper edge lies in the view, above what floats over its end (`dock`): a line that
+ * goes in right before one of them would move it or the rows over it.
+ */
+function edgesInView(
+  { scrollOffset, scrollRect }: Virtualizer<HTMLDivElement, Element>,
+  mounted: readonly VirtualItem[],
+  shown: readonly ConversationItem[],
+  dock: HTMLElement | null,
+): ReadonlySet<string> {
+  const top = scrollOffset ?? 0;
+  const bottom = top + (scrollRect?.height ?? 0) - (dock?.offsetHeight ?? 0);
+  return new Set(
+    mounted.flatMap(({ index, start }) =>
+      start >= top && start < bottom && shown[index] !== undefined ? rowOf(shown[index]) : [],
+    ),
+  );
 }
 
 /** Tells whether the reader stands at the live end, while the window knows it otherwise (`readBack`). */
@@ -300,31 +335,4 @@ function useJump(
     jumping.current = showLatest;
     setJumps((jumped) => jumped + 1);
   }, []);
-}
-
-/**
- * When the list first shows: once it has settled at its end, so no frame shows its rows on the way
- * there; it then fades in. A list placed while its view still arrives shows at once, and fades with
- * it alone. One that continues a list already on screen, such as new work's first message, shows in
- * the commit that first has its rows.
- */
-function usePlacement(
-  hasItems: boolean,
-  settled: boolean,
-  continues: boolean,
-  arriving: boolean,
-): "now" | "arrive" | null {
-  const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
-  // `lervo:` marks time each step of opening a conversation for the interface harness.
-  useLayoutEffect(() => {
-    if (hasItems) performance.mark("lervo:conversation-rows");
-  }, [hasItems]);
-  useLayoutEffect(() => {
-    if (placed !== null || !hasItems || !(continues || settled)) return;
-    performance.mark("lervo:conversation-placed");
-    // Placed after its mark above; placing it during render would skip that mark.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPlaced(continues || arriving ? "now" : "arrive");
-  }, [placed, hasItems, settled, continues, arriving]);
-  return placed;
 }

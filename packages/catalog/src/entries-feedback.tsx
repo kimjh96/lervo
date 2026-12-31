@@ -1,6 +1,5 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import {
-  DisclosureCaret,
   FailureLine,
   FoldMark,
   LineDot,
@@ -13,6 +12,7 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
+import { DisclosureDemo } from "./DisclosureDemo";
 import { PresenceDemo } from "./PresenceDemo";
 import { RisePresenceDemo } from "./RisePresenceDemo";
 import { ViewPresenceDemo } from "./ViewPresenceDemo";
@@ -115,33 +115,29 @@ export const feedbackEntries: readonly Entry[] = [
     variants: [{ name: "Default", render: () => <WorkingLine label="Writing a reply" /> }],
   },
   {
-    module: "DisclosureCaret",
-    name: "Disclosure caret",
+    module: "Disclosure",
+    parts: ["DisclosureCaret"],
+    name: "Disclosure",
     purpose:
-      "Marks a line that opens. It turns with what it opens, over motion.duration.enter as it opens and motion.duration.leave as it closes, on the fade easing.",
+      "A line that opens what it says more about, in place under it. It owns the whole motion: the caret turns from the line's end down to the details as their space opens and they fade in, over motion.duration.enter, and back over motion.duration.leave.",
     use: [
-      "A tool line, a notice, or a failure in the conversation, whose details open under it so the line stays where it was pressed: closed toward the end, open pointing down",
-      "A conversation's fold in the sidebar, which opens under it: closed toward the end, open pointing down",
-      "A footer notice or the project switcher, which open downward: closed pointing down, open pointing up",
+      "Everything a person opens in place: a tool line, a notice, a failure, the footer's notices, the project list",
+      "A long message that shows its beginning while closed, with folds",
+      "Its caret, before the words or at the line's end, where the view places it",
     ],
     avoid: [
       "A menu or a select, whose arrow stays still",
-      "A caret a view turns with its own transition: the motion check fails it",
+      "Rows of a list that also come and go by themselves, such as sub-conversations: use Fold mark",
+      "A caret, a Presence, and a space put together in a view",
     ],
     variants: [
+      { name: "Closed", render: () => <DisclosureDemo open={false} /> },
+      { name: "Open", render: () => <DisclosureDemo open /> },
       {
-        name: "Closed, toward the end",
-        render: () => <DisclosureCaret open={false} turn="end-down" />,
+        name: "Closed, showing its beginning",
+        render: () => <DisclosureDemo open={false} folds />,
       },
-      {
-        name: "Open under the line, pointing down",
-        render: () => <DisclosureCaret open turn="end-down" />,
-      },
-      {
-        name: "Closed, pointing down",
-        render: () => <DisclosureCaret open={false} turn="down-up" />,
-      },
-      { name: "Open, pointing up", render: () => <DisclosureCaret open turn="down-up" /> },
+      { name: "Open, all of it", render: () => <DisclosureDemo open folds /> },
     ],
   },
   {
@@ -151,7 +147,7 @@ export const feedbackEntries: readonly Entry[] = [
       "The fold at the end of a row whose children it shows or hides, for the pointer only: the row is the control, and its arrow keys fold it.",
     use: ["A conversation's fold in the sidebar, at the end of its row"],
     avoid: [
-      "A line that opens its own details, which is a line button with a disclosure caret",
+      "A line that opens its own details, which a disclosure draws",
       "A fold that is the only way to show the children, since it takes no tab stop",
     ],
     variants: [

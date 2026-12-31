@@ -7,7 +7,9 @@ Superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-r
 
 ## Context
 
-Shiflo co-resident hired agents use distinct Discord webhooks. Twelve immutable outbounds reached `attention_required` after three `adapter_delivery_failed` attempts: all twelve were `observe_only`, and nine also carried `task.result`. The webhook adapter rejected both attributes before platform replay. Webhook messages lack a bot-authenticated nonce; removing that check alone would publish text without preserving the observation or coordination contract. After worker publication, the co-resident peer router separately delivers the task result to the coordinator as an authenticated receiver-owned event.
+Shiflo co-resident hired agents use distinct Discord webhooks. Twelve immutable outbounds reached `attention_required` after three `adapter_delivery_failed` attempts: all twelve were `observe_only`, and nine also carried `task.result`. The webhook adapter rejected both attributes before platform replay.
+
+Webhook messages lack a bot-authenticated nonce; removing that check alone would publish text without preserving the observation or coordination contract. After worker publication, the co-resident peer router separately delivers the task result to the coordinator as an authenticated receiver-owned event.
 
 ## Decision
 
@@ -26,6 +28,7 @@ Failure to preserve a webhook observation or remote coordination contract is a b
 
 ## Consequences
 
-Routine status and co-resident task-result text can appear under the worker's real webhook identity without accidentally opening another automated turn. Remote webhook task coordination remains unavailable until a durable authenticated control transport exists.
-
-Component tests do not replace a new installed two-direction normal, redelivery, failure, retry, and restart run. The twelve historical Shiflo outbounds remain unresolved pending exact delivery evidence or a separately reviewed nonpublication disposition.
+- Routine status and co-resident task-result text can appear under the worker's real webhook identity without accidentally opening another automated turn.
+- Remote webhook task coordination remains unavailable until a durable authenticated control transport exists.
+- Component tests do not replace a new installed two-direction normal, redelivery, failure, retry, and restart run.
+- The twelve historical Shiflo outbounds remain unresolved pending exact delivery evidence or a separately reviewed nonpublication disposition.

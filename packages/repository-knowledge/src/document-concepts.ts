@@ -27,14 +27,19 @@ export function documentConceptId(projectId: string, sourceId: string): string {
   return stableId("concept", { projectId, sourceId });
 }
 
+/** The first top heading of a document's text, or null when it has none. */
+export function documentFirstHeading(content: string): string | null {
+  return content.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim() ?? null;
+}
+
 /** A document's title: its first heading in the publication language, or its name. */
 export function documentConceptTitle(
-  document: { path: string; content?: string | undefined },
+  document: { path: string; firstHeading: string | null },
   language: string,
   fallbackTitle: string,
 ): string {
-  const firstHeading = document.content?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim();
-  if (firstHeading !== undefined && !(language === "en" && /[\u3131-\uD79D]/u.test(firstHeading)))
+  const { firstHeading } = document;
+  if (firstHeading !== null && !(language === "en" && /[\u3131-\uD79D]/u.test(firstHeading)))
     return firstHeading;
   const segments = document.path.split("/");
   const fallback =

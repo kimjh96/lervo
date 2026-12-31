@@ -26,5 +26,8 @@
     "@lervo/project-storage": "workspace:*",
     "@lervo/roles": "workspace:*",
     "@lervo/schemas": "workspace:*"
+  },
+  "devDependencies": {
+    "@lervo/prepared-folder": "workspace:*"
   }
 }

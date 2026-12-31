@@ -152,6 +152,7 @@ describe("code-quality workflow", () => {
       "check-views",
       "check-image-viewer",
       "check-main-area",
+      "check-live-end",
       "check-reading",
       "check-questions",
       "check-popovers",
@@ -159,6 +160,7 @@ describe("code-quality workflow", () => {
       "check-status-line",
       "check-motion-rules",
       "check-fade-clocks",
+      "check-launch",
     ]) {
       assert.ok(checks.includes(`${check}.mjs`), check);
     }
@@ -1091,45 +1093,13 @@ it("places shards by the times recent main runs measured, never changing what ru
   assert.ok(!workflow.jobs.verification.needs.includes("test-profile"));
 });
 
-it("verifies distribution wherever main will reuse the result", async () => {
-  const workflow = parse(await readFile(workflowPath, "utf8"));
-  const step = workflow.jobs.plan.steps.find(({ id }) => id === "distribution");
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-distribution-"));
-  const plan = async ({ eventName, coverage = "full", pendingIntent }) => {
-    await rm(resolve(root, ".changes"), { recursive: true, force: true });
-    await mkdir(resolve(root, ".changes"));
-    if (pendingIntent) await writeFile(resolve(root, ".changes/relint_a.yaml"), "impact: patch\n");
-    const output = resolve(root, "output");
-    await writeFile(output, "");
-    const script = step.run
-      .replaceAll("${{ steps.plan.outputs.coverage }}", coverage)
-      .replaceAll("${{ github.event_name }}", eventName);
-    const result = spawnSync("bash", ["-c", script], {
-      cwd: root,
-      env: { ...process.env, GITHUB_OUTPUT: output },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return (await readFile(output, "utf8")).trim();
-  };
-  try {
-    for (const eventName of ["pull_request", "push"]) {
-      assert.equal(await plan({ eventName, pendingIntent: false }), "required=true");
-      assert.equal(await plan({ eventName, pendingIntent: true }), "required=false");
-    }
-    for (const eventName of ["workflow_dispatch", "schedule"])
-      assert.equal(await plan({ eventName, pendingIntent: true }), "required=true");
-    assert.equal(
-      await plan({
-        eventName: "pull_request",
-        coverage: "documentation_only",
-        pendingIntent: false,
-      }),
-      "required=false",
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+it("runs the distribution checks exactly when the plan asks for them (ADR-1162)", async () => {
+  const { jobs } = parse(await readFile(workflowPath, "utf8"));
+  const planned = "${{ steps.plan.outputs.distribution }}";
+  assert.equal(jobs.plan.outputs.distribution, planned);
+  const reuse = jobs.plan.steps.find(({ id }) => id === "reuse");
+  assert.equal(reuse.env.DISTRIBUTION_REQUIRED, planned);
+  assert.match(jobs.distribution.if, /needs\.plan\.outputs\.distribution == 'true'/u);
 });
 
 it("shows a dispatched verification on its exact commit as a commit status", async () => {

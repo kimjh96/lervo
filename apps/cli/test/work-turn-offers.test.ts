@@ -89,13 +89,21 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(await kept.readWhole(SESSION, "a", later)).toBeNull();
   });
 
+  // pli_7c7f2b7e: such a reading was refused as if the turn had been told all of it.
+  it("gives the whole of a call no answer had room for yet, and does not tell it again", async () => {
+    const { offers: kept } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    await kept.take(SESSION, () => "leave", LEFT);
+    expect(await kept.readWhole(SESSION, "a", later)).toBe(offerOf("a").text);
+    expect(await kept.told(SESSION)).toMatchObject([{ itemId: "a", revision: 1, toldAt: later }]);
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([]);
+  });
+
   // Nari on #2823: a notice that counted as the call closed results nobody had read.
   it("counts a call an answer gave notice of as told only once the agent read the whole", async () => {
     const { offers: kept } = await offers();
     const ownerWords = [{ origin: "pli_said", records: ["a"], from: 0, to: 3 }];
     await kept.offer(SESSION, { ...offerOf("a"), ownerWords, brief: "in brief" });
-    // Before any answer named it, there is nothing to read yet.
-    expect(await kept.readWhole(SESSION, "a", now)).toBeNull();
     await kept.take(SESSION, () => "take", LEFT);
     await kept.shown(SESSION, [toldOf("a", { whole: false, tells: false })], now);
     expect(await kept.told(SESSION)).toEqual([]);

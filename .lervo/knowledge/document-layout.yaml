@@ -61,6 +61,10 @@ routes:
     path: knowledge/maintenance/publication
     priority: 98
     description: "How settled knowledge outputs reach the base branch: the publication pull request, what stands before its merge, and when the publisher holds a merge."
+  - id: knowledge.maintenance.admission.slot
+    path: knowledge/maintenance/admission/slot
+    priority: 99
+    description: "Who gets the one full-cycle slot of a host next: how a freed slot is offered to the processes that wait, and when one that does not take it is passed."
   - id: knowledge.maintenance.admission
     path: knowledge/maintenance/admission
     priority: 98
@@ -73,6 +77,10 @@ routes:
     path: knowledge/maintenance/wakes
     priority: 98
     description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
+  - id: knowledge.maintenance.preparation.following
+    path: knowledge/maintenance/preparation/following
+    priority: 99
+    description: "How a kept scan, and what a lint judged from it, follow the repository instead of being made again: which files, folders, and ignore rules may change under them, and which change still asks for all of it."
   - id: knowledge.maintenance.preparation
     path: knowledge/maintenance/preparation
     priority: 98
@@ -128,7 +136,7 @@ routes:
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97
-    description: "Reusable practice learning and retirement of development-pattern candidates."
+    description: "Why Lervo learns no patterns or skills from practice, and what was removed."
   - id: knowledge.repository.canonicalization
     path: knowledge/repository/canonicalization
     priority: 96
@@ -213,6 +221,10 @@ routes:
     path: coordination/work-records/repeated-calls
     priority: 86
     description: "When an agent is called again on work it was called for: what is new to it, and what a wait it handed Lervo stands against."
+  - id: coordination.work-records.went-up
+    path: coordination/work-records/went-up
+    priority: 86
+    description: "Work that rule 2 sent one step up because its worker's turns brought nothing: who may still move or finish it."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

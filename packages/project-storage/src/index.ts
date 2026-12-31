@@ -8,6 +8,7 @@ export {
   type GitDiscovery,
 } from "./coordination-git-coordinates.js";
 export * from "./coordination-records.js";
+export { withGitAnswersWithin } from "./git-answer-limit.js";
 export * from "./layout.js";
 export * from "./repository-source-gate.js";
 export * from "./types.js";
@@ -42,6 +43,7 @@ export {
   type EventStoreChannelIssue,
   type LocalProcessIdentity,
 } from "@lervo/event-store-sqlite";
+export { onWatchGap, watchDirectory } from "./directory-watch.js";
 export {
   watchChangeToken,
   type ChangeTokenChannel,
@@ -50,4 +52,5 @@ export {
 } from "./change-token-watch.js";
 
 export { createProjectStoragePool } from "./storage-pool.js";
+export { inspectProjectStore, type ProjectStorePresence } from "./store-presence.js";
 export { acquireTransitionLock } from "./transition-file-lock.js";

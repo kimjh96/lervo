@@ -1,17 +1,17 @@
 import { useEffect, useMemo } from "react";
 import { Presence, ViewPresence } from "@lervo/ui";
 
-import { FooterNotices, preloadFooterNotices, useConnectionStore } from "../../features/connection";
+import { FooterNotices, preloadFooterNotices } from "../../features/connection";
 import { preloadConversation } from "../../features/conversation";
 import {
   AgentList,
-  listSettled,
   AgentSheets,
   preloadAgentProfile,
   preloadAgentSheets,
   preloadHireMenu,
+  preloadParticipantsMenu,
   WorkingMarks,
-  managesAgents,
+  teamShown,
   useAgentStore,
 } from "../../features/agents";
 import {
@@ -43,7 +43,10 @@ import { FrameBox } from "../FrameBox";
 import { MainArea } from "../MainArea";
 import { MainColumn } from "../MainColumn";
 import { Sidebar } from "../Sidebar";
+import { SidebarLists } from "../SidebarLists";
 import { TitleBar } from "../TitleBar";
+import { WaitingView } from "../WaitingView";
+import { useListHold } from "./list-hold";
 
 /**
  * The window (approved mockups "1" and "2a/2b"): the workspace list beside the main area, which
@@ -61,19 +64,20 @@ function useClosesFinished() {
 export function Frame() {
   const surface = useSurface();
   const project = useCurrentProject();
-  const connected = useConnectionStore((store) => store.state === "connected");
-  // An older core answers no agent command: the sidebar then lists conversations alone.
-  const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
+  const advertised = useWorkspaceStore((store) => store.advertisedCommands);
   const stops = useWorkspaceStore((store) => agentsARestartStops(store.workspaces, store));
   // The conversations' heading arrives with the agents above it, in the same frame, so the rows
-  // below slide once (ADE motion, "Space").
-  const agentsShown = useAgentStore(listSettled);
+  // below slide once (ADE motion, "Space"). An older core answers no agent command: the sidebar
+  // then lists conversations alone.
+  const projectId = project?.projectId ?? null;
+  const agentsShown = useAgentStore((store) => teamShown(store, advertised, projectId));
   // With no project yet there is nothing to list, so the sidebar folds away and the first run
   // takes the window; adding a project opens it like a disclosure (ADE motion, "Space").
   const folded = useFirstRun().folded;
+  const lists = useListHold(folded);
   useClosesFinished();
   // The sidebar footer's notices, the workspace's chunks, its conversation and header, the sheets, the
-  // hire menu, and the start screen's welcome, removal notes, failed starts, and added project's
+  // hire and participants menus, and the start screen's welcome, removal notes, failed starts, and added project's
   // notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -83,6 +87,7 @@ export function Frame() {
       preloadAgentProfile();
       preloadAgentSheets();
       preloadHireMenu();
+      preloadParticipantsMenu();
       preloadProjectSheet();
       preloadFirstRunWelcome();
       preloadRemovalNotes();
@@ -93,28 +98,29 @@ export function Frame() {
   }, []);
   return (
     <FrameBox>
-      <Sidebar folded={folded}>
+      <Sidebar folded={folded} empty={!lists.shown}>
         {/* The macOS window controls sit over this strip, which also moves the window. */}
         <TitleBar />
-        {/* The switcher row comes with the first project and goes with the last, as the
-            sidebar's other rows do. */}
-        <Presence>{project === null ? null : <ProjectSwitcher />}</Presence>
-        <WorkspaceList
-          projectId={project?.projectId ?? null}
-          connected={connected}
-          newWorkShown={showsNewWork(surface)}
-          underNewWork={<FailedStarts />}
-          beforeRows={<AgentList projectId={project?.projectId ?? null} />}
-          rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
-          conversationsHeading={agentsManaged && agentsShown}
-        />
+        <SidebarLists shown={lists.shown} waiting={lists.waiting}>
+          {/* The switcher row comes with the first project and goes with the last, as the
+              sidebar's other rows do. */}
+          <Presence>{project === null ? null : <ProjectSwitcher />}</Presence>
+          <WorkspaceList
+            projectId={projectId}
+            newWorkShown={showsNewWork(surface)}
+            underNewWork={<FailedStarts />}
+            beforeRows={<AgentList projectId={projectId} />}
+            rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
+            conversationsHeading={agentsShown}
+          />
+        </SidebarLists>
         {/* The notices sit under the list, which scrolls above them and never behind them. */}
         <div className={styles.footer}>
           <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} stops={stops} />
         </div>
       </Sidebar>
       <MainColumn>
-        <ViewPresence view={surface.key} firstArrives>
+        <ViewPresence view={surface.key} firstArrives waiting={<WaitingView />}>
           <MainArea surface={surface} />
         </ViewPresence>
       </MainColumn>

@@ -541,6 +541,10 @@ importers:
       '@lervo/work-controller':
         specifier: workspace:*
         version: link:../work-controller
+    devDependencies:
+      '@lervo/prepared-folder':
+        specifier: workspace:*
+        version: link:../prepared-folder
 
   packages/application-contract:
     dependencies:
@@ -1066,6 +1070,9 @@ importers:
       '@lervo/event-store-sqlite':
         specifier: workspace:*
         version: link:../event-store-sqlite
+      '@lervo/filesystem-durability':
+        specifier: workspace:*
+        version: link:../filesystem-durability
       '@lervo/project':
         specifier: workspace:*
         version: link:../project

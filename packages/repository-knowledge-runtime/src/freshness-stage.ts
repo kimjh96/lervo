@@ -1,17 +1,17 @@
 import { writerEventSchemaVersion } from "@lervo/event-contract";
-import { reviewUnlessUsagePaused, expireUsagePause } from "./freshness-usage-pause.js";
+import { expireUsagePause } from "./freshness-usage-pause.js";
 import {
   admitDocumentFreshnessFindings,
   documentFreshnessFindingsDigest,
   documentFreshnessOwnershipResolver,
   documentFreshnessPolicy,
-  documentFreshnessHeld,
   loadRepositoryKnowledgePolicy,
   stableId,
+  withProcessCostScope,
   type DocumentFreshnessPolicy,
 } from "@lervo/repository-knowledge";
 
-import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
+import { FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
 import {
   evidenceRecoveryExhausted,
   evidenceRecoveryPending,
@@ -64,12 +64,6 @@ export type DocumentFreshnessCycleResult =
 /** The candidates, for the stage that writes them: one that does not read is moved aside whole. */
 const stageCandidates = (root: string) => listFreshnessCandidates(root, "set_aside");
 
-const reviewDueAmong = (
-  candidates: Awaited<ReturnType<typeof stageCandidates>>,
-  state: FreshnessCycleState,
-  policy: Parameters<typeof freshnessReviewDue>[2],
-) => candidates.some((candidate) => freshnessReviewDue(candidate, state.budget.tokensUsed, policy));
-
 /** The policy with at most the caller's count of candidates in one cycle, and at least one. */
 const boundedToCycle = (policy: DocumentFreshnessPolicy, maximum: number | undefined) => ({
   ...policy,
@@ -115,7 +109,9 @@ export async function runDocumentFreshnessCycle(input: {
   if (state.budget.day !== day) state.budget = { day, tokensUsed: 0, attempts: 0, verified: 0 };
   const holds = await listFreshnessHolds(root, "set_aside");
   let candidates = await stageCandidates(root);
-  const key = await stageFence(root, { policy, day, holds, candidates });
+  const key = await withProcessCostScope("fence", () =>
+    stageFence(root, { policy, day, holds, candidates }),
+  );
   // ADR-0580: a pending no-change assessment reopens the stage only when today's budget can pay
   // for its review. Otherwise every cycle would observe again, append the same cycle event, and
   // wake the resident that just finished; the day in the key reopens the stage with a new budget.
@@ -136,24 +132,30 @@ export async function runDocumentFreshnessCycle(input: {
   // ADR-0604: an ended pause was due this once; written now, since some exits below write nothing.
   if (expireUsagePause(state, now)) await writeFreshnessCycleState(root, state);
   await pruneFreshnessState(root, now);
-  candidates = await recoverFreshnessCandidates(context, await stageCandidates(root));
-  candidates = await supersedeMovedCandidates(context, candidates);
+  candidates = await withProcessCostScope("candidates", async () =>
+    supersedeMovedCandidates(
+      context,
+      await recoverFreshnessCandidates(context, await stageCandidates(root)),
+    ),
+  );
   const crossCheckDay = freshnessCrossCheckDay(state.budget, policy, now);
   candidates = await rearmFreshnessCrossChecks(context, candidates, crossCheckDay);
   if (input.effects !== "prepare") await resumeVerifiedCandidates(context, candidates);
   // A cross-check a previous turn left pending runs before new spend; its tokens were reserved
   // inside the candidate budget when the finding was admitted.
-  const crossChecks = await resumePendingFreshnessCrossChecks({
-    context,
-    candidates,
-    day: crossCheckDay,
-    // Each settled spend is written at once, before auto-apply or the next candidate can fail.
-    recordSpend: async (tokens) => {
-      state.budget.tokensUsed += tokens;
-      await writeFreshnessCycleState(root, state);
-    },
-    autoApply: input.effects !== "prepare",
-  });
+  const crossChecks = await withProcessCostScope("cross_checks", () =>
+    resumePendingFreshnessCrossChecks({
+      context,
+      candidates,
+      day: crossCheckDay,
+      // Each settled spend is written at once, before auto-apply or the next candidate can fail.
+      recordSpend: async (tokens) => {
+        state.budget.tokensUsed += tokens;
+        await writeFreshnessCycleState(root, state);
+      },
+      autoApply: input.effects !== "prepare",
+    }),
+  );
   state.budget.verified += crossChecks.verifiedCount;
   // ADR-0754: a no-change asked over pages is reviewed over as many, one budget each; ADR-0791:
   // the pages today's budget cannot pay are reviewed on a later day.
@@ -161,64 +163,7 @@ export async function runDocumentFreshnessCycle(input: {
     freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
   );
   if (pendingAssessment !== undefined) {
-    const review = await reviewUnlessUsagePaused(context, state, pendingAssessment, {
-      now,
-      maximumTokens: policy.maximumTokensPerCandidate,
-      tokensAvailable: policy.maximumTokensPerDay - state.budget.tokensUsed,
-    });
-    if (review.candidate.state === "verified") state.budget.verified += 1;
-    const cycleId = stableId("kfcy", [pendingAssessment.candidateId, now.toISOString()]);
-    const finalCandidates = await stageCandidates(root);
-    state.summary.awaitingReviewCount = finalCandidates.filter(documentFreshnessHeld).length;
-    state.debt = nextFreshnessDebt(state, finalCandidates, now);
-    state.summary.debt = freshnessDebtSummary(state.debt);
-    const reviewVerified =
-      (review.candidate.state === "verified" ? 1 : 0) + crossChecks.verifiedCount;
-    // The key stays null, so the next cycle retries the review; only the event is withheld.
-    if (
-      !deferredWithoutProgress({
-        deferred: review.deferred,
-        candidateCount: 0,
-        verifiedCount: reviewVerified,
-        appliedCount: crossChecks.appliedCount,
-        tokensObserved: review.tokensObserved + crossChecks.tokensObserved,
-      })
-    )
-      appendFreshnessEvent({
-        storage,
-        type: "document.freshness.cycle.completed",
-        correlationId: cycleId,
-        coordinate: null,
-        occurredAt: now.toISOString(),
-        payload: {
-          cycleId,
-          findingCount: state.summary.staleCount,
-          admittedCount: 0,
-          candidateCount: 0,
-          verifiedCount: reviewVerified,
-          appliedCount: crossChecks.appliedCount,
-          skippedForBudget: 0,
-          skippedForHold: 0,
-          usageObserved: review.tokensObserved + crossChecks.tokensObserved,
-          occurredAt: now.toISOString(),
-        },
-      });
-    await writeFreshnessCycleState(root, {
-      ...state,
-      observationKey: null,
-      lastCycleAt: now.toISOString(),
-    });
-    return {
-      status: "completed",
-      cycleId,
-      findingCount: state.summary.staleCount,
-      admittedCount: 0,
-      candidateCount: 0,
-      verifiedCount: (review.candidate.state === "verified" ? 1 : 0) + crossChecks.verifiedCount,
-      appliedCount: crossChecks.appliedCount,
-      deferred: review.deferred,
-      reviewDue: reviewDueAmong(finalCandidates, state, policy),
-    };
+    return reviewPendingAssessment({ context, state, pendingAssessment, crossChecks, policy, now });
   }
   candidates = await stageCandidates(root);
   state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
@@ -229,9 +174,11 @@ export async function runDocumentFreshnessCycle(input: {
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const turns = freshnessTurnsSoFar(state, candidates, day);
   const prioritize = (findings: typeof observation.findings) =>
-    prioritizeCommittedFindings({
-      ...{ root, findings, firstSeenBefore: state.firstSeen, policy, now, turns },
-    });
+    withProcessCostScope("prioritize", () =>
+      prioritizeCommittedFindings({
+        ...{ root, findings, firstSeenBefore: state.firstSeen, policy, now, turns },
+      }),
+    );
   const { firstSeen, contents, ordered } = await prioritize(observation.findings);
   // ADR-0561: the zero-success hold pauses new generation; held cross-checks above still run.
   const admit = (entries: typeof ordered) =>
@@ -260,19 +207,21 @@ export async function runDocumentFreshnessCycle(input: {
     },
     admits: (entry) => admit([entry]).admitted.length > 0,
   });
-  const findingWork = await processFreshnessFindings({
-    context,
-    admitted: admission.admitted,
-    standby: admission.standby,
-    narrower: narrower.after,
-    candidates,
-    contents,
-    ownershipOf,
-    policy,
-    state,
-    now,
-    autoApply: input.effects !== "prepare",
-  });
+  const findingWork = await withProcessCostScope("findings", () =>
+    processFreshnessFindings({
+      context,
+      admitted: admission.admitted,
+      standby: admission.standby,
+      narrower: narrower.after,
+      candidates,
+      contents,
+      ownershipOf,
+      policy,
+      state,
+      now,
+      autoApply: input.effects !== "prepare",
+    }),
+  );
   const { candidateCount, deferred, recovery, standbyTaken } = findingWork;
   const admittedCount = admission.admitted.length + standbyTaken;
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
@@ -299,12 +248,10 @@ export async function runDocumentFreshnessCycle(input: {
     evidenceRecovery: activeEvidenceRecovery(recovery, recoveryKeys, replaced, MAXIMUM_FIRST_SEEN),
     debt,
     zeroSuccessHold,
-    // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
-    suspicionQueue: observation.suspicionQueue,
-    codeNames: observation.codeNames,
+    ...observationHealth(observation),
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
-    ...activePageAnswers(state.pageAnswers, ordered),
+    ...activePageAnswers(state.pageAnswers, asked),
     ...(state.turns === undefined ? {} : { turns: state.turns }),
   };
   const payload = {
@@ -325,12 +272,14 @@ export async function runDocumentFreshnessCycle(input: {
   // The fence is recorded after this cycle's own writes, so only a later change runs the stage.
   const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, ...open });
   next.observationKey = idle
-    ? await stageFence(root, {
-        policy,
-        day,
-        holds: await listFreshnessHolds(root, "set_aside"),
-        candidates: finalCandidates,
-      })
+    ? await withProcessCostScope("fence", async () =>
+        stageFence(root, {
+          policy,
+          day,
+          holds: await listFreshnessHolds(root, "set_aside"),
+          candidates: finalCandidates,
+        }),
+      )
     : null;
   await writeFreshnessCycleState(root, next);
   return {
@@ -349,9 +298,8 @@ export async function runDocumentFreshnessCycle(input: {
 import {
   activeEvidenceRecovery,
   activePageAnswers,
-  deferredWithoutProgress,
-  freshnessDebtSummary,
   nothingLeftToRun,
+  observationHealth,
   stageFence,
   prioritizeCommittedFindings,
   summarize,
@@ -363,4 +311,5 @@ import { recordCycleOutcome } from "./freshness-cycle-outcome.js";
 import { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
 import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
+import { reviewDueAmong, reviewPendingAssessment } from "./freshness-pending-review.js";
 import { openFreshnessFindings } from "./freshness-stage-observation.js";

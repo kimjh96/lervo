@@ -52,6 +52,52 @@ describe("diagnostic text redaction", () => {
     ).toBe("token=[redacted]");
   });
 
+  it.each([
+    ["password=hunter22", "password=[redacted]"],
+    // Behind another name.
+    ["Error: password=hunter22", "Error: password=[redacted]"],
+    ["Error: token: hunter22", "Error: token: [redacted]"],
+    ["secrets: token: hunter22 host=db", "secrets: [redacted] host=db"],
+    ['{"secrets": {"token": "hunter22"}, "user": "bo"}', '{"secrets": [redacted]}, "user": "bo"}'],
+    // A value that ends as a name's separator does: padded base64, before the next name.
+    [
+      "api_token = ZGVmZ2hpamts==\npassword = hunter22",
+      "api_token = [redacted] | password = [redacted]",
+    ],
+    ["TOKEN=aGVsbG8xMjM=\nPASSWORD='my hunter22'", "TOKEN=[redacted] | PASSWORD=[redacted]"],
+    [
+      "client_secret=YWJjZGU= password = hunter22",
+      "client_secret=[redacted] password = [redacted]",
+    ],
+    ['password="token: a hunter22"', "password=[redacted]"],
+    ["DB=password=hunter22 host=db", "DB=password=[redacted] host=db"],
+    ["error:password:hunter22", "error:password:[redacted]"],
+    ['stderr: "password=hunter22 host=db"', 'stderr: "password=[redacted] host=db"'],
+    // The name in quotes, as JSON, Python, and JSON inside JSON print it.
+    ['{"password": "hunter22", "user": "bo"}', '{"password": [redacted], "user": "bo"}'],
+    ["{'secret': 'hunter22'}", "{'secret': [redacted]}"],
+    [
+      String.raw`{"stderr":"{\"password\":\"hunter22\"}"}`,
+      String.raw`{"stderr":"{\"password\":[redacted]}"}`,
+    ],
+    ['password => "hunter22"', "password => [redacted]"],
+    // A quote inside the value, a value joined to a quoted one, and one cut before its quote.
+    [String.raw`{"password": "a\"b hunter22"}`, '{"password": [redacted]}'],
+    [`password="a b"hunter22 host=db`, "password=[redacted] host=db"],
+    ['password="a hunter22', "password=[redacted]"],
+    ['password="a hunter22\nhost=db', "password=[redacted] | host=db"],
+  ])("redacts what a sensitive name holds, whatever stands before it: %s", (text, expected) => {
+    expect(redactDiagnosticText(text)).toBe(expected);
+  });
+
+  it("keeps the values of names that are not sensitive", () => {
+    expect(redactDiagnosticText("Error: token: aGVsbG8=\n    at src/sum.test.ts:12:3")).toBe(
+      "Error: token: [redacted] | at src/sum.test.ts:12:3",
+    );
+    const text = `Error: expected: 3, received: "four" at src/sum.test.ts:12:3 {"status": "failed"}`;
+    expect(redactDiagnosticText(text)).toBe(text);
+  });
+
   it("bounds the digest to the requested length", () => {
     const digest = redactDiagnosticText("x ".repeat(2_000));
     expect(digest.length).toBeLessThanOrEqual(512);
