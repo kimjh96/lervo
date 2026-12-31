@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (a live waiter that does not ask for a free slot loses that turn), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md) (a waiter also retries where no signal can come), [ADR-0865](0865-hold-the-process-while-a-full-cycle-admission-wait-turn-runs.md) (the wait it left without an end), [ADR-0960](0960-show-who-holds-the-knowledge-cycle-slot.md) (a slot that nobody takes), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a cycle does not stop for an upgrade it went past until that upgrade asks again)
+Amends: [ADR-0485](../../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (a live waiter that does not ask for a free slot loses that turn), [ADR-0602](../../0602-wait-on-change-tokens-and-guard-idle-timers.md) (a waiter also retries where no signal can come), [ADR-0865](../0865-hold-the-process-while-a-full-cycle-admission-wait-turn-runs.md) (the wait it left without an end), [ADR-0960](../0960-show-who-holds-the-knowledge-cycle-slot.md) (a slot that nobody takes), [ADR-0574](../../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a cycle does not stop for an upgrade it went past until that upgrade asks again)
 
 ## Context
 

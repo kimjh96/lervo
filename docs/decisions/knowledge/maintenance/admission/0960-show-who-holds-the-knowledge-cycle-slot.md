@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amended by: [ADR-1179](1179-pass-a-waiter-that-does-not-take-its-turn.md) (the status names a slot that nobody takes)
+Amended by: [ADR-1179](slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (the status names a slot that nobody takes)
 Related: [ADR-0962](0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the first of the three changes this one belongs to), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md) (how the admission is stored and waited for), [ADR-0717](../../../execution/verification/0717-cap-concurrent-heavy-checks-on-one-host.md) (the attention item for the host's other queue)
 
 ## Context

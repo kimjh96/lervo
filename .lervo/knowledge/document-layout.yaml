@@ -61,6 +61,10 @@ routes:
     path: knowledge/maintenance/publication
     priority: 98
     description: "How settled knowledge outputs reach the base branch: the publication pull request, what stands before its merge, and when the publisher holds a merge."
+  - id: knowledge.maintenance.admission.slot
+    path: knowledge/maintenance/admission/slot
+    priority: 99
+    description: "Who gets the one full-cycle slot of a host next: how a freed slot is offered to the processes that wait, and when one that does not take it is passed."
   - id: knowledge.maintenance.admission
     path: knowledge/maintenance/admission
     priority: 98
