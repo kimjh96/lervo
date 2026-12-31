@@ -558,8 +558,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0433-own-background-knowledge-for-every-repository-change.md
 # sha256:c97349dd2f05da737411484fc1ee7a395aef59eddfe45a1aae44ccb1c08bcaf5
 /docs/decisions/knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md
-# sha256:8ebc43f6884f1ef7edc87d6db92716e0ebcff61680492b346111d92f2e073c32
-/docs/decisions/knowledge/repository/canonicalization/0435-continue-normalization-after-canonical-rejection.md
 # sha256:29e0a0a6f2e2e9a55630b4d7d3bf831b31f48afe1982afa423ddea1ffe1c993d
 /docs/decisions/knowledge/repository/canonicalization/0438-bind-bounded-asset-manifests-to-delegation.md
 # sha256:69659ce268e7e63717358448b21b18aef14ad80259cee4e09b44fb513ede417e
