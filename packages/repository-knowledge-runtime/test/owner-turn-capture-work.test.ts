@@ -218,6 +218,22 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect((await runOwnerTurnCaptureWork(input)).deferredCalls).toEqual({});
   });
 
+  it("tells the calls put off as they happen, since giving way ends the work without a result", async () => {
+    vi.mocked(runKnowledgeRuleScopeCycle).mockImplementationOnce(async (context) => {
+      context.noteDeferredCall?.("owner_rule_scope", "knowledge_provider_cli_cache_held");
+      context.noteDeferredCall?.("owner_rule_scope", "knowledge_provider_cli_cache_held");
+      return { status: "idle" };
+    });
+    let told: unknown = null;
+    const yielding = runOwnerTurnCaptureWork({
+      ...input,
+      mustYield: async () => told !== null,
+      onDeferredCalls: (deferredCalls) => void (told = deferredCalls),
+    });
+    await expect(yielding).rejects.toSatisfy(isUpgradePreemption);
+    expect(told).toEqual({ owner_rule_scope: { knowledge_provider_cli_cache_held: 2 } });
+  });
+
   it("says that a part did not do its work when it failed and when it could not do any", async () => {
     const { parts } = ownerTurnWork(input);
     expect(await parts.rule_scope()).toBe(true);
