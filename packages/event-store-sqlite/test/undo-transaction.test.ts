@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { type EventDraft, SQLiteEventStore } from "../src/index.js";
+import { migrateDatabase, storageSchemaVersion } from "../src/migrations.js";
 
 const projectId = "prj_undone01";
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
@@ -66,3 +67,33 @@ it("says why a store could not be brought up to date when SQLite has undone it a
   edit("DROP TRIGGER full_disk");
   (await SQLiteEventStore.open({ path, projectId })).close();
 });
+
+it.each(["independent", "nested"] as const)(
+  "says why a migration of its %s kind failed when SQLite has undone it already, and migrates again",
+  (kind) => {
+    const database = new DatabaseSync(path);
+    const migrate = () => {
+      if (kind === "nested") database.exec("BEGIN IMMEDIATE;");
+      migrateDatabase(database, kind);
+      if (kind === "nested") database.exec("COMMIT;");
+    };
+    // No trigger runs on a change of the schema, and a file that may not grow fails with the
+    // transaction still open. So the test ends the transaction itself, partway through.
+    const run = database.exec.bind(database);
+    const exec = vi.spyOn(database, "exec").mockImplementation((sql) => {
+      if (!sql.includes("CREATE TABLE outbox")) return run(sql);
+      run("ROLLBACK;");
+      throw new Error("database or disk is full");
+    });
+    try {
+      expect(migrate).toThrow("database or disk is full");
+      exec.mockRestore();
+      migrate();
+      expect(database.prepare("PRAGMA user_version;").get()).toEqual({
+        user_version: storageSchemaVersion,
+      });
+    } finally {
+      database.close();
+    }
+  },
+);
