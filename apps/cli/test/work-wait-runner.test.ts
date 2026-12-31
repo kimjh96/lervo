@@ -447,28 +447,6 @@ echo "  ${process.pid} Sat Dec  5 09:30:01 2026"
     );
   });
 
-  it("reads an exit its runner wrote just before it was found gone", async () => {
-    const root = await directory();
-    const itemId = `pli_${"8".repeat(24)}`;
-    const since = new Date().toISOString();
-    const at = handedWaitDirectory(root, itemId, since);
-    const processStartedAt = "2026-12-05T09:30:01.000Z";
-    await writeJson(runnerPath(at), { identity: localProcessIdentity(), processStartedAt });
-    const exit = { exitCode: 0, signal: null, endedAt: since, timedOut: false };
-    // The exit comes while `ps` answers, and the number then belongs to a later process.
-    await writeFile(
-      join(root, "ps"),
-      `#!/bin/sh
-echo '${JSON.stringify(exit)}' > "${exitPath(at)}"
-echo "$4 Sat Dec  5 11:00:00 2026"
-`,
-      { mode: 0o700 },
-    );
-    vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
-    onTestFinished(() => void vi.unstubAllEnvs());
-    expect(await readOne(root, itemId, since)).toEqual({ exit, alive: false });
-  });
-
   it("does not know or signal a runner whose start `ps` does not give", async () => {
     const root = await directory();
     const files = { itemId: `pli_${"9".repeat(24)}`, sinceMs: Date.now() };

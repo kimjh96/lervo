@@ -27,6 +27,8 @@ import { repository, useSessionFixture } from "./agent-session-fixture.js";
 
 const SINCE = "2026-12-27T09:00:00.000Z";
 const UNTIL = "2026-12-27T19:00:00.000Z";
+/** Later than the grace a runner has after its deadline. */
+const PAST_GRACE = "2026-12-27T19:02:00.000Z";
 const WORK = "pli_000000000000000000000001";
 const OTHER = "pli_000000000000000000000002";
 const HARU: WorkAgent = { kind: "agent", agentId: "agt_haru", workspaceId: "wsp_room" };
@@ -329,6 +331,54 @@ describe("what the look tells of the run waits it reads (ADR-1049)", () => {
     );
     expect(heldRunWaits(ended).map(({ itemId }) => itemId)).toEqual([WORK]);
   });
+
+  // Orin, pli_2bb32c4b: an end written while `ps` was asked, or while an earlier end was written.
+  it.each([
+    ["is found gone", "the read", false, SINCE],
+    ["cannot be told, past the grace", "the read", null, PAST_GRACE],
+    ["is found gone", "an earlier write", false, SINCE],
+    ["cannot be told, past the grace", "an earlier write", null, PAST_GRACE],
+  ] as const)(
+    "is met, not lost, when its runner %s and its exit came during %s",
+    async (_runner, during, alive, now) => {
+      const root = await realpath(await mkdtemp(join(tmpdir(), "lervo-lost-")));
+      onTestFinished(() => rm(root, { recursive: true, force: true }));
+      let ledger = waiting();
+      ledger = apply(ledger, assigned(ledger, SINCE, OTHER));
+      ledger = apply(
+        ledger,
+        handWait(ledger, { itemId: OTHER, agent: HARU, on: "run", now: SINCE, until: UNTIL }),
+      );
+      const last = heldRunWaits(ledger).at(-1)!;
+      const endLast = () =>
+        writeJson(exitPath(handedWaitDirectory(root, last.itemId, last.since)), EXIT);
+      const ends: Record<string, string | null> = {};
+      await endHandedRunWaits(
+        {
+          now: () => now,
+          ledger: async () => ledger,
+          move: async (_root, decide) => {
+            const move = decide(ledger);
+            if (!move.ok) throw new Error(move.code);
+            for (const event of move.events)
+              if (event.type === "plan.work.waiting")
+                ends[event.payload.itemId] = event.payload.ended;
+            ledger = foldWorkLedger(move.events, ledger);
+            if (during === "an earlier write") await endLast();
+            return move;
+          },
+          handedRunsLeft: async (_root, waits) => {
+            if (during === "the read") await endLast();
+            return waits.map(() => ({ exit: null, alive }));
+          },
+        },
+        root,
+        ledger,
+      );
+      const first = last.itemId === WORK ? OTHER : WORK;
+      expect(ends).toEqual({ [first]: "lost", [last.itemId]: "met" });
+    },
+  );
 
   it("says that no wait holds, so the last one's watch ends", async () => {
     const expected = vi.fn();

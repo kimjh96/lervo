@@ -137,6 +137,12 @@ async function exitOf(directory: string): Promise<HandedRunExit | null> {
   return isExit(exit) ? exit : null;
 }
 
+/** How the program of a run wait ended, as its file says now; null while it says nothing. */
+export const readHandedRunExit = (
+  root: string,
+  { itemId, since }: HandedRunWait,
+): Promise<HandedRunExit | null> => exitOf(handedWaitDirectory(root, itemId, since));
+
 /** A run wait as the records hold it: its record and when it began. */
 export interface HandedRunWait {
   readonly itemId: string;
@@ -145,8 +151,8 @@ export interface HandedRunWait {
 
 /**
  * What the runners of a repository's run waits left, in the order of `waits`. An exit is read before
- * its runner, and once more after a runner found gone, so a runner that wrote its exit and then
- * ended is never read as lost.
+ * its runner, so one written since then is not in the answer: who takes a missing exit for a lost
+ * end reads it again first ({@link readHandedRunExit}).
  */
 export async function readHandedRuns(
   root: string,
@@ -157,16 +163,10 @@ export async function readHandedRuns(
   const open = directories.filter((_, index) => exits[index] === null);
   const lives = await runnersAlive(open);
   const alive = new Map(open.map((directory, index) => [directory, lives[index]!.alive]));
-  return Promise.all(
-    directories.map(async (directory, index) => {
-      const exit = exits[index]!;
-      if (exit !== null) return { exit, alive: false };
-      const lives = alive.get(directory)!;
-      return lives === false
-        ? { exit: await exitOf(directory), alive: false }
-        : { exit: null, alive: lives };
-    }),
-  );
+  return directories.map((directory, index) => {
+    const exit = exits[index]!;
+    return exit === null ? { exit, alive: alive.get(directory)! } : { exit, alive: false };
+  });
 }
 
 /** A run wait's directory on this host: its record and when its wait began. */

@@ -19,6 +19,7 @@ import {
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import {
   listHandedRuns,
+  readHandedRunExit,
   readHandedRuns,
   stopHandedRunner,
   type HandedRunFiles,
@@ -63,7 +64,9 @@ export async function endWatchedWaits(
 /**
  * Ends each run wait the agent handed Lervo whose end its runner left unwritten (ADR-0730): from its
  * exit file when the program ended, as `lost` when the runner is gone without one or is still not
- * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). The waits that
+ * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). It is read
+ * again right before a wait is taken for lost: asking `ps` and writing the ends before this one take
+ * time, and the program may have ended meanwhile. The waits that
  * hold are told before their files are read, so an end that comes after the read is watched for, and
  * a write that fails is told too, so a later look tries it again (ADR-1049).
  */
@@ -79,8 +82,10 @@ export async function endHandedRunWaits(
   const readings = await read(root, held);
   let moved = false;
   for (const [index, { itemId, since, until }] of held.entries()) {
-    const { exit, alive } = readings[index]!;
+    const reading = readings[index]!;
     const late = Date.parse(ports.now()) >= Date.parse(until) + RUN_WAIT_GRACE_SECONDS * 1000;
+    const gone = reading.alive === false || late;
+    const exit = reading.exit ?? (gone ? await readHandedRunExit(root, { itemId, since }) : null);
     const end: HandedWaitEnd | null =
       exit !== null
         ? {
@@ -89,7 +94,7 @@ export async function endHandedRunWaits(
             ended: exit.timedOut ? "timeout" : "met",
             exit: { exitCode: exit.exitCode, signal: exit.signal },
           }
-        : alive === false || late
+        : gone
           ? { itemId, since, ended: "lost", exit: null }
           : null;
     if (end === null) continue;
