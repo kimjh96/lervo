@@ -511,22 +511,6 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
-  "proposal.aged": {
-    "defaultMessage": "Lervo debt: {count, plural, one {1 stored document proposal} other {{count} stored document proposals}} unapplied for {days} days or more (oldest stored {since}). Each is handed to one agent at a time, a few to an agent in {hours} hours at its next prompt or commit, and what one leaves goes to another; `lervo knowledge proposal list` shows them, and nothing waits for the owner.",
-    "description": "In the report of what needs attention. A proposal is a reviewed change to a repository document that an agent applies. since is a time, days how long one waits before it is handed over, hours how long an agent has for it."
-  },
-  "proposal.agedStep": {
-    "defaultMessage": "Apply or decline each proposal an agent is handed at its next prompt",
-    "description": "The next step beside proposal.aged. The step is an agent's, never the owner's."
-  },
-  "proposal.offerHanded": {
-    "defaultMessage": "Lervo holds reviewed proposals unapplied for {days} days or more for documents no pull request touched, and hands these to you alone (ADR-1154). Apply each as a separate commit in a pull request, or decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`. What you leave goes to another agent after {hours} hours:",
-    "description": "In a hook's answer to an agent, above one line for each proposal. days is how long a proposal waits before it is handed over, hours how long this agent has for them."
-  },
-  "proposal.offerTouched": {
-    "defaultMessage": "Lervo holds reviewed proposals for documents this change touches (ADR-0687). Apply each as a separate commit in this pull request, or decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`:",
-    "description": "In a hook's answer to an agent, above one line for each proposal."
-  },
   "proposal.unchecked": {
     "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change. None was offered, and the check is kept as Lervo debt until one finishes; `lervo knowledge proposal list` shows what waits.",
     "description": "In a hook's answer to an agent that commits. reason is a fixed code."

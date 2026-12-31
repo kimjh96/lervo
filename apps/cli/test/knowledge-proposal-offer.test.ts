@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeFrozenListEntries,
   sha256,
@@ -14,7 +14,9 @@ import {
   withKnowledgeFrozenList,
 } from "@lervo/repository-knowledge";
 import {
+  applyKnowledgeStoreMigration,
   inspectDocumentProposals,
+  planKnowledgeStoreMigration,
   readKnowledgeStore,
   settleAppliedDocumentProposal,
   writeKnowledge,
@@ -23,6 +25,9 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { normalizationProposal } from "../../../packages/repository-knowledge-runtime/test/document-proposal-fixture.js";
+
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import {
   knowledgeProposalAttentionItems,
@@ -48,29 +53,14 @@ const { frozenFormatListProblems } = (await import(formatOwnership)) as {
     baseFrozenPaths: () => Promise<string[] | null>,
   ): Promise<string[]>;
 };
-import {
-  AGENT,
-  at,
-  checkoutWithProposal,
-  DAY_MS,
-  GUIDE,
-  launchAgent,
-  normalizationProposal,
-  PROPOSED,
-  proposalEvents,
-  roots,
-  SESSION,
-  STAGED,
-  storeProposalContent,
-  withStore,
-} from "./knowledge-proposal-fixture.js";
-import { git } from "./knowledge-store-fixture.js";
+import { FakeForge, git, storeRepository } from "./knowledge-store-fixture.js";
 import {
   KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS,
   moveKnowledgeToStore,
   runKnowledgeCycle,
 } from "./knowledge-store-view-cycle.js";
 
+const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 let state = "";
 beforeEach(async () => {
@@ -83,6 +73,91 @@ afterEach(async () => {
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+const GUIDE = "# Guide\n\nFirst line.\n\nSecond line.\n";
+const PROPOSED = "# Guide\n\nFirst line, normalized.\n\nSecond line.\n";
+const STAGED = "# Guide\n\nFirst line.\n\nSecond line, edited by the agent.\n";
+const SESSION = "session-proposal";
+const AGENT = `agt_${"d".repeat(24)}`;
+const at = new Date("2026-12-02T09:00:00.000Z");
+const DAY_MS = 86_400_000;
+
+async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    return await use(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+/** Moves the checkout's knowledge to its store; the cleanup branch stays unmerged. */
+async function planAndApplyMigration(root: string): Promise<void> {
+  await withStore(root, async (storage) => {
+    const context = {
+      repositoryRoot: root,
+      evidenceRoot: root,
+      storage,
+      forge: new FakeForge(),
+      restoreReady: true,
+    };
+    const { plan } = await planKnowledgeStoreMigration(context, { record: true });
+    await applyKnowledgeStoreMigration(context, { planId: plan.planId });
+  });
+}
+
+/**
+ * A checkout at store authority with one pending normalization proposal for each of `paths`, each
+ * a document holding GUIDE; `proposalId` names the first. `storedAt` says when each was stored,
+ * and `move` how the knowledge got to the store: a background cycle needs `moveKnowledgeToStore`.
+ */
+async function checkoutWithProposal(
+  proposed = PROPOSED,
+  paths: readonly string[] = ["docs/guide.md"],
+  {
+    storedAt = () => at,
+    move = planAndApplyMigration,
+  }: {
+    storedAt?: (path: string) => Date;
+    move?: (root: string) => Promise<void>;
+  } = {},
+): Promise<{ root: string; proposalId: string; proposalIds: string[] }> {
+  const root = await storeRepository(roots, Object.fromEntries(paths.map((path) => [path, GUIDE])));
+  await move(root);
+  const proposalIds = await withStore(root, async (storage) => {
+    await storage.artifacts.put(Buffer.from(GUIDE));
+    const eventIds: string[] = [];
+    for (const path of paths) {
+      const target = { path, storedAt: storedAt(path) };
+      eventIds.push((await storeProposalContent(storage, root, proposed, target)).eventId);
+    }
+    return eventIds;
+  });
+  await recordHostedLaunch(hostedLaunchRecordsPath(), {
+    schemaVersion: 1,
+    workspaceId: `wsp_${"e".repeat(24)}`,
+    sessionId: SESSION,
+    provider: "claude",
+    projectId: "prj_store_fixture",
+    branch: "main",
+    conversationMode: "native",
+    argumentDigest: `sha256:${"0".repeat(64)}`,
+    settingsDigest: null,
+    mcpConfigDigest: null,
+    preparedAt: at.toISOString(),
+    agentId: AGENT,
+  });
+  return { root, proposalId: proposalIds[0]!, proposalIds };
+}
+
+async function proposalEvents(root: string) {
+  return withStore(root, async (storage) =>
+    storage.events
+      .list({ types: ["knowledge.proposal.recorded"], limit: 100 })
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((payload) => payload.state !== "stored"),
+  );
+}
 
 async function offer(root: string, now = at, ports = defaultProposalOfferPorts()) {
   const answer = await offerDocumentProposals({
@@ -109,13 +184,39 @@ function io(root: string) {
   return { value, out, err };
 }
 
-const OTHER_AGENT = `agt_${"a".repeat(24)}`;
 const sessionDigest = providerSessionDigest("claude", SESSION);
 
 /** The branch's commits land on the base branch, as a merged pull request's do. */
 function land(root: string): string {
   git(root, "push", "--quiet", "origin", "HEAD:main");
   return git(root, "rev-parse", "HEAD").trim();
+}
+
+/** Stores `proposed` as the proposal for a document over GUIDE, as harvest does. */
+async function storeProposalContent(
+  storage: KnowledgeStoreStorage,
+  root: string,
+  proposed: string,
+  { path, storedAt }: { path: string; storedAt: Date } = { path: "docs/guide.md", storedAt: at },
+): Promise<{ itemId: string; eventId: string; contentHash: string }> {
+  await storage.artifacts.put(Buffer.from(proposed));
+  const baseHash = sha256(Buffer.from(GUIDE));
+  const { itemId, eventId, bytes } = normalizationProposal(root, { path, baseHash, proposed });
+  const contentHash = sha256(bytes);
+  const baseVersion = readKnowledgeStore(storage).version;
+  await writeKnowledge(storage, {
+    request: {
+      requestId: `kwr_${sha256(`${baseVersion}\0${contentHash}`).slice(7, 31)}`,
+      origin: "lervo",
+      baseVersion,
+      afterRequestIds: [],
+      changes: [{ itemId, kind: "document_proposal", contentHash }],
+    },
+    contents: new Map([[contentHash, bytes]]),
+    writer: "local",
+    now: storedAt,
+  });
+  return { itemId, eventId, contentHash };
 }
 
 /**
@@ -567,7 +668,7 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
     expect(touched).toContain("\n- docs/guide.md (");
     expect(touched).not.toContain("docs/notes.md");
     expect(aged).toMatch(
-      /^Lervo holds reviewed proposals unapplied for 7 days or more for documents no pull request touched, and hands these to you alone /,
+      /^Lervo holds reviewed proposals unapplied for 7 days or more for documents no pull request touched /,
     );
     expect(aged).toContain("\n- docs/notes.md (");
     expect(aged).not.toContain("docs/guide.md");
@@ -590,21 +691,33 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
     ]);
     // A proposal no longer pending, because the base branch's document moved on, is not offered,
     // even to a session it was never offered to.
-    await launchAgent("session-other", OTHER_AGENT);
-    const other = (now: Date) =>
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"f".repeat(24)}`,
+      sessionId: "session-other",
+      provider: "claude",
+      projectId: "prj_store_fixture",
+      branch: "main",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: at.toISOString(),
+      agentId: AGENT,
+    });
+    const other = () =>
       offerDocumentProposals({
         evidenceRoot: root,
         executionRoot: root,
         provider: "claude",
         providerSessionId: "session-other",
-        now,
+        now: eightDays,
       });
-    const nineDays = new Date(eightDays.getTime() + DAY_MS);
-    expect(await other(nineDays)).toMatchObject({ status: "offered", proposalIds: [proposalId] });
+    expect(await other()).toMatchObject({ status: "offered", proposalIds: [proposalId] });
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "commit", "--quiet", "-am", "docs: move on");
     land(root);
-    expect(await other(new Date(nineDays.getTime() + 2 * DAY_MS))).toEqual({ status: "none" });
+    expect(await other()).toEqual({ status: "none" });
   });
 
   it("never passes an unreadable store or launch records as checked, and clears once one finishes", async () => {

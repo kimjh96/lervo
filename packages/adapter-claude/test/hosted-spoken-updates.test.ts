@@ -142,22 +142,6 @@ describe("what Claude Code's agent says before a tool call", () => {
     }
   });
 
-  it("is told apart from the agent's own words, live and in the transcript (pli_59f549ee)", () => {
-    const own = { type: "text", text: "끝났어요." };
-    const decoder = new ClaudeHostedStreamDecoder(() => 7);
-    const lines = [printed(thinking(`${ANSWER}\n\n`), "updates"), printed(own)];
-    decoder.output(
-      new TextEncoder().encode(lines.map((line) => `${JSON.stringify(line)}\n`).join("")),
-    );
-    expect(decoder.takeRetold()).toEqual([ANSWER]);
-    expect(decoder.takeRetold()).toEqual([]);
-    const transcript = new ClaudeTranscriptDecoder();
-    const items = [recorded(thinking(ANSWER), "updates"), recorded(own)].flatMap((line) =>
-      transcript.line(JSON.stringify(line)),
-    );
-    expect(items.map(({ retold }) => retold)).toEqual([true, undefined]);
-  });
-
   it("keeps the model's thinking out, whole or summarized", () => {
     for (const display of [undefined, "summarized", "omitted", "full"]) {
       expect(live([printed(thinking("Let me think."), display)])).toEqual([]);

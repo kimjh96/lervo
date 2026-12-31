@@ -64,43 +64,7 @@ function isSortedUnique(values) {
   return values.every((value, index) => index === 0 || values[index - 1] < value);
 }
 
-/** Every way a manifest is refused: its code and what the reader is told. */
-const failures = Object.freeze({
-  bundle: {
-    code: "release_artifact_bundle_invalid",
-    message: "The CLI bundle boundary is invalid.",
-  },
-  closure: {
-    code: "release_artifact_closure_invalid",
-    message: "The production dependency closure is invalid.",
-  },
-  manifest: {
-    code: "release_artifact_manifest_invalid",
-    message: "The release artifact manifest structure is invalid.",
-  },
-  runtimeGraph: {
-    code: "release_artifact_archive_invalid",
-    message: "The runtime graph inventory is invalid.",
-  },
-  identity: {
-    code: "release_artifact_identity_invalid",
-    message: "The release artifact identity is invalid.",
-  },
-  directDependencies: {
-    code: "release_artifact_dependencies_invalid",
-    message: "The direct dependency coordinates are invalid.",
-  },
-  archive: {
-    code: "release_artifact_archive_invalid",
-    message: "The release archive file contract is invalid.",
-  },
-  digest: {
-    code: "release_artifact_digest_invalid",
-    message: "The release artifact digest is invalid.",
-  },
-});
-
-function fail({ code, message }) {
+function fail(code, message) {
   throw new ReleaseArtifactManifestError(code, message);
 }
 
@@ -171,8 +135,12 @@ function validateBundle(bundle) {
     canonicalJson(bundle.externalImports) !== canonicalJson(runtimeImports) ||
     bundle.bundleDigest !== canonicalDigest(bundleFields)
   ) {
-    fail(failures.bundle);
+    fail("release_artifact_bundle_invalid", "The CLI bundle boundary is invalid.");
   }
+}
+
+function failClosure() {
+  fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
 }
 
 function platformFamiliesValid(families) {
@@ -197,13 +165,16 @@ function platformFamiliesValid(families) {
  */
 export function approvedPlatformFamilies(committedManifest) {
   const families = committedManifest?.dependencies?.platformSpecificFamilies;
-  if (!platformFamiliesValid(families)) fail(failures.closure);
+  if (!platformFamiliesValid(families)) failClosure();
   return families;
 }
 
 export function validateReleaseArtifactManifest(manifest) {
   if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
-    fail(failures.manifest);
+    fail(
+      "release_artifact_manifest_invalid",
+      "The release artifact manifest structure is invalid.",
+    );
   }
   const { artifact, archive, bundle, dependencies } = manifest;
   let runtimeFiles;
@@ -213,7 +184,7 @@ export function validateReleaseArtifactManifest(manifest) {
         .files.filter((entry) => entry.path !== "dist/repository-runtime.json")
         .map((entry) => entry.path);
     } catch {
-      fail(failures.runtimeGraph);
+      fail("release_artifact_archive_invalid", "The runtime graph inventory is invalid.");
     }
   }
   const expectedFiles = cliReleaseFilesForSchema(manifest.schemaVersion, runtimeFiles);
@@ -246,7 +217,7 @@ export function validateReleaseArtifactManifest(manifest) {
             : expectedFiles,
       )
   ) {
-    fail(failures.identity);
+    fail("release_artifact_identity_invalid", "The release artifact identity is invalid.");
   }
   if (
     !Array.isArray(manifest.directDependencies) ||
@@ -264,7 +235,7 @@ export function validateReleaseArtifactManifest(manifest) {
         "zod",
       ])
   ) {
-    fail(failures.directDependencies);
+    fail("release_artifact_dependencies_invalid", "The direct dependency coordinates are invalid.");
   }
   validateBundle(bundle);
   const archiveFilesValid =
@@ -300,7 +271,7 @@ export function validateReleaseArtifactManifest(manifest) {
     archive.fileCount !== archive.files.length + archive.rootFiles.length ||
     archive.contentDigest !== canonicalDigest(archive.files)
   ) {
-    fail(failures.archive);
+    fail("release_artifact_archive_invalid", "The release archive file contract is invalid.");
   }
   if (
     !Array.isArray(dependencies?.portable) ||
@@ -311,14 +282,14 @@ export function validateReleaseArtifactManifest(manifest) {
     dependencies.portableDigest !== canonicalDigest(dependencies.portable) ||
     !platformFamiliesValid(dependencies.platformSpecificFamilies)
   ) {
-    fail(failures.closure);
+    failClosure();
   }
   const expectedArtifactDigest = releaseArtifactDigest(manifest);
   if (
     !digestPattern.test(manifest.artifactDigest) ||
     manifest.artifactDigest !== expectedArtifactDigest
   ) {
-    fail(failures.digest);
+    fail("release_artifact_digest_invalid", "The release artifact digest is invalid.");
   }
   return manifest;
 }

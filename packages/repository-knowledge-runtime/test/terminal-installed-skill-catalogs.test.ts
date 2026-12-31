@@ -183,35 +183,10 @@ it("assesses every queued turn from one reading of each commit they ended at", a
 
 it("assesses the queued turns and then fails when the checkout's own skills cannot be read", async () => {
   const { appended, cycle } = await queueTurns([await commit({ deploy: "# Deploy\n" })], 2);
-  git.failsOnce = "ls-tree";
+  git.failsOnce = "rev-parse";
   await expect(cycle()).rejects.toThrow("git was stopped");
   expect(appended.map(({ payload }) => payload.skillTelemetry)).toEqual([
     "unavailable",
     "unavailable",
   ]);
-});
-
-/** The file of the branch the checkout is on, which Git resolves HEAD through. */
-async function branchFile(): Promise<string> {
-  const { stdout } = await execute("git", ["-C", f.root, "symbolic-ref", "HEAD"]);
-  return resolve(f.root, ".git", stdout.trim());
-}
-
-it("finds no installed skill where no commit is yet, and ends as usual", async () => {
-  await commit({ deploy: "# Deploy\n" });
-  const { cycle } = await queueTurns([], 0);
-  await rm(await branchFile());
-  expect((await installedTerminalSkillCatalogs(f.root).current()).skills).toEqual([]);
-  expect(await cycle()).toEqual({ assessedCount: 0 });
-});
-
-it.each([
-  ["a branch that names no object ID", "not an object ID\n"],
-  ["a commit that the repository lost", `${"a".repeat(40)}\n`],
-])("fails, and does not say that no skill is installed, for %s", async (_name, content) => {
-  await commit({ deploy: "# Deploy\n" });
-  const { cycle } = await queueTurns([], 0);
-  await writeFile(await branchFile(), content);
-  await expect(installedTerminalSkillCatalogs(f.root).current()).rejects.toThrow();
-  await expect(cycle()).rejects.toThrow();
 });

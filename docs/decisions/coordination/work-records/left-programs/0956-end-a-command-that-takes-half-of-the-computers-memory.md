@@ -2,7 +2,6 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amended by: [ADR-1101](../../../knowledge/store/delivery-evidence/1101-keep-a-prompts-answer-within-what-the-provider-shows-whole.md) (a prompt without room brings the note later)
 Related: [ADR-0911](0911-end-what-a-command-leaves-when-it-ends.md), [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [core link](../../../../specifications/execution/product-surfaces/ade-core-link.md), [session host protocol](../../../../specifications/execution/product-surfaces/ade-session-host-protocol.md)
 
 ## Context

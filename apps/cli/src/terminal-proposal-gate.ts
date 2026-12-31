@@ -3,8 +3,7 @@
 //   1. Before a commit, `PreToolUse` runs knowledge delivery first, with its acknowledgement gate.
 //      Only a commit that gate lets run is offered proposals, in the same answer's context.
 //   2. At a prompt, the turn's context is made first. The proposals no commit was offered follow it,
-//      in the time that is left, with those pending 7 days or more that are this agent's turn (ADR-1154).
-//      A turn's end offers none and is never refused for one (ADR-0700).
+//      in the time that is left, with those pending 7 days or more whatever the change touches. A turn's end offers none and is never refused for one (ADR-0700).
 // The gate has its own time, apart from delivery's: delivery's 3 s and the gate's 3 s both fit the
 // knowledge hook's 10 s provider timeout. A gate that runs past it is unchecked: it says so and is
 // kept as Lervo debt, and so is a tool call the provider reading could not classify.
@@ -43,7 +42,6 @@ export async function proposalGateWithin(
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
     now: Date;
-    room?: number;
     ports?: ProposalOfferPorts;
   },
 ): Promise<ProposalOfferAnswer> {
@@ -69,8 +67,6 @@ export async function proposalContextBeforeTool(input: {
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[] | "unclassified";
   now: Date;
-  /** The characters the answer has left, so none is recorded as offered that the provider cut. */
-  room: number;
 }): Promise<ProposalContext> {
   const unclassified = input.calls === "unclassified";
   const commit =
@@ -95,7 +91,6 @@ export async function proposalContextBeforeTool(input: {
     provider: input.provider,
     providerSessionId: input.providerSessionId,
     now: input.now,
-    room: input.room,
   });
   return contextOf(answer);
 }

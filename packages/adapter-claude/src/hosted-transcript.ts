@@ -320,7 +320,7 @@ export class ClaudeTranscriptDecoder {
         if (asked !== null) items.push(item({ kind: "question", text: asked }, createdAtMs));
       }
       const spoken = spokenUpdate(block, line.thinkingDisplay);
-      if (spoken !== undefined) items.push({ ...item(spoken, createdAtMs), retold: true });
+      if (spoken !== undefined) items.push(item(spoken, createdAtMs));
       const value = text(block.text);
       if (block.type === "text" && value !== undefined && value.trim().length > 0)
         items.push(item({ kind: "agent_message", text: value }, createdAtMs));

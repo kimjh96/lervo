@@ -26,8 +26,6 @@ ADR-0731 asks agents to put their later steps on records, so this happens more o
 - The record goes on waiting for the worker's own step after the call. Rule 2 does not judge it as stopped.
 - A step that the worker ends itself, and a result that it takes itself, call nobody by this rule.
 - A wait the worker handed Lervo for its own step does not hold the call. The result is news the wait did not know of.
-- The worker's own means this conversation's. A step that the same agent holds in another conversation counts as somebody else's, since only a turn there moves it, so a result waits for it as for any other agent's work.
-- **A call for a result goes with the result** (2026-12-31, `pli_b5b512e1`). A call written while another agent still owes work can wait long enough for the worker to take the result in a turn that is already running. When the worker's own act, taking a result or ending or dropping work, leaves the call to come with nothing but ends the worker made itself, the same write withdraws it (`bringsOnlyOwnEnds` in `packages/repository-knowledge/src/work-record-taken.ts`). A call that also brings words, an answer, a problem, the end of a wait, a push that landed, another result, or an end somebody else made stays. The result of work the record waits for is such an end, also while the agent that asked for that work has not taken it. A record with nothing left under it is judged at the turn's end as before, so none is left silent.
 
 ## Consequences
 
@@ -43,6 +41,5 @@ ADR-0731 asks agents to put their later steps on records, so this happens more o
 ## Verification
 
 - `packages/repository-knowledge/test/work-record-result-beside-own-step.test.ts` holds both shapes of 2026-12-29, a step that waits for a time, a second agent that still owes work or whose work is dropped, and the changes that must call nobody.
-- `packages/repository-knowledge/test/work-record-taken-result.test.ts` holds the withdrawn call and each kind of news that keeps one. In 4,000 random orders in which agents also take results by command, 477 of them, the calls that brought only ends the worker made itself went from 18 to 1, and that one told of the worker's own step, not of a result. The results nobody was told of stayed at 0.
 - `packages/repository-knowledge/test/work-record-random.test.ts` still finds every open record with somebody.
 - After a CLI release holds this, count the same results with the same script over a day. A result held by the worker's own steps alone means the decision does not work.

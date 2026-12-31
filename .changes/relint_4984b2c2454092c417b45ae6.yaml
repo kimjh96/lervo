@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4984b2c2454092c417b45ae6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Leave a session's knowledge delivery state as it is when a hook changed nothing of it, so fewer files are written for each tool call"

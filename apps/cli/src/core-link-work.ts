@@ -2,7 +2,6 @@
 // goes to the work link, and the turns the records ask for ride the answer.
 import {
   reportsAnswerEnds,
-  reportsRetold,
   reportsBackground,
   reportsTurnEnds,
   reportsUptakes,
@@ -231,7 +230,6 @@ export class CoreLinkWork {
     background: readonly HostedBackgroundTask[] | null,
   ): WorkDue {
     // Taken also where nothing follows the turns, since an untaken list would only grow.
-    const retold = reportsRetold(decoder) ? decoder.takeRetold() : [];
     const uptakes = reportsUptakes(decoder) ? decoder.takeUptakes() : null;
     if (this.link === undefined || sessionId === undefined) return null;
     const ends = reportsTurnEnds(decoder) ? decoder.takeTurnEnds() : [];
@@ -242,7 +240,7 @@ export class CoreLinkWork {
     const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
     // Read before the output is passed on, which ends the turn and queues its own steps.
     const place = this.link.placeOf(sessionId);
-    const turns = this.link.output(sessionId, events, ends, tasks, answers, uptakes, retold);
+    const turns = this.link.output(sessionId, events, ends, tasks, answers, uptakes);
     if (ends.length > 0 || tasks === 0) return { sessionId, turns, place };
     this.track(
       turns.then(

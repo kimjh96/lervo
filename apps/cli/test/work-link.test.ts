@@ -1138,19 +1138,6 @@ describe("turns the core starts by itself (ADR-0700)", () => {
       expect(did).toEqual([`began noel ${CALL}`, "cutOff noel", "ended noel cut_off half done"]);
     });
 
-    it("does not end a cut-off turn with words the provider worded (pli_59f549ee)", async () => {
-      const { made, did, turnMessages } = link();
-      made.sent("noel", CALL, false);
-      made.watch(() => undefined, { running: ["noel"], unknown: [] });
-      const retold = "The narration is in Korean. @Juno looks at it.";
-      await made.output("noel", [said("half"), said(retold)], [], null, [], [], [retold]);
-      await made.endedUnread("noel");
-      await made.settled();
-      expect(did).toEqual([`began noel ${CALL}`, "cutOff noel", "ended noel cut_off half done"]);
-      // The person was shown it, so a name in it still counts as said.
-      expect(turnMessages).toEqual([[retold]]);
-    });
-
     it("judges a turn it was only told of, since no other core did", async () => {
       const { made, did } = link();
       made.watch(() => undefined, { running: ["noel"], unknown: [] });

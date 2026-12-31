@@ -22,8 +22,6 @@ import { knowledgeSessionKey } from "./terminal-knowledge-session.js";
 const BATCH_HOOK_SEEN_DIRECTORY = "batch-hook-seen";
 /** Past `maximum` marks the oldest go until `rest` are left; a session without one is seen again. */
 const KEPT_MARKS = { maximum: 512, rest: 384 } as const;
-/** How old a mark grows before a batch renews it: its age only orders the marks that go first. */
-const MARK_RENEWED_AFTER_MS = 60 * 60 * 1_000;
 
 /** What the batch hook says when it cannot keep its mark; the system's own code follows ours. */
 export const BATCH_HOOK_MARK_FAILURE = {
@@ -80,25 +78,23 @@ export function callEndings(
 
 /**
  * Notes that the session's provider runs the batch hook, so that later calls leave their titles to
- * it. Rejects when the mark cannot be kept. A batch renews a mark older than an hour, so the marks
- * that go first are of sessions long at rest, and the other batches write nothing.
+ * it. Rejects when the mark cannot be kept. Each batch makes its mark new again, so the marks that go
+ * first are of sessions long at rest.
  */
 export async function noteBatchHook(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<void> {
-  const mark = markOf(provider, providerSessionId);
-  const now = new Date();
-  try {
-    if (now.getTime() - (await lstat(mark)).mtimeMs < MARK_RENEWED_AFTER_MS) return;
-    await utimes(mark, now, now);
-    return;
-  } catch (error) {
-    // Not seen yet, or pruned since it was read: it is made below.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+  const seen = await utimes(markOf(provider, providerSessionId), new Date(), new Date()).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+  if (seen) return;
   await mkdir(marksDirectory(), { recursive: true, mode: 0o700 });
-  await writeFile(mark, "", { mode: 0o600 });
+  await writeFile(markOf(provider, providerSessionId), "", { mode: 0o600 });
   await prune();
 }
 

@@ -315,7 +315,6 @@ export {
   sendBackTurnJudgment,
 } from "./owner-rule-send-back.js";
 export {
-  claimedLineStretch,
   claimLineCheck,
   finishLineCheck,
   type LineCheckClaim,
@@ -899,7 +898,7 @@ export {
   declineDocumentProposal,
   documentProposalOffered,
   inspectDocumentProposals,
-  KNOWLEDGE_PROPOSAL_AGE_DAYS,
+  KNOWLEDGE_PROPOSAL_AGE_MS,
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,

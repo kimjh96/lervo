@@ -275,6 +275,17 @@ async function knowledgeHookAnswer(
       now,
     }),
   );
+  // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
+  // that gate, so a refused call is never offered one.
+  const proposals = await withProcessCostScope("proposals", () =>
+    proposalContextBeforeTool({
+      workingDirectory,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: classified ? calls : "unclassified",
+      now,
+    }),
+  );
   const [freshness, decisions, decisionStatus] = await documentContexts({
     workingDirectory,
     calls,
@@ -285,23 +296,6 @@ async function knowledgeHookAnswer(
   // An unfinished check delivers no knowledge, so what it could not record takes that place.
   const knowledge = answer?.decision === "context" ? [answer.text] : unrecorded;
   const endingText = (await ending)?.text ?? null;
-  // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
-  // that gate, so a refused call is never offered one, and within the room the answer has left.
-  const proposals = await withProcessCostScope("proposals", () =>
-    proposalContextBeforeTool({
-      workingDirectory,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls: classified ? calls : "unclassified",
-      now,
-      room: contextRoom(
-        reading.contextCharacterLimit,
-        rewrite,
-        present([...knowledge, duties, freshness, decisions, decisionStatus]),
-        endingText,
-      ),
-    }),
-  );
   // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
   // never something the provider cut to a preview.
   const roomBeside = (outgrown: string | null) =>

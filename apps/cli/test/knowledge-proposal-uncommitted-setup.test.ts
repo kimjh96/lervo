@@ -7,7 +7,7 @@ import {
   inspectDocumentProposals,
   type InspectedDocumentProposal,
 } from "@lervo/repository-knowledge-runtime";
-import { lintRepositoryKnowledge, sha256 } from "@lervo/repository-knowledge";
+import { lintRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
@@ -69,14 +69,11 @@ async function offered(root: string, providerSessionId: string): Promise<string 
     now: AGED,
     ports: {
       ...defaultProposalOfferPorts(),
-      // Each session is another agent's, so one agent's rest between batches holds none back.
-      sessionAgent: async () => ({
-        status: "agent",
-        agent: {
-          agentId: `agt_${sha256(providerSessionId).slice(7, 31)}`,
-          conversationId: null,
-        },
-      }),
+      sessionAgent: async () =>
+        ({
+          status: "agent",
+          session: { provider: "claude", providerSessionId },
+        }) as never,
     },
   });
   expect(answer.status).not.toBe("unchecked");

@@ -4,7 +4,7 @@ import { validChangedPathHolder } from "./conversation-claim-input.js";
 import { readUnsealedChangedPathHolders } from "./conversation-changed-path-holds.js";
 import { isConversationWorkspace } from "./conversation-workspace.js";
 import type { WorkforceAssignment } from "./types.js";
-import { listLiveWorkspaces } from "./workspace-store.js";
+import { listWorkspaces } from "./workspace-store.js";
 import type { AgentWorkspace, WorkspaceState } from "./workspace-types.js";
 
 /** States whose sealed change holds its paths until it integrates (`path_awaiting_integration`). */
@@ -64,8 +64,7 @@ export function conversationLeaseHolderWorkspaceIds(
 
 /**
  * Other conversations' sealed and unsealed changes as holders of a conversation's claim, read at
- * the moment of the claim under the scheduler lock. Both are judged from one listing of the
- * workspaces that are not removed, since a removed one holds nothing. An idle unsealed generation of the claimant's
+ * the moment of the claim under the scheduler lock. An idle unsealed generation of the claimant's
  * own agent holds nothing.
  */
 export async function readConversationPathHolders(input: {
@@ -78,10 +77,9 @@ export async function readConversationPathHolders(input: {
   /** What the holders' worktrees showed before the lock (`readHeldChangeCandidates`). */
   heldChangeReviews?: readonly HeldChangeReview[];
 }): Promise<ChangedPathHolder[]> {
-  const liveWorkspaces = listLiveWorkspaces(input.repositoryRoot);
   const [workspaces, unsealed] = await Promise.all([
-    liveWorkspaces,
-    readUnsealedChangedPathHolders({ ...input, liveWorkspaces }),
+    listWorkspaces(input.repositoryRoot),
+    readUnsealedChangedPathHolders(input),
   ]);
   return [...conversationChangedPathHolders(workspaces, input.claimantConversationId), ...unsealed];
 }

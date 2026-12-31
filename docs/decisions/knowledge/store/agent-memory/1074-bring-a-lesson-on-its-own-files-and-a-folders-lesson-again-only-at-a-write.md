@@ -3,7 +3,7 @@
 Status: `accepted`
 Accepted: 2026-12-28 by the acting product owner (pli_9c916e85)
 Decision date: 2026-12-28
-Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, how often a text comes, and the size budget of a tool call's memory), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room, and where a file a reason names is looked for), [ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a failed check's lesson is also on the places its log names with a line), [ADR-1071](1071-judge-a-lesson-again-when-its-ground-changes.md) (which files the lines a lesson rests on are read in), [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (how often an entry's text comes in one session), [ADR-0886](../call-acts/0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a look after a held call that left lessons due)
+Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, how often a text comes, and the size budget of a tool call's memory), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room, and where a file a reason names is looked for), [ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a failed check's lesson is also on the places its log names with a line), [ADR-1071](1071-judge-a-lesson-again-when-its-ground-changes.md) (which files the lines a lesson rests on are read in)
 
 ## Context
 

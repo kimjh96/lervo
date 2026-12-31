@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -12,11 +12,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  checkRuleLine,
-  QUIET_STRETCH_BYTES,
-  type RuleLineCheckPorts,
-} from "../src/rule-line-check.js";
+import { checkRuleLine, type RuleLineCheckPorts } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
 import {
@@ -254,56 +250,8 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     expect(record!.sendBacks.map((item) => item.outcome)).toEqual(["pending"]);
   });
 
-  it("writes nothing for a stretch with no message of the agent, and judges the words after it once", async () => {
-    const { root, path } = await transcript([prompt("p1"), assistant("m1", "이제 봐요.")]);
-    await checkRuleLine(input(root, path), ports().ports);
-    const directory = resolve(root, ".lervo/state/knowledge/send-backs");
-    const [name] = await readdir(directory);
-    const kept = await stat(resolve(directory, name!));
-    const quiet = ports();
-    for (let call = 0; call < 3; call += 1) {
-      await appendFile(path, `${toolUse}\n`);
-      expect(await checkRuleLine(input(root, path), quiet.ports)).toBe("quiet");
-    }
-    expect(quiet.opened).toEqual([]);
-    const still = await stat(resolve(directory, name!));
-    expect([still.ino, still.mtimeMs]).toEqual([kept.ino, kept.mtimeMs]);
-
-    await appendFile(path, `${assistant("m2", "Now the diffs.")}\n${toolUse}\n`);
-    const spoken = ports();
-    expect(await checkRuleLine(input(root, path), spoken.ports)).toBe("finished");
-    expect(await checkRuleLine(input(root, path), spoken.ports)).toBe("not_claimed");
-    expect(spoken.opened).toHaveLength(1);
-    expect(await readSendBackRecord(root, session)).toMatchObject({
-      checkedTo: (await stat(path)).size,
-      unchecked: { stretches: 0, bytes: 0 },
-      sendBacks: [{ quote: "Now the diffs." }],
-    });
-  });
-
-  it("reads the words of a transcript that became shorter, quiet at first, and grew again", async () => {
-    const long = assistant("m1", "가".repeat(400));
-    const { root, path } = await transcript([prompt("p1"), long]);
-    await checkRuleLine(input(root, path), ports().ports);
-    await writeFile(path, `${prompt("p2")}\n${toolUse}\n`);
-    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
-    await appendFile(path, `${assistant("m2", "Now the diffs.")}\n${long}\n`);
-    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
-    expect((await readSendBackRecord(root, session))!.sendBacks).toMatchObject([
-      { quote: "Now the diffs." },
-    ]);
-  });
-
-  it("makes no record for a session that said nothing yet", async () => {
+  it("makes no call for words with no message of the agent, and moves on past them", async () => {
     const { root, path } = await transcript([prompt("p1"), toolUse]);
-    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("quiet");
-    expect(await readSendBackRecord(root, session)).toBeNull();
-  });
-
-  it("moves on past a stretch with no message once it is long, without a call", async () => {
-    const { root, path } = await transcript([prompt("p1"), toolUse]);
-    const output = JSON.stringify({ type: "user", toolUseResult: "x".repeat(QUIET_STRETCH_BYTES) });
-    await appendFile(path, `${output}\n`);
     const fake = ports();
     expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
     expect(fake.opened).toEqual([]);

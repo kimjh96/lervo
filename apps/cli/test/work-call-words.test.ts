@@ -1,7 +1,6 @@
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import { callWords } from "../src/room-turn.js";
 import { callWordsReader } from "../src/work-call-words.js";
 
 const item = (
@@ -99,32 +98,5 @@ describe("the words a work call carries (ADR-0700)", () => {
       item("agent_message", "Accepted.", 38, turnEnd),
     );
     expect(await joined.read("ses_a", at(25), nobody)).toBe("Working.");
-  });
-
-  it("carries no message the provider worded, not as the last and not for its name (pli_59f549ee)", async () => {
-    const retold = (text: string, at: number): HostedTranscriptItem => ({
-      ...item("agent_message", text, at),
-      retold: true,
-    });
-    const cut = session(
-      item("agent_message", "@Noel, please review #1279.", 30),
-      retold("The narration is in Korean. @Noel reviews.", 35),
-      item("tool_activity", "x", 36),
-    );
-    const addressed = (text: string) => text.includes("@Noel");
-    expect(await cut.read("ses_a", at(25), addressed)).toBe("@Noel, please review #1279.");
-    const silent = session(retold("Checking.", 30), item("tool_activity", "x", 31));
-    expect(await silent.read("ses_a", at(25), nobody)).toBeNull();
-    // Such a turn spoke too, so the next user message ends it: the later turn's words are not its own
-    // (Bora, #3174).
-    const followed = session(
-      retold("Checking.", 30),
-      item("tool_activity", "x", 31),
-      item("user_message", "Something else.", 60),
-      item("agent_message", "About another matter.", 65, turnEnd),
-    );
-    expect(await followed.read("ses_a", at(25), nobody)).toBeNull();
-    const words = { text: null, said: ["@Noel, now."], shown: [], retold: ["@Noel, now."] };
-    expect(callWords(words, addressed)).toBeNull();
   });
 });
