@@ -2,6 +2,7 @@
 // results landed, who sent a delivered turn, whose session worked last, and when they move next.
 import {
   nextWaitEnd,
+  NOTHING_LANDED,
   type WorkLanded,
   type WorkLedger,
   type WorkRecord,
@@ -21,7 +22,7 @@ export async function landedOf(
   root: string,
   itemIds: readonly string[],
 ): Promise<WorkLanded> {
-  if (itemIds.length === 0) return new Map();
+  if (itemIds.length === 0) return NOTHING_LANDED;
   const ledger = await ports.ledger(root);
   const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
   return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;

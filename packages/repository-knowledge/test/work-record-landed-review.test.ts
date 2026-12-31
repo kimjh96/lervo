@@ -19,7 +19,7 @@ import { agent, at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 const approved = "6".repeat(40);
 const head = "2".repeat(40);
 const merge = "b".repeat(40);
-const landed = new Map([[merge, [head]]]);
+const landed = { covering: new Map([[merge, [head]]]), before: new Map() };
 const bora = agent("bora");
 /** What Git says of whether the landed head has the approved commit in its history. */
 const follows = (answer: boolean) => new Map([[landedRangeKey({ approved, head }), answer]]);

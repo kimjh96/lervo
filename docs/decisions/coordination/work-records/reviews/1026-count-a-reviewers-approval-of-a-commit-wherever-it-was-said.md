@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) (which verdict closes a result), [ADR-0737](../0737-judge-work-records-by-what-they-wait-for.md) (which landed results start a review), [ADR-0771](../0771-close-orphaned-work-on-the-approved-commit-main-holds.md) (decision 3, what ends a reviewer's problem), [approvals](../../../../specifications/knowledge/work-records/approvals.md)
+Amended by: [ADR-1176](1176-take-a-result-whose-first-approved-part-had-landed-before-the-rest.md) (what an approval of an earlier part does)
 Related: [ADR-0826](../0826-keep-the-work-ledger-fold-as-rows-read-by-key.md) (the ledger's kept maps), pli_46e2931a93bcd26498ae1cdb
 
 ## Context
