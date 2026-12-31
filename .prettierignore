@@ -108,7 +108,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0049-durable-conversation-deployment.md
 # sha256:d3bdb34a1a0f735511a7cd6b674735686a717ab0175ab256fe5687e9dcfe9ee3
 /docs/decisions/coordination/conversations/0050-principal-bound-conversation-command-review.md
-# sha256:47fd7cd9c24923d2b75fb2ea3e7a954a706057c2e52f9b5ab5027ae38cee9b1e
+# sha256:cc52fcae4fc1430857cdc0aa7fb5bc8907b8739e690c7a9ef592982066d6a9c1
 /docs/decisions/coordination/conversations/0140-authoritative-conversation-deliberation-reconciliation.md
 # sha256:899c6cc20c56bf6b04f552dd43d29c7f917a86a40e242532bf31fb80da1438b0
 /docs/decisions/coordination/conversations/0143-execution-and-conversation-boundary-hardening.md
@@ -246,7 +246,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0414-remove-change-driven-batch-barriers.md
 # sha256:feadbd0632affd0d8780ea94b85a6ebc93fed9ab188d8ce7012c75c0f4abcdd4
 /docs/decisions/coordination/sync/0456-hand-off-repositories-atomically-with-a-writer-lease.md
-# sha256:6a968a0d7f4e70e5e7cc418ad62f98a3216507e495d31ed6ca39253e0ad6aaed
+# sha256:2b9f25da6721a46cfd009cec6a44db562610310d9d86ed935522d22dcb0fa91e
 /docs/decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md
 # sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md
