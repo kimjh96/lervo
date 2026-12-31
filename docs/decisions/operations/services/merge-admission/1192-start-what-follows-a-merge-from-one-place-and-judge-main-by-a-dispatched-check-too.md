@@ -36,6 +36,7 @@ A key of our own would start every push run, but nobody has decided to open one 
 
 - What no step started within six hours is not started any more. A step runs at least every 15 minutes, so this takes an outage of that length. The next merge's check verifies from the last pass and covers it.
 - Only the newest merge is looked at. When a step ends between its merge and the first dispatch, and a person merges before the next step, the first merge gets no hold, no check of its commit messages, and no path-filtered run. Code quality verifies from the last pass, so it covers both.
+- A rerun keeps the time its run was first made. When a check is run again more than six hours after that, the list does not follow the new attempt.
 - A dispatch runs on `main` as it is when GitHub takes it. If `main` moved in that second, the run belongs to the newer commit and the step ends with `dispatched_run_unlisted`; the next one starts what is missing.
 - Whether the end of a rerun of a dispatched check starts a `workflow_run`, as a push run's does (ADR-1018), is not measured. Either way the list looks for the run by its name before it starts one.
 - No dispatched check of `main` has run on GitHub yet.
