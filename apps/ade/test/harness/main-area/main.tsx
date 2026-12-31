@@ -280,10 +280,11 @@ function show(
   render(String(view), view === "start" ? <Start /> : <Workspace working={ending !== undefined} />);
 }
 
-/** Opens the conversation shown anew, with every item it holds now, none of which comes live. */
+/**
+ * Opens the conversation shown anew, with every item it holds now. None of them comes live once the
+ * rows that arrived have entered.
+ */
 function reopen(): void {
-  useConversationStore.setState({ arrived: new Set() });
-  useRoomStore.setState({ arrived: new Set() });
   render("reopened", <Workspace working={false} />);
 }
 

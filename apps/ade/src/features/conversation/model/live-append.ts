@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { withRows } from "./row-begins";
+import { rowOf } from "./row-names";
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { applyAppended, applyDelta, type ConversationWindow } from "./window";
 
@@ -14,7 +15,8 @@ export interface LiveAppend {
 
 /**
  * The items of `ids` that have a row in `after` and had none in `before`: new ones, and replies
- * that got theirs, as with their first words (`hasRow`).
+ * that got theirs, as with their first words (`hasRow`). Rows are told by their names, since an ID
+ * can go to another message (`rowOf`).
  */
 export function rowsBegun(
   before: ConversationWindow,
@@ -22,12 +24,10 @@ export function rowsBegun(
   ids: Iterable<string>,
 ): string[] {
   const asked = new Set(ids);
-  const rows = (window: ConversationWindow) =>
-    withRows(window.items).filter((item) => asked.has(item.itemId));
-  const had = new Set(rows(before).map((item) => item.itemId));
-  return rows(after)
-    .map((item) => item.itemId)
-    .filter((itemId) => !had.has(itemId));
+  const had = new Set(withRows(before.items).map(rowOf));
+  return withRows(after.items)
+    .filter((item) => asked.has(item.itemId) && !had.has(rowOf(item)))
+    .map((item) => item.itemId);
 }
 
 /**

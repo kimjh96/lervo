@@ -10,6 +10,8 @@ import { openWithNames } from "../../../src/features/conversation/model/speaker-
 import { namedRows } from "../../../src/features/conversation/model/row-names";
 import { useConversationStore } from "../../../src/features/conversation/model/store";
 
+import { held } from "./live-arrivals";
+
 /** The project the conversation belongs to, whose agents are not listed yet. */
 const PROJECT = "prj_room";
 /** The agent that speaks in lane `at`; the lead's is lane 0. */
@@ -71,7 +73,7 @@ function resumeWith(items: ConversationItem[]): void {
     hasLater: false,
   };
   const { added = [], ...landed } = withLivePage(window, page, "saved", true);
-  useConversationStore.setState({ ...landed, paged: new Set(added) });
+  held.set({ ...landed, paged: new Set(added) });
 }
 
 /** What a driver brings late. */

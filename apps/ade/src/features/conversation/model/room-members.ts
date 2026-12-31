@@ -1,5 +1,5 @@
 // The sessions of the agents that joined the open conversation (Lervo ADE rooms, "The ADE").
-import type { HostMessage } from "@lervo/session-host-contract";
+import type { ConversationPageMessage, HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, type SessionHost } from "../../../ports";
 import { useWorkspaceStore } from "../../workspaces/model";
@@ -9,19 +9,14 @@ import { withFailedRead } from "./failed-read";
 import { rowsBegun } from "./live-append";
 import { MemberAttaches } from "./member-attaches";
 import { MemberLanes, type RoomMember } from "./member-lanes";
+import { withPageAnew } from "./moved-index";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
 import { StartPoints } from "./start-points";
 import { useConversationStore } from "./store";
-import {
-  applyAppended,
-  applyAttaching,
-  applyPage,
-  type ConversationWindow,
-  emptyWindow,
-} from "./window";
+import { applyAppended, applyAttaching, emptyWindow } from "./window";
 
 /** Whether the session host reports the session running: known, and not ended. */
 function running(sessionId: string): boolean {
@@ -257,7 +252,7 @@ export class RoomMembers {
       // A stored page comes from the index of a session that does not run.
       if (page.stored === true) this.attaches.drop(sessionId);
       else this.attaches.read(sessionId);
-      this.land(member, applyPage(emptyWindow, page, "latest"), page.stored === true);
+      this.land(member, page);
       // A live page after a refused attach: the session started between the two.
       if (page.stored !== true && this.attaches.isRefused(sessionId)) this.again.add(sessionId);
     } catch (failure) {
@@ -278,16 +273,17 @@ export class RoomMembers {
   }
 
   /**
-   * Shows `window`, the member's newest page. What a session that started in the open conversation
+   * Shows `page`, the member's newest one. What a session that started in the open conversation
    * said since arrives; its history, and what a new connection or a resync brings back, does not.
    */
-  private land(member: RoomMember, window: ConversationWindow, stored: boolean): void {
+  private land(member: RoomMember, page: ConversationPageMessage): void {
     if (!this.isFollowed(member)) return;
     const { sessionId } = member;
     const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+    const window = withPageAnew(before, page);
     const said = this.starts.take(sessionId, before, window);
     this.lanes.update(member, (lane) => ({ ...lane, window }), stillOpens() ? [] : said);
-    if (stored) this.starts.rest(sessionId, window);
+    if (page.stored === true) this.starts.rest(sessionId, window);
   }
 
   /**

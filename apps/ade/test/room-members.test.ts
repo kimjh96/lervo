@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { stillOpens } from "../src/features/conversation/model/opening";
+import { rowOf } from "../src/features/conversation/model/row-names";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
@@ -195,6 +196,55 @@ describe("a joined agent's session in the open conversation", () => {
         parameters: { code: "index_unreadable" },
       },
     ]);
+  });
+
+  it("keeps each message's row when the session's index moved its items (Nari, pli_ba4d3486)", async () => {
+    const line = (itemId: string, createdAtMs: number, text: string) => ({
+      ...said,
+      itemId,
+      createdAtMs,
+      text,
+    });
+    let items = [
+      line("i0", 1000, "First."),
+      line("i1", 7000, "Second."),
+      line("i2", 9000, "Third."),
+    ];
+    const client = host(
+      () => true,
+      async () => ({ ...page, items }),
+    );
+    const members = new RoomMembers(
+      client,
+      null,
+      () => false,
+      () => false,
+    );
+    members.follow([member]);
+    await settle();
+    const rows = () =>
+      new Map(
+        (useRoomStore.getState().members[member.sessionId]?.window.items ?? []).map((item) => [
+          "text" in item ? item.text : "",
+          rowOf(item),
+        ]),
+      );
+    const before = rows();
+    // A start found a message the index lacked, so each later one has the next ID.
+    items = [
+      line("i0", 1000, "First."),
+      line("i1", 1500, "Between."),
+      line("i2", 7000, "Second."),
+      line("i3", 9000, "Third."),
+    ];
+    client.tell({ kind: "session.resync_required", sessionId: member.sessionId });
+    await settle();
+    const after = rows();
+    expect(before.size).toBe(3);
+    expect([...before.keys()].map((text) => after.get(text))).toEqual([...before.values()]);
+    expect([...before.values()]).not.toContain(after.get("Between."));
+    expect(new Set(after.values()).size).toBe(4);
+    members.close();
   });
 
   it("keeps one lane per agent when a turn joins the agent with a new session", async () => {
