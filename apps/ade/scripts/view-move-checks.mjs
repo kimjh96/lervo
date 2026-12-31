@@ -4,7 +4,7 @@
 // of one frame (Orin on #2180). Rows laid aside to be measured leave none either: they share one place
 // above the rows in view, so read as rows of the view they seem to have moved (pli_cafee9b4). "Jump
 // to latest" leaves one record for each time it shows, and none before it goes (pli_980d8097).
-/* global document, requestAnimationFrame -- handed to the page */
+/* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How far the rows twitch: past a line of text, so the live end does not take it for following. */
@@ -90,6 +90,63 @@ const layAside = (page) =>
         });
       }),
     LAID_ASIDE,
+  );
+
+/** How many rows the window that lands late brings. */
+const LANDED_ROWS = 40;
+
+/**
+ * Opens a conversation and lands its first window right after a frame painted, in the task before
+ * the one that reads that frame, as an answer of the session host can.
+ */
+const landBeforeReading = (page, theme) =>
+  page.evaluate(
+    ([mode, rows]) =>
+      new Promise((resolve) => {
+        const driver = globalThis.__mainArea;
+        driver.open(mode);
+        const wait = globalThis.setTimeout;
+        // The reading is the first timer without a wait that a frame asks for.
+        globalThis.setTimeout = (run, ms, ...rest) => {
+          if (ms !== 0) return wait(run, ms, ...rest);
+          globalThis.setTimeout = wait;
+          return wait(() => {
+            driver.deliver(rows);
+            run(...rest);
+            resolve();
+          }, 0);
+        };
+      }),
+    [theme, LANDED_ROWS],
+  );
+
+/** How long a frame's own scripts hold the page: longer than any frame of a machine at rest. */
+const HELD_MS = 150;
+
+/** Holds the page inside one frame, and has the rows twitch in the next one. */
+const twitchAfterHeldFrame = (page) =>
+  page.evaluate(
+    ([by, heldMs]) =>
+      new Promise((resolve) => {
+        const log = document.querySelector('[role="log"]');
+        const room = document.createElement("div");
+        room.style.height = `${by}px`;
+        // A wheel that turns nothing has the frames read from here on.
+        log.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+        requestAnimationFrame(() =>
+          requestAnimationFrame((at) => {
+            while (performance.now() - at < heldMs);
+            requestAnimationFrame(() => {
+              log.querySelector("[data-index]").before(room);
+              requestAnimationFrame(() => {
+                room.remove();
+                resolve();
+              });
+            });
+          }),
+        );
+      }),
+    [TWITCH_PX, HELD_MS],
   );
 
 /** The moves recorded since the last call, once the view has rested. */
@@ -181,6 +238,25 @@ export const viewMoveChecks = (theme, open) => [
       assert.ok(shownMs >= RESTED_MS && atEndMs > 0 && atEndMs < shownMs, told);
     },
   ]),
+  [
+    `rows that land between a frame and its reading are no move, in ${theme}`,
+    async (page) => {
+      await landBeforeReading(page, theme);
+      const moves = await recorded(page);
+      assert.deepEqual(moves, [], `${theme}: the landing left ${JSON.stringify(moves)}`);
+    },
+  ],
+  [
+    `a move after a frame held for ${HELD_MS} ms tells of that wait, in ${theme}`,
+    async (page) => {
+      await restAt(page, open, PLACES["further up"]);
+      await twitchAfterHeldFrame(page);
+      const moves = await recorded(page);
+      const told = `${theme}: the held frame left ${JSON.stringify(moves)}`;
+      assert.equal(moves.length, 1, told);
+      assert.ok(moves[0].gapMs >= HELD_MS, told);
+    },
+  ],
   [
     `rows laid aside to be measured are no move, in ${theme}`,
     async (page) => {

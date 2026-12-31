@@ -104,7 +104,12 @@ class ViewWatch {
   private turnedDownAt = -Infinity;
   private place = new Place();
   private spare = new Place();
-  private readAt = 0;
+  /**
+   * When the frame to be read and the one last read began. A frame that holds the page is late for
+   * the frame after it, so the wait counts from one beginning to the next, not between readings.
+   */
+  private beganAt = 0;
+  private readBeganAt = 0;
   private movedAt = 0;
   private openedAt = 0;
   private reading = false;
@@ -112,6 +117,8 @@ class ViewWatch {
   private rowsBefore = 0;
   private rowsAfter = 0;
   private items: readonly ConversationItem[] = [];
+  /** Whether the list's first rows came and no frame has laid them out yet. */
+  private landing = false;
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
 
   constructor(log: ViewMoveLog, scrolls: PageScrollLog) {
@@ -140,6 +147,7 @@ class ViewWatch {
     }
     this.rowsBefore += before;
     this.rowsAfter += items.length - this.items.length - before;
+    if (this.items.length === 0 && items.length > 0) this.landing = true;
     this.items = items;
     this.wake();
   };
@@ -187,15 +195,16 @@ class ViewWatch {
       asked = undefined;
       if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
     };
-    const afterPaint = () => {
+    const afterPaint = (beganAt = performance.now()) => {
       if (asked !== undefined) return;
+      this.beganAt = beganAt;
       this.frameAt = performance.now();
       asked = setTimeout(readPainted, 0);
     };
     const begin = () => {
       if (this.reading) return false;
       this.reading = true;
-      this.readAt = this.movedAt = performance.now();
+      this.readBeganAt = this.movedAt = performance.now();
       return true;
     };
     this.wake = () => {
@@ -230,7 +239,11 @@ class ViewWatch {
     scroller.addEventListener("wheel", turned, quiet);
     globalThis.addEventListener("keydown", pressed, quiet);
     globalThis.addEventListener("pointerdown", pointed, quiet);
-    const resized = new ResizeObserver(shown);
+    const resized = new ResizeObserver(() => {
+      // Told after a frame's layout and before its paint, so what stands now is what it shows.
+      this.landing = false;
+      shown();
+    });
     resized.observe(scroller);
     resized.observe(flow);
     this.wake();
@@ -257,6 +270,9 @@ class ViewWatch {
     const before = this.place;
     const place = this.spare;
     place.fill(scroller, flow);
+    // Rows that land between a frame and its reading stand where no frame shows them: the dock's
+    // room and the rows' heights are measured in the next one, before it paints (pli_0093e867).
+    if (this.landing) place.clear();
     this.place = place;
     this.spare = before;
     if (before.rows.length > 0) {
@@ -266,7 +282,7 @@ class ViewWatch {
       const frame: ViewFrame = {
         atMs: now,
         clockMs: Date.now(),
-        gapMs: now - this.readAt,
+        gapMs: this.beganAt - this.readBeganAt,
         shift,
         topBefore: before.top,
         top: place.top,
@@ -300,7 +316,7 @@ class ViewWatch {
     });
     this.keepScroll(scroll);
     before.clear();
-    this.readAt = now;
+    this.readBeganAt = this.beganAt;
     this.written = this.rowsBefore = this.rowsAfter = 0;
     this.reading =
       now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll?.turning === true;
