@@ -79,7 +79,22 @@ The rows above are from the first version, before the copy and the sandbox. In t
 
 The second version was also tried on its own files, one run each. Of `changed-parts.mjs`, all 298 parts were tried; of `parts-trial.mjs`, 75 of 283 in the time given. Of these 373, 362 were noticed and 11 left: compiler options that nothing needed, which are gone, and values equal to a default. Of `checkout-copy.mjs`, 123 of 148 parts were tried, 100 noticed and 23 left. Two of the 23 were real gaps and got tests: ignored files whose names differ only in their ending, and a tracked file deleted from the checkout. Others were code nothing needed and are gone. `confined-process.mjs` and `untried-parts.mjs` cannot be tried this way, because a sandbox cannot start another. The 13 rules of the sandbox were taken out by hand instead: 9 were noticed, 2 were needed and got a test, and 2 repeated another rule and are gone.
 
-Whether this lowers the share of repeated mistakes is unknown. The same judge measures it again after the change is on main and in use, for faults and for claims apart.
+### Outcome, measured 2026-12-31
+
+**The share of repeated mistakes did not fall.** The same judge read every reason with text given from 2026-12-28T02:50Z to 2026-12-31T04:10Z. The program reached main on 2026-12-29T12:33Z.
+
+| Reasons that repeat an earlier lesson | Baseline        | Before, 34 hours | After, 40 hours |
+| ------------------------------------- | --------------- | ---------------- | --------------- |
+| All                                   | 193/266 (72.6%) | 59/100 (59.0%)   | 86/120 (71.7%)  |
+| With a fault                          | 160/266 (60.2%) | 52/100 (52.0%)   | 68/120 (56.7%)  |
+| With an untrue claim                  | 61/266 (22.9%)  | 14/100 (14.0%)   | 29/120 (24.2%)  |
+| With a line no test holds             | 47/266 (17.7%)  | 4/100 (4.0%)     | 7/120 (5.8%)    |
+
+A reason can hold a fault and a claim. The 95% interval of the 71.7% is 63.0% to 79.0%. The judge left none unknown; 3 reasons before and none after had no text to judge. Judging the same reasons twice moves the share by about one point.
+
+- A line no test holds, which is what the program looks for, is repeated less than in the baseline. It was already so before the program was on main, so the fall is not shown to come from it.
+- Of the 120, 94 came to an author who had run the program in the 12 hours before, on this or another branch: 71 repeated (75.5%). Of the other 26, 15 did (57.7%). Who ran it was not chosen by chance, so this shows no harm, and no help either.
+- In none of the 86 repeats did the earlier lesson name the act that would have prevented it. It was the same in 192 of the 193 of the baseline. The lessons say what was wrong, not what to do.
 
 ## Consequences
 

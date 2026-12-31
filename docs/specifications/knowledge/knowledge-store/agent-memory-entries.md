@@ -226,4 +226,4 @@ These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 - checking entries against accepted decision records as well as owner rules;
 - rising when two other agents of a role applied an entry, because agents rarely acknowledge memory by ID;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- judging an entry by what followed in the turns it reached, which nothing records (ADR-1149);
+- judging an entry by what followed in the turns it reached, which nothing records (ADR-1149).

@@ -6,6 +6,7 @@ Amends: [ADR-0597](0597-keep-idle-and-non-owner-residents-off-the-repository.md)
 Amended by: [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md) (the health prefetch's remaining inputs)
 Amended by: [ADR-0606](0606-close-the-adr-0598-and-0599-follow-ups.md)
 Amended by: [ADR-0804](../../execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md) (the cached history keeps the activity window)
+Amended by: [ADR-1110](cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)
 Related: [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md), [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md), [ADR-0535](../../execution/applications/0535-project-core-health-with-actor-owned-attention.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context
