@@ -75,6 +75,8 @@ export class RoomMembers {
     pagesNameSequence: () => boolean,
     /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
     nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
+    /** The time now, on the clock the session host dates its items by. */
+    private readonly now: () => number = () => Date.now(),
   ) {
     this.deltas = new DeltaBuffer((deltas, arrived) => {
       for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
@@ -86,7 +88,7 @@ export class RoomMembers {
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
         this.attached.clear();
-        this.starts.forget();
+        this.starts.connection(this.now());
         if (state === "connected") for (const member of this.members.values()) this.attach(member);
       }),
       useWorkspaceStore.subscribe(() => this.started()),
@@ -186,7 +188,7 @@ export class RoomMembers {
   /** Takes the session's attach as ended with it: what its lane heard is all it said until now. */
   private ended(sessionId: string): void {
     if (this.attached.get(sessionId) === "read")
-      this.starts.rest(sessionId, this.lanes.windowOf(sessionId));
+      this.starts.rest(sessionId, this.lanes.windowOf(sessionId), this.now());
     this.attached.delete(sessionId);
   }
 
@@ -250,12 +252,14 @@ export class RoomMembers {
         attach = await this.sendAttach(member);
         this.attached.set(sessionId, "unread");
       }
+      const askedAtMs = this.now();
       const page = await this.pages.read(sessionId, "latest");
       this.lanes.read(sessionId);
       // A stored page comes from the index of a session that does not run.
       if (page.stored === true) this.attached.delete(sessionId);
       else if (this.attached.has(sessionId)) this.attached.set(sessionId, "read");
-      this.land(member, applyPage(emptyWindow, page, "latest"), page.stored === true);
+      const restsAtMs = page.stored === true ? askedAtMs : undefined;
+      this.land(member, applyPage(emptyWindow, page, "latest"), restsAtMs);
       // A live page after a refused attach: the session started between the two.
       if (attach?.refused() === true && page.stored !== true) this.again.add(sessionId);
     } catch (failure) {
@@ -266,7 +270,7 @@ export class RoomMembers {
       else if (!this.again.has(sessionId))
         this.lane(member, (lane) => ({
           ...lane,
-          window: withFailedRead(lane.window, { code, atMs: Date.now(), unbroken }),
+          window: withFailedRead(lane.window, { code, atMs: this.now(), unbroken }),
         }));
     } finally {
       if (attach !== undefined) this.settle(sessionId, attach, ran);
@@ -276,14 +280,19 @@ export class RoomMembers {
   /**
    * Shows `window`, the member's newest page. What a session that started in the open conversation
    * said since arrives; its history, and what a new connection or a resync brings back, does not.
+   * `restsAtMs` is when a session that does not run was asked for it.
    */
-  private land(member: RoomMember, window: ConversationWindow, stored: boolean): void {
+  private land(
+    member: RoomMember,
+    window: ConversationWindow,
+    restsAtMs: number | undefined,
+  ): void {
     if (this.closed || this.members.get(member.sessionId) !== member) return;
     const { sessionId } = member;
     const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
     const said = this.starts.take(sessionId, before, window);
     this.lanes.update(member, (lane) => ({ ...lane, window }), stillOpens() ? [] : said);
-    if (stored) this.starts.rest(sessionId, window);
+    if (restsAtMs !== undefined) this.starts.rest(sessionId, window, restsAtMs);
   }
 
   /**

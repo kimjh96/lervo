@@ -258,7 +258,7 @@ describe("a joined agent's session in the open conversation", () => {
 
     /** Follows one agent that rests, whose index holds one item, in a conversation that shows. */
     async function resting() {
-      const stands = { runs: false, items: [at(5)] };
+      const stands = { runs: false, items: [at(5)], now: 6 };
       const running = host(
         () => stands.runs,
         async () => ({ ...page, items: stands.items, stored: !stands.runs }),
@@ -277,6 +277,8 @@ describe("a joined agent's session in the open conversation", () => {
         "agt_elio",
         () => true,
         () => false,
+        undefined,
+        () => stands.now,
       );
       room.follow([member]);
       await settle();
@@ -342,6 +344,7 @@ describe("a joined agent's session in the open conversation", () => {
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
+      stands.now = 10;
       reports("ended");
       useRoomStore.setState({ arrived: new Set() });
       stands.items = [at(5), at(9), at(12)];
@@ -383,6 +386,33 @@ describe("a joined agent's session in the open conversation", () => {
       await settle();
       expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(3);
       expect(arrived()).toEqual([]);
+      room.close();
+    });
+
+    it("restores what an agent said that joined while the connection was gone", async () => {
+      const { stands, room, connection } = await resting();
+      connection.tell("connecting");
+      Object.assign(stands, { runs: true, items: [at(7), at(8), at(12)], now: 10 });
+      connection.tell("connected");
+      room.follow([{ agentId: "agt_noor", sessionId: "ses_noor" }]);
+      await settle();
+      expect(useRoomStore.getState().members["ses_noor"]?.window.items).toHaveLength(3);
+      expect(arrived()).toEqual(["ses_noor:itm_12"]);
+      room.close();
+    });
+
+    it("restores the last words of an ended session, rebuilt later in time and number", async () => {
+      const { stands, room } = await resting();
+      Object.assign(stands, { runs: true, items: [at(5), at(7)] });
+      reports("working");
+      await settle();
+      stands.now = 10;
+      reports("ended");
+      useRoomStore.setState({ arrived: new Set() });
+      stands.items = [at(5), at(8), at(12)];
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
       room.close();
     });
   });
