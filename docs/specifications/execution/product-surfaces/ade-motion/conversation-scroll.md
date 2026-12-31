@@ -481,7 +481,7 @@ Frames that stood still under one made wheel in the app's window, the conversati
 | The conversation    | 280 of 3,178 (8.8%) | 209 of 3,284 (6.4%) |
 | A plain list beside | 145 of 3,630 (4.0%) | 135 of 3,652 (3.7%) |
 
-With this change alone the conversation still stood still more often than the plain list, by 2.7 points where it was 4.8. Of the page's samples in three runs, 1,022 fell inside the rendering update before and 467 after. What was left there was mostly the virtualizer's own work in the scroll's event. The rate moves with what else the Mac does, so only the two lists of one window compare. The wheel was made, not a trackpad's, and the owner's own scrolls with the change are not measured.
+With this change alone the conversation still stood still more often than the plain list, by 2.7 points where it was 4.8. Of the page's samples in three runs, 1,022 fell inside the rendering update before and 467 after. What was left there was mostly the virtualizer's own work in the scroll's event. The rate moves with what else the Mac does, so only the two lists of one window compare. The wheel was made, not a trackpad's; the owner's own scrolls are counted below.
 
 **Part of what was left was drawn for no change.** A row whose measured height is not the one the list lays it out with has grown, and the next change is then drawn in its frame ([What arrives at the live end](#what-arrives-at-the-live-end)). A row that mounts at exactly the height it had room for was marked as grown too. The virtualizer passes nothing on for such a row, so the mark stayed until the next scroll, which was then drawn inside its event. A row now counts as grown by the virtualizer's own test (`isNewHeight` in `first-height.ts`). Six made flicks of 426 scroll frames in Playwright's WebKit drew inside the scroll's event 54 times before and never after, in two runs each (pli_9ef49e03).
 
@@ -495,6 +495,24 @@ In the app's window that work in the scroll's event fell from 0.37 to 0.11 ms a 
 With it the conversation stands still about as often as the plain list beside it. These windows do not show that this part made the stops fewer: without it the conversation stood still in 0.6% of its frames and the plain list in 0.3%. The counts of the two builds do not compare either: one window with it met the highest load and holds 30 of the 37 and 29 of the 33. What this part is shown to remove is the drawing inside the scroll's event.
 
 Of the stops in the one window that was timed, 53 of 63 in the conversation and 44 of 61 in the plain list fell in frames in which no update began. In 43 of the 53 and 25 of the 44 an earlier update was still running, and in the other 10 and 19 the page ran none (times read to 1 ms).
+
+**In the owner's own trackpad scrolls the view still stops, and more often as the page does more in the frame.** The record of ADE 0.27.35 and 0.27.36, on 2026-12-30 and 31, holds 169 scrolls. Told by `places`, the view stood still in 79 of 2,518 gliding frames (3.1%), and in 68 of the 79 the next frame made up for it. While the flick died down, at 20 px or less a wheel event, it was 7 of 451 (1.6%). Of the 1,885 frames whose page record was read:
+
+| Rows mounted around the frame | Median CPU of the page | Stood still |
+| ----------------------------- | ---------------------- | ----------- |
+| None                          | 2.8 ms                 | 2.0% of 603 |
+| 1 or 2                        | 5.1 to 5.6 ms          | 3.9% of 596 |
+| 3 or 4                        | 5.6 ms                 | 2.8% of 430 |
+| 5 to 8                        | 5.9 ms                 | 5.3% of 227 |
+| More                          | 6.6 ms                 | 3.4% of 29  |
+
+A wheel event had come before each of the 79, the app's main thread was over half a refresh late at none, and the list had written its place at none. So neither the input nor a correction of the list stopped the view there. Frames that mounted no row stopped too.
+
+Three things these counts do not say:
+
+- **Whether the change made the stops fewer.** ADE 0.27.26 and 0.27.27 recorded no `places`. Counted for all four versions by the place the app's main thread read, the stops were 12.1%, 6.3%, 10.8%, and 3.7%. That count does not hold: in one scroll of 0.27.35 it told 11 stops where `places` told 1. The 41 of 649 above was counted that way too.
+- **How often a plain list stops under the owner's hand.** Only made wheels have run over both.
+- **Which part of drawing a row costs the frame.** The list's reading of its own end took 0.29 of 0.74 ms of script a step in Chromium. A trial that left it out far from the end took 2.69 ms of page CPU a step in headless WebKit against 2.75, five rounds each, so it was not kept.
 
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
 
