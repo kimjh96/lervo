@@ -506,9 +506,9 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     asked.length = 0;
     expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
     // Whether `elsewhere`, which the merge has in its history, had landed before it by a merge: where
-    // main's line enters the merge, what it was built on, whether that holds `elsewhere`, and whether
-    // it is on the line itself. Then whether main holds the one approved commit carrying the result.
-    const before = ["rev-list", "rev-list", "merge-base", "rev-list"];
+    // main's line enters the merge, what it was built on, and what came after `elsewhere` up to that.
+    // Then whether main holds the one approved commit carrying the result.
+    const before = ["rev-list", "rev-list", "rev-list"];
     expect(asked).toEqual(["for-each-ref", ...before, "merge-base"]);
   });
 
