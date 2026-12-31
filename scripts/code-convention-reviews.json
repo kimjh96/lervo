@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:48529db07e2bf82615854fc28009dd08d0e6b0ffb83ed5a0dd7b352f991d33fe",
+      "contentHash": "sha256:26a1c3bd628c52d31505ad1128dd52f62e1efaf8a2e3fb52de42466ee72147c0",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:2645b0d33f7670e3f73d60bfa199bbbbbb95d5ece6bff33f846befb832ab6e3f",
+      "contentHash": "sha256:0c06f7e6c43d78ed07b9b0264467eea73f9b7da58132897ce810bbddc16f7711",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), an inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, older ids (ADR-1042), and wording (ADR-1161) are apart. Coverage is guarded before calls; same-snapshot mismatch is stale (ADR-0604), split layout judges big documents (ADR-0653), inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
       "disposition": "cohesive"
     },
     {
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6f2b0a40198ff40d772f1b72edbdc698dc69bf8928e56ffd56431d76ddace695",
+      "contentHash": "sha256:ba34c0bd894fb69f266a2954acf1f715791eb8774b1cdda3db840586b4b7005c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

@@ -2,9 +2,21 @@
 
 ## Decisions and effects
 
-[ADR-0560](../../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the multi-team operating report, the executive policy evaluator with the CEO evaluation, and the organization-executive coordinator with its Discord and repository effect adapters. Executive effects now use the same authority paths as every other agent: assignments and workstreams. [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation and its administration actions, and made the Lervo ADE the reference surface.
+Executive effects use the same authority paths as every other agent: assignments and workstreams. The Lervo ADE is the reference surface.
 
-No consequential effect waits for an owner approval ([ADR-0452](../../../../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), as amended by ADR-0561). Repository writes, deployment, external messages, spend above budget, hiring beyond headcount, and irreversible deletion are each cross-checked by an independent session, made reversible, and reported after the fact with an undo command. Approvals stay as recorded evidence, not as admission gates. Budgets and loop guards are backstops.
+- [ADR-0560](../../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the multi-team operating report, the executive policy evaluator with the CEO evaluation, and the organization-executive coordinator with its Discord and repository effect adapters.
+- [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation and its administration actions, and made the ADE the reference surface.
+
+No consequential effect waits for an owner approval ([ADR-0452](../../../../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), as amended by ADR-0561). Each of these effects is cross-checked by an independent session, made reversible, and reported after the fact with an undo command:
+
+- repository writes
+- deployment
+- external messages
+- spend above budget
+- hiring beyond headcount
+- irreversible deletion
+
+Approvals stay as recorded evidence, not as admission gates. Budgets and loop guards are backstops.
 
 ## Executive role and evidence
 

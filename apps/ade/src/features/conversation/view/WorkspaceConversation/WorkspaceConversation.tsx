@@ -90,7 +90,7 @@ export function WorkspaceConversation(props: {
     ],
   );
   const commands = useApplicationCommands();
-  const room = useRoom({ host, commands, workspaceId, sessionId });
+  const room = useRoom({ source, host, commands, workspaceId, sessionId });
   const working = useWorkspaceStore(
     (store) => sessionId !== null && visibleStatus(store.statuses[sessionId]) === "working",
   );
@@ -155,6 +155,7 @@ export function WorkspaceConversation(props: {
     <WorkReading workspaceId={workspaceId}>
       <ConversationPane
         source={source}
+        reads={room.reads}
         line={line}
         paused={room.pause}
         draftKey={draftKey}

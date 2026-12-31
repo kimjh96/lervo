@@ -1,7 +1,7 @@
 import { connect } from "node:net";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -320,15 +320,38 @@ it("removes only the socket it bound, never a newer server's", async () => {
     now: Date.now,
   });
   await newer.ready;
-  older.releaseSocket();
-  expect((await stat(socketPath)).isSocket()).toBe(true);
-  expect(
-    JSON.parse((await exchange(socketPath, JSON.stringify(request()))).slice(1)),
-  ).toMatchObject({ ok: true });
-  await older.close();
+  // Every way an older server ends: by hand, as asked by its follower, and closed.
+  for (const end of [() => older.releaseSocket(), () => older.finish(), () => older.close()]) {
+    await end();
+    expect((await stat(socketPath)).isSocket()).toBe(true);
+    expect(
+      JSON.parse((await exchange(socketPath, JSON.stringify(request()))).slice(1)),
+    ).toMatchObject({ ok: true });
+  }
   await newer.close();
   await expect(stat(socketPath)).rejects.toThrow();
   await rm(directory, { recursive: true, force: true });
+});
+
+it("never takes the socket name once its follower is gone, and leaves nothing behind", async () => {
+  const socketPath = await serverWith(async () => answer);
+  const held = await stat(socketPath);
+  let gone = false;
+  const late = startTerminalContextServer({
+    socketPath,
+    orphaned: () => gone,
+    runtimeHash,
+    environment,
+    run: async () => answer,
+    now: Date.now,
+  });
+  // The follower dies while the server still prepares its socket.
+  gone = true;
+  await late.ready;
+  expect((await stat(socketPath)).ino).toBe(held.ino);
+  await late.finish();
+  expect((await stat(socketPath)).ino).toBe(held.ino);
+  expect(await readdir(dirname(socketPath))).toEqual([basename(socketPath)]);
 });
 
 it("waits for work a prompt left running before the next one, and exits if it never settles", async () => {

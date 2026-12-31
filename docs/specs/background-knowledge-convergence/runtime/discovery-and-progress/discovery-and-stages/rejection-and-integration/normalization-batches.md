@@ -10,15 +10,27 @@ A pending document whose own assessment is still to come is left out until then.
 
 - `no_document_ready`: no assessed document is pending.
 - `documents_held`: another writer holds every ready document.
+- `proposals_unshown`: too many normalization proposals wait that no session was shown.
 - `knowledge_normalization_outside_delegation` or `knowledge_authority_unavailable`: the delegation covers none of them, or its call ceiling is too low for one batch.
 
-After the last assessment, the last three wait as described below.
+After the last assessment, a full backlog is handled as the next section says, and the other two and held documents wait as described below.
 
 `packages/repository-knowledge-runtime/src/normalization-failed-turn.ts` handles a generation or review that fails while assessments remain. A failure that would stop the obligation or be retried in place ends only the turn, with `turn_failed` and its cause in the proof. The failed documents come after every other ready one, and after three failed turns at the same bytes they wait for the last assessment. Failures that wait for someone, need a recovery, or found changed sources keep their own handling. A failed apply stops the stage at any time.
 
+## Pace
+
+Under `store` authority a rewrite becomes a proposal that an agent applies. `packages/repository-knowledge-runtime/src/normalization-backlog.ts` counts the pending normalization proposals whose present content no session was shown, and names the limit, 20 ([ADR-1161](../../../../../../decisions/knowledge/semantics/normalization/1161-pace-normalization-by-the-proposals-agents-have-not-seen.md)). Generation asks for the count before any call. At the limit:
+
+- While assessments remain, the turn is skipped and assessment goes on.
+- After the last assessment, `packages/repository-knowledge-runtime/src/normalization-pacing.ts` passes the documents by. Every stage behind normalization runs, and the obligation then waits with `knowledge_normalization_backlog_full`. Below the limit, `lifecycle_verification` returns to `normalization_generation` with `normalization_resumed` in the proof.
+
+Stale documents, canonical integration, instruction bridges, and missing back links never wait for this limit. Proposals already made are kept.
+
+A rewrite with the same words in the same order under the same headings makes no proposal: `packages/repository-knowledge/src/markdown-same-wording.ts` compares them, and the document's own bytes count as its normalized form.
+
 ## Choosing a batch
 
-`packages/repository-knowledge-runtime/src/normalization-pending.ts` decides what normalization may work on, for generation and apply alike. Owner rule documents and skill files are never pending: `packages/repository-knowledge/src/normalization-protected-paths.ts` names them, and harvest refuses them by the same rule ([ADR-1029](../../../../../../decisions/knowledge/semantics/normalization/1029-never-normalize-a-document-the-store-harvest-refuses.md)). Documents never rejected at their current bytes come first. Rejected ones then regenerate one at a time, at most three generations per content hash, and are parked after that ([ADR-0479](../../../../../../decisions/knowledge/semantics/0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md)). `packages/repository-knowledge-runtime/src/parked-source-record.ts` defines the record of a parked document. Within each group, the choice starts after `normalizationCursor` and wraps around.
+`packages/repository-knowledge-runtime/src/normalization-pending.ts` decides what normalization may work on, for generation and apply alike. Owner rule documents and skill files are never pending: `packages/repository-knowledge/src/normalization-protected-paths.ts` names them, and harvest refuses them by the same rule ([ADR-1029](../../../../../../decisions/knowledge/semantics/normalization/1029-never-normalize-a-document-the-store-harvest-refuses.md)). Documents never rejected at their current bytes come first. Rejected ones then regenerate one at a time, at most three generations per content hash, and are parked after that ([ADR-0479](../../../../../../decisions/knowledge/semantics/0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md)). `packages/repository-knowledge-runtime/src/parked-source-record.ts` defines the record of a parked document. Within each group, the documents that the most commits of the last 7 days changed come first (`packages/repository-knowledge-runtime/src/recently-changed-documents.ts`; Lervo's own commits do not count). Equal ones start after `normalizationCursor` and wrap around, and the document at the cursor comes last. When Git does not answer, only the cursor decides, and the batch records `recentChangesRead: false`.
 
 A document another writer holds is left out while any other is free. `packages/repository-knowledge-runtime/src/convergence-path-hold.ts` reads the holds through the same rule that would refuse the claim, and the obligation's own assignments do not count. The generation proof names the held documents and their holders in `heldPaths`. When every document is held after the last assessment, the choice ignores the holds and apply waits for the holder.
 
