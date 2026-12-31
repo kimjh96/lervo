@@ -23,26 +23,27 @@ function digest(value: string): string {
 
 /**
  * ADR-0459 measurement for one knowledge-worker provider call: the review context Lervo loaded
- * from `loadCanonicalReviewContext` and the provider-reported usage already kept in the stage
- * observation artifact, attributed to the worker agent and its stage.
+ * from `loadCanonicalReviewContext`, if any, and the usage the provider reported, attributed to the
+ * worker agent and its stage.
  */
 export async function recordKnowledgeWorkerMeasurement(input: {
   context: ConvergenceRuntimeContext;
   agentId: string;
   task: string;
   snapshotHash: string;
-  observationArtifactHash: string;
+  /** Names the call and no other, so a repeated record of it is kept once. */
+  callHash: string;
   admissionObservationHash: string;
-  usage: ProviderJsonUsage;
+  /** Null when the call failed or reported no counters: unknown, never zero. */
+  usage: ProviderJsonUsage | null;
   contextDocuments: readonly SemanticReviewContextDocument[];
   occurredAt: string;
 }): Promise<void> {
-  const turn = digest(`lervo.knowledge-worker.turn.v1\0${input.observationArtifactHash}`);
-  const usage: TurnUsageObservation = {
-    status: "observed",
-    source: "provider_reported",
-    usage: input.usage,
-  };
+  const turn = digest(`lervo.knowledge-worker.turn.v1\0${input.callHash}`);
+  const usage: TurnUsageObservation =
+    input.usage === null
+      ? { status: "unavailable", reasonCode: "knowledge_usage_unavailable" }
+      : { status: "observed", source: "provider_reported", usage: input.usage };
   try {
     const measurement = createTurnMeasurement({
       coordinates: {

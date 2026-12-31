@@ -1,3 +1,5 @@
+import type { ResourceUsage } from "@lervo/schemas";
+
 import { RepositoryKnowledgeError } from "./types.js";
 
 import type { DocumentNormalizationResourceCeilings } from "./document-normalization-workset.js";
@@ -21,6 +23,8 @@ export type DocumentNormalizationTokenUsage =
 export interface DocumentNormalizationCompilerObservation {
   response: unknown;
   tokenUsage: DocumentNormalizationTokenUsage;
+  /** The provider's counters as it reported them, or null; absent where the compiler reads none. */
+  usage?: ResourceUsage | null;
 }
 
 export interface DocumentNormalizationResourceObservation {
