@@ -39,7 +39,7 @@ const FULL_CONVERGENCE_FENCES: Record<string, number> = {
   // Candidate apply and completion.
   "canonical-integration-candidate.ts": 2,
   "canonical-integration-effect.ts": 1,
-  // The provider observation, usage event and review cache.
+  // The provider observation and review cache.
   "provider-call.ts": 1,
   "normalization-generation.ts": 1,
   // The approved subset candidate.

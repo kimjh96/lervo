@@ -26,6 +26,7 @@ const plan = vi.hoisted(() => ({
   root: "",
   path: "",
   exactsAtEdit: -1,
+  observations: 0,
   exacts: (() => 0) as () => number,
   violations: [] as string[],
 }));
@@ -98,18 +99,6 @@ vi.mock("../src/integration-target-sync.js", async (load) => {
     ) => {
       fencedWrite("integration target synchronization");
       return actual.synchronizeIntegrationTarget(...args);
-    },
-  };
-});
-vi.mock("../src/knowledge-worker-measurement.js", async (load) => {
-  const actual = await load<typeof import("../src/knowledge-worker-measurement.js")>();
-  return {
-    ...actual,
-    recordKnowledgeWorkerMeasurement: async (
-      ...args: Parameters<typeof actual.recordKnowledgeWorkerMeasurement>
-    ) => {
-      fencedWrite("provider usage measurement");
-      return actual.recordKnowledgeWorkerMeasurement(...args);
     },
   };
 });
@@ -191,6 +180,7 @@ beforeEach(() => {
     edit: null,
     fired: false,
     exactsAtEdit: -1,
+    observations: 0,
     violations: [],
   });
 });
@@ -228,9 +218,26 @@ async function converge(f: Awaited<ReturnType<typeof fixture>>, cycles: number) 
   }
 }
 
+/**
+ * What a provider answered, bound to the source it was asked about. The usage record of the call is
+ * no such write: it says what was spent, which no edit undoes, and no step reads the source from it.
+ */
+function fenceProviderObservations(f: Awaited<ReturnType<typeof fixture>>) {
+  const { artifacts } = f.storage;
+  const put = artifacts.put.bind(artifacts);
+  vi.spyOn(artifacts, "put").mockImplementation(async (...args) => {
+    if (String(args[0]).includes('"kind":"provider_stage_observation"')) {
+      plan.observations += 1;
+      fencedWrite("provider observation");
+    }
+    return put(...args);
+  });
+}
+
 async function canonicalScenario() {
   const f = await fixture(true, true);
   fixtures.push(f);
+  fenceProviderObservations(f);
   await writeFile(resolve(f.root, "src/runtime.ts"), "export const maximumBackgroundCalls = 3;\n");
   Object.assign(plan, { root: f.root, path: "src/runtime.ts" });
   return f;
@@ -250,6 +257,7 @@ it.each(["provider_call", "normalization_review", "integrated_ledger", "integrat
     plan.edit = label;
     await converge(f, 40);
     expect(plan.fired).toBe(true);
+    expect(plan.observations).toBeGreaterThan(0);
     expect(plan.violations).toEqual([]);
   },
 );

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";
-import { measuredNormalizationCall } from "../src/normalization-call-usage.js";
+import { measuredKnowledgeCall } from "../src/knowledge-call-usage.js";
 import { fixture } from "./fixture.js";
 import { providerRequests, settleParking } from "./convergence-parking-fixture.js";
 
@@ -162,11 +162,13 @@ it("says that the measurement is missing when the record of a call cannot be sto
   };
   const failure = new Error("the provider failed");
   const run = (call: () => Promise<never> | Promise<{ response: object; usage: null }>) =>
-    measuredNormalizationCall({
+    measuredKnowledgeCall({
       context: { storage: { ...f.storage, events: refusing }, provider: "claude" } as never,
       state: { snapshotHash: `sha256:${"3".repeat(64)}` } as never,
       authority: { agent: { agentId: "agt_aaaaaaaaaaaaaaaaaaaaaaaa" } } as never,
+      task: "normalization_generation",
       admissionObservationHash: `sha256:${"5".repeat(64)}`,
+      contextDocuments: [],
       call: call as never,
     });
   await expect(run(async () => ({ response: {}, usage: null }))).rejects.toMatchObject({

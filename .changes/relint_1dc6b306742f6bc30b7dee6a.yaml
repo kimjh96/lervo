@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1dc6b306742f6bc30b7dee6a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record what a failed review call spent as unknown"

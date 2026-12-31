@@ -20,18 +20,19 @@ Governed resource accounting and work reports also read the exact historical ver
 
 `source` gains `estimated`, which reports never present as provider-billed. Readers tolerate historical events without attribution.
 
-Discord repository-work turns, removed by ADR-0673, recorded `channel: conversation` and `stage: repository_work_turn` under the turn's conversation run, with provider counters normalized by the repository-work adapter. Knowledge workers record `channel: knowledge_worker`, the stage task as `stage`, and usage already retained in the stage observation artifact.
+Discord repository-work turns, removed by ADR-0673, recorded `channel: conversation` and `stage: repository_work_turn` under the turn's conversation run, with provider counters normalized by the repository-work adapter. Knowledge workers record `channel: knowledge_worker` and the stage task as `stage`.
 
-A normalization batch asks its provider through its compiler, not through the shared review call, so `packages/repository-knowledge-runtime/src/normalization-call-usage.ts` records each of those calls with `stage: normalization_generation`:
+A knowledge stage asks its provider through the shared review call, `reviewKnowledgeJson`. A normalization batch asks through its compiler instead, with `stage: normalization_generation`. `packages/repository-knowledge-runtime/src/knowledge-call-usage.ts` records both:
 
-- One record per admitted call that ends while its process lives, under an identity derived from that call's admission. A batch that asks again one document at a time leaves one record per call.
+- One record per admitted call that ends while its process lives, under an identity derived from that call's admission. A second call for a rejected answer, and each call of a batch that asks again one document at a time, leaves its own. An answer replayed from the review cache is no call and leaves none.
 - A call whose process is killed leaves no record, neither zero nor `unavailable`. What it spent is missing here.
-- A call that failed, or whose provider reported no counters, records `status: unavailable` with `reasonCode: knowledge_usage_unavailable`, never zero.
+- A call that failed, ran past its time, or was cut off, or whose provider reported no counters, records `status: unavailable` with `reasonCode: knowledge_usage_unavailable`, never zero.
 - The record is written even when the source has moved and the answer is discarded, because the tokens are spent.
-- Its context receipt names no documents. The batch's own receipt names the documents it rewrites.
-- When the record cannot be stored, the answer is discarded and the batch is not split into smaller ones. The call fails with `measurement_unavailable`, but the stage records `knowledge_stage_failure_unclassified`. Later cycles ask for the whole batch again until the generation budget ends it with `normalization_budget_exceeded`, and each of those calls spends tokens without a record.
+- The context receipt of a review call names the review context Lervo loaded for it, also when the call failed. A generation call's receipt names no documents. The batch's own receipt names the documents it rewrites.
+- When the record cannot be stored, the answer is discarded and the call fails with `measurement_unavailable`. A provider that refused for quota or authentication is still paused.
+- A normalization batch whose record cannot be stored is not split into smaller ones, and the stage records `knowledge_stage_failure_unclassified`. Later cycles ask for the whole batch again until the generation budget ends it with `normalization_budget_exceeded`, and each of those calls spends tokens without a record.
 
-A sum of `knowledge_worker` usage by `stage` therefore includes this stage. State the number of `unavailable` records beside the sum, as calls of unknown cost. The sum is a lower bound, because calls without a record are not in it.
+A sum of `knowledge_worker` usage by `stage` therefore includes these calls. State the number of `unavailable` records beside the sum, as calls of unknown cost. The sum is a lower bound, because calls without a record are not in it.
 
 Both channels record a context receipt in the same run: one `context.selected` event with `origin: managed_turn` and one `document.loaded` event per document Lervo selected and read. They claim no `context.injected` or `context.referenced` state because no adapter receipt proves injection or use.
 

@@ -21,6 +21,11 @@ export const CENSUS_EXEMPT_EVENT_TYPES: ReadonlySet<string> = new Set([
   "assignment.created",
   "assignment.claimed",
   "assignment.completed",
+  // What one provider call spent and which context it was given (ADR-0459). It is spent whatever the
+  // source holds by then, and no step reads the source from it.
+  "resource.usage.recorded",
+  "context.selected",
+  "document.loaded",
   // Freshness is its own subsystem: it never uses the convergence session and fences itself.
   "document.freshness.cycle.completed",
 ]);
@@ -107,6 +112,8 @@ export const CENSUS_EXEMPT_ARTIFACT_KINDS: ReadonlySet<string> = new Set([
   "private_stage_failure",
   // The failed assignment's own proof, written while a refusal settles.
   "convergence_assignment_failure",
+  // How a provider's counters are read; only the usage record above names it.
+  "resource_accounting_descriptor",
   // A waiting or attention record's dependency; it claims no currency.
   "lifecycle_currency",
 ]);
