@@ -21,8 +21,14 @@ const CHANGED_AT = [0.6, 0.3, 0.08];
 /** Changes in a row, each as the one before it still crosses. */
 const OFTEN = 8;
 const OFTEN_MS = 150;
-/** When they come past the wait: as the old one still leaves, and once the words stand alone. */
-const LATE_MS = [350, 450, 800];
+/**
+ * How much of the words shows as the rows come past the wait: as the old conversation still leaves,
+ * and once the words stand alone. A time from the press would not do: 50 ms after the words' own, a
+ * busy machine had painted none of them yet.
+ */
+const WORDS_SHOWN = [0.15, 0.6, 0.99];
+/** Rows that wait for words or copies come anyway after this long, and the check says what never came. */
+const GIVEN_UP_MS = 5_000;
 /** The words come at 300 ms from the first press; counted from the last of three they would at 500. */
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
@@ -39,12 +45,13 @@ const PASSED_MS = 100;
 /**
  * Makes each change of `steps`, and reads each frame from the first on: how much shows of the copies
  * that stand or leave, and of the conversation itself by its number of rows. A step brings its rows
- * `readyMs` after it, never, or once the copies read below `readyBelow`; the next step follows
- * `nextMs` after it, or once the copies read below `nextBelow`.
+ * `readyMs` after it, never, once the copies read below `readyBelow`, or once the words read
+ * `readyWords`, within `GIVEN_UP_MS`; the next step follows `nextMs` after it, or once the copies
+ * read below `nextBelow`.
  */
 const followChanges = (page, theme, steps) =>
   page.evaluate(
-    ([mode, steps, count, follows]) =>
+    ([mode, steps, count, follows, patience]) =>
       new Promise((done) => {
         const chain = (element) => {
           let opacity = getComputedStyle(element).visibility === "hidden" ? 0 : 1;
@@ -80,6 +87,7 @@ const followChanges = (page, theme, steps) =>
         const frames = [];
         let step = -1;
         let ready = false;
+        let began = start;
         let ended = null;
         const bring = () => {
           if (steps[step].fails === true) globalThis.__mainArea.failChange();
@@ -90,6 +98,7 @@ const followChanges = (page, theme, steps) =>
         const next = () => {
           step += 1;
           ready = false;
+          began = performance.now();
           const { readyMs, nextMs } = steps[step];
           globalThis.__mainArea.change(`view ${step}`, mode);
           if (readyMs !== undefined) setTimeout(bring, readyMs);
@@ -98,8 +107,10 @@ const followChanges = (page, theme, steps) =>
         const frame = () => {
           const shown = read();
           frames.push({ at: Math.round(performance.now() - start), step, ready, ...shown });
-          const { readyBelow, nextBelow } = steps[step];
-          if (!ready && readyBelow !== undefined && shown.old < readyBelow) bring();
+          const { readyBelow, readyWords, nextBelow } = steps[step];
+          const given =
+            (readyBelow ?? readyWords) !== undefined && performance.now() - began > patience;
+          if (!ready && (shown.old < readyBelow || shown.words >= readyWords || given)) bring();
           else if (nextBelow !== undefined && shown.old < nextBelow) next();
           if (ended !== null && performance.now() - ended > follows) done(frames);
           else requestAnimationFrame(frame);
@@ -107,7 +118,7 @@ const followChanges = (page, theme, steps) =>
         next();
         requestAnimationFrame(frame);
       }),
-    [theme, steps, ENDED, FOLLOWED_MS],
+    [theme, steps, ENDED, FOLLOWED_MS, GIVEN_UP_MS],
   );
 
 /**
@@ -255,19 +266,19 @@ const namesTheWait = (theme) => [
   [
     `past the wait the words alone show, and the whole conversation comes as they leave, in ${theme}`,
     async (page) => {
-      for (const readyMs of LATE_MS) {
+      for (const readyWords of WORDS_SHOWN) {
         await show(page, ENDED, theme);
-        const frames = await followChanges(page, theme, [{ readyMs }]);
-        assertOneScreen(frames, `${theme}, rows after ${readyMs} ms`);
+        const frames = await followChanges(page, theme, [{ readyWords }]);
         assert.ok(
-          frames.some(({ words }) => words > 0.1),
-          `${theme}, rows after ${readyMs} ms: the wait was never named`,
+          frames.some(({ ready, words }) => !ready && words >= readyWords),
+          `${theme}: the words that name the wait never showed by ${readyWords}`,
         );
+        assertOneScreen(frames, `${theme}, rows with the words at ${readyWords}`);
         for (const { at, now, parts } of frames)
           for (const part of parts)
             assert.ok(
               Math.abs(part - now) <= APART,
-              `${theme}, rows after ${readyMs} ms: at ${at} ms the header and the card show ${parts.map((value) => value.toFixed(2)).join(" and ")}, the rows ${now.toFixed(2)}`,
+              `${theme}, rows with the words at ${readyWords}: at ${at} ms the header and the card show ${parts.map((value) => value.toFixed(2)).join(" and ")}, the rows ${now.toFixed(2)}`,
             );
       }
     },
