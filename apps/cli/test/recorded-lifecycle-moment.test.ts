@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { documentRouteClassificationStatePath } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
 import { inspectedMoment } from "../src/inspected-moment.js";
@@ -70,7 +71,6 @@ async function takenForPresent(root: string) {
   const present = {
     root,
     moment: await inspectedMoment(root, captured),
-    supplementalSources: [],
   };
   const exact = await readTerminalKnowledgeLifecycleCacheEntry(present);
   const gates = await readTerminalKnowledgeLifecycleGates(present);
@@ -176,6 +176,9 @@ it("shows an entry of an earlier release, which names no moment, as earlier", as
 
 it("judges an entry of another checkout by what the checkout asked about holds", async () => {
   const root = await repository();
+  // The entry rests on the judgments recorded in its own checkout, which the other has none of.
+  await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+  await writeFile(resolve(root, documentRouteClassificationStatePath), "{}");
   await rm(resolve(root, OUTSIDE), { recursive: true });
   git(root, "add", "-A");
   git(root, "commit", "-qm", "docs: no folder outside");

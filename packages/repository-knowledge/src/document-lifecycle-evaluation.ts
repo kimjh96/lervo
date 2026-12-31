@@ -4,6 +4,7 @@ import {
   type DocumentFreshnessAssessmentV1,
 } from "./document-freshness-assessment.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
+import { DOCUMENT_PATHSPECS } from "./document-staleness-git.js";
 import {
   DOCUMENT_LIFECYCLE_CADENCE_DAYS,
   documentLifecycleCadencePerDay,
@@ -138,7 +139,7 @@ export async function evaluateDocumentLifecycle(
   const { web, record, git, now } = input;
   const head = await git.headRevision();
   const day = now.toISOString().slice(0, 10);
-  const history = await git.latestPathRevisions(["*.md", "*.mdx"]);
+  const history = await git.latestPathRevisions(DOCUMENT_PATHSPECS);
   const documents = [...web.documents.values()].filter(
     (document) => input.documents === undefined || input.documents.has(document.path),
   );

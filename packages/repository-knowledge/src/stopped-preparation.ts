@@ -40,6 +40,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "patch-readings": true,
   "author-histories": true,
   "document-revisions": true,
+  "staleness-judgments": true,
   "document-facts": true,
   "concept-files": true,
 };

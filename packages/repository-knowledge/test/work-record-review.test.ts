@@ -79,7 +79,7 @@ describe("a requester's normal turn end closes the results it was shown", () => 
     unseen.room.end(yuna, unseen.root);
     expect(unseen.room.record(unseen.work).state).toBe("open");
     const { room, root, work } = reviewed(FIRST, MERGE);
-    room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });
+    room.end(yuna, root, { landed: { covering: new Map([[MERGE, [FIRST]]]), before: new Map() } });
     expect(room.record(work).state).toBe("done");
   });
 
@@ -167,7 +167,7 @@ describe("a requester's normal turn end closes the results it was shown", () => 
 
   it("but not for an approval of a commit before a fix", () => {
     const { room, root, work } = reviewed(FIRST, SECOND);
-    room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });
+    room.end(yuna, root, { landed: { covering: new Map([[MERGE, [FIRST]]]), before: new Map() } });
     expect(room.record(work).state).toBe("open");
   });
 

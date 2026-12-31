@@ -11,6 +11,7 @@ import type { ReplyOutcome } from "../../model/reply-sending";
 import { useStillOpens } from "../../model/opening";
 import { NO_SESSION, shownSession } from "../../model/shown-session";
 import type { ConversationSource } from "../../model/source";
+import type { TimelineReads } from "../../model/timeline-pages";
 import { useConversationStore } from "../../model/store";
 import type { QueuedSince } from "../../model/turns";
 import { Composer } from "../Composer";
@@ -35,6 +36,8 @@ import { WorkingRow } from "../WorkingRow";
  */
 export function ConversationPane(props: {
   source: ConversationSource;
+  /** Reads the history of the lead's and the joined agents' sessions as one; else `source` alone. */
+  reads?: TimelineReads | undefined;
   /** The agents on the working line: at work, waiting on the owner, or only waiting. */
   line: readonly LineAgent[];
   /** The loop the agents stand stopped in until it resumes or the owner replies, while idle. */
@@ -67,7 +70,7 @@ export function ConversationPane(props: {
   onAnswer?: AnswerQuestion | undefined;
 }) {
   const intl = useIntl();
-  const { source } = props;
+  const { source, reads = source } = props;
   const error = useConversationStore((store) => store.error);
   const opening = useStillOpens();
   // The view keeps state by item id, so it shows each session's items from nothing.
@@ -134,11 +137,11 @@ export function ConversationPane(props: {
                 // eslint-disable-next-line lervo-ade-motion/declared-motion
                 key={conversation}
                 opening={opening}
-                onLoadEarlier={() => void source.loadEarlier()}
-                onRetryEarlier={() => void source.retryEarlier()}
-                onLoadLater={() => void source.loadLater()}
-                onLiveEnd={(live) => source.readerAtLiveEnd(live)}
-                onJumpToLatest={() => source.showLatest()}
+                onLoadEarlier={() => void reads.loadEarlier()}
+                onRetryEarlier={() => void reads.retryEarlier()}
+                onLoadLater={() => void reads.loadLater()}
+                onLiveEnd={(live) => reads.readerAtLiveEnd(live)}
+                onJumpToLatest={() => reads.showLatest()}
                 continues={props.continues === true || conversation !== NO_SESSION.key}
                 lead={props.notice}
                 queuedSince={props.queuedSince}

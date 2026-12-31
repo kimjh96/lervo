@@ -328,6 +328,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     seconds: 3,
   },
   "verification.pathIncomplete": { reason: "login_shell_timed_out", source: "login" },
+  "work.approvalBeside": { by: "Orin", commit: "c", on: "none", relation: "lands" },
   "work.wentUp": { state: "it stopped" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
@@ -341,6 +342,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     named: "yes",
     commit: "c",
   },
+  "workCall.notKept": { itemId: "pli_1" },
   "writtenCheck.answersStopped": {},
   "writtenCheck.commitsStopped": {},
 };

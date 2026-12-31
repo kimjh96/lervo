@@ -6,10 +6,8 @@ import {
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 import { normalizationReviewContract } from "./normalization-review.js";
-import {
-  halvedNormalizationDocumentLimit,
-  type NormalizationBatch,
-} from "./normalization-generation.js";
+import type { NormalizationBatch } from "./normalization-generation.js";
+import { halvedNormalizationDocumentLimit } from "./normalization-generation-budget.js";
 import { withConvergenceAssignment } from "./workforce.js";
 import { reviewKnowledgeJson } from "./provider-call.js";
 import { convergenceSourceBytes } from "./source-capture.js";

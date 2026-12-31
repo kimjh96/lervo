@@ -55,24 +55,41 @@ export function currentMarkdownDocuments(
     .sort((left, right) => compare(left.source.path, right.source.path));
 }
 
+/** Every directory above these files; one that is there already has its own there too. */
+function directoriesAbove(files: ReadonlySet<string>): Set<string> {
+  const directories = new Set<string>();
+  for (const path of files) {
+    let end = path.lastIndexOf("/");
+    while (end > 0) {
+      const directory = path.slice(0, end);
+      if (directories.has(directory)) break;
+      directories.add(directory);
+      end = directory.lastIndexOf("/");
+    }
+  }
+  return directories;
+}
+
+export type RepositoryPathOracle = ReturnType<typeof repositoryPathOracle>;
+
 /** Answers path existence from the scan inventory, confirming misses on the filesystem. */
 export function repositoryPathOracle(
   root: string,
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ) {
   const files = new Set(scan.sources.map((source) => source.path));
-  const directories = new Set<string>();
-  for (const path of files) {
-    const segments = path.split("/");
-    for (let index = 1; index < segments.length; index += 1)
-      directories.add(segments.slice(0, index).join("/"));
-  }
+  const directories = directoriesAbove(files);
+  const topLevelNames: ReadonlySet<string> = new Set(
+    [...files, ...directories].filter((path) => !path.includes("/")),
+  );
   const confirmed = new Map<string, Promise<boolean>>();
   const listed = (path: string) => files.has(path) || directories.has(path);
   return {
     /** Whether the scan holds the path; one it does not hold may still exist. */
     listed,
-    topLevel: (segment: string) => files.has(segment) || directories.has(segment),
+    /** Each file and directory the scan holds at the root. */
+    topLevelNames,
+    topLevel: (segment: string) => topLevelNames.has(segment),
     exists(path: string): Promise<boolean> {
       if (listed(path)) return Promise.resolve(true);
       let observation = confirmed.get(path);
@@ -142,7 +159,7 @@ async function entrypointIssues(input: {
   root: string;
   source: RepositorySource;
   references: readonly DocumentReference[];
-  oracle: ReturnType<typeof repositoryPathOracle>;
+  oracle: RepositoryPathOracle;
   ignored: (target: string) => boolean;
 }): Promise<KnowledgeLintIssue[]> {
   const issues: KnowledgeLintIssue[] = [];
@@ -178,7 +195,7 @@ async function entrypointIssues(input: {
 async function markdownLinkIssues(input: {
   source: RepositorySource;
   references: readonly DocumentReference[];
-  oracle: ReturnType<typeof repositoryPathOracle>;
+  oracle: RepositoryPathOracle;
   ignored: (target: string) => boolean;
 }): Promise<KnowledgeLintIssue[]> {
   const issues: KnowledgeLintIssue[] = [];
@@ -231,8 +248,9 @@ export async function lintDocumentReferences(input: {
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;
   documents: readonly CurrentDocument[];
+  oracle: RepositoryPathOracle;
 }): Promise<KnowledgeLintIssue[]> {
-  const oracle = repositoryPathOracle(input.root, input.scan);
+  const { oracle } = input;
   const ignored = ignoredReferenceTargets(input);
   // The filesystem, not the scan, answers role targets: generated entrypoints are not scanned.
   const issues: KnowledgeLintIssue[] = await roleIssues({
