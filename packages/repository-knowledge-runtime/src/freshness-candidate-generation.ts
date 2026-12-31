@@ -114,6 +114,8 @@ async function proposedFreshnessCandidate(
     dependencies: captured,
     receiptHash: stored.contentHash,
     estimatedTokens,
+    requests: pages.length,
+    reasons: entry.finding.suspicions?.length ?? 0,
     policy,
     tokensAvailable: input.tokensAvailable ?? Number.POSITIVE_INFINITY,
   });

@@ -14,6 +14,7 @@ import {
 } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { generateFreshnessCandidate } from "./freshness-candidate-generation.js";
+import { isFreshnessRequestDeferral } from "./freshness-candidate-request.js";
 import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
@@ -101,9 +102,7 @@ async function recordEvidenceDeferral(input: {
   const { outcome, entry } = input;
   const attempts = Math.min(16, (input.prior?.attempts ?? 0) + 1);
   // A request not sent (ADR-0751) keeps its reason once exhausted, so status still says why.
-  const unsent =
-    outcome.reason === "freshness_request_over_budget" ||
-    outcome.reason === "freshness_evidence_truncated";
+  const unsent = isFreshnessRequestDeferral(outcome.reason);
   const exhausted = evidenceRecoveryExhausted({ attempts, nextCursor: outcome.nextCursor });
   const record: EvidenceRecovery = {
     attempts,

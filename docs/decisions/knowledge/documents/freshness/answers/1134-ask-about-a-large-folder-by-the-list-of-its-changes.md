@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
+Amended by: [ADR-1164](1164-begin-only-a-document-question-that-its-turns-can-finish.md) (decision 10)
 Amends: [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (decision 8: what is left out is a reason, and the smaller question is asked in the same cycle), [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (decision 5: a folder with more than 256 changed files is not asked about), [ADR-0780](../0780-page-a-freshness-request-by-the-documents-sections.md) (a part of the document takes up to half of a request), [ADR-0463](../../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (files of the same name are looked for in place of a renamed one), [ADR-0751](../0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (after a question that is too large, the cycle first asks the smaller one)
 Related: [ADR-0791](../0791-carry-answered-freshness-pages-across-days.md), [ADR-1117](1117-read-the-views-settled-answers-from-its-checkouts-history.md), [ADR-1119](1119-give-a-repeated-document-question-the-change-and-the-reviewers-reason.md)
 
@@ -55,21 +56,21 @@ The product's caller at low effort, on 2026-12-30, about `apps/ade` between `c13
 | The same, the change over the bound            | 0 of 2 found                      | 0 of 2 found                       | 4 of 4 undetermined, then 1 of 1 corrected |
 | False about content, in words no file name has | not asked                         | not asked                          | 1 of 1 refused by the reviewer             |
 
-These few statements, written for the test, do not show how often a stale document is found.
+These few statements, written for it, do not show how often a stale document is found.
 
 Review then found scenes where a wrong answer passed both models. The list told moved, unread, unchanged, and unclear names apart in four lists, and a file fell between them. Told name by name, three calls each:
 
-| Scene, for a document that names the files                     | Four lists                                   | Every file of each name |
-| -------------------------------------------------------------- | -------------------------------------------- | ----------------------- |
-| Five files gone, in one request and in a part of six           | some or all left as true, 6 of 6             | corrected, 6 of 6       |
-| One of that name moved, the one it means stayed                | wrongly changed, 5 of 6                      | kept, 3 of 3            |
-| The same, the one it means outside the folder                  | not asked                                    | kept, 6 of 6            |
-| Seven of that name, the one it means not among those told      | not asked                                    | undetermined, 3 of 3    |
-| A value in a file whose change is not read                     | not asked                                    | undetermined, 3 of 3    |
-| A name and the statement about it in two parts                 | undetermined, 3 of 3                         | undetermined, 3 of 3    |
-| Moved: large, small, or named by one word, in backticks or not | 0 of 12 wrong                                | 0 of 12 wrong           |
-| Wrong corrections given to the reviewer                        | 4 of 6 accepted with a file of the same name | 33 of 33 refused        |
-| Right corrections given to the reviewer                        | 6 of 6 accepted                              | 6 of 6 accepted         |
+| Scene, for a document that names the files                | Four lists                                   | Every file of each name |
+| --------------------------------------------------------- | -------------------------------------------- | ----------------------- |
+| Five files gone, in one request and in a part of six      | some or all left as true, 6 of 6             | corrected, 6 of 6       |
+| One of that name moved, the one it means stayed           | wrongly changed, 5 of 6                      | kept, 3 of 3            |
+| The same, the one it means outside the folder             | not asked                                    | kept, 6 of 6            |
+| Seven of that name, the one it means not among those told | not asked                                    | undetermined, 3 of 3    |
+| A value in a file whose change is not read                | not asked                                    | undetermined, 3 of 3    |
+| A name and the statement about it in two parts            | undetermined, 3 of 3                         | undetermined, 3 of 3    |
+| Moved: large, small, or one word, in backticks or not     | 0 of 12 wrong                                | 0 of 12 wrong           |
+| Wrong corrections given to the reviewer                   | 4 of 6 accepted with a file of the same name | 33 of 33 refused        |
+| Right corrections given to the reviewer                   | 6 of 6 accepted                              | 6 of 6 accepted         |
 
 The folder reason of `docs/roadmap/ade.md` took 4 requests, each answered and reviewed as needing no change, for 91,156 tokens. With 8 KiB of files beside the list it took 7 and 165,961 tokens, more than a day has, so the bound is 3 KiB there. All names on every request made it 18; with decision 12 it is 4 again. Its other four reasons take 1 or 2 requests each.
 
@@ -94,7 +95,7 @@ The folder reason of `docs/roadmap/ade.md` took 4 requests, each answered and re
 - When a suspicion names a file that is no text before the folder that holds it, the smaller question leaves out both, and the folder waits. Reasons are recorded sorted by path, so the folder comes first today; nothing enforces that order.
 - When several folders together bind too many paths, all are listed, also a small one.
 - A file is taken as spoken of when the document has the words of its name in order, also when it means something else. That costs bytes, or an undetermined answer.
-- A long document can still take 4 requests for each change below a large folder. How often that happens is measured on an installed release.
+- A long document can still take 4 requests for each change below a large folder. How often is measured on an installed release.
 - An edit that answers one reason changes the document, which closes the others, as every edit did before (ADR-0716).
 
 ## Verification
