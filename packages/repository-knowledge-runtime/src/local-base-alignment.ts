@@ -12,7 +12,7 @@ import { baseBranchCommits, type LervoBaseCommit } from "./base-branch-commits.j
 import { repositoryBaseBranch } from "./checkout-base-branch.js";
 import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "./knowledge-output-commit.js";
 import { LocalBaseGitError, localBaseGit as git } from "./local-base-git.js";
-import { clearCutMove } from "./local-base-cut-move.js";
+import { clearCutMove, moveFileMarks } from "./local-base-cut-move.js";
 import { moveOverSameContent } from "./local-base-same-content.js";
 import {
   readLocalBaseRecord,
@@ -238,9 +238,8 @@ const answered = (running: Promise<string>): Promise<boolean> =>
  * landed since `head` was read is not part of `target`, so the move waits for the next cycle.
  *
  * Git says by the same exit code that it refused and that it failed half way, for example on a full
- * disk. So it is first asked whether it would move, which writes no file. A refusal there is an
- * answer. After it, a move that does not end throws: what Git wrote stays, and the begun move says
- * where it was going.
+ * disk. The files tell them apart: a refusal left every file of the move as it was. Any other end
+ * throws: what Git wrote stays, and the begun move says where it was going.
  */
 async function move(
   root: string,
@@ -253,14 +252,22 @@ async function move(
   // `reset --keep` takes a file whose time alone changed for an edit, so the index looks again first.
   await answered(git(root, ["update-index", "-q", "--refresh"]));
   const reset = async () => {
-    if (!(await answered(git(root, ["read-tree", "--dry-run", "-m", "-u", head, target]))))
-      return false;
+    const before = await moveFileMarks(root, head, target);
     // Again, so that its time is the one from which Git writes.
     await moves.begin(begins);
-    await git(root, ["reset", "--keep", "--quiet", target], {
-      env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
-    });
-    return true;
+    try {
+      await git(root, ["reset", "--keep", "--quiet", target], {
+        env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
+      });
+      return true;
+    } catch (error) {
+      const refused =
+        error instanceof LocalBaseGitError &&
+        error.exitCode !== null &&
+        (await moveFileMarks(root, head, target)) === before;
+      if (refused) return false;
+      throw error;
+    }
   };
   if ((await reset()) || (await moveOverSameContent(root, head, target, reset)))
     return { status: "moved", from: head, to: target, replayed, rewritten };

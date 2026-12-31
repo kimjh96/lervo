@@ -17,6 +17,25 @@ const missing = (error: unknown): null => {
   throw error;
 };
 
+/**
+ * The files at the paths from `from` to `to`, by identity, size, and times. Two readings are equal
+ * when nothing was written, removed, or put there in between.
+ */
+export async function moveFileMarks(root: string, from: string, to: string): Promise<string> {
+  const args = ["diff-tree", "-r", "--name-only", "-z", "--no-renames", from, to];
+  const paths = (await localBaseGit(root, args)).split("\0").filter((path) => path !== "");
+  const marks: string[] = [];
+  for (const path of paths) {
+    marks.push(
+      await lstat(resolve(root, path), { bigint: true }).then(
+        ({ ino, mode, size, mtimeNs, ctimeNs }) => [ino, mode, size, mtimeNs, ctimeNs].join(" "),
+        (error: NodeJS.ErrnoException) => error.code ?? "unknown",
+      ),
+    );
+  }
+  return marks.join("\n");
+}
+
 /** Whether `mtimeMs` is a time at which the Git of `begun` may have written. */
 function writtenByMove(begun: LocalBaseBegunMove, mtimeMs: number): boolean {
   const began = Date.parse(begun.at);

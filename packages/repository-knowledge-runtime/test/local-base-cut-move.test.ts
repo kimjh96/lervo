@@ -339,6 +339,24 @@ describe("a move of the base branch that Git refused (ADR-1158)", () => {
     expect(await readFile(join(checkout, path), "utf8")).toBe(mine);
   });
 
+  it("keeps a file that someone shortens during a merge of their own", async () => {
+    const scene = await behind();
+    const { checkout, head } = scene;
+    git(checkout, ["checkout", "--quiet", "-b", "side"]);
+    await commit(checkout, "side.md", "side\n");
+    git(checkout, ["checkout", "--quiet", "main"]);
+    const from = head();
+    git(checkout, ["merge", "--quiet", "--no-ff", "--no-commit", "side"]);
+    const held = { localBase: { reason: "local_changes", head: from, since: expect.any(String) } };
+    expect(await alignAndRecordLocalBase(checkout, now())).toEqual(held);
+    expect(await readLocalBaseRecord(checkout)).toEqual(held);
+    await writeFile(join(checkout, "f0.md"), "f0.md two\n");
+    expect(await alignAndRecordLocalBase(checkout, now())).toEqual(held);
+    git(checkout, ["merge", "--abort"]);
+    expect(await alignAndRecordLocalBase(checkout, now())).toEqual(held);
+    expect(await readFile(join(checkout, "f0.md"), "utf8")).toBe("f0.md two\n");
+  });
+
   it("does not go to the refused commit once the remote took it back", async () => {
     const scene = await behind();
     const { checkout, other } = scene;
