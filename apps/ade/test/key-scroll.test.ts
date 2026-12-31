@@ -1,7 +1,7 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   keyScroll,
@@ -16,6 +16,9 @@ const LIST_PX = 2_000;
 const END_PX = LIST_PX - VIEW_PX;
 const UP = -1;
 const DOWN = 1;
+/** The longest a key's scroll was measured in WebKit, from the key on. */
+const WEBKIT_SCROLLS_MS = 242;
+const LONG_AFTER_MS = 1_000;
 
 let frames: FrameRequestCallback[] = [];
 const passFrames = (count: number) => {
@@ -70,6 +73,38 @@ it("awaits nothing of a key that finds no room its way", () => {
   expect(keyed.awaited()).toBe(false);
   keyed.asks(listAt(0), DOWN);
   expect(keyed.awaited()).toBe(true);
+});
+
+describe("how long a key's scroll runs", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => vi.useRealTimers());
+
+  it("runs from the key until its time is over, though nobody asked meanwhile", () => {
+    const keyed = keyScroll(() => undefined);
+    expect(keyed.runs()).toBe(false);
+    keyed.asks(listAt(END_PX), UP);
+    expect(keyed.runs()).toBe(true);
+    vi.advanceTimersByTime(WEBKIT_SCROLLS_MS);
+    expect(keyed.runs()).toBe(true);
+    vi.advanceTimersByTime(LONG_AFTER_MS);
+    expect(keyed.runs()).toBe(false);
+  });
+
+  it("runs on from a key pressed again, as one held down is", () => {
+    const keyed = keyScroll(() => undefined);
+    keyed.asks(listAt(END_PX), UP);
+    vi.advanceTimersByTime(WEBKIT_SCROLLS_MS);
+    keyed.asks(listAt(END_PX), UP);
+    vi.advanceTimersByTime(WEBKIT_SCROLLS_MS);
+    expect(keyed.runs()).toBe(true);
+  });
+
+  it("ends at a wheel, which takes the scroll over", () => {
+    const keyed = keyScroll(() => undefined);
+    keyed.asks(listAt(END_PX), UP);
+    keyed.wheeled();
+    expect(keyed.runs()).toBe(false);
+  });
 });
 
 /**
