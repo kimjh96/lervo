@@ -3,6 +3,7 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { CODE_CONVENTION_REVIEWS } from "./lib/code-convention-reviews.mjs";
 import { isReexportFacade } from "./lib/reexport-facade.mjs";
 
@@ -45,7 +46,7 @@ async function walk(root, current, files) {
     if (error.code === "ENOENT") return;
     throw error;
   }
-  entries.sort((left, right) => left.name.localeCompare(right.name));
+  entries.sort((left, right) => inOneOrder(left.name, right.name));
   for (const entry of entries) {
     const absolute = resolve(current, entry.name);
     const repositoryPath = relative(root, absolute).split(sep).join("/");

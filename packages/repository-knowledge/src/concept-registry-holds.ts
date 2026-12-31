@@ -1,5 +1,7 @@
 import { basename, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   ConceptRegistryRefusalError,
   conceptDocumentPathInHead,
@@ -43,7 +45,7 @@ export async function heldConceptRegistryItems(
       reason: item.heldReason ?? "not a valid concept",
     })),
   );
-  return items.sort((left, right) => left.file.localeCompare(right.file));
+  return items.sort((left, right) => inOneOrder(left.file, right.file));
 }
 
 /** The hash of the materials' canonical JSON: each is written with its keys in canonical order. */
@@ -88,7 +90,7 @@ export async function conceptRegistryDigest(
       }
     }),
   );
-  materials.sort((left, right) => left.file.localeCompare(right.file));
+  materials.sort((left, right) => inOneOrder(left.file, right.file));
   return { digest: registryDigestOf(materials), materials };
 }
 
@@ -107,7 +109,7 @@ export async function conceptRegistryDigests(
   for (const write of conceptWrites)
     after.set(write.path, { file: write.path, contentHash: write.desiredHash });
   const afterMaterials = [...after.values()].sort((left, right) =>
-    left.file.localeCompare(right.file),
+    inOneOrder(left.file, right.file),
   );
   return {
     registryDigest: before.digest,

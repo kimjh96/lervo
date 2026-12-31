@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 /**
  * Host-local record of knowledge commits the convergence owner superseded (ADR-0468). The
  * repository replica carries it between hosts, so every host drops the same commits.
@@ -233,8 +235,8 @@ export function mergeKnowledgeSupersessionEntries(
   return [...byCommit.values()]
     .sort((left, right) =>
       left.supersededAt === right.supersededAt
-        ? left.commit.localeCompare(right.commit)
-        : left.supersededAt.localeCompare(right.supersededAt),
+        ? inOneOrder(left.commit, right.commit)
+        : inOneOrder(left.supersededAt, right.supersededAt),
     )
     .slice(-MAXIMUM_KNOWLEDGE_SUPERSESSION_ENTRIES);
 }

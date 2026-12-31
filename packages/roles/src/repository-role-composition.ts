@@ -1,4 +1,5 @@
 import { canonicalJson } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { CapabilityDecision, RoleEvaluationCheck, RoleProfile } from "@lervo/schemas";
 
 import type { ResolvedRoleContract } from "./types.js";
@@ -39,7 +40,7 @@ function mergeInputs(
       inputs.set(input.name, structuredClone(input));
     }
   }
-  return [...inputs.values()].sort((left, right) => left.name.localeCompare(right.name));
+  return [...inputs.values()].sort((left, right) => inOneOrder(left.name, right.name));
 }
 
 function mergeChecks(groups: ReadonlyArray<ReadonlyArray<RoleEvaluationCheck>>) {
@@ -53,7 +54,7 @@ function mergeChecks(groups: ReadonlyArray<ReadonlyArray<RoleEvaluationCheck>>) 
       checks.set(check.checkId, structuredClone(check));
     }
   }
-  return [...checks.values()].sort((left, right) => left.checkId.localeCompare(right.checkId));
+  return [...checks.values()].sort((left, right) => inOneOrder(left.checkId, right.checkId));
 }
 
 function mergedBaseProfile(roleId: string, bases: ResolvedRoleContract[]): Partial<RoleProfile> {

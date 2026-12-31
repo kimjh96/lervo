@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { boundedString, record, repositoryPath } from "./contract-common.mjs";
 
 const taskTypes = new Set([
@@ -190,7 +191,7 @@ export function buildCatalogAssistedV3Catalog(corpus, maximumBytes = catalogCont
       path: repositoryPath(source.path, "catalog.path"),
       title: boundedString(source.title ?? source.path, "catalog.title", 500),
     }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   if (entries.length === 0 || new Set(entries.map((entry) => entry.path)).size !== entries.length) {
     throw new TypeError("The catalog-assisted v3 source catalog is empty or duplicated.");
   }

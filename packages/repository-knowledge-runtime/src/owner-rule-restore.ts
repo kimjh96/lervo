@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
@@ -110,7 +111,7 @@ async function writeWatch(checkout: string, watch: Watch): Promise<void> {
     {
       schemaVersion: 3,
       rules: Object.fromEntries(
-        [...watch.rules].sort(([left], [right]) => left.localeCompare(right)),
+        [...watch.rules].sort(([left], [right]) => inOneOrder(left, right)),
       ),
     },
     MAXIMUM_PER_ITEM_RECORD_BYTES,

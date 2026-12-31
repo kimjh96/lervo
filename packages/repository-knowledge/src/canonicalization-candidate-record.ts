@@ -1,6 +1,8 @@
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { sourceResponsibilityForPath } from "./canonicalization-responsibility.js";
 import type { CanonicalizationResponsibility } from "./canonicalization-responsibility.js";
 import {
@@ -84,7 +86,7 @@ async function boundedCandidatePaths(root: string): Promise<string[]> {
     throw error;
   }
   const paths: string[] = [];
-  for (const shard of shards.sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const shard of shards.sort((left, right) => inOneOrder(left.name, right.name))) {
     if (isIgnorableFilesystemMetadata(shard)) continue;
     if (!shard.isDirectory() || !/^[a-f0-9]{2}$/u.test(shard.name))
       throw new RepositoryKnowledgeError(
@@ -92,7 +94,7 @@ async function boundedCandidatePaths(root: string): Promise<string[]> {
         "The canonicalization candidate registry contains an unsafe entry.",
       );
     const entries = await readdir(resolve(directory, shard.name), { withFileTypes: true });
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    for (const entry of entries.sort((left, right) => inOneOrder(left.name, right.name))) {
       if (isIgnorableFilesystemMetadata(entry)) continue;
       if (!entry.isFile() || !/^kcanon_[a-f0-9]{24}\.json$/u.test(entry.name))
         throw new RepositoryKnowledgeError(

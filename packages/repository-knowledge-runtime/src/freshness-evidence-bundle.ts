@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   compileFoundFreshnessEvidence,
@@ -324,8 +325,8 @@ export async function buildFreshnessEvidenceBundle(input: {
   );
   const items = [...evidence.values()].sort((left, right) =>
     left.path === right.path
-      ? left.hash.localeCompare(right.hash)
-      : left.path.localeCompare(right.path),
+      ? inOneOrder(left.hash, right.hash)
+      : inOneOrder(left.path, right.path),
   );
   const bundle: FreshnessEvidenceBundleV1 = {
     schemaVersion: 1,

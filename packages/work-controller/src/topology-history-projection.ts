@@ -3,6 +3,7 @@ import type {
   AssignmentTopologyHistoryV2,
   AssignmentTopologyPolicyReviewBindingV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 
 import { assignmentTopologyDigest } from "./assignment-topology-validation.js";
@@ -125,7 +126,7 @@ export function projectAssignmentTopologyHistory(input: {
     grouped.set(node.changeId, [...(grouped.get(node.changeId) ?? []), node]);
   const changes: AssignmentTopologyHistoryChangeV2[] = [];
   for (const [changeId, entries] of [...grouped].sort(([left], [right]) =>
-    left.localeCompare(right),
+    inOneOrder(left, right),
   )) {
     const first = entries[0]!;
     const nodeKeys = entries.map((entry) => entry.nodeKey);

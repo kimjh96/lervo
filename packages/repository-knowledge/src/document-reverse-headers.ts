@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { parseDocumentHeader, type DocumentHeaderTarget } from "./document-header-grammar.js";
 import { missingReverseHeaders } from "./document-lifecycle-resolution.js";
 import { relationNodeParts, type RelationDocument } from "./relation-web-model.js";
@@ -73,9 +75,9 @@ export function reverseHeaderDeclarations(
   }
   return declarations.sort(
     (left, right) =>
-      left.adr.localeCompare(right.adr) ||
-      left.kind.localeCompare(right.kind) ||
-      (left.part ?? "").localeCompare(right.part ?? ""),
+      inOneOrder(left.adr, right.adr) ||
+      inOneOrder(left.kind, right.kind) ||
+      inOneOrder(left.part ?? "", right.part ?? ""),
   );
 }
 
@@ -91,8 +93,7 @@ export function missingAmendmentBacklinks(web: RelationWeb): { path: string; tar
         .map((declaration) => ({ path: declaration.by, target: document.path })),
     )
     .sort(
-      (left, right) =>
-        left.path.localeCompare(right.path) || left.target.localeCompare(right.target),
+      (left, right) => inOneOrder(left.path, right.path) || inOneOrder(left.target, right.target),
     );
 }
 

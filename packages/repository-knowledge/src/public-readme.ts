@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { sha256, stableId } from "./integrity.js";
 
 /** Public README coordinates that knowledge freshness checks preserve. */
@@ -61,7 +63,7 @@ export function extractPublicReadmeCoordinates(content: string): PublicReadmeCoo
   for (const match of content.matchAll(/(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu)) {
     const label = match[1] ?? "";
     const target = match[2] ?? "";
-    const lower = label.toLocaleLowerCase();
+    const lower = label.toLowerCase();
     push(
       values,
       lower.includes("license")
@@ -95,9 +97,7 @@ export function extractPublicReadmeCoordinates(content: string): PublicReadmeCoo
     push(values, "package_name", match[0]);
   const unique = [
     ...new Map(values.map((value) => [`${value.kind}\u0000${value.value}`, value])).values(),
-  ].sort(
-    (left, right) => left.kind.localeCompare(right.kind) || left.value.localeCompare(right.value),
-  );
+  ].sort((left, right) => inOneOrder(left.kind, right.kind) || inOneOrder(left.value, right.value));
   return unique.map((value) => ({
     ...value,
     valueHash: sha256(value.value),

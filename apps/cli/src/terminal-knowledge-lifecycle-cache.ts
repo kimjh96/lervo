@@ -3,9 +3,6 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
-import { readRepositoryFile, repositoryFileExists } from "@lervo/context";
-
 import { inspectedMoment, type CapturedMoment, type InspectedMoment } from "./inspected-moment.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { readCliPackageVersion } from "./version-command.js";
@@ -19,7 +16,8 @@ interface TerminalKnowledgeLifecycleCache {
   /** Absent in an entry of an earlier release, which then describes no known moment. */
   head?: string | null;
   unrevisedInputsDigest?: string;
-  knowledgeProjectionDigest: string;
+  /** When a review date changes the advisories; absent when none does (ADR-1180). */
+  holdsUntil?: string;
   issues: LifecycleIssue[];
   /** Agent-owned document drift attention (ADR-0464); never gates lifecycle status. */
   advisories?: LifecycleIssue[];
@@ -38,62 +36,27 @@ export interface RecordedKnowledgeLifecycle extends TerminalKnowledgeLifecycleCa
 
 const CACHE_PATH = ".lervo/state/terminal-integration/knowledge-lifecycle-cache.json";
 const MAXIMUM_CACHE_BYTES = 64 * 1024;
-const KNOWLEDGE_PROJECTION_COORDINATE_PATHS = [
-  ".lervo/state/knowledge/current/source-units.json",
-  ".lervo/state/knowledge/current/structural/manifests/current.json",
-] as const;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
-
-/**
- * Names the generated knowledge. The manifest grows with the repository and Lervo wrote it, so its
- * size bounds nothing here: one that was refused left a large repository without any record.
- */
-async function knowledgeProjectionDigest(root: string): Promise<string | null> {
-  const coordinates: Array<{ path: string; contentHash: string | null }> = [];
-  for (const path of KNOWLEDGE_PROJECTION_COORDINATE_PATHS) {
-    try {
-      coordinates.push({
-        path,
-        contentHash: (await repositoryFileExists(root, path))
-          ? sha256(await readRepositoryFile(root, path))
-          : null,
-      });
-    } catch {
-      return null;
-    }
-  }
-  return sha256(canonicalJson(coordinates));
-}
 
 /** What names the state of a repository an entry describes. */
 type RepositoryStateCoordinates = Required<
   Pick<
     TerminalKnowledgeLifecycleCache,
-    | "cliVersion"
-    | "repositoryRevision"
-    | "head"
-    | "unrevisedInputsDigest"
-    | "knowledgeProjectionDigest"
+    "cliVersion" | "repositoryRevision" | "head" | "unrevisedInputsDigest"
   >
 >;
 
-async function cacheCoordinates(input: {
-  root: string;
-  moment: InspectedMoment;
-}): Promise<RepositoryStateCoordinates | null> {
-  const { repositoryRevision, head, unrevisedInputs } = input.moment;
+function cacheCoordinates(moment: InspectedMoment): RepositoryStateCoordinates {
+  const { repositoryRevision, head, unrevisedInputs } = moment;
   if (unrevisedInputs.digest === null)
     throw new Error("What an inspection reads outside the repository revision could not be told.", {
       cause: unrevisedInputs.error,
     });
-  const projectionDigest = await knowledgeProjectionDigest(input.root);
-  if (projectionDigest === null) return null;
   return {
     cliVersion: readCliPackageVersion(),
     repositoryRevision,
     head,
     unrevisedInputsDigest: unrevisedInputs.digest,
-    knowledgeProjectionDigest: projectionDigest,
   };
 }
 
@@ -126,8 +89,8 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
     (cache.unrevisedInputsDigest !== undefined &&
       (typeof cache.unrevisedInputsDigest !== "string" ||
         !HASH.test(cache.unrevisedInputsDigest))) ||
-    typeof cache.knowledgeProjectionDigest !== "string" ||
-    !HASH.test(cache.knowledgeProjectionDigest) ||
+    (cache.holdsUntil !== undefined &&
+      (typeof cache.holdsUntil !== "string" || Number.isNaN(Date.parse(cache.holdsUntil)))) ||
     !Array.isArray(cache.issues) ||
     cache.issues.length > 128 ||
     !cache.issues.every(validIssue) ||
@@ -142,7 +105,7 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
 }
 
 /**
- * The gates found for these files, knowledge projection, and CLI version, whichever commit HEAD
+ * The gates found for these files, generated knowledge, and CLI version, whichever commit HEAD
  * named then. The end of a turn asks this: its declaration was judged for these files, and a
  * commit of them is no new work to judge (ADR-1165). A report of the present takes the whole entry.
  */
@@ -152,13 +115,7 @@ export async function readTerminalKnowledgeLifecycleGates(input: {
 }): Promise<LifecycleIssue[] | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  const expected = await readableCoordinates(input);
-  return expected !== null && sameFiles(stored.cache, expected) ? stored.cache.issues : null;
-}
-
-/** Coordinates that cannot be read match no entry, so a reader treats them as a miss. */
-async function readableCoordinates(input: Parameters<typeof cacheCoordinates>[0]) {
-  return cacheCoordinates(input).catch(() => null);
+  return sameFiles(stored.cache, input.moment) ? stored.cache.issues : null;
 }
 
 /** The stored entry and when it was written, or null when there is none that can be read. */
@@ -176,42 +133,41 @@ async function readStoredCache(
   }
 }
 
-/** The entry for exactly this moment, knowledge projection, and CLI version. */
+/** The entry for exactly this moment and CLI version. */
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
   moment: InspectedMoment;
+  now?: Date | undefined;
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  const expected = await readableCoordinates(input);
-  if (expected === null || !sameRepositoryState(stored.cache, expected)) return null;
+  if (!sameRepositoryState(stored.cache, input.moment, input.now)) return null;
   return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
 }
 
 function sameRepositoryState(
   cache: TerminalKnowledgeLifecycleCache,
-  expected: RepositoryStateCoordinates,
+  moment: InspectedMoment,
+  now = new Date(),
 ): boolean {
-  return cache.head === expected.head && sameFiles(cache, expected);
+  if (cache.holdsUntil !== undefined && now >= new Date(cache.holdsUntil)) return false;
+  return cache.head === moment.head && sameFiles(cache, moment);
 }
 
-/** The same state, whichever commit HEAD names. */
-function sameFiles(
-  cache: TerminalKnowledgeLifecycleCache,
-  expected: RepositoryStateCoordinates,
-): boolean {
+/** The same state, whichever commit HEAD names. Inputs that could not be told match no entry. */
+function sameFiles(cache: TerminalKnowledgeLifecycleCache, moment: InspectedMoment): boolean {
   return (
-    cache.cliVersion === expected.cliVersion &&
-    cache.repositoryRevision === expected.repositoryRevision &&
-    cache.unrevisedInputsDigest === expected.unrevisedInputsDigest &&
-    cache.knowledgeProjectionDigest === expected.knowledgeProjectionDigest
+    cache.cliVersion === readCliPackageVersion() &&
+    cache.repositoryRevision === moment.repositoryRevision &&
+    moment.unrevisedInputs.digest !== null &&
+    cache.unrevisedInputsDigest === moment.unrevisedInputs.digest
   );
 }
 
 /**
  * The last entry a complete inspection recorded in this checkout, for a reader that only reports
- * (ADR-0923). `current` tells whether it describes this moment, knowledge projection, and CLI
- * version; an entry that does not is still returned, with when it was recorded.
+ * (ADR-0923). `current` tells whether it describes this moment and CLI version; an entry that
+ * does not is still returned, with when it was recorded.
  */
 export async function readRecordedKnowledgeLifecycle(input: {
   root: string;
@@ -219,18 +175,17 @@ export async function readRecordedKnowledgeLifecycle(input: {
   checkoutRoot?: string;
   /** A capture of the checkout asked about. */
   repository: CapturedMoment;
+  now?: Date | undefined;
 }): Promise<RecordedKnowledgeLifecycle | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  const expected = await readableCoordinates({
-    root: input.root,
-    moment: await inspectedMoment(input.checkoutRoot ?? input.root, input.repository, input.root),
-  });
+  const { root, checkoutRoot = root, repository } = input;
+  const moment = await inspectedMoment(checkoutRoot, repository, root);
   return {
     issues: stored.cache.issues,
     advisories: stored.cache.advisories ?? [],
     recordedAt: stored.recordedAt,
-    current: expected !== null && sameRepositoryState(stored.cache, expected),
+    current: sameRepositoryState(stored.cache, moment, input.now),
   };
 }
 
@@ -239,6 +194,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   moment: InspectedMoment;
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
+  holdsUntil?: string | null;
 }): Promise<void> {
   const advisories = input.advisories ?? [];
   if (
@@ -250,9 +206,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   ) {
     throw new Error("The terminal knowledge lifecycle cache input is invalid.");
   }
-  const coordinates = await cacheCoordinates(input);
-  if (coordinates === null)
-    throw new Error("The terminal knowledge lifecycle cache coordinates are unavailable.");
+  const coordinates = cacheCoordinates(input.moment);
   const directory = resolve(input.root, ".lervo/state/terminal-integration");
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const directoryStats = await lstat(directory);
@@ -261,6 +215,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   const cache: TerminalKnowledgeLifecycleCache = {
     schemaVersion: 2,
     ...coordinates,
+    ...(typeof input.holdsUntil === "string" ? { holdsUntil: input.holdsUntil } : {}),
     issues: input.issues,
     ...(advisories.length === 0 ? {} : { advisories }),
   };

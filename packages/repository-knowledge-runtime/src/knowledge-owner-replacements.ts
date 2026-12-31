@@ -2,6 +2,7 @@
 // each with its superseded profile and `knowledge.rule.state_changed` event, and the refusal of a
 // restatement whose rules changed after it was planned (ADR-0938). The owner writer publishes them
 // in the version that carries the statement.
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeRuleChange,
@@ -115,7 +116,7 @@ function supersedesOf(input: OwnerRuleReplacement): Supersede[] {
     ...(input.checkedSupersedes ?? [])
       .filter((checked) => !named.has(checked.ruleId))
       .map((checked) => ({ ruleId: checked.ruleId, reason: checked.reason, checked })),
-  ].sort((left, right) => left.ruleId.localeCompare(right.ruleId));
+  ].sort((left, right) => inOneOrder(left.ruleId, right.ruleId));
 }
 
 /**

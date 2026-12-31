@@ -8,6 +8,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
@@ -235,7 +236,7 @@ export function turnTrialStore<Turn extends TurnTrialTurn>(
         () => undefined,
       );
       if (outside === undefined) unreadable += 1;
-      turns.sort((left, right) => left.openedAt.localeCompare(right.openedAt));
+      turns.sort((left, right) => inOneOrder(left.openedAt, right.openedAt));
       return { turns, outside: outside ?? NOTHING_OUTSIDE, unreadable };
     },
   };

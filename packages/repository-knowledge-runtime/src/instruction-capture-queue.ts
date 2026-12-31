@@ -1,6 +1,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
   MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
@@ -268,8 +269,7 @@ export async function readQueuedInstructionCaptures(
     else captures.push(capture);
   captures.sort(
     (left, right) =>
-      left.enqueuedAt.localeCompare(right.enqueuedAt) ||
-      left.captureId.localeCompare(right.captureId),
+      inOneOrder(left.enqueuedAt, right.enqueuedAt) || inOneOrder(left.captureId, right.captureId),
   );
   return { captures, unread };
 }

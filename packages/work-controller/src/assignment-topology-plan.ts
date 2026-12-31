@@ -6,6 +6,7 @@ import type {
   AssignmentTopologyPlanV2,
   AssignmentTopologyRoleContractV2,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import {
   assignmentTopologyDigest,
@@ -19,7 +20,7 @@ import {
 function snapshotHash(assignments: AssignmentTopologyAssignmentObservationV2[]): string {
   return assignmentTopologyDigest(
     [...assignments]
-      .sort((left, right) => left.assignmentId.localeCompare(right.assignmentId))
+      .sort((left, right) => inOneOrder(left.assignmentId, right.assignmentId))
       .map(({ assignmentId, revision, status, dependencyIds, topology, workstreamId }) => ({
         assignmentId,
         revision,

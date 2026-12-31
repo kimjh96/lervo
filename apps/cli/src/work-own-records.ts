@@ -15,6 +15,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 import { messageText } from "@lervo/message-catalog";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
 import { problemStandingText, type ProblemStanding } from "./work-problem-reason.js";
@@ -65,7 +66,7 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
   const oldest = (records: readonly WorkRecord[]) =>
     [...records].sort(
       (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) || left.itemId.localeCompare(right.itemId),
+        inOneOrder(left.createdAt, right.createdAt) || inOneOrder(left.itemId, right.itemId),
     );
   const withOther = open.filter(
     (record) =>

@@ -3,6 +3,7 @@
 // and number of hooks beside, the mean time of each named step. The bands stand beside each other,
 // so a step that grows with the run, or with the hooks beside it, shows.
 import { messageText } from "@lervo/message-catalog";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import {
   addHookStageCounts,
@@ -75,7 +76,7 @@ function meansOf(handler: string, sums: HookStageSums): HookStageMeans {
     meanCpuMs: mean(sums.cpuMicroseconds, answers),
     meanUnnamedMs: mean(sums.runMicroseconds - sums.namedMicroseconds, answers),
     steps: Object.entries(sums.steps)
-      .sort(([left, [, a]], [right, [, b]]) => b - a || left.localeCompare(right))
+      .sort(([left, [, a]], [right, [, b]]) => b - a || inOneOrder(left, right))
       .map(([step, [calls, wall, cpu]]) => ({
         step,
         calls,
@@ -86,7 +87,7 @@ function meansOf(handler: string, sums: HookStageSums): HookStageMeans {
 }
 
 const byHandler = (counts: HookStageCounts) =>
-  Object.entries(counts).sort(([left], [right]) => left.localeCompare(right));
+  Object.entries(counts).sort(([left], [right]) => inOneOrder(left, right));
 
 const runsOf = (handler: string, byRun: HookStageCounts[string]): HookStageBand[] =>
   HOOK_STAGE_RUN_BANDS.flatMap((run) =>
@@ -108,7 +109,7 @@ export function hookStageTimes(counts: StagesBeside): HookStageTimes | null {
       })),
     )
     // Within a handler they stay ascending, the unknown last: an object gives its numbers that way.
-    .sort((left, right) => left.handler.localeCompare(right.handler));
+    .sort((left, right) => inOneOrder(left.handler, right.handler));
   return { timed: bands.reduce((sum, band) => sum + band.answered, 0), bands, beside };
 }
 

@@ -4,6 +4,7 @@
 // so the prompt hook needs no provider's transcript reader.
 import { dirname, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
@@ -116,7 +117,7 @@ export async function keepOldRoomMessages(
     const added: OldRoomMessage[] = [];
     for (const message of fresh) added.push(await withWords(message, read));
     const messages = [...before, ...added].toSorted(
-      (left, right) => left.sentAt.localeCompare(right.sentAt) || left.id.localeCompare(right.id),
+      (left, right) => inOneOrder(left.sentAt, right.sentAt) || inOneOrder(left.id, right.id),
     );
     await writePrivateJsonFile(path, { schemaVersion: 1, messages });
     return added.length;

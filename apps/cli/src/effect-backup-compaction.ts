@@ -1,6 +1,8 @@
 import { lstat, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { CommandFailure, errorCode } from "./command-error-output.js";
 import { encodeDelta } from "./effect-backup-delta.js";
 import {
@@ -50,7 +52,7 @@ async function sealedBackups(repositoryRoot: string): Promise<BackupManifest[]> 
     const manifest = await readManifest(repositoryRoot, id).catch(() => null);
     if (manifest?.state === "sealed") sealed.push(manifest);
   }
-  return sealed.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return sealed.sort((left, right) => inOneOrder(left.createdAt, right.createdAt));
 }
 
 /**

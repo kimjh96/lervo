@@ -69,6 +69,7 @@
     "@lervo/filesystem-durability": "workspace:*",
     "@lervo/interaction-sqlite": "workspace:*",
     "@lervo/message-catalog": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/node-runtime": "workspace:*",
     "@lervo/node-work-admission": "workspace:*",
     "@lervo/orchestrator": "workspace:*",

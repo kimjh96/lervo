@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { allInOrder } from "./all-in-order.js";
 import { stableId } from "./integrity.js";
 import {
@@ -219,8 +221,8 @@ export async function analyzeRepositoryKnowledgeImpact(input: {
   );
   const items = [...semanticItems.map(({ item }) => item), ...conceptItems].sort(
     (left, right) =>
-      left.subjectKind.localeCompare(right.subjectKind) ||
-      left.subjectId.localeCompare(right.subjectId),
+      inOneOrder(left.subjectKind, right.subjectKind) ||
+      inOneOrder(left.subjectId, right.subjectId),
   );
   const summary = {
     current: items.filter((item) => item.freshness === "current").length,

@@ -4,6 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { capabilityRoot } from "@lervo/capabilities";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { PlannedWrites } from "@lervo/repository-knowledge";
 import { shellWord } from "@lervo/repository-registry";
 
@@ -65,7 +66,7 @@ async function directoryDigest(path: string): Promise<string | null> {
   const files: string[] = [];
   const visit = async (current: string): Promise<void> => {
     for (const entry of (await readdir(current, { withFileTypes: true })).sort((left, right) =>
-      left.name.localeCompare(right.name),
+      inOneOrder(left.name, right.name),
     )) {
       const child = resolve(current, entry.name);
       if (entry.isDirectory()) await visit(child);
