@@ -137,7 +137,7 @@ async function readStoredCache(
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
   moment: InspectedMoment;
-  now?: Date;
+  now?: Date | undefined;
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
@@ -175,7 +175,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
   checkoutRoot?: string;
   /** A capture of the checkout asked about. */
   repository: CapturedMoment;
-  now?: Date;
+  now?: Date | undefined;
 }): Promise<RecordedKnowledgeLifecycle | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;

@@ -289,8 +289,9 @@ it("shows an entry of an earlier release, which names no moment, as earlier", as
 
 it("judges an entry of another checkout by what the checkout asked about holds", async () => {
   const root = await repository();
-  // The entry rests on the judgments recorded in its own checkout, which the other has none of.
-  await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+  // The entry rests on what its own checkout judged and generated, which the other has none of.
+  await mkdir(resolve(root, GENERATED), { recursive: true });
+  await writeFile(resolve(root, GENERATED, "inventory.json"), "{}");
   await writeFile(resolve(root, documentRouteClassificationStatePath), "{}");
   await rm(resolve(root, OUTSIDE), { recursive: true });
   git(root, "add", "-A");

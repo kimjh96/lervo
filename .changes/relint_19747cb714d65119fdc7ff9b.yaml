@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_19747cb714d65119fdc7ff9b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Inspect a repository again after its generated knowledge changed or went, or a document came due for review."
