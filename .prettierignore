@@ -134,7 +134,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0389-single-managed-conversation-turn.md
 # sha256:05d333596a2c229ccc4d99d2a66ef8262b20ab74ab60fec770346a08f0b7ecac
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
-# sha256:a7cdbea5ccd36585dde1d6b8fab7ed7a85825eb84b624420f7a4055ef1a39062
+# sha256:4ef4bb0654c35e6ce8c46061f0f3b7094742cf001a9bd9682ea781969c2b6478
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
 # sha256:01034f44bb8191ba5b52129f542ecfaccc8d78efb36dcf7cc1354ce804718489
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
@@ -262,8 +262,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0628-bounded-replica-transport-and-service-completion.md
 # sha256:cf15c3debf2e560dc3a6e92740b4d4e354856b500d1639dbaa339f1cfde4d340
 /docs/decisions/distribution/0058-deterministic-bm25f-search-candidate.md
-# sha256:5744c3cfe1086935016c4f3179c0d5a1c3eb327703020397d290ee86aa0f6335
-# sha256:e268bf2cd81ca69a1f314160e2be222cf4240eb3dffc5fd13922d9d9a1ff1fb4
 # sha256:d3541650b6db1f4f23f40231e7157b2f9302dbbb91e5c7720b804e3d89694b7c
 /docs/decisions/distribution/0169-user-local-repository-registration-and-resolution.md
 # sha256:c9703569a07254b8967fd6148160e871596acead1bfda6423015c91861eec9b5
@@ -762,7 +760,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/release/packaging/0215-supported-runtime-release-portability.md
 # sha256:94e1a9828b46a78b8b77f0d125f2fd63d7014e3eb7caa6e19f627ac74a39c803
 /docs/decisions/release/packaging/0221-reviewed-cli-release-preparation.md
-# sha256:59c34622286206e8b439ba6e8e41bd468d2e2c19faf3f305d78eedeaad2b230b
 # sha256:e318aacaa7072bf43179af9ae0cc25cc1d77f2274a74bcd63078ab76dcb7f119
 /docs/decisions/release/packaging/0330-release-bound-standalone-runtime-version.md
 # sha256:8f91b74f7dd06074cc94f7734ad4717331e89eb8335ad53d89c8ab427cca5b52
