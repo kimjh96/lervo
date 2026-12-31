@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
@@ -14,11 +15,24 @@ import type {
 
 const MAX_SHARD_CACHE_BYTES = 4 * 1024 * 1024;
 
-async function hashAt(path: string): Promise<string | null> {
+/** Puts a whole file in place of whatever stands there, also of one that a stopped write cut off. */
+async function replaceFile(path: string, bytes: Buffer): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    return sha256(await readFile(path));
+    const handle = await open(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temporary, path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    await rm(temporary, { force: true });
     throw error;
   }
 }
@@ -84,19 +98,8 @@ export function createDocumentNormalizationShardCache(input: {
           "A document normalization shard cache exceeds the artifact limit.",
         );
       await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
-      if ((await hashAt(absolute)) !== null) return;
-      let handle;
-      try {
-        handle = await open(
-          absolute,
-          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-          0o600,
-        );
-        await handle.writeFile(bytes);
-        await handle.sync();
-      } finally {
-        await handle?.close();
-      }
+      // An answer is asked for only when none stands here that can be taken, so this one replaces it.
+      await replaceFile(absolute, bytes);
     },
   };
 }
