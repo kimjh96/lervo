@@ -72,10 +72,25 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 ## What still follows the size of the repository
 
-- The listing of every folder and the stat of every file. In a profile of the larger clone they were the largest part of what is left. ADR-1043 gives the reason for the look. `pli_c72fbe3de88bed5af6e30aac` holds the work that removes it.
+- The listing of every folder and the stat of every file. In a profile of the larger clone they were the largest part of what is left. [Why every file is still looked at](#why-every-file-is-still-looked-at) gives the cost and the reason. It is a known defect, not an accepted cost, and `pli_c72fbe3de88bed5af6e30aac` stays open for it.
 - The kept sources are read whole, and each document's kept facts are looked up.
 - The normalization inspection and the lint asked for every unit after the scan, which took 0.22 s of CPU time in the smaller clone (one run). [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) ended that.
 - At the time of this decision an inspection of a checkout with execution events scanned in full. ADR-1177 (`pli_27c6736b718fa04f50780eeb`) ended that. A linked worktree of this repository had none, and its registered checkout had 65,740.
+
+## Why every file is still looked at
+
+Added 2027-01-01. A followed scan lists every folder and takes the stat of every file, although one file changed. Time in ms within three followed scans of each clone, medians with the lowest and highest:
+
+| Part              | 12,454 files | 24,792 files  | For each added file |
+| ----------------- | ------------ | ------------- | ------------------- |
+| Listings          | 51 (46–52)   | 72 (67–76)    | about 1.7 µs        |
+| Stat of each file | 95 (91–120)  | 168 (167–179) | about 5.9 µs        |
+
+A scan that asked the file monitor what changed would not pay this. It was rejected, because silence of the monitor does not show that nothing changed (ADR-0499 says so of every watcher). On macOS, a write through a descriptor that stayed open was not reported until the descriptor was closed. The scan would give the earlier answer as the present one for as long as a program holds the file. The monitor reported all 200 of 200 writes that were closed, so only the open ones speak against it.
+
+The stat shows such a write at once, and two tests hold that: one for the followed scan and one for a recorded lifecycle. It has a limit of its own. A write through a memory mapping changed no stat in the 6 seconds that were watched, until the program called `msync` or removed the mapping. A scan misses such a write until then.
+
+This is opened again when a way is measured on macOS that reports every change without a look at each file, including a write through a descriptor that stays open. The installed release was not measured at two sizes, so its cost is unknown.
 
 ## Limits
 
@@ -98,7 +113,7 @@ A scan put its sources and units in the order of the process's locale, and a sna
 
 ## Verification
 
-- `packages/repository-knowledge/test/scan-following-changes.test.ts` compares every followed scan with a scan that reads every file: all fields, keys, and orders, the three snapshot IDs, and each held text. It checks that only the edited files' groups are made again, and each case that must be scanned in full.
+- `packages/repository-knowledge/test/scan-following-changes.test.ts` compares every followed scan with a scan that reads every file: all fields, keys, and orders, the three snapshot IDs, and each held text. It checks that only the edited files' groups are made again, each case that must be scanned in full, and that a write through a handle that stays open is seen.
 - `packages/repository-knowledge/test/configured-scan-kept-files.test.ts`: the plans, the normalization inspection, and the lint give the same answers from a followed scan.
 - `packages/repository-knowledge/test/stopped-preparation.test.ts`: groups that could not be stored are named and recorded, and a followed scan stores a file cache again that an earlier scan could not.
 - Sixteen planted faults, each removing one guard or one kept value, each fail at least one of these tests. The first run caught fourteen; the texts of the revision and the retry of a file cache were then given a test.

@@ -69,7 +69,7 @@ The installed release was not measured, so its effect is unknown.
 
 These are known defects, not accepted costs. Each has an open record.
 
-- The capture, the stamps, and the second name cost more with more files (`pli_c72fbe3de88bed5af6e30aac`).
+- The capture, the stamps, and the second name cost more with more files (`pli_c72fbe3de88bed5af6e30aac`). [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md#why-every-file-is-still-looked-at) says why the look at every file is not replaced by the file monitor.
 - The first edit of code after the knowledge was generated from the present sources still inspects in full, once for each generation. So does each edit while a document waits to be moved, as in one of the owner's repositories with 14 such documents (`pli_8914a156178cf1d7e9d2679e`).
 - An edit of a document and a commit still inspect in full (`pli_05c60cfbc14594f4bd19c8f6`).
 - A repository whose `README.md` or `AGENTS.md` Lervo generated makes the whole structural plan each time (ADR-1150), so it gets no second name (`pli_8914a156178cf1d7e9d2679e`).
@@ -82,5 +82,6 @@ No event is added. The entry now holds repository-relative paths of at most 65 c
 
 ## Verification
 
-- `apps/cli/test/recorded-lifecycle-over-code.test.ts` records, changes one input, and compares what the entry says with an inspection that reads every file. It does so where the entrypoint waits for its routes, where nothing was generated, and where the generated knowledge is of an earlier code file or of an earlier document. Five edits of code keep the entry, and ten other changes end it. It also puts the text back that the knowledge was generated from, breaks a generated file, cuts the inventory off, lets a document wait to be moved, puts 65 code files among the documents, damages the entry, and reads it from a linked worktree.
+- `apps/cli/test/recorded-lifecycle-over-code.test.ts` records, changes one input, and compares what the entry says with an inspection that reads every file. It does so where the entrypoint waits for its routes, where nothing was generated, and where the generated knowledge is of an earlier code file or of an earlier document. Five edits of code keep the entry, and ten other changes end it. It also puts the text back that the knowledge was generated from, breaks a generated file, cuts the inventory off, lets a document wait to be moved, puts 65 code files among the documents, damages the entry, reads it from a linked worktree, and writes a document through a handle that stays open.
+- `packages/repository-knowledge/test/answer-apart-from-code.test.ts`: no code is left out where nothing shows that the generated knowledge is of other sources, or where its inventory does not say.
 - `packages/repository-knowledge/test/structural-currency.test.ts`: only an answer that needed no plan says that the knowledge is of other sources.

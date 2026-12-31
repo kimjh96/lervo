@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -243,6 +252,18 @@ it("no longer takes an entry once code is what the knowledge was generated from"
   await writeFile(resolve(root, OTHER_CODE), OTHER_TEXT);
   expect(await recorded(root)).toMatchObject({ taken: false });
   expect(codes(await inspected(root))).toEqual(codes(generated));
+});
+
+it("is an earlier one after a document was written by a program that keeps it open", async () => {
+  const root = await repository();
+  await record(root);
+  const held = await open(resolve(root, "docs/guide.md"), "a");
+  try {
+    await held.write("\nWritten while open.\n");
+    expect(await recorded(root)).toMatchObject({ taken: false });
+  } finally {
+    await held.close();
+  }
 });
 
 it("stands for its exact files alone where a file of an earlier generation is broken", async () => {

@@ -1,0 +1,60 @@
+// What a recorded inspection may leave out, asked of the function that decides it (ADR-1191). The
+// recording and the reading of an entry are tested with the command line program.
+import { lervoRelativePaths } from "@lervo/project";
+import { afterEach, beforeEach, expect, it } from "vitest";
+
+import { answerApartFromCode } from "../src/answer-apart-from-code.js";
+import {
+  scanConfiguredKeepingFiles,
+  type RepositoryKnowledgeScan,
+  type RepositorySourceUnitIdentity,
+} from "../src/index.js";
+import { files, removeRepositories, repository, write } from "./followed-scan-fixture.js";
+
+const CODE = "src/main.ts";
+const DOCUMENT = "docs/guide.md";
+const EARLIER_HASH = `sha256:${"0".repeat(64)}`;
+
+type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+type Inventoried = Pick<Scan["sources"][number], "path" | "kind" | "contentHash">;
+
+let root: string;
+let scan: Scan;
+beforeEach(async () => {
+  root = await repository();
+  ({ scan } = await scanConfiguredKeepingFiles(root));
+});
+afterEach(removeRepositories);
+
+/** What the answer rests on once the inventory on disk holds `sources`. */
+async function askedWith(sources: readonly Inventoried[]) {
+  await write(root, lervoRelativePaths.knowledgeInventory, JSON.stringify({ sources }));
+  return answerApartFromCode({ repositoryRoot: root, scan, generationAsked: true });
+}
+
+const withEarlier = (...paths: string[]): Inventoried[] =>
+  scan.sources.map((source) =>
+    paths.includes(source.path) ? { ...source, contentHash: EARLIER_HASH } : source,
+  );
+
+it("leaves out no code where nothing shows that the knowledge is of other sources", async () => {
+  expect(files[CODE]).toBeDefined();
+  expect(await askedWith(scan.sources)).toBeNull();
+});
+
+it("leaves out no code where the inventory does not say what it is of", async () => {
+  await write(root, lervoRelativePaths.knowledgeInventory, '{ "sources": [');
+  expect(
+    await answerApartFromCode({ repositoryRoot: root, scan, generationAsked: true }),
+  ).toBeNull();
+});
+
+it("keeps the code file that shows it, with the hash the knowledge was made from", async () => {
+  expect(await askedWith(withEarlier(CODE))).toMatchObject({
+    outdatedBy: { path: CODE, contentHash: EARLIER_HASH },
+  });
+});
+
+it("needs no code file where a document shows it too", async () => {
+  expect(await askedWith(withEarlier(CODE, DOCUMENT))).toMatchObject({ outdatedBy: null });
+});
