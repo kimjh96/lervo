@@ -1,7 +1,7 @@
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -28,6 +28,11 @@ import {
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 const execute = promisify(execFile);
 const PROJECT_ID = "prj_convergence_runtime";
+/**
+ * A run writes its delegation once and copies it, and a test may look past the next UTC midnight.
+ * One day ended before that look in a test that ran just after midnight.
+ */
+const DELEGATION_LIFETIME_MILLISECONDS = 2 * 24 * 60 * 60_000;
 
 /**
  * The root of a registered convergence view, where Lervo's own stages write (ADR-0708). They write
@@ -64,7 +69,11 @@ export async function writeVerificationSuite(
   suite: { suiteId: string },
 ): Promise<void> {
   const view = await knowledgeStoreViewOf(repositoryRoot);
-  for (const root of view === null ? [repositoryRoot] : [view.checkoutRoot, repositoryRoot]) {
+  await writeSuiteIn([view?.checkoutRoot ?? repositoryRoot, repositoryRoot], suite);
+}
+
+async function writeSuiteIn(roots: readonly string[], suite: { suiteId: string }): Promise<void> {
+  for (const root of new Set(roots)) {
     const directory = resolve(root, ".lervo/verifications");
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, `${suite.suiteId}.yaml`), JSON.stringify(suite));
@@ -166,13 +175,18 @@ async function prepareCheckout(
   // A view holds files only: what ran in it is recorded in its checkout, as in the product.
   if (checkout !== root)
     await applyInitPlan(await createInitPlan({ root: checkout, projectId: PROJECT_ID }));
-  if (options.authorized) await authorize(root, options);
+  if (options.authorized) await authorize(checkout, root, options);
   // One file to copy instead of one for each object.
   await execute("git", ["-C", root, "repack", "-a", "-d", "-q"]);
 }
 
-/** Hires the parent agent and writes the delegation its stages run under. */
+/**
+ * Hires the parent agent and writes the delegation its stages run under. Every test file of the run
+ * copies what the first one prepared, and a file may stand in for the look-up of a view: so the
+ * suites go to the two roots given here, not to where that look-up says the view's checkout is.
+ */
 async function authorize(
+  checkout: string,
   root: string,
   { multipleSuites, parentResponsibility }: PreparedOptions,
 ): Promise<void> {
@@ -210,9 +224,9 @@ async function authorize(
       },
     ],
   };
-  await writeVerificationSuite(root, suite);
+  await writeSuiteIn([checkout, root], suite);
   const additionalSuite = { ...suite, suiteId: "knowledge.alpha" };
-  if (multipleSuites) await writeVerificationSuite(root, additionalSuite);
+  if (multipleSuites) await writeSuiteIn([checkout, root], additionalSuite);
   const plan: Omit<ConvergenceDelegation, "review"> = {
     schemaVersion: 1,
     projectId: manifest.projectId,
@@ -238,7 +252,7 @@ async function authorize(
       ref: "refs/heads/knowledge-integration",
       repositoryIdentityHash: calculateProjectIdentityHash(manifest),
     },
-    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    expiresAt: new Date(Date.now() + DELEGATION_LIFETIME_MILLISECONDS).toISOString(),
     resourceCeilings: {
       maximumStages: 8,
       maximumDocuments: 8,
@@ -272,10 +286,12 @@ async function fixtureAt(
   const options = { authorized, canonical, multipleSuites, parentResponsibility };
   const checkout = resolve(directory, "checkout");
   const kind = createHash("sha256").update(JSON.stringify(options)).digest("hex").slice(0, 16);
-  await copyPrepared(`knowledge-${rootOf.name}-${kind}`, checkout, async (prepared) =>
-    prepareCheckout(await realpath(prepared), rootOf, options),
-  );
-  // The registration of a view names both roots, so the copy gets its own.
+  await copyPrepared(`knowledge-${rootOf.name}-${kind}`, checkout, async (prepared) => {
+    const made = await realpath(prepared);
+    await prepareCheckout(made, rootOf, options);
+    // The registration of a view names both roots, so the copy gets its own.
+    await rm(knowledgeStoreViewLocation(made).registrationPath, { force: true });
+  });
   const root = await rootOf(checkout);
   // Git takes copied files for changed ones until it has looked at them again.
   await execute("git", ["-C", root, "update-index", "-q", "--refresh"]);

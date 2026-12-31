@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-30
 Amended by: [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (no Hub)
+Amended by: [ADR-1144](../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md)
 Changes: [AGENTS.md invariant 4](../../../../AGENTS.md#invariants) (what is canonical and where it lives)
 Supersedes on migration: [ADR-0610](../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0603](../maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md), [ADR-0686](../maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0684](../documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md) (effects as commits, the publication pull request and its holds, the rule folder bound)
 Amends: [repository knowledge exchange](../../../specs/repository-knowledge-compilation/validation-and-exchange.md#exchange) (a clean clone reproduces tracked knowledge without a Hub)

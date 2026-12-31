@@ -37,24 +37,34 @@ function core(lists: Record<string, AgentSummary[]>, failures: Record<string, nu
   return { commands, asked };
 }
 
+/** The limit of the whole ask here, unlike every wait between tries. */
+const LIMIT_MS = 20_000;
+
 /** A retry whose waits end when the test lets them, recording each wait. */
 function heldRetry(delaysMs: readonly number[]) {
   const waits: number[] = [];
   let release: () => void = () => undefined;
+  let pass: () => void = () => undefined;
   const retry: ListRetry = {
     delaysMs,
+    limitMs: LIMIT_MS,
     wait: (ms) =>
       new Promise((resolve) => {
+        if (ms === LIMIT_MS) {
+          pass = resolve;
+          return;
+        }
         waits.push(ms);
         release = resolve;
       }),
   };
-  return { retry, waits, release: () => release() };
+  return { retry, waits, release: () => release(), pass: () => pass() };
 }
 
 const immediate = (delaysMs: readonly number[]): ListRetry => ({
   delaysMs,
-  wait: () => Promise.resolve(),
+  limitMs: LIMIT_MS,
+  wait: (ms) => (ms === LIMIT_MS ? new Promise(() => undefined) : Promise.resolve()),
 });
 
 const names = () => useAgentStore.getState().agents.map((item) => item.displayName);
@@ -115,6 +125,47 @@ describe("listing a project's agents", () => {
     await showProjectAgents(core(lists, {}).commands, "prj_argo", immediate([1, 2]));
     expect(names()).toEqual(["Nova"]);
     expect(useAgentStore.getState()).toMatchObject({ loaded: true, failure: null });
+  });
+
+  it("ends with its failure when the limit passes while a try has no answer", async () => {
+    const asked: string[] = [];
+    let answer: (listed: unknown) => void = () => undefined;
+    const silent = {
+      run: (command: string) => {
+        asked.push(command);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    } as unknown as ApplicationCommands;
+    const held = heldRetry([1_000]);
+    const listing = showProjectAgents(silent, "prj_argo", held.retry);
+    await settle();
+    expect(useAgentStore.getState()).toMatchObject({ projectId: "prj_axli", failure: null });
+    held.pass();
+    await listing;
+    // No further try follows, and what that try answers later no longer counts.
+    expect(asked).toEqual(["agents.list"]);
+    expect(held.waits).toEqual([]);
+    expect(useAgentStore.getState()).toMatchObject({
+      projectId: "prj_argo",
+      failure: "request_timeout",
+    });
+    expect(listSettled(useAgentStore.getState())).toBe(true);
+    answer({ projectId: "prj_argo", agents: [agent("Nova")], roles: [] });
+    await settle();
+    expect(names()).toEqual([]);
+  });
+
+  it("ends with the last failure's own code when the limit passes between two tries", async () => {
+    const { commands, asked } = core({}, { prj_argo: 5 });
+    const held = heldRetry([1_000, 2_000]);
+    const listing = showProjectAgents(commands, "prj_argo", held.retry);
+    await settle();
+    held.pass();
+    await listing;
+    expect(asked).toEqual(["prj_argo"]);
+    expect(useAgentStore.getState().failure).toBe("workforce_busy");
   });
 
   it("stops trying once the person asked for another project", async () => {

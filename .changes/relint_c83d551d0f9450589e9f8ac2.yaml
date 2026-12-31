@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c83d551d0f9450589e9f8ac2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The background resident reads only new skill events, each commit's skills once, and only changed files for owner-turn capture"

@@ -3,7 +3,6 @@
 //! sequence and its subscribers, starts anew, as it does for a client that connects again.
 
 use std::collections::VecDeque;
-use std::pin::Pin;
 
 use lervo_session_core::ports::{CarriedDecoder, Core, StreamDecoder};
 use lervo_session_core::signals::BackgroundTask;
@@ -16,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::first_turn::FirstTurn;
 use super::prepare::{Prepared, open_index};
 use super::{ExitReport, FirstInput, IndexPlace, Native, StartError, Surroundings};
-use crate::session::{Delivery, SessionHandle};
+use crate::session::{Delivery, Unheard};
 
 /// What the next program needs to go on with a session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,20 +119,6 @@ struct Resumed {
     family_in_utc: Option<CarriedFamily>,
 }
 
-/// A session taken up that does nothing yet: it reads nothing its provider wrote, and asks and
-/// tells the core nothing.
-pub(crate) struct Adopted {
-    pub(crate) handle: SessionHandle,
-    follow: Pin<Box<dyn Future<Output = ()> + Send>>,
-}
-
-impl Adopted {
-    /// Lets the session go on.
-    pub(crate) fn go_on(self) {
-        tokio::spawn(self.follow);
-    }
-}
-
 /// Takes up a session on `channel`. Blocking while its index opens.
 pub(crate) fn adopt<C: Core>(
     core: &C,
@@ -142,7 +127,7 @@ pub(crate) fn adopt<C: Core>(
     indexes: &IndexPlace,
     around: Surroundings,
     on_exit: ExitReport,
-) -> Result<Adopted, AdoptError> {
+) -> Result<Unheard, AdoptError> {
     // First, so that a provider whose session cannot go on ends instead of running unseen.
     let process = StreamProcess::adopt(carried.process).map_err(StartError::from)?;
     let session =
@@ -173,8 +158,8 @@ pub(crate) fn adopt<C: Core>(
         family: carried.family,
         family_in_utc: carried.family_in_utc,
     });
-    Ok(Adopted {
-        handle: started.handle,
-        follow: Box::pin(started.actor.follow(started.process, started.commands)),
-    })
+    Ok(Unheard::new(
+        started.handle,
+        started.actor.follow(started.process, started.commands),
+    ))
 }

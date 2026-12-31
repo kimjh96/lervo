@@ -51,6 +51,7 @@ beforeAll(async () => {
     "packages/core/src/a.ts": "export const a = 1;\n\n\n\nexport const z = 1;\n",
     "apps/cli/package.json": manifest("@lervo/cli", { "@lervo/core": "workspace:*" }),
     "apps/cli/src/a.ts": "export {};\n",
+    "packages/plugin/package.json": manifest("@lervo/plugin", { "@lervo/core": "workspace:*" }),
   });
   git("checkout", "--quiet", "-b", "feature");
   revisions.part = await commit({ "packages/core/src/part.ts": "export {};\n" });
@@ -78,6 +79,7 @@ async function plan({
   status = 200,
   eventName = "pull_request",
   ref = "refs/pull/1/merge",
+  headRef = "feature",
   passedPushes = [],
 }) {
   if (base) merge(base);
@@ -123,7 +125,7 @@ async function plan({
         after: git("rev-parse", "HEAD"),
         pull_request: {
           base: { sha: revisions.start },
-          head: { sha: revisions.head, ref: "feature" },
+          head: { sha: revisions.head, ref: headRef },
         },
       }),
     );
@@ -183,7 +185,40 @@ function markMainRed(redCommit) {
 }
 
 const own = JSON.stringify(["apps/cli", "packages/core", "scripts/quality"]);
+const all = JSON.stringify(["apps/cli", "packages/core", "packages/plugin", "scripts/quality"]);
 const onlyQuality = JSON.stringify(["scripts/quality"]);
+
+describe("how far the plan follows a change (ADR-1159)", () => {
+  const first = (headRef) => plan({ attempt: 1, base: revisions.unrelated, headRef });
+
+  it("leaves the dependents to the landing for a head that lands through one", async () => {
+    const { outputs } = await first("remi/some-fix");
+    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "changed_units" });
+  });
+
+  it.each(["landing/7-abc", "lervo/release-cli", "lervo/main-guard/revert-7", ""])(
+    "runs every dependent for the branch %j, which nothing verifies again",
+    async (headRef) => {
+      const { outputs } = await first(headRef);
+      expect(outputs).toMatchObject({ testUnits: all, testSelectionReason: "affected_units" });
+    },
+  );
+});
+
+describe("where the plan asks for the distribution checks (ADR-1162)", () => {
+  const first = (options) => plan({ attempt: 1, base: revisions.unrelated, ...options });
+
+  it("leaves them to the landing for a head that lands through one", async () => {
+    expect((await first({ headRef: "remi/some-fix" })).outputs.distribution).toBe("false");
+  });
+
+  it.each(["landing/7-abc", "lervo/release-cli", "lervo/main-guard/revert-7", ""])(
+    "asks for them on the branch %j, whose own pass reaches main",
+    async (headRef) => {
+      expect((await first({ headRef })).outputs.distribution).toBe("true");
+    },
+  );
+});
 
 describe("the plan step on a rerun (ADR-1035)", () => {
   it("verifies only what main changed since the pass", async () => {
@@ -218,7 +253,7 @@ describe("the plan step on a rerun (ADR-1035)", () => {
     const first = await plan({ attempt: 1, base: revisions.unrelated, passed: revisions.start });
     expect(first.outputs).toMatchObject({
       testUnits: own,
-      testSelectionReason: "affected_units",
+      testSelectionReason: "changed_units",
       passedBase: "",
       mainSincePass: "no_earlier_pass",
     });
@@ -254,7 +289,7 @@ describe("the plan step on a rerun (ADR-1035)", () => {
       passed: passed === null ? "f".repeat(40) : revisions[passed],
     });
     expect(outputs.mainSincePass, text).toBe(mainSincePass);
-    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "affected_units" });
+    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "changed_units" });
   });
 
   it("verifies the whole selection when the checkout is not the head's merge", async () => {
@@ -304,6 +339,11 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       expect(code).toBe(0);
       expect(outputs).toMatchObject({ coverage: "full", testSelection: "full" });
     }
+  });
+
+  it("asks for the distribution checks (ADR-1162)", async () => {
+    const { outputs } = await push({ headRef: "", passedPushes: [revisions.unrelated] });
+    expect(outputs.distribution).toBe("true");
   });
 
   it("asks nothing for a push to another branch", async () => {

@@ -4,6 +4,7 @@ import {
   resolveRepositorySnapshotPolicy,
   RepositorySnapshotError,
   snapshotFileChanged,
+  snapshotLimitExceeded,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
 import { requireRealDirectory } from "./repository-snapshot-root.js";
@@ -18,8 +19,10 @@ import {
   freshIgnoredPaths,
   ignoredBy,
   ignoredPathJudge,
+  pathsLeftOut,
   reincluded,
 } from "./repository-snapshot-ignored.js";
+import { writesDigest, type CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
@@ -93,7 +96,7 @@ const nameOrder: { compare(left: string, right: string): number } =
 export async function captureRepositorySnapshot(
   repositoryRoot: string,
   policy: RepositorySnapshotPolicy = defaultRepositorySnapshotPolicy,
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   return captureRepositorySnapshotWithCache({
     repositoryRoot,
     policy,
@@ -114,6 +117,16 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
+/** The files with the revision that names their bytes, and what names the writes to them. */
+function named(
+  files: Readonly<Record<string, string>>,
+  entries: ReadonlyMap<string, CachedSnapshotEntry>,
+): Pick<CapturedRepositorySnapshot, "revision" | "files" | "writes"> {
+  const paths = Object.keys(files).sort();
+  const revision = sha256(JSON.stringify(paths.map((path) => [path, files[path]])));
+  return { revision, files, writes: writesDigest(paths, entries) };
+}
+
 /**
  * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
  * every file (`cold`).
@@ -131,7 +144,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   previous: SnapshotCaptureState | undefined;
   readFile: RepositorySnapshotFileReader;
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
-}): Promise<{ snapshot: RepositorySnapshot; state: SnapshotCaptureState }> {
+}): Promise<{ snapshot: CapturedRepositorySnapshot; state: SnapshotCaptureState }> {
   const resolvedPolicy = resolveRepositorySnapshotPolicy(input.policy);
   const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
@@ -168,6 +181,11 @@ export async function captureRepositorySnapshotWithCache(input: {
   }
   let fileCount = 0;
   let byteCount = 0;
+  const leftOut = new Set<string>();
+  const skip = (path: string): [string, string][] => {
+    leftOut.add(path);
+    return [];
+  };
   // The first failure stops the whole walk: no branch starts another stat or read after it, and
   // the capture waits for every branch to settle, so no work outlives the capture.
   let failure: { error: unknown } | null = null;
@@ -216,18 +234,13 @@ export async function captureRepositorySnapshotWithCache(input: {
       live();
       const absolutePath = `${directory}${sep}${entry.name}`;
       const path = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-      if (excludedPaths.has(path) || (await judge.ignores(path, entry.isDirectory()))) return [];
+      if (excludedPaths.has(path)) return skip(path);
+      if (await judge.ignores(path, entry.isDirectory())) return [];
       live();
       if (entry.isDirectory())
-        return excludedDirectories.has(entry.name) ? [] : visit(absolutePath, path);
+        return excludedDirectories.has(entry.name) ? skip(path) : visit(absolutePath, path);
       fileCount += 1;
-      if (fileCount > resolvedPolicy.maxEntries) {
-        throw new RepositorySnapshotError(
-          "The repository snapshot file-count limit was exceeded.",
-          undefined,
-          "repository_snapshot_limit_exceeded",
-        );
-      }
+      if (fileCount > resolvedPolicy.maxEntries) throw snapshotLimitExceeded("file-count");
       if (entry.isSymbolicLink()) {
         const before = await stats(() => lstat(absolutePath, { bigint: true }));
         const identity = entryIdentity(before);
@@ -277,13 +290,7 @@ export async function captureRepositorySnapshotWithCache(input: {
           contentByteLength = bytes.byteLength;
         }
         byteCount += contentByteLength;
-        if (byteCount > resolvedPolicy.maxBytes) {
-          throw new RepositorySnapshotError(
-            "The repository snapshot byte limit was exceeded.",
-            undefined,
-            "repository_snapshot_limit_exceeded",
-          );
-        }
+        if (byteCount > resolvedPolicy.maxBytes) throw snapshotLimitExceeded("byte");
         nextEntries.set(path, {
           kind: "file",
           identity,
@@ -320,6 +327,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     nextEntries = new Map();
     fileCount = 0;
     byteCount = 0;
+    leftOut.clear();
     failure = null;
     judge.settle(paths);
     return visit(root, "");
@@ -372,14 +380,12 @@ export async function captureRepositorySnapshotWithCache(input: {
       fault: "git_head_changed",
     });
   checkDeadline();
-  const canonicalEntries = Object.keys(files)
-    .sort()
-    .map((path) => [path, files[path]]);
   return {
     snapshot: {
-      revision: sha256(JSON.stringify(canonicalEntries)),
-      files,
+      ...named(files, nextEntries),
       ...coordinates,
+      head: head ?? null,
+      leftOut: pathsLeftOut(leftOut, fresh!),
     },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };

@@ -8,6 +8,8 @@ import {
   type WrittenRecordRead,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { UnjudgedCommits } from "./written-unjudged-commits.js";
+
 export interface WrittenBreakSummary {
   /** Checkouts whose record changed in the period. */
   checkouts: number;
@@ -24,6 +26,8 @@ export interface WrittenBreakSummary {
     /** Commits of which nothing could be read. */
     unread: number;
   };
+  /** Commits no check looked at; null when Git could not say which checkouts there are. */
+  unjudged: UnjudgedCommits | null;
   /** Files no judgment read whole, in commits that were judged. */
   uncheckedFiles: number;
   /** Places the judge named that the independent check cleared, or could not decide. */
@@ -92,7 +96,11 @@ const noneOfAnyState = (): Record<WrittenBreakState, number> => ({
   reopened: 0,
 });
 
-export function writtenBreakSummary(read: WrittenRecordRead, since: Date): WrittenBreakSummary {
+export function writtenBreakSummary(
+  read: WrittenRecordRead,
+  since: Date,
+  unjudged: UnjudgedCommits | null,
+): WrittenBreakSummary {
   const inPeriod = (at: string) => Date.parse(at) >= since.getTime();
   const commits = read.records.flatMap((record) =>
     record.commits.filter(({ seenAt }) => inPeriod(seenAt)),
@@ -132,6 +140,7 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
       waiting: commits.length - done.length,
       unread: done.filter(({ unread }) => unread).length,
     },
+    unjudged,
     uncheckedFiles: sum(({ unchecked }) => unchecked.files),
     cleared: sum(({ cleared }) => cleared),
     undecided: sum(({ undecided }) => undecided),
@@ -168,6 +177,9 @@ const STATE_TEXT: Record<WrittenBreakState, string> = {
 /** Said beside what became of a break whose line no answer has shown the agent. */
 const ONLY_COUNTED = "told only as a number";
 
+/** The report's code for checkouts Git could not list. */
+const CHECKOUTS_UNLISTED = "written_checkouts_unlisted";
+
 /** What the report says around the counts; one place for its words. */
 const REPORT_TEXT = {
   perCheckout:
@@ -183,6 +195,10 @@ const REPORT_TEXT = {
       .join("; ")}.`,
   notKnown: ({ commits, uncheckedFiles, undecided, cleared }: WrittenBreakSummary) =>
     `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${uncheckedFiles} files not read whole, ${undecided} places not decided. The independent check cleared ${cleared} places.`,
+  unjudged: (found: UnjudgedCommits | null) =>
+    found === null
+      ? `  ${CHECKOUTS_UNLISTED}: Git could not list the repository's checkouts, so how many commits no check looked at is unknown. Run the command again.`
+      : `  Not looked at by any check: ${found.commits} commits made in ${found.checkouts} checkouts, whoever made them. ${found.unread} checkouts could not be read, and a removed one is not counted.`,
   upheld: (count: number) => `  Answers a review found wrong: ${count} breaks.`,
   leftOut: (count: number) =>
     `  Told only as a number, because the denied call's answer had no room to name them: ${count} breaks.`,
@@ -225,6 +241,7 @@ export function formatWrittenBreakSummary(summary: WrittenBreakSummary | null): 
   return [
     REPORT_TEXT.found(summary),
     REPORT_TEXT.notKnown(summary),
+    REPORT_TEXT.unjudged(summary.unjudged),
     REPORT_TEXT.upheld(summary.upheld),
     ...counted(summary.leftOut, REPORT_TEXT.leftOut),
     ...counted(summary.unreadable, REPORT_TEXT.unreadable),

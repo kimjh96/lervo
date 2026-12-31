@@ -101,7 +101,7 @@ async function sessionWithBreaks(
     const claim = await claimLineCheck(
       root,
       session,
-      { path: transcriptPath, size, now },
+      { path: transcriptPath, size, ownStart: 0, now },
       { waitMs: 200 },
     );
     const violations = quotes.map((quote, at) => ({

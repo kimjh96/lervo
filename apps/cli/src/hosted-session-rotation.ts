@@ -4,11 +4,13 @@ import { createHash } from "node:crypto";
 
 import {
   hasSessionRecords,
+  type HostedConversationMode,
   type HostedSessionAdapter,
   type HostedSessionRecords,
 } from "@lervo/adapter-contract";
 
 import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
+import { contextCarry, type ContextCarry } from "./hosted-context-carry.js";
 import { continuesSession, type SessionContinuation } from "./hosted-resume.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type {
@@ -24,7 +26,22 @@ export interface SessionLaunchPlan {
   readonly continuation: SessionContinuation | null;
   /** The session the launch's record continues, when one is still to be removed. */
   readonly continues: string | undefined;
+  /**
+   * For a session that starts where another ended: whether it takes that one's context along
+   * (ADR-1168).
+   */
+  readonly context?: ContextCarry;
 }
+
+/** The plan of a session its record prepared and nothing ran yet: it starts under its own ID. */
+export const startingPlan = (own: {
+  readonly sessionId: string;
+  readonly continues?: string;
+}): SessionLaunchPlan => ({
+  sessionId: own.sessionId,
+  continuation: "start",
+  continues: own.continues,
+});
 
 /**
  * What the launch of `plan` names in `continues` for a session host that carries the conversation:
@@ -49,6 +66,7 @@ interface SessionLaunch {
     readonly workspaceId: string;
     readonly agentId: string | undefined;
   };
+  readonly mode: HostedConversationMode;
   /**
    * Whether a session runs, in any session host the launcher knows of: the launch's own, and the
    * one it continues.
@@ -72,8 +90,20 @@ interface SessionLaunch {
  * removed first. While that removal fails, or that session still runs, the session resumes instead
  * of rotating, so an agent's place never holds more than one record past the bound. A running
  * session, or one that never ran, keeps what it continues for a later launch.
+ *
+ * A session that starts where another ended starts with that one's context, also when an earlier
+ * launch of it never ran.
  */
 export async function planSessionLaunch(input: SessionLaunch): Promise<SessionLaunchPlan> {
+  const plan = await planContinuation(input);
+  const { continuation, continues } = plan;
+  if (continues === undefined || continuation === "resume") return plan;
+  const { workingDirectory } = input.session;
+  const from = { sessionId: continues, workingDirectory };
+  return { ...plan, context: await contextCarry(input.adapter, from, input.mode) };
+}
+
+async function planContinuation(input: SessionLaunch): Promise<SessionLaunchPlan> {
   const { adapter, session, carried } = input;
   const { sessionId } = session;
   const runs = input.runs(sessionId);

@@ -200,7 +200,9 @@ it("hands its signal to the concept and publication reads", async () => {
   const concepts = vi.spyOn(storeReader, "loadStoredConcepts");
   const publications = vi.spyOn(queryPublications, "readKnowledgeQueryPublications");
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal });
-  expect(concepts).toHaveBeenCalledWith(root, undefined, controller.signal, expect.any(Function));
+  expect(concepts).toHaveBeenCalledWith(root, undefined, controller.signal, {
+    known: expect.any(Function),
+  });
   expect(publications).toHaveBeenCalledWith(
     root,
     expect.any(Array),

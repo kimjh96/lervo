@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   RECORDED_READERS,
+  TEST_REACH,
   ciTestInclude,
   importedUnits,
   namedPackages,
@@ -65,6 +66,33 @@ describe("affected test selection (ADR-0725)", () => {
       testSelectionReason: "affected_units",
     });
     expect(select(["apps/ade/src/app.tsx"]).testUnits).toEqual(["apps/ade", "scripts/quality"]);
+  });
+
+  it("runs the changed units and the products for a head a landing verifies again (ADR-1159)", () => {
+    const near = (...paths) =>
+      selectCiTests({ eventName: "pull_request", paths, workspace, reach: TEST_REACH.change });
+    // The CLI is a product; knowledge, plugin, runtime and release wait for the landing.
+    expect(near("packages/core/src/index.ts")).toEqual({
+      testSelection: "affected",
+      testUnits: ["apps/cli", "packages/core", "scripts/quality"],
+      testSelectionReason: "changed_units",
+    });
+    // A product the change does not reach stays out.
+    expect(near("apps/ade/src/app.tsx").testUnits).toEqual(["apps/ade", "scripts/quality"]);
+    // What reads a changed document or release intent still runs.
+    expect(
+      near(".prettierignore", "docs/x.md", ".changes/minor-x.yaml", "apps/runtime/src/a.ts")
+        .testUnits,
+    ).toEqual([
+      "apps/runtime",
+      "packages/repository-knowledge-runtime/test/knowledge-output-format.test.ts",
+      "scripts/evaluation",
+      "scripts/quality",
+      "scripts/release",
+    ]);
+    // It never narrows a full selection.
+    expect(near("pnpm-lock.yaml", "packages/core/src/index.ts").testSelection).toBe("full");
+    expect(near("scripts/quality/ci-plan.mjs").testSelection).toBe("full");
   });
 
   it("selects a scripts directory that changed or names a selected package", () => {
@@ -156,6 +184,7 @@ describe("affected test selection (ADR-0725)", () => {
       "scripts/quality/lib/ci-change-classification.mjs",
       "scripts/quality/lib/main-red-marker.mjs",
       "scripts/quality/lib/main-guard.mjs",
+      "scripts/quality/lib/landing-queue.mjs",
     ])
       expect(select([path]).testSelectionReason, path).toBe("test_toolchain_changed");
   });

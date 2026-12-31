@@ -215,7 +215,6 @@ async function takeAnswer(
 ): Promise<number | null> {
   const { result } = pass;
   const stored = due[0]!;
-  if (asked.status === "stopped") return 0;
   if (asked.status === "deferred") {
     if (asked.reason === KNOWLEDGE_FOREGROUND_YIELD) {
       result.noGap += 1;

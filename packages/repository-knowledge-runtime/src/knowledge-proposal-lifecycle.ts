@@ -26,7 +26,8 @@ import { committedFiles, revision } from "./knowledge-store-view-git.js";
 import { isKnowledgeSetupPath, uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
-export const KNOWLEDGE_PROPOSAL_AGE_MS = 7 * 24 * 60 * 60_000;
+export const KNOWLEDGE_PROPOSAL_AGE_DAYS = 7;
+const KNOWLEDGE_PROPOSAL_AGE_MS = KNOWLEDGE_PROPOSAL_AGE_DAYS * 24 * 60 * 60_000;
 
 export type DocumentProposalDeclineReason = "out_of_scope" | "incorrect" | "superseded";
 
@@ -186,6 +187,41 @@ export function documentProposalOffered(
     itemId: proposal.itemId,
     sessionDigest,
   });
+}
+
+const OFFER_PAGE = 256;
+
+/**
+ * The proposals whose present content no session was shown. It reads the proposal events back to the
+ * oldest of them, so its cost follows what still waits, not the store's history.
+ */
+export function unshownDocumentProposals<
+  T extends Pick<TimedDocumentProposal, "proposalId" | "storedAt">,
+>(storage: Pick<KnowledgeStoreStorage, "events">, proposals: readonly T[]): T[] {
+  const unshown = new Map(proposals.map((proposal) => [proposal.proposalId, proposal]));
+  if (unshown.size === 0) return [];
+  const oldest = Math.min(...proposals.map(({ storedAt }) => Date.parse(storedAt)));
+  let beforeSeq: number | undefined;
+  for (;;) {
+    const page = storage.events.listNewestFirst!({
+      types: [EVENT],
+      limit: OFFER_PAGE,
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    });
+    for (const event of page) {
+      if (Date.parse(event.occurredAt) < oldest) return [...unshown.values()];
+      const offer = event.payload as { state?: string; proposalId?: string };
+      const proposal = unshown.get(offer.proposalId ?? "");
+      if (
+        offer.state === "offered" &&
+        proposal !== undefined &&
+        Date.parse(event.occurredAt) >= Date.parse(proposal.storedAt)
+      )
+        unshown.delete(proposal.proposalId);
+    }
+    if (page.length < OFFER_PAGE) return [...unshown.values()];
+    beforeSeq = page.at(-1)!.seq;
+  }
 }
 
 /**

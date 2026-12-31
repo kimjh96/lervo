@@ -1,3 +1,5 @@
+import { SESSION_START_SOURCES } from "@lervo/repository-knowledge";
+
 import type {
   ParsedPostToolBatchInput,
   ParsedPostToolUseInput,
@@ -8,7 +10,6 @@ import type {
 } from "./terminal-hook-contract.js";
 import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
 
-const SESSION_START_SOURCES = new Set(["startup", "resume", "clear", "compact"]);
 const PROMPT_MAXIMUM_LENGTH = 64 * 1024;
 
 /**
@@ -167,7 +168,8 @@ export function parseTerminalHookIngress(
       providerSessionId: parsed.session_id,
       // An unknown or missing source still starts an epoch, as a new session.
       source:
-        typeof parsed.source === "string" && SESSION_START_SOURCES.has(parsed.source)
+        typeof parsed.source === "string" &&
+        SESSION_START_SOURCES.some((source) => source === parsed.source)
           ? (parsed.source as ParsedSessionStartInput["source"])
           : "startup",
       ...subagentOf(parsed),

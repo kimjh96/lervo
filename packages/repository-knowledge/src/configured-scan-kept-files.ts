@@ -1,18 +1,25 @@
 import { resolve } from "node:path";
 
-import { loadProjectManifest } from "@lervo/project";
+import { loadProjectManifest, type DecisionTaxonomy } from "@lervo/project";
 
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
+import {
+  KeptConceptFiles,
+  readConceptRegistry,
+  type ConceptRegistryReading,
+} from "./concept-registry-reading.js";
+import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { documentPath } from "./document-layout-snapshot.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { isInstructionCatalogPath } from "./durable-instruction-catalog.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
+import { recordedGenerations, type RecordedGenerations } from "./recorded-generations.js";
+import { layoutTextReader } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
-import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { repositoryScanFingerprintHolds } from "./scan-fingerprint.js";
+import { scanFollowingChanges } from "./scan-following-changes.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import { scannedBytesCheck } from "./scanned-bytes.js";
@@ -21,76 +28,87 @@ import { StoredDocumentFacts } from "./stored-document-facts.js";
 import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
-  RepositoryKnowledgeScanOptions,
   RepositorySourceUnitIdentity,
   UnstoredPreparationCache,
 } from "./types.js";
 
 /**
- * Whether a plan or a lint reads this file's text from the scan: a document, an instruction, or a
- * file of an agent's artifacts. The one plan that asks any other file reads it itself, and only
- * when a document moves (`repository-layout-references.ts`).
+ * Whether a plan reads this file's text from the scan although its facts are kept: an instruction,
+ * a file of an agent's artifacts, or a document whose place follows its text. The one plan that
+ * asks any other file reads it itself, and only when a document moves
+ * (`repository-layout-references.ts`). Without a readable layout every document's text is held.
  */
-function readByPlans(path: string): boolean {
-  const kind = repositorySourceKindForPath(path);
-  return (
-    documentPath.test(path) ||
-    kind === "documentation" ||
-    kind === "instruction" ||
-    repositoryAgentArtifactForPath(path) !== undefined
-  );
+function readByPlans(taxonomy: DecisionTaxonomy | null): (path: string) => boolean {
+  const placedByText =
+    taxonomy === null
+      ? (path: string): boolean => documentPath.test(path)
+      : layoutTextReader(taxonomy);
+  return (path) =>
+    repositorySourceKindForPath(path) === "instruction" ||
+    repositoryAgentArtifactForPath(path) !== undefined ||
+    placedByText(path);
 }
 
-type ConfiguredScanOptions = Pick<RepositoryKnowledgeScanOptions, "supplementalSources">;
-
-async function configuredScanInput(root: string, options: ConfiguredScanOptions) {
+async function configuredScanInput(root: string) {
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
-  const [manifest, policy, generatedPaths] = await Promise.all([
+  const [manifest, policy, generations] = await Promise.all([
     loadProjectManifest(root),
     loadRepositoryKnowledgePolicy(root),
-    recordedGeneratedKnowledgePaths(root),
+    recordedGenerations(root),
   ]);
-  return {
+  const input = {
     repositoryRoot: root,
     projectId: manifest.projectId,
     policy,
-    generatedPaths,
-    ...(options.supplementalSources === undefined
-      ? {}
-      : { supplementalSources: options.supplementalSources }),
+    generatedPaths: generations.paths,
   };
+  return { input, generations };
 }
 
 /**
  * The configured scan of a repository for one command that inspects it and plans without applying.
  * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
- * own there, so one edit costs the reading and the parse of one file (ADR-1058). The plans still
- * read every document's text; what a lint asks of one comes from the kept facts (ADR-1081).
+ * own there, so one edit costs the reading and the parse of one file (ADR-1058). What the plans and
+ * the lint ask of an unchanged document comes from its kept facts (ADR-1081), so they are given
+ * `documentFacts` with the scan. It holds the repository alone: whoever judges citations is given
+ * the evidence apart (ADR-1177).
  */
-export async function scanConfiguredKeepingFiles(
-  repositoryRoot: string,
-  options: ConfiguredScanOptions = {},
-): Promise<{
+export async function scanConfiguredKeepingFiles(repositoryRoot: string): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
+  /** Absent when the registry cannot be read as a whole; each plan then reads it and says why. */
+  preparedConcepts: ConceptRegistryReading | undefined;
+  /** What Lervo's generations record; the scan leaves their paths out. */
+  generations: RecordedGenerations;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
   const root = resolve(repositoryRoot);
-  const input = await configuredScanInput(root, options);
+  const [{ input, generations }, { taxonomy }] = await Promise.all([
+    configuredScanInput(root),
+    loadDocumentLayoutContract(root),
+  ]);
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
-    const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
+    const readByAPlan = readByPlans(taxonomy);
+    const { scan, unstoredScanCaches } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
-      readByPlans,
-    );
+      observations: new RepositoryScanObservations(Date.now),
+      needsText: (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
+    });
     const { factsOf, snapshot } = kept.settle(scan.sources);
-    const unstoredFacts = await store.write([["document-facts", snapshot]]);
+    const conceptFiles = new KeptConceptFiles(await store.read("concept-files"), root, Date.now);
+    const preparedConcepts = await readConceptRegistry(root, conceptFiles).catch(() => undefined);
+    const unstoredFacts = await store.write([
+      ["document-facts", snapshot],
+      ["concept-files", preparedConcepts === undefined ? undefined : conceptFiles.snapshot()],
+    ]);
     return {
       scan,
       documentFacts: factsOf,
+      preparedConcepts,
+      generations,
       unstoredPreparationCaches: [...unstoredScanCaches, ...unstoredFacts],
     };
   });
@@ -119,25 +137,25 @@ async function scanConfiguredUnattended(
   stillHolds: CheckedKnowledgeSnapshot["stillHolds"];
 }> {
   const root = resolve(repositoryRoot);
-  const input = await configuredScanInput(root, {});
+  const { input } = await configuredScanInput(root);
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
-    const { scan, fingerprint } = await scanKeepingFileCaches(
+    const { scan, fingerprint } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
+      observations: new RepositoryScanObservations(Date.now),
       needsText,
-    );
+    });
     return {
       policy: input.policy,
       scan,
       stillHolds: async () => {
         if (fingerprint === null) return false;
         // An input that cannot be read now vouches for nothing, and the ID was already made.
-        const now = await configuredScanInput(root, {}).catch(() => null);
+        const now = await configuredScanInput(root).catch(() => null);
         return (
           now !== null &&
-          repositoryScanInputsDigest(now) === repositoryScanInputsDigest(input) &&
+          repositoryScanInputsDigest(now.input) === repositoryScanInputsDigest(input) &&
           (await repositoryScanFingerprintHolds(
             fingerprint,
             scannedBytesCheck(scan.sources, input.policy.publicationRoot),

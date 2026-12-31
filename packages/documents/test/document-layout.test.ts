@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createDocumentLayoutPermit,
   describeDocumentLayoutFinding,
+  documentLayoutFindings,
   evaluateDocumentLayout,
   validateDocumentLayoutPermit,
   type DocumentLayoutSnapshotEntry,
@@ -338,4 +339,40 @@ describe("projected document layout", () => {
       }),
     ).toBe(false);
   });
+});
+
+it("finds without an operation what it finds beside one that changes nothing", () => {
+  const snapshot = [
+    "a.md",
+    "b.md",
+    "c.md",
+    "x/a.md",
+    "y/a.md",
+    "z/q/a.md",
+    "z/r.mdx",
+    "code.ts",
+  ].map((path) => entry(`docs/${path}`));
+  const input = { snapshot, policy, roles: defaultRepositoryDocumentPolicy.roles };
+  const none = documentLayoutFindings({ ...input, operations: [] });
+  const same = documentLayoutFindings({
+    ...input,
+    operations: [{ operationId: "same", action: "update", path: "docs/x/a.md", contentHash: "h" }],
+  });
+  const findings = ({ observed, projected, blockers, advisories }: typeof none) => ({
+    observed,
+    projected,
+    blockers,
+    advisories: advisories.map((item) => ({ ...item, operationIds: [] })),
+  });
+  expect(findings(none)).toEqual(findings(same));
+  expect(none.observed).toEqual({
+    repositoryDocuments: 7,
+    directDocuments: { docs: 3, "docs/x": 1, "docs/y": 1, "docs/z": 1, "docs/z/q": 1 },
+    documentBearingChildDirectories: { ".": 1, docs: 3, "docs/z": 1 },
+  });
+  expect(none.advisories.map((item) => item.code)).toEqual([
+    "document_directory_file_capacity_exceeded",
+    "document_directory_child_capacity_exceeded",
+  ]);
+  expect(evaluateDocumentLayout({ ...input, operations: [] })).toMatchObject(none);
 });

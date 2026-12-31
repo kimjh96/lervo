@@ -8,8 +8,12 @@ const ports = vi.hoisted(() => ({
   recorded: vi.fn(),
   record: vi.fn(),
   bundle: vi.fn(),
+  left: vi.fn(),
 }));
-vi.mock("../src/checkout-bundle-refresh.js", () => ({ refreshCheckoutBundle: ports.bundle }));
+vi.mock("../src/checkout-bundle-refresh.js", () => ({
+  refreshCheckoutBundle: ports.bundle,
+  leftByKilledWrites: ports.left,
+}));
 vi.mock("../src/repository-health-prefetch.js", () => ({
   prefetchRepositoryHealth: ports.health,
 }));
@@ -39,7 +43,9 @@ let cache: string | null;
 beforeEach(() => {
   root += 1;
   cache = "sha256:before-commit";
-  ports.health.mockReset().mockResolvedValue({ revision: "sha256:after-commit", failure: null });
+  ports.health
+    .mockReset()
+    .mockResolvedValue({ repository: { revision: "sha256:after-commit" }, failure: null });
   ports.cached.mockReset().mockImplementation(async () => cache);
   ports.snapshot.mockReset().mockImplementation(async (_root: string, revision: string) => {
     cache = revision;
@@ -48,6 +54,7 @@ beforeEach(() => {
   ports.recorded.mockReset().mockResolvedValue({ current: true, recordedAt: new Date() });
   ports.record.mockReset().mockResolvedValue("recorded");
   ports.bundle.mockReset().mockResolvedValue({ status: "current" });
+  ports.left.mockReset().mockResolvedValue({ status: "left", folders: [] });
   tellBundleRefresh.mockReset();
   ports.head.mockReset().mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null });
 });
@@ -65,7 +72,10 @@ it("prefetches the prompt snapshot once a commit moved HEAD, reusing the health 
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(1);
   ports.head.mockReturnValue({ head: "ref", ref: ["2", "2"], packedRefs: null });
-  ports.health.mockResolvedValue({ revision: "sha256:second-commit", failure: null });
+  ports.health.mockResolvedValue({
+    repository: { revision: "sha256:second-commit" },
+    failure: null,
+  });
   await prefetchResidentProjections(checkout);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledTimes(2);
@@ -119,7 +129,7 @@ it("keeps a health failure visible and skips the scan without a readable HEAD", 
 // so the next prompt paid the full scan. The failure now comes after the scan started.
 it("starts the scan before reporting a health step that failed after publishing", async () => {
   const failure = new Error("unshown stops record not written");
-  ports.health.mockResolvedValueOnce({ revision: "sha256:after-commit", failure });
+  ports.health.mockResolvedValueOnce({ repository: { revision: "sha256:after-commit" }, failure });
   await expect(prefetchResidentProjections(`/fixture-${root}`)).rejects.toBe(failure);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledWith(`/fixture-${root}`, "sha256:after-commit");
@@ -202,15 +212,15 @@ it("leaves the lifecycle for a later refresh while a snapshot scan runs", async 
   await settle();
   cache = "sha256:after-commit";
   await prefetchResidentProjections(`/fixture-${root}`);
-  expect(ports.record).toHaveBeenCalledTimes(1);
   await settle();
+  expect(ports.record).toHaveBeenCalledTimes(1);
 });
 
 describe("the checkout's generated knowledge (ADR-1139)", () => {
   const checkout = () => `/fixture-${root}`;
   const moveTo = (revision: string) => {
     cache = revision;
-    ports.health.mockResolvedValue({ revision, failure: null });
+    ports.health.mockResolvedValue({ repository: { revision }, failure: null });
   };
   /** Refreshes after `minutes` more and answers how often the bundle was looked at so far. */
   const looksAfter = async (minutes: number) => {
@@ -256,6 +266,31 @@ describe("the checkout's generated knowledge (ADR-1139)", () => {
     expect(tellBundleRefresh.mock.calls).toEqual(
       [failed, ownerHold, blocked].map((refresh) => [checkout(), refresh]),
     );
+  });
+
+  it("tells what killed writes left, after the rebuild and also beside a current bundle", async () => {
+    const left = { status: "left", folders: [".lervo/state/knowledge/apply-1-a"] };
+    const rebuilt = { status: "rebuilt", files: 3 };
+    ports.left.mockImplementation(async () => {
+      expect(ports.bundle.mock.settledResults.at(-1)?.type).toBe("fulfilled");
+      return left;
+    });
+    expect(await looksAfter(0)).toBe(1);
+    ports.bundle.mockResolvedValueOnce(rebuilt);
+    moveTo("sha256:second");
+    expect(await looksAfter(60)).toBe(2);
+    expect(tellBundleRefresh.mock.calls).toEqual(
+      [left, rebuilt, left].map((news) => [checkout(), news]),
+    );
+  });
+
+  it("looks again within the hour's step when what killed writes left could not be read", async () => {
+    const unread = { status: "left_unread", code: "EACCES", detail: null };
+    ports.left.mockResolvedValueOnce(unread);
+    expect(await looksAfter(0)).toBe(1);
+    expect(await looksAfter(60)).toBe(2);
+    expect(await looksAfter(60)).toBe(2);
+    expect(tellBundleRefresh.mock.calls).toEqual([[checkout(), unread]]);
   });
 
   it("is not looked at when only the lifecycle has to be recorded again", async () => {

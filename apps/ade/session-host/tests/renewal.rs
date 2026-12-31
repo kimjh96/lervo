@@ -6,15 +6,16 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, Failure,
-    FailureCode, Launch, RoomDelivery, RunningTurns, StopHeard, StreamDecoder, TurnOutcome,
-    TurnReport,
+    CallSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall, Decoded,
+    DeliveredTurn, Failure, FailureCode, Launch, RoomDelivery, RunningTurns, StopHeard,
+    StreamDecoder, TurnOutcome, TurnReport,
 };
 use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
@@ -47,10 +48,18 @@ enum Prepares {
     OnceBusy,
     /// This session, with a program that is not there.
     NoProgram,
+    /// This session, whose conversation the core says a line in while the next run starts and the
+    /// disk takes nothing (`Upgraded::holds_the_disk`).
+    WhileTheDiskHolds,
     /// This session, whose next run starts once the file `go` is there. `starting` tells of the wait.
     StartsLate,
+    /// The same wait, and a next run that takes one turn, says so with the file `taking`, and goes on
+    /// once the file `take` is there.
+    TakesLate,
     /// The same wait before a program that is not there.
     FailsLate,
+    /// This session, whose first run is over only once the file `go` is there, however long that is.
+    EndsLate,
 }
 
 /// A core whose first launch of a session starts from settings that are outdated by now. Each
@@ -69,6 +78,44 @@ struct Upgraded {
     busy: Arc<AtomicBool>,
 }
 
+/// The line the core says while the next run starts.
+const LINE: &str = "work_mentions";
+
+impl Upgraded {
+    /// The file the host writes its turns to before it puts it in place. As a pipe, it holds the
+    /// writer until someone reads.
+    fn pipe(&self) -> PathBuf {
+        Layout::at(self.files.join("host"))
+            .turns
+            .with_extension("tmp")
+    }
+
+    /// Makes the host's next save wait, and says a line that is kept, because its session runs no
+    /// provider now, and that the next run shows.
+    fn holds_the_disk(&self) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(self.pipe())
+            .status();
+        assert!(made.unwrap().success());
+        self.calls.get().unwrap()(CoreCall::Notice(ConversationNotice {
+            session: SESSION.to_owned(),
+            code: LINE.to_owned(),
+            parameters: BTreeMap::new(),
+            created_at_ms: 1,
+        }));
+        // The start goes on once the line is kept.
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// Lets the disk take what waits: this reads the save that was held, and the next one finds
+    /// no pipe.
+    fn lets_the_disk_go(&self) {
+        let held = std::fs::File::open(self.pipe()).unwrap();
+        std::fs::remove_file(self.pipe()).unwrap();
+        std::thread::spawn(move || std::io::copy(&mut { held }, &mut std::io::sink()));
+    }
+}
+
 /// Answers each line it reads. `waits` answers once the file `go` is there, `leaves` says first that
 /// it left work in the background, `later` leaves some once its next start is prepared, and `lingers`
 /// makes it take a while to end once asked to.
@@ -82,12 +129,17 @@ while :; do
     later) (while [ ! -e "$FILES/preparing" ]; do sleep 0.05; done; echo holds) & ;;
     lingers) touch "$FILES/lingers" ;;
   esac
+  echo "run$RUN:$line" >> "$FILES/given"
   echo "run$RUN:$line"
 done
 "#;
 
 struct Lines {
     outdated: bool,
+    /// The file the end of its run waits for.
+    ends_after: Option<PathBuf>,
+    /// Where its run says that it takes its first turn, and looks for the word to go on.
+    takes_late: Option<PathBuf>,
     /// Whether a request opened it, whose answer is what tells of the settings.
     opened: bool,
     busy: Arc<AtomicBool>,
@@ -103,8 +155,22 @@ impl StreamDecoder for Lines {
         true
     }
 
+    async fn close(&mut self) -> Option<String> {
+        while self.ends_after.as_ref().is_some_and(|file| !file.exists()) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        None
+    }
+
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
         self.opened = true;
+        if let Some(files) = self.takes_late.take() {
+            std::fs::write(files.join("taking"), "").unwrap();
+            let deadline = tokio::time::Instant::now() + STEP;
+            while !files.join("take").exists() && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
         let bytes = format!("{text}\n").into_bytes();
         (bytes, vec![Decoded::Status(SessionEvent::TurnStarted)])
     }
@@ -146,7 +212,15 @@ impl Core for Upgraded {
     fn decoder(&self, launch: &Launch) -> Lines {
         let run = ("RUN".to_owned(), "1".to_owned());
         let first = launch.environment.contains(&run);
-        if !first && matches!(self.prepares, Prepares::StartsLate | Prepares::FailsLate) {
+        if !first && self.prepares == Prepares::WhileTheDiskHolds {
+            self.holds_the_disk();
+        }
+        if !first
+            && matches!(
+                self.prepares,
+                Prepares::StartsLate | Prepares::TakesLate | Prepares::FailsLate
+            )
+        {
             std::fs::write(self.files.join("starting"), "").unwrap();
             // The host asks for a decoder as it starts a run, which nothing else in it waits for.
             let deadline = std::time::Instant::now() + STEP;
@@ -158,6 +232,10 @@ impl Core for Upgraded {
         }
         Lines {
             outdated: first,
+            ends_after: (first && self.prepares == Prepares::EndsLate)
+                .then(|| self.files.join("go")),
+            takes_late: (!first && self.prepares == Prepares::TakesLate)
+                .then(|| self.files.clone()),
             opened: false,
             busy: Arc::clone(&self.busy),
             partial: Vec::new(),
@@ -442,6 +520,11 @@ impl Client {
         self.items("lervo_notice", "code").await
     }
 
+    /// Whether the conversation shows the line `code`.
+    async fn shows(&mut self, code: &str) -> bool {
+        self.notices().await.iter().any(|shown| shown == code)
+    }
+
     /// The `field` of each item of `kind`, oldest first.
     async fn items(&mut self, kind: &str, field: &str) -> Vec<String> {
         self.post(json!({"kind": "conversation.range", "requestId": "req_range", "sessionId": SESSION, "direction": "before", "limit": 50}))
@@ -637,19 +720,82 @@ async fn takes_what_comes_while_the_provider_ends_to_the_next_run() {
     served.end().await;
 }
 
-/// A provider that does not end when asked is killed, and what waited still goes to the next run.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kills_a_provider_that_does_not_end_and_starts_the_next() {
+/// The next run shows a line that was kept for it and saves that it did. What waited goes to it
+/// before that, so words that come while the disk is slow are not given first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn gives_what_waited_before_what_comes_while_a_save_waits() {
     let directory = tempfile::tempdir().unwrap();
-    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    let served = Served::start(directory.path(), Prepares::WhileTheDiskHolds).await;
     served.deliver("lingers", None);
     let mut client = Client::connect(&served.layout).await;
     client.hears_say("run1:lingers").await;
     served.deliver("two", Some(SESSION));
-    assert_eq!(
-        client.hears_say("run2:two").await,
-        ["run1:lingers", "run2:two"]
-    );
+    let asked = directory.path().join("asked");
+    until("the provider is asked to end", async || asked.exists()).await;
+    client.says("first").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    until("the next run is registered", async || {
+        let log = std::fs::read_to_string(&served.layout.diagnostics).unwrap_or_default();
+        log.matches("\"session.started\"").count() == 2
+    })
+    .await;
+    client.says("second").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    served.core.lets_the_disk_go();
+    client.hears_say("run2:two").await;
+    let said = client.hears_say("run2:second").await;
+    let place = |words: &str| said.iter().position(|text| text == words);
+    assert!(place("run2:first") < place("run2:second"), "{said:?}");
+    let shown = async || client.shows(LINE).await;
+    until("the kept line shows", shown).await;
+    served.end().await;
+}
+
+/// How often a busy machine may use up the 2 seconds between the kill and the end of a renewal's wait.
+const LATE_KILLS: usize = 2;
+
+/// A provider that does not end when asked is killed in time for the next run, which what waited goes
+/// to. A machine too busy for that is no fault of the kill, so another provider is asked then; a kill
+/// that always comes too late fails. The turn of a renewal that was late must not be lost either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kills_a_provider_that_does_not_end_and_starts_the_next() {
+    for late in 0..=LATE_KILLS {
+        let directory = tempfile::tempdir().unwrap();
+        let served = Served::start(directory.path(), Prepares::ThisSession).await;
+        served.deliver("lingers", None);
+        let mut client = Client::connect(&served.layout).await;
+        client.hears_say("run1:lingers").await;
+        served.deliver("two", Some(SESSION));
+        let renewals = served.renewals(1).await;
+        if renewals == ["renewed"] {
+            let said = client.hears_say("run2:two").await;
+            assert_eq!(said, ["run1:lingers", "run2:two"]);
+            served.end().await;
+            return;
+        }
+        assert_eq!(renewals, ["not_ended"], "after {late} late kills");
+        served.hears("returned:two:session_ended").await;
+        served.end().await;
+    }
+    panic!("no kill came in time for the next run");
+}
+
+/// The renewal waits no longer for a run that ends too late, and what waited is not lost with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_back_what_waited_when_the_provider_ends_too_late() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::EndsLate).await;
+    served.deliver("one", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:one").await;
+    served.deliver("two", Some(SESSION));
+    assert_eq!(served.renewals(1).await, ["not_ended"]);
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    served.hears("returned:two:session_ended").await;
+    // The core offers it again, and the agent joins with it as after any end.
+    served.deliver("two", Some(SESSION));
+    assert_eq!(client.hears_say("run3:two").await, ["run1:one", "run3:two"]);
     served.end().await;
 }
 
@@ -829,5 +975,130 @@ async fn says_in_the_next_run_that_a_stop_between_the_two_was_not_saved() {
         assert!(tokio::time::Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    served.end().await;
+}
+
+/// More than a session's queue holds, so the next run still takes them when more comes.
+const KEPT: usize = 80;
+
+/// Turns that come while the next run takes what was kept go behind it: a run that is there already
+/// was given them first (pli_f66a2b1c).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_what_was_kept_between_the_two_runs_before_what_comes_as_the_next_takes_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = directory.path();
+    let (served, mut client) = between_runs(files, Prepares::TakesLate, StopHeard::Saved).await;
+    let words: Vec<String> = (0..KEPT).map(|word| format!("word{word:02}")).collect();
+    for word in &words {
+        client.says(word).await;
+    }
+    // Answered after the host has the words.
+    client.said().await;
+    std::fs::write(files.join("go"), "").unwrap();
+    until("the next run takes a turn", async || {
+        files.join("taking").exists()
+    })
+    .await;
+    client.says("last").await;
+    served.deliver("three", Some(SESSION));
+    // Nothing tells of a turn that came too early, so this leaves it the time.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::write(files.join("take"), "").unwrap();
+    let given = || std::fs::read_to_string(files.join("given")).unwrap_or_default();
+    until("all of it is given", async || {
+        given()
+            .lines()
+            .filter(|line| line.starts_with("run2:"))
+            .count()
+            == KEPT + 3
+    })
+    .await;
+    let given = given();
+    let of = |ours: fn(&str) -> bool| -> Vec<&str> {
+        let next = given.lines().filter_map(|line| line.strip_prefix("run2:"));
+        next.filter(|words| ours(words)).collect()
+    };
+    assert_eq!(
+        of(|words| matches!(words, "two" | "three")),
+        ["two", "three"]
+    );
+    let owners: Vec<&str> = words.iter().map(String::as_str).chain(["last"]).collect();
+    assert_eq!(of(|words| !matches!(words, "two" | "three")), owners);
+    served.end().await;
+}
+
+/// The owner's message in the scenes below, by the number the interface asks for it with.
+const NUMBERED: &str = "msg_0000000000000000000000a1";
+
+/// The interface sends `owner` with its number, presses Stop when it `stops`, and ends unanswered.
+async fn sends_and_ends(mut client: Client, stops: bool) {
+    client
+        .post(json!({"kind": "session.send", "requestId": "req_send", "sessionId": SESSION, "text": "owner", "messageId": NUMBERED}))
+        .await;
+    // A page asked for on the same connection is answered after the host has the words.
+    client.said().await;
+    if stops {
+        client.stops().await;
+    }
+}
+
+/// The interface that comes after asks what became of the message while no run has it yet, and holds
+/// the answer once the file `go` let the host go on. The message was given to the agent if it was
+/// written, and only then.
+async fn learns(served: &Served, directory: &Path, outcome: &str) {
+    let mut client = Client::connect(&served.layout).await;
+    client
+        .post(json!({"kind": "message.check", "requestId": "req_check", "messageId": NUMBERED}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.join("go"), "").unwrap();
+    let heard = client
+        .heard(|message| message["requestId"] == "req_check")
+        .await;
+    assert_eq!(heard.last().unwrap()["outcome"], outcome);
+    // What waited beside it has its outcome too, so nothing is still on its way to the agent.
+    until("the turn beside it ends", async || {
+        let reports = served.core.reports.lock().unwrap();
+        reports.iter().any(|told| told.contains(":two"))
+    })
+    .await;
+    if outcome == "written" {
+        client.hears_say("run2:owner").await;
+    }
+    let said = client.said().await;
+    let given = said.iter().filter(|text| text.ends_with(":owner")).count();
+    assert_eq!(given, usize::from(outcome == "written"), "{said:?}");
+}
+
+/// An interface that ended with a message on its way asks for it by its number when it starts again.
+/// The host kept the message for the next run, so it knows of it before any run does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tells_a_new_interface_what_became_of_a_message_kept_between_the_two_runs() {
+    for (prepares, stops, outcome) in [
+        (Prepares::StartsLate, false, "written"),
+        (Prepares::FailsLate, false, "returned"),
+        (Prepares::StartsLate, true, "returned"),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let (served, client) = between_runs(directory.path(), prepares, StopHeard::Saved).await;
+        sends_and_ends(client, stops).await;
+        learns(&served, directory.path(), outcome).await;
+        served.end().await;
+    }
+}
+
+/// The same for a message that came while the first provider still ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tells_a_new_interface_what_became_of_a_message_kept_while_the_provider_ends() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("lingers", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:lingers").await;
+    served.deliver("two", Some(SESSION));
+    let asked = directory.path().join("asked");
+    until("the provider is asked to end", async || asked.exists()).await;
+    sends_and_ends(client, false).await;
+    learns(&served, directory.path(), "written").await;
     served.end().await;
 }

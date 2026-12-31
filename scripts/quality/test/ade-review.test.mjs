@@ -43,6 +43,7 @@ describe("ADE review checklist", () => {
     assert.match(row, /"ADE layout"/u);
     assert.match(row, /"ADE questions"/u);
     assert.match(row, /"ADE conversation"/u);
+    assert.match(row, /"ADE live-end"/u);
     assert.match(row, /"ADE reading"/u);
     assert.match(row, /"ADE motion"/u);
   });

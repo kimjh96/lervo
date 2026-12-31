@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
 import { hasRow } from "./row-begins";
+import { inRowOf, isSameItem, rowIn, type WindowItem } from "./row-names";
 import { unwritten } from "./shown-items";
 
 /**
@@ -18,7 +19,7 @@ export const PAGE_ITEMS = 100;
 
 /** A bounded, ordered slice of one conversation, and whether more exists on either side. */
 export interface ConversationWindow {
-  readonly items: readonly ConversationItem[];
+  readonly items: readonly WindowItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
@@ -41,6 +42,13 @@ export interface ConversationWindow {
    */
   readonly arrivedLater?: string;
   /**
+   * Until when a window that says more exists later holds all its session said, when that is past
+   * its last item: the time of the first item it did not take, or of the newest row shown as the
+   * connection that brought its items was lost. The other sessions' rows show up to there
+   * (`timelineSpan`).
+   */
+  readonly heldUntil?: number;
+  /**
    * The whole text of each item streamed text grew, by item ID. It stands beside `items`, which
    * stay the same while an agent writes, so what is worked out from the rows (their order, their
    * speakers, the list's layout) waits for a row to arrive or change, whatever the window holds
@@ -56,22 +64,35 @@ export interface ConversationWindow {
    * when that read fails (`applyAttachFailed`).
    */
   readonly attaching?: true;
+  /**
+   * How often the session's index moved its items under this window (`moved-index.ts`). From the
+   * first time on, an item that joins gets a row name of its own (`rowIn`), because its ID may name
+   * the row of a message that moved.
+   */
+  readonly moves?: number;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
 
+/**
+ * The window's rows with what `incoming` changes of them, and the items of it that are new. While
+ * the window does not reach a live end it is attached to, a session host that started again may
+ * have given an ID to another message: that one is new, and the row it would take stays.
+ */
 function replaceKnown(
-  items: readonly ConversationItem[],
+  window: ConversationWindow,
   incoming: readonly ConversationItem[],
-): { items: ConversationItem[]; fresh: ConversationItem[] } {
+): { items: WindowItem[]; fresh: WindowItem[] } {
+  const settles = !window.hasLater && window.attaching !== true;
   // By the few that come, not by all the window holds: an index of those was made for each arrival.
   const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
-  const next = items.map((item) => {
+  const items = window.items.map((item) => {
     const newer = fresh.get(item.itemId);
+    if (newer === undefined || !(settles || isSameItem(item, newer))) return item;
     fresh.delete(item.itemId);
-    return newer ?? item;
+    return inRowOf(item, newer);
   });
-  return { items: next, fresh: [...fresh.values()] };
+  return { items, fresh: [...fresh.values()].map((item) => rowIn(window.moves, item)) };
 }
 
 /**
@@ -88,7 +109,13 @@ export function settled(window: ConversationWindow): ConversationWindow {
   return { ...rows, items };
 }
 
-type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean };
+type Page = {
+  items: readonly ConversationItem[];
+  hasEarlier: boolean;
+  hasLater: boolean;
+  /** Given by a page that holds all its session said until it was landed (`page-reader.ts`). */
+  throughSequence?: number | undefined;
+};
 
 /**
  * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
@@ -118,15 +145,16 @@ export function applyPage(
 ): ConversationWindow {
   if (side === "latest")
     return trim({
-      items: page.items.map(shownItem),
+      items: page.items.map((item) => rowIn(window.moves, shownItem(item))),
       hasEarlier: page.hasEarlier,
       hasLater: page.hasLater,
       ...(window.attaching === true ? { attaching: true } : {}),
+      ...(window.moves === undefined ? {} : { moves: window.moves }),
     });
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const rows = settled(window);
-  const { items, fresh } = replaceKnown(rows.items, page.items);
+  const { items, fresh } = replaceKnown(rows, page.items);
   if (side === "after") return trim(afterPage(rows, [...items, ...fresh], page));
   return beforePage(rows, [...fresh, ...items], page);
 }
@@ -139,7 +167,7 @@ export function applyPage(
  */
 function beforePage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   return { ...window, items, hasEarlier: page.hasEarlier, readBack: true };
@@ -152,7 +180,7 @@ function beforePage(
  */
 function afterPage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   const { arrivedLater, ...rest } = window;
@@ -164,10 +192,24 @@ function afterPage(
 
 /**
  * Marks that the window's session is being attached to again, until `applyLatest`. An empty window
- * has no row a new item could wrongly follow, and one with more later joins none anyway.
+ * has no row a new item could wrongly follow, and one with more later joins none anyway. One that
+ * is marked already keeps until when it held all: it heard nothing since.
  */
-export function applyAttaching(window: ConversationWindow): ConversationWindow {
-  return window.items.length === 0 || window.hasLater ? window : { ...window, attaching: true };
+export function applyAttaching(
+  window: ConversationWindow,
+  /**
+   * When the newest row the conversation shows was said, if the window heard its session until the
+   * connection was lost. One that fell behind on a connection that went on held less than that.
+   */
+  shownUntil?: number,
+): ConversationWindow {
+  if (window.items.length === 0 || window.hasLater || window.attaching === true) return window;
+  const { heldUntil: _before, ...rest } = window;
+  return {
+    ...rest,
+    attaching: true,
+    ...(shownUntil === undefined ? {} : { heldUntil: shownUntil }),
+  };
 }
 
 /**
@@ -204,7 +246,7 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   const last = window.items.at(-1);
   if (last === undefined) return applyPage(window, page, "latest");
   const rows = settled(window);
-  const { items } = replaceKnown(rows.items, page.items);
+  const { items } = replaceKnown(rows, page.items);
   if (rows.hasLater && rows.attaching !== true) return { ...rows, items };
   const { attaching: _read, arrivedLater, ...rest } = rows;
   const waiting =
@@ -217,10 +259,39 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
       hasLater: rows.hasLater || waiting || page.items.length > 0,
       ...(arrivedLater === undefined ? {} : { arrivedLater }),
     };
-  const after = page.items.slice(joined + 1).map(shownItem);
+  const after = page.items.slice(joined + 1).map((item) => rowIn(rows.moves, shownItem(item)));
   const next = atLiveEnd({ ...rest, hasLater: false }, items, after);
   if (waiting) return { ...next, hasLater: true, arrivedLater };
   return page.hasLater ? { ...next, hasLater: true } : next;
+}
+
+/**
+ * Applies the newest page for whoever reads the window. A person at the live end follows it, so when
+ * the session said more than a page meanwhile the window starts anew at that page. One who stands
+ * away from it keeps the rows they read, and the window says that more exists later (`applyLatest`).
+ * The lead's window and every joined agent's take the same one of the two: with one at its old end
+ * and another at its newest page, the conversation has no time it could show whole (Orin,
+ * pli_2fe1f9e7).
+ */
+export function followLatest(window: ConversationWindow, page: Page): ConversationWindow {
+  const last = window.items.at(-1);
+  const follows = window.readBack !== true && (!window.hasLater || window.attaching === true);
+  const reached =
+    last === undefined ||
+    page.items.length === 0 ||
+    page.items.some(({ itemId }) => itemId === last.itemId);
+  if (!follows || reached) return applyLatest(window, page);
+  const { moves, arrivedLater } = window;
+  const newest = applyPage(
+    moves === undefined ? emptyWindow : { ...emptyWindow, moves },
+    page,
+    "latest",
+  );
+  // A page that names its sequence holds what was heard, or starts past it. Any other can have been
+  // read before an item that was heard meanwhile.
+  const whole = page.throughSequence !== undefined || arrivedLater === undefined;
+  if (whole || page.items.some(({ itemId }) => itemId === arrivedLater)) return newest;
+  return { ...newest, hasLater: true, arrivedLater };
 }
 
 /**
@@ -232,7 +303,7 @@ export function applyAppended(
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
   const rows = settled(window);
-  const { items, fresh } = replaceKnown(rows.items, incoming);
+  const { items, fresh } = replaceKnown(rows, incoming);
   return atLiveEnd(rows, items, fresh);
 }
 
@@ -262,8 +333,8 @@ export function applyReaderAtLiveEnd(
  */
 function atLiveEnd(
   window: ConversationWindow,
-  items: ConversationItem[],
-  fresh: readonly ConversationItem[],
+  items: WindowItem[],
+  fresh: readonly WindowItem[],
 ): ConversationWindow {
   const newest = fresh.at(-1);
   if (newest === undefined) return { ...window, items };
@@ -273,7 +344,8 @@ function atLiveEnd(
   const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
   if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };
   const joined = [...items, ...fresh.slice(0, room)];
-  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
+  const heldUntil = (fresh[room] ?? newest).createdAtMs;
+  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId, heldUntil };
 }
 
 /**
@@ -286,6 +358,8 @@ export function applyDelta(
   itemId: string,
   text: string,
 ): ConversationWindow {
+  // It grows an item the window did not take, whose ID may name another one here.
+  if (window.attaching === true && window.arrivedLater === itemId) return window;
   // A reply that grows stands at or near the window's end.
   const at = window.items.findLastIndex((held) => held.itemId === itemId);
   const item = window.items[at];

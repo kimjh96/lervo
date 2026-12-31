@@ -1,8 +1,14 @@
 // A repository whose knowledge moved to the store, and the view its upkeep works in.
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
+import {
+  applyDurableKnowledgeOperations,
+  canonicalJson,
+  knowledgeMaterializationTransactionRoot,
+  sha256,
+} from "@lervo/repository-knowledge";
+import { expect } from "vitest";
 
 import { convergenceDelegationPlanHash } from "../src/delegation-contract.js";
 import {
@@ -36,6 +42,7 @@ export const GUIDE_MOVE = new Map([
   [LAYOUT_MOVED, sha256(GUIDE)],
 ]);
 export const BRIDGE = ".lervo/knowledge/instruction-bridges/claude.json";
+const HALF_WRITTEN = record("half written");
 export const now = () => new Date("2026-12-02T09:00:00.000Z");
 
 export const INTEGRATION_REF = "refs/heads/lervo/knowledge-integration";
@@ -177,4 +184,41 @@ export const guideIn = (location: { viewRoot: string }) =>
 export async function commitGuide(root: string, text: string): Promise<void> {
   await write(root, "docs/guide.md", text);
   git(root, "commit", "--quiet", "-am", "docs: edit the guide");
+}
+
+/** Stops a write in the view after its first file is in place, as a killed process does. */
+export async function stopAWrite(
+  viewRoot: string,
+  before: string | null = record("1"),
+): Promise<void> {
+  await expect(
+    applyDurableKnowledgeOperations({
+      repositoryRoot: viewRoot,
+      projectId: "prj_store_fixture",
+      planId: `kstruct_${"0".repeat(24)}`,
+      operations: [
+        {
+          path: RECORD,
+          ownership: "user",
+          action: before === null ? "create" : "update",
+          mediaType: "application/yaml",
+          ...(before === null ? {} : { expectedCurrentHash: sha256(before) }),
+          content: HALF_WRITTEN,
+          desiredHash: sha256(HALF_WRITTEN),
+        },
+      ],
+      receipt: {},
+      recordApplied: () => undefined,
+      failureInjector: (phase) => (phase === "published:0" ? "interrupt" : undefined),
+    }),
+  ).rejects.toThrow();
+  expect(await readFile(join(viewRoot, RECORD), "utf8")).toBe(HALF_WRITTEN);
+}
+
+/** Leaves the record of a write stopped by `stopAWrite` unreadable, so nothing can settle it. */
+export async function breakWriteRecord(viewRoot: string): Promise<void> {
+  const place = knowledgeMaterializationTransactionRoot(viewRoot);
+  const records = (await readdir(place)).filter((name) => name.endsWith(".json"));
+  expect(records).toHaveLength(1);
+  await writeFile(join(place, records[0]!), "{broken");
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
+import { releaseFreshnessResults } from "../src/freshness-result-release.js";
 import type { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { listFreshnessCandidates, writeFreshnessCandidate } from "../src/freshness-state-store.js";
 import {
@@ -122,6 +123,39 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
     await f.cycle(minutesAhead(3));
     expect(await f.cycle(minutesAhead(4))).toEqual({ status: "unchanged" });
   });
+
+  it(
+    "makes an applied edit again once the view's files went back without it",
+    { timeout: 120_000 },
+    async () => {
+      store.view = true;
+      const f = await setup();
+      const base = (await f.git(["rev-parse", "HEAD"])).trim();
+      await f.cycle(minutesAhead(1));
+      await f.cycle(minutesAhead(2));
+      expect(await f.read("README.md")).toBe(EDITED);
+      const now = new Date(minutesAhead(3));
+      await releaseFreshnessResults({ storage: f.storage, paths: ["docs/other.md"], now });
+      expect(await listFreshnessCandidates(f.root)).toEqual([
+        expect.objectContaining({ state: "applied" }),
+      ]);
+      await releaseFreshnessResults({ storage: f.storage, paths: ["README.md"], now });
+      await f.git(["checkout", "--quiet", "--detach", "--force", base]);
+      expect(await f.read("README.md")).toBe(README);
+      await f.cycle(minutesAhead(4));
+      await f.cycle(minutesAhead(5));
+      expect(await f.read("README.md")).toBe(EDITED);
+      expect(
+        (await listFreshnessCandidates(f.root)).map(({ state, appliedHash }) => [
+          state,
+          appliedHash === null,
+        ]),
+      ).toEqual([
+        ["applied", false],
+        ["superseded", true],
+      ]);
+    },
+  );
 
   it(
     "applies an agreed edit that an earlier version returned to a suggestion",

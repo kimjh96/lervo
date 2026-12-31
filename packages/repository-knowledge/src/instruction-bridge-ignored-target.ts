@@ -4,6 +4,7 @@
 import { createKnowledgeMigrationPlanForScan } from "./compiler.js";
 import { heldConceptFiles, heldConceptRegistryItems } from "./concept-registry-holds.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
+import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { gitIgnoreObservation } from "./git-ignored-status.js";
 import {
   bridgeConceptChanges,
@@ -18,7 +19,7 @@ import {
   type InstructionBridgeProfile,
 } from "./instruction-bridge-record.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import type { loadStoredConcepts } from "./store-reader.js";
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -73,11 +74,12 @@ export async function planForIgnoredBridgeTarget(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
-  storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>;
+  documentFacts: DocumentTextFactsReader | undefined;
+  registry: ConceptRegistryReading;
   profile: InstructionBridgeProfile;
   canonical: BridgeCanonical;
 }): Promise<KnowledgeInstructionBridgePlan> {
-  const { root, policy, scan, storedConcepts, profile, canonical } = input;
+  const { root, policy, scan, registry, profile, canonical } = input;
   const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
   const removal = await recordRemoval(root, bridgeRecordPath, bridgeId);
   const structuralOperations =
@@ -87,12 +89,15 @@ export async function planForIgnoredBridgeTarget(input: {
           await createKnowledgeMigrationPlanForScan({
             repositoryRoot: root,
             scan,
+            documentFacts: input.documentFacts,
             mode: "refresh",
-            heldOutputPaths: heldConceptFiles(await heldConceptRegistryItems(root, storedConcepts)),
+            heldOutputPaths: heldConceptFiles(
+              await heldConceptRegistryItems(root, registry.concepts),
+            ),
           }),
         );
   const operations = removal === null ? [] : [...structuralOperations, removal];
-  const concepts = await bridgeConceptChanges(root, storedConcepts, structuralOperations);
+  const concepts = await bridgeConceptChanges(root, registry, structuralOperations);
   const operationId = stableId("kinstop", {
     projectId: scan.projectId,
     profile,

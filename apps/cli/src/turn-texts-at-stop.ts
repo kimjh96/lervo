@@ -12,6 +12,7 @@ import { readTurnTranscript } from "@lervo/repository-knowledge-runtime";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import { transcriptOwnStart } from "./transcript-own-start.js";
 import { turnPromptStart } from "./turn-prompt-start.js";
 
 export interface TurnTextsInput {
@@ -24,18 +25,23 @@ export interface TurnTextsInput {
 
 /**
  * Where the turn starts in its transcript: where the turn this prompt came inside of started
- * (`judgeFrom`), the marker's position, or the start of a transcript the provider created during the turn, as for a session's first prompt (`transcriptAbsent`).
+ * (`judgeFrom`), the marker's position, or the session's first own
+ * line in a transcript the provider created during the turn, as for a session's first prompt
+ * (`transcriptAbsent`).
  */
-function turnStart(
+async function turnStart(
+  provider: TerminalIntegrationProvider,
   marker: OpenTerminalTurn,
   transcriptPath: string | undefined,
-): { path: string; offset: number } | null {
+): Promise<{ path: string; offset: number } | null> {
   const inside = marker.turnOpenedAt === undefined ? undefined : marker.judgeFrom;
   const recorded = inside ?? marker.transcript;
   if (recorded) return recorded;
   const created = marker.transcriptAbsent;
   if (created === undefined || transcriptPath === undefined) return null;
-  return resolve(transcriptPath) === created ? { path: created, offset: 0 } : null;
+  if (resolve(transcriptPath) !== created) return null;
+  const offset = await transcriptOwnStart(provider, created);
+  return offset === null ? null : { path: created, offset };
 }
 
 /**
@@ -64,7 +70,9 @@ export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly s
     terminalProviderSessionDigest(input.provider, input.providerSessionId),
   );
   const start =
-    marker === null ? await promptStart(input) : turnStart(marker, input.transcriptPath);
+    marker === null
+      ? await promptStart(input)
+      : await turnStart(input.provider, marker, input.transcriptPath);
   if (start === null) return null;
   const read = await readTurnTranscript(reading, input.transcriptPath ?? start.path, start.offset);
   if (read === null) return null;

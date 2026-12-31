@@ -22,6 +22,12 @@ export interface WrittenCheckInput {
   executionRoot: string;
   provider: "claude" | "codex";
   providerSessionId: string;
+  /**
+   * The session only passed through the checkout, so what a commit there broke is recorded for the
+   * next call that runs there, and this session is not asked about it. Absent where it stands or
+   * committed.
+   */
+  passing?: boolean;
 }
 
 export interface WrittenAskPorts {

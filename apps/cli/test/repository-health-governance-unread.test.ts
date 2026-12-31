@@ -26,6 +26,6 @@ it("still publishes health when the turn checks cannot be opened or moved aside"
 
   const result = await prefetchRepositoryHealth(root);
 
-  expect(result.revision).not.toBeNull();
+  expect(result.repository.revision).not.toBeNull();
   expect(result.failure).toBeNull();
 });

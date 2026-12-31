@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_34154703ea1ac69314155de7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tell a running turn the results that come back under the record it works on, such as a review that sends a commit back."

@@ -2,10 +2,10 @@ import {
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
   withKeptGitHistory,
+  type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
-  type RepositorySupplementalSource,
   type UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
@@ -21,24 +21,27 @@ export type KeepReadings = (unstored: readonly UnstoredPreparationCache[]) => vo
 
 interface InspectionReadings {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
 }
 
-/** The scan every step takes, and with kept readings what its documents came to (ADR-1081). */
+/** The scan every step takes, and with kept readings what its documents came to (ADR-1081) and
+ * the concept registry they all ask (ADR-1107). */
 interface InspectionScanReading {
   scan: InspectionScan;
   documentFacts?: NonNullable<RepositoryKnowledgeLintOptions["documentFacts"]>;
+  preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
+  generations?: RecordedGenerations;
 }
 
 export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
-  const { root, supplementalSources, keepReadings } = input;
+  const { root, keepReadings } = input;
   if (keepReadings === undefined)
-    return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
-  const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
+    return { scan: (await scanConfiguredRepositoryKnowledge(root)).scan };
+  const kept = await scanConfiguredKeepingFiles(root);
   keepReadings(kept.unstoredPreparationCaches);
-  return { scan: kept.scan, documentFacts: kept.documentFacts };
+  const { scan, documentFacts, preparedConcepts, generations } = kept;
+  return { scan, documentFacts, preparedConcepts, generations };
 }
 
 /**

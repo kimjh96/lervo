@@ -299,12 +299,10 @@ export async function runDocumentFreshnessCycle(input: {
     evidenceRecovery: activeEvidenceRecovery(recovery, recoveryKeys, replaced, MAXIMUM_FIRST_SEEN),
     debt,
     zeroSuccessHold,
-    // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
-    suspicionQueue: observation.suspicionQueue,
-    codeNames: observation.codeNames,
+    ...observationHealth(observation),
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
-    ...activePageAnswers(state.pageAnswers, ordered),
+    ...activePageAnswers(state.pageAnswers, asked),
     ...(state.turns === undefined ? {} : { turns: state.turns }),
   };
   const payload = {
@@ -352,6 +350,7 @@ import {
   deferredWithoutProgress,
   freshnessDebtSummary,
   nothingLeftToRun,
+  observationHealth,
   stageFence,
   prioritizeCommittedFindings,
   summarize,

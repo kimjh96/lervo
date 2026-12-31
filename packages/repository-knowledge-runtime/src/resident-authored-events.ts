@@ -31,7 +31,7 @@ export const RESIDENT_AUTHORED_EVENT_TYPES: readonly string[] = Object.freeze([
  *
  * - context, execution, document load, and resource usage records: read by no stage that makes work;
  * - terminal turn, context, session, and skill records: a turn's work is queued in the terminal skill
- *   and owner-turn capture queues, and practice usage is read once a day through `practiceDue`;
+ *   and owner-turn capture queues;
  * - mentions, agent and workstream snapshots, application workspaces, and plan items: projections and
  *   prompt input only;
  * - assignment records: read inside a claimed convergence stage, whose work is the knowledge outbox,

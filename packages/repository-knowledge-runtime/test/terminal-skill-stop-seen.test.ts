@@ -11,7 +11,9 @@ import {
   readOwnerTurnStepFailures,
 } from "../src/owner-turn-step-failures.js";
 import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
+import { observeTerminalSkillsUnlessUpgradeWaits } from "../src/terminal-skill-observation.js";
 import { TERMINAL_SKILL_QUEUE } from "../src/terminal-skill-queue.js";
+import type { KeptFindings, KnowledgeWorkerCycleInput } from "../src/worker-cycle-contract.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
@@ -51,18 +53,15 @@ async function stopped() {
   const before = new Date(Date.now() - 60_000);
   await utimes(resolve(f.root, BROKEN), before, before);
   await writeFile(resolve(f.root, STATE, "set-aside"), "");
-  return {
-    root: f.root,
-    cycle: () =>
-      runAutonomousKnowledgeWorker({
-        storage: f.storage,
-        workerId: "resident",
-        provider: "claude",
-        executable: f.executable,
-        admissionDirectory: f.admissionDirectory,
-        owner: async () => waiting,
-      }),
+  const input: KnowledgeWorkerCycleInput = {
+    storage: f.storage,
+    workerId: "resident",
+    provider: "claude",
+    executable: f.executable,
+    admissionDirectory: f.admissionDirectory,
+    owner: async () => waiting,
   };
+  return { root: f.root, input, cycle: () => runAutonomousKnowledgeWorker(input) };
 }
 
 it("keeps why the queue stopped until a later cycle reads it", { timeout: 60_000 }, async () => {
@@ -113,14 +112,17 @@ it(
 );
 
 it("says that the worker lock failed, and goes on", { timeout: 60_000 }, async () => {
-  const { root, cycle } = await stopped();
+  const { root, input, cycle } = await stopped();
   // An owner that names no process, past the time a writer may take to finish its line.
   const lock = resolve(root, ".lervo/state/knowledge-worker.lock");
   await writeFile(lock, "nobody\n");
   const before = new Date(Date.now() - 60_000);
   await utimes(lock, before, before);
-  expect(await cycle()).toMatchObject({
-    status: "waiting_owner",
-    terminalSkillsUnkept: "The knowledge worker lock owner is invalid. (worker lock)",
-  });
+  const kept: KeptFindings = {};
+  expect(await observeTerminalSkillsUnlessUpgradeWaits(input, kept)).toBe(true);
+  expect(kept.terminalSkillsUnkept).toBe(
+    "The knowledge worker lock owner is invalid. (worker lock)",
+  );
+  // The owner-turn work after it needs the same lock (ADR-1149), so the cycle ends with that error.
+  await expect(cycle()).rejects.toThrow("The knowledge worker lock owner is invalid.");
 });

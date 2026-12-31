@@ -71,7 +71,13 @@ describe("structural publication evidence boundary", () => {
         scan.units.filter((unit) => unit.unitKind === "event" || unit.unitKind === "verification"),
       ).toHaveLength(count);
       scans.push(scan);
-      plans.push(await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan }));
+      plans.push(
+        await createKnowledgeMigrationPlanForScan({
+          repositoryRoot: root,
+          scan,
+          documentFacts: undefined,
+        }),
+      );
     }
     expect(new Set(scans.map((scan) => scan.snapshotId)).size).toBe(3);
     expect(publications(plans[1]!)).toEqual(publications(plans[0]!));
@@ -95,7 +101,13 @@ describe("structural publication evidence boundary", () => {
             ? { status: "observed", content: `${"b".repeat(40)}\n` }
             : { status: "unavailable", reason: "git_head_unavailable" },
       });
-      plans.push(await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan }));
+      plans.push(
+        await createKnowledgeMigrationPlanForScan({
+          repositoryRoot: root,
+          scan,
+          documentFacts: undefined,
+        }),
+      );
     }
     expect(publications(plans[1]!)).toEqual(publications(plans[0]!));
     await writeFile(resolve(root, "README.md"), "# Changed source\n\nDifferent canonical bytes.\n");
@@ -104,7 +116,11 @@ describe("structural publication evidence boundary", () => {
       projectId,
       policy: defaultRepositoryKnowledgePolicy,
     });
-    const changed = await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan });
+    const changed = await createKnowledgeMigrationPlanForScan({
+      repositoryRoot: root,
+      scan,
+      documentFacts: undefined,
+    });
     expect(publications(changed)).not.toEqual(publications(plans[0]!));
   });
 
@@ -135,10 +151,18 @@ describe("structural publication evidence boundary", () => {
       Object.keys(limits).length > 0,
     );
 
-    const plan = await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan: bare });
+    const plan = await createKnowledgeMigrationPlanForScan({
+      repositoryRoot: root,
+      scan: bare,
+      documentFacts: undefined,
+    });
 
     expect(
-      await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan: windowed }),
+      await createKnowledgeMigrationPlanForScan({
+        repositoryRoot: root,
+        scan: windowed,
+        documentFacts: undefined,
+      }),
     ).toEqual(plan);
   });
 

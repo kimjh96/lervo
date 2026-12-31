@@ -1,0 +1,9 @@
+.group {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.group[data-alone] {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}

@@ -14,11 +14,25 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* What the sidebar holds keeps the open width and its place, so only the edge moves over it as the
+   sidebar folds or opens, and no line wraps or slides (pli_1ac20978). */
+.inside {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: calc(var(--layout-sidebar-width) - 1px);
+  min-height: 0;
+}
+
 /* A narrow or zoomed window narrows the workspace list instead of hiding it, so navigation never
    disappears and the window controls keep the list's strip. */
 @media (width < 760px) {
   .sidebar {
     width: var(--layout-sidebar-min-width);
+  }
+
+  .inside {
+    width: calc(var(--layout-sidebar-min-width) - 1px);
   }
 }
 
@@ -26,4 +40,12 @@
 .sidebar[data-folded] {
   width: 0;
   border-inline-end-color: transparent;
+}
+
+/* It closes over the main area, which already has the whole window. */
+.sidebar[data-over] {
+  position: absolute;
+  z-index: var(--stack-dock);
+  inset-block: 0;
+  inset-inline-start: 0;
 }

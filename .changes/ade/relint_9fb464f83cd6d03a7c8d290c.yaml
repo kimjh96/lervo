@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9fb464f83cd6d03a7c8d290c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message that arrives while you read a little above the end now opens its space as it fades in, so the messages under it no longer jump down in one frame."

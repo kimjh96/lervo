@@ -1,4 +1,7 @@
+/* It takes no space, so nothing slides as it leaves (ADE motion, "Launch"). */
 .wait {
-  margin-block: var(--space-12) 0;
-  margin-inline: var(--space-10);
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline: calc(var(--space-10) + var(--space-10));
+  pointer-events: none;
 }

@@ -181,6 +181,41 @@ describe("ADR-1066 removed code names in freshness status", () => {
   });
 });
 
+describe("ADR-1152 absent paths and history in freshness status", () => {
+  const line = (pathHistory: DocumentFreshnessStatusReport["pathHistory"]) =>
+    formatDocumentFreshnessStatus({ ...status(undefined), pathHistory })
+      .split("\n")
+      .find((text) => text.startsWith("absent paths"));
+
+  it.each([
+    [null, "not observed in the last cycle"],
+    [{ status: "read", waitingDocuments: 0 }, "compared with the whole history"],
+    [
+      { status: "reading", waitingDocuments: 1 },
+      "the history is not read to its end yet, and the next check reads on · 1 document waits and is not judged",
+    ],
+    [
+      { status: "shallow", waitingDocuments: 0 },
+      "this clone holds only part of the history, so each of them counts as removed",
+    ],
+    [
+      {
+        status: "unavailable",
+        reasonCode: "freshness_path_history_unreadable",
+        detail: "git_timed_out",
+        waitingDocuments: 3,
+      },
+      "freshness_path_history_unreadable · Lervo could not read the history (git_timed_out), so it does not know which of them were ever there, and the next check asks again · 3 documents wait and are not judged",
+    ],
+  ] as const)("says how far history was read (%o)", (history, text) => {
+    expect(line(history)).toBe(`absent paths that documents name: ${text}`);
+  });
+
+  it("says nothing for a cycle an older version recorded", () => {
+    expect(line(undefined)).toBeUndefined();
+  });
+});
+
 describe("ADR-1070 evidence gaps in freshness status", () => {
   const recovering = (gapCounts: Record<string, number>) =>
     formatDocumentFreshnessStatus({
@@ -248,5 +283,47 @@ describe("ADR-1070 documents that are not judged for their names", () => {
       /^documents not judged for their names: freshness_unjudged_names_unreadable · .* unknown \(not a git repository\) · fix what Git reports, then run lervo knowledge freshness status again$/mu,
     );
     expect(text([])).not.toContain("documents not judged for their names");
+  });
+});
+
+describe("cut-off background writes in freshness status", () => {
+  const line = (viewRecoveries: DocumentFreshnessStatusReport["viewRecoveries"]) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      ...(viewRecoveries && { viewRecoveries }),
+    })
+      .split("\n")
+      .find((text) => text.includes("store view"));
+
+  it("counts what was settled and what was reset, and stays quiet when none stopped", () => {
+    const said = line({
+      status: "read",
+      recoveries: {
+        schemaVersion: 1,
+        settled: 2,
+        reset: 1,
+        last: {
+          at: "2026-12-30T14:00:00.000Z",
+          outcome: "reset",
+          reason: "knowledge_recovery_invalid",
+        },
+      },
+    });
+    expect(said).toContain("2");
+    expect(said).toContain("knowledge_recovery_invalid");
+    expect(line({ status: "none" })).toBeUndefined();
+    expect(line(undefined)).toBeUndefined();
+  });
+
+  it("says unknown, code first, when the count does not read", () => {
+    expect(
+      line({
+        status: "unreadable",
+        code: "knowledge_store_view_recoveries_unreadable",
+        path: "/repo/recoveries.json",
+      }),
+    ).toMatch(
+      /^knowledge_store_view_recoveries_unreadable: Lervo could not .*unknown.*\/repo\/recoveries\.json/u,
+    );
   });
 });

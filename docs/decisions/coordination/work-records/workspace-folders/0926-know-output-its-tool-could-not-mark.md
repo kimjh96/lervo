@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amended by: [ADR-1122](1122-bound-what-tools-can-make-again-in-the-files-of-closed-worktrees.md) (decision 5: the bound also uses the memory for what a close carried out)
+Amended by: [ADR-1122](1122-bound-what-tools-can-make-again-in-the-files-of-closed-worktrees.md) (decision 5: the bound also uses the memory for what a close carried out), [ADR-1153](1153-judge-output-by-the-use-of-each-directory.md) (a pass learns from places in use too)
 Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (decision 2)
 Related: [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
 

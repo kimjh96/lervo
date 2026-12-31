@@ -391,8 +391,8 @@ describe("stored document facts", () => {
     const { header, entries } = new StoredDocumentFacts(null).settle(sources).snapshot!;
     // When only the digest differs, kept facts would be wrong: raise the schema version with it.
     expect({ header, digest: sha256(JSON.stringify(entries)) }).toEqual({
-      header: { schemaVersion: 1 },
-      digest: "sha256:e99d29daa378b8888457ed16287b6f8363941440329c906672dc435ca4715668",
+      header: { schemaVersion: 2 },
+      digest: "sha256:5f81d1d3b324762b50347ceec96e5b05c2f409d7ae411c7da812f8a4730c94d4",
     });
   });
 
@@ -413,7 +413,7 @@ describe("stored document facts", () => {
     for (let index = 0; index < value.length; index += 1) {
       const damaged = value.with(index, { not: "a fact" });
       const kept = new StoredDocumentFacts({
-        header: { schemaVersion: 1 },
+        header: { schemaVersion: 2 },
         entries: [
           [key, damaged],
           [key.replace("docs/a.md", "docs/b.md"), value],

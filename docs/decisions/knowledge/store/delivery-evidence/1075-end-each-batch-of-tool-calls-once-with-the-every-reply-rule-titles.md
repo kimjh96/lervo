@@ -29,7 +29,7 @@ Claude Code 2.1.358 also runs a `PostToolBatch` hook, once after all calls of a 
 - **A refused call** keeps its reason and leaves the titles to its batch, as any other call does.
 - **Codex** declares no such hook (`KnowledgeDeliveryReading.batchAnswer` is absent), so its calls keep their titles. So does a hosted session whose merged settings predate the group.
 - **The record.** A call's delivery record still names the titles, as what ends its batch. As before, it says what Lervo chose to give, and not that the model saw it.
-- **The mark** is an empty private file in `batch-hook-seen` in the user state directory, named by the digest of the provider and its session. It does not depend on the working directory, which a call may change inside a batch. Each batch renews its mark, and past 512 marks the ones unused the longest go until 384 are left. When the mark cannot be kept, the hook says so with the error code on standard error, which the transcript keeps, and still prints the titles.
+- **The mark** is an empty private file in `batch-hook-seen` in the user state directory, named by the digest of the provider and its session. It does not depend on the working directory, which a call may change inside a batch. A batch renews a mark older than an hour, and past 512 marks the ones unused the longest go until 384 are left. When the mark cannot be kept, the hook says so with the error code on standard error, which the transcript keeps, and still prints the titles.
 - **A batch can still end without titles** when its calls left them out and the batch handler then fails or runs out of time. One such failure costs the whole batch, where a failed call hook costs one call. The next prompt and the next batch bring the titles again. On 2026-12-28 the installed call hooks left 140 of 18,341 calls (0.8%) without titles, and 6 of 5,185 batches of two or more calls had none at all. A mark that goes between a call and its batch's end takes nothing away, since the handler prints without it.
 
 A batch's hook input holds every result of its calls. No handler reads them, so the launcher drops them before it asks the context server, and their size never refuses the input.
@@ -50,6 +50,21 @@ A batch's hook input holds every result of its calls. No handler reads them, so 
 - **Time.** An agent now waits for one more hook after each batch. The installed `--every-reply` handler does the same work before a call, and Claude Code waited 78 ms for it at the median and 174 ms at the 95th percentile (212 calls that day). That is within the 200 ms target for a hook, but it adds to the calls' own hooks. A batch of one call, 6,297 of the 11,171, gets this hook and saves nothing.
 
 Limits: the language runs used stand-in hooks that print the installed text, on one short task. A second set by the reviewer started from an English history, 6 runs for each arm. Text in Korean was 0 of 26 without titles, 6 of 12 with titles per call, and 6 of 12 with titles per batch. The two arms with titles wrote no progress lines there, so progress lines after an English history are unknown. The batch hook itself was not measured on an installed release.
+
+## Installed days
+
+Counted from the recorded context of hosted Claude sessions, for each batch after the first one in which the batch hook ran:
+
+| UTC day                         | Batches | One set of titles | None | Two or more |
+| ------------------------------- | ------- | ----------------- | ---- | ----------- |
+| 2026-12-29, the first whole day | 8,156   | 8,112             | 27   | 17          |
+| 2026-12-30, to 12:20Z           | 7,671   | 7,661             | 6    | 4           |
+
+- **54 of 15,827 batches (0.34%) did not have exactly one set.** Most came within minutes of a worktree moving to a commit with other settings, where the batch hook is missing or registered twice. About 10 without titles had no such move, and their cause is unknown.
+- **Language.** Of the lines after a tool result in this project, 2,468 of 2,478 (99.6%) and 1,210 of 1,212 (99.8%) were Korean, above the bar of 90%. The other large project, axli, had 33 of 3,750 on 12-29. It is not held to the bar: a rule of its owner (`rule_80c6b0f068ec37bb1b2a981f`) allows English between steps there.
+- **Time.** The `batch` kind ran 10,029 times on 12-29, 50 to 60 ms at the median and 300 to 350 ms at the 95th percentile, over the 200 ms target. The hook's own work took 40 to 50 ms at the 95th percentile, and the time before it reached the server 260 to 270 ms. Tool hooks took 500 to 550 ms that day.
+- **What that cost means here.** Titles on each call again would save this one hook for each batch, and cost about 165 title tokens more for each (1.84 million over the 11,171 batches above). The titles stay at the end of the batch: they keep the language, and at the median the hook costs less than a tenth of a second. The slow end is the start of the process on a busy Mac, which every hook pays and `pli_a7d838000bf81693712ef7fd` follows. If batches are still over 200 ms at the 95th percentile when that work ends, this choice is weighed again.
+- **Not counted: more than was counted.** 11,550 batches on 12-29 and 4,786 on 12-30 came before the first batch hook of their session's start or resume was seen, among them all batches of the 22 worktrees whose settings lacked the hook on 12-29 (ADR-1099). A call keeps its own titles there, so most have one set or more. 212 of those on 12-30 had none, and at least 229 of those on 12-29, counted again from the transcripts that were left. Why is not known.
 
 ## Rejected alternatives
 
