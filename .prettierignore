@@ -132,11 +132,11 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0389-single-managed-conversation-turn.md
 # sha256:05d333596a2c229ccc4d99d2a66ef8262b20ab74ab60fec770346a08f0b7ecac
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
-# sha256:a7cdbea5ccd36585dde1d6b8fab7ed7a85825eb84b624420f7a4055ef1a39062
+# sha256:4ef4bb0654c35e6ce8c46061f0f3b7094742cf001a9bd9682ea781969c2b6478
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
-# sha256:01034f44bb8191ba5b52129f542ecfaccc8d78efb36dcf7cc1354ce804718489
+# sha256:0fb52bafb26e1f1e8443a6ed0ef9f8cfa7942b013f7e86199eb4e014f0f35603
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
-# sha256:7861634ce15bcb827c74527665b1e11ce9b547d64b28d877527fcfb8508bc12e
+# sha256:bf19a3c61a739426af02107e44d41f1a91218fe650489b09c6ced366071671bb
 /docs/decisions/coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md
 # sha256:9e7ad639a9987086dbfe614f3f6aecadf8823604b8fae65a99f27a84b9eab2a2
 /docs/decisions/coordination/conversations/0394-webhook-backed-discord-agent-identities.md
