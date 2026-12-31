@@ -665,9 +665,12 @@ describe("main guard effects", () => {
           pull_request: { base: { sha: git("rev-parse", "HEAD^") }, head: { sha: head, ref: "x" } },
         },
       });
+    // A change of the app also runs the packages its screens are built from (ADR-0800).
     expect(JSON.parse(plan().testUnits)).toEqual([
       "apps/ade",
       "apps/cli/test/a.test.ts",
+      "packages/design-tokens",
+      "packages/ui",
       "scripts/quality",
     ]);
     // A failure outside the tests has no files to stand for it, so the whole suite runs.
@@ -688,6 +691,11 @@ describe("main guard effects", () => {
     writeMainRed(gitPort(work), { ...marker, redCommit: red }, red);
     // Once main is green again, the same pull request runs only what it affects.
     deleteMainRed(gitPort(work), readMainRed(gitPort(work)).commit);
-    expect(JSON.parse(plan().testUnits)).toEqual(["apps/ade", "scripts/quality"]);
+    expect(JSON.parse(plan().testUnits)).toEqual([
+      "apps/ade",
+      "packages/design-tokens",
+      "packages/ui",
+      "scripts/quality",
+    ]);
   });
 });
