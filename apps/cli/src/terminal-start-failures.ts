@@ -23,6 +23,10 @@ const PARTS = {
   },
   workstream: { failed: "read the workstream", next: READ_WORKSTREAM },
   agent: { failed: "find which agent this session runs as", next: READ_WORK },
+  earlier_context: {
+    failed: "carry the context of your earlier session into this one",
+    next: `Its last summary and your last turns are not here: what you promised, and what you were told not to do, may be missing. ${READ_WORK}`,
+  },
   resume: { failed: "restore what this session was doing", next: READ_WORK },
   room: { failed: "read this conversation's room", next: READ_WORK },
   epoch: {

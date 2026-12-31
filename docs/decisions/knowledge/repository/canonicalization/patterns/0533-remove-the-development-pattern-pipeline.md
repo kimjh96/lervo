@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-25
+Related: [ADR-1144](1144-learn-no-skills-from-practice.md) (the learning that took its place is removed too)
 
 ## Context
 

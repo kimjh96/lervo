@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   assertCompleteRepositoryKnowledgeScan,
   defaultRepositoryKnowledgePolicy,
-  readObservedSourceText,
   scanDigest,
   scanRepositoryKnowledge,
   upsertRepositoryKnowledgeScanSource,
@@ -15,6 +14,7 @@ import {
 import { observeRepositoryDocumentStaleness } from "../src/document-staleness-state.js";
 import { compareScanPaths } from "../src/scan-priority.js";
 import { scanRetentionDigest } from "../src/scan-retention.js";
+import { readObservedSourceText } from "../src/scanner-file-source.js";
 import type { RepositoryKnowledgeScanInput } from "../src/scanner-intake.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
 import type {

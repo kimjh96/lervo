@@ -146,6 +146,24 @@ describe("the turn's messages at Stop (pli_b1b8f789)", () => {
     expect(await turnTextsAtStop({ ...input, transcriptPath: transcript })).toEqual([
       "@Sena, next is yours.",
     ]);
+    // A session that continues another begins with a copy of that one's lines (ADR-1168), whose
+    // messages are no words of this turn.
+    const begun = "2026-12-31T05:18:29.156Z";
+    const at = (uuid: string, timestamp: string, line: string) =>
+      `${JSON.stringify({ ...(JSON.parse(line) as object), uuid, timestamp })}\n`;
+    const copied = [
+      `${JSON.stringify({ type: "derived-from", sessions: [{ via: "fork" }] })}\n`,
+      `${JSON.stringify({ type: "queue-operation", timestamp: begun })}\n`,
+      at("a", "2026-12-31T05:17:39.419Z", said("msg_0", "@Haru from the earlier session")),
+      at("b", begun, said("msg_1", "@Sena, next is yours.")),
+    ];
+    await writeFile(transcript, copied.join(""));
+    expect(await turnTextsAtStop({ ...input, transcriptPath: transcript })).toEqual([
+      "@Sena, next is yours.",
+    ]);
+    // Where the copy cannot say what is the session's own, no text is taken for the turn's.
+    await writeFile(transcript, copied.toSpliced(1, 1).join(""));
+    expect(await turnTextsAtStop({ ...input, transcriptPath: transcript })).toBeNull();
     // Without the path the provider gave Stop, the created transcript is not known to be it.
     expect(await turnTextsAtStop(input)).toBeNull();
     // Another transcript is not the one this turn created, so none of it is this turn's.

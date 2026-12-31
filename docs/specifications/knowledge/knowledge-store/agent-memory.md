@@ -25,7 +25,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
    - A lesson that holds across agents rises a level: from the agent, to its role, to the repository. Only decisions and feedback rise. Results, commitments, and entries tied to one event stay with their agent, because two agents recording one merge is not a lesson. A lesson holds when two agents repeat it from different turns and evidence, when two others apply it independently, or when one applies it and the cross-check judges it general. At each level, delivery reaches only the agents the level covers, and a risen entry stays non-canonical.
    - This is the per-branch, per-family, and global layering of evolving playbooks. The difference is that the levels follow the team's structure, and an entry rises on evidence that the independent cross-check confirms, not by curation alone.
 2. **Grow into rules and skills.** An entry that keeps reaching the model and keeps holding becomes a candidate for something more durable:
-   - a skill candidate, when it is a procedure, under the existing skill learning ([ADR-0543](../../../decisions/knowledge/repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md));
+   - a skill candidate, when it is a procedure: the learned notice names it, and the owner can write it as a skill, because Lervo writes none itself ([ADR-1144](../../../decisions/knowledge/repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md));
    - a rule offer, when it is a standing instruction, named in the owner's learned notice.
 
    Nothing waits for the owner: the entry already reaches the whole team. It becomes an owner rule only when the owner states it, because an owner rule is what the owner said. An entry that stops holding goes dormant with its evidence. Hermes refines the skills one agent wrote; in Lervo, memory is also the path by which agents' lessons become the team's canon.
@@ -33,9 +33,9 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget, the agent gets them before it thinks to search. A text comes once per session, and some come again at the next look after a compaction ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
-   - The turns an entry reached are compared with what followed: did their checks pass, and was the work corrected or redone?
+   - The turns an entry reached would be compared with what followed: did their checks pass, and was the work corrected or redone?
    - The comparison is like for like: turns whose scope matched the entry but the budget cut it, and the same agent's turns on that scope before the entry existed. A turn that already holds the entry in context, or one on another subject, is no baseline, and a flaky test is noise.
-   - An effect signal only makes a candidate for the independent cross-check. Records start now; dormancy by effect waits for the baseline.
+   - An effect signal only makes a candidate for the independent cross-check. Not built: nothing records what followed until something reads it ([ADR-1149](../../../decisions/knowledge/store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md)).
    - Memory is kept for changing outcomes, not for being large. This goes past validity windows: a fact can be valid and still useless.
 5. **The same memory on every provider and host.**
    - Memory lives in the project's knowledge store, not in a provider's private memory. Claude and Codex sessions of the same agent read the same entries.
@@ -74,7 +74,6 @@ ADR-0693 measured against [core outcomes](../../../product/vision/core-outcomes.
 - **Goes beyond the references:** [what Lervo does better](#what-lervo-does-better).
 - **Does not close:**
   - Recall over the raw messages of a conversation. ADR-0458's message corpus stays open: Lervo keeps the text of each message handed over with work, for as long as the work is open, and the other messages stay in the providers' transcripts (ADR-0726).
-  - Portable skill learning ([ADR-0543](../../../decisions/knowledge/repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md)), which this reuses the `Stop` work record from but does not change.
   - Progressive disclosure of documents, skills, and tools, beyond rules and memory.
 
 ## Kept from the earlier conditions
