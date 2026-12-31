@@ -150,7 +150,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0419-preserve-human-focus-and-real-agent-authorship.md
 # sha256:01eef458d0fe1372fe9fd6ebf946c6fbe5891c681157bb3b5f0335f6803142e5
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
-# sha256:eed90cb1479c94dbfba29327346f986d3bd8a02c6b60590598519965a5d5ffb7
+# sha256:ffddfca481a01fdb9671833520f49d36b52464040334cccdc74f56445878ec45
 /docs/decisions/coordination/conversations/agent-organization/0420-bound-agent-conversation-and-deliberation-routes.md
 # sha256:005c44559f2b8e40f10c94ddf1c9535fdb3d6de1367a7c51625160f58278691d
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
