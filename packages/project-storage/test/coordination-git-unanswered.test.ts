@@ -21,9 +21,14 @@ import {
   gitCoordinates,
   inspectRepositoryCoordinationHome,
   resolveRepositoryCoordinationHome,
+  withGitAnswersWithin,
 } from "../src/index.js";
 
 const execute = promisify(execFile);
+/** Time enough for a Git that answers on a busy machine, and short for one that never does. */
+const LIMIT_MS = 2_000;
+const homeWithin = (root: string) =>
+  withGitAnswersWithin(LIMIT_MS, () => resolveRepositoryCoordinationHome(root));
 const UNANSWERED = { code: "coordination_git_unanswered" };
 const roots: string[] = [];
 afterEach(async () => {
@@ -152,6 +157,40 @@ describe.skipIf(process.platform === "win32")("a Git that gives no answer", () =
   });
 });
 
+/** The Git of this machine, which a stand-in runs after a wait of its own. */
+async function machineGit(): Promise<string> {
+  const { stdout } = await execute("/bin/sh", ["-c", "command -v git"]);
+  return stdout.trim();
+}
+
+// pli_be9fb62d: every command refused where Git took longer than a hook may wait for it.
+describe.skipIf(process.platform === "win32")("a Git that is slow", () => {
+  it("is waited for by a command, also right after a hook gave up on it", async () => {
+    const root = await project(true);
+    await gitThat(`/bin/sleep 3\nexec ${await machineGit()} "$@"`);
+    await expect(
+      withGitAnswersWithin(500, () => resolveRepositoryCoordinationHome(root)),
+    ).rejects.toMatchObject(UNANSWERED);
+    expect((await resolveRepositoryCoordinationHome(root)).storageKind).toBe(
+      "git_common_directory",
+    );
+  });
+
+  it("is not stopped while it sets core.bare back, which would leave its lock file", async () => {
+    const root = await project(true);
+    await git(root, "add", "-A");
+    await git(root, "config", "core.bare", "true");
+    const lock = resolve(root, ".git/config.lock");
+    // Holds the lock past the limit, as a Git that waits for a busy disk does.
+    await gitThat(
+      `case "$*" in *"core.bare false") : > ${lock}; /bin/sleep 4; /bin/rm ${lock};; esac\nexec ${await machineGit()} "$@"`,
+    );
+    const coordinates = await gitCoordinates(root, { discovery: "path", timeoutMs: 3_000 });
+    expect(coordinates?.topLevel).toBe(root);
+    await expect(lstat(lock)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
 /** A committed project's linked worktree, what Git says of it, and its unread configuration. */
 async function linkedWorktree() {
   const main = await project(true);
@@ -174,7 +213,8 @@ describe.skipIf(process.platform === "win32")("a linked worktree of a Git that i
   ])("is where its files say when Git %s, until Git answers", async (_, script) => {
     const { worktree, answered } = await linkedWorktree();
     let clock = 0;
-    const ask = () => gitCoordinates(worktree, { discovery: "path", now: () => clock });
+    const ask = () =>
+      gitCoordinates(worktree, { discovery: "path", timeoutMs: LIMIT_MS, now: () => clock });
     await gitThat(script);
     expect(await ask()).toEqual(answered);
     // Not remembered: a Git that answers again, and refuses, is heard.
@@ -189,11 +229,9 @@ describe.skipIf(process.platform === "win32")("a linked worktree of a Git that i
     const calls = resolve(await temporaryDirectory(), "calls");
     await gitThat(`echo "$*" >> ${calls}\nexec /bin/sleep 60`);
     for (let call = 0; call < 2; call += 1)
-      expect((await resolveRepositoryCoordinationHome(worktree)).root).toBe(
-        resolve(main, ".git/lervo-coordination-v1"),
-      );
+      expect((await homeWithin(worktree)).root).toBe(resolve(main, ".git/lervo-coordination-v1"));
     // Its files do not settle a main checkout, so where its home is stays unknown.
-    const failure = resolveRepositoryCoordinationHome(main);
+    const failure = homeWithin(main);
     await expect(failure).rejects.toMatchObject(UNANSWERED);
     await expect(failure).rejects.toThrow(resolve(main, ".git"));
     expect((await readFile(calls, "utf8")).trim().split("\n")).toHaveLength(1);
@@ -204,7 +242,9 @@ describe.skipIf(process.platform === "win32")("a linked worktree of a Git that i
     const calls = resolve(await temporaryDirectory(), "calls");
     await git(root, "add", "-A");
     await gitThat(`echo "$*" >> ${calls}\nexec /bin/sleep 60`);
-    await expect(gitCoordinates(root, { discovery: "path" })).rejects.toMatchObject(UNANSWERED);
+    await expect(
+      gitCoordinates(root, { discovery: "path", timeoutMs: LIMIT_MS }),
+    ).rejects.toMatchObject(UNANSWERED);
     expect((await readFile(calls, "utf8")).trim().split("\n")).toHaveLength(1);
   });
 

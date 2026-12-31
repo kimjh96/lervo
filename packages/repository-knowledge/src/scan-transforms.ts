@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 
 import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { inOneOrder } from "./one-order.js";
 import {
   agentArtifactFields,
   repositorySourceKindForPath,
@@ -101,7 +102,7 @@ function relocateSource<Unit extends RepositorySourceUnitIdentity>(
           }
         : item,
     )
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   const units = input.scan.units
     .map((item) =>
       item.sourceId === source.sourceId
@@ -114,8 +115,8 @@ function relocateSource<Unit extends RepositorySourceUnitIdentity>(
     )
     .sort(
       (left, right) =>
-        left.unitId.localeCompare(right.unitId) ||
-        left.unitVersionId.localeCompare(right.unitVersionId),
+        inOneOrder(left.unitId, right.unitId) ||
+        inOneOrder(left.unitVersionId, right.unitVersionId),
     );
   return { ...input.scan, sources, units };
 }
@@ -166,15 +167,14 @@ export function splitRepositoryKnowledgeScanSource(input: {
     ...input.scan.sources.filter((item) => item.sourceId !== source.sourceId),
     updatedSource,
     destinationSource,
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
   const units = [
     ...input.scan.units.filter((item) => item.sourceId !== source.sourceId),
     ...extractUnits(input.scan.projectId, updatedSource),
     ...extractUnits(input.scan.projectId, destinationSource),
   ].sort(
     (left, right) =>
-      left.unitId.localeCompare(right.unitId) ||
-      left.unitVersionId.localeCompare(right.unitVersionId),
+      inOneOrder(left.unitId, right.unitId) || inOneOrder(left.unitVersionId, right.unitVersionId),
   );
   return {
     ...input.scan,
@@ -272,7 +272,7 @@ function upsertSource<Unit extends RepositorySourceUnitIdentity>(
   const sources = [
     ...input.scan.sources.filter((item) => item.path !== input.path),
     replacement,
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
   const units = [
     ...input.scan.units.filter((item) => item.sourceId !== existing?.sourceId),
     ...(observedOnly
@@ -280,8 +280,7 @@ function upsertSource<Unit extends RepositorySourceUnitIdentity>(
       : extractUnits(input.scan.projectId, source)),
   ].sort(
     (left, right) =>
-      left.unitId.localeCompare(right.unitId) ||
-      left.unitVersionId.localeCompare(right.unitVersionId),
+      inOneOrder(left.unitId, right.unitId) || inOneOrder(left.unitVersionId, right.unitVersionId),
   );
   return {
     ...input.scan,
@@ -337,7 +336,7 @@ export function mergeRepositoryKnowledgeScanSources(input: {
       (item) => item.sourceId !== source.sourceId && item.sourceId !== destination.sourceId,
     ),
     updatedDestination,
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
   const units = [
     ...input.scan.units.filter(
       (item) => item.sourceId !== source.sourceId && item.sourceId !== destination.sourceId,
@@ -345,8 +344,7 @@ export function mergeRepositoryKnowledgeScanSources(input: {
     ...extractUnits(input.scan.projectId, updatedDestination),
   ].sort(
     (left, right) =>
-      left.unitId.localeCompare(right.unitId) ||
-      left.unitVersionId.localeCompare(right.unitVersionId),
+      inOneOrder(left.unitId, right.unitId) || inOneOrder(left.unitVersionId, right.unitVersionId),
   );
   return {
     ...input.scan,

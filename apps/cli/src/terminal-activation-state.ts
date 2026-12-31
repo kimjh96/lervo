@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { openProjectStorage } from "@lervo/project-storage";
+import { openExistingProjectStorage } from "@lervo/project-storage";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import type {
@@ -101,7 +101,8 @@ export async function inspectTerminalRuntimeActivation(
   root: string,
   receipts: TerminalActivationReceipt[],
 ): Promise<TerminalRuntimeActivation> {
-  const storage = await openProjectStorage(root);
+  // A project that never made a store observed no hook, and reading it makes none.
+  const storage = await openExistingProjectStorage(root);
   try {
     const observations: TerminalRuntimeActivation["observations"] = [];
     for (const provider of ["codex", "claude"] as const) {
@@ -112,7 +113,7 @@ export async function inspectTerminalRuntimeActivation(
         const event =
           receipt?.observationEventId === undefined
             ? null
-            : storage.events.get(receipt.observationEventId);
+            : (storage?.events.get(receipt.observationEventId) ?? null);
         const expectedType =
           hookEvent === "UserPromptSubmit" ? "terminal.context.prepared" : "terminal.turn.observed";
         const observed =
@@ -142,7 +143,7 @@ export async function inspectTerminalRuntimeActivation(
       observations,
     };
   } finally {
-    await storage.close();
+    await storage?.close();
   }
 }
 

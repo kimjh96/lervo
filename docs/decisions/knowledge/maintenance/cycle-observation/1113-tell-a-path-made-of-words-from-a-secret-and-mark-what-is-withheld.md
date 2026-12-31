@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0921](0921-show-what-a-failed-verification-command-printed.md) (a long path in the output shows as a mark)
+Amended by: [ADR-1144](../../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md) (skill learning, the first two places below, is removed)
 Related: [ADR-0563](../../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md) (the plan ledger), [plan ledger](../../../../specifications/knowledge/plan-ledger.md), [failure fidelity](../../../../specifications/coordination/node-change-driven-work/repository-replicas/failure-fidelity.md), `pli_ee139e87`
 
 ## Context
@@ -57,6 +58,6 @@ Scripts: `probe.mjs`, `fuzz.mjs`, `base64.mjs`, `orin/shapes.mjs`, and `repos.mj
 ## Verification
 
 - `packages/event-contract/test/diagnostic-text-redaction.test.ts`: paths and names that stay, secrets that do not, and a sensitive name behind another one.
-- `packages/repository-knowledge/test/practice-privacy.test.ts`: a rule's line with a long path stays, and a line with a home folder goes.
+- `packages/repository-knowledge/test/private-text.test.ts`: a rule's line with a long path stays, and a line with a home folder goes.
 - `packages/repository-knowledge-runtime/test/plan-ledger-capture.test.ts` and `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`: the marks in a title.
 - After release and install: a failed check's output names the file it failed on.

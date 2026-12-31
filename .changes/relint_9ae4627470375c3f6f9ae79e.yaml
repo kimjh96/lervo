@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9ae4627470375c3f6f9ae79e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a linked worktree's evidence in its repository when Git gives no answer, and fail with a code instead of opening a second event store when Git refuses."

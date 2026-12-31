@@ -6,6 +6,7 @@ import { posix, resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 
+import { allInOrder } from "./all-in-order.js";
 import { fileBeginsWithHeader } from "./generated-header-file.js";
 import { describeKnowledgeMaterializationOwner } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
@@ -33,7 +34,7 @@ async function personHeldRules(
   folder: string,
   rules: readonly string[],
 ): Promise<string[]> {
-  const held = await Promise.all(
+  const held = await allInOrder(
     rules.map((rule) =>
       heldByPerson(resolve(root, posix.join(folder, rule)), structuralPublicationHeader),
     ),

@@ -263,26 +263,44 @@ export function activeEvidenceRecovery(
   );
 }
 
+/** What the cycle state keeps of what an observation could not say, for `status` to show. */
+export function observationHealth(
+  observation: DocumentFreshnessObservation,
+): Pick<DocumentFreshnessObservation, "suspicionQueue" | "codeNames" | "pathHistory"> {
+  return {
+    // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
+    suspicionQueue: observation.suspicionQueue,
+    codeNames: observation.codeNames,
+    pathHistory: observation.pathHistory,
+  };
+}
+
 /**
  * Whether the cycle left nothing for the next one. A deferred call, findings left by the per-cycle
  * count, a pending cross-check, a cross-check disagreement (whose finding regenerates once), and
- * documents whose names are not dated yet (ADR-1066) keep the stage running, and so does a question
- * given up now, in whose place the next observation may raise a smaller one (ADR-1125).
+ * documents whose names are not dated yet (ADR-1066) or whose history is half read (ADR-1152) keep the
+ * stage running, and so does a question given up now, in whose place the next observation may raise
+ * a smaller one (ADR-1125). A finding closed from its receipt may have stood before another question
+ * of its document (ADR-1148).
  */
 export function nothingLeftToRun(cycle: {
   deferred: string | null;
   admission: { skippedForCycleLimit: number };
   crossChecks: { pending: boolean; disagreements: number };
   findingWork: { disagreements: number; standbyTaken: number; givenUp: number };
-  observation: Pick<DocumentFreshnessObservation, "codeNames">;
+  observation: Pick<DocumentFreshnessObservation, "codeNames" | "pathHistory">;
+  closed: number;
 }): boolean {
-  const { codeNames } = cycle.observation;
+  const { codeNames, pathHistory } = cycle.observation;
   const namesWait = codeNames?.status === "read" && codeNames.waitingDocuments > 0;
+  const historyLeft = pathHistory?.status === "reading" && pathHistory.waitingDocuments > 0;
   return (
     cycle.deferred === null &&
     cycle.admission.skippedForCycleLimit - cycle.findingWork.standbyTaken === 0 &&
     !cycle.crossChecks.pending &&
     !namesWait &&
+    !historyLeft &&
+    cycle.closed === 0 &&
     cycle.findingWork.givenUp === 0 &&
     cycle.crossChecks.disagreements + cycle.findingWork.disagreements === 0
   );

@@ -10,14 +10,20 @@ import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { CliIo } from "./types.js";
 import { startWrittenCheck } from "./written-check.js";
 import { unsettledWrittenBreaks } from "./written-break-words.js";
+import {
+  followUntoldBreaks,
+  otherReachedCheckouts,
+  type OtherReachedCheckout,
+} from "./written-reached-checkouts.js";
 import { settleWrittenBreaksAtStop } from "./written-send-back-delivery.js";
 
 /**
  * Settles the breaks, and starts the check in a process that goes on after its answer: of this
- * checkout, and of the session's others that still hold a break (ADR-1123), where no call may come
- * any more to review an answer. A process that ends with its answer starts none: the checkout's next
- * served call finds the same commits. A look that did not finish is recorded, and a later turn's end
- * looks again. Never throws.
+ * checkout, of the session's others that still hold a break (ADR-1123), where no call may come any
+ * more to review an answer, and of those its calls reached, where it may have committed. Of a
+ * checkout it only passed through, it is asked nothing. A process that ends with its answer starts
+ * none: the checkout's next served call finds the same commits. A look that did not finish is
+ * recorded, and a later turn's end looks again. Never throws.
  */
 export async function writtenTextAtStop(
   io: Pick<CliIo, "cwd" | "answer" | "stderr">,
@@ -46,6 +52,22 @@ export async function writtenTextAtStop(
     { at: now, limits: TERMINAL_HOOK_LIMITS, tell: io.stderr },
   );
   if (io.answer === undefined || openAsk === undefined) return;
-  for (const checkout of [roots, ...others])
-    void startWrittenCheck(Promise.resolve(checkout), session, openAsk);
+  const unsettled = (error: unknown) => io.stderr(`${unsettledWrittenBreaks(error)}\n`);
+  // Notes that cannot be read leave the commits made there to the report's count of unjudged ones.
+  const reached = await otherReachedCheckouts(roots, session).catch(
+    (error: unknown): OtherReachedCheckout[] => {
+      unsettled(error);
+      return [];
+    },
+  );
+  for (const checkout of reached)
+    if (!checkout.passing) await followUntoldBreaks(checkout, session).catch(unsettled);
+  // A checkout named twice is one it stands in or has breaks in, so it does not only pass there.
+  const checkouts = new Map(
+    [...reached, ...[...others, roots].map((checkout) => ({ ...checkout, passing: false }))].map(
+      (checkout) => [checkout.executionRoot, checkout],
+    ),
+  );
+  for (const { passing, ...checkout } of checkouts.values())
+    void startWrittenCheck(Promise.resolve(checkout), { ...session, passing }, openAsk);
 }

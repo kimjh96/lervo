@@ -1,9 +1,30 @@
 # Headless application boundary
 
-The headless application boundary rebuilds assignment graph, attempt, resource, completion-evidence, and operating-attention projections. Root heartbeat evidence, inspected through `lervo agent inspect`, and managed-process point-in-time evidence remain separate.
+## Purpose
 
-`@lervo/application-contract` owns public shapes. Pure projectors compose existing authorities without bypassing lease, approval, verification, event, or recovery rules.
+The headless application boundary rebuilds these projections:
 
-[ADR-0560](../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the next-action governed loop, the bounded unattended scheduler, the operating liveness report, and the product-host protocol. `lervo application attention` is the remaining application query.
+- assignment graph
+- attempt
+- resource
+- completion evidence
+- operating attention
 
-See the [specifications and decisions](../managed-execution.md).
+Root heartbeat evidence, inspected through `lervo agent inspect`, and managed-process point-in-time evidence remain separate.
+
+## Current contract
+
+- `@lervo/application-contract` owns public shapes.
+- Pure projectors compose existing authorities without bypassing lease, approval, verification, event, or recovery rules.
+- `lervo application attention` is the remaining application query.
+
+[ADR-0560](../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed:
+
+- the next-action governed loop
+- the bounded unattended scheduler
+- the operating liveness report
+- the product-host protocol
+
+## References
+
+- [Specifications and decisions](../managed-execution.md)

@@ -135,6 +135,24 @@ function checkLines(check: DocumentFreshnessStatusReport["check"]): string[] {
   ];
 }
 
+/** Nothing is said while no write stopped part-way. */
+function viewRecoveryLines(recoveries: DocumentFreshnessStatusReport["viewRecoveries"]): string[] {
+  if (recoveries === undefined || recoveries.status === "none") return [];
+  if (recoveries.status === "unreadable") {
+    const { code, path } = recoveries;
+    return [messageText("freshness.status.viewRecoveriesUnreadable", { code, path })];
+  }
+  const { settled, reset, last } = recoveries.recoveries;
+  return [
+    messageText("freshness.status.viewRecoveries", {
+      settled,
+      reset,
+      at: last.at,
+      reason: last.reason ?? "none",
+    }),
+  ];
+}
+
 function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
   if (names === undefined) return [];
   if (names === null) return [CODE_NAMES_TEXT.notObserved];
@@ -142,6 +160,21 @@ function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): strin
     names.status === "unavailable"
       ? CODE_NAMES_TEXT.unavailable(names)
       : CODE_NAMES_TEXT.checked(names),
+  ];
+}
+
+/** ADR-1152: how far history was read for the absent paths documents name, and who waits for it. */
+function pathHistoryLines(history: DocumentFreshnessStatusReport["pathHistory"]): string[] {
+  if (history === undefined) return [];
+  if (history === null) return [messageText("freshness.pathHistory.notObserved", {})];
+  const unavailable = history.status === "unavailable" ? history : null;
+  return [
+    messageText("freshness.pathHistory.state", {
+      status: history.status,
+      waiting: history.waitingDocuments,
+      code: unavailable?.reasonCode ?? "",
+      detail: unavailable?.detail ?? "",
+    }),
   ];
 }
 
@@ -173,7 +206,9 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
       : []),
     ...checkLines(status.check),
     ...suspicionQueueLines(status.suspicionQueue),
+    ...viewRecoveryLines(status.viewRecoveries),
     ...codeNameLines(status.codeNames),
+    ...pathHistoryLines(status.pathHistory),
     ...unjudgedNameLines(status.unjudgedNames),
     ...summarySetLines(status.summarySet),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,

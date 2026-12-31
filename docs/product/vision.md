@@ -5,7 +5,7 @@ As of: 2026-12-04
 
 ## Purpose
 
-Lervo lets one owner work on repositories with a team of AI agents, and makes that work durable and inspectable without a hosted service. The repository keeps what is reviewed: code, documents, skill definitions, verification definitions and results, environment lookup contracts, and execution events. The Lervo store on the owner's machine keeps what Lervo learns: owner rules, learned skills, agent memory, and the knowledge catalog with its claims and relations. Work continues across sessions and agents without depending on one conversation.
+Lervo lets one owner work on repositories with a team of AI agents, and makes that work durable and inspectable without a hosted service. The repository keeps what is reviewed: code, documents, skill definitions, verification definitions and results, environment lookup contracts, and execution events. The Lervo store on the owner's machine keeps what Lervo learns: owner rules, agent memory, and the knowledge catalog with its claims and relations. Work continues across sessions and agents without depending on one conversation.
 
 ## Product promise
 
@@ -34,7 +34,7 @@ The Lervo ADE is the reference product surface ([ADR-0673](../decisions/executio
 - [Coordination and governed continuation](vision/coordination.md): headless application contracts, and the Hub design kept until the Hub is rebuilt.
 - [Agent organization architecture](../architecture/system/agent-organization.md): project teams, hired experts, and provider-neutral context.
 - [Work records](../specifications/knowledge/work-records.md): how agents give, return, and close work.
-- [Knowledge store](../specifications/knowledge/knowledge-store.md): owner rules, learned skills, and agent memory in the Lervo store.
+- [Knowledge store](../specifications/knowledge/knowledge-store.md): owner rules and agent memory in the Lervo store.
 - [Product surfaces](../specifications/execution/product-surfaces.md): ADE acceptance, ownership, search, knowledge, observability, and compatibility.
 
 ## Non-goals

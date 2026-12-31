@@ -10,6 +10,7 @@ import type {
   DoctorIssue,
   DoctorReport,
   DoctorScope,
+  MissingEventStore,
 } from "./types.js";
 
 function assertEnvironmentInspections(
@@ -46,7 +47,7 @@ type CreateDoctorReportInput = {
   projectId: string;
   inspections: readonly DoctorInspection[];
 } & (
-  | { scope?: "all" | "knowledge"; events: EventStore }
+  | { scope?: "all" | "knowledge"; events: EventStore | MissingEventStore }
   | { scope: "documents" | "skills" | "providers" | "search" }
 );
 

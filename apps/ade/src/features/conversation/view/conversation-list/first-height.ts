@@ -1,3 +1,4 @@
+import { movesItsSpace } from "@lervo/ui";
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -12,12 +13,15 @@ type List = Virtualizer<HTMLDivElement, Element>;
  *
  * So a row's first height counts from the start room's lower edge, where the reader's rows begin.
  * The virtualizer still makes the correction, and any later height keeps its own rule.
+ *
+ * So does the first height of a row that opens its space, which starts at nothing where the reader
+ * sees it (`opens` of the list). Counted from the room's lower edge, one that arrived just under the
+ * view's top took its whole estimate off the reader's place (Orin, pli_8a1ba0cc).
  */
 export function judgeHeight(list: List, element: Element): void {
   const key = list.options.getItemKey(list.indexFromElement(element));
-  list.shouldAdjustScrollPositionOnItemSizeChange = list.itemSizeCache.has(key)
-    ? undefined
-    : startsAboveReader;
+  const ownRule = list.itemSizeCache.has(key) || movesItsSpace(element);
+  list.shouldAdjustScrollPositionOnItemSizeChange = ownRule ? undefined : startsAboveReader;
 }
 
 /**

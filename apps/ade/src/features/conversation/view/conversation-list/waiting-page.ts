@@ -1,17 +1,15 @@
+import { rowOf, type WindowItem } from "../../model/row-names";
 import { OVERSCAN_ROWS, ROWS_A_FRAME } from "./rows-to-mount";
 
 /**
  * Where the list still begins among the window's `items`: at the first of the rows it showed `last`
  * that the window holds, or -1 when it holds none of them, as a list that opens.
  */
-export function standsFrom(
-  items: readonly { readonly itemId: string }[],
-  last: readonly { readonly itemId: string }[],
-): number {
-  const first = items.findIndex(({ itemId }) => itemId === last[0]?.itemId);
+export function standsFrom(items: readonly WindowItem[], last: readonly WindowItem[]): number {
+  const first = items.findIndex((item) => last[0] !== undefined && rowOf(item) === rowOf(last[0]));
   if (first !== -1) return first;
-  const showed = new Set(last.map(({ itemId }) => itemId));
-  return items.findIndex(({ itemId }) => showed.has(itemId));
+  const showed = new Set(last.map(rowOf));
+  return items.findIndex((item) => showed.has(rowOf(item)));
 }
 
 /**

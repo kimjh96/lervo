@@ -15,23 +15,28 @@ Another silence path occurred before response execution: an unaddressed human me
 
 ### Failure classification and evaluation
 
-The responder boundary preserves provider-neutral classifications. The installed Node distinguishes unknown generation, unconfirmed effects, repository-context, provider, provider capacity, evidence-storage, writing evaluation, writing policy, execution-contract, response-contract, and publication-verification failures. Their durable codes are, respectively:
+The responder boundary preserves provider-neutral classifications. The installed Node distinguishes these failures by durable code:
 
-- `response_generation_failed`
-- `response_effect_unconfirmed`
-- `response_context_unavailable`
-- `response_provider_unavailable`
-- `response_provider_capacity`
-- `response_storage_unavailable`
-- `response_evaluation_unavailable`
-- `response_writing_blocked`
-- `response_execution_invalid`
-- `response_contract_invalid`
-- `publication_verification_failed`
+| Failure | Durable code |
+| --- | --- |
+| Unknown generation | `response_generation_failed` |
+| Unconfirmed effects | `response_effect_unconfirmed` |
+| Repository context | `response_context_unavailable` |
+| Provider | `response_provider_unavailable` |
+| Provider capacity | `response_provider_capacity` |
+| Evidence storage | `response_storage_unavailable` |
+| Writing evaluation | `response_evaluation_unavailable` |
+| Writing policy | `response_writing_blocked` |
+| Execution contract | `response_execution_invalid` |
+| Response contract | `response_contract_invalid` |
+| Publication verification | `publication_verification_failed` |
 
 Provider-specific error prose and payloads do not cross this boundary.
 
-An unavailable or invalid semantic evaluator differs from a completed evaluation rejecting content. Evaluator unavailability retains the generated artifact for bounded retry: a Claude evaluation failure does not rerun the Codex response. A completed rejection removes the candidate and permits one bounded regeneration attempt.
+An unavailable or invalid semantic evaluator differs from a completed evaluation rejecting content:
+
+- Evaluator unavailability retains the generated artifact for bounded retry: a Claude evaluation failure does not rerun the Codex response.
+- A completed rejection removes the candidate and permits one bounded regeneration attempt.
 
 ### Bounded retries and terminal responses
 
@@ -39,7 +44,14 @@ Each deployment sets `policy.maxResponseAttempts` to 1–10, defaulting to 3. On
 
 Repository-context, provider protocol/stream, contract, telemetry, and unknown failures remain terminal to avoid repeating ambiguous work. This read-only conversation policy never replays native repository-work effects.
 
-A non-retryable failure or exhausted retry budget creates one fixed multilingual status artifact, verifies it through a deterministic no-model writing contract, records a normal durable outbox message, and completes the inbox as `failed_terminal`. The static response names only the safe failure category and attempt count. It excludes source event, run, workstream, and revision IDs; prompt text; provider errors; credentials; model output; and unrestricted artifact locations.
+A non-retryable failure or exhausted retry budget:
+
+1. Creates one fixed multilingual status artifact.
+2. Verifies it through a deterministic no-model writing contract.
+3. Records a normal durable outbox message.
+4. Completes the inbox as `failed_terminal`.
+
+The static response names only the safe failure category and attempt count. It excludes source event, run, workstream, and revision IDs; prompt text; provider errors; credentials; model output; and unrestricted artifact locations.
 
 Supervision admission is an exception because exact source binding and standing-successor preparation are idempotent and restart-recoverable. An unclassified admission error maps to retryable `response_effect_unconfirmed`. The same source may re-enter admission within the existing attempt bound without rerunning managed classification or creating another successor. Repository work never receives this retry permission.
 
@@ -80,9 +92,10 @@ The durable inbox retains terminal failure code, failure time, and attempt count
 | `response_contract_invalid` | source event, role, attempt, failure time | The request, message artifact, authority, or response contract was invalid. |
 | `publication_verification_failed` | source event, role, attempt, failure time | A candidate's permit or publication evidence could not be verified. |
 
-No new global event is added. The existing `provider.turn.failed` event may carry `failureCode=provider_capacity_unavailable` when a provider's machine-readable overload code or structured upstream HTTP 503 reports temporary capacity loss. HTTP 429 and untyped failure prose do not imply this code. Required fields `providerTurnId`, `failureCode`, and `diagnosticDigest` follow existing private adapter-event retention; only the digest, never the provider message or prompt, is recorded. This code means the turn failed for explicitly reported temporary capacity. It does not mean the model was invalid or repository work is safe to replay.
+No new global event is added. The existing `provider.turn.failed` event may carry either failure code below. Both use required fields `providerTurnId`, `failureCode`, and `diagnosticDigest`, which follow existing private adapter-event retention; only the digest, never the provider message or prompt, is recorded.
 
-The same event may instead carry `failureCode=provider_usage_limited` when a machine-readable provider error reports exhausted account usage allowance (Codex `usageLimitExceeded` / `usage_limit_exceeded`). It uses the same fields and digest-only retention; provider reset prose is neither parsed nor recorded. The account cannot serve another turn until the provider restores its allowance, so conversation responses classify this as `response_provider_unavailable` without retry. It does not prove that the model, request, or repository was invalid.
+- `failureCode=provider_capacity_unavailable`: a provider's machine-readable overload code or structured upstream HTTP 503 reports temporary capacity loss. HTTP 429 and untyped failure prose do not imply this code. It means the turn failed for explicitly reported temporary capacity, not that the model was invalid or repository work is safe to replay.
+- `failureCode=provider_usage_limited`: a machine-readable provider error reports exhausted account usage allowance (Codex `usageLimitExceeded` / `usage_limit_exceeded`). Provider reset prose is neither parsed nor recorded. The account cannot serve another turn until the provider restores its allowance, so conversation responses classify this as `response_provider_unavailable` without retry. It does not prove that the model, request, or repository was invalid.
 
 The interaction SQLite inbox and outbox own response state. Any future global telemetry event must separately define retention and allowlisted fields.
 

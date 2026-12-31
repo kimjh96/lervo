@@ -3,7 +3,12 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { canonicalJson, personHeldPublicationPages, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  knowledgeMaterializationTransactionRoot,
+  personHeldPublicationPages,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
@@ -31,8 +36,8 @@ export interface ConvergenceSourceFingerprint {
    */
   earliestAvailableAt: number | null;
   /**
-   * ADR-0595: the earliest future moment a local time-based stage (practice, the daily skill
-   * usage window) falls due. Every host runs these, so a non-owner wakes for them too.
+   * ADR-0595: the earliest future moment a local time-based stage (the daily skill usage
+   * window) falls due. Every host runs these, so a non-owner wakes for them too.
    */
   localWakeAt?: number | null;
 }
@@ -208,7 +213,7 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root))),
-      materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
+      materialization: metadata(knowledgeMaterializationTransactionRoot(root)),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
       // ADR-0927: Git shows no change to an ignored page, so one a person replaced wakes a cycle.
@@ -235,7 +240,7 @@ export function nonOwnerRepositoryDigest(root: string): string {
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root, 1))),
-      materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
+      materialization: metadata(knowledgeMaterializationTransactionRoot(root)),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
     }),
@@ -267,7 +272,7 @@ export async function convergenceSourceFingerprint(input: {
 }): Promise<ConvergenceSourceFingerprint> {
   const sourceDigest = await residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
   const now = Date.now();
-  const { practiceDue, localWakeAt, exchange } = residentLocalWake(
+  const { localWakeAt, exchange } = residentLocalWake(
     input.repositoryRoot,
     now,
     input.wakeOffsetMilliseconds ?? 0,
@@ -287,10 +292,6 @@ export async function convergenceSourceFingerprint(input: {
       canonicalJson({
         sourceDigest,
         ...queue,
-        // ADR-0727: neither the terminal skill queue nor the practice state enters by metadata.
-        // Only the resident's own cycle writes the practice state, and `practiceDue` reads what in
-        // it is due; queued turns are due by time, through `localWakeAt` below.
-        practiceDue,
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.
         repositoryHolds: metadata(defaultRepositoryHoldPath()),

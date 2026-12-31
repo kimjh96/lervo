@@ -14,8 +14,10 @@ const INSTALLER_MARKS = [
   ".yarn-integrity",
   ".yarn-state.yml",
 ];
+/** What every tool leaves at the top of a Python environment it makes (PEP 405). */
+const ENVIRONMENT_MARK = "pyvenv.cfg";
 /** Entries one look into a marked directory reads; past this, it is not known. */
-const MAXIMUM_ENTRIES = 1_000_000;
+export const MAXIMUM_ENTRIES = 1_000_000;
 
 const exists = (path: string) =>
   access(path).then(
@@ -75,13 +77,23 @@ async function pnpmInstalled(worktree: string): Promise<ReadonlySet<string>> {
 }
 
 /**
- * Tells whether the tool that made a directory Git ignores in the worktree marked it as one it
- * makes again; `tracked` holds the paths Git tracks there.
+ * How a directory is used: what was `installed` is only read by those who work with it, and into
+ * what was `built` the tool that uses it writes.
  */
-export async function toolMarks(
+export type OutputKind = "installed" | "built";
+
+/** The kind of a directory known to be output that no installer marked. */
+export const outputKind = async (directory: string): Promise<OutputKind> =>
+  (await exists(resolve(directory, ENVIRONMENT_MARK))) ? "installed" : "built";
+
+/**
+ * Tells which kind of output the tool that made a directory Git ignores in the worktree marked it
+ * as, or null without a mark; `tracked` holds the paths Git tracks there.
+ */
+export async function toolMarkKinds(
   worktree: string,
   tracked: ReadonlySet<string>,
-): Promise<(path: string) => Promise<boolean>> {
+): Promise<(path: string) => Promise<OutputKind | null>> {
   const installedFor = await pnpmInstalled(worktree);
   return async (path) => {
     const directory = resolve(worktree, path);
@@ -92,6 +104,17 @@ export async function toolMarks(
       tracked.has(owner === "" ? "package.json" : `${owner}/package.json`) &&
       (installedFor.has(owner === "" ? "." : owner) ||
         (await readdir(directory)).some((entry) => INSTALLER_MARKS.includes(entry)));
-    return (installed || (await tagged(directory))) && (await holdsNoRepository(directory));
+    if (installed) return "installed";
+    return (await tagged(directory)) ? outputKind(directory) : null;
   };
+}
+
+/** Whether such a mark stands there, and no other repository is inside. */
+export async function toolMarks(
+  worktree: string,
+  tracked: ReadonlySet<string>,
+): Promise<(path: string) => Promise<boolean>> {
+  const kindOf = await toolMarkKinds(worktree, tracked);
+  return async (path) =>
+    (await kindOf(path)) !== null && (await holdsNoRepository(resolve(worktree, path)));
 }

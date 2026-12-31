@@ -8,7 +8,8 @@ import { afterEach, expect, it } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
-import { localBaseKeeper, readLocalBaseRecord } from "../src/local-base-alignment.js";
+import { localBaseKeeper } from "../src/local-base-alignment.js";
+import { readLocalBaseRecord } from "../src/local-base-record.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { writeHostConfig } from "./convergence-owner-hosts.js";

@@ -141,6 +141,8 @@ describe("instruction bridge whose target Git ignores", () => {
     const rewrite = () =>
       planInstructionBridgeRecordOperations({
         root,
+        preparedScan: undefined,
+        documentFacts: undefined,
         referenceChanges: new Map(),
         managedAgentRouteOperation: {
           path: "AGENTS.md",

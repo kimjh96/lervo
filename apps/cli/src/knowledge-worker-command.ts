@@ -37,7 +37,9 @@ import {
   stampedTextLine,
   type ResidentLogStamp,
 } from "./resident-log-stamp.js";
+import { slowJudgmentLine } from "./slow-judgment-line.js";
 import { slowProjectionLine } from "./slow-projection-line.js";
+import type { StartResidentJudgments } from "./resident-judgment-process.js";
 import type { StartResidentProjections } from "./resident-projection-process.js";
 import { readCliPackageVersion } from "./version-command.js";
 import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
@@ -127,6 +129,8 @@ export async function runKnowledgeWorkerCommand(
    */
   options: {
     startProjections?: StartResidentProjections;
+    /** Likewise the judgments beside the cycles (ADR-1147). */
+    startJudgments?: StartResidentJudgments;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
     /** The host's load averages each failure line reads; `os.loadavg` by default. */
@@ -159,6 +163,9 @@ export async function runKnowledgeWorkerCommand(
       const projections = options.startProjections?.((slow) =>
         io.stderr(slowProjectionLine(slow, stamp(), conditions())),
       );
+      const judgments = options.startJudgments?.((slow) =>
+        io.stderr(slowJudgmentLine(slow, stamp(), conditions())),
+      );
       const root = storage.paths.repositoryRoot;
       const onFailure = (error: unknown, subject: HostResidentFailureSubject) =>
         io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
@@ -172,6 +179,7 @@ export async function runKnowledgeWorkerCommand(
         storage,
         workerId: `cli-${process.pid}`,
         provider,
+        judge: judgments?.judge,
         ownership: createKnowledgeConvergenceOwnership(storage, provider),
         continuity: createKnowledgeConvergenceContinuity(storage),
         applyOwnerStatedInstructions: () =>
@@ -218,6 +226,7 @@ export async function runKnowledgeWorkerCommand(
       } finally {
         await stop();
         projections?.stop();
+        judgments?.stop();
         await storage.close();
       }
       return 0;

@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
 import { hasRow } from "./row-begins";
+import { inRowOf, isSameItem, rowIn, type WindowItem } from "./row-names";
 import { unwritten } from "./shown-items";
 
 /**
@@ -18,7 +19,7 @@ export const PAGE_ITEMS = 100;
 
 /** A bounded, ordered slice of one conversation, and whether more exists on either side. */
 export interface ConversationWindow {
-  readonly items: readonly ConversationItem[];
+  readonly items: readonly WindowItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
@@ -56,22 +57,35 @@ export interface ConversationWindow {
    * when that read fails (`applyAttachFailed`).
    */
   readonly attaching?: true;
+  /**
+   * How often the session's index moved its items under this window (`moved-index.ts`). From the
+   * first time on, an item that joins gets a row name of its own (`rowIn`), because its ID may name
+   * the row of a message that moved.
+   */
+  readonly moves?: number;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
 
+/**
+ * The window's rows with what `incoming` changes of them, and the items of it that are new. While
+ * the window does not reach a live end it is attached to, a session host that started again may
+ * have given an ID to another message: that one is new, and the row it would take stays.
+ */
 function replaceKnown(
-  items: readonly ConversationItem[],
+  window: ConversationWindow,
   incoming: readonly ConversationItem[],
-): { items: ConversationItem[]; fresh: ConversationItem[] } {
+): { items: WindowItem[]; fresh: WindowItem[] } {
+  const settles = !window.hasLater && window.attaching !== true;
   // By the few that come, not by all the window holds: an index of those was made for each arrival.
   const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
-  const next = items.map((item) => {
+  const items = window.items.map((item) => {
     const newer = fresh.get(item.itemId);
+    if (newer === undefined || !(settles || isSameItem(item, newer))) return item;
     fresh.delete(item.itemId);
-    return newer ?? item;
+    return inRowOf(item, newer);
   });
-  return { items: next, fresh: [...fresh.values()] };
+  return { items, fresh: [...fresh.values()].map((item) => rowIn(window.moves, item)) };
 }
 
 /**
@@ -118,15 +132,16 @@ export function applyPage(
 ): ConversationWindow {
   if (side === "latest")
     return trim({
-      items: page.items.map(shownItem),
+      items: page.items.map((item) => rowIn(window.moves, shownItem(item))),
       hasEarlier: page.hasEarlier,
       hasLater: page.hasLater,
       ...(window.attaching === true ? { attaching: true } : {}),
+      ...(window.moves === undefined ? {} : { moves: window.moves }),
     });
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
   const rows = settled(window);
-  const { items, fresh } = replaceKnown(rows.items, page.items);
+  const { items, fresh } = replaceKnown(rows, page.items);
   if (side === "after") return trim(afterPage(rows, [...items, ...fresh], page));
   return beforePage(rows, [...fresh, ...items], page);
 }
@@ -139,7 +154,7 @@ export function applyPage(
  */
 function beforePage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   return { ...window, items, hasEarlier: page.hasEarlier, readBack: true };
@@ -152,7 +167,7 @@ function beforePage(
  */
 function afterPage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   const { arrivedLater, ...rest } = window;
@@ -204,7 +219,7 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
   const last = window.items.at(-1);
   if (last === undefined) return applyPage(window, page, "latest");
   const rows = settled(window);
-  const { items } = replaceKnown(rows.items, page.items);
+  const { items } = replaceKnown(rows, page.items);
   if (rows.hasLater && rows.attaching !== true) return { ...rows, items };
   const { attaching: _read, arrivedLater, ...rest } = rows;
   const waiting =
@@ -217,7 +232,7 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
       hasLater: rows.hasLater || waiting || page.items.length > 0,
       ...(arrivedLater === undefined ? {} : { arrivedLater }),
     };
-  const after = page.items.slice(joined + 1).map(shownItem);
+  const after = page.items.slice(joined + 1).map((item) => rowIn(rows.moves, shownItem(item)));
   const next = atLiveEnd({ ...rest, hasLater: false }, items, after);
   if (waiting) return { ...next, hasLater: true, arrivedLater };
   return page.hasLater ? { ...next, hasLater: true } : next;
@@ -232,7 +247,7 @@ export function applyAppended(
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
   const rows = settled(window);
-  const { items, fresh } = replaceKnown(rows.items, incoming);
+  const { items, fresh } = replaceKnown(rows, incoming);
   return atLiveEnd(rows, items, fresh);
 }
 
@@ -262,8 +277,8 @@ export function applyReaderAtLiveEnd(
  */
 function atLiveEnd(
   window: ConversationWindow,
-  items: ConversationItem[],
-  fresh: readonly ConversationItem[],
+  items: WindowItem[],
+  fresh: readonly WindowItem[],
 ): ConversationWindow {
   const newest = fresh.at(-1);
   if (newest === undefined) return { ...window, items };
@@ -286,6 +301,8 @@ export function applyDelta(
   itemId: string,
   text: string,
 ): ConversationWindow {
+  // It grows an item the window did not take, whose ID may name another one here.
+  if (window.attaching === true && window.arrivedLater === itemId) return window;
   // A reply that grows stands at or near the window's end.
   const at = window.items.findLastIndex((held) => held.itemId === itemId);
   const item = window.items[at];

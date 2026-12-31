@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_94175532040725dbd3f629d0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "On a busy Mac, an agent whose program starts again takes its waiting messages at once more often. A program that does not end is stopped 8 seconds after its end began."

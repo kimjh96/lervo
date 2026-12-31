@@ -15,7 +15,7 @@ import {
 } from "./instruction-bridge-record.js";
 import type { InstructionBridgeTargetClassification } from "./instruction-bridge-target.js";
 import { sha256, stableId } from "./integrity.js";
-import type { loadStoredConcepts } from "./store-reader.js";
+import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { structuralConceptDirectory } from "./structural-projection.js";
 import {
   RepositoryKnowledgeError,
@@ -218,7 +218,7 @@ export function safeBridgeStructuralOperations(
 /** The registry digests around a plan's concept changes, and the concepts it creates or updates. */
 export async function bridgeConceptChanges(
   root: string,
-  storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>,
+  registry: ConceptRegistryReading,
   structuralOperations: KnowledgeMigrationPlan["operations"],
 ) {
   const conceptOperations = structuralOperations.filter(
@@ -230,7 +230,12 @@ export async function bridgeConceptChanges(
       .map((item) => item.path.slice(item.path.lastIndexOf("/") + 1, -".yaml".length))
       .sort();
   return {
-    ...(await conceptRegistryDigests(root, storedConcepts, conceptOperations)),
+    ...(await conceptRegistryDigests(
+      root,
+      registry.concepts,
+      conceptOperations,
+      registry.contentHashes,
+    )),
     createdConceptIds: conceptIds("create"),
     updatedConceptIds: conceptIds("update"),
   };

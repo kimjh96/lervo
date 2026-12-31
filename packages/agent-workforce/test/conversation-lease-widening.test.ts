@@ -15,7 +15,6 @@ import {
   conversationLeaseHolderWorkspaceIds,
   CONVERSATION_TASK_TYPE,
   createAssignment,
-  createPinnedAssignment,
   listAssignments,
   registerAgent,
   widenConversationLease,
@@ -25,6 +24,7 @@ import {
   type WorkforceAgent,
   type WorkforceAssignment,
 } from "../src/index.js";
+import { createAssignmentOnce } from "../src/assignment-creation.js";
 
 const roots: string[] = [];
 const NOW = new Date("2026-11-27T10:00:00.000Z");
@@ -431,7 +431,7 @@ describe("widening a conversation lease", () => {
       roleId: "developer",
       responsibilityPaths: ["src"],
     });
-    const readOnly = await createPinnedAssignment({
+    const readOnly = await createAssignmentOnce({
       repositoryRoot: root,
       taskType: "review",
       roleId: "developer",

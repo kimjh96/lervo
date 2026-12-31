@@ -56,6 +56,40 @@ Limits:
 - The effect of the names at the start is computed from the replayed summaries, not from new runs.
 - The two binding and comparison readings are a model's judgment. For the same summaries the count of major items moved between 3 and 11.
 
+## The first installed day
+
+0.111.0 was installed on 2026-12-29 at 04:46:39Z. The 24 hours after it are set beside the 24 hours before it, over all agents' sessions of this host. Sizes are estimated from the text. Sessions in scratch folders, which only try Lervo out, are left out of the day before, where 21 of them held 88 compactions; the day after had none with a compaction.
+
+| Measure                                         | Before            | After             |
+| ----------------------------------------------- | ----------------- | ----------------- |
+| Compactions, sessions                           | 942, 22           | 513, 34           |
+| Median context when a compaction began, tokens  | 169,433           | 368,256           |
+| Median summary, tokens                          | 23,260            | 17,998            |
+| Mean time of a compaction, seconds              | 177               | 152               |
+| Slope for each compaction, tokens (95%)         | -104 (-294 to 58) | +641 (529 to 775) |
+| Share of the day's cost that the summaries take | 23.7%             | 11.5%             |
+
+- **Summaries still grow.** The slope covers sessions with at least three compactions, 16 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. So growth slows and does not end. Without the user's messages it is still +593.
+- **Which part grows is known, and why is not.** The index grew by 452 tokens for each compaction in the first third, by 46 in the second, and by 58 in the last. The rest, without the user's messages, grew by 368, 386, and 222. Sorted by line, lines that name an open work record grew by 163 tokens for each compaction, lines that name only ended ones by 28, and lines without a record's number by 281. What those last lines are about was not read.
+- **It costs little.** What the summaries took beyond each session's first of the day is 3.95% of the day's cost.
+- **Limits.** Lervo stopped setting a compaction window of 200,000 tokens in CLI 0.108.1, installed on 2026-12-28 ([ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md)), and sessions that kept the old window compacted under it until 2026-12-29T03:20Z. Of the 942 compactions of the day before, 810 began below 200,000 tokens, and none of the 513 after. So the rarer compactions come from that change first, and the other rows compare sessions of two windows, as the table of what binds may. How much of the fall in cost comes from this decision cannot be told. The work of the two days differs too.
+
+**What binds is lost less often, so the decision stays.** In 12 sessions, the items that bound the agent in one summary were looked for in the third summary after it, for the last four summaries before the installation and the last four of the installed day. A model listed and judged them, once each.
+
+| Items missing three compactions later, or left as a name only | Before    | After    |
+| ------------------------------------------------------------- | --------- | -------- |
+| Words of the user or of a colleague that still guide work     | 9 of 87   | 1 of 92  |
+| Promises and waits                                            | 14 of 166 | 5 of 191 |
+| Prohibitions and limits                                       | 6 of 198  | 0 of 193 |
+
+The one missing sentence after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions.
+
+**No loss of the facts used later is seen.** Past 250,000 tokens the summaries of this day held 64.4% of them (58.6 to 68.6, 479 compactions), against 62.1% (57.3 to 65.8, 88) with ADR-1073's text: +2.3 points (-4.5 to +8.7), and +2.8 (+0.4 to +6.4) in the 17 conversations that had both. Beside 12-28 as a whole it is 8.8 points fewer (-15.6 to -1.3), because nearly all compactions of that day were of the smaller size, which holds more. [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the table by size and its limits. What the start gave back adds 0.3 points here, counted where the transcripts were still whole.
+
+**In the same conversations the summaries became longer.** Past 250,000 tokens, those 17 conversations had summaries 5,427 tokens longer (+3,961 to +6,600) with this text than with ADR-1073's. This text came later in each conversation, and summaries still grow with each compaction, so whether the text is the cause is not known. `pli_a2d17da6c189613cf1173ace` looks at it with the growth.
+
+No further structure is built on this day's numbers. The second installed day is measured the same way under `pli_a2d17da6c189613cf1173ace`, also by how much work lies between two compactions. A fix starts again when the last third still grows in sessions with at least 20 compactions and the growth takes more than 5% of the day.
+
 ## Rejected alternatives
 
 - **Drop what is done.** It held 12.8 points fewer of the facts than the real summaries, because IDs and paths of finished work are used again.
@@ -69,4 +103,4 @@ Limits:
 - `apps/cli/test/session-names.test.ts` covers which words are names, their order and bounds, reading on from the last whole line, a shorter or damaged file, retention, and the detached command. `packages/adapter-claude/test/transcript-own-words.test.ts` covers which lines are the agent's own.
 - `apps/cli/test/compaction-instruction.test.ts` covers the decision, the names within the provider's limit, and the empty answers. `apps/cli/test/session-resume.test.ts` covers the names after a compaction and their absence at any other start.
 - **After install**, over the first whole UTC day of the release that holds this, beside the last whole day before it: summary tokens and `durationMs` by how many compactions the session already had, the slope of the tokens by that number, the share of facts used that the summary and the start held together, and the user's words that still bind and stood in the earlier summary but not in the new one, each with its count.
-- **When it is taken back.** If the 95% interval of the difference in that share lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.
+- **When it is taken back.** If the 95% interval of the difference in that share, within one size of context or within the same conversations, lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.

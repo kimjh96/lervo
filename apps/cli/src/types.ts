@@ -40,6 +40,8 @@ export interface CliServices {
   executeManagedDeliberation: ExecuteManagedDeliberation;
   executeAssignedManagedDeliberation: ExecuteAssignedManagedDeliberation;
   openProjectStorage(root: string): Promise<ProjectStorage>;
+  /** For a command that only reads: null when the project never made a store, and none is made. */
+  openExistingProjectStorage(root: string): Promise<ProjectStorage | null>;
   inspectDoctorEnvironment(input: {
     repositoryRoot: string;
     projectId: string;

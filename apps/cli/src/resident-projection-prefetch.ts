@@ -1,7 +1,8 @@
 import { canonicalJson } from "@lervo/repository-knowledge";
 import { repositoryHeadIdentity } from "@lervo/repository-knowledge-runtime";
 
-import { refreshCheckoutBundle, type CheckoutBundleRefresh } from "./checkout-bundle-refresh.js";
+import type { CheckoutBundleNews } from "./checkout-bundle-line.js";
+import { leftByKilledWrites, refreshCheckoutBundle } from "./checkout-bundle-refresh.js";
 import { prefetchRepositoryHealth } from "./repository-health-prefetch.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { recordRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
@@ -34,11 +35,8 @@ const LIFECYCLE_DISCARDED_RETRY_MILLISECONDS = 10 * 60_000;
 const bundleLooks = new Map<string, { at: number; settled: string | null }>();
 /** ADR-1139: the least time between two looks at one checkout's generated knowledge. */
 const BUNDLE_LOOK_INTERVAL_MILLISECONDS = 60 * 60_000;
-/** What a look tells the resident's log; one that found the bundle current tells nothing. */
-export type TellBundleRefresh = (
-  root: string,
-  refresh: Exclude<CheckoutBundleRefresh, { status: "current" }>,
-) => void;
+/** What a look tells the resident's log; a current bundle with nothing left tells nothing. */
+export type TellBundleRefresh = (root: string, news: CheckoutBundleNews) => void;
 
 /**
  * What a commit, checkout or reset moves: HEAD, the ref it names, and packed refs. The index is
@@ -166,12 +164,16 @@ async function lookAtBundle(
   tell: TellBundleRefresh,
 ): Promise<void> {
   const refresh = await refreshCheckoutBundle(root);
+  // After the rebuild, which deletes what killed writes left of Lervo's own.
+  const left = await leftByKilledWrites(root);
   // A failure, and the end of the owner's hold, move no revision.
   const again =
     refresh.status === "failed" ||
+    left.status === "left_unread" ||
     (refresh.status === "held" && refresh.code === "repository_owner_hold");
   bundleLooks.set(root, { at: now, settled: again ? null : revision });
   if (refresh.status !== "current") tell(root, refresh);
+  if (left.status === "left_unread" || left.folders.length > 0) tell(root, left);
 }
 
 async function recordChangedLifecycle(

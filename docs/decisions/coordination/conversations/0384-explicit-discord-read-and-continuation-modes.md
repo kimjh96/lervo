@@ -17,7 +17,12 @@ Lervo separates provider-neutral contracts for read-only managed answers, signed
 
 Optional `discordConversation.routing` enables natural-language routing and binds a distinct `readOnlyRoleId`. Its `intent`, `response`, optional read-publication `evaluation`, and optional completed-execution `resultEvaluation` selections name `codex` or `claude`, with optional model and bounded reasoning-effort overrides. Existing command selection independently controls write-capable continuation. The managed host also accepts provider-keyed model and reasoning-effort settings for command execution. Every selected provider must be allowlisted by the managed provider host, which owns executable selection.
 
-Under `mode: relevant`, every message from a mapped participant in a mapped conversation is eligible. Mentions are optional attention signals, not intent selectors. `policy.unaddressedHumanMessages` separates dedicated human dialogue from semantic multi-agent participation: `respond` routes eligible human messages directly to their deterministic owner; `evaluate` retains semantic filtering. Natural-language routing defaults to `respond`. Deployments without routing retain legacy mention-only continuation and semantic filtering.
+Under `mode: relevant`, every message from a mapped participant in a mapped conversation is eligible. Mentions are optional attention signals, not intent selectors. `policy.unaddressedHumanMessages` separates dedicated human dialogue from semantic multi-agent participation:
+
+- `respond` routes eligible human messages directly to their deterministic owner.
+- `evaluate` retains semantic filtering.
+
+Natural-language routing defaults to `respond`. Deployments without routing retain legacy mention-only continuation and semantic filtering.
 
 ### Intent resolution
 
@@ -74,7 +79,9 @@ The latency-oriented installed configuration uses:
 
 The realtime writing contract retains deterministic publication evidence without claiming independent semantic review. The user selected Codex for reading and Claude for changed execution; authenticated local CLI smoke calls established pinned response and mutation model compatibility.
 
-This deployment profile is not a core default; each hired-agent bot may replace it independently. Live round-trip evidence owns latency claims. Lease renewal, stable artifact reuse, and single-flight remove the observed duplicate provider work. The realtime profile has two sequential model stages for a repository answer. A fixed-status platform action uses one model stage plus its scoped adapter call; an action whose observed result needs natural-language explanation uses a second low-cost response stage after the adapter succeeds. A representative end-to-end latency budget remains open.
+This deployment profile is not a core default; each hired-agent bot may replace it independently. Live round-trip evidence owns latency claims. Lease renewal, stable artifact reuse, and single-flight remove the observed duplicate provider work.
+
+The realtime profile has two sequential model stages for a repository answer. A fixed-status platform action uses one model stage plus its scoped adapter call; an action whose observed result needs natural-language explanation uses a second low-cost response stage after the adapter succeeds. A representative end-to-end latency budget remains open.
 
 ### Data boundaries
 
