@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { cutSentenceChecks } from "./layout-cut-sentence.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
-import { goneOnceSettled, settle as settled } from "./page-settle.mjs";
+import { goneOnceSettled, thereOnceSettled } from "./page-settle.mjs";
 
 /** The page's window: every check starts at this size. */
 export const HEIGHT = 900;
@@ -131,11 +131,8 @@ const opened = (page) => page.locator(OPENED).count();
  * the frame that ends its closing, and a cold browser on a loaded runner drew none for seconds at a
  * time, so a limit in real time failed a list that closed as it should (pli_de47eb9f).
  */
-const listBecomes = async (page, open) => {
-  if (!open) return goneOnceSettled(page, OPENED, "it closed");
-  await settled(page);
-  assert.ok((await opened(page)) > 0, "the list opens");
-};
+const listBecomes = (page, open) =>
+  open ? thereOnceSettled(page, OPENED, "it opened") : goneOnceSettled(page, OPENED, "it closed");
 
 const lineChecks = {
   "the line shortens in a narrow window and lengthens again when the window widens": async (
