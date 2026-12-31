@@ -6,15 +6,16 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, Failure,
-    FailureCode, Launch, RoomDelivery, RunningTurns, StopHeard, StreamDecoder, TurnOutcome,
-    TurnReport,
+    CallSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall, Decoded,
+    DeliveredTurn, Failure, FailureCode, Launch, RoomDelivery, RunningTurns, StopHeard,
+    StreamDecoder, TurnOutcome, TurnReport,
 };
 use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
@@ -47,6 +48,9 @@ enum Prepares {
     OnceBusy,
     /// This session, with a program that is not there.
     NoProgram,
+    /// This session, whose conversation the core says a line in while the next run starts and the
+    /// disk takes nothing (`Upgraded::holds_the_disk`).
+    WhileTheDiskHolds,
     /// This session, whose next run starts once the file `go` is there. `starting` tells of the wait.
     StartsLate,
     /// The same wait before a program that is not there.
@@ -67,6 +71,44 @@ struct Upgraded {
     stop_heard: Option<StopHeard>,
     /// A decoder told its session of background work.
     busy: Arc<AtomicBool>,
+}
+
+/// The line the core says while the next run starts.
+const LINE: &str = "work_mentions";
+
+impl Upgraded {
+    /// The file the host writes its turns to before it puts it in place. As a pipe, it holds the
+    /// writer until someone reads.
+    fn pipe(&self) -> PathBuf {
+        Layout::at(self.files.join("host"))
+            .turns
+            .with_extension("tmp")
+    }
+
+    /// Makes the host's next save wait, and says a line that is kept, because its session runs no
+    /// provider now, and that the next run shows.
+    fn holds_the_disk(&self) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(self.pipe())
+            .status();
+        assert!(made.unwrap().success());
+        self.calls.get().unwrap()(CoreCall::Notice(ConversationNotice {
+            session: SESSION.to_owned(),
+            code: LINE.to_owned(),
+            parameters: BTreeMap::new(),
+            created_at_ms: 1,
+        }));
+        // The start goes on once the line is kept.
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// Lets the disk take what waits: this reads the save that was held, and the next one finds
+    /// no pipe.
+    fn lets_the_disk_go(&self) {
+        let held = std::fs::File::open(self.pipe()).unwrap();
+        std::fs::remove_file(self.pipe()).unwrap();
+        std::thread::spawn(move || std::io::copy(&mut { held }, &mut std::io::sink()));
+    }
 }
 
 /// Answers each line it reads. `waits` answers once the file `go` is there, `leaves` says first that
@@ -146,6 +188,9 @@ impl Core for Upgraded {
     fn decoder(&self, launch: &Launch) -> Lines {
         let run = ("RUN".to_owned(), "1".to_owned());
         let first = launch.environment.contains(&run);
+        if !first && self.prepares == Prepares::WhileTheDiskHolds {
+            self.holds_the_disk();
+        }
         if !first && matches!(self.prepares, Prepares::StartsLate | Prepares::FailsLate) {
             std::fs::write(self.files.join("starting"), "").unwrap();
             // The host asks for a decoder as it starts a run, which nothing else in it waits for.
@@ -442,6 +487,11 @@ impl Client {
         self.items("lervo_notice", "code").await
     }
 
+    /// Whether the conversation shows the line `code`.
+    async fn shows(&mut self, code: &str) -> bool {
+        self.notices().await.iter().any(|shown| shown == code)
+    }
+
     /// The `field` of each item of `kind`, oldest first.
     async fn items(&mut self, kind: &str, field: &str) -> Vec<String> {
         self.post(json!({"kind": "conversation.range", "requestId": "req_range", "sessionId": SESSION, "direction": "before", "limit": 50}))
@@ -634,6 +684,38 @@ async fn takes_what_comes_while_the_provider_ends_to_the_next_run() {
         client.hears_say("run2:three").await,
         ["run1:lingers", "run2:owner", "run2:two", "run2:three"]
     );
+    served.end().await;
+}
+
+/// The next run shows a line that was kept for it and saves that it did. What waited goes to it
+/// before that, so words that come while the disk is slow are not given first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn gives_what_waited_before_what_comes_while_a_save_waits() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::WhileTheDiskHolds).await;
+    served.deliver("lingers", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:lingers").await;
+    served.deliver("two", Some(SESSION));
+    let asked = directory.path().join("asked");
+    until("the provider is asked to end", async || asked.exists()).await;
+    client.says("first").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    until("the next run is registered", async || {
+        let log = std::fs::read_to_string(&served.layout.diagnostics).unwrap_or_default();
+        log.matches("\"session.started\"").count() == 2
+    })
+    .await;
+    client.says("second").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    served.core.lets_the_disk_go();
+    client.hears_say("run2:two").await;
+    let said = client.hears_say("run2:second").await;
+    let place = |words: &str| said.iter().position(|text| text == words);
+    assert!(place("run2:first") < place("run2:second"), "{said:?}");
+    let shown = async || client.shows(LINE).await;
+    until("the kept line shows", shown).await;
     served.end().await;
 }
 

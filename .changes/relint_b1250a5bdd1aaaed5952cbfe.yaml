@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b1250a5bdd1aaaed5952cbfe"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask about an outdated document again: Lervo reads which paths Git history held once and keeps them, so a slow Mac no longer makes paths that never existed look removed"

@@ -48,8 +48,8 @@ export const KNOWLEDGE_RULE_ENFORCEMENT_STAGE = "owner_rule_enforcement";
 const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /**
- * `placed`: the profile is stored in `version`. `waiting`: a call was held back before it ran, or
- * the proposal is kept for its check; no attempt is spent. `not_placed`: the derivation ran and
+ * `placed`: the profile is stored in `version`. `waiting`: a call was held back before it ran or
+ * cut by the resident's stop, or the proposal is kept for its check; no attempt is spent. `not_placed`: the derivation ran and
  * placed nothing, and the text waits a day; `checks_unreadable` spends no call and no attempt, and
  * `attempt_unrecorded` makes no call, since the attempt it would spend could not be recorded first.
  * `dropped`: the rule's text or profile changed while it was derived.
@@ -95,9 +95,11 @@ function governedAsk(
     });
     if (call.status === "assessed") return { status: "answered", value: call.value };
     if (call.status === "deferred")
-      return call.attempted === true
-        ? { status: "deferred", attempted: true }
-        : { status: "deferred" };
+      return {
+        status: "deferred",
+        ...(call.attempted === true ? { attempted: true } : {}),
+        ...(call.reason === "knowledge_cancelled" ? { cut: true } : {}),
+      };
     return { status: "failed" };
   };
 }
@@ -225,7 +227,8 @@ export async function runKnowledgeRuleEnforcementCycle(
     const waited = { contentHash: basis, at: now.toISOString() };
     // The attempt is spent before any call, so a derivation that runs and then fails to store what
     // it placed, or to record what it spent, still waits a day instead of running every cycle. A
-    // call held back before it ran, or a proposal kept for its check, gives the attempt back.
+    // call held back before it ran or cut by the resident's stop, or a proposal kept for its check,
+    // gives the attempt back.
     const spent = await record({
       attempt: { contentHash: basis, at: now.toISOString() },
       held: state.held[rule.ruleId],

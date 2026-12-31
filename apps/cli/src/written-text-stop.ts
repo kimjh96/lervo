@@ -10,12 +10,13 @@ import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { CliIo } from "./types.js";
 import { startWrittenCheck } from "./written-check.js";
 import { unsettledWrittenBreaks } from "./written-break-words.js";
+import { otherReachedCheckouts } from "./written-reached-checkouts.js";
 import { settleWrittenBreaksAtStop } from "./written-send-back-delivery.js";
 
 /**
  * Settles the breaks, and starts the check in a process that goes on after its answer: of this
- * checkout, and of the session's others that still hold a break (ADR-1123), where no call may come
- * any more to review an answer. A process that ends with its answer starts none: the checkout's next
+ * checkout, of the session's others that still hold a break (ADR-1123), where no call may come any
+ * more to review an answer, and of those its calls reached, where it may have committed. A process that ends with its answer starts none: the checkout's next
  * served call finds the same commits. A look that did not finish is recorded, and a later turn's end
  * looks again. Never throws.
  */
@@ -46,6 +47,14 @@ export async function writtenTextAtStop(
     { at: now, limits: TERMINAL_HOOK_LIMITS, tell: io.stderr },
   );
   if (io.answer === undefined || openAsk === undefined) return;
-  for (const checkout of [roots, ...others])
+  // Notes that cannot be read leave the commits made there to the report's count of unjudged ones.
+  const reached = await otherReachedCheckouts(roots, session).catch((error: unknown) => {
+    io.stderr(`${unsettledWrittenBreaks(error)}\n`);
+    return [];
+  });
+  const checkouts = new Map(
+    [roots, ...others, ...reached].map((checkout) => [checkout.executionRoot, checkout]),
+  );
+  for (const checkout of checkouts.values())
     void startWrittenCheck(Promise.resolve(checkout), session, openAsk);
 }

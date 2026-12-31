@@ -10,11 +10,12 @@ use lervo_session_protocol::Identifier;
 use super::record::CarriedSession;
 use crate::diagnostics::Field;
 use crate::host::Host;
-use crate::native::{Adopted, IndexPlace, adopt};
+use crate::native::{IndexPlace, adopt};
+use crate::session::Unheard;
 
 /// The sessions the last program left, once each was tried. None of them does anything yet.
 pub(crate) struct TakenUp {
-    going_on: Vec<(Identifier, Adopted)>,
+    going_on: Vec<(Identifier, Unheard)>,
     /// Those that could not be taken up.
     ended: Vec<Identifier>,
 }
@@ -78,7 +79,7 @@ async fn take_up_one<C: Core>(
     host: &Arc<Host<C>>,
     carried: CarriedSession,
     in_use: &[String],
-) -> Result<(Identifier, Adopted), String> {
+) -> Result<(Identifier, Unheard), String> {
     let name = |value: &str| Identifier::try_from(value).map_err(|_| "name_invalid".to_owned());
     let session = name(&carried.native.session)?;
     let workspace = carried.workspace.as_deref().map(name).transpose()?;
