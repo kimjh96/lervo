@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_56453fd9e3b1ff0d7b8572b1"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When a second agent first speaks in a conversation, the messages you are reading stay where they are"

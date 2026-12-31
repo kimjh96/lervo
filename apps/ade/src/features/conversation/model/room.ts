@@ -1,6 +1,7 @@
 // One conversation from its agents' sessions (Lervo ADE rooms, "The ADE").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { NamesBegin } from "./names-begin";
 import { hasRow, withRows } from "./row-begins";
 import type { ConversationWindow } from "./window";
 
@@ -13,7 +14,7 @@ export interface MemberLane {
 
 /** What the timeline takes of a joined agent's lane: whose session it is, and its items. */
 export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
-  readonly window: Pick<ConversationWindow, "items">;
+  readonly window: Pick<ConversationWindow, "items" | "hasEarlier">;
 }
 
 /** A joined agent's items as the timeline names them, by the item its session holds. */
@@ -80,7 +81,7 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * joined. A member's items older than the lead's window wait until that window reaches them, so
  * earlier pages stay in order. A reply without words has no row in it, and names no speaker, until
  * it has one (`hasRow`).
- * Whoever works the timeline out again as items arrive gives the same `named` each time.
+ * Whoever works the timeline out again as items arrive gives the same `named` and `begin` each time.
  */
 export function roomView(
   lead: ConversationWindow,
@@ -88,6 +89,7 @@ export function roomView(
   members: readonly MemberRows[],
   senderOf: SenderOf = recordedSender,
   named: LaneItems = new WeakMap(),
+  begin: NamesBegin = new NamesBegin(),
 ): RoomView {
   if (members.length === 0) {
     const items = withRows(lead.items);
@@ -95,6 +97,7 @@ export function roomView(
       items.map((item) => ({ item, agentId: leadAgentId })),
       leadAgentId,
       senderOf,
+      { begin, earlier: false },
     );
     return {
       window: items === lead.items ? lead : { ...lead, items },
@@ -114,9 +117,16 @@ export function roomView(
   lead.items.forEach((item, order, items) =>
     tagged.push({ item, agentId: leadAgentId, order, row: hasRow(items, order) }),
   );
-  for (const member of members)
+  // Whether another agent spoke before these rows, or may have, since its own beginning is unread.
+  let earlier = false;
+  for (const member of members) {
+    const other = member.agentId !== leadAgentId;
+    if (other && member.window.hasEarlier) earlier = true;
     member.window.items.forEach((item, order, items) => {
-      if (item.createdAtMs < start) return;
+      if (item.createdAtMs < start) {
+        if (other && spokenByAgent(item) && hasRow(items, order)) earlier = true;
+        return;
+      }
       tagged.push({
         item: laneItem(named, member.sessionId, item),
         agentId: member.agentId,
@@ -124,6 +134,7 @@ export function roomView(
         row: hasRow(items, order),
       });
     });
+  }
   // Each owner's turn shown so far: its text, the sessions that hold a copy, the latest copy, and
   // the copy shown.
   const owner: { text: string; lanes: Set<string | null>; at: number; shown: string }[] = [];
@@ -157,7 +168,7 @@ export function roomView(
     });
     return true;
   });
-  const { speakers, changes } = speakersOf(kept, null, senderOf);
+  const { speakers, changes } = speakersOf(kept, leadAgentId, senderOf, { begin, earlier });
   return {
     window: { ...lead, items: kept.map(({ item }) => item) },
     speakers,
@@ -196,17 +207,20 @@ export function namedChanges(
  * item never reads as part of it; after one from this conversation, the same agent continues. The
  * owner's message names its own sender too, so the agent's next item names its speaker again: a
  * message landing among an agent's tools read as that agent's (owner, 2026-12-05; pli_2d319229).
- * `first` is the speaker the timeline starts with unnamed: the lead's, alone, or nobody's in a
- * room.
+ * The lead stays unnamed until names begin (`NamesBegin`), with the first row of another agent; an
+ * agent that joined and said nothing begins none, nor does a message from another conversation.
  */
 function speakersOf(
   items: readonly { item: ConversationItem; agentId: string | null }[],
-  first: string | null,
+  lead: string | null,
   senderOf: SenderOf,
+  { begin, earlier }: { begin: NamesBegin; earlier: boolean },
 ): { speakers: Map<string, string>; changes: Set<string> } {
   const speakers = new Map<string, string>();
   const changes = new Set<string>();
-  let previous = first;
+  let begunAtMs: number | undefined;
+  let aloneUntilMs: number | undefined;
+  let previous = lead;
   for (const { item, agentId } of items) {
     const speaker =
       item.kind === "peer_message"
@@ -214,10 +228,16 @@ function speakersOf(
         : spokenByAgent(item)
           ? (agentId ?? undefined)
           : undefined;
-    // After the owner's message, the timeline starts again from its first speaker: alone, the lead
-    // stays unnamed.
+    if (begunAtMs === undefined) {
+      const another = spokenByAgent(item) && agentId !== lead;
+      if (another || begin.begun(item.createdAtMs, earlier)) {
+        begunAtMs = item.createdAtMs;
+        previous = null;
+      } else aloneUntilMs = item.createdAtMs;
+    }
+    // After the owner's message, the agent is named again, unless the lead still speaks alone.
     if (item.kind === "user_message") {
-      previous = first;
+      previous = begunAtMs === undefined ? lead : null;
       continue;
     }
     if (item.kind === "peer_message") {
@@ -231,5 +251,6 @@ function speakersOf(
     if (speaker !== previous) changes.add(item.itemId);
     previous = speaker;
   }
+  begin.drew(aloneUntilMs, begunAtMs);
   return { speakers, changes };
 }

@@ -312,6 +312,18 @@ export const rowOpeningChecks = (theme, open) => [
       openedUnderTheReader(`${theme}, ${kind}`, await holdArrival(page, ARRIVES[kind]));
     },
   ]),
+  [
+    `a second agent's first words under a reader above the live end open their space and move no row, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate(() => globalThis.__mainArea.nameAgents());
+      await settle(page);
+      await readAbove(page);
+      // Every row said before took its speaker's name as they came, and the rows being read went
+      // 102 to 136 px down (Orin, pli_5dccd96e).
+      openedUnderTheReader(theme, await holdArrival(page, [["join", 10_000, true]]));
+    },
+  ],
   ...Object.entries({
     "among the rows in view": () => JOINS_AT.inView,
     "right under the last of the first row in view": leaveLittleOfFirst,
@@ -319,7 +331,7 @@ export const rowOpeningChecks = (theme, open) => [
     `another agent's item that joins ${where} opens its space under a reader above the live end, in ${theme}`,
     async (page) => {
       await open(page);
-      // The room names its speakers from the first item on, which changes other rows too.
+      // Another agent spoke above, so names began there and the item brings none to other rows.
       await page.evaluate((at) => {
         globalThis.__mainArea.nameAgents();
         globalThis.__mainArea.join(at);
