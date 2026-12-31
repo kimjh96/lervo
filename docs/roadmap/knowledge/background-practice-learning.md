@@ -30,10 +30,12 @@ Focused tests cover these paths and the failure boundaries. They were written bu
 
 ## Bounded exchange follow-up
 
+Not planned while the Hub is retired ([ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md)). The rest of this section is the plan as it stood for several hosts.
+
 The Hub typed exchange is not implemented. The sync-contract, Hub sync storage and route adapters, and resident owner transport must implement `/v1/sync/projects/{projectId}/knowledge-skill-candidates` as one bounded follow-up. Exchange candidates, reviews, resolutions and per-host version usage aggregates. Exchange drafts, hashes, digests and provenance only. Never exchange work records, shapes or excerpts. Bind exact reviews to the catalog and target preimage. Merge equivalent practices with different names through reviewer catalog comparison. Revalidate owner authority before materialization. Preserve local assessment on non-owner hosts.
 
 Verification must cover two hosts producing one merged candidate, concurrent updates, stale reviews, unavailable transport, bounded retention and complete host coverage. Until then, Hub-coordinated usage remains unknown and cannot authorize retirement. The focused suite contains an explicit pending exchange acceptance case.
 
 ## Installed acceptance
 
-Mac and WSL still need an ordinary directive turn that learns a skill, a separate reviewer session, a knowledge pull request, and a later observed invocation of the exact published version. No installed evidence is claimed.
+The Mac still needs an ordinary directive turn that learns a skill, a separate reviewer session, a knowledge pull request, and a later observed invocation of the exact published version. No installed evidence is claimed.
