@@ -3,9 +3,16 @@ import { describe, expect, it } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
 import { RecentWindows } from "../src/features/conversation/model/recent";
+import { roomView } from "../src/features/conversation/model/room";
+import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { rowOf } from "../src/features/conversation/model/row-names";
 import { useConversationStore } from "../src/features/conversation/model/store";
-import { MAX_WINDOW_ITEMS, PAGE_ITEMS } from "../src/features/conversation/model/window";
+import {
+  applyPage,
+  emptyWindow,
+  MAX_WINDOW_ITEMS,
+  PAGE_ITEMS,
+} from "../src/features/conversation/model/window";
 import {
   type HostTransport,
   SessionHostClient,
@@ -205,9 +212,22 @@ describe("a session host that starts again with items put into its index (pli_17
       host.controller.close();
     });
 
-  it("keeps the rows as they are when nothing moved, though more arrived than one page holds", async () => {
+  it("follows the newest page at the live end when nothing moved, though more arrived than it holds", async () => {
     const first = said(0, 150);
     const host = await hostOf(first);
+    const next = [...first, ...said(1_000, 1_000 + PAGE_ITEMS + 20)];
+    await host.restart(next);
+    expect(words()).toEqual(next.slice(-PAGE_ITEMS));
+    expect(window()).toMatchObject({ hasEarlier: true, hasLater: false });
+    await host.controller.loadEarlier();
+    unbroken(next);
+    host.controller.close();
+  });
+
+  it("keeps a reader's rows as they are when nothing moved, though more arrived than one page holds", async () => {
+    const first = said(0, 150);
+    const host = await hostOf(first);
+    host.controller.readerAtLiveEnd(false);
     const before = rows();
     const next = [...first, ...said(1_000, 1_000 + PAGE_ITEMS + 20)];
     await host.restart(next);
@@ -339,4 +359,42 @@ describe("a session host that starts again with items put into its index (pli_17
       host.controller.close();
     }
   }, 60_000);
+});
+
+describe("a lead that fell behind while another agent's rows stand after its last", () => {
+  /** The words shown, with those of a joined agent that spoke after all the lead said. */
+  const shown = () =>
+    roomView(window(), "agt_lead", Object.values(useRoomStore.getState().members)).window;
+
+  for (const unheard of [20, PAGE_ITEMS, 180, 700])
+    it(`keeps the rows a reader reads, with ${unheard} items unheard`, async () => {
+      const first = said(0, 50);
+      const host = await hostOf(first);
+      const theirs = said(1_000, 1_090);
+      const page = {
+        items: theirs.map((_, place) => itemAt(theirs, place)),
+        hasEarlier: false,
+        hasLater: false,
+      };
+      const lane = applyPage(emptyWindow, page, "latest");
+      useRoomStore.setState({
+        members: { ses_2: { sessionId: "ses_2", agentId: "agt_2", window: lane } },
+      });
+      host.controller.readerAtLiveEnd(false);
+      const before = shown().items.map(({ createdAtMs }) => createdAtMs);
+      expect(before).toHaveLength(140);
+      const asked = host.ranges.length;
+      const next = [...first, ...said(2_000, 2_000 + unheard)];
+      await host.restart(next);
+      const after = shown().items.map(({ createdAtMs }) => createdAtMs);
+      expect(after.slice(0, 140)).toEqual(before);
+      // The newest page, one that tells whether items moved, and one past the rows shown.
+      expect(host.ranges.length - asked).toBeLessThanOrEqual(3);
+      for (let more = 0; shown().hasLater && more < 10; more += 1)
+        await host.controller.loadLater();
+      unbroken(next);
+      expect(words().at(-1)).toBe(2_000 + unheard - 1);
+      host.controller.close();
+      useRoomStore.setState(useRoomStore.getInitialState());
+    });
 });
