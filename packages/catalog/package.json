@@ -26,7 +26,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node ../../scripts/distribution/mark-build-output.mjs .",
-    "typecheck": "tsc --project tsconfig.json",
+    "typecheck": "node ../../scripts/distribution/compile.mjs --project tsconfig.json",
     "test": "vitest run --root ../.. packages/catalog",
     "check": "pnpm typecheck && pnpm test",
     "test:accessibility": "node scripts/check-accessibility.mjs",

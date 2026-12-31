@@ -532,6 +532,7 @@ describe("aggregate verification", () => {
       "scripts/release/lib/release-intent.mjs",
       // The ADE tests check the code against the motion table, and the build runs the marker.
       "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "scripts/distribution/compile.mjs",
       "scripts/distribution/mark-build-output.mjs",
       ".github/workflows/code-quality.yml",
       "pnpm-lock.yaml",
