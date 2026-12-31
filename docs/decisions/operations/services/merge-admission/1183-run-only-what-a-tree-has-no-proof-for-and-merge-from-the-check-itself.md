@@ -1,0 +1,96 @@
+# ADR-1183: Run only what a tree has no proof for and merge from the check itself
+
+Status: `accepted` (the design; nothing of it is built, and each step below is its own reviewed change)
+Decision date: 2026-12-31
+Related: `pli_153622936c561ddb3389f13c`, `pli_d6502902af6a96c20afad954`, `pli_f37e9ae5c3e44ab6dd879dbe`, `pli_e90ad800525e721495c07f3d`; [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md); [evidence](../../../../evidence/quality/test-and-merge-flow.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)
+
+## Context
+
+The owner asked for the tests and the way to `main` to be designed again from nothing. The aim was ten minutes, then five from the last fix to `main` without the review, and never at the price of a defect caught. Without a wait a landing takes 22 to 24 minutes. With the waits of 2026-12-30 and 12-31, the last fix took a median of 1.24 hours to pass and the landing 1.44 more.
+
+Three causes hold nearly all of it:
+
+1. **The same tests run again and again.** A pull request, its landing, and `main` each run most of the suite. The 20 runners were busy 96% of a day, so every job waits.
+2. **One changed file reaches almost every test.** A test imports a package whole, through its `index.ts`. What a test reads therefore says little about what it uses: the median change reaches 3,451 of 9,226 seconds of tests by files read, and 827 by functions run.
+3. **Work waits for turns.** A build stands before every test, a landing is driven by agents that look every two minutes, and nobody may ask for a landing before the check has passed.
+
+## Decision
+
+**A passed test is a proof for every tree in which what it used is the same. One command finds what a tree has no proof for and runs only that. The pull request, the landing, and `main` all use it.**
+
+### What a proof is
+
+1. **A proof names a test file, all it used, and the run that passed it.** Used means: the text of each product function it ran and of the code its modules run on load; the bytes of every other file, and of a source file it read as text; each listing; each path it looked for and did not find; each package version; and the Node, Git, and system release. Any difference ends the proof. This replaces the units of ADR-0725 and ADR-1159 and the branch and 24-hour limits of ADR-0565.
+2. **What cannot be seen is never a proof.** A file with an unseen input, such as a child process without the recorder, runs whenever a package it touches changes. An unreadable or unknown record means run.
+3. **Settings count only where they are used.** Today a line in any `package.json` ends every record. A manifest, a lockfile entry, or a `tsconfig` ends only the proofs of the tests that used it.
+4. **Only trusted runs give proofs.** They come from this repository's branches, never from a fork. A change to the recorder, the comparison, the test setup, or the workflow runs the whole suite, and its proofs serve no other branch before it is on `main`.
+5. **A failure ends the older proofs of that file for the same content.** An unsteady test is judged by decision 9.
+
+### The way to `main`
+
+6. **The check starts at the push, beside the review.** Fast checks of the whole tree always run: types, lint, conventions, lengths, documentation, links, numbers, and release intent. Tests without a proof run beside them, in as many jobs as their time needs. Tests that need no built output do not wait for the build. A newer push ends the older check.
+7. **An agent may ask for the landing before the check ends.** The request still names the approved head, and it takes effect when that head passes.
+8. **The landing joins up to ten heads on `main` and runs what the joined tree has no proof for.** That is what two sides both reach, and the fast checks. When `main` has not moved since the check, everything has a proof and nothing runs. The last job of the landing merges exactly the verified commit and starts the next landing, so nobody polls. That job runs the code of `main` only, and it alone may write. If `main` moved, it starts over with what the move reaches. A failed landing is halved as today.
+9. **A failed test runs once more in the same job.** If it then passes, the test is unsteady. The check goes on only when the list of unsteady tests on `main` already holds it, or when nothing it used differs from `main`. Otherwise the change may have caused it, and the check fails. Every such event is recorded with its count and opens or updates a work record. An unsteady pass is no proof.
+10. **`main` runs nothing for a tree that is proven.** Every six hours, and before each release, the whole suite runs on `main` without any proof. That run is the only one that can see a hole in the proofs. When it finds one, the guard runs the failed files on the merges since the last whole run, halving them, and opens the revert as ADR-0725 says. The reason is recorded as `proof_missed`, and reuse stops for every test with that kind of input until the cause is repaired.
+
+### What stays out
+
+The commit status that holds a head (ADR-0786, ADR-1000), reruns after `main` moved (ADR-1035), test units, the separate shadow job, and the whole suite after each merge end with the step that replaces them. The approval by work records, the landing of ten, the halving, the guard, and the release checks stay. Until such a step lands, the older records hold unchanged; that step's change amends them.
+
+## How long it takes
+
+Five minutes is a direction and not a line. These are medians in minutes, replayed for 106 real pull requests with every step below done. The plan, 0.4 minutes, comes on top:
+
+| Runners | Check | Landing | Both | Both with twice the pull requests |
+| ------- | ----- | ------- | ---- | --------------------------------- |
+| 20      | 8.3   | 5.3     | 15.4 | 124.8                             |
+| 40      | 4.5   | 4.6     | 9.4  | 12.5                              |
+
+The jobs of two real landings were also run on GitHub. With runners free, the tests of one at the median took 2.5 minutes and of one at p75 3.3, beside 80 seconds of fast checks and about three minutes of the typed lint rule. One unsplit file took 4.8.
+
+- **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 5 minutes on either number of runners. How long reviews alone take was not measured.
+- **Why both together stay over five.** Both the check and the landing pay a plan, half a minute of set-up, and then the longest job, which is the typed lint rule, a part of the ADE, or the build with the tests that read it.
+- **What going lower would lose.** Without the check of the joined tree, the duplicate number, the type error, and the count of two weeks that only a joined tree showed would have reached `main`. Without the function records of child processes, defects behind a spawned command line would.
+- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests. 40 do. GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
+- **After step 4, with the recorder's gaps still open,** both together take 23.0 minutes on 20 runners and 10.1 on 40.
+
+## What it catches and what it misses
+
+- **Two weeks of real failures.** Of 226 failures of a test that a change repaired, 202 would rerun. Of the other 24, 22 are unsteady tests, one is a link the documentation check finds, and one is a function that moved after the failure. No defect is known to be missed. Zero in 202 still allows a rate up to 1.5% (95%).
+- **Later than today, up to six hours:** a defect that depends on time, on load, or on an input the recorder does not see. 52 of 77 failures of unsteady tests would have shown only in a whole run.
+- **Not judged here:** defects the present suite does not catch either.
+
+## Order
+
+Each step is one or a few pull requests, measured before the next. The [roadmap](../../../../roadmap/operations/test-and-merge-flow.md) has the conditions.
+
+1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the longest files, and stop running the ADE's Vitest tests twice.
+2. The landing that merges itself, early requests, and the whole suite on `main` every six hours.
+3. Proofs by functions, in shadow. They skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. One miss starts the count again.
+4. Proofs decide. The old holds, units, and shadow leave in the same change.
+5. The recorder sees child processes. Then the ADE's scenes get proofs.
+6. Overlapping tests are judged one by one, in their own reviewed changes. A test goes only when every fault planted in what it runs is still caught by another. No test is deleted or loosened before.
+
+## Alternatives
+
+- **Keep results by files read alone.** It is simpler and was right in 264,456 of 264,457 comparisons, and that one test is unsteady. But it keeps 12% of the time in real runs, 31% without gaps, because of the barrels.
+- **Import past the barrels.** 3,451 seconds become 2,668, and nine test files break.
+- **More workers, a memory disk, Arm, newer Node, huge pages, Vitest 5.** None gained more than the difference between two runners. Vitest 5 may come later by itself.
+- **Merge first and revert.** `main` would break for everyone, and other teams' reverts found only part of the causes.
+- **Learned selection.** It misses defects by design.
+- **GitHub's merge queue and larger runners.** They need an organization. Rented runners would cost about $110 to 170 a day for today's work.
+
+The evidence page has versions, dates, links, and prices.
+
+## Consequences
+
+- The recorder and the comparison become part of what guards `main`. A fault in them can pass a defect for up to six hours. Decisions 2, 4, and 10 and the matrix of planted changes hold that risk.
+- Recording functions makes a test file up to a third slower.
+- About 13,000 lines of scripts and 17,000 of their tests run the present flow. Step 4 removes more than it adds, or its review says why not.
+- **Rollback.** A repository variable turns proofs off, and every check runs the whole suite again. It needs no commit.
+
+## Verification
+
+- Each step writes the time from the last fix to `main` and from the request to `main` for one day before and one day after, with counts, by the scripts of the evidence page.
+- Steps 3 and 4 write how many failures were marked to run, how many were not, and how many are unknown.
