@@ -111,6 +111,9 @@ class ViewWatch {
   private written = 0;
   private rowsBefore = 0;
   private rowsAfter = 0;
+  /** When React last began to draw the conversation, and what its draws took since the last read. */
+  private drawBeganAt = 0;
+  private drawMs = 0;
   private items: readonly ConversationItem[] = [];
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
 
@@ -128,6 +131,16 @@ class ViewWatch {
       write(offset, options, instance);
       if (element instanceof Element) this.written += element.scrollTop - before;
     };
+
+  /** Notes that React begins to draw the conversation; one it drops is begun again. */
+  begins(): void {
+    this.drawBeganAt = performance.now();
+  }
+
+  /** Notes, as the last of a commit's layout effects, that the draw is in the page. */
+  readonly drawn = (): void => {
+    this.drawMs += performance.now() - this.drawBeganAt;
+  };
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
@@ -196,6 +209,8 @@ class ViewWatch {
       if (this.reading) return false;
       this.reading = true;
       this.readAt = this.movedAt = performance.now();
+      // Drawn while no frame was read, so it is no part of the first that is.
+      this.drawMs = 0;
       return true;
     };
     this.wake = () => {
@@ -291,6 +306,7 @@ class ViewWatch {
     const scroll = this.scroll?.frame({
       at: now,
       paintMs: now - this.frameAt,
+      drawMs: this.drawMs,
       top: place.top,
       written: this.written,
       list: place.list,
@@ -301,7 +317,7 @@ class ViewWatch {
     this.keepScroll(scroll);
     before.clear();
     this.readAt = now;
-    this.written = this.rowsBefore = this.rowsAfter = 0;
+    this.written = this.rowsBefore = this.rowsAfter = this.drawMs = 0;
     this.reading =
       now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll?.turning === true;
     return this.reading;
@@ -324,18 +340,32 @@ class ViewWatch {
  * Records the moves of the conversation's view that no reader made, and what the page did during each
  * scroll a reader made. `scroller` scrolls and `flow` holds the mounted rows; the list writes its
  * scroll through `writes` and tells each commit's rows to `rowsShown` and each judgment of its end to
- * `judged`, and "Jump to latest" takes `jump` as its ref.
+ * `judged`, and "Jump to latest" takes `jump` as its ref. Called first in the render that draws the
+ * conversation, it times that draw until `useDrawRecorded`.
  */
 export function useViewMoves(
   scroller: RefObject<HTMLElement | null>,
   flow: RefObject<HTMLElement | null>,
-): Pick<ViewWatch, "writes" | "rowsShown" | "judged" | "jump"> {
+): Pick<ViewWatch, "writes" | "rowsShown" | "judged" | "jump" | "drawn"> {
   const log = useViewMoveLog();
   const scrolls = usePageScrollLog();
   const [watch] = useState(() => new ViewWatch(log, scrolls));
+  watch.begins();
   useLayoutEffect(() => {
     if (scroller.current === null || flow.current === null) return;
     return watch.start(scroller.current, flow.current);
   }, [watch, scroller, flow]);
   return watch;
+}
+
+/**
+ * Tells the record of each commit that draws the conversation, with the items `shown`. Called last
+ * in that render, so its layout effects run after every other one and the draw's time holds them.
+ */
+export function useDrawRecorded(
+  { rowsShown, drawn }: Pick<ViewWatch, "rowsShown" | "drawn">,
+  shown: readonly ConversationItem[],
+): void {
+  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
+  useLayoutEffect(drawn);
 }

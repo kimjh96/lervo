@@ -49,6 +49,7 @@ struct PageWheel {
 struct PageFrame {
     at_ms: f64,
     paint_ms: f64,
+    draw_ms: f64,
     top: f64,
     written: f64,
     list: f64,

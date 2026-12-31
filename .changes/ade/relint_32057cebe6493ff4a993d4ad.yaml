@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_32057cebe6493ff4a993d4ad"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep in the record of each scroll how long the conversation's own drawing took in each frame, so a frame that stands still can be told from other work of the page."

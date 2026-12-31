@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { Arriving } from "@lervo/ui";
 
 import styles from "./Conversation.module.css";
@@ -21,7 +21,7 @@ import { lineOpener, useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { rowReads } from "../row-reads";
 import { useTimeline } from "../timeline";
-import { useViewMoves } from "../conversation-list";
+import { useDrawRecorded, useViewMoves } from "../conversation-list";
 
 /**
  * The native conversation, virtualized: only items near the viewport mount, in reading order, each
@@ -61,10 +61,11 @@ export function Conversation(props: {
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  const opening = props.opening === true;
-  const room = useTimeline(opening, props.outbox);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
+  const moves = useViewMoves(scroller, flow);
+  const opening = props.opening === true;
+  const room = useTimeline(opening, props.outbox);
   // A reply sent while the agent worked says it waits until that agent's next item arrives.
   const { window, sentRows, queued, arriving } = useOutgoing(
     props.outbox,
@@ -79,7 +80,6 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const { over, held, silent } = useFoldedRows(window.items);
-  const { writes, rowsShown, judged, jump: jumpDrawn } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
@@ -91,8 +91,8 @@ export function Conversation(props: {
     dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    writes,
-    judged,
+    writes: moves.writes,
+    judged: moves.judged,
     stands: room.stands,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
@@ -114,11 +114,11 @@ export function Conversation(props: {
   const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = useEarlierPages(shown);
-  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow, () =>
     room.letIn(!window.hasLater),
   );
   const questions = useQuestionsView(room, !window.hasLater, room.letIn, list.showItem);
+  useDrawRecorded(moves, shown);
 
   return (
     <Questions value={questions}>
@@ -177,7 +177,7 @@ export function Conversation(props: {
           ref={dock}
           live={live}
           onJump={jump}
-          jumpRef={jumpDrawn}
+          jumpRef={moves.jump}
           dock={props.dock}
         />
       </div>

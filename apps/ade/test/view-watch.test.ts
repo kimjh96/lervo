@@ -1,9 +1,13 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { ConversationItem } from "@lervo/session-host-contract";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { useViewMoves } from "../src/features/conversation/view/conversation-list/view-moves";
-import { type Adapters, AdaptersProvider, type JumpShown } from "../src/ports";
+import {
+  useDrawRecorded,
+  useViewMoves,
+} from "../src/features/conversation/view/conversation-list/view-moves";
+import { type Adapters, AdaptersProvider, type JumpShown, type PageScroll } from "../src/ports";
 import { emptyPage } from "./empty-page";
 
 const VIEW_PX = 600;
@@ -11,6 +15,10 @@ const LIST_PX = 9_600;
 const FRAME_MS = 16;
 /** Frames enough for the button to be drawn, or gone, in one that was read. */
 const FEW = 3;
+/** What each draw of the conversation takes, and how long after its last wheel event a scroll is over. */
+const DRAW_MS = 5;
+const REST_MS = 3 * FRAME_MS;
+const NO_ITEMS: readonly ConversationItem[] = [];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -25,7 +33,7 @@ class List extends EventTarget {
   readonly getBoundingClientRect = () => ({ top: 0 });
 }
 
-/** A watched list on a page whose frames run by hand, and each showing of the button it records. */
+/** A watched list on a page whose frames run by hand, with the button's showings and the scrolls it records. */
 async function watchedList() {
   const page = emptyPage();
   let now = 1_000;
@@ -53,25 +61,34 @@ async function watchedList() {
     getBoundingClientRect: () => ({ top: -list.scrollTop }),
   };
   const showings: JumpShown[] = [];
+  const scrolls: PageScroll[] = [];
   const adapters = {
     viewMoves: {
       record: () => undefined,
       jumpShown: (shown: JumpShown) => showings.push(shown),
     },
-    pageScrolls: { limits: () => Promise.resolve(null), record: () => undefined },
+    pageScrolls: {
+      limits: () => Promise.resolve({ restMs: REST_MS, most: 100 }),
+      record: (scroll: PageScroll) => scrolls.push(scroll),
+    },
   } as unknown as Adapters;
   let watch: ReturnType<typeof useViewMoves> | undefined;
+  const refs = {
+    scroller: { current: list as unknown as HTMLElement },
+    flow: { current: flow as unknown as HTMLElement },
+  };
   const Watched = () => {
-    watch = useViewMoves(
-      { current: list as unknown as HTMLElement },
-      { current: flow as unknown as HTMLElement },
-    );
+    watch = useViewMoves(refs.scroller, refs.flow);
+    now += DRAW_MS;
+    useDrawRecorded(watch, NO_ITEMS);
     return null;
   };
   const root = createRoot(page);
-  await act(async () =>
-    root.render(createElement(AdaptersProvider, { value: adapters }, createElement(Watched))),
-  );
+  const redraw = () =>
+    act(async () =>
+      root.render(createElement(AdaptersProvider, { value: adapters }, createElement(Watched))),
+    );
+  await redraw();
   if (watch === undefined) throw new Error("The list was not drawn.");
   const { judged, jump } = watch;
   // Only now, so React keeps its own timers while it draws.
@@ -88,6 +105,8 @@ async function watchedList() {
   return {
     judged,
     showings,
+    scrolls,
+    redraw,
     frames,
     turnUp: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: -40 })),
     turnDown: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: 40 })),
@@ -131,4 +150,19 @@ it("tells a later showing nothing of a reader who was back before the button sho
   draw(true);
   draw(false);
   expect(showings).toMatchObject([{ up: false, turnedUp: false }]);
+});
+
+it("tells what drawing the conversation took in each frame of a scroll, and nothing from before it", async () => {
+  const { scrolls, redraw, frames, turnDown } = await watchedList();
+  // The frames of the opening are read until the view has stood still for a while.
+  frames(20);
+  await redraw();
+  turnDown();
+  frames(1);
+  await redraw();
+  await redraw();
+  frames(1);
+  frames(FEW);
+  const drawn = scrolls.map(({ frames }) => frames.map(({ drawMs }) => drawMs));
+  expect(drawn).toEqual([[0, 2 * DRAW_MS, 0]]);
 });

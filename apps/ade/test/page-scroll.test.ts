@@ -10,6 +10,7 @@ const limits = { restMs: 300, most: 5 };
 const wheel = { ageMs: 3, delta: -20 };
 const frame = {
   paintMs: 4,
+  drawMs: 2,
   top: 100,
   written: 0,
   list: 5000,
