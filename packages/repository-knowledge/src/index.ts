@@ -605,6 +605,7 @@ export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { approvedAsOtherWork } from "./work-record-other-work.js";
 export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";

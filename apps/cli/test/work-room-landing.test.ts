@@ -212,14 +212,14 @@ describe("what a record's result is asked with (pli_e8dcd090)", () => {
     const { work, result, approved, past, juno, other, own, run, ledger } =
       await approvedChild("after the approved");
     const beside = await other(ROOT, past);
-    expect(resultsAsked(await ledger(), [ROOT, work.itemId, beside.itemId])).toEqual([
+    expect(resultsAsked(await ledger(), [ROOT, work.itemId, beside.itemId])).toMatchObject([
       { commit: past, approved: [approved] },
       { commit: past, approved: [past] },
     ]);
     const above = await own(ROOT);
     await other(above.itemId, result);
     await run(juno, "done", above.itemId, "--commit", past);
-    expect(resultsAsked(await ledger(), [above.itemId, beside.itemId])).toEqual([
+    expect(resultsAsked(await ledger(), [above.itemId, beside.itemId])).toMatchObject([
       { commit: past, approved: [result] },
       { commit: past, approved: [past] },
     ]);

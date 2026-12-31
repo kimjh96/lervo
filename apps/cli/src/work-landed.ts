@@ -2,6 +2,7 @@
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
 import {
+  approvedAsOtherWork,
   childrenOf,
   reviewsOf,
   type WorkLanded,
@@ -16,36 +17,29 @@ import {
   within,
 } from "./work-default-branch.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
+import { allBrought, type BroughtHead, heldBefore } from "./work-landed-before.js";
+import {
+  answered,
+  type CallsAnswered,
+  carriedBy,
+  type LandedMiss,
+  type LandedMissCode,
+  MAXIMUM_MERGES,
+  parentsOf,
+  remergeMiss,
+} from "./work-merge-reading.js";
 import { runGit } from "./workspace-base-git.js";
-
-/** The most merges of the target branch followed back from a landed head. */
-const MAXIMUM_MERGES = 32;
-/** How long Git may take to merge one commit again before the merge counts as unreadable. */
-const REMERGE_TIMEOUT_MS = 20_000;
-
-/** Why a merge was not counted as carrying the commit before it. */
-export type LandedMissCode =
-  /** Its result differs from Git's own merge: a conflict resolved by hand, or a change added. */
-  | "merge_resolved_by_hand"
-  /** It merged in commits the target branch did not already hold. */
-  | "merge_brings_other_work"
-  /** It has more than two parents, which `--remerge-diff` cannot merge again. */
-  | "merge_octopus"
-  /** Git could not read or merge it again: an older Git, a missing object, or a timeout. */
-  | "merge_unreadable"
-  /** More merges lie behind the landed head than one look follows. */
-  | "merge_chain_too_long";
-
-export interface LandedMiss {
-  readonly merge: string;
-  readonly code: LandedMissCode;
-}
 
 /** A result's commit, and the approved commits Git may say land with it: those of its own work. */
 export interface ResultAsked {
   readonly commit: string | null;
   readonly approved?: readonly (string | null)[];
+  /** Whether the records say these commits are other work than `approved` was; no one asked, no. */
+  readonly otherWork?: OtherWork;
 }
+
+/** What the records say of commits that landed beside an approved one (`approvedAsOtherWork`). */
+export type OtherWork = (approved: string, commits: readonly string[]) => boolean;
 
 export interface LandedReading {
   /** Of each merge commit among the results, the commits it lands unchanged. */
@@ -61,84 +55,22 @@ interface LandedOne {
 }
 
 /** How an approved commit relates to a result commit, as {@link landedBy} judges the pair. */
-type LandedPair = "rebased_copy" | "holds_result" | "none";
-
-/** Whether every Git call a judgment made answered; a call that did not sets `all` to false. */
-interface CallsAnswered {
-  all: boolean;
-}
+type LandedPair = "rebased_copy" | "holds_result" | "none" | { readonly heldBefore: BroughtHead };
 
 /** Judgments kept while the repository's history stays (pli_552afa3b). */
 export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
 
-/**
- * `value`, marking the judgment unanswered when it is null. A judgment that met a call Git did not
- * answer still says what it found, as strictly as before, but it is not kept: the next look asks
- * again.
- */
-function answered<Value>(value: Value | null, judged: CallsAnswered): Value | null {
-  if (value === null) judged.all = false;
-  return value;
-}
-
-async function parentsOf(root: string, commit: string): Promise<string[] | null> {
-  const line = await runGit(root, ["rev-list", "--parents", "-n", "1", commit]).catch(() => null);
-  const [named, ...parents] = line?.trim().split(/\s+/u) ?? [];
-  return named === commit ? parents : null;
-}
-
-/**
- * Why a two-parent merge is not Git's own merge of its parents; null when it is. `--remerge-diff`
- * (Git 2.36) merges the parents again and lists each file whose result differs.
- */
-async function remergeMiss(
-  root: string,
-  merge: string,
-  judged: CallsAnswered,
-): Promise<LandedMissCode | null> {
-  const changed = answered(
-    await runGit(
-      root,
-      ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
-      { timeout: REMERGE_TIMEOUT_MS },
-    ).catch(() => null),
-    judged,
-  );
-  if (changed === null) return "merge_unreadable";
-  return changed.trim() === "" ? null : "merge_resolved_by_hand";
-}
-
-/**
- * What one result commit lands. A merge lands what it merged in when it is Git's own merge. Behind
- * that head, each merge that only took in what the target already held, as Git's own merge, carries
- * its first parent unchanged, so an approval of that parent still holds. The walk stops at the
- * first commit of the branch's own, or at the first merge it cannot count, which it names.
- */
+/** What one result commit lands: a merge lands what the head it merged in carries, when it is Git's own merge. */
 async function landedOne(root: string, commit: string, judged: CallsAnswered): Promise<LandedOne> {
   const parents = answered(await parentsOf(root, commit), judged);
   if (parents === null || parents.length < 2) return { merged: [], misses: [] };
-  const miss = (merge: string, code: LandedMissCode) => [{ merge, code }];
+  const miss = (code: LandedMissCode) => [{ merge: commit, code }];
   const [target, ...heads] = parents as [string, ...string[]];
-  if (heads.length > 1) return { merged: [], misses: miss(commit, "merge_octopus") };
+  if (heads.length > 1) return { merged: [], misses: miss("merge_octopus") };
   const own = await remergeMiss(root, commit, judged);
-  if (own !== null) return { merged: [], misses: miss(commit, own) };
-  const merged = [heads[0]!];
-  for (let tip = heads[0]!; ;) {
-    if (merged.length > MAXIMUM_MERGES)
-      return { merged, misses: miss(tip, "merge_chain_too_long") };
-    const before = answered(await parentsOf(root, tip), judged);
-    if (before === null) return { merged, misses: miss(tip, "merge_unreadable") };
-    if (before.length < 2) return { merged, misses: [] };
-    const [first, ...others] = before as [string, ...string[]];
-    if (others.length > 1) return { merged, misses: miss(tip, "merge_octopus") };
-    const held = answered(await within(root, others[0]!, target), judged);
-    if (held === null) return { merged, misses: miss(tip, "merge_unreadable") };
-    if (!held) return { merged, misses: miss(tip, "merge_brings_other_work") };
-    const code = await remergeMiss(root, tip, judged);
-    if (code !== null) return { merged, misses: miss(tip, code) };
-    merged.push(first);
-    tip = first;
-  }
+  if (own !== null) return { merged: [], misses: miss(own) };
+  const { commits, misses } = await carriedBy(root, heads[0]!, target, judged);
+  return { merged: commits, misses };
 }
 
 /**
@@ -217,7 +149,9 @@ async function landedPair(
   if (!all) judged.all = false;
   if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
     return "rebased_copy";
-  return answered(await within(root, commit, approved), judged) === true ? "holds_result" : "none";
+  if (answered(await within(root, commit, approved), judged) === true) return "holds_result";
+  const brought = await heldBefore(root, commit, approved, judged);
+  return brought === null ? "none" : { heldBefore: brought };
 }
 
 /** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
@@ -283,13 +217,16 @@ async function carriersOf(
 const isCommit = (commit: string | null): commit is string =>
   commit !== null && COMMIT_ID.test(commit);
 
-/** The approved commits asked for each commit; two results with one commit are asked as one. */
-function approvedByCommit(results: readonly ResultAsked[]): Map<string, Set<string>> {
-  const asked = new Map<string, Set<string>>();
-  for (const { commit, approved = [] } of results) {
+/**
+ * The approved commits asked for each commit, with what the records say of other work; two results
+ * with one commit are asked as one.
+ */
+function approvedByCommit(results: readonly ResultAsked[]): Map<string, Map<string, OtherWork>> {
+  const asked = new Map<string, Map<string, OtherWork>>();
+  for (const { commit, approved = [], otherWork = () => false } of results) {
     if (!isCommit(commit)) continue;
-    const candidates = asked.get(commit) ?? new Set<string>();
-    for (const one of approved.filter(isCommit)) candidates.add(one);
+    const candidates = asked.get(commit) ?? new Map<string, OtherWork>();
+    for (const one of approved.filter(isCommit)) candidates.set(one, otherWork);
     asked.set(commit, candidates);
   }
   return asked;
@@ -299,7 +236,8 @@ function approvedByCommit(results: readonly ResultAsked[]): Map<string, Set<stri
  * Of each result's commit, the commits whose approval covers it, and the merges that stopped them.
  * A merge commit lands what it merged in unchanged. Of the commits approved for that result, one the
  * merge lands as a rebased copy of the same change counts too, and so does a later commit the
- * default branch holds that carries the commit. Each pair costs several Git calls, so a result is
+ * default branch holds that carries the commit. So does one the default branch held before that
+ * merge, when all the merge brought is other work, approved as such (pli_a4486fed). Each pair costs several Git calls, so a result is
  * never paired with what was approved for another one. A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
  * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
@@ -317,12 +255,20 @@ export async function landedBy(
     kept === undefined || asked.size === 0 ? null : await kept.at(root, DEFAULT_BRANCH_REFS);
   for (const [commit, candidates] of asked) {
     const read = await judgedOne(root, commit, at);
-    const others = [...candidates].filter((one) => one !== commit && !read.merged.includes(one));
+    const others = [...candidates.keys()].filter(
+      (one) => one !== commit && !read.merged.includes(one),
+    );
     const pairs = await judgedPairs(root, commit, others, at);
     const related = (as: LandedPair) => others.filter((one) => pairs.get(one) === as);
+    const landedBefore = others.filter((one) => {
+      const pair = pairs.get(one);
+      const isOther = (commits: readonly string[]) => candidates.get(one)!(one, commits);
+      return typeof pair === "object" && allBrought(pair.heldBefore, isOther);
+    });
     const merged = [
       ...read.merged,
       ...related("rebased_copy"),
+      ...landedBefore,
       ...(await carriersOf(root, related("holds_result"), at?.answers ?? null)),
     ];
     if (merged.length > 0) landed.set(commit, merged);
@@ -350,9 +296,16 @@ export function resultsAsked(ledger: WorkLedger, itemIds: readonly string[]): Re
     const commit = ledger.records.get(itemId)?.result?.commit ?? null;
     if (commit === null) return [];
     const under = childrenOf(ledger, itemId).map((child) => child.itemId);
-    return [{ commit, approved: approvedCommitsOf(ledger, [itemId, ...under]) }];
+    const approved = approvedCommitsOf(ledger, [itemId, ...under]);
+    return [{ commit, approved, otherWork: otherWorkIn(ledger) }];
   });
 }
+
+/** What these records say of commits that landed beside an approved one. */
+export const otherWorkIn =
+  (ledger: WorkLedger): OtherWork =>
+  (approved, commits) =>
+    approvedAsOtherWork(ledger, approved, commits);
 
 const REASONS: Readonly<Record<LandedMissCode, string>> = {
   merge_resolved_by_hand:
@@ -371,6 +324,7 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
   );
 }
 
+export type { LandedMiss, LandedMissCode } from "./work-merge-reading.js";
 // The default branch's reading moved to its own module; its callers keep this path.
 export {
   DEFAULT_BRANCH_REFS,
