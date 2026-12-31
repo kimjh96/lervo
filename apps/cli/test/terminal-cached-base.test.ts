@@ -323,7 +323,7 @@ it("says that a cached base carries no owner rule where none is placed for every
 
 it("caps the cached context like any compact context, and never the rules that end it", () => {
   const long = ["Read AGENTS.md.", "x".repeat(10_000)];
-  const context = (ending: Parameters<typeof formatTerminalCachedBase>[2]) =>
+  const context = (ending: Parameters<typeof formatTerminalCachedBase>[3]) =>
     JSON.parse(formatTerminalCachedBase("claude", long, new Date(0), ending)).hookSpecificOutput
       .additionalContext as string;
   expect(Buffer.byteLength(context(null))).toBeLessThanOrEqual(4096);
