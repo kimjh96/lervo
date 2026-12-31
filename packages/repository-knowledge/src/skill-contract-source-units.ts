@@ -17,6 +17,11 @@ export interface SkillContractUnitDescriptor {
 
 const manifestPath = /^(?:\.agents\/skills)\/[^/]+\/lervo-skill\.json$/u;
 
+/** Whether a file at `path` makes its folder a skill package, which a scan verifies as a whole. */
+export function skillManifestPath(path: string): boolean {
+  return manifestPath.test(path);
+}
+
 function fail(): never {
   throw new RepositoryKnowledgeError(
     "knowledge_unit_extraction_failed",
@@ -38,7 +43,7 @@ export async function extractSkillContractUnitDescriptors(input: {
 }): Promise<SkillContractUnitDescriptor[]> {
   const byPath = new Map(input.sources.map((source) => [source.path, source]));
   const descriptors: SkillContractUnitDescriptor[] = [];
-  for (const source of input.sources.filter((item) => manifestPath.test(item.path))) {
+  for (const source of input.sources.filter(({ path }) => skillManifestPath(path))) {
     const text = await input.readText(source);
     let manifest: SkillManifest;
     try {

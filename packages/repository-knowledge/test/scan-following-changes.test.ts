@@ -1,9 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,20 +8,27 @@ import {
   scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
   snapshotConfiguredKeepingFiles,
-  type RepositoryKnowledgeScan,
-  type RepositorySourceUnitIdentity,
 } from "../src/index.js";
 import { GIT_REVISION_SOURCE_PATH, observeGitHeadRevision } from "../src/git-revision-source.js";
-import { keptScanGroup } from "../src/kept-scan-group.js";
 import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { queryPreparationBuild } from "../src/preparation-build.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
-import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
-import { sourceWithoutText } from "../src/scan-snapshot-ids.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { scanRepositoryKnowledgeFingerprinted } from "../src/scanner.js";
-import { snapshotGroupOf } from "../src/snapshot-groups.js";
 import { structuralPublicationHeader } from "../src/structural-publication-ownership.js";
+import {
+  commit,
+  files,
+  GENERATED_PAGE,
+  groupsOf,
+  inspected,
+  later,
+  removeRepositories,
+  repository,
+  said,
+  SKILL,
+  write,
+} from "./followed-scan-fixture.js";
 
 vi.mock("../src/scanner.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/scanner.js")>();
@@ -50,109 +54,7 @@ vi.mock("../src/preparation-build.js", async (importOriginal) => {
   return { ...original, queryPreparationBuild: vi.fn(original.queryPreparationBuild) };
 });
 
-const roots: string[] = [];
-afterEach(async () => {
-  vi.useRealTimers();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const SKILL = ".agents/skills/check/SKILL.md";
-const GENERATED_PAGE = "docs/knowledge/page.md";
-const files: Record<string, string> = {
-  "AGENTS.md": "# Agents\n\nRead `docs/guide.md` first.\n",
-  "docs/guide.md": "# Guide\n\nSee `src/main.ts`.\n\n## More\n\nRest.\n",
-  "docs/Zebra.md": "# Zebra\n",
-  "docs/étude.md": "# Étude\n",
-  "docs/specs/plan.md": "# Plan\n",
-  [GENERATED_PAGE]: "# A person's page\n",
-  [SKILL]: "---\nname: check\ndescription: Checks.\n---\n\n# Check\n",
-  ".agents/skills/check/assets/logo.bin": "logo",
-  "assets/image.png": "not really an image",
-  "notes/ignored.txt": "Ignored only once a rule says so.\n",
-  // Czech orders "ch" after "h", and the other two of these before it.
-  "docs/ch.md": "# Ch\n",
-  "docs/cz.md": "# Cz\n",
-  "docs/h.md": "# H\n",
-  "settings.json": '{ "value": 1, "other": { "deep": true } }\n',
-  "src/main.ts": "export const answer = 42;\nexport function ask() {}\n",
-  ...Object.fromEntries(
-    Array.from({ length: 40 }, (_, at) => [
-      `src/part-${at}.ts`,
-      `export const part${at} = ${at};\n`,
-    ]),
-  ),
-};
-
-const git = (root: string, ...args: string[]) =>
-  execFileSync("git", [
-    ...["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"],
-    ...["-c", "core.hooksPath=/dev/null", ...args],
-  ]);
-const commit = (root: string) => {
-  git(root, "add", "-A");
-  git(root, "commit", "-qm", "state", "--allow-empty");
-};
-const write = async (root: string, path: string, content: string) => {
-  await mkdir(dirname(resolve(root, path)), { recursive: true });
-  await writeFile(resolve(root, path), content);
-};
-/** Late enough for the stamps of what was just written to vouch for it. */
-const later = () => vi.setSystemTime(Date.now() + 60_000);
-
-async function repository(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-following-scan-"));
-  roots.push(root);
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_following" }));
-  for (const [path, content] of Object.entries(files)) await write(root, path, content);
-  await write(root, ".gitignore", ".lervo/state/\n");
-  git(root, "init", "-q");
-  commit(root);
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
-  return root;
-}
-
-type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
-
-/** Everything a scan says, in the order and with the keys it says it, but for texts and ranges. */
-const said = (scan: Scan) =>
-  JSON.stringify([
-    {
-      ...scan,
-      sources: scan.sources.map(sourceWithoutText),
-      units: scan.units.map(({ unitId, unitVersionId, sourceId, unitKind }) => [
-        ...[unitId, unitVersionId, sourceId, unitKind],
-      ]),
-    },
-    repositoryKnowledgePublicationSnapshotId(scan),
-  ]);
-
-/** Scans as a command does, checks the scan against a full one, and tells what work it took. */
-async function inspected(root: string) {
-  for (const spy of [scanRepositoryKnowledgeFingerprinted, keptScanGroup, readRepositoryFile])
-    vi.mocked(spy).mockClear();
-  const { scan } = await scanConfiguredKeepingFiles(root);
-  const work = {
-    full: vi.mocked(scanRepositoryKnowledgeFingerprinted).mock.calls.length > 0,
-    groups: vi
-      .mocked(keptScanGroup)
-      .mock.calls.map(([[source]]) => snapshotGroupOf(source!.path))
-      .sort(),
-    read: vi.mocked(readRepositoryFile).mock.calls.map(([, source]) => source.path),
-  };
-  const whole = await scanConfiguredRepositoryKnowledge(root);
-  expect(said(scan)).toBe(said(whole.scan));
-  const texts = new Map(whole.scan.sources.map(({ path, content }) => [path, content]));
-  for (const { path, content, contentRetention } of scan.sources) {
-    if (content !== undefined) expect([path, content]).toEqual([path, texts.get(path)]);
-    else expect([path, contentRetention === "deferred"]).toEqual([path, texts.get(path) != null]);
-  }
-  // No file holds the revision, so no reader could take its text from the repository.
-  const revision = scan.sources.find(({ path }) => path === GIT_REVISION_SOURCE_PATH);
-  expect(revision?.content).toBe(texts.get(GIT_REVISION_SOURCE_PATH));
-  return { ...work, scan };
-}
-
-const groupsOf = (...paths: string[]) => [...new Set(paths.map(snapshotGroupOf))].sort();
+afterEach(removeRepositories);
 
 describe("a scan that follows the one an earlier command kept", () => {
   it("makes only the edited files' groups again and says what a full scan says", async () => {
@@ -262,12 +164,6 @@ describe("a scan that follows the one an earlier command kept", () => {
 
 describe("a change that a full scan has to judge", () => {
   const cases: [name: string, change: (root: string) => Promise<unknown>][] = [
-    ["a file is added", (root) => write(root, "src/added.ts", "export const added = 1;\n")],
-    ["a file is removed", (root) => rm(resolve(root, "src/main.ts"))],
-    [
-      "a file is renamed",
-      (root) => rename(resolve(root, "src/main.ts"), resolve(root, "src/named.ts")),
-    ],
     ["a text becomes binary", (root) => write(root, "src/main.ts", "\0\0")],
     [
       "a resource of a skill changes",
@@ -277,13 +173,6 @@ describe("a change that a full scan has to judge", () => {
     [
       "a page takes the generated header",
       (root) => write(root, GENERATED_PAGE, `${structuralPublicationHeader}\n# Page\n`),
-    ],
-    [
-      "Git ignores an untracked path",
-      async (root) => {
-        git(root, "rm", "-q", "--cached", "notes/ignored.txt");
-        await write(root, ".gitignore", ".lervo/state/\nnotes/\n");
-      },
     ],
     [
       "the policy excludes a folder",

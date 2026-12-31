@@ -1,15 +1,16 @@
-import { KeptScanIndex } from "./kept-scan-index.js";
+import { bySourcePath, KeptScanIndex, type ScanSourceChanges } from "./kept-scan-index.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import type { PreparedCorpusKey } from "./prepared-corpus.js";
 import { nameRepositoryKnowledgePublication } from "./publication-snapshot.js";
+import type { RepositoryScanFingerprint } from "./scan-fingerprint.js";
+import { scanInventoryCoverage } from "./scan-inventory.js";
+import { sourceWithoutText } from "./scan-snapshot-ids.js";
+import { snapshotGroupOf } from "./snapshot-groups.js";
 import {
   restoredRepositoryScanFingerprint,
   storedRepositoryScanFingerprint,
-  type RepositoryScanFingerprint,
   type StoredRepositoryScanFingerprint,
-} from "./scan-fingerprint.js";
-import { scanInventoryCoverage } from "./scan-inventory.js";
-import { snapshotGroupOf } from "./snapshot-groups.js";
+} from "./stored-scan-fingerprint.js";
 import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
@@ -19,7 +20,7 @@ import type {
 } from "./types.js";
 
 /** Changes whenever a field or its meaning changes, so an older witness never loads. */
-const KEPT_SCAN_SCHEMA_VERSION = 1;
+const KEPT_SCAN_SCHEMA_VERSION = 2;
 const GROUP_NAME_RADIX = 16;
 const GROUP_NAME_DIGITS = 2;
 
@@ -58,6 +59,10 @@ interface KeptScanWitness
   fingerprint: StoredRepositoryScanFingerprint;
 }
 
+function groupCode(path: string): number {
+  return Number.parseInt(snapshotGroupOf(path), GROUP_NAME_RADIX);
+}
+
 /** What to keep of a finished scan, or null for one whose edit a full scan has to judge. */
 export function keptRepositoryScan(
   scan: IdentityScan,
@@ -73,9 +78,7 @@ export function keptRepositoryScan(
       ...{ schemaVersion, projectId, policyId, scannerBuild },
       ...{ coverage, skippedForBudget, retention, generatedPathsLeftOut },
     },
-    sourceGroups: Uint8Array.from(scan.sources, ({ path }) =>
-      Number.parseInt(snapshotGroupOf(path), GROUP_NAME_RADIX),
-    ),
+    sourceGroups: Uint8Array.from(scan.sources, ({ path }) => groupCode(path)),
     fingerprint,
   };
 }
@@ -150,6 +153,32 @@ export function keptScanSources({ index, sourceGroups }: KeptRepositoryScan): Re
     const name = group.toString(GROUP_NAME_RADIX).padStart(GROUP_NAME_DIGITS, "0");
     return groups.get(name)!.next().value!;
   });
+}
+
+/**
+ * A kept scan after its changes, with its sources, none of which has its text: those of `earlier`,
+ * given in its order as `sources`, but for the ones that went, and the placed ones among them.
+ */
+export function keptScanChanged(
+  earlier: KeptRepositoryScan,
+  sources: readonly RepositorySource[],
+  now: Pick<KeptRepositoryScan, "index" | "fingerprint">,
+  { placed, gone }: ScanSourceChanges,
+): { kept: KeptRepositoryScan; sources: RepositorySource[] } {
+  if (placed.length === 0 && gone.length === 0)
+    return { kept: { ...earlier, ...now }, sources: [...sources] };
+  const left = new Set([...gone, ...placed.map(({ source }) => source.path)]);
+  const rows = sources.flatMap((source, position) =>
+    left.has(source.path) ? [] : [{ source, group: earlier.sourceGroups[position]! }],
+  );
+  for (const { source } of placed)
+    rows.push({ source: sourceWithoutText(source), group: groupCode(source.path) });
+  // Sorting what is in order but for a few rows compares each about once.
+  rows.sort((left, right) => bySourcePath(left.source, right.source));
+  return {
+    kept: { ...earlier, ...now, sourceGroups: Uint8Array.from(rows, ({ group }) => group) },
+    sources: rows.map(({ source }) => source),
+  };
 }
 
 /**

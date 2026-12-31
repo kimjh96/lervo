@@ -6,13 +6,15 @@ import { queryReadsHold, type KnowledgeReadObservation } from "./query-read-obse
 import {
   repositoryScanChanged,
   repositoryScanFingerprintChanges,
-  restoredRepositoryScanFingerprint,
-  storedRepositoryScanFingerprint,
   type RepositoryScanChanges,
   type RepositoryScanFingerprint,
-  type StoredRepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
+import {
+  restoredRepositoryScanFingerprint,
+  storedRepositoryScanFingerprint,
+  type StoredRepositoryScanFingerprint,
+} from "./stored-scan-fingerprint.js";
 import type {
   EvidenceConsultation,
   SupplementalEvidenceUnits,
@@ -23,7 +25,7 @@ import type {
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 4;
+const PREPARED_CORPUS_SCHEMA_VERSION = 5;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<

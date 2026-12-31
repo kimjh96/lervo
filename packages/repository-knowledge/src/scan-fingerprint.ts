@@ -1,17 +1,23 @@
 import { createHash } from "node:crypto";
 import type { BigIntStats, Dirent } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import { defaultDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackage } from "@lervo/skills";
 
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
-import { fileStamp, fileStampRacy } from "./file-stamp.js";
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
 import type { GitIgnoredPaths } from "./git-ignored-paths.js";
 import type { GitRevisionObservation } from "./git-revision-source.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
-import { movedFiles, type FileStamp, type ScannedBytesCheck } from "./scan-moved-files.js";
+import {
+  movedFiles,
+  scannedFileStamp,
+  type FileStamp,
+  type MovedFile,
+  type ScannedBytesCheck,
+} from "./scan-moved-files.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
@@ -27,7 +33,8 @@ export interface RepositoryScanFingerprint {
   /** Paths the walk can reach; Git ignore changes elsewhere cannot change the scan. */
   walkable: (path: string) => boolean;
   revision: string;
-  ignored: string;
+  /** The ignored paths the walk can reach, as `GitIgnoredPaths.names` gives them. */
+  ignored: readonly string[];
   lineages: string;
   taxonomy: string;
   /** Directory listings by absolute path: names and entry types. */
@@ -86,7 +93,7 @@ export class RepositoryScanFingerprintRecorder {
   private readonly files = new Map<string, FileStamp>();
   private readonly skillPackages = new Map<string, string>();
   private revision: string | null = null;
-  private ignored: string | null = null;
+  private ignored: string[] | null = null;
   private lineages: string | null = null;
   private taxonomy: string | null = null;
   /** False when an input cannot be observed again exactly; the scan is then never reused. */
@@ -106,8 +113,8 @@ export class RepositoryScanFingerprintRecorder {
 
   git(revision: GitRevisionObservation, ignored: GitIgnoredPaths): void {
     this.revision = JSON.stringify(revision);
-    if (ignored.identity === undefined) this.observable = false;
-    else this.ignored = ignored.identity(this.walkable);
+    if (ignored.names === undefined) this.observable = false;
+    else this.ignored = ignored.names(this.walkable);
   }
 
   directory(absolute: string, entries: readonly Dirent[]): void {
@@ -126,12 +133,7 @@ export class RepositoryScanFingerprintRecorder {
     observedAtMilliseconds: number,
     bytesRead: boolean,
   ): void {
-    this.files.set(path, {
-      absolute,
-      stamp: fileStamp(stats),
-      racy: fileStampRacy(stats, observedAtMilliseconds),
-      bytesRead,
-    });
+    this.files.set(path, scannedFileStamp(absolute, stats, observedAtMilliseconds, bytesRead));
   }
 
   skillPackage(absolute: string, contentHash: string): void {
@@ -163,26 +165,61 @@ export class RepositoryScanFingerprintRecorder {
   }
 }
 
-/** What the walk of a fingerprinted scan read, observed again; null when more than files moved. */
-async function walkedInputChanges(
+/**
+ * Whether the caller takes a repository that has other paths than the scan had: one that does not
+ * is told so before the files are looked at.
+ */
+type ScanPathsAsked = "held" | "any";
+
+/** Which paths the walk of a fingerprinted scan may find differently now. */
+interface ObservedScanListings {
+  /** Directories whose listing is not the one scanned; null for one that is not there. */
+  relisted: Map<string, readonly Dirent[] | null>;
+  /** Directories that were another working tree and are none now. */
+  freedWorkingTrees: string[];
+}
+
+/** Everything a fingerprinted scan read, as it is now; its other inputs are those it read. */
+export interface ObservedScanInputs extends ObservedScanListings {
+  revision: GitRevisionObservation;
+  ignored: GitIgnoredPaths;
+  ignoredNames: readonly string[];
+  moved: MovedFile[];
+  /** Files of the scan that are not there. */
+  missing: string[];
+  lineages: DocumentMoveLineages;
+}
+
+async function observedListings(
+  { directories, nestedWorkingTrees }: RepositoryScanFingerprint,
+  observations: RepositoryScanObservations,
+  signal: AbortSignal | undefined,
+): Promise<ObservedScanListings> {
+  const listings = await observations.everyListing([...directories.keys()], signal);
+  const relisted: ObservedScanListings["relisted"] = new Map();
+  for (const [index, [absolute, scanned]] of [...directories].entries()) {
+    const listing = listings[index]!;
+    if (listing === null || listingDigest(listing) !== scanned) relisted.set(absolute, listing);
+  }
+  const freedWorkingTrees: string[] = [];
+  for (const absolute of nestedWorkingTrees)
+    if (!(await isNestedGitWorkingTree(absolute))) freedWorkingTrees.push(absolute);
+  return { relisted, freedWorkingTrees };
+}
+
+/** What the walk of a fingerprinted scan read, observed again; null when more than paths moved. */
+async function observedWalkInputs(
   fingerprint: RepositoryScanFingerprint,
   bytesHold: ScannedBytesCheck,
   observations: RepositoryScanObservations,
+  paths: ScanPathsAsked,
   signal: AbortSignal | undefined,
-): Promise<{
-  moved: Awaited<ReturnType<typeof movedFiles>>;
-  lineages: DocumentMoveLineages;
-} | null> {
-  const directories = [...fingerprint.directories];
-  const listings = await observations.everyListing(
-    directories.map(([absolute]) => absolute),
-    signal,
-  );
-  if (directories.some(([, listing], index) => listingDigest(listings[index]!) !== listing))
+): Promise<Omit<ObservedScanInputs, "revision" | "ignored" | "ignoredNames"> | null> {
+  const listings = await observedListings(fingerprint, observations, signal);
+  if (paths === "held" && listings.relisted.size + listings.freedWorkingTrees.length > 0)
     return null;
-  for (const absolute of fingerprint.nestedWorkingTrees)
-    if (!(await isNestedGitWorkingTree(absolute))) return null;
-  const moved = await movedFiles(fingerprint.files, bytesHold, observations, signal);
+  const files = await movedFiles(fingerprint.files, bytesHold, observations, signal);
+  if (paths === "held" && files.missing.length > 0) return null;
   for (const [directory, contentHash] of fingerprint.skillPackages)
     if ((await hashSkillPackage(directory)) !== contentHash) return null;
   const lineages = await loadDocumentMoveLineages({
@@ -194,7 +231,44 @@ async function walkedInputChanges(
     sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) !== fingerprint.taxonomy
   )
     return null;
-  return { moved, lineages };
+  return { ...listings, ...files, lineages };
+}
+
+/**
+ * Observes every input of a fingerprinted scan again, for `judge`. Null when one moved that decides
+ * more than which paths the scan has, or could not be observed, or when `judge` gives null.
+ */
+export async function observedScanInputs<T>(
+  asked: {
+    fingerprint: RepositoryScanFingerprint;
+    /** Judges a racy file, whose bytes are compared instead of its stamp. */
+    bytesHold: ScannedBytesCheck;
+    observations: RepositoryScanObservations;
+    paths: ScanPathsAsked;
+    signal: AbortSignal | undefined;
+  },
+  judge: (inputs: ObservedScanInputs) => T | null | Promise<T | null>,
+): Promise<T | null> {
+  const { fingerprint, bytesHold, observations, paths, signal } = asked;
+  try {
+    const opening = await observations.opening(fingerprint.root, {});
+    // Git reads its ignored paths in a process of its own, so the walk's inputs are observed
+    // meanwhile (ADR-1043). Both end before this returns, whatever either finds.
+    const [ignored, walked] = await Promise.allSettled([
+      opening.observeIgnoredPaths(),
+      observedWalkInputs(fingerprint, bytesHold, observations, paths, signal),
+    ]);
+    if (ignored.status === "rejected") throw ignored.reason;
+    if (walked.status === "rejected") throw walked.reason;
+    const ignoredNames = ignored.value.names?.(fingerprint.walkable);
+    if (ignoredNames === undefined || walked.value === null) return null;
+    const { revisionBefore: revision } = opening;
+    return await judge({ ...walked.value, revision, ignored: ignored.value, ignoredNames });
+  } catch {
+    // An abandoned check proves nothing about the repository, so it is not a changed one.
+    if (signal?.aborted === true) throw signal.reason;
+    return null;
+  }
 }
 
 /** Files and a revision that moved since a scan, when nothing else the scan read did. */
@@ -244,39 +318,31 @@ export async function repositoryScanFingerprintChanges(
   observations: RepositoryScanObservations,
   signal?: AbortSignal,
 ): Promise<RepositoryScanChanges | null> {
-  try {
-    const opening = await observations.opening(fingerprint.root, {});
-    const revision = JSON.stringify(opening.revisionBefore);
-    // Git reads its ignored paths in a process of its own, so the walk's inputs are observed
-    // meanwhile (ADR-1043). Both end before this returns, whatever either finds.
-    const [ignored, walked] = await Promise.allSettled([
-      opening.observeIgnoredPaths(),
-      walkedInputChanges(fingerprint, bytesHold, observations, signal),
-    ]);
-    if (ignored.status === "rejected") throw ignored.reason;
-    if (walked.status === "rejected") throw walked.reason;
-    if (ignored.value.identity?.(fingerprint.walkable) !== fingerprint.ignored) return null;
-    if (walked.value === null) return null;
-    const { moved, lineages } = walked.value;
-    const files = new Map(fingerprint.files);
-    for (const { path, file } of moved) files.set(path, file);
-    return {
-      files: moved.map(({ path, file, stats }) => ({ path, absolute: file.absolute, stats })),
-      revision:
-        revision === fingerprint.revision
-          ? null
-          : {
-              before: JSON.parse(fingerprint.revision) as GitRevisionObservation,
-              now: opening.revisionBefore,
-            },
-      fingerprint: { ...fingerprint, revision, files },
-      lineages,
-    };
-  } catch {
-    // An abandoned check proves nothing about the repository, so it is not a changed one.
-    if (signal?.aborted === true) throw signal.reason;
-    return null;
-  }
+  const asked = { fingerprint, bytesHold, observations, paths: "held" as const, signal };
+  return observedScanInputs(asked, (inputs) =>
+    isDeepStrictEqual(inputs.ignoredNames, fingerprint.ignored)
+      ? scanInputChanges(fingerprint, inputs)
+      : null,
+  );
+}
+
+/** The files and the revision that moved, for a scan whose paths are the ones it had. */
+export function scanInputChanges(
+  fingerprint: RepositoryScanFingerprint,
+  { moved, revision, lineages }: ObservedScanInputs,
+): RepositoryScanChanges {
+  const now = JSON.stringify(revision);
+  const files = new Map(fingerprint.files);
+  for (const { path, file } of moved) files.set(path, file);
+  return {
+    files: moved.map(({ path, file, stats }) => ({ path, absolute: file.absolute, stats })),
+    revision:
+      now === fingerprint.revision
+        ? null
+        : { before: JSON.parse(fingerprint.revision) as GitRevisionObservation, now: revision },
+    fingerprint: { ...fingerprint, revision: now, files },
+    lineages,
+  };
 }
 
 /** True when a file's stamp cannot vouch for its bytes, so only its scanned bytes can. */
@@ -285,68 +351,10 @@ export function repositoryScanFingerprintRacy(fingerprint: RepositoryScanFingerp
   return false;
 }
 
-/** A fingerprint as plain data, for a store that outlives the process that scanned. */
-export interface StoredRepositoryScanFingerprint {
-  root: string;
-  projectId: string;
-  revision: string;
-  ignored: string;
-  lineages: string;
-  taxonomy: string;
-  directories: [string, string][];
-  nestedWorkingTrees: string[];
-  files: [path: string, absolute: string, stamp: string][];
-  skillPackages: [string, string][];
-}
-
-/** Only a fingerprint with no racy file is stored: its stamps alone vouch for its bytes. */
-export function storedRepositoryScanFingerprint(
-  fingerprint: RepositoryScanFingerprint,
-): StoredRepositoryScanFingerprint | null {
-  if (repositoryScanFingerprintRacy(fingerprint)) return null;
-  return {
-    root: fingerprint.root,
-    projectId: fingerprint.projectId,
-    revision: fingerprint.revision,
-    ignored: fingerprint.ignored,
-    lineages: fingerprint.lineages,
-    taxonomy: fingerprint.taxonomy,
-    directories: [...fingerprint.directories],
-    nestedWorkingTrees: [...fingerprint.nestedWorkingTrees],
-    files: [...fingerprint.files].map(([path, file]) => [path, file.absolute, file.stamp]),
-    skillPackages: [...fingerprint.skillPackages],
-  };
-}
-
 /** The paths a scan under this policy may walk: every path its exclusions leave. */
 export function repositoryScanWalkable(
   policy: Pick<RepositoryKnowledgePolicy, "exclude">,
 ): (path: string) => boolean {
   const excluded = compileKnowledgeScannerExclusion(policy);
   return (path) => !excluded(path);
-}
-
-/** The stored fingerprint again, with the walk's reach under the policy it was scanned with. */
-export function restoredRepositoryScanFingerprint(
-  stored: StoredRepositoryScanFingerprint,
-  policy: Pick<RepositoryKnowledgePolicy, "exclude">,
-): RepositoryScanFingerprint {
-  return {
-    root: stored.root,
-    projectId: stored.projectId,
-    walkable: repositoryScanWalkable(policy),
-    revision: stored.revision,
-    ignored: stored.ignored,
-    lineages: stored.lineages,
-    taxonomy: stored.taxonomy,
-    directories: new Map(stored.directories),
-    nestedWorkingTrees: [...stored.nestedWorkingTrees],
-    files: new Map(
-      stored.files.map(([path, absolute, stamp]) => [
-        path,
-        { absolute, stamp, racy: false, bytesRead: true },
-      ]),
-    ),
-    skillPackages: new Map(stored.skillPackages),
-  };
 }

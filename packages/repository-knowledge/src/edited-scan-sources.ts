@@ -58,6 +58,14 @@ function ordinaryText(source: RepositorySource | null): source is RepositorySour
   return source?.status === "included" && source.reason === undefined;
 }
 
+/** Whether a file belongs to a skill package that the scan verified as a whole. */
+export function verifiedSkillPackages({
+  fingerprint,
+}: Pick<RepositoryScanChanges, "fingerprint">): (absolute: string) => boolean {
+  const packages = [...fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
+  return (absolute) => packages.some((directory) => absolute.startsWith(directory));
+}
+
 /** An edited file a patch may read: its source before its bytes are known, and its stamp. */
 interface EditedFile {
   path: string;
@@ -75,10 +83,10 @@ function readableEdits(
   { scan, changes }: EditedSourcesInput,
   index: KeptScanIndex,
 ): EditedFile[] | null {
-  const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
+  const inSkillPackage = verifiedSkillPackages(changes);
   const edits: EditedFile[] = [];
   for (const { path, absolute, stats } of changes.files) {
-    if (packages.some((directory) => absolute.startsWith(directory))) return null;
+    if (inSkillPackage(absolute)) return null;
     if (!ordinaryText(index.source(path))) return null;
     const walked = walkedFileSource({
       projectId: scan.projectId,
