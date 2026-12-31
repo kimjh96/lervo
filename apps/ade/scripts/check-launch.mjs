@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import {
   cameAt,
+  foldedOver,
   footerKept,
   movedAlong,
   read,
@@ -231,13 +232,7 @@ const SCENES = {
       assert.ok(sideways < SAME_PX, `the welcome moved ${sideways.toFixed(1)} px sideways`);
       const rise = movedAlong(heading, "top");
       assert.ok(rise < RISE_PX + SAME_PX, `the welcome rose ${rise.toFixed(1)} px`);
-      const widths = seen.sidebar.map(({ width }) => width);
-      const open = widths[0];
-      assert.ok(widths.at(-1) <= FOLDED_PX, `the sidebar stayed, ${widths.at(-1)} px wide`);
-      assert.ok(
-        widths.some((width) => width > FOLDED_PX && width < open - FOLDED_PX),
-        "the sidebar left in one frame",
-      );
+      foldedOver(seen, FOLDED_PX);
       assert.ok(
         !Object.keys(seen).some((name) => name.includes("New work")),
         "the empty sidebar showed its rows",
