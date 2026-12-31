@@ -32,11 +32,11 @@ apps/ade/src/i18n/generated/
 /docs/architecture/repository-knowledge.md
 # sha256:0abafab8023ce9923e9433cc12970161ada1f040d3b2f86c2d860c58517d691b
 /docs/architecture/repository-knowledge/document-ownership.md
-# sha256:11858d58a6560edbc3f377ed680b51e2ad90d8dfe93b0f16c35b33a13157001d
+# sha256:0323342b1ddec0061dffe7888da7d221fc19229f9325efa9441afbf04b75481c
 /docs/architecture/search-and-context.md
 # sha256:99e48988aa877e38866f65620c19345d8494ea83783705b74bc54210590d79df
 /docs/architecture/search-and-context/composition.md
-# sha256:89d53bd32c260e43387657b90c66c64dd4bf9894f209123ca44025b83fa9ef53
+# sha256:8faadef4b5c194dbebb6b27e420041964d5338092aa95ec7c71a99be9015e3d3
 /docs/architecture/search-and-context/composition/adapter-authorization.md
 # sha256:7601fb56c23cd4ca06598ac7f9a9ed333cd5ede126cf7d348bb84127a1575118
 /docs/architecture/search-and-context/composition/contract.md
@@ -50,9 +50,9 @@ apps/ade/src/i18n/generated/
 /docs/architecture/search-and-context/evidence.md
 # sha256:c68442edd40687e60a7fb3f1112b9afe094d95baeea67c930d0fab3a39bd64aa
 /docs/architecture/system/agent-organization.md
-# sha256:b4b7a7941ce8e30a28e52f8c7606af5276422d2934c6eeafc3dc24f68629456d
+# sha256:89f557a7f3aa38047e2a4d30f78f1831d69e0cdd56df3ab4d7a5f816a2ce60e4
 /docs/architecture/system/agent-organization/coordination-and-authority.md
-# sha256:229f78dc75e3e3a6ab98556c4b6c11337a61a692808a722d04fab295013ec1a4
+# sha256:deb406aff3ea7f1e067342456c091bb8dea380cb72e8e5773bfe1920cabccc8f
 /docs/architecture/system/agent-organization/coordination-and-authority/executive.md
 # sha256:178d3431cab967d8803039b0417f92bbbd870c35f318018a848b3f68d13c79fb
 /docs/architecture/system/agent-organization/coordination-and-authority/product-owner-delegation.md
