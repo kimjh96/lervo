@@ -3,14 +3,14 @@ import { DatabaseSync } from "node:sqlite";
 const policyVersion = `sha256:${"a".repeat(64)}`;
 const workId = `wrk_${"b".repeat(24)}`;
 
-function eventWithoutHash(projectId, seq, previousHash, overrides) {
+function eventWithoutHash(projectId, place, seq, previousHash, overrides) {
   return {
-    eventId: `evt_packed_reader_proof_${String(seq).padStart(2, "0")}`,
+    eventId: `evt_packed_reader_proof_${String(place).padStart(2, "0")}`,
     projectId,
     runId: "run_packed_reader_proof_01",
     sessionId: "ses_packed_reader_proof_01",
     seq,
-    occurredAt: `2026-09-01T00:00:0${seq}.000Z`,
+    occurredAt: `2026-09-01T00:00:0${place}.000Z`,
     actor: { kind: "system" },
     policyVersion,
     previousHash,
@@ -18,8 +18,8 @@ function eventWithoutHash(projectId, seq, previousHash, overrides) {
   };
 }
 
-export function createMixedEventReaderFixture(projectId, computeEventHash) {
-  const firstWithoutHash = eventWithoutHash(projectId, 1, null, {
+function createMixedEventReaderFixture(projectId, head, computeEventHash) {
+  const firstWithoutHash = eventWithoutHash(projectId, 1, head.seq + 1, head.hash, {
     schemaVersion: 1,
     type: "run.requested",
     payload: {
@@ -29,7 +29,7 @@ export function createMixedEventReaderFixture(projectId, computeEventHash) {
     },
   });
   const first = { ...firstWithoutHash, eventHash: computeEventHash(firstWithoutHash) };
-  const secondWithoutHash = eventWithoutHash(projectId, 2, first.eventHash, {
+  const secondWithoutHash = eventWithoutHash(projectId, 2, head.seq + 2, first.eventHash, {
     schemaVersion: 2,
     type: "work.causality.recorded",
     payload: {
@@ -47,22 +47,21 @@ export function createMixedEventReaderFixture(projectId, computeEventHash) {
   return [first, { ...secondWithoutHash, eventHash: computeEventHash(secondWithoutHash) }];
 }
 
-export function installMixedEventReaderFixture(databasePath, events) {
-  if (
-    events.length !== 2 ||
-    events[0]?.schemaVersion !== 1 ||
-    events[1]?.schemaVersion !== 2 ||
-    events[1]?.previousHash !== events[0]?.eventHash
-  ) {
-    throw new Error("The packed event-reader fixture must be one linked v1/v2 chain.");
-  }
+/**
+ * Appends one linked v1/v2 pair to the events the installed CLI recorded in its own store, and
+ * returns the pair. It never makes the store: a store that no command wrote fails here.
+ */
+export function installMixedEventReaderFixture(databasePath, projectId, computeEventHash) {
   const database = new DatabaseSync(databasePath, {
     enableForeignKeyConstraints: true,
     allowExtension: false,
   });
   try {
-    const count = database.prepare("SELECT COUNT(*) AS count FROM events").get()?.count;
-    if (count !== 0) throw new Error("The packed event-reader fixture database is not empty.");
+    const head = database
+      .prepare("SELECT seq, event_hash AS hash FROM events ORDER BY seq DESC LIMIT 1")
+      .get();
+    if (head === undefined) throw new Error("The installed CLI recorded no event to follow.");
+    const events = createMixedEventReaderFixture(projectId, head, computeEventHash);
     const insert = database.prepare(`
       INSERT INTO events (
         event_id, project_id, seq, run_id, session_id, type, occurred_at,
@@ -93,6 +92,7 @@ export function installMixedEventReaderFixture(databasePath, events) {
       database.exec("ROLLBACK;");
       throw error;
     }
+    return events;
   } finally {
     database.close();
   }

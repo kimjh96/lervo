@@ -22,10 +22,7 @@ import {
   runPnpmWithInput,
 } from "../../distribution/lib/installed-cli.mjs";
 import { verifyInstalledClaudeNativeRuntime } from "../../distribution/lib/claude-native-runtime.mjs";
-import {
-  createMixedEventReaderFixture,
-  installMixedEventReaderFixture,
-} from "../../distribution/lib/mixed-event-reader-fixture.mjs";
+import { installMixedEventReaderFixture } from "../../distribution/lib/mixed-event-reader-fixture.mjs";
 import { packCliArtifact } from "../../distribution/lib/packed-cli-artifact.mjs";
 import { parseSmokeTarballSource, smokeTarball } from "../lib/smoke-tarball-source.mjs";
 import { verifyPackedOperatingConsumer } from "../../distribution/lib/packed-operating-consumer.mjs";
@@ -154,7 +151,12 @@ async function runConsumerCli(consumerRoot, args, input) {
     : runPnpmWithInput(["exec", "lervo", ...args], input, { cwd: consumerRoot });
 }
 
-async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContract) {
+async function verifyConsumerCommands(
+  consumerRoot,
+  expectedVersion,
+  eventContract,
+  eventDatabasePath,
+) {
   const version = await runConsumerCli(consumerRoot, ["--version"]);
   assert.equal(version.stdout, `lervo ${expectedVersion}\n`);
   assert.equal(version.stderr, "");
@@ -226,8 +228,15 @@ async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContra
   ]);
   assert.equal(rolledBack.stderr, "");
   assert.equal(JSON.parse(rolledBack.stdout).selectedEventSchemaVersion, 1);
-  const events = createMixedEventReaderFixture(projectId, eventContract.computeEventHash);
-  installMixedEventReaderFixture(resolve(consumerRoot, ".lervo/data/events.sqlite"), events);
+  // The commands above only read, and reading makes no store; these record the first events.
+  const operating = await verifyPackedOperatingConsumer(consumerRoot, (args, input) =>
+    runConsumerCli(consumerRoot, args, input),
+  );
+  const events = installMixedEventReaderFixture(
+    eventDatabasePath,
+    projectId,
+    eventContract.computeEventHash,
+  );
   const trace = await runConsumerCli(consumerRoot, [
     "trace",
     "run_packed_reader_proof_01",
@@ -241,9 +250,7 @@ async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContra
     [1, 2],
   );
 
-  return verifyPackedOperatingConsumer(consumerRoot, (args, input) =>
-    runConsumerCli(consumerRoot, args, input),
-  );
+  return operating;
 }
 
 async function main() {
@@ -264,11 +271,13 @@ async function main() {
     await verifyPackageGuide(consumerRoot);
     const nativeRuntime = await verifyInstalledClaudeNativeRuntime(consumerRoot);
     const eventContract = await importBuiltWorkspacePackage("event-contract");
+    const { resolveProjectPaths } = await importBuiltWorkspacePackage("project");
     const capabilities = await importBuiltWorkspacePackage("capabilities");
     const operating = await verifyConsumerCommands(
       consumerRoot,
       cliManifest.version,
       eventContract,
+      resolveProjectPaths(consumerRoot).eventDatabase,
     );
     const contextQuality = await verifyInstalledContextQuality(consumerRoot);
     const capabilityJourney = await verifyInstalledCapabilityJourney(

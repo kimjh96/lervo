@@ -27,7 +27,7 @@ Only Claude Agent SDK is an external bundle import; the other three satisfy its 
 
 Prefer the local store, but allow the registry for normal consumer resolution. Do not claim that a lockfile-free tarball installs fully offline. Runtime smoke commands use no Hub or provider.
 
-The installed CLI must advertise the shared event-reader capability, initialize its own temporary event store, prove default-v1 status plus exact local activation and writer rollback, and reproduce an exact linked version 1/version 2 fixture through the bounded trace surface. A deployment-proof fixture adapter may insert only into that disposable empty database; it is not shipped, exported, or available to production writers. Remove all temporary artifacts and add no repository state, schema, or event.
+The installed CLI must advertise the shared event-reader capability, initialize its own temporary event store, prove default-v1 status plus exact local activation and writer rollback, and reproduce an exact linked version 1/version 2 fixture through the bounded trace surface. The store is made by a command that records an event, because a command that only reads makes none. A deployment-proof fixture adapter may only append to the events the installed CLI recorded in that disposable database; it is not shipped, exported, or available to production writers. Remove all temporary artifacts and add no repository state, schema, or event.
 
 ## Consequences
 
