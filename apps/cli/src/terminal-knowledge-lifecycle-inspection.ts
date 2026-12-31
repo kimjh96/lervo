@@ -2,8 +2,10 @@ import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
+  answerApartFromCode,
   assertNoKnowledgeMaterializationTransaction,
   sha256,
+  type AnswerApartFromCode,
   type KnowledgeMaterializationSettlement,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
@@ -247,9 +249,8 @@ async function inspectAndRecord(
     (error: unknown) => ({ reading: undefined, unread: notRecorded(error) }),
   );
   const preparedScan = reading?.scan;
-  const [structuralIssues, { holdsUntil, ...validationIssues }] = await inspectionHistory(
-    input,
-    (stalenessGit) => {
+  const [structuralIssues, { holdsUntil, generatedOutputsHold, ...validationIssues }] =
+    await inspectionHistory(input, (stalenessGit) => {
       const documentFacts = reading?.documentFacts;
       const preparedConcepts = reading?.preparedConcepts;
       const inspected = { root, preparedScan, preparedConcepts };
@@ -264,15 +265,20 @@ async function inspectAndRecord(
           ...{ stalenessGit, documentFacts, keepReadings },
         }),
       ]);
-    },
-  );
+    });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
+  const apartFromCode =
+    preparedScan === undefined || !generatedOutputsHold
+      ? null
+      : await restsApartFromCode(root, preparedScan, structuralIssues.code);
   let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
   if (recording.status === "recorded")
     recording =
-      unread ?? unfinishedStep(issues) ?? (await store({ ...recordedFor, ...entry, holdsUntil }));
+      unread ??
+      unfinishedStep(issues) ??
+      (await store({ ...recordedFor, ...entry, holdsUntil, apartFromCode }));
   return { entry, recording };
 }
 
@@ -282,6 +288,20 @@ function unfinishedStep(issues: readonly LifecycleIssue[]): KnowledgeLifecycleRe
   if (failed === undefined) return null;
   const why = failed.detail ?? failed.cause?.code ?? failed.cause?.errorName ?? "unknown";
   return { status: "not_recorded", code: `${failed.code}: ${why}` };
+}
+
+/**
+ * What the answer rests on besides code (ADR-1191). When that cannot be told, the entry stands for
+ * its exact files, as one does that code could change.
+ */
+async function restsApartFromCode(
+  root: string,
+  scan: InspectionScan,
+  code: Awaited<ReturnType<typeof inspectStructuralLifecycle>>["code"],
+): Promise<AnswerApartFromCode | null> {
+  if (code === "read") return null;
+  const generationAsked = code === "tells_the_generation";
+  return answerApartFromCode({ repositoryRoot: root, scan, generationAsked }).catch(() => null);
 }
 
 function store(

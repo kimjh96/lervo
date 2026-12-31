@@ -8,7 +8,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 /** What a capture says of the moment an inspection describes. */
-export type CapturedMoment = Pick<CapturedRepositorySnapshot, "revision" | "head" | "leftOut">;
+export type CapturedMoment = Pick<
+  CapturedRepositorySnapshot,
+  "revision" | "head" | "leftOut" | "files"
+>;
 
 /**
  * The moment of a repository that a knowledge inspection describes (ADR-0923). The revision names
@@ -18,6 +21,8 @@ export type CapturedMoment = Pick<CapturedRepositorySnapshot, "revision" | "head
  */
 export interface InspectedMoment {
   repositoryRevision: string;
+  /** The files that revision names; an answer that no code text changes is asked for them. */
+  files: CapturedMoment["files"];
   /** The commit HEAD names; null without one. */
   head: string | null;
   unrevisedInputs: UnrevisedInputs;
@@ -34,6 +39,7 @@ export async function inspectedMoment(
 ): Promise<InspectedMoment> {
   return {
     repositoryRevision: captured.revision,
+    files: captured.files,
     head: captured.head,
     unrevisedInputs: await Promise.all([
       unrevisedScanInputsDigest(root, captured.leftOut),

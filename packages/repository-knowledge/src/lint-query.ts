@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
-import { lintGeneratedOutputs } from "./generated-output-lint.js";
+import { everyGeneratedOutputHolds, lintGeneratedOutputs } from "./generated-output-lint.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -477,6 +477,8 @@ export type RepositoryKnowledgeLintOptions = {
    * repository does not hold (ADR-1177). A lint given this needs no `supplementalSources`.
    */
   evidence?: EvidenceOutsideScan;
+  /** Also tells whether the outputs of each generation are as written (`generatedOutputsHold`). */
+  asksGeneratedOutputs?: boolean;
 } & RepositoryKnowledgeScanOptions &
   RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
@@ -613,6 +615,13 @@ async function lintRepositoryOnce(
   } else {
     await lintGeneratedOutputs({ root, policy, outputs: currentManifest.outputs, issues });
   }
+  const generatedOutputsHold =
+    options.asksGeneratedOutputs === true
+      ? await everyGeneratedOutputHolds({
+          ...{ root, policy, manifests },
+          knownHashes: options.preparedConcepts?.contentHashes,
+        })
+      : undefined;
   const drift = await lintDocumentDrift({
     root,
     scan,
@@ -648,6 +657,7 @@ async function lintRepositoryOnce(
     checkedConcepts,
     issues,
     ...(unstored.length === 0 ? {} : { unstoredPreparationCaches: unstored }),
+    ...(generatedOutputsHold === undefined ? {} : { generatedOutputsHold }),
     ...(drift.documentStaleness === undefined
       ? {}
       : { documentStaleness: drift.documentStaleness }),

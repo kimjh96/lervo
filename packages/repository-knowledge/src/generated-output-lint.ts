@@ -64,3 +64,22 @@ export async function lintGeneratedOutputs(input: {
     }
   }
 }
+
+/**
+ * Whether the lint of any of these generations would find nothing. A file whose hash the caller
+ * just read is not opened again; none of those has a further rule to meet.
+ */
+export async function everyGeneratedOutputHolds(input: {
+  root: string;
+  policy: RepositoryKnowledgePolicy;
+  manifests: ReadonlyArray<{ outputs: ReadonlyArray<{ path: string; contentHash: string }> }>;
+  knownHashes: ReadonlyMap<string, string> | undefined;
+}): Promise<boolean> {
+  const { root, policy, manifests, knownHashes } = input;
+  const issues: KnowledgeLintIssue[] = [];
+  const outputs = manifests
+    .flatMap((manifest) => manifest.outputs)
+    .filter(({ path, contentHash }) => knownHashes?.get(path) !== contentHash);
+  await lintGeneratedOutputs({ root, policy, outputs, issues });
+  return issues.length === 0;
+}

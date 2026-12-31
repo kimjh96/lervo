@@ -37,6 +37,11 @@ export interface StructuralKnowledgeCurrency {
   status: KnowledgeMigrationPlan["status"];
   /** Whether every file is already as the plan would leave it. */
   current: boolean;
+  /**
+   * Whether the answer was shown from the generated inventory being of other sources. It then
+   * holds for any code, as long as that stays so (ADR-1191).
+   */
+  ofOtherSources: boolean;
 }
 
 type StructuralCurrencyRequest = {
@@ -63,7 +68,8 @@ export async function inspectStructuralKnowledge(
       : { supplementalSources: input.supplementalSources }),
     ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
-  if (await surelyWaitsToBeWritten(input, configured)) return { status: "ready", current: false };
+  if (await surelyWaitsToBeWritten(input, configured))
+    return { status: "ready", current: false, ofOtherSources: true };
   const plan = await createKnowledgeMigrationPlan({
     repositoryRoot: input.repositoryRoot,
     mode: "migrate",
@@ -74,6 +80,7 @@ export async function inspectStructuralKnowledge(
   return {
     status: plan.status,
     current: plan.operations.every((operation) => operation.action === "unchanged"),
+    ofOtherSources: false,
   };
 }
 

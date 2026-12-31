@@ -106,8 +106,17 @@ async function inspected(
     >,
   ) => {
     vi.mocked(desiredOutputs).mockClear();
-    const answer = await outcome(inspectStructuralKnowledge({ ...input, ...known }));
-    return { answer, planned: vi.mocked(desiredOutputs).mock.calls.length > 0 };
+    let ofOtherSources: boolean | undefined;
+    const answer = await outcome(
+      inspectStructuralKnowledge({ ...input, ...known }).then((said) => {
+        ({ ofOtherSources } = said);
+        return { status: said.status, current: said.current };
+      }),
+    );
+    const planned = vi.mocked(desiredOutputs).mock.calls.length > 0;
+    // Only an answer that needed no plan rests on the inventory being of other sources.
+    if (ofOtherSources !== undefined) expect(ofOtherSources).toBe(!planned);
+    return { answer, planned };
   };
   const asked = await ask({ preparedConcepts, generations });
   expect(asked.answer).toEqual(whole);
