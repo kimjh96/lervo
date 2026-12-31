@@ -2,6 +2,8 @@
    to, by a selection dragged past the bottom or by a caret, and the whole main area moved with it: a
    floating card's glass reaches past the window's bottom (pli_e26182a6). */
 .content {
+  /* Its own column also while the sidebar closes over it. */
+  grid-column: 2;
   display: flex;
   flex-direction: column;
   min-width: 0;
