@@ -232,7 +232,10 @@ describe("a step that was cut off or repeated (ADR-1192)", () => {
   });
 
   it("fails when GitHub never lists a run it took", async () => {
-    await assert.rejects(start(scene({ lag: Infinity })), /main_follow_up_unlisted: code-quality/u);
+    await assert.rejects(
+      start(scene({ lag: Infinity })),
+      /main_follow_up_unlisted: .* code-quality\.yml /u,
+    );
   });
 });
 
@@ -253,7 +256,7 @@ describe("the workflows it starts", () => {
     for (const paths of ["    paths: [a, b]\n", "    paths-ignore:\n      - a\n"])
       assert.throws(
         () => pushPathsOf("x.yml", `on:\n  push:\n    branches: [main]\n${paths}`),
-        /main_follow_up_paths_unread: x\.yml/u,
+        /main_follow_up_paths_unread: .* x\.yml /u,
       );
   });
 

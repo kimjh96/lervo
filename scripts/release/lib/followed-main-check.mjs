@@ -4,8 +4,24 @@
 const CHECK_WORKFLOW_PATH = ".github/workflows/code-quality.yml";
 const CHECK_EVENTS = new Set(["push", "workflow_dispatch"]);
 
+/** Why nothing is prepared: the code, what happened to run `{run}`, and what helps. */
+const REFUSALS = {
+  unnamed:
+    'release_followed_run_invalid: "{run}" names no run. Give the ID of a Code quality run of main.',
+  otherRun:
+    "release_followed_run_invalid: run {run} is no ended check of main. Give the ID of a Code quality run of main that ended.",
+  unread:
+    "release_followed_run_unread: GitHub did not answer for run {run}. Run this workflow again.",
+  failed:
+    "release_followed_run_failed: run {run} did not pass, so nothing is prepared from it. The next check of main that passes starts a preparation.",
+};
+const refusal = (reason, run, cause) =>
+  new Error([REFUSALS[reason].replace("{run}", run), cause?.message].filter(Boolean).join(" "), {
+    cause,
+  });
+
 /** Whether `run`, as GitHub answers it, ended a check of the `main` of `repository`. */
-export const isEndedMainCheck = (run, repository) =>
+const isEndedMainCheck = (run, repository) =>
   run.path === CHECK_WORKFLOW_PATH &&
   CHECK_EVENTS.has(run.event) &&
   run.head_branch === "main" &&
@@ -14,27 +30,21 @@ export const isEndedMainCheck = (run, repository) =>
   // A cancelled check is no verdict (ADR-1044).
   run.conclusion !== "cancelled";
 
-/** GitHub's answer, or an error that says the run is unread, not that it may not be followed. */
-function answered(runId, ask) {
-  try {
-    return ask();
-  } catch (error) {
-    throw new Error(`release_followed_run_unread: run ${runId}: ${error.message}`, {
-      cause: error,
-    });
-  }
-}
-
 /**
  * What a preparation that follows run `runId` prepares from: the commit it checked, and whether only
- * the tag step runs, because the check did not pass. `request` reads one path of GitHub's API and
- * throws when it gets no answer.
+ * the tag step runs, because the check did not pass. A preparation without a tag step `needsPass`.
+ * `request` reads one path of GitHub's API and throws when it gets no answer.
  */
-export function readFollowedCheck({ runId, repository, request }) {
-  if (!/^[1-9]\d*$/u.test(runId))
-    throw new Error(`release_followed_run_invalid: "${runId}" names no run.`);
-  const run = answered(runId, () => request(`repos/${repository}/actions/runs/${runId}`));
-  if (!isEndedMainCheck(run, repository))
-    throw new Error(`release_followed_run_invalid: run ${runId} is no ended check of main.`);
-  return { source: run.head_sha, tagOnly: run.conclusion !== "success" };
+export function readFollowedCheck({ runId, repository, request, needsPass = false }) {
+  if (!/^[1-9]\d*$/u.test(runId)) throw refusal("unnamed", runId);
+  let run;
+  try {
+    run = request(`repos/${repository}/actions/runs/${runId}`);
+  } catch (error) {
+    throw refusal("unread", runId, error);
+  }
+  if (!isEndedMainCheck(run, repository)) throw refusal("otherRun", runId);
+  const tagOnly = run.conclusion !== "success";
+  if (tagOnly && needsPass) throw refusal("failed", runId);
+  return { source: run.head_sha, tagOnly };
 }

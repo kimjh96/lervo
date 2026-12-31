@@ -11,9 +11,8 @@ try {
     runId: FOLLOWED_RUN ?? "",
     repository: GITHUB_REPOSITORY,
     request: createGitHubApi(),
+    needsPass: process.argv.includes("--passed"),
   });
-  if (tagOnly && process.argv.includes("--passed"))
-    throw new Error(`release_followed_run_failed: run ${FOLLOWED_RUN} did not pass.`);
   await appendFile(GITHUB_OUTPUT, `source=${source}\ntagOnly=${tagOnly}\n`);
   await appendFile(GITHUB_ENV, `RELEASE_SOURCE_SHA=${source}\nTAG_ONLY=${tagOnly}\n`);
 } catch (error) {

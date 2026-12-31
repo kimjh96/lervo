@@ -50,6 +50,14 @@ const CHECKS_READ = 10;
 const LISTING_PAUSE_MS = 3_000;
 const LISTING_READS_LIMIT = 20;
 const FOLDER_GLOB = "/**";
+/** Why the step ends: the code, what happened to `{workflow}`, and what helps. */
+const FAILURES = {
+  pathsUnread:
+    'main_follow_up_paths_unread: the path filter of a push in {workflow} cannot be read. Write it as a plain list under "paths:".',
+  unlisted:
+    "main_follow_up_unlisted: GitHub took the start of {workflow} but does not list its run. The next step looks again and starts it if it is missing.",
+};
+const failure = (reason, workflow) => new Error(FAILURES[reason].replace("{workflow}", workflow));
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const touches = (paths, changed) =>
@@ -67,7 +75,7 @@ export function pushPathsOf(workflow, text) {
   const [, push = ""] = /^ {2}push:\n((?: {4}.*\n)*)/mu.exec(text) ?? [];
   if (!/^ {4}paths/mu.test(push)) return null;
   const [, list] = /^ {4}paths:\n((?: {6}- .+\n)+)/mu.exec(push) ?? [];
-  if (!list) throw new Error(`main_follow_up_paths_unread: ${workflow}`);
+  if (!list) throw failure("pathsUnread", workflow);
   return list
     .trimEnd()
     .split("\n")
@@ -108,7 +116,7 @@ export async function startMainFollowUps({
     log(`main_follow_up_started ${workflow} ${JSON.stringify(inputs)}`);
     // The next step reads the same list, and would start the run a second time.
     for (let reads = 1; !(await listed()); reads += 1) {
-      if (reads >= LISTING_READS_LIMIT) throw new Error(`main_follow_up_unlisted: ${workflow}`);
+      if (reads >= LISTING_READS_LIMIT) throw failure("unlisted", workflow);
       await sleep(LISTING_PAUSE_MS);
     }
     return [workflow];

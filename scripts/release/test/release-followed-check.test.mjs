@@ -65,7 +65,7 @@ describe("the main check a dispatched preparation follows (ADR-1192)", () => {
     };
     assert.throws(
       () => readFollowedCheck({ runId: "70", repository, request }),
-      /release_followed_run_unread: run 70: .*HTTP 404/u,
+      /release_followed_run_unread: .* run 70\. .*HTTP 404/u,
     );
   });
 });
