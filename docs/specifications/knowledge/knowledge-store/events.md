@@ -117,8 +117,8 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 ### `knowledge.memory.effect_recorded`
 
 - **Required fields:** `itemId` (a `memory_` item), `agentId`, `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `workDigest` (the turn's work digest), `checks` (`passed`, `failed`, `none`, or `unknown`: the turn's verification steps), `corrected` (whether the entry's agent holds `feedback` on the work the entry names, recorded after the entry and before the turn ended), `reverted` (whether the turn reverted a commit the entry rests on). From schema 21 only.
-- **Where:** the host knowledge store. The knowledge resident writes one per entry whose text a delivery gave the turn's session, and per turn. Its ID comes from the entry and the turn, so reading the turn again adds nothing.
-- **Failure meaning:** absence means the effect is unknown, never that nothing followed. No state changes on it yet: an effect only makes a candidate for the independent cross-check, and dormancy by effect waits for a like-for-like baseline (ADR-0693 decision 4).
+- **Where:** the host knowledge store. Releases before [ADR-1149](../../../decisions/knowledge/store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md) wrote one per entry whose text a delivery gave the turn's session, and per turn. None is written now; the ones a store holds stay readable. `checks` is `none` also where the reader could not tell that a check ran.
+- **Failure meaning:** absence means the effect is unknown, never that nothing followed. No state changes on it.
 
 ## Turns
 

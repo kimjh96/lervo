@@ -14,7 +14,6 @@ import {
 import { prepareDocumentFreshness } from "./freshness-preparation.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { ownerTurnWork, OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
-import { runPracticeLearningCycle } from "./practice-stage.js";
 import type { TurnStep, TurnStepEnd } from "./turn-steps.js";
 import type { KeptFindings, KnowledgeWorkerCycleInput } from "./worker-cycle-contract.js";
 
@@ -57,7 +56,6 @@ export function cycleSteps(input: {
   kept: KeptFindings;
   /** The provider calls the steps of this turn share; each part of owner-turn work has its own. */
   providerQuantum: { remaining: number };
-  practiceContext: Parameters<typeof runPracticeLearningCycle>[0];
   reviewContext: Parameters<typeof runChangeReviewStep>[1];
   freshnessContext: Parameters<typeof prepareDocumentFreshness>[0];
   ownerTurns: ReturnType<typeof ownerTurnWork>;
@@ -120,15 +118,6 @@ export function cycleSteps(input: {
       locked: true,
       run: async () => {
         await withProcessCostScope("retention", input.retainState);
-        return ended();
-      },
-    },
-    [STEP.practice]: {
-      locked: true,
-      run: async () => {
-        await withProcessCostScope("practice", () =>
-          runPracticeLearningCycle(input.practiceContext, "write"),
-        );
         return ended();
       },
     },

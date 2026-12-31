@@ -97,7 +97,7 @@ export async function offerAgentMemoryGrowth(
       targets: [stored.itemId],
       reason: rule
         ? `The team's lesson "${stored.entry.subject}" held for 14 days; if it is a rule for every agent, say it in the app in your own words`
-        : `The team's procedure "${stored.entry.subject}" held for 14 days and is a skill candidate`,
+        : `The team's procedure "${stored.entry.subject}" held for 14 days; if every agent needs it, write it as a skill in the repository`,
       crossCheck: { reviewers: ["check against owner rules"], verdict: "consistent" },
       undo: `lervo agent memory retire ${stored.itemId}`,
     });

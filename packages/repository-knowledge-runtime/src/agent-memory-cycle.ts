@@ -3,13 +3,10 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
-import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { backfillLessonFiles } from "./agent-memory-lesson-files.js";
-import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep, type AgentMemoryStepUnkept } from "./agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
-import { readAgentMemoryTurn } from "./agent-memory-turn.js";
 import { ghCheckForge, type CheckForge } from "./check-forge.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
@@ -17,25 +14,13 @@ import { readPlanLedger } from "./plan-ledger-store.js";
 
 /**
  * ADR-0693 memory upkeep in the knowledge resident, as ADR-0701 amends it. No AI reads an agent's
- * turn: entries come from work records when they change (`agent-memory-from-work`). Each queued
- * turn is read from its own transcript only for what follows the entries that reached it and for
- * the results its reverts undid (ADR-0693 decisions 4 and 5). Those reads make no call, so every
- * queued turn is read in the next cycle and the queue never falls behind.
+ * turn: entries come from work records when they change (`agent-memory-from-work`). What a revert
+ * undid is read from the base branch (`agent-memory-reverts.ts`), and no turn is read (ADR-1149).
  */
 export type AgentMemoryCycleResult =
   | { status: "unavailable" | "idle" }
   | {
       status: "completed";
-      /** Turns read and taken out of the queue. */
-      read: number;
-      /** Turns whose transcript range no longer verifies, taken out without a read. */
-      unreadable: number;
-      /**
-       * Queued turns with a session whose prompt kept no store sequence, so the cycle's one delivery
-       * read started at the store's first delivery for them (pli_0411f564).
-       */
-      readFromStart: number;
-      expired: number;
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
@@ -65,13 +50,8 @@ export async function runAgentMemoryCycle(
   try {
     if (!agentMemoryWritable(store)) return { status: "unavailable" };
     const now = context.now();
-    const { turns, expired } = await listAgentMemoryTurns(root, now);
     const readLedger = () => readPlanLedger(context.storage);
     const result = {
-      read: 0,
-      unreadable: 0,
-      readFromStart: 0,
-      expired,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
       pushedHeadsWithoutForge: 0,
@@ -110,19 +90,6 @@ export async function runAgentMemoryCycle(
       run: () => backfillLessonFiles({ store, root, checkEvidence, now }),
     });
     if (lessonFiles?.status === "completed") result.lessonFiles = lessonFiles.changed;
-    // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
-    const reached = readReachedItems(store, turns);
-    result.readFromStart = reached.fromStart;
-    for (const turn of turns) {
-      const read = await readAgentMemoryTurn({ root, turn });
-      if (read === null) result.unreadable += 1;
-      else {
-        const items = reached.byTurn.get(turn.contextEventId) ?? new Set<string>();
-        await settleTurnEffects({ store, turn, read, reached: items, now });
-        result.read += 1;
-      }
-      await removeAgentMemoryTurn(root, turn.contextEventId);
-    }
     await checkAgentMemoryAnchors({
       root,
       store,
@@ -161,8 +128,6 @@ export async function runAgentMemoryCycle(
     });
     result.rose = rise?.rose ?? 0;
     const idle =
-      turns.length === 0 &&
-      expired === 0 &&
       result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins + result.lessonFiles === 0 &&

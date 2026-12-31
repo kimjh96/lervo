@@ -17,7 +17,8 @@ const CONVERGENCE_ROLES: readonly ConvergenceWorkerRole[] = [
 ];
 /**
  * Convergence hiring names each worker by role and delegation; a path suffix splits scopes.
- * Practice learning hires the same roles under a separate prefix.
+ * Skill learning hired the same roles under the prefix `Practice` until ADR-1144 removed it; its
+ * workers stay in the records and stay Lervo's own.
  */
 const CONVERGENCE_AGENT_NAME =
   /^(?:Knowledge|Practice) (generator|reviewer|writer|integrator) ([0-9a-f]{12})(?: (?:[0-9a-f]{6}|[0-9a-f]{8}))?$/u;
@@ -25,11 +26,6 @@ const CONVERGENCE_AGENT_NAME =
 /** The display name of the worker that serves one role under one reviewed delegation. */
 export function convergenceAgentName(role: ConvergenceWorkerRole, delegationHash: string): string {
   return `Knowledge ${role} ${delegationHash.slice(7, 19)}`;
-}
-
-/** The practice-learning worker for one role and delegation, within the 40-character name bound. */
-export function practiceAgentName(role: ConvergenceWorkerRole, delegationHash: string): string {
-  return `Practice ${role} ${delegationHash.slice(7, 19)}`;
 }
 
 /**
@@ -72,7 +68,7 @@ const STEWARD_NAME = "Knowledge Steward";
  * Agents that are Lervo's own, which maintain repository knowledge, rather than the project's team
  * (Lervo ADE agents, "Team agents and Lervo's agents"): the convergence delegation's parent and
  * everyone under it, the steward and everyone under it, and any agent named as a convergence or
- * practice worker. Retired agents count too, so a list of any statuses classifies consistently.
+ * skill-learning worker. Retired agents count too, so a list of any statuses classifies consistently.
  */
 export function lervoAgentIds(
   agents: readonly WorkforceAgent[],
