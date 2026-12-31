@@ -6,6 +6,7 @@
 - Amended by: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (operating attention reads the entry recorded for its revision without an exact source match)
 - Amended by: [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (`lervo terminal status` with no exact entry inspects from the readings a lint keeps)
 - Amended by: [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an exact match also compares HEAD and what a scan reads outside the revision)
+- Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (an exact match compares no supplemental sources; an entry says whether evidence was asked)
 
 ## Context
 
