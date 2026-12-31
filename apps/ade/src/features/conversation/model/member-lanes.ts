@@ -1,7 +1,7 @@
 // The joined agents' lanes, and when the open conversation shows them.
 import { rowsBegun } from "./live-append";
 import type { MemberLane } from "./room";
-import { useRoomStore } from "./room-store";
+import { arriveInRoom, useRoomStore } from "./room-store";
 import { applyDelta, emptyWindow } from "./window";
 
 /** One agent's session in the conversation. */
@@ -23,6 +23,8 @@ export class MemberLanes {
   private lanes: Readonly<Record<string, MemberLane>> = {};
   /** The sessions whose first page is still being read. */
   private readonly unread = new Set<string>();
+  /** The rows, by room ID, that arrive once their lanes show. */
+  private arriving: readonly string[] = [];
   private wait: ReturnType<typeof setTimeout> | undefined;
 
   /** The lane's window now, shown or not yet. */
@@ -45,12 +47,25 @@ export class MemberLanes {
     this.unread.delete(sessionId);
   }
 
-  update(member: RoomMember, change: (lane: MemberLane) => MemberLane): void {
+  /** Changes the member's lane. The items of `arriving` arrive as it shows, however long it waits. */
+  update(
+    member: RoomMember,
+    change: (lane: MemberLane) => MemberLane,
+    arriving: readonly string[] = [],
+  ): void {
     const { sessionId } = member;
     const lane = this.lanes[sessionId] ?? { ...member, window: emptyWindow };
     this.lanes = { ...this.lanes, [sessionId]: change(lane) };
+    this.hold(sessionId, arriving);
     if (this.shows(sessionId)) this.show();
     else this.showTogether();
+  }
+
+  /** Marks rows the lane holds as arriving: now when it shows, or else as it does. */
+  arrive(sessionId: string, itemIds: readonly string[]): void {
+    if (itemIds.length === 0) return;
+    this.hold(sessionId, itemIds);
+    if (this.shows(sessionId)) this.letArrive();
   }
 
   /**
@@ -96,6 +111,7 @@ export class MemberLanes {
     clearTimeout(this.wait);
     this.wait = undefined;
     this.unread.clear();
+    this.arriving = [];
     this.lanes = {};
   }
 
@@ -108,6 +124,17 @@ export class MemberLanes {
   private show(grown: { readonly grownAt?: Readonly<Record<string, number>> } = {}): void {
     clearTimeout(this.wait);
     this.wait = undefined;
+    this.letArrive();
     useRoomStore.setState({ members: this.lanes, ...grown });
+  }
+
+  private hold(sessionId: string, itemIds: readonly string[]): void {
+    this.arriving = [...this.arriving, ...itemIds.map((itemId) => `${sessionId}:${itemId}`)];
+  }
+
+  private letArrive(): void {
+    const { arriving } = this;
+    this.arriving = [];
+    if (arriving.length > 0) arriveInRoom(arriving);
   }
 }

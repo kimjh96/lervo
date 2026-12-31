@@ -17,9 +17,10 @@ export function ArrivingRow({
   arrived: boolean;
   /** Whether a row that arrives opens its space; read as the row mounts. */
   opens: boolean;
-  /** The virtual list's measuring ref. */
-  measure: (node: HTMLDivElement | null) => void;
+  /** The virtual list's measuring ref, told whether the row arrives as it mounts. */
+  measure: (node: HTMLDivElement | null, arrived: boolean) => void;
 }) {
+  const [arrives] = useState(arrived);
   const [opening] = useState(arrived && opens);
   const row = useRef<HTMLDivElement>(null);
   const spaceRef = useItemSpace<HTMLDivElement>(opening, false);
@@ -33,8 +34,8 @@ export function ArrivingRow({
   // After the space started to open, so the list never takes the row's whole height first. Measured
   // as the row was attached, it went that far down and came back in the same frame.
   useLayoutEffect(() => {
-    measure(row.current);
-    return () => measure(null);
-  }, [measure]);
+    measure(row.current, arrives);
+    return () => measure(null, false);
+  }, [measure, arrives]);
   return <div ref={ref} {...props} />;
 }

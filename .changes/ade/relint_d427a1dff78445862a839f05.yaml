@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d427a1dff78445862a839f05"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An agent whose session ends and starts again while its messages are read shows every message, and its first words open their space instead of taking it in one frame."

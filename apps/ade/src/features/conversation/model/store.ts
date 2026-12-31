@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import type { EarlierFailure } from "./earlier-failure";
 import type { LatestFailure } from "./latest-failure";
 import type { OpenFailed } from "./open-failure";
@@ -56,6 +57,8 @@ type Write =
 export interface ConversationStoreHold {
   holds(): boolean;
   set(write: Write): void;
+  /** Counts `itemIds` as arriving only until their rows have entered. */
+  forget(itemIds: readonly string[]): void;
   /** Lets go of the store, when no other conversation took it since. */
   release(): void;
 }
@@ -64,6 +67,7 @@ export interface ConversationStoreHold {
 export const NOT_HELD: ConversationStoreHold = {
   holds: () => false,
   set: () => undefined,
+  forget: () => undefined,
   release: () => undefined,
 };
 
@@ -72,10 +76,16 @@ export function holdConversationStore(): ConversationStoreHold {
   const token = {};
   useConversationStore.setState({ holder: token });
   const holds = () => useConversationStore.getState().holder === token;
+  const set = (write: Write) => {
+    if (holds()) useConversationStore.setState(write);
+  };
   return {
     holds,
-    set(write) {
-      if (holds()) useConversationStore.setState(write);
+    set,
+    forget(itemIds) {
+      forgetArrivals(itemIds, (done) =>
+        set(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
+      );
     },
     release() {
       if (holds()) useConversationStore.setState({ holder: null });

@@ -6,6 +6,7 @@ Amended by: [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-
 Amends: [ADR-0648](../../coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the per-turn conversation note is removed)
 Amended by: [ADR-0726](0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md)
 Amended by: [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md)
+Amended by: [ADR-1149](agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md) (decision 4: nothing records what followed an entry)
 Amended by: [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md)
 Amended by: [ADR-1144](../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md) (a procedure is named to the owner, not handed to skill learning)
 Amended by: [ADR-1074](agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (how often an entry's text comes in one session)

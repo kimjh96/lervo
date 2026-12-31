@@ -15,9 +15,13 @@ const NO_MODIFIER = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: f
 async function press(key: string, modifiers = {}, taken = false) {
   const scroller = new EventTarget();
   const showLatest = () => Promise.resolve(true);
-  const follow = vi.fn();
+  const letIn = vi.fn();
+  // The lines that wait go in with the jump that shows the end, so they are let in before it.
+  const follow = vi.fn((_read: unknown) =>
+    expect(letIn).toHaveBeenCalledTimes(follow.mock.calls.length),
+  );
   const Log = () => {
-    useJumpToLatest({ current: scroller as HTMLElement }, 0, showLatest, follow);
+    useJumpToLatest({ current: scroller as HTMLElement }, 0, showLatest, follow, letIn);
     return null;
   };
   const root = createRoot(emptyPage());
@@ -28,6 +32,7 @@ async function press(key: string, modifiers = {}, taken = false) {
   scroller.dispatchEvent(event);
   await act(async () => root.unmount());
   for (const [read] of follow.mock.calls) expect(read).toBe(showLatest);
+  expect(letIn).toHaveBeenCalledTimes(follow.mock.calls.length);
   return { jumps: follow.mock.calls.length, prevented: event.defaultPrevented };
 }
 
