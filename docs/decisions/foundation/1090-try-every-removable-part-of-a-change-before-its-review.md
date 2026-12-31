@@ -97,7 +97,7 @@ A reason can hold a fault and a claim. The 95% interval of the 71.7% is 63.0% to
 - Repeats with an untrue claim rose from 14.0% to 24.2%, near the baseline's 22.9%. Decision 8 was meant to lower them, and nothing here shows that it did.
 - In none of the 86 repeats did the earlier lesson name the act that would have prevented it. It was the same in 192 of the 193 of the baseline. The lessons say what was wrong, not what to do.
 
-The program stays: it holds nothing up, and in each of the three changes of the first table it found at least one line that had no test. It goes when a count of at least 100 reasons after a review finds that authors who ran it repeat a line no test holds as often as those who did not.
+The program stays: it holds nothing up, and in each of the three changes of the first table it found at least one line that had no test. It goes when the parts it left held no real gap in 20 changes in a row, read from the counts that decision 7 puts in each pull request. The shares above cannot decide it: only 7 of 120 reasons were about a line no test holds.
 
 ## Consequences
 

@@ -5,6 +5,7 @@ import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
   filesLastWritten,
+  withDeliveryChanges,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
 import { parseKnowledgeSession } from "../src/terminal-stored-knowledge-session.js";
@@ -224,6 +225,25 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     const full = emptied({ ...second, delivered: many });
     expect(full.memoryGivenBefore).toEqual(many);
     expect(emptied(EMPTY_TERMINAL_KNOWLEDGE_SESSION)).not.toHaveProperty("memoryGivenBefore");
+  });
+
+  it("looks from the last look on, and no more often than its interval, for calls one at a time", async () => {
+    let session = EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+    const call = async (triggers: readonly KnowledgeDeliveryTrigger[], now: Date) => {
+      const writes = await at(triggers, session, now);
+      // As the hook writes it, with no other hook beside it.
+      session = withDeliveryChanges(session, {
+        before: session,
+        after: writes.after(session, given),
+      });
+    };
+    for (let index = 0; index < 30; index += 1) await call([possible], after(index * 2_000));
+    expect(look.looks).toBe(5);
+    // Each look accounts for what came before it, so the next starts there.
+    for (const minute of [10, 11, 12]) {
+      await call([possible, commit], after(minute * 60_000));
+      expect(session.unprovenWrites?.since).toBe(after(minute * 60_000).toISOString());
+    }
   });
 
   it("keeps a possible write as one when the same command also commits", async () => {

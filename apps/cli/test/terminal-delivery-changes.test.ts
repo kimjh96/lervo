@@ -76,6 +76,24 @@ describe("what is still to look for after two hooks at once", () => {
     expect(settled(state({ unprovenWrites: first }))).toEqual({ since: at(1), lastCall: "other" });
   });
 
+  it("starts where the hook that looked says, when no other hook changed it meanwhile", () => {
+    const heldBefore = [{ until: at(1), rules: {} }];
+    const before = state({ unprovenWrites: { since: at(0), lastCall: "earlier" }, heldBefore });
+    const after = state({ unprovenWrites: { since: at(9), lastCall: "own" } });
+    expect(withDeliveryChanges(before, { before, after })).toEqual(after);
+    // The file's order of the fields is not the hook's.
+    const read = state({ unprovenWrites: { lastCall: "earlier", since: at(0) }, heldBefore });
+    expect(withDeliveryChanges(read, { before, after })).toEqual(after);
+  });
+
+  it("leaves another hook's when the answer that joined it fails", () => {
+    const ofA = state({ unprovenWrites: { since: at(1), lastCall: "A" } });
+    const ofB = state({ unprovenWrites: { since: at(2), lastCall: "B" } });
+    const both = withDeliveryChanges(ofA, { before: state({}), after: ofB });
+    const left = withDeliveryChanges(both, { before: ofB, after: state({}) });
+    expect(left.unprovenWrites?.since).toBe(at(1));
+  });
+
   it("takes back only what a failed answer added", () => {
     const added = state({ unprovenWrites: { ...read, lastCall: "failed", committed: true } });
     const back = { before: added, after: state({ unprovenWrites: read }) };
@@ -93,6 +111,14 @@ describe("the other checkouts still to look in after two hooks at once", () => {
       { committedElsewhere: { ...read, lastCall: "other", directories: ["/a", "/c"] } },
     ))
       expect([...session.committedElsewhere!.directories].sort()).toEqual(["/a", "/b", "/c"]);
+  });
+
+  it("are those the hook that looked leaves, when no other hook changed them meanwhile", () => {
+    const before = state({ committedElsewhere: read });
+    const after = state({
+      committedElsewhere: { since: at(9), lastCall: "own", directories: ["/b"] },
+    });
+    expect(withDeliveryChanges(before, { before, after })).toEqual(after);
   });
 
   it("stay when one hook looked there and the other committed there again", () => {

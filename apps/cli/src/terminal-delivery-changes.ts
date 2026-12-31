@@ -1,5 +1,7 @@
 // What hooks that run at once make of one context's state: each adds only its own changes to what the
 // others wrote meanwhile (ADR-1167). Pure: the files are `terminal-knowledge-session.ts`.
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   CommittedElsewhere,
   TerminalKnowledgeSession,
@@ -12,7 +14,8 @@ export interface DeliveryChanges {
   readonly after: TerminalKnowledgeSession;
 }
 
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+/** Alike whatever the order of their fields: one side was often read from the file, the other not. */
+const same = (left: unknown, right: unknown) => isDeepStrictEqual(left, right);
 
 /**
  * `current` as a list, with what one hook added to and removed from it: the hook's own order first,
@@ -48,10 +51,15 @@ function withFieldChanges<Fields extends object>(
   return Object.fromEntries([...kept, ...changed]) as Fields;
 }
 
+/** Whether both were set by the same call for the same time: `lookedAt` and the like may differ. */
+const setAlike = (left: AwaitedLook, right: AwaitedLook | undefined) =>
+  left.lastCall === right?.lastCall && left.since === right?.since;
+
 /**
  * What is still to look for after one hook changed `before` to `after`. A hook that settled it
  * looked only for the calls `before` names, so it leaves what a newer call set meanwhile. What two
- * hooks set stands from the earlier time.
+ * hooks set stands from the earlier time. Where no other hook changed anything, what this one made
+ * of it stands whole: its look moved the time forward, so the next one does not look back past it.
  */
 function withAwaitedLook<Look extends AwaitedLook>(
   current: Look | undefined,
@@ -59,8 +67,8 @@ function withAwaitedLook<Look extends AwaitedLook>(
   after: Look | undefined,
 ): Look | undefined {
   if (same(before, after)) return current;
-  if (after === undefined) return current?.lastCall === before?.lastCall ? undefined : current;
-  if (current === undefined) return after;
+  if (same(before, current) || current === undefined) return after;
+  if (after === undefined) return setAlike(current, before) ? undefined : current;
   const since = current.since < after.since ? current.since : after.since;
   return { ...withFieldChanges(current, before ?? {}, after), since };
 }
@@ -97,7 +105,11 @@ function awaitedFields(
     after.committedElsewhere,
   );
   // They cover the same time as `unprovenWrites`, so they stay as long.
-  const heldBefore = unprovenWrites && (current.heldBefore ?? after.heldBefore);
+  const heldBefore =
+    unprovenWrites &&
+    (same(before.unprovenWrites, current.unprovenWrites)
+      ? after.heldBefore
+      : (current.heldBefore ?? after.heldBefore));
   return {
     ...(unprovenWrites === undefined ? {} : { unprovenWrites }),
     ...(committedElsewhere === undefined ? {} : { committedElsewhere }),
