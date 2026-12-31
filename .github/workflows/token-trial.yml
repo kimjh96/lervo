@@ -1,0 +1,31 @@
+name: Token trial
+# A measurement on this branch only: which commits the token of a run may put on a branch.
+on:
+  push:
+    branches: [haru/token-trial]
+permissions:
+  contents: write
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WITH_WORKFLOW: ${{ github.sha }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Put commits on trial branches
+        shell: bash
+        run: |
+          set -u
+          call() { local name=$1; shift; echo "== ${name}"; gh api "$@" --jq '.sha // .object.sha // .content.sha // "ok"' 2>&1 | tail -2; }
+          base="$(gh api "repos/${REPO}/commits/${WITH_WORKFLOW}" --jq '.parents[0].sha')"
+          echo "base ${base}, with a workflow file ${WITH_WORKFLOW}"
+          for name in a b c; do call "create ${name} at base" "repos/${REPO}/git/refs" -f "ref=refs/heads/haru/token-trial-${name}" -f "sha=${base}"; done
+          call "plain commit on b" -X PUT "repos/${REPO}/contents/trial.txt" -f branch=haru/token-trial-b -f message=trial -f "content=$(printf trial | base64)"
+          call "1 merge a plain commit into a" "repos/${REPO}/merges" -f base=haru/token-trial-a -f head=haru/token-trial-b
+          call "2 merge a commit with a workflow file into a" "repos/${REPO}/merges" -f base=haru/token-trial-a -f "head=${WITH_WORKFLOW}"
+          call "3 move c to a commit with a workflow file" -X PATCH "repos/${REPO}/git/refs/heads/haru/token-trial-c" -f "sha=${WITH_WORKFLOW}"
+          call "4 create d at a commit with a workflow file" "repos/${REPO}/git/refs" -f ref=refs/heads/haru/token-trial-d -f "sha=${WITH_WORKFLOW}"
+          for name in a b c d; do gh api -X DELETE "repos/${REPO}/git/refs/heads/haru/token-trial-${name}" >/dev/null 2>&1; done
+          echo "== done"
