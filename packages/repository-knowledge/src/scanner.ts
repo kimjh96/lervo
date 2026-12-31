@@ -6,6 +6,7 @@ import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./sca
 import { repositoryScanSignal } from "./scan-abandonment.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
+import { scanInventoryCoverage } from "./scan-inventory.js";
 import { scanSnapshotIds } from "./scan-snapshot-ids.js";
 import { extractScanUnits, memoizedScanUnits, type ScanUnitSupply } from "./scanner-units.js";
 import {
@@ -142,15 +143,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
     coverage,
     skippedForBudget,
     retention,
-    inventoryCoverage: {
-      included: sources.filter((source) => source.status === "included").length,
-      excluded: sources.filter((source) => source.status === "excluded").length,
-      unsupported: sources.filter((source) => source.status === "unsupported").length,
-      includedBytes: sources
-        .filter((source) => source.status === "included")
-        .reduce((total, source) => total + source.byteCount, 0),
-      complete: coverage === "complete",
-    },
+    inventoryCoverage: scanInventoryCoverage(sources, coverage),
     sources,
     units,
     generatedPathsLeftOut,

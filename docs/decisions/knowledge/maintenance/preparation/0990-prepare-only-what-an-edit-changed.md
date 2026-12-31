@@ -5,7 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what impact analysis takes)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation kept the readings it finished)
-Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection follows a kept scan too)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -22,7 +22,7 @@ Agents edit between queries, so this is the usual query and not the rare one. Wi
 
 ### A kept index holds what a scan's identities are made of
 
-A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source's canonical JSON, each unit's id and version, and the source each unit belongs to, as byte columns in the scan's order, one entry per group of sources ([ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md)). Replacing a source reads and hashes only its group, which gives the snapshot id a full scan would give.
+A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source as JSON, each unit's id, version, and kind, and the source each unit belongs to, as byte columns in the scan's order, one entry per group of sources ([ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md)). Replacing a source reads and hashes only its group, which gives the snapshot id a full scan would give.
 
 It names the snapshot it was made from. An index of another snapshot is not used.
 
