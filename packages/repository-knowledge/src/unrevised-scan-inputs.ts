@@ -6,7 +6,7 @@ import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { walkRepositoryScanTree } from "./scan-walk.js";
-import { fileLimitExceeded, observedStat } from "./scanner-intake.js";
+import { observedStat } from "./scanner-intake.js";
 
 /** Paths a repository revision does not cover, as its capture names them. */
 export interface PathsOutsideRevision {
@@ -34,7 +34,7 @@ export async function unrevisedScanInputsDigest(
     looked.some((left) => path === left || path.startsWith(`${left}/`));
   const gitIgnored = new Set(leftOut.ignored);
   const leadsTo = (path: string) => looked.some((left) => left.startsWith(`${path}/`));
-  const { steps, passedFileLimit } = await walkRepositoryScanTree({
+  const { steps } = await walkRepositoryScanTree({
     root,
     observations: new RepositoryScanObservations(Date.now),
     excluded,
@@ -42,7 +42,6 @@ export async function unrevisedScanInputsDigest(
       within(path) ? gitIgnored.has(path) || gitIgnored.has(`${path}/`) : !leadsTo(path),
     maxFiles: policy.limits.maxFiles,
   });
-  if (passedFileLimit) throw fileLimitExceeded();
   const inputs: string[][] = [];
   for (const step of steps) {
     if (step.kind === "failure") throw step.error;
@@ -51,6 +50,7 @@ export async function unrevisedScanInputsDigest(
     const path =
       step.kind === "nested_working_tree" ? step.absolute.slice(root.length + 1) : step.path;
     if (!within(path)) continue;
+    // Past the file limit the walk leaves a file it did not look at, which ends this as it ends a scan.
     const stamp = step.kind === "file" ? fileStamp(observedStat(path, step.stat).stats) : "";
     inputs.push([step.kind, path, stamp]);
   }

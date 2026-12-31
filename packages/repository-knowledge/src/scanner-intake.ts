@@ -221,7 +221,7 @@ function entryNotFollowed(
       };
 }
 
-export function fileLimitExceeded(): RepositoryKnowledgeError {
+function fileLimitExceeded(): RepositoryKnowledgeError {
   return new RepositoryKnowledgeError(
     "knowledge_source_limit_exceeded",
     "The repository file count exceeds the policy limit.",
