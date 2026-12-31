@@ -31,6 +31,7 @@ import { startRoomOf } from "./start-room";
 import { knowsItsPlace, rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewSize } from "./view-size";
+import { rowOf } from "../../model/row-names";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -97,6 +98,12 @@ interface ListView {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
+  /**
+   * Whether a row that arrives now opens its space: one that lies in the flow where the view starts or
+   * below. One that lands above the view takes its space at once, and the virtualizer keeps the row
+   * being read: opened there, it had the list write its scroll each frame, against a wheel too.
+   */
+  opens: (row: ListRow) => boolean;
   /** The marks of a row (`rowMarks`), the same while they stay. */
   marks: RowRooms["marks"];
   /** Measures a row of the list, and one of a page that waits to land. */
@@ -166,7 +173,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over, held);
+      return landing.heightOf(rowOf(item)) ?? estimatedRowHeight(item, over, held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
@@ -180,7 +187,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
       judgeHeight(list, element);
       const index = list.indexFromElement(element);
       above.measured(index, movesItsSpace(element));
-      landing.taken(shown[index]?.itemId);
+      const item = shown[index];
+      landing.taken(item === undefined ? undefined : rowOf(item));
       return drawing.options.measureElement(element, entry, list);
     },
   });
@@ -221,6 +229,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
   const rows = [...landing.rows, ...mounted];
+  const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
   const measure = useCallback(
     (node: HTMLDivElement | null) => measureMounted(virtualizer, node),
     [virtualizer],
@@ -233,7 +242,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     rows,
     measure,
     measureWaiting: landing.measure,
-    lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
+    lies,
+    opens: ({ index, start }) =>
+      start !== undefined && lies(index) === "flow" && start >= (virtualizer.scrollOffset ?? 0),
     marks: (index) => rooms.marks(index + behind),
     live,
     placed,

@@ -17,6 +17,7 @@ import { PageScrollRun } from "../../model/page-scroll";
 import { type ViewFrame, ViewMoves } from "../../model/view-moves";
 import { END_PX } from "./live-end";
 import { turnOfKey } from "./turn-of-key";
+import { rowOf } from "../../model/row-names";
 
 type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
@@ -130,12 +131,12 @@ class ViewWatch {
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
-    const first = this.items[0]?.itemId;
-    const newFirst = items[0]?.itemId;
+    const first = this.items[0] && rowOf(this.items[0]);
+    const newFirst = items[0] && rowOf(items[0]);
     let before = 0;
     if (first !== undefined && first !== newFirst) {
-      const at = items.findIndex((item) => item.itemId === first);
-      before = at >= 0 ? at : -this.items.findIndex((item) => item.itemId === newFirst);
+      const at = items.findIndex((item) => rowOf(item) === first);
+      before = at >= 0 ? at : -this.items.findIndex((item) => rowOf(item) === newFirst);
     }
     this.rowsBefore += before;
     this.rowsAfter += items.length - this.items.length - before;

@@ -1,6 +1,8 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { useState } from "react";
 
+import { rowOf } from "../model/row-names";
+
 /** What a list showed as its first row last changed, and how many times history landed before it. */
 export interface EarlierPages {
   readonly shown: readonly ConversationItem[];
@@ -17,9 +19,12 @@ export function earlierPages(
   known: EarlierPages,
   shown: readonly ConversationItem[],
 ): EarlierPages {
-  if (shown[0]?.itemId === known.shown[0]?.itemId) return known;
-  const before = new Set(known.shown.map(({ itemId }) => itemId));
-  const stays = shown.findIndex(({ itemId }) => before.has(itemId));
+  const [first] = shown;
+  const [knownFirst] = known.shown;
+  if (first === knownFirst || (first && knownFirst && rowOf(first) === rowOf(knownFirst)))
+    return known;
+  const before = new Set(known.shown.map(rowOf));
+  const stays = shown.findIndex((item) => before.has(rowOf(item)));
   return { shown, landed: known.landed + (stays > 0 ? 1 : 0) };
 }
 
