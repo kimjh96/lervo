@@ -8,7 +8,7 @@ import { shownEarlierFailure } from "./earlier-failure";
 import type { MemberLanes } from "./member-lanes";
 import type { PageSide } from "./page-reader";
 import { useRoomStore } from "./room-store";
-import { applyPage, emptyWindow } from "./window";
+import { applyPage, applyReaderAtLiveEnd, emptyWindow } from "./window";
 
 /** Reads one page of a joined agent's session. */
 export type ReadLanePage = (
@@ -26,6 +26,8 @@ export class LanePages {
     private readonly read: ReadLanePage,
     /** Whether the conversation still shows the room these lanes are of. */
     private readonly open: () => boolean,
+    /** Whether the person stands at the live end, which a page read there does not change. */
+    private readonly live: () => boolean,
   ) {}
 
   /** Reads the page before the lane's first item. One that failed is read again only when `again`. */
@@ -91,7 +93,10 @@ export class LanePages {
     reading.add(sessionId);
     try {
       const page = await this.read(sessionId, side, anchor);
-      this.lanes.change(sessionId, (window) => applyPage(window, page, side, anchor));
+      // The list tells only the lead's window again where the person stands.
+      this.lanes.change(sessionId, (window) =>
+        applyReaderAtLiveEnd(applyPage(window, page, side, anchor), this.live()),
+      );
     } catch (failure) {
       if (this.open()) failed(failureCode(failure));
     } finally {

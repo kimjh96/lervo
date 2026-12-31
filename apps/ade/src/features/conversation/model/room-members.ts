@@ -83,7 +83,8 @@ export class RoomMembers {
     const read: ReadLanePage = (sessionId, side, anchor) =>
       this.reader.read(sessionId, side, anchor);
     this.landing = new LaneLanding(read, this.lanes);
-    this.pages = new LanePages(this.lanes, read, () => !this.closed);
+    const atLiveEnd = () => this.live;
+    this.pages = new LanePages(this.lanes, read, () => !this.closed, atLiveEnd);
     useRoomStore.setState({
       leadAgentId,
       members: {},
@@ -96,6 +97,8 @@ export class RoomMembers {
       this.client.onState((state) => {
         this.attaches.clear();
         this.starts.forget();
+        const shownUntil = newestShownAt();
+        this.lanes.changeEach((window) => applyAttaching(window, shownUntil));
         if (state === "connected") for (const member of this.members.values()) this.attach(member);
       }),
       useWorkspaceStore.subscribe(() => this.started()),
@@ -265,12 +268,11 @@ export class RoomMembers {
     const ran = running(sessionId);
     /** Whether the session ended since it was asked for its attach. */
     let ended = false;
-    if (!unbroken)
-      this.lanes.change(sessionId, (window) => applyAttaching(window, newestShownAt()));
+    if (!unbroken) this.lanes.change(sessionId, (window) => applyAttaching(window));
     try {
       // A running session attaches at once, even before its status report arrives.
       if (!unbroken) await this.attaches.ask(sessionId, () => this.sendAttach(member, ran));
-      const landing = await this.landing.read(sessionId).finally(() => {
+      const landing = await this.landing.read(sessionId, this.live).finally(() => {
         ended = !this.attaches.has(sessionId);
       });
       this.lanes.read(sessionId);
@@ -358,7 +360,7 @@ export class RoomMembers {
     else if (message.kind === "conversation.appended") {
       this.deltas.release();
       const { sessionId } = member;
-      const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+      const before = this.lanes.windowOf(sessionId) ?? applyReaderAtLiveEnd(emptyWindow, this.live);
       const window = applyAppended(before, message.items);
       this.lane(member, (lane) => ({ ...lane, window }));
       const itemIds = message.items.map((item) => item.itemId);

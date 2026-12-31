@@ -65,6 +65,7 @@ function showBusyAgent(count: number, lateMs: number): void {
       return { kind: "conversation.page", requestId: "req_page", sessionId, ...pageUntil(end) };
     },
     () => true,
+    () => false,
   );
   const reads = timelineReads({
     loadEarlier: noRead,

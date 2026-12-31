@@ -258,12 +258,15 @@ export class ConversationController implements ConversationSource {
     return this.target.holdsUnsynced?.() === true;
   }
 
-  /** Lets no item join the rows shown until the newest page tells that it follows them. */
-  private attaching(): void {
+  /**
+   * Lets no item join the rows shown until the newest page tells that it follows them. A session that
+   * was heard until now holds all it said up to the newest row shown (`heldUntil`).
+   */
+  private attaching(heard: boolean): void {
     this.hold.set(({ window }) =>
       window.items[0]?.itemId === FIRST_MESSAGE_ID
         ? {}
-        : { window: applyAttaching(window, newestShownAt()) },
+        : { window: applyAttaching(window, heard ? newestShownAt() : undefined) },
     );
   }
 
@@ -284,7 +287,7 @@ export class ConversationController implements ConversationSource {
   }
 
   private async attachAndLoad(): Promise<void> {
-    this.attaching();
+    this.attaching(true);
     const { sessionId } = this;
     const attach = await sendAttach(this.client, {
       kind: "session.attach",
@@ -360,7 +363,7 @@ export class ConversationController implements ConversationSource {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
     if (message.kind === "session.resync_required") {
-      this.attaching();
+      this.attaching(false);
       void this.opening.run();
       return;
     }

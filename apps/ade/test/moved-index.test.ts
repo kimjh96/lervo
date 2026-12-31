@@ -205,9 +205,22 @@ describe("a session host that starts again with items put into its index (pli_17
       host.controller.close();
     });
 
-  it("keeps the rows as they are when nothing moved, though more arrived than one page holds", async () => {
+  it("follows the newest page at the live end when nothing moved, though more arrived than it holds", async () => {
     const first = said(0, 150);
     const host = await hostOf(first);
+    const next = [...first, ...said(1_000, 1_000 + PAGE_ITEMS + 20)];
+    await host.restart(next);
+    expect(words()).toEqual(next.slice(-PAGE_ITEMS));
+    expect(window()).toMatchObject({ hasEarlier: true, hasLater: false });
+    await host.controller.loadEarlier();
+    unbroken(next);
+    host.controller.close();
+  });
+
+  it("keeps a reader's rows as they are when nothing moved, though more arrived than one page holds", async () => {
+    const first = said(0, 150);
+    const host = await hostOf(first);
+    host.controller.readerAtLiveEnd(false);
     const before = rows();
     const next = [...first, ...said(1_000, 1_000 + PAGE_ITEMS + 20)];
     await host.restart(next);

@@ -42,13 +42,24 @@ export function laterEdge<Read extends SessionRead>(sessions: readonly Read[]): 
     );
 }
 
+/**
+ * A session that ends before another one's first item leaves no time that both hold, as while a jump
+ * to the newest pages has read one and not the other, or could not. The conversation then shows the
+ * later side, where the jump goes, instead of nothing; that session still says it has more later.
+ */
 export function timelineSpan(sessions: readonly SessionRead[]): TimelineSpan {
   const earlier = earlierEdge(sessions);
-  const later = laterEdge(sessions);
-  return {
-    from: earlier === undefined ? -Infinity : firstAt(earlier),
-    to: later === undefined ? Infinity : lastAt(later),
-  };
+  const from = earlier === undefined ? -Infinity : firstAt(earlier);
+  const later = laterEdge(sessions.filter((read) => lastAt(read) >= from));
+  return { from, to: later === undefined ? Infinity : lastAt(later) };
+}
+
+/** When the first item the conversation shows was said, or Infinity while it shows none. */
+export function shownFrom(sessions: readonly SessionRead[]): number {
+  const span = timelineSpan(sessions);
+  return sessions
+    .map(({ window: { items } }) => items[placesIn(items, span)[0]]?.createdAtMs ?? Infinity)
+    .reduce((first, at) => Math.min(first, at), Infinity);
 }
 
 /**

@@ -2,11 +2,10 @@
 // session that keeps the timeline from showing more there (`timelineSpan`), and no other, so what is
 // read grows with how far the reader goes and not with how many agents joined.
 import type { RoomMembers } from "./room-members";
-import { useRoomStore } from "./room-store";
 import { hasRow } from "./row-begins";
+import { type Read, sessionsRead } from "./sessions-read";
 import type { ConversationSource } from "./source";
-import { useConversationStore } from "./store";
-import { earlierEdge, laterEdge, placesIn, type SessionRead, timelineSpan } from "./timeline-span";
+import { earlierEdge, laterEdge, placesIn, timelineSpan } from "./timeline-span";
 
 /** What the conversation's list asks of its history. */
 export type TimelineReads = Pick<
@@ -20,18 +19,6 @@ type JoinedReads = Pick<RoomMembers, "pages" | "readerAtLiveEnd">;
 /** The reads of a timeline whose joined agents' sessions `joined` answers, once `readWith` says. */
 export interface RoomReads extends TimelineReads {
   readWith(joined: () => JoinedReads | null): void;
-}
-
-/** A session's read, by its ID, or null for the lead's. */
-interface Read extends SessionRead {
-  readonly sessionId: string | null;
-}
-
-/** Every session the open conversation shows, as far as each is read. */
-function sessionsRead(): Read[] {
-  const { window } = useConversationStore.getState();
-  const members = Object.values(useRoomStore.getState().members);
-  return [{ sessionId: null, window }, ...members];
 }
 
 /**
