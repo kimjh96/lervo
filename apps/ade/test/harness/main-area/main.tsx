@@ -75,6 +75,7 @@ import { awaitJoined, joinedAgents } from "./joined-agents";
 import { lateParts } from "./late-parts";
 import { grownAbove } from "./grown-above";
 import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { OUTBOX, ownMessage } from "./own-message";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
 import { startedSession } from "./started-session";
@@ -183,6 +184,7 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             sends={sends}
+            outbox={OUTBOX}
             onJumpToLatest={() => jumpToLatest(readIndex, held)}
             queuedSince={queuedSince}
             dock={() => (
@@ -398,6 +400,7 @@ const page = {
   repeatGrowing,
   ...liveArrivals,
   ...joinedAgents,
+  ...ownMessage,
   ...startedSession,
   ...grownAbove,
   joinReplying,

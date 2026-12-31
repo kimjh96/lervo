@@ -2,6 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { DrawnLines } from "./drawn-lines";
+import { OwnPlaces, type SaidItem } from "./own-places";
 import { hasRow, withRows } from "./row-begins";
 import { rowOf, type WindowItem } from "./row-names";
 import { WaitingLines } from "./waiting-lines";
@@ -55,6 +56,10 @@ export interface RoomView {
   readonly entered: ReadonlySet<string>;
   /** Each folded copy of the owner's turn, by its item ID, to the copy the timeline shows. */
   readonly copies: ReadonlyMap<string, string>;
+  /** The copies that came of the replies on their way, by item ID, to each reply's key. */
+  readonly landed: ReadonlyMap<string, string>;
+  /** The replies on their way that the window holds over later lines, by key (`OwnPlaces`). */
+  readonly standing: ReadonlySet<string>;
 }
 
 /**
@@ -90,8 +95,8 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * earlier pages stay in order. A reply without words has no row in it, and names no speaker, until
  * it has one (`hasRow`).
  * A line that would push those being read waits, and shows in no row until it goes in (`waiting`).
- * Whoever works the timeline out again as items arrive gives the same `named`, `drawn`, and `waiting`
- * each time.
+ * A message the person sent stays where its row stood (`places`). Whoever works the timeline out
+ * again as items arrive gives the same `named`, `drawn`, `waiting`, and `places` each time.
  */
 export function roomView(
   lead: ConversationWindow,
@@ -101,20 +106,25 @@ export function roomView(
   named: LaneItems = new WeakMap(),
   drawn: DrawnLines = new DrawnLines(),
   waiting: WaitingLines = new WaitingLines(),
+  places: OwnPlaces = new OwnPlaces(),
 ): RoomView {
   if (members.length === 0) {
     const items = withRows(lead.items);
+    const said = items.map((item) => ({ item, agentId: leadAgentId }));
+    const copies = new Map<string, string>();
+    const ordered = places.order(said, said, copies);
     const { shown, ...lines } = linesOf(
-      items.map((item) => ({ item, agentId: leadAgentId })),
+      ordered,
       (rows) => speakersOf(rows, leadAgentId, senderOf, false),
       drawn,
       waiting,
     );
+    const whole = shown === ordered.rows && shown === said && items === lead.items;
     return {
-      window: shown === null && items === lead.items ? lead : { ...lead, items: shown ?? items },
+      window: whole ? lead : { ...lead, items: shown.map(({ item }) => item) },
       ...lines,
       lanes: lead.items,
-      copies: new Map(),
+      copies,
     };
   }
   const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
@@ -179,37 +189,30 @@ export function roomView(
     return true;
   });
   const { shown, ...lines } = linesOf(
-    kept,
+    places.order(sorted, kept, copies),
     (rows) => speakersOf(rows, leadAgentId, senderOf, earlier),
     drawn,
     waiting,
   );
   return {
-    window: { ...lead, items: shown ?? kept.map(({ item }) => item) },
+    window: { ...lead, items: shown.map(({ item }) => item) },
     ...lines,
     lanes: sorted.map(({ item }) => item),
     copies,
   };
 }
 
-/** An item, and the agent whose session holds it. */
-interface SaidItem {
-  readonly item: ConversationItem;
-  readonly agentId: string | null;
-}
-
 /**
- * What the list shows of `rows`: the items without those that wait, or null when none does, and the
- * speaker lines among them. Who said a line is known while it waits, since the card can show its
+ * What the list shows of `rows`: those that do not wait, and the speaker lines among them. Who said a line is known while it waits, since the card can show its
  * question.
  */
 function linesOf(
-  rows: readonly SaidItem[],
+  { rows, found, standing }: ReturnType<OwnPlaces["order"]>,
   speakersIn: (rows: readonly SaidItem[]) => ReturnType<typeof speakersOf>,
   drawn: DrawnLines,
   waiting: WaitingLines,
-): Pick<RoomView, "speakers" | "changes" | "cameWith" | "entered"> & {
-  shown: readonly ConversationItem[] | null;
+): Pick<RoomView, "speakers" | "changes" | "cameWith" | "entered" | "landed" | "standing"> & {
+  shown: readonly SaidItem[];
 } {
   const nameOf = ({ item }: SaidItem) => rowOf(item);
   const { speakers, changes } = speakersIn(rows);
@@ -231,7 +234,9 @@ function linesOf(
   const itemsIn = (names: ReadonlySet<string>) =>
     names.size === 0 ? NO_ITEMS : itemIds(shown.filter((row) => names.has(nameOf(row))));
   return {
-    shown: shown === rows ? null : shown.map(({ item }) => item),
+    shown,
+    landed: found,
+    standing,
     speakers,
     changes: itemsIn(lines),
     cameWith: cameWith.size === 0 ? NO_PAIRS : itemPairs(shown, cameWith),

@@ -13,7 +13,7 @@ export interface LineCame {
   readonly madeAtMs: number | null;
   /** Whether it came live while the person watched; otherwise a page brought it. */
   readonly arrived: boolean;
-  /** Whether it is the person's own message, which stood at the end until its copy came. */
+  /** Whether it is the person's own message, though one sent here is never late (`OwnPlaces`). */
   readonly own: boolean;
 }
 

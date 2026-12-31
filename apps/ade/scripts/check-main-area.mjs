@@ -36,6 +36,7 @@ import { openingChecks } from "./opening-checks.mjs";
 import { openingStillChecks } from "./opening-still-checks.mjs";
 import { lateNamesChecks } from "./late-names-checks.mjs";
 import { MEASURING_LIMIT_MS } from "./page-settle.mjs";
+import { ownMessageChecks } from "./own-message-checks.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { sharedCardChecks } from "./shared-card-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
@@ -284,6 +285,7 @@ const checks = Object.fromEntries([
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
     ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
+    ...ownMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
     ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
