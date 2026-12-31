@@ -52,9 +52,18 @@ The final prompt was run with the source code on 2027-01-01, on 15 documents of 
 
 All 30 reasons name the planted change. The 15 calls took 337,523 input tokens.
 
+A second reviewer then planted 35 other changes, and the review caught 33. It rejected 0 of 18 right rewrites. Together that is 63 of 65 caught and 0 of 33 rejected. Both misses dropped one qualifier. The same rewrites were asked about again, also with the earlier prompt and its context:
+
+| Dropped qualifier                                                 | Caught without context | Caught with context |
+| ----------------------------------------------------------------- | ---------------------- | ------------------- |
+| ADR-0415: "required exact command syntax" became "command syntax" | 0 of 4                 | 0 of 2              |
+| ADR-0612: "were edited by hand" became "were edited"              | 6 of 7                 | 6 of 6              |
+
+The first gap is not from the shorter input. Whether the second one is, these counts cannot tell. The product owner accepted both: nothing shows that the shorter input misses more, and the misses are written here.
+
 Code refuses some changes before any review. On the same 15 documents, `packages/repository-knowledge/src/document-markdown-fragments.ts` found a link target that was gone in 87 of 87 trials, a changed protected region in 15 of 15, and a changed status line in 12 of 15. The 3 it missed write the line as a list item, `- Status:`. It found none of the 30 planted changes, so the review is what catches those.
 
 - `packages/repository-knowledge-runtime/test/normalization-review-input.test.ts`: through the real worker, the review receives only the batch's sources and rewrites, while the canonical review still receives the instruction.
 - `packages/repository-knowledge-runtime/test/review-context-regeneration.test.ts`: a stored context that changed neither stops nor regenerates a normalization.
 
-Limits: 30 of 30 says that at least about 90% of such changes are caught, at 95% confidence, and 0 of 15 that at most about 18% of right rewrites are rejected. Each rewrite was asked about once. All documents are from this repository. The installed product, and the tokens of a week after this release, are not measured yet.
+Limits: the review can approve a rewrite that drops one qualifier. The planted changes are not a sample of real mistakes, so the counts give no rate for them. Apart from the two misses, each rewrite was asked about once. All documents are from this repository. The installed product, and the tokens of a week after this release, are not measured yet.
