@@ -47,7 +47,7 @@ The time in an installed release is unknown.
 
 - The share was measured in one repository of TypeScript and Markdown. In another the break-even may lie elsewhere; the answer is the same either way.
 - With nothing kept, a full scan that read an image or another file that is no ordinary text just after it was written is followed by a second full scan (ADR-0990). That ends with the first scan that begins two seconds after the write.
-- While every scan begins within two seconds of a write, the kept scan stays the older one, and the files that changed since are read again each time. Past the share above a full scan takes over.
+- While every scan begins within two seconds of a write, the kept scan stays the older one, and the files that changed since are read again each time. Past the share above a full scan takes over. A single file whose time lies in the future has the same effect until that time.
 - A query that patches its corpus has no such limit yet. `pli_cb490f32abc552f499324b80` holds that.
 
 ## Alternatives
@@ -57,6 +57,7 @@ The time in an installed release is unknown.
 
 ## Verification
 
-- `packages/repository-knowledge/test/scan-following-changes.test.ts` scans in full just after an edit, and checks that the next scan reads that file again and no other group is made, that an edit of the same size is seen, and that a later scan no longer reads it. It adds an image, an oversized text, and a file with a secret's name just before a scan, and checks that the scans after it follow. It also checks both sides of the limit, with edited files and files that came. Each scan is compared with one that reads every file.
+- `packages/repository-knowledge/test/scan-following-changes.test.ts` scans in full just after an edit, and checks that the next scan reads that file again and no other group is made, that an edit of the same size is seen, and that a later scan no longer reads it. It also checks both sides of the limit, with edited files and files that came. Each scan is compared with one that reads every file.
+- `packages/repository-knowledge/test/scan-following-paths.test.ts` adds an image, an oversized text, a file with a secret's name, a skill's binary file, and a generated page just before a scan, and checks that the next four scans follow.
 - `packages/repository-knowledge/test/prepared-corpus.test.ts` checks that a query keeps no corpus while a file that only its scan reads may still change.
 - Six planted faults each fail one of these tests. The first run missed one of them, a corpus kept too early, and the query's test was added for it. The sixth stores a followed scan with a file whose stamp proves nothing. A reviewer measured what that cost: 1,630 to 1,918 ms of CPU time for the second scan after a new image, against 572 to 589 before.
