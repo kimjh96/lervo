@@ -37,7 +37,7 @@ async function lineCheck(
   const claim = await claimLineCheck(
     root,
     session,
-    { path, size: stretch.end, now },
+    { path, size: stretch.end, ownStart: 0, now },
     { waitMs: 200 },
   );
   const violations = breaks.map((found) => ({ ruleId: RULE.ruleId, ...found }));

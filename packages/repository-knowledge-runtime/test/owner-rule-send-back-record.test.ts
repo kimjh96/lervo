@@ -359,10 +359,13 @@ describe("the send-back record (ADR-0854)", () => {
 });
 
 describe("the line check's cursor (ADR-0854)", () => {
-  const call = (fields: Partial<{ path: string; size: number; now: Date }> = {}) => ({
+  const call = (
+    fields: Partial<{ path: string; size: number; ownStart: number; now: Date }> = {},
+  ) => ({
     provider: "claude" as const,
     path: PATH,
     size: 1_000,
+    ownStart: 0,
     now,
     ...fields,
   });
@@ -380,6 +383,16 @@ describe("the line check's cursor (ADR-0854)", () => {
       call({ size: 1_500, now: later(LINE_CHECK_CLAIM_MS) }),
     );
     expect(taken?.claim).toMatchObject({ start: 0, end: 1_500 });
+  });
+
+  it("starts after the lines a session copied from the one it continues, and only the first time", () => {
+    const { record, claim } = claimedLineStretch(null, call({ ownStart: 700 }))!;
+    expect(claim).toMatchObject({ start: 700, end: 1_000 });
+    const read = { end: 1_000, unchecked: 0, retold: 0, judged: null };
+    const finished = finishedLineStretch(record, claim, read, now)!;
+    expect(claimedLineStretch(finished, call({ size: 1_200, ownStart: 700 }))?.claim).toMatchObject(
+      { start: 1_000, end: 1_200 },
+    );
   });
 
   it("moves the cursor to the end of the lines read and records what it found", () => {

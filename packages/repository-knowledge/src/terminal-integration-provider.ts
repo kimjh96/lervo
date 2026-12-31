@@ -210,7 +210,7 @@ export function mergeTarget(
 export const SESSION_START_EVENT = "SessionStart";
 
 /** The sources a Claude `SessionStart` answers; a matcher may limit a handler to some of them. */
-export const SESSION_START_SOURCES = ["startup", "resume", "clear", "compact"] as const;
+export const SESSION_START_SOURCES = ["startup", "resume", "clear", "compact", "fork"] as const;
 
 /**
  * Every settings file a provider merges into a session in `worktree`, from managed policy to the

@@ -3,10 +3,11 @@
 // line sets its language (ADR-0728, pli_8054b728), so it speaks the repository's
 // `conversation.language`, which the owner's rule sets, never a guess from the transcript. The
 // owner's rules themselves come with the session (ADR-0728); these are only the block's own words.
+import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import type { ConversationLanguage } from "@lervo/repository-knowledge";
 
 export type ResumeLanguage = ConversationLanguage;
-export type ResumeSource = "startup" | "resume" | "clear" | "compact";
+export type ResumeSource = KnowledgeSessionStartSource;
 export type ExchangeCause =
   | "assigned"
   | "asked"
@@ -60,6 +61,7 @@ const EN: ResumeWords = {
     resume: "Your working state, restored as you resume this session:",
     startup: "Your working state, restored for this new session:",
     clear: "Your working state, restored for this new session:",
+    fork: "Your working state, restored for this new session, which goes on with your earlier session's context:",
   },
   when: {
     previous: (session) => `in your previous session ${session}`,
@@ -115,6 +117,7 @@ const KO: ResumeWords = {
     resume: "되살린 작업 상태입니다. 이 세션을 다시 열었습니다:",
     startup: "되살린 작업 상태입니다. 새 세션입니다:",
     clear: "되살린 작업 상태입니다. 새 세션입니다:",
+    fork: "되살린 작업 상태입니다. 이전 세션의 컨텍스트를 이어받은 새 세션입니다:",
   },
   when: {
     previous: (session) => `이전 세션 ${session}`,
