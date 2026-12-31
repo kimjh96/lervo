@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_be40b469222fee155dd72b5b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An owner's instruction that was retired or replaced before Lervo could tell of it no longer comes back on the agent when Lervo tries the notice again."

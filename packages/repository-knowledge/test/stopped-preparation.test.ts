@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import {
   appendFile,
   chmod,
@@ -700,6 +701,38 @@ describe("the records of stopped preparations", () => {
     await settle("ranker", now, "EACCES");
     await settle("ranker", now - 1, null);
     expect(await left()).toEqual([["ranker", 0]]);
+  });
+
+  it("of a try that overlaps stay when they land while the clock is asked", async () => {
+    const root = await repository();
+    const at = Date.now();
+    const later = at + 1;
+    const tried =
+      (time: number, reason: string | null): PreparationCacheStore["tried"] =>
+      () =>
+        new Map([
+          [
+            "ranker",
+            {
+              at: time,
+              unstored: reason === null ? null : { cache: "ranker", code: FAILED, reason },
+            },
+          ],
+        ]);
+    const input = { root, store: { now: () => later, tried: tried(later, "EACCES") } };
+    // The other try ends just as this one asks for the time, which is before that record's.
+    const path = resolve(root, STOPPED_PREPARATION_DIRECTORY, `ranker.${later}.json`);
+    await settlingStoppedPreparation(input, () => Promise.resolve());
+    const written = await readFile(path, "utf8");
+    await rm(path);
+    const now = () => {
+      writeFileSync(path, written);
+      return at;
+    };
+    await settlingStoppedPreparation({ root, store: { now, tried: tried(at, null) } }, () =>
+      Promise.resolve(),
+    );
+    expect((await readStoppedPreparationRecords(root)).records).toHaveLength(1);
   });
 
   it("name each file that does not read, with why", async () => {

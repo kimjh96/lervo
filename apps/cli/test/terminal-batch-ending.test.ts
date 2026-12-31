@@ -176,7 +176,8 @@ it("leaves a mark younger than an hour as it is", async () => {
   await batchEnd(root);
   const marks = join(state, "batch-hook-seen");
   const [mark] = await readdir(marks);
-  const halfHourAgo = new Date(Date.now() - 30 * 60_000);
+  // Linux may give back a time with milliseconds a microsecond early, so a whole second is written.
+  const halfHourAgo = new Date(Math.floor(Date.now() / 1000 - 30 * 60) * 1000);
   await utimes(join(marks, mark!), halfHourAgo, halfHourAgo);
   expect(await batchEnd(root)).toBe(TITLES);
   expect((await lstat(join(marks, mark!))).mtimeMs).toBe(halfHourAgo.getTime());

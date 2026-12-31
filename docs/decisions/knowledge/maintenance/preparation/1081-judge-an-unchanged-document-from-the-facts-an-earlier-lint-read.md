@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint no longer reads every document's text)
 Amends: [ADR-1045](../cycle-observation/1045-keep-what-each-document-came-to-between-convergence-discoveries.md) (a command that runs once now keeps what it read of a document)
-Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a lifecycle inspection keeps and uses the facts and the stored relation web too)
+Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a lifecycle inspection keeps and uses the facts and the stored relation web too, and its plans take titles from the facts)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (the caches this one joins), [ADR-1069](../../documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (the refresh of the relation web)
 Work records: `pli_c0caea56`, `pli_26cda270`, `pli_3b0b2197`
 
@@ -18,7 +18,7 @@ Two more reads came to light while the gap was closed. The unconnected-document 
 
 ### A document's facts are kept, not its text
 
-A lint asks a fixed set of questions of a document's text. `packages/repository-knowledge/src/document-text-facts.ts` names them all: the hash and size of the decoded text, the historical marker, the references, the references of an entrypoint's user-owned prose, whether it declares itself a continuation source, whether a size split can divide it, whether it carries a generated-file marker, and the hash of what lies outside managed blocks. Reference, staleness, unconnected-document and normalization checks read these facts and no longer the text.
+A lint asks a fixed set of questions of a document's text. `packages/repository-knowledge/src/document-text-facts.ts` names them all: the hash and size of the decoded text, its first heading, the historical marker, the references, the references of an entrypoint's user-owned prose, whether it declares itself a continuation source, whether a size split can divide it, whether it carries a generated-file marker, and the hash of what lies outside managed blocks. Reference, staleness, unconnected-document and normalization checks read these facts and no longer the text.
 
 Each fact is a pure function of the path and the bytes. `lervo knowledge lint` keeps them in `document-facts`, a cache beside `file-reads`, under the path and content hash (`packages/repository-knowledge/src/stored-document-facts.ts`). A kept fact therefore equals a computed one, and needs no age. Edited bytes, and the same bytes at another path, are read anew.
 

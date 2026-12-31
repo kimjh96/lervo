@@ -70,7 +70,7 @@ export function derivedDocumentConcept(input: {
       schemaVersion: 1,
       conceptId,
       // The name alone; the title a hit shows is judged from the text the query reads.
-      title: documentConceptTitle({ path }, language, input.fallbackTitle),
+      title: documentConceptTitle({ path, firstHeading: null }, language, input.fallbackTitle),
       path,
       ownership: "user",
       publicationStatus: "stable",

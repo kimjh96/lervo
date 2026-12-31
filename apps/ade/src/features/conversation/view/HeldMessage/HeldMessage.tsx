@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { DisclosureCaret, LineButton, Presence } from "@lervo/ui";
+import { Disclosure, DisclosureCaret, LineButton, Presence } from "@lervo/ui";
 
 import styles from "./HeldMessage.module.css";
 import { useToolLine } from "../ToolLinesProvider";
@@ -21,25 +21,29 @@ export function HeldMessage(props: {
   const [opened, toggle] = useToolLine(line);
   return (
     <div>
-      {/* motion: Fixed parts */}
-      {first ? (
-        <div className={styles.line}>
-          <LineButton room="hover" width="content" expanded={opened} onClick={toggle}>
-            <span className={styles.caret}>
-              <DisclosureCaret open={opened} turn="end-down" />
-            </span>
-            {/* The count changes in place as another message joins the line. */}
-            <Presence as="span" enterOnMount={false} contentKey={String(count)}>
-              <span>
-                <FormattedMessage id="conversation.afterAnswer" values={{ count }} />
-              </span>
-            </Presence>
-          </LineButton>
-        </div>
-      ) : null}
-      <Presence dwell={false} enterOnMount={false}>
-        {opened ? <div className={first ? styles.first : styles.next}>{props.children}</div> : null}
-      </Presence>
+      <Disclosure
+        open={opened}
+        line={
+          /* motion: Fixed parts */
+          first ? (
+            <div className={styles.line}>
+              <LineButton room="hover" width="content" expanded={opened} onClick={toggle}>
+                <span className={styles.caret}>
+                  <DisclosureCaret />
+                </span>
+                {/* The count changes in place as another message joins the line. */}
+                <Presence as="span" enterOnMount={false} contentKey={String(count)}>
+                  <span>
+                    <FormattedMessage id="conversation.afterAnswer" values={{ count }} />
+                  </span>
+                </Presence>
+              </LineButton>
+            </div>
+          ) : null
+        }
+      >
+        <div className={first ? styles.first : styles.next}>{props.children}</div>
+      </Disclosure>
     </div>
   );
 }

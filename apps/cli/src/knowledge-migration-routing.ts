@@ -39,6 +39,7 @@ export async function planKnowledgeMigrationRouting(input: {
       ? {}
       : { supplementalSources: input.supplementalSources }),
     preparedScan: input.preparedScan,
+    documentFacts: undefined,
     documentRouteContext,
   };
   let layout = await createRepositoryLayoutMigrationPlan(options);
