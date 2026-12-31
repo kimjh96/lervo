@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "./one-order.js";
+
 export function sha256(value: string | Uint8Array): string {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
@@ -9,7 +11,7 @@ function canonical(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => inOneOrder(left, right))
         .map(([key, item]) => [key, canonical(item)]),
     );
   }
