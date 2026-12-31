@@ -1,11 +1,19 @@
 import type { ApplicationResults } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, failureCode } from "../../../ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
 import { useAgentStore } from "./store";
 
-/** How a failed list tries again: the waits before each new try, and how to wait. */
+/**
+ * The longest one ask for the agents takes, its tries and the waits between them together. The
+ * launch holds the conversations until this ask ends (ADE motion, "Launch"), and the core's own
+ * deadline is for commands that do long work, which a list does not.
+ */
+const LIST_LIMIT_MS = 20_000;
+
+/** How a failed list tries again: the waits before each new try, their limit, and how to wait. */
 export interface ListRetry {
   readonly delaysMs: readonly number[];
+  readonly limitMs: number;
   readonly wait: (ms: number) => Promise<void>;
 }
 
@@ -15,6 +23,7 @@ export interface ListRetry {
  */
 const LIST_RETRY: ListRetry = {
   delaysMs: [1_000, 2_000, 4_000],
+  limitMs: LIST_LIMIT_MS,
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -27,8 +36,9 @@ type Listed = ApplicationResults["agents.list"];
  * shows that one the same way. A project with neither leaves the
  * shown list until its own arrives, so switching projects crossfades the rows instead of emptying
  * them (ADE craft rules, 13). A failed list tries again after each of the retry's waits, and its
- * failure shows only once the last try failed; asking again, as returning to the project or the
- * next reload does, starts over. Only the latest ask's answer shows.
+ * failure shows once the last try failed or the limit passed, which ends the try still running
+ * too; asking again, as returning to the project or the next reload does, starts over. Only the
+ * latest ask's answer shows.
  */
 export async function showProjectAgents(
   commands: ApplicationCommands,
@@ -44,21 +54,28 @@ export async function showProjectAgents(
     if (last === undefined) showKeptTeam(projectId);
     else showListed(projectId, last);
   }
+  const limit = { passed: false };
+  const passed = retry.wait(retry.limitMs).then(() => {
+    limit.passed = true;
+  });
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const listed = await commands.run("agents.list", { projectId });
+      const listed = await Promise.race([
+        commands.run("agents.list", { projectId }),
+        passed.then(() => Promise.reject(new RequestFailure("request_timeout"))),
+      ]);
       if (current()) showListed(projectId, listed);
       return;
     } catch (failure) {
       if (!current()) return;
       leaveOtherProject(projectId);
       const delay = retry.delaysMs[attempt];
-      if (delay === undefined) {
+      if (!limit.passed && delay !== undefined) await Promise.race([retry.wait(delay), passed]);
+      if (!current()) return;
+      if (limit.passed || delay === undefined) {
         useAgentStore.setState({ failure: failureCode(failure) });
         return;
       }
-      await retry.wait(delay);
-      if (!current()) return;
     }
   }
 }

@@ -12,6 +12,7 @@ import {
   useScrollEdges,
 } from "@lervo/ui";
 
+import { notePainted } from "../../model/controller";
 import { groupByRepository } from "../../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../../model/nesting";
 import { useWorkspaceStore } from "../../model/store";
@@ -54,7 +55,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
  * "New work" and the workspaces, with each workspace's live status, the pinned ones first. With a
  * project selected in the switcher, only its workspaces show, and selecting another project
  * crossfades the rows in place; without one, the workspaces group by repository. A row that
- * arrived after the first load enters with the arrival motion once, when it mounts; loaded rows
+ * arrived after the list was first on screen enters with the arrival motion once, when it mounts; loaded rows
  * stay still. A removed row fades out where it was, and a pinned or unpinned one moves to its new
  * place. A repository's name arrives with its first row and leaves with its last.
  */
@@ -95,6 +96,7 @@ export function WorkspaceList(props: {
   const { projectId } = props;
   const shown = all.filter(({ item }) => projectId === null || item.projectId === projectId);
   const scroller = useScrollEdges<HTMLElement>();
+  useEffect(notePainted, []);
 
   return (
     <section

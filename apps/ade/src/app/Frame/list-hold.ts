@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { managesAgents, teamShown, useAgentStore } from "../../features/agents";
 import { useConnectionStore } from "../../features/connection";
@@ -6,19 +6,14 @@ import { useCurrentProject } from "../../features/projects";
 import { useWorkspaceStore } from "../../features/workspaces";
 import type { ConnectionState } from "../../ports";
 
-/**
- * The longest the conversations wait for the team above them, counted from when they could show.
- * After it they show, and agents that come later open their space as a live arrival.
- */
-export const teamHoldMs = 2_000;
-
 /** What the sidebar's rows wait for: the first lists, or the current project's team. */
 export type ListHold = "lists" | "team";
 
 /**
  * What the sidebar's rows still wait for before they first show, or null (ADE motion, "Launch").
  * A failed list or an unavailable session host holds nothing, so what is known shows beside why
- * the rest does not. Kept lists without a project say nothing yet: the core decides whether this is
+ * the rest does not. The team's hold has no limit of its own: the ask for the agents ends by itself,
+ * with their list or its failure. Kept lists without a project say nothing yet: the core decides whether this is
  * the first run.
  */
 export function listHold(state: {
@@ -63,13 +58,7 @@ export function useListHold(folded: boolean): { shown: boolean; waiting: boolean
   const [shown, setShown] = useState(false);
   if (!shown && released && !folded) setShown(true);
 
-  const holdsTeam = !released && hold === "team";
-  useEffect(() => {
-    if (!holdsTeam) return;
-    const timer = setTimeout(() => setReleased(true), teamHoldMs);
-    return () => clearTimeout(timer);
-  }, [holdsTeam]);
   // Until the session host is connected, the footer names the wait for it.
-  const waiting = holdsTeam || (!released && !folded && connection === "connected");
+  const waiting = !released && (hold === "team" || (!folded && connection === "connected"));
   return { shown, waiting };
 }

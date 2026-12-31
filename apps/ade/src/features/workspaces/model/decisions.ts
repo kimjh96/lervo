@@ -23,8 +23,9 @@ export function groupByRepository<T>(
 }
 
 /**
- * The workspaces that arrived with a reload: those absent from the previous list. The first load
- * brings history, not arrivals, so nothing arrives then (ADE motion, "Live changes move").
+ * The workspaces that arrived with a reload: those absent from the list that was on screen, the one
+ * kept from the last launch too. What comes before a list was on screen is history, not an arrival,
+ * so `previous` is null then (ADE motion, principle 8).
  */
 export function arrivals(
   previous: readonly Workspace[] | null,

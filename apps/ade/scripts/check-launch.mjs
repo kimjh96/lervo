@@ -19,10 +19,10 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 /** When a late answer comes: past the launch budget of 500 ms, on a slow machine too. */
 const LATE_MS = 1_600;
-/** An answer after the conversations stopped waiting for the agents, 2 s after they could show. */
-const AFTER_HOLD_MS = 5_000;
-/** The hold itself, and the most a busy machine may add to it. */
-const HOLD_MS = 2_000;
+/** Agents that come much later than the lists, within the limit of their ask (`listing.ts`). */
+const MUCH_LATER_MS = 5_000;
+/** The waits between the four tries of a refused list, and the most a busy machine may add. */
+const TRIES_MS = 7_000;
 const SLACK_MS = 1_500;
 /** How long a scene is read after its last answer: past every arrival. */
 const REST_MS = 700;
@@ -50,6 +50,20 @@ const workspaces = conversations.map((title, index) => ({
   preparedAt: `2026-12-0${9 - index}T00:00:00.000Z`,
 }));
 const repositories = [{ projectId: PROJECT, name: "lervo" }];
+/** The same list since the last launch: one conversation begun, the second one gone. */
+const BEGUN = "Name the files";
+const changedSince = [
+  {
+    ...workspaces[0],
+    workspaceId: "wsp_begun",
+    sessionId: "ses_begun",
+    title: BEGUN,
+    branch: "work-begun",
+    preparedAt: "2026-12-10T00:00:00.000Z",
+  },
+  workspaces[0],
+  workspaces[2],
+];
 const teamOf = (...names) => ({
   projectId: PROJECT,
   agents: names.map((name) => ({
@@ -103,6 +117,9 @@ const read = (page, readMs) =>
         ...[...sidebar.querySelectorAll('[role="status"]')]
           .filter((element) => element.textContent !== "")
           .map((element) => ["wait", element]),
+        ...[...sidebar.querySelectorAll('[role="alert"]')]
+          .filter((element) => element.textContent !== "")
+          .map((element) => ["failure", element]),
         ...[...document.querySelectorAll("main h1")].map((element) => ["heading", element]),
       ];
       (seen.sidebar ??= []).push({ at, width, listed: sidebar.querySelector("button") !== null });
@@ -199,10 +216,43 @@ const SCENES = {
       slid(seen, conversations[0]);
     },
   },
+  "a conversation begun and one gone since the last launch move the rows between them": {
+    kept: keptTeam,
+    answers: {
+      ...core(LATE_MS, LATE_MS + 100),
+      "workspace.list": { atMs: LATE_MS, result: { workspaces: changedSince, commands: COMMANDS } },
+    },
+    holds: (seen) => {
+      stood(seen, "New work", ...TEAM);
+      assert.ok(cameAt(seen, BEGUN) >= LATE_MS, "the new row came before the core's list");
+      slid(seen, conversations[0]);
+      // The gone row's space closes on the clock on which the new row's opens.
+      stood(seen, conversations[2]);
+      assert.ok(
+        rowOf(seen, conversations[1]).at(-1).at > LATE_MS,
+        "the gone row left in one frame",
+      );
+    },
+  },
+  "conversations changed before the first screen shows stand from its first frame": {
+    kept: keptTeam,
+    answers: {
+      ...core(60, 380),
+      "workspace.list": { atMs: 60, result: { workspaces: changedSince, commands: COMMANDS } },
+    },
+    readMs: 1_800,
+    holds: (seen) => {
+      const rows = ["New work", ...TEAM, BEGUN, conversations[0], conversations[2]];
+      stood(seen, ...rows);
+      together(seen, ...rows);
+    },
+  },
   "kept lists without a team hold their rows until the agents come": {
     kept,
     answers: core(LATE_MS, LATE_MS + 100),
     holds: (seen) => {
+      // The start screen never waits.
+      assert.ok(cameAt(seen, "heading") < LATE_MS, "the start screen waited");
       stood(seen, "wait", ...ROWS);
       together(seen, ...ROWS);
       assert.ok(cameAt(seen, "New work") >= LATE_MS, "the rows did not wait");
@@ -216,24 +266,25 @@ const SCENES = {
       together(seen, ...ROWS);
     },
   },
-  "agents later than the hold let the conversations show, then open above them": {
+  "agents much later than the lists hold the conversations until they come": {
     kept,
-    answers: core(60, AFTER_HOLD_MS),
+    answers: core(60, MUCH_LATER_MS),
     holds: (seen) => {
-      const came = cameAt(seen, conversations[0]);
-      assert.ok(came >= HOLD_MS && came < HOLD_MS + SLACK_MS, `the rows came at ${came} ms`);
-      stood(seen, "New work", ...TEAM);
-      slid(seen, conversations[0]);
+      stood(seen, "wait", ...ROWS);
+      together(seen, ...ROWS);
+      assert.ok(cameAt(seen, "New work") >= MUCH_LATER_MS, "the rows did not wait");
     },
   },
-  "refused agents hold the conversations no longer than late ones": {
+  "refused agents show their failure and the conversations in one frame": {
     kept,
     answers: core(60, 60, null),
-    readMs: HOLD_MS + SLACK_MS,
+    readMs: TRIES_MS + SLACK_MS,
     holds: (seen) => {
-      stood(seen, "New work", ...conversations);
-      const came = cameAt(seen, conversations[0]);
-      assert.ok(came >= HOLD_MS && came < HOLD_MS + SLACK_MS, `the rows came at ${came} ms`);
+      const rows = ["New work", "failure", ...conversations];
+      stood(seen, ...rows);
+      together(seen, ...rows);
+      const came = cameAt(seen, "failure");
+      assert.ok(came >= TRIES_MS && came < TRIES_MS + SLACK_MS, `the failure came at ${came} ms`);
     },
   },
   "a late first run shows its welcome in the middle while the sidebar closes": {
