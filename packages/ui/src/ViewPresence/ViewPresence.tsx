@@ -106,6 +106,18 @@ export class ViewPresence extends Component<Props, State> {
   }
 
   override getSnapshotBeforeUpdate(previous: Props, before: State): Left | null {
+    const { names, stage } = this.state;
+    const left = this.leftBy(previous, before);
+    // What still leaves starts again in the commit that shows what follows it, not as that is asked
+    // for: a frame can paint between the two, and the copies were that far ahead (pli_73f36a21). It
+    // does so before this commit has a copy leave for the first time, which starts on its own.
+    if (names ? !before.names : stage === "shows" && unseen(before.stage))
+      restartLeavingOf(this.current.current?.parentElement ?? null);
+    return left;
+  }
+
+  /** Copies what this commit takes off the screen, with every view held as it last showed. */
+  private leftBy(previous: Props, before: State): Left | null {
     const replaced = previous.view !== this.props.view;
     const ended = before.names && !this.state.names;
     if (!replaced && !ended) return null;
@@ -123,10 +135,7 @@ export class ViewPresence extends Component<Props, State> {
   }
 
   override componentDidUpdate(_previous: Props, before: State, left: Left | null): void {
-    const { names, stage } = this.state;
-    // What still leaves starts again in the commit that shows what follows it, not as that is asked
-    // for: a frame can paint between the two, and the copies were that far ahead (pli_73f36a21).
-    if (names ? !before.names : stage === "shows" && unseen(before.stage)) this.restart();
+    const { stage } = this.state;
     if (left?.kind === "view") this.changed(left.ghost);
     // Asked in a commit after the change's own: by then the new view has begun to open what it
     // shows, so a place that waits has said so.
@@ -170,11 +179,6 @@ export class ViewPresence extends Component<Props, State> {
     this.setState((state) => ({
       ghosts: ghost === null ? state.ghosts : [...state.ghosts, ghost],
     }));
-  }
-
-  /** Starts the copies that still leave again, on the clock of what comes in this commit. */
-  private restart(): void {
-    restartLeavingOf(this.current.current?.parentElement ?? null);
   }
 
   private readonly wait = (): (() => void) => {
