@@ -674,12 +674,12 @@ export {
 export { readConvergenceOwnerHost, CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
+export { localBaseKeeper } from "./local-base-alignment.js";
 export {
   acknowledgeLocalBaseMove,
-  localBaseKeeper,
   readLocalBaseRecord,
   type LocalBaseRecord,
-} from "./local-base-alignment.js";
+} from "./local-base-record.js";
 export { reconcileKnowledgeSupersession } from "./knowledge-supersession.js";
 export {
   parseKnowledgeSupersessionEntries,
