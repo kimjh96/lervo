@@ -1,26 +1,38 @@
 // Whether a push to `main` may take the pass of the landing that made it (ADR-1187).
 // The landing verified exactly this tree minutes before, so the push runs nothing again. What its
 // selection cannot see is left to the whole suite, which runs on the first push after six hours.
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { WHOLE_MAIN_INTERVAL_MS, wholeMainRuns } from "./ci-main-whole-run.mjs";
+import { RELEASE_CANDIDATE_BRANCHES } from "./ci-release-metadata.mjs";
 import { CODE_QUALITY_PATH, isVerifiedOwnRun } from "./ci-reuse-receipts.mjs";
 import { landingGitHub } from "./landing-github.mjs";
 import { isLandingBranch, queueOf } from "./landing-queue.mjs";
 
-/** The step of the required check that a landed push alone runs; the main guard reads its name. */
-export const LANDED_PASS_STEP = "Passed by the landing of this tree";
 /** The receipt a passed landing leaves for the tree it verified. */
 export const landingReceipt = (tree) => `lervo-ci-landing-${tree}`;
 
-/** Why a push runs the suite: the first two run all of it, whatever the push changed. */
+/** Why a push verifies itself. */
 export const WHOLE_REASON = {
   due: "whole_run_due",
   headAwaitsMain: "head_awaits_main",
+  candidateFailed: "candidate_failed",
   rerun: "rerun",
   mainRed: "main_red",
   notLanded: "tree_not_landed",
   unread: "landing_unread",
 };
-const FORCED = new Set([WHOLE_REASON.due, WHOLE_REASON.headAwaitsMain]);
+/**
+ * The reasons that only a run of every test answers, so it runs them even for a change of
+ * documentation alone. The other two ask for no more than the push's own change.
+ */
+const FORCED = new Set([
+  WHOLE_REASON.due,
+  WHOLE_REASON.headAwaitsMain,
+  WHOLE_REASON.candidateFailed,
+  WHOLE_REASON.rerun,
+  WHOLE_REASON.mainRed,
+]);
 
 const whole = (reason, detail) => ({
   status: "whole",
@@ -44,13 +56,32 @@ async function landingRunOf({ api, repository, tree }) {
 
 const landed = ({ head_branch: branch }) => isLandingBranch(branch);
 
-/** Whether the newest whole run of `main` passed and is younger than the interval. */
-async function wholeRunIsRecent({ api, repository, now }) {
+/** The newest whole run of `main`, or null when it did not pass or is as old as the interval. */
+async function recentWholeRun({ api, repository, now }) {
   const [newest] = await wholeMainRuns(api, repository);
-  if (!newest) return false;
+  if (!newest) return null;
   const run = await api(`repos/${repository}/actions/runs/${newest.id}`);
   const recent = now - Date.parse(run.created_at) < WHOLE_MAIN_INTERVAL_MS;
-  return recent && run.path === CODE_QUALITY_PATH && run.conclusion === "success";
+  return recent && run.path === CODE_QUALITY_PATH && run.conclusion === "success" ? run : null;
+}
+
+/**
+ * Whether a release candidate failed its own whole run since `main` passed its last one. Each push
+ * prepares the next candidate, so a break the selections missed would fail one after another.
+ */
+async function candidateFailedSince({ api, repository, wholeRun }) {
+  for (const branch of RELEASE_CANDIDATE_BRANCHES) {
+    const { workflow_runs: failed } = await api(
+      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=failure&per_page=${PAGE_SIZE}`,
+    );
+    const since = failed.some(
+      (run) =>
+        run.head_repository?.full_name === repository &&
+        Date.parse(run.created_at) > Date.parse(wholeRun.created_at),
+    );
+    if (since) return true;
+  }
+  return false;
 }
 
 /** Whether a head that failed alone waits to hear what `main` itself is worth (ADR-1047). */
@@ -70,8 +101,11 @@ export async function readLandedPush({ api, repository, tree, red, attempt, now 
   if (attempt > 1) return whole(WHOLE_REASON.rerun);
   if (red !== "none") return whole(WHOLE_REASON.mainRed);
   try {
-    if (!(await wholeRunIsRecent({ api, repository, now }))) return whole(WHOLE_REASON.due);
+    const wholeRun = await recentWholeRun({ api, repository, now });
+    if (wholeRun === null) return whole(WHOLE_REASON.due);
     if (await aHeadAwaitsMain({ api, repository })) return whole(WHOLE_REASON.headAwaitsMain);
+    if (await candidateFailedSince({ api, repository, wholeRun }))
+      return whole(WHOLE_REASON.candidateFailed);
     const run = await landingRunOf({ api, repository, tree });
     return run === null ? whole(WHOLE_REASON.notLanded) : { status: "landed", run };
   } catch (error) {

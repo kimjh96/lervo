@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
-import { LANDED_PASS_STEP } from "./ci-landed-push.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import {
   PREPARED_CLI_RELEASE_COMMIT,
@@ -89,6 +88,12 @@ function jobsOf(gh, repository, runId, attempt) {
 
 const succeeded = ({ conclusion }) => conclusion === "success";
 
+/** Whether every test shard passed. GitHub lists the kept jobs of a partial rerun with its own. */
+function passedEveryShard(gh, repository, runId, attempt) {
+  const passed = jobsOf(gh, repository, runId, attempt).filter(succeeded);
+  return holdsEveryCiTestShard(passed.map(({ name }) => name));
+}
+
 /**
  * The verdict of `commit`'s newest Code quality push run: `passed` with the whole suite, `partial`
  * for a pass without it, such as one a landing gave (ADR-1187), `superseded` (a cancelled push run
@@ -98,8 +103,7 @@ export function pushVerdict(gh, repository, commit) {
   const newest = codeQualityRuns(gh, repository, commit)[0];
   if (newest?.status !== "completed") return "other";
   if (succeeded(newest)) {
-    const jobs = jobsOf(gh, repository, newest.id, newest.run_attempt).filter(succeeded);
-    return holdsEveryCiTestShard(jobs.map(({ name }) => name)) ? "passed" : "partial";
+    return passedEveryShard(gh, repository, newest.id, newest.run_attempt) ? "passed" : "partial";
   }
   return newest.conclusion === "cancelled" ? "superseded" : "other";
 }
@@ -110,13 +114,6 @@ export function pushVerdict(gh, repository, commit) {
  */
 export function fullPass(gh, repository, commit) {
   return pushVerdict(gh, repository, commit) === "passed";
-}
-
-/** Whether the run passed because a landing had passed on its tree (ADR-1187). */
-function tookLandingsPass(gh, repository, runId, attempt) {
-  return jobsOf(gh, repository, runId, attempt).some(({ steps }) =>
-    steps?.some((step) => step.name === LANDED_PASS_STEP && succeeded(step)),
-  );
 }
 
 /** The run attempt's failed jobs, each with the names of its failed steps. */
@@ -279,10 +276,10 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       now,
       runId: Number(runId),
       parentPassed: passed,
-      landedPass:
+      wholePass:
         marker !== null &&
         conclusion === "success" &&
-        tookLandingsPass(gh, repository, runId, attempt),
+        passedEveryShard(gh, repository, runId, attempt),
     });
     if (decision.action === "rerun" || decision.action === "rerun_all") {
       gh([

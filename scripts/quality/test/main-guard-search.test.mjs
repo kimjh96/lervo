@@ -6,7 +6,6 @@ import { dirname, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { LANDED_PASS_STEP } from "../lib/ci-landed-push.mjs";
 import { decideMainGuard } from "../lib/main-guard.mjs";
 import { awaitGuardedRun } from "../lib/main-guard-dispatch.mjs";
 import { fullPass, pushVerdict, runMainGuard } from "../lib/main-guard-run.mjs";
@@ -45,11 +44,7 @@ const WHOLE = [1, 2, 3, 4].map((shard) => ({
 }));
 const LANDED = [
   { name: "Tests (shard ${{ matrix.shard }}/4)", conclusion: "skipped" },
-  {
-    name: "CI verification (lervo-ci-v1)",
-    conclusion: "success",
-    steps: [{ name: LANDED_PASS_STEP, conclusion: "success" }],
-  },
+  { name: "CI verification (lervo-ci-v1)", conclusion: "success" },
 ];
 const sha = (digit) => digit.repeat(40);
 
@@ -893,6 +888,7 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
     const [, first, head] = commits;
     markHead(work, hub, head);
     expect(remoteBranch(git, first)).toBe(first);
+    hub.state.jobs["8"] = WHOLE;
     const action = runMainGuard({
       ...context(work, hub),
       environment: {

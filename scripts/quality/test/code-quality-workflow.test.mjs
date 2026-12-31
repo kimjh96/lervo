@@ -9,7 +9,6 @@ import { describe, it } from "vitest";
 import { parse } from "yaml";
 
 import { ADE_JOB_NAMES } from "../lib/ci-ade-scope.mjs";
-import { LANDED_PASS_STEP } from "../lib/ci-landed-push.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
@@ -811,7 +810,9 @@ it("reuses only components that an earlier run executed for identical content", 
     );
   assert.equal(plan.outputs.landedRun, "${{ steps.plan.outputs.landedRun }}");
   assert.equal(plan.permissions.statuses, "read");
-  const landed = workflow.jobs.verification.steps.find(({ name }) => name === LANDED_PASS_STEP);
+  const landed = workflow.jobs.verification.steps.find(
+    ({ name }) => name === "Passed by the landing of this tree",
+  );
   assert.equal(
     landed.if,
     "needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'",

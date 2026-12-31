@@ -31,7 +31,7 @@ const leftBy = (name, id, source = {}) => ({
 });
 
 /** GitHub with one whole run of `main` and one landing, each as `with*` changes it. */
-function github({ runs = {}, artifacts = {}, status = null, fails = null } = {}) {
+function github({ runs = {}, artifacts = {}, status = null, fails = null, failed = {} } = {}) {
   const known = { 5: whole, 7: landing, ...runs };
   const left = {
     [WHOLE_MAIN_ARTIFACT]: [leftBy(WHOLE_MAIN_ARTIFACT, 5)],
@@ -49,6 +49,10 @@ function github({ runs = {}, artifacts = {}, status = null, fails = null } = {})
     const url = new URL(path, "https://api.invalid/");
     if (url.pathname.endsWith("/actions/artifacts"))
       return { artifacts: left[url.searchParams.get("name")] ?? [] };
+    if (url.pathname.endsWith("/code-quality.yml/runs")) {
+      assert.equal(url.searchParams.get("status"), "failure");
+      return { workflow_runs: failed[url.searchParams.get("branch")] ?? [] };
+    }
     return known[url.pathname.split("/").at(-1)];
   };
 }
@@ -93,9 +97,9 @@ describe("a push to main and the landing that made it", () => {
   });
 
   it("verifies itself when main is red, when it runs again, and for a tree no landing had", async () => {
-    assert.deepEqual(await reasonOf({}, { red: "read" }), [WHOLE_REASON.mainRed, false]);
-    assert.deepEqual(await reasonOf({}, { red: "unreadable" }), [WHOLE_REASON.mainRed, false]);
-    assert.deepEqual(await reasonOf({}, { attempt: 2 }), [WHOLE_REASON.rerun, false]);
+    assert.deepEqual(await reasonOf({}, { red: "read" }), [WHOLE_REASON.mainRed, true]);
+    assert.deepEqual(await reasonOf({}, { red: "unreadable" }), [WHOLE_REASON.mainRed, true]);
+    assert.deepEqual(await reasonOf({}, { attempt: 2 }), [WHOLE_REASON.rerun, true]);
     assert.deepEqual(await reasonOf({}, { tree: "c".repeat(40) }), [WHOLE_REASON.notLanded, false]);
   });
 
@@ -128,8 +132,27 @@ describe("a push to main and the landing that made it", () => {
     assert.equal((await read({ status: asks("") })).status, "landed");
   });
 
+  it("runs the whole suite once a release candidate failed after main's last whole run", async () => {
+    const at = (minutes) => new Date(Date.parse(whole.created_at) + minutes * 60_000).toISOString();
+    const failedRun = (minutes, name = "o/r") => ({
+      created_at: at(minutes),
+      head_repository: { full_name: name },
+    });
+    for (const branch of ["lervo/release-cli", "lervo/release-ade"]) {
+      const reason = (...runs) => reasonOf({ failed: { [branch]: runs } });
+      assert.deepEqual(await reason(failedRun(5)), [WHOLE_REASON.candidateFailed, true]);
+      assert.deepEqual(await reason(failedRun(9, "fork/r"), failedRun(5)), [
+        WHOLE_REASON.candidateFailed,
+        true,
+      ]);
+      // The whole run that came after it has answered, and a fork's branch is no candidate.
+      for (const run of [failedRun(-5), failedRun(5, "fork/r")])
+        assert.equal((await read({ failed: { [branch]: [run] } })).status, "landed");
+    }
+  });
+
   it("says what GitHub did not answer, and verifies itself", async () => {
-    for (const fails of ["artifacts", "graphql", "runs/7"]) {
+    for (const fails of ["artifacts", "graphql", "status=failure", "runs/7"]) {
       const answer = await read({ fails });
       assert.equal(answer.reason, WHOLE_REASON.unread, fails);
       assert.match(answer.detail, /HTTP 502/u);

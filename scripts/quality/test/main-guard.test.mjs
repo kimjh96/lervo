@@ -116,6 +116,7 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
         marker: g.marker,
         containsRed: true,
         containsLastRed: true,
+        wholePass: true,
       }),
     ).toEqual({ action: "clear", marker: g.marker, cause: null });
     // An earlier commit that fails late moves the first red commit back and keeps the latest.
@@ -435,7 +436,7 @@ describe("main guard effects", () => {
       ),
     ).toBe(true);
 
-    const third = fakeGh();
+    const third = fakeGh({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
     expect(
       guard(work, third.gh, { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" }).action,
     ).toBe("clear");

@@ -16,18 +16,22 @@ The push is not without use. It runs the whole suite, and a landing runs only wh
 ## Decision
 
 1. **A push to `main` takes the pass of the landing that verified its tree.** A passed Code quality run of a `landing/*` pull request leaves the artifact `lervo-ci-landing-<tree>` for seven days. The plan of a push looks for the one of its own tree. It accepts it only when GitHub says that the run came from this workflow, this repository, and a landing branch, and passed. The coverage is then `landed`. The run keeps its plan, the checks of commits and release intent, and the required check. Everything else is skipped.
-2. **The whole suite runs on `main` again after six hours.** A push or a scheduled run of `main` that ran every test itself leaves `lervo-ci-main-whole`. When the newest one is older than six hours, is missing, or did not pass, the next push runs every check, even if it changed only documentation.
-3. **A push verifies itself in five more cases.** The plan names the reason in `mainRunReason`.
+2. **The whole suite runs on `main` again after six hours.** A push or a scheduled run of `main` that ran every test itself leaves `lervo-ci-main-whole`. When the newest one is older than six hours, is missing, or did not pass, the next push is due and runs every check. A run that took its tests from an earlier run of the same content, as a release merge can, leaves no artifact, so the next push is still due.
+3. **A push verifies itself in six more cases.** The plan names the reason in `mainRunReason`. "Everything" means every test file, even for a change of documentation alone; otherwise the push runs what its own change asks for.
 
-   | Reason             | When                                                                  |
-   | ------------------ | --------------------------------------------------------------------- |
-   | `rerun`            | The run is a second or later attempt                                  |
-   | `main_red`         | `main` is marked red, or the mark cannot be read                      |
-   | `head_awaits_main` | A head that failed alone waits to hear whether `main` itself is sound |
-   | `tree_not_landed`  | No landing passed on this tree, as after a release merge              |
-   | `landing_unread`   | GitHub gave no answer; the run says so with `ci_landing_unread`       |
+   | Reason             | When                                                                                | Runs             |
+   | ------------------ | ----------------------------------------------------------------------------------- | ---------------- |
+   | `whole_run_due`    | Decision 2                                                                          | Everything       |
+   | `rerun`            | The run is a second or later attempt                                                | Everything       |
+   | `main_red`         | `main` is marked red, or the mark cannot be read                                    | Everything       |
+   | `head_awaits_main` | A head that failed alone waits to hear whether `main` itself is sound               | Everything       |
+   | `candidate_failed` | A release candidate failed its own check after the newest whole run of `main` began | Everything       |
+   | `tree_not_landed`  | No landing passed on this tree, as after a release merge                            | Its own change's |
+   | `landing_unread`   | GitHub gave no answer; the run says so with `ci_landing_unread`                     | Its own change's |
 
-4. **A landed pass is not a full pass.** The guard reads the jobs of a passed push run. Without every test shard it is `partial`. It never makes a commit the good end of a search, never proves a parent for a revert, and never clears a red mark. A head that failed alone waits past it for a run of the whole suite.
+   `candidate_failed` is there because every passed push prepares the next candidate from a newer commit after one failed. A break that the selections missed would leave `main` green and fail one candidate after another, each with a whole run and the build matrix, until the next whole run.
+
+4. **A landed pass is not a full pass.** The guard reads the jobs of a passed push run. Without every test shard it is `partial`. It never makes a commit the good end of a search and never proves a parent for a revert. The guard clears a red mark only for a run in which every test shard passed, so neither a landed pass nor one of documentation alone clears it. A head that failed alone waits past it for a run of the whole suite.
 5. **The search halves.** A failed whole run may now have many merges below it. The guard probes the middle one. A pass clears that commit and those below it, and two failures clear those above it. For `n` merges it probes at most `log2(n + 1)`, rounded up, instead of `n`.
 6. **A probe runs only the files that failed.** It uses no ADE job and no distribution check (`main_guard_probe`). It runs the whole suite when the failure was not in the tests, or when a failed file does not exist at that commit. Its pass answers for those files and is no full pass.
 
@@ -54,6 +58,7 @@ The push is not without use. It runs the whole suite, and a landing runs only wh
 
 ## Limits
 
+- The search trusts its good end, which passed up to six hours earlier, and does not test it again. When something outside the repository, such as a date or a runner image, makes every probe fail, the search names the oldest merge below the red one, which is innocent.
 - Until that whole run, a landing that does select the broken test fails for a break it did not bring. It is halved, and its last head waits for `main`. That head makes the next push run every check.
 - The daily scheduled run finds such a break too, but the guard does not act on it.
 - A native source change merged by a landed push leaves no build for later runs, because only runs of `main` may supply one (ADR-0590). Later runs compile until a whole run has built it.
@@ -62,8 +67,9 @@ The push is not without use. It runs the whole suite, and a landing runs only wh
 
 ## Verification
 
-- `scripts/quality/test/ci-landed-push.test.mjs`: each reason of decision 3, and receipts from a fork, another workflow, another branch, or a failed run are refused.
+- `scripts/quality/test/ci-landed-push.test.mjs`: each reason of decision 3 and what it runs, and receipts from a fork, another workflow, another branch, or a failed run are refused.
 - `scripts/quality/test/ci-plan.test.mjs` and `scripts/quality/test/ci-verification-plan.test.mjs`: the plan of a landed push, a due one, a rerun, and a probe; the required check fails when any job of a landed push did not pass.
+- `scripts/quality/test/ci-landed-push-red-main.test.mjs`: the plan and the guard in turn, for a push of documentation while `main` is red. It runs every test, and a pass without them clears nothing.
 - `scripts/quality/test/main-guard.test.mjs` and `scripts/quality/test/main-guard-search.test.mjs`: a landed pass clears no newer mark and ends no search; for 1 to 32 merges the search names each possible red commit within the stated number of probes.
 - `scripts/quality/test/landing-main.test.mjs` and `scripts/quality/test/landing-github.test.mjs`: a landed pass does not settle a head that waits for `main`.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: a superseded run publishes neither artifact.

@@ -1063,7 +1063,7 @@ jobs:
       - name: "Passed on base: ${{ needs.plan.outputs.testedBase }}"
         if: github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'
         run: echo "This head passed on this base; a rerun verifies what main changed since (ADR-1035)."
-      # The main guard tells this pass from one of the whole suite by the name of this step.
+      # Says to a reader of the run that nothing ran again; no program reads this name.
       - name: Passed by the landing of this tree
         if: needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'
         env:
