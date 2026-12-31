@@ -106,7 +106,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0046-platform-neutral-conversation-participation.md
 # sha256:76e6059a247bcd49ef1a493dd188d721f04df666d91022d24f8e60e8fc592770
 /docs/decisions/coordination/conversations/0048-authenticated-platform-conversation-adapters.md
-# sha256:df3703db26e2774df6a32834ffe60b8a308e5b1ecd0e106404d472935b3ba111
+# sha256:f5ec95141a50c78aed66490615d9657bfd27abb5d0914fce745c6eb5289773fc
 /docs/decisions/coordination/conversations/0049-durable-conversation-deployment.md
 # sha256:d3bdb34a1a0f735511a7cd6b674735686a717ab0175ab256fe5687e9dcfe9ee3
 /docs/decisions/coordination/conversations/0050-principal-bound-conversation-command-review.md
