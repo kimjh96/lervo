@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0749](0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (the bot prepares the ADE release on its own branch from `main`, not inside a feature pull request), [ADR-0746](../../operations/services/continuous-integration/0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (no ADE workflow is a way back for a stale feature pull request)
+Amended by: [ADR-1044](../../operations/services/main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md)
 
 ## Context
 
