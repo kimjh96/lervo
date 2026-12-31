@@ -115,7 +115,7 @@ export const together = (seen, ...names) => {
 };
 /**
  * Asserts that the sidebar folded over a motion to `folded`: halfway through it stands between, and
- * so it does in a frame, unless the machine held one frame for as long as the whole motion takes.
+ * so it does in a frame, unless the machine, while the motion ran, held one for as long as it takes.
  */
 export const foldedOver = (seen, folded) => {
   const places = seen.sidebar;
@@ -126,8 +126,14 @@ export const foldedOver = (seen, folded) => {
   assert.ok(start !== -1, "the sidebar left in one frame");
   const { duration, halfway } = places[start].move;
   assert.ok(between(halfway), `halfway through its fold the sidebar is ${halfway} px wide`);
+  // Only a frame held while the fold runs hides it; one held later says nothing of it.
+  const ends = places[start].at + duration;
   const held = Math.max(
-    ...places.slice(start + 1).map(({ at }, index) => at - places[start + index].at),
+    ...places
+      .slice(start + 1)
+      .map(({ at }, index) => ({ from: places[start + index].at, at }))
+      .filter(({ from }) => from < ends)
+      .map(({ from, at }) => at - from),
   );
   if (held >= duration) {
     process.stdout.write(
