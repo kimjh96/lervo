@@ -9,6 +9,7 @@ Amended by: [ADR-1046](delivery-evidence/1046-end-every-prompt-answer-with-the-o
 Amended by: [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md) (the set also holds each narrower rule that is judged in the agent's words)
 Amended by: [ADR-1096](call-acts/1096-give-a-start-enough-parts-for-every-rule-its-session-is-due.md) (eight part handlers)
 Amended by: [ADR-1101](delivery-evidence/1101-keep-a-prompts-answer-within-what-the-provider-shows-whole.md) (the room a prompt has for rules not yet received)
+Amended by: [ADR-1168](../../execution/providers/resource-limits/1168-start-a-session-past-the-transcript-bound-with-its-earlier-sessions-context.md) (the part handlers also run at a `fork` start)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [ADR-0677](../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context

@@ -96,10 +96,23 @@ lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs <test file
 ```
 
 - **What it runs.** The checkout as it is now, with changes that are not committed, up to 20 files and 200 times. Nothing is pushed. To see tests fail on a planted fault, plant it, start the command, and take it back once the output says `asked for`. It names the untracked files it does not send. The run and its inputs are public.
-- **What it answers.** How many repetitions passed and failed, and for each failure the test, its message, and the repetitions it came in. It ends with 0 when all passed, 1 when one failed, and 2 when no result shows either: a named file ran no test, the time was over, or the request could not run. The tests get 10 minutes in all; the rest is said as not run. No environment variable of the checkout goes along, so a test that needs one is skipped there and named.
+- **What it answers.** The system the repetitions ran on, how many passed and failed, and for each failure the test, its message, and the repetitions it came in. It ends with 0 when all passed, 1 when one failed, and 2 when no result shows either: a named file ran no test, the time was over, or the request could not run. The tests get 10 minutes in all; the rest is said as not run. No environment variable of the checkout goes along, so a test that needs one is skipped there and named.
+- **Which system.** macOS only. Its passes say nothing about a failure that comes only on Linux, where the checks of a pull request run; the Tests job of the pull request is the evidence there.
 - **When it starts.** Only while no other repetition runs and at most 10 checks wait for a runner. Until then it says what it waits for and how long the newest requests waited. `--within <minutes>` ends the wait earlier than after four hours.
 - **`--build`** builds the workspace first, for a test that reads `dist`. That takes about three minutes more.
 - **Where it is.** `.github/workflows/repeat-tests.yml` is the job, `scripts/quality/repeat-tests-run.mjs` its script, and `scripts/quality/lib/repeat-tests-vitest.mjs` one run of Vitest in it. `scripts/quality/lib/repeat-tests-contract.mjs` holds the limits, `scripts/quality/lib/repeat-tests-turn.mjs` says when a request may start, `scripts/quality/lib/repeat-tests-change.mjs` reads the difference it sends, and `scripts/quality/lib/repeat-tests-text.mjs` holds every word it says.
+
+## Try the removable parts of a change
+
+`node scripts/quality/untried-parts.mjs` lists the parts of a change that no test noticed when they were taken out ([ADR-1090](../decisions/foundation/1090-try-every-removable-part-of-a-change-before-its-review.md)). It runs on CI by the workflow and the turn above:
+
+```sh
+lervo work wait <item> --run -- node scripts/quality/untried-parts.mjs [--path <part of a path>]... [--minutes <n>]
+```
+
+- **What it tries.** What the checkout changed since it left `origin/main`, or `--base`, with changes that are not committed. A new file needs `git add` first; the command names the ones it does not send.
+- **What it answers.** The parts tried, left, and not tried, and the system it ran on. It ends with 2 when CI gave no list, and says why.
+- **When CI has no turn within 60 minutes**, or `--within`, nothing was tried. Ask again, or add `--here` to run it on this Mac. Use `--here` also for one or two parts you are working on; a file or a whole change goes to CI.
 
 ## Files a run writes
 

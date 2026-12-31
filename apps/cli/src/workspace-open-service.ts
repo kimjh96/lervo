@@ -11,6 +11,7 @@ import { readNewestConversationWorkspace } from "@lervo/agent-workforce";
 import { agentLaunchModel } from "./agent-launch-model.js";
 import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
+import { newSessionStart, reportContextNotCarried } from "./hosted-context-carry.js";
 import {
   launchArgumentDigest,
   listedTime,
@@ -95,6 +96,7 @@ export async function openWorkspace(
       workspaceId: previous.workspaceId,
       agentId: previous.agentId,
     },
+    mode,
     runs: runningSessions({ claimedSessionDigests }).anywhere,
     processNames: processNamesSession,
     carried,
@@ -108,6 +110,7 @@ export async function openWorkspace(
       "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
   const { sessionId } = plan;
+  reportContextNotCarried(sessionId, plan.context);
   // Before the hooks are read, so the session finds the handler its worktree ends up with.
   reportClaimHandlerSkip(
     workingDirectory,
@@ -146,7 +149,7 @@ export async function openWorkspace(
         ? { kind: "resume" }
         : plan.continuation === null
           ? { kind: "new", instruction: "Continue." }
-          : { kind: "new" },
+          : newSessionStart(plan),
       ...(hooks === undefined ? {} : { hooks }),
       // The conversation keeps answering questions with choices while it runs natively.
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),
@@ -164,6 +167,7 @@ export async function openWorkspace(
   const {
     terminalHooks: _previousTerminal,
     continues: _continues,
+    context: _context,
     continuedBy: _continuedBy,
     ...kept
   } = previous;
@@ -172,6 +176,7 @@ export async function openWorkspace(
     ...(written === undefined ? {} : { terminalHooks: written }),
     sessionId,
     ...(plan.continues === undefined ? {} : { continues: plan.continues }),
+    ...(plan.context === undefined ? {} : { context: plan.context }),
     conversationMode: mode,
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),

@@ -7,6 +7,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { requireOwnStorage } from "./opened-shell.mjs";
+
 export const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
 
 /** The variable whose libraries macOS loads into a program before it starts. */
@@ -27,16 +29,18 @@ function requireInsertedLibraries(variables) {
 }
 
 /**
- * This process's environment with `extra`, for the core and the shell it opens. It throws before
- * anything is opened when a library to insert is missing.
+ * This process's environment with `extra`, for the core or the shell at `program`. It throws before
+ * anything is opened when a library to insert is missing, or when the window would share the storage
+ * of the owner's own (`opened-shell.mjs`).
  */
-export function environment(extra) {
+export function environment(extra, program) {
   // An enclosing agent session's markers would reach the scripted core's providers.
   const kept = Object.entries(process.env).filter(
     ([name]) => !/^(CLAUDE|CLAUDECODE|OTEL_)/u.test(name),
   );
   const variables = { ...Object.fromEntries(kept), ...extra };
   requireInsertedLibraries(variables);
+  requireOwnStorage(program, variables);
   return variables;
 }
 
@@ -56,7 +60,7 @@ export async function waitForFile(path, limitMs, isReady = existsSync) {
 export async function serveScriptedCore(binary, ...serving) {
   const state = mkdtempSync(join(tmpdir(), "lervo-measure-"));
   const core = spawn(binary, ["serve", state, ...serving], {
-    env: environment({}),
+    env: environment({}, binary),
     stdio: "ignore",
   });
   const abandon = () => {

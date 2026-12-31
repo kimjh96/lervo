@@ -31,6 +31,12 @@ export interface HostedSessionCapabilities {
   /** A session can continue later from its session ID. */
   readonly resume: boolean;
   /**
+   * A native conversation's new session can start with the context another session ended with: the
+   * summary of its last compaction and what came after it (ADR-1168). An adapter that declares it
+   * keeps {@link HostedSessionRecords}.
+   */
+  readonly continuesContext: boolean;
+  /**
    * A session can run with read access: it reads, searches, and answers, and the provider refuses
    * every tool that would change the worktree (Lervo ADE rooms, "Participants and their sessions").
    */
@@ -80,11 +86,14 @@ export interface HostedLaunchIntent {
   readonly mode: HostedConversationMode;
   readonly workingDirectory: string;
   /**
-   * A new session, from `instruction` or, without one, waiting for its first input; or a resume
-   * of the session the provider holds under the ID.
+   * A new session, from `instruction` or, without one, waiting for its first input; the same with
+   * the context the session `from` ended with, for an adapter that declares `continuesContext`; or
+   * a resume of the session the provider holds under the ID.
    */
   readonly start:
-    { readonly kind: "new"; readonly instruction?: string } | { readonly kind: "resume" };
+    | { readonly kind: "new"; readonly instruction?: string }
+    | { readonly kind: "continue"; readonly from: string; readonly instruction?: string }
+    | { readonly kind: "resume" };
   /** The model that Lervo's model selection chose for the role, when it chose one. */
   readonly model?: string;
   /** How much the model works before it answers, when Lervo chose it (ADR-0647). */
@@ -199,6 +208,7 @@ export interface HostedSessionAdapter {
 export type HostedLaunchErrorCode =
   | "conversation_mode_unsupported"
   | "resume_unsupported"
+  | "continue_unsupported"
   | "access_unsupported"
   | "launch_intent_invalid";
 
@@ -234,7 +244,7 @@ export function assertHostedLaunchIntent(
       "The working directory must be an absolute path.",
     );
   if (
-    intent.start.kind === "new" &&
+    intent.start.kind !== "resume" &&
     intent.start.instruction !== undefined &&
     (intent.start.instruction.trim().length === 0 ||
       intent.start.instruction.length > MAX_INSTRUCTION_CHARACTERS)
@@ -250,6 +260,18 @@ export function assertHostedLaunchIntent(
     );
   if (intent.start.kind === "resume" && !capabilities.resume)
     throw new HostedLaunchError("resume_unsupported", "This provider cannot resume a session.");
+  if (intent.start.kind === "continue") {
+    if (!capabilities.continuesContext || intent.mode !== "native")
+      throw new HostedLaunchError(
+        "continue_unsupported",
+        "This provider cannot start this conversation with another session's context.",
+      );
+    if (!SESSION_ID.test(intent.start.from) || intent.start.from === intent.sessionId)
+      throw new HostedLaunchError(
+        "launch_intent_invalid",
+        "The session to continue must be another session's lowercase UUID.",
+      );
+  }
   if (intent.questions === true && !(capabilities.questions && intent.mode === "native"))
     throw new HostedLaunchError(
       "launch_intent_invalid",

@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
-Amends: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (failed checks were left out), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (what may read GitHub)
+Amends: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (failed checks were left out), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (what may read GitHub), [ADR-0701](../0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (decision 6: an entry's text may also be the words of a failed check, still written by no AI)
 Amended by: [ADR-1074](1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (a place the log names with a line)
 Related: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-failed-check-said), pli_768641c0b8dc74c18d2df540
 
@@ -36,9 +36,9 @@ A pull request check that fails says what was wrong and where. The agent that pu
 
 ## Verification
 
-Tests cover the queue and its bounds, when a commit is due, reruns, namesakes, cancelled runs, reports and followers, the files of a lesson, the `gh` adapter, the resident's step with its unread failure, and the order before an edit. How many failed checks become lessons over seven days, and whether the same failure returns less, is measured on the installed build; until then it is unknown.
+Tests cover the queue and its bounds, when a commit is due, reruns, namesakes, cancelled runs, reports and followers, the files of a lesson, the `gh` adapter, the resident's step with its unread failure, and the order before an edit. The installed count of seven days is at the end of this section. Whether the same failure returns less is unknown.
 
-**Changed on 2026-12-27.** Decision 2 allowed four commits a cycle, and decision 8 gave up past 256. On the installed build, the 24 hours from 2026-12-26 03:27 UTC had 26 cycles with this step in the Lervo repository, so at most 104 reads, and that day had 239 pushes. 236 commits waited unread, and 2 of 29 branch commits with a failed run had left a lesson. A sample of 24 waiting commits took a median of 0.69 seconds and at most 1.28 seconds to list its checks; 10 of them had a failed run, whose reasons take longer to read. A limit on time bounds the cycle as the count did, without falling behind when commits are quick to read. Whether the queue stays empty on the installed build is unknown until it is measured there.
+**Changed on 2026-12-27.** Decision 2 allowed four commits a cycle, and decision 8 gave up past 256. On the installed build, the 24 hours from 2026-12-26 03:27 UTC had 26 cycles with this step in the Lervo repository, so at most 104 reads, and that day had 239 pushes. 236 commits waited unread, and 2 of 29 branch commits with a failed run had left a lesson. A sample of 24 waiting commits took a median of 0.69 seconds and at most 1.28 seconds to list its checks; 10 of them had a failed run, whose reasons take longer to read. A limit on time bounds the cycle as the count did, without falling behind when commits are quick to read. On the installed build the queue does not stay empty: see the count below.
 
 **Changed again on 2026-12-27.** Two gaps were found in review of the change above.
 
@@ -46,3 +46,10 @@ Tests cover the queue and its bounds, when a commit is due, reruns, namesakes, c
 - A commit left with only a report nobody closes was read every hour for a day. A simulation repeated one real day of 239 pushes for five days, with 51 of them never closing and a cycle every 55 minutes. Waiting twice as long each time took the reads from 3,370 to 1,933 and the median cycle's reads from 51 to 27 seconds, and left the same 65 commits at the end of days two to five. Doubling the wait delays a lesson by at most as long as its checks had already run, and never past the day. The bounds of the queue in `packages/repository-knowledge-runtime/src/agent-memory-pushed-heads.ts` do not change.
 
 `packages/repository-knowledge-runtime/test/agent-memory-failed-checks.test.ts` covers both, and each reason that does or does not end a cycle's reads.
+
+**Counted on the installed build, 2026-12-23 05:40 UTC to 2026-12-30 05:40 UTC (CLI 0.105.7 to 0.111.5).** In the Lervo repository, 535 failed workflow runs fell on 275 commits, 140 of them on 116 branches that agents pushed.
+
+- An agent can read only its own lessons, so commits were matched with lessons for one agent. 27 of its commits had a failed run, and 2 of these passed when run again. Of the other 25, by 2026-12-31 09:00 UTC, 18 had left a lesson, 4 still waited unread, and 3 had left none. In two of those three the failure came after an earlier run had passed; why they left no lesson was not looked into. For the commits of the other agents the share is unknown.
+- All 31 lessons that agent got in the seven days name a file and a reason.
+- Lessons of failed checks on 90 subjects reached 6 agents: 183 deliveries were loaded, 47 more went to sessions that never confirmed them, and 8 were acknowledged as used.
+- A lesson came late. From the failed run to the lesson, the median was 13.8 hours for the failures of 2026-12-24 to 12-27 and 9.4 hours for those of 12-27 to 12-29. The one lesson so far from the failures after 2026-12-29 07:14 UTC took 42 hours. The step had not run between that time and 2026-12-30 14:00 UTC, because full cycles gave their turn to waiting repositories before they reached it. In the 24 hours before 2026-12-31 09:00 UTC it ran 6 times, and the queue went from 321 to 342 commits.
