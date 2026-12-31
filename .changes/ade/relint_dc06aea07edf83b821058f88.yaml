@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dc06aea07edf83b821058f88"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep an agent whose handed command runs shown as working when Lervo's core is replaced, until the new core has read the work records."

@@ -2,6 +2,7 @@
 // runs for an agent is the agent's work, which runs though its session rests (pli_c11f48b5). The
 // looks at the work records say what holds, so a list reads no records of its own.
 import { heldHandedWaits, type HeldHandedWait, type WorkLedger } from "@lervo/repository-knowledge";
+import type { RepositoryRegistration } from "@lervo/repository-registry";
 import { MAXIMUM_SESSION_WAITS, type SessionWait } from "@lervo/session-host-contract";
 
 import type { WorkspaceSummary } from "./workspace-list-service.js";
@@ -12,6 +13,8 @@ export class HandedWaits {
   private readonly followers = new Set<() => void>();
   /** The repositories the last look listed, or null before one did. */
   private served: ReadonlySet<string> | null = null;
+  /** Whether the last list was answered before every repository served was read. */
+  private answeredLacking = false;
 
   /**
    * A look listed the repositories. One that is gone, such as a folder that moved, shows nothing:
@@ -24,9 +27,13 @@ export class HandedWaits {
     });
   }
 
-  /** A look read the repository's records; the followers hear only a change. */
+  /**
+   * A look read the repository's records. The followers hear a change alone, and that a repository
+   * a list was answered without is read now, also when nothing holds in it.
+   */
   read(root: string, ledger: WorkLedger): void {
-    this.changing(() => this.held.set(root, heldHandedWaits(ledger)));
+    const awaited = this.answeredLacking && !this.held.has(root);
+    this.changing(() => this.held.set(root, heldHandedWaits(ledger)), awaited);
   }
 
   /** Calls `changed` whenever what holds changes, until the answer is called. */
@@ -35,10 +42,25 @@ export class HandedWaits {
     return () => void this.followers.delete(changed);
   }
 
-  /** The list with each session's waits, the earliest deadline first. */
-  shownIn(workspaces: readonly WorkspaceSummary[]): WorkspaceSummary[] {
+  /** Whether a repository served was not read yet, as after a start or while its records do not read. */
+  lacks(): boolean {
+    return this.served === null || [...this.served].some((root) => !this.held.has(root));
+  }
+
+  /**
+   * The list with each session's waits, the earliest deadline first. A session of a repository that
+   * was not read yet says so (`waitsUnread`): without that, a core that just started told the app
+   * that nobody waits, and the marks of agents whose commands ran went out for about 20 seconds
+   * (pli_93691775). `repositories` name the projects' folders, which matter only while one `lacks`.
+   */
+  shownIn(
+    workspaces: readonly WorkspaceSummary[],
+    repositories: readonly Pick<RepositoryRegistration, "projectId" | "repositoryRoot">[],
+  ): WorkspaceSummary[] {
+    this.answeredLacking = this.lacks();
+    const unread = this.answeredLacking ? this.unreadProjects(repositories) : NO_PROJECTS;
     const all = this.holding();
-    if (all.length === 0) return [...workspaces];
+    if (all.length === 0 && !this.answeredLacking) return [...workspaces];
     const byWorker = new Map<string, SessionWait[]>();
     for (const wait of all) {
       const key = workerKey(wait.agent.workspaceId, wait.agent.agentId);
@@ -50,6 +72,8 @@ export class HandedWaits {
         ? {}
         : {
             sessions: workspace.sessions.map((session) => {
+              if (unread === "all" || unread.has(workspace.projectId))
+                return { ...session, waitsUnread: true as const };
               const waits = byWorker.get(workerKey(workspace.workspaceId, session.agentId)) ?? [];
               if (waits.length === 0) return session;
               return { ...session, waits: waits.slice(0, MAXIMUM_SESSION_WAITS) };
@@ -58,18 +82,34 @@ export class HandedWaits {
     }));
   }
 
+  /** The projects whose records no look has read: all of them before the first look. */
+  private unreadProjects(
+    repositories: readonly Pick<RepositoryRegistration, "projectId" | "repositoryRoot">[],
+  ): ReadonlySet<string> | "all" {
+    const { served } = this;
+    if (served === null) return "all";
+    return new Set(
+      repositories.flatMap(({ projectId, repositoryRoot }) =>
+        served.has(repositoryRoot) && !this.held.has(repositoryRoot) ? [projectId] : [],
+      ),
+    );
+  }
+
   private holding(): HeldHandedWait[] {
     return [...this.held]
       .filter(([root]) => this.served?.has(root) !== false)
       .flatMap(([, waits]) => waits);
   }
 
-  private changing(change: () => void): void {
+  private changing(change: () => void, awaited = false): void {
     const last = JSON.stringify(this.holding());
     change();
-    if (JSON.stringify(this.holding()) !== last) for (const changed of this.followers) changed();
+    if (awaited || JSON.stringify(this.holding()) !== last)
+      for (const changed of this.followers) changed();
   }
 }
+
+const NO_PROJECTS: ReadonlySet<string> = new Set();
 
 const workerKey = (workspaceId: string, agentId: string): string => `${workspaceId} ${agentId}`;
 

@@ -44,6 +44,11 @@ export const roomSessionSchema = {
     access: { enum: ["write", "read"] },
     /** What its agent handed Lervo and still waits for. Absent for none, or from an older core. */
     waits: { type: "array", maxItems: MAXIMUM_SESSION_WAITS, items: sessionWaitSchema },
+    /**
+     * The core has not read the records that name its waits yet, as right after it started, so
+     * absent `waits` say nothing: the interface goes on showing those it knew.
+     */
+    waitsUnread: { const: true },
   },
 } as const;
 

@@ -396,6 +396,34 @@ describe("the lists kept from the last launch", () => {
     expect(cache.saved).toEqual([{ workspaces: listed([session]), repositories }]);
   });
 
+  it("hold what agents wait for while a core that just started has not read it (pli_93691775)", async () => {
+    const session = { agentId: "agt_eren", sessionId: "session-a", access: "write" as const };
+    const wait = {
+      itemId: "pli_1",
+      title: "Run the checks",
+      on: "run" as const,
+      since: "2026-12-29T09:00:00.000Z",
+      until: "2026-12-29T21:00:00.000Z",
+    };
+    const cache = keptLists();
+    const lists = async (sessions: Workspace["sessions"]) => {
+      const workspaces = [{ ...workspace("a", "web", "2026-12-29T01:00:00Z"), sessions }];
+      const host = await connected({
+        "workspace.list": { workspaces },
+        "repository.list": { repositories },
+      });
+      await reloadWorkspaces(host.commands, cache);
+      return useWorkspaceStore.getState().workspaces[0]?.sessions?.[0]?.waits;
+    };
+    const unread = { ...session, waitsUnread: true as const };
+    expect(await lists([unread])).toBeUndefined();
+    expect(await lists([{ ...session, waits: [wait] }])).toEqual([wait]);
+    expect(await lists([unread])).toEqual([wait]);
+    expect(await lists([unread])).toEqual([wait]);
+    expect(cache.saved.at(-1)?.workspaces[0]?.sessions).toEqual([session]);
+    expect(await lists([session])).toBeUndefined();
+  });
+
   it("show at once, then the core's answer replaces them, is kept, and arrives nothing", async () => {
     const kept = [workspace("a", "web", "2026-11-23T01:00:00Z")];
     const cache = keptLists({ workspaces: kept, repositories });

@@ -70,7 +70,7 @@ export async function reloadWorkspaces(
     throw failure;
   }
   const store = useWorkspaceStore.getState();
-  const next = workspaces.workspaces;
+  const next = withKnownWaits(workspaces.workspaces, store.workspaces);
   // Workspaces new since the kept lists appeared while the app was closed, so none arrives.
   const arrived = arrivals(store.loaded ? store.workspaces : null, next);
   cache?.save({ workspaces: next.map(withoutWaits), repositories: repositories.repositories });
@@ -102,7 +102,29 @@ export async function reloadWorkspaces(
 const withoutWaits = (workspace: Workspace): Workspace =>
   workspace.sessions === undefined
     ? workspace
-    : { ...workspace, sessions: workspace.sessions.map(({ waits: _over, ...rest }) => rest) };
+    : {
+        ...workspace,
+        sessions: workspace.sessions.map(({ waits: _over, waitsUnread: _asked, ...rest }) => rest),
+      };
+
+/**
+ * The conversations as the core lists them, with the waits the app `knew` for the sessions whose
+ * records the core has not read yet: a core that just started does not know them, and its answer
+ * would show agents whose commands run at rest until it does. It says when it has read them.
+ */
+function withKnownWaits(listed: readonly Workspace[], knew: readonly Workspace[]): Workspace[] {
+  return listed.map((workspace) => {
+    if (!workspace.sessions?.some(({ waitsUnread }) => waitsUnread)) return workspace;
+    const known = knew.find(({ workspaceId }) => workspaceId === workspace.workspaceId)?.sessions;
+    return {
+      ...workspace,
+      sessions: workspace.sessions.map((session) => {
+        const waits = known?.find(({ agentId }) => agentId === session.agentId)?.waits;
+        return session.waitsUnread && waits !== undefined ? { ...session, waits } : session;
+      }),
+    };
+  });
+}
 
 /**
  * Keeps the workspace store current. On each connection it loads the lists and watches every
