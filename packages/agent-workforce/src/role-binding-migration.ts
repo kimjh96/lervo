@@ -9,6 +9,7 @@ import { agentMigrationOf, type AgentMigration } from "./role-binding-agent-migr
 import { archivalAwareRole, listRawAssignmentStates } from "./assignment-state.js";
 import type { WorkforceAgent, WorkforceAssignment, WorkforceEventRecorder } from "./types.js";
 import { fail, stableJson } from "./workforce-state-validation.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 import { transition } from "./workforce-state-io.js";
 
 export interface WorkforceRoleBindingMigrationPlan {
@@ -311,12 +312,10 @@ export async function applyWorkforceRoleBindingMigration(input: {
     const agents = current.value.agents.map((candidate, candidateIndex) =>
       candidateIndex === index ? agent : candidate,
     );
-    await transition({
-      path: current.path,
-      lockPath: current.lockPath,
+    await changeAgentRegistry({
+      current,
+      agents,
       now,
-      content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
-      expectedBefore: current.source,
       result: undefined,
       recordEvent: input.recordEvent,
       event: {

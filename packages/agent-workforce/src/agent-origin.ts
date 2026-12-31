@@ -1,6 +1,7 @@
 import { registry } from "./agent-registry.js";
 import type { AgentOrigin } from "./types.js";
-import { retryConcurrent, transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
+import { retryConcurrent } from "./workforce-state-io.js";
 
 /**
  * Records `origin` on agents that lack it, once (ADR-0643). The caller decides each origin, since
@@ -23,13 +24,11 @@ export async function recordAgentOrigins(input: {
       return { ...agent, origin };
     });
     if (recordedCount === 0) return { recordedCount };
-    return transition({
-      path: current.path,
-      lockPath: current.lockPath,
+    return changeAgentRegistry({
+      current,
+      agents,
       now: input.now ?? new Date(),
-      content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
       result: { recordedCount },
-      expectedBefore: current.source,
     });
   });
 }

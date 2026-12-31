@@ -1,7 +1,8 @@
 import { registry } from "./agent-registry.js";
 import { listAssignments } from "./assignment-state.js";
 import { listWorkspaces } from "./workspace-store.js";
-import { retryConcurrent, transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
+import { retryConcurrent } from "./workforce-state-io.js";
 
 /** Retired Lervo agents kept for inspection; older ones are removed (ADR-0643). */
 export const RETAINED_RETIRED_LERVO_AGENTS = 32;
@@ -46,13 +47,11 @@ export async function pruneRetiredLervoAgents(input: {
     );
     if (pruned.size === 0) return { prunedAgentIds: [] };
     const agents = current.value.agents.filter((agent) => !pruned.has(agent.agentId));
-    return transition({
-      path: current.path,
-      lockPath: current.lockPath,
+    return changeAgentRegistry({
+      current,
+      agents,
       now: input.now ?? new Date(),
-      content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
       result: { prunedAgentIds: [...pruned] },
-      expectedBefore: current.source,
     });
   });
 }

@@ -4,7 +4,7 @@ import { registry } from "./agent-registry.js";
 import { withAgentDisplayIdentity } from "./agent-display-identity.js";
 import { resolveRoleContract } from "@lervo/roles";
 import { resolveAgentCapabilityBinding } from "./agent-capability-binding.js";
-import { transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 
 export async function changeAgentRole(input: {
   repositoryRoot: string;
@@ -54,14 +54,12 @@ export async function changeAgentRole(input: {
   const agents = current.value.agents.map((candidate, candidateIndex) =>
     candidateIndex === index ? agent : candidate,
   );
-  return transition({
-    path: current.path,
-    lockPath: current.lockPath,
+  return changeAgentRegistry({
+    current,
+    agents,
     now,
-    content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
     result: structuredClone(agent),
-    ...(input.recordEvent === undefined ? {} : { recordEvent: input.recordEvent }),
-    expectedBefore: current.source,
+    recordEvent: input.recordEvent,
     event: {
       type: "agent.identity.changed",
       occurredAt: agent.updatedAt,
