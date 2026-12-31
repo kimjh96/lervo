@@ -177,6 +177,39 @@ export const unsureChecks = {
     assert.equal(seen.most, 1, "opening showed the failure of a reading nobody asked for");
     assert.ok(seen.text.includes(LONG.repeat(3).trim()), "the whole message does not show");
   },
+  "an unsure message left open keeps its words as reading comes and goes": async (page) => {
+    const seen = await page.evaluate(async (text) => {
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let answer;
+      const show = (read) =>
+        globalThis.__layout.unsure(`${text}…`, false, { message: "readable-late", read });
+      show(undefined);
+      await rested();
+      const control = document.querySelector("button[aria-expanded]");
+      const height = () => control.parentElement.getBoundingClientRect().height;
+      control.click();
+      await rested();
+      const opened = height();
+      show(() => new Promise((done) => (answer = () => done(text.repeat(3)))));
+      await rested();
+      const reading = height();
+      answer();
+      await rested();
+      const whole = height();
+      show(undefined);
+      await rested();
+      return { opened, reading, whole, lost: height() };
+    }, LONG);
+    assert.ok(
+      Math.abs(seen.reading - seen.opened) <= CLOSE_PX,
+      `once it could be read, the open line went from ${String(seen.opened)} to ${String(seen.reading)} px`,
+    );
+    assert.ok(seen.whole > seen.opened, "the whole message does not show");
+    assert.ok(
+      Math.abs(seen.lost - seen.whole) <= CLOSE_PX,
+      `with the connection lost, the read words went from ${String(seen.whole)} to ${String(seen.lost)} px`,
+    );
+  },
   "an unsure message folded while it is read again waits for its words when it opens": async (
     page,
   ) => {

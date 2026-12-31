@@ -25,7 +25,7 @@ export function useWholeMessage(
   message: string | undefined,
   opened: boolean,
 ): WholeMessageRead {
-  // `again` is a reading the person asked for under text that is already unfolded.
+  // `again` is a reading under text that is already unfolded, which stays so until it is done.
   const [whole, setWhole] = useState<{ words: string } | "failed" | "again" | null>(null);
   const [tries, setTries] = useState(0);
   const readAgain = (from: "again" | null) => {
@@ -38,6 +38,13 @@ export function useWholeMessage(
     if (opened && whole === "failed") readAgain(null);
     // Folded since, the text waits for the words like any other opening.
     if (opened && whole === "again") setWhole(null);
+  }
+  const readable = read !== undefined && message !== undefined;
+  const [wasReadable, setWasReadable] = useState(readable);
+  if (wasReadable !== readable) {
+    setWasReadable(readable);
+    // Opened while nothing could be read, such as before the connection, it shows its beginning.
+    if (readable && wasOpened && opened && whole === null) setWhole("again");
   }
   useEffect(() => {
     if (read === undefined || message === undefined) return;
@@ -53,7 +60,7 @@ export function useWholeMessage(
   return {
     words: opened && whole !== null && typeof whole === "object" ? whole.words : null,
     failed: opened && whole === "failed",
-    waits: opened && whole === null && read !== undefined && message !== undefined,
+    waits: opened && whole === null && readable,
     retry: () => readAgain("again"),
   };
 }

@@ -63,7 +63,9 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
   const [opened, toggle] = useToolLine(props.line);
   const whole = useWholeMessage(readable ? read : undefined, props.message, opened);
   const [overflows, folded] = useOverflows<HTMLParagraphElement>();
-  const opens = readable || overflows;
+  // Words already read stay, also while a lost connection leaves nothing to read them with.
+  const reads = readable || whole.words !== null;
+  const opens = reads || overflows;
   const start = (
     <p
       ref={folded}
@@ -80,7 +82,7 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
       opens={opens ? { opened, toggle } : undefined}
       details={
         // motion: Fixed parts
-        readable ? <WholeMessage whole={whole} start={start} /> : start
+        reads ? <WholeMessage whole={whole} start={start} /> : start
       }
     >
       <FormattedMessage {...unsureSentence.message} />
