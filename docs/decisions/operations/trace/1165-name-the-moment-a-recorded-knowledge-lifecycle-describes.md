@@ -22,6 +22,7 @@ Nari reproduced both while reviewing #3189. Two commits with one revision gave d
 4. A digest that cannot be told matches no entry, and nothing is recorded with it. The moment then holds the failure itself instead: an unread policy, a closed folder, and a passed file limit each keep the error a scan would end with.
 5. A recording (`apps/cli/src/terminal-knowledge-lifecycle-inspection.ts`) compares the digest before and after the inspection as well. A file outside the revision that was written and put back therefore discards the recording, also when only a step read it.
 6. A checkout that reads another checkout's entry judges it by its own files. The stamps name files of one checkout, so where it holds such files, that entry is `earlier` for it.
+7. The digest of the generated knowledge reads the generation manifest whatever its size. A limit of 512 KiB made that digest unknown once the manifest of this repository had grown to 529,090 bytes, so no inspection was recorded there any more (`pli_5ff4a136f317f2e84d65ced5`).
 
 An entry of an earlier release names no moment. It is shown as `earlier` until the next inspection or recording replaces it. The two fields are optional in schema version 2, so an earlier release still reads the entry after a rollback, by its own rule.
 
