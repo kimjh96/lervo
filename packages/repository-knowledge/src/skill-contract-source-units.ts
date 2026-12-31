@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { validateSchema, type SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 
+import { inOneOrder } from "./one-order.js";
 import type { RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -75,7 +76,6 @@ export async function extractSkillContractUnitDescriptors(input: {
     }
   }
   return descriptors.sort(
-    (left, right) =>
-      left.path.localeCompare(right.path) || left.locator.localeCompare(right.locator),
+    (left, right) => inOneOrder(left.path, right.path) || inOneOrder(left.locator, right.locator),
   );
 }
