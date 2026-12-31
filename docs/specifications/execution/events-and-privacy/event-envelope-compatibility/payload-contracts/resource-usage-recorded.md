@@ -24,13 +24,14 @@ Discord repository-work turns, removed by ADR-0673, recorded `channel: conversat
 
 A normalization batch asks its provider through its compiler, not through the shared review call, so `packages/repository-knowledge-runtime/src/normalization-call-usage.ts` records each of those calls with `stage: normalization_generation`:
 
-- One record per admitted call, under an identity derived from that call's admission. A batch that asks again one document at a time leaves one record per call.
+- One record per admitted call that ends while its process lives, under an identity derived from that call's admission. A batch that asks again one document at a time leaves one record per call.
+- A call whose process is killed leaves no record, neither zero nor `unavailable`. What it spent is missing here.
 - A call that failed, or whose provider reported no counters, records `status: unavailable` with `reasonCode: knowledge_usage_unavailable`, never zero.
 - The record is written even when the source has moved and the answer is discarded, because the tokens are spent.
 - Its context receipt names no documents. The batch's own receipt names the documents it rewrites.
-- When the record cannot be stored, the batch fails with `measurement_unavailable` and is not split into further calls.
+- When the record cannot be stored, the answer is discarded and the batch is not split into smaller ones. The call fails with `measurement_unavailable`, but the stage records `knowledge_stage_failure_unclassified`. Later cycles ask for the whole batch again until the generation budget ends it with `normalization_budget_exceeded`, and each of those calls spends tokens without a record.
 
-A sum of `knowledge_worker` usage by `stage` therefore includes this stage. It counts `unavailable` records as calls of unknown cost.
+A sum of `knowledge_worker` usage by `stage` therefore includes this stage. State the number of `unavailable` records beside the sum, as calls of unknown cost. The sum is a lower bound, because calls without a record are not in it.
 
 Both channels record a context receipt in the same run: one `context.selected` event with `origin: managed_turn` and one `document.loaded` event per document Lervo selected and read. They claim no `context.injected` or `context.referenced` state because no adapter receipt proves injection or use.
 
