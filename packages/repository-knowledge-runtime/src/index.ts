@@ -898,7 +898,7 @@ export {
   declineDocumentProposal,
   documentProposalOffered,
   inspectDocumentProposals,
-  KNOWLEDGE_PROPOSAL_AGE_MS,
+  KNOWLEDGE_PROPOSAL_AGE_DAYS,
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,
