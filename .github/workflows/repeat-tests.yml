@@ -60,14 +60,17 @@ jobs:
     # The longest trial takes 20 minutes, and the file it is at then goes on to its end.
     timeout-minutes: ${{ inputs.trial != '' && 45 || 25 }}
     steps:
-      # The scripts are main's, since the checkout under test can be older than they are.
+      # The scripts are main's, since the checkout under test can be older than they are. They get a
+      # repository of their own: a sparse checkout fetches no file contents it does not need, and the
+      # next checkout would go on with that repository and lack the contents of older commits.
       - name: Check out the scripts
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          path: request-scripts
           sparse-checkout: scripts/quality
           persist-credentials: false
       - name: Keep the scripts beside the checkout
-        run: cp -R scripts/quality "${RUNNER_TEMP}/repeat-tests"
+        run: cp -R request-scripts/scripts/quality "${RUNNER_TEMP}/repeat-tests"
       - name: Check out the commit under test
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
