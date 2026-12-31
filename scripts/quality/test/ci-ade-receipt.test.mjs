@@ -12,8 +12,12 @@ beforeEach(async () => {
 });
 afterEach(() => rm(scratch, { recursive: true, force: true }));
 
-/** The receipts one run writes, by component, when its ADE jobs passed. */
-async function receipts(plan) {
+/**
+ * The receipts one run writes, by component, when its ADE jobs passed; `event` is the run's own
+ * environment. The step's outputs end up in `outputs`.
+ */
+let outputs;
+async function receipts(plan, event = {}) {
   const passed = { result: "success" };
   const jobs = {
     plan: { outputs: { testSelection: "affected", adeDigest: "e".repeat(64), ...plan } },
@@ -23,20 +27,53 @@ async function receipts(plan) {
     ade: passed,
     "ade-browser": passed,
   };
-  execFileSync(process.execPath, [script("ci-receipt.mjs"), scratch], {
-    env: { ...process.env, CI_JOBS: JSON.stringify(jobs), GITHUB_RUN_ID: "7" },
+  const written = resolve(scratch, "receipts");
+  const output = resolve(scratch, "output");
+  await writeFile(output, "");
+  execFileSync(process.execPath, [script("ci-receipt.mjs"), written], {
+    env: {
+      PATH: process.env.PATH,
+      CI_JOBS: JSON.stringify(jobs),
+      GITHUB_RUN_ID: "7",
+      GITHUB_OUTPUT: output,
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_HEAD_REF: "haru/some-fix",
+      ...event,
+    },
   });
-  return readdir(scratch);
+  outputs = await readFile(output, "utf8");
+  return readdir(written);
 }
 
 it("writes an ADE receipt for a run that ran the ADE jobs", async () => {
   expect(await receipts({ reuseAde: "" })).toEqual(["ade.json"]);
-  const receipt = JSON.parse(await readFile(resolve(scratch, "ade.json"), "utf8"));
+  const receipt = JSON.parse(await readFile(resolve(scratch, "receipts/ade.json"), "utf8"));
   expect(receipt).toMatchObject({ component: "ade", digest: "e".repeat(64), runId: "7" });
 });
 
 it("writes none for a run whose ADE jobs passed by naming an earlier run", async () => {
   expect(await receipts({ reuseAde: "5" })).toEqual([]);
+});
+
+it("leaves the pass of a landing, and of the whole suite on main, for later pushes", async () => {
+  const reused = { reuseAde: "5", tree: "f".repeat(40) };
+  expect(await receipts(reused, { GITHUB_HEAD_REF: "landing/12-abc" })).toEqual(["landing.json"]);
+  expect(outputs).toBe("landing=true\nwhole=false\n");
+  const pushed = {
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_HEAD_REF: "",
+  };
+  // An affected selection, or tests taken from an earlier run, are no whole run.
+  for (const plan of [reused, { ...reused, testSelection: "full", reuseTests: "6" }]) {
+    await receipts(plan, pushed);
+    expect(outputs).toBe("landing=false\nwhole=false\n");
+  }
+  const whole = { ...reused, testSelection: "full", testDigest: "d".repeat(64) };
+  expect(await receipts(whole, pushed)).toContain("whole.json");
+  expect(outputs).toBe("landing=false\nwhole=true\n");
+  await receipts(whole, { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main" });
+  expect(outputs).toBe("landing=false\nwhole=false\n");
 });
 
 /** The artifact names one plan asks GitHub for; the `gh` it finds records them and has none. */

@@ -116,6 +116,7 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
         marker: g.marker,
         containsRed: true,
         containsLastRed: true,
+        wholePass: true,
       }),
     ).toEqual({ action: "clear", marker: g.marker, cause: null });
     // An earlier commit that fails late moves the first red commit back and keeps the latest.
@@ -316,6 +317,8 @@ async function repository() {
 }
 
 /** Answers the guard's gh calls from fixtures and records every call. */
+const PARENT_RUN = 70;
+
 function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } = {}) {
   const calls = [];
   const gh = (args) => {
@@ -323,8 +326,12 @@ function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } 
     const path = args[1] ?? "";
     if (args[0] === "api" && path.includes("/workflows/code-quality.yml/runs"))
       return JSON.stringify({
-        workflow_runs: [{ status: "completed", conclusion: parentConclusion }],
+        workflow_runs: [
+          { id: PARENT_RUN, run_attempt: 1, status: "completed", conclusion: parentConclusion },
+        ],
       });
+    if (args[0] === "api" && path.includes(`/runs/${PARENT_RUN}/`))
+      return JSON.stringify({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
     if (args[0] === "api" && path.includes("/jobs") && jobs !== null)
       return JSON.stringify({ jobs });
     if (args[0] === "api" && path.includes("/jobs"))
@@ -429,7 +436,7 @@ describe("main guard effects", () => {
       ),
     ).toBe(true);
 
-    const third = fakeGh();
+    const third = fakeGh({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
     expect(
       guard(work, third.gh, { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" }).action,
     ).toBe("clear");

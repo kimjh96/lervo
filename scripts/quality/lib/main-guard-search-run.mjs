@@ -7,7 +7,6 @@ import {
   carriesRelease,
   failedJobs,
   ledgers,
-  probePassed,
   pushVerdict,
   selectionMiss,
 } from "./main-guard-run.mjs";
@@ -17,6 +16,7 @@ import {
   MAXIMUM_PENDING,
   nameRed,
   probeBranch,
+  probedEntry,
   probeFailedInTests,
   startSearch,
   unattributed,
@@ -35,7 +35,10 @@ const WRITE_ATTEMPTS = 3;
 const LISTING_SKEW_MS = 2 * 60 * 1000;
 const LEASE_LOST = "main_guard_marker_push_rejected";
 
-/** The first-parent commits below `commit`, newest first, each with its verdict, to the first pass. */
+/**
+ * The first-parent commits below `commit`, newest first, each with its verdict, to the first whole
+ * pass. A probe's pass is none: it ran only the files that had failed.
+ */
 function stretchBelow(git, gh, repository, commit) {
   const commits = git([
     "rev-list",
@@ -47,10 +50,9 @@ function stretchBelow(git, gh, repository, commit) {
     .filter(Boolean);
   const stretch = [];
   for (const each of commits) {
-    const push = pushVerdict(gh, repository, each);
-    const verdict = push !== "passed" && probePassed(gh, repository, each) ? "passed" : push;
+    const verdict = pushVerdict(gh, repository, each);
     stretch.push({ commit: each, verdict });
-    if (verdict !== "superseded") break;
+    if (verdict === "passed" || verdict === "other") break;
   }
   return stretch;
 }
@@ -191,7 +193,7 @@ function name({ git, gh, repository, ledgerDirectory, now, read, decision }) {
     const files = failedLedgerFiles(ledgers(gh, repository, probe.runId, ledgerDirectory));
     failures = mergedFailures(
       marker,
-      probe.jobs.map((job) => job.name),
+      failedJobs(gh, repository, probe.runId, probe.attempt).map((job) => job.name),
       files,
     );
     const miss = selectionMissAt(git, commit, files);
@@ -207,7 +209,7 @@ function name({ git, gh, repository, ledgerDirectory, now, read, decision }) {
     now,
   });
   const written = writeMainRed(git, named.marker, read.commit);
-  deleteProbe(git, marker.search.pending[0].commit);
+  deleteProbe(git, probedEntry(marker.search).commit);
   // The revert applies on current `main`, which a guard woken by its probe has not fetched yet.
   git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
   const revert = named.revert
@@ -229,7 +231,7 @@ function name({ git, gh, repository, ledgerDirectory, now, read, decision }) {
 function step(context, read) {
   const { git, gh, repository, now } = context;
   const { marker } = read;
-  const head = marker.search.pending[0];
+  const head = probedEntry(marker.search);
   const probe = readProbe(gh, repository, head);
   const decision = decideSearch({ marker, probe, now });
   if (decision.action === "none") return decision;
@@ -298,6 +300,6 @@ export function startSearchBelow(context, commit) {
       if (error?.message !== LEASE_LOST || write >= WRITE_ATTEMPTS) throw error;
       continue;
     }
-    return dispatchOrStop({ ...context, marker, written, commit: search.pending[0].commit });
+    return dispatchOrStop({ ...context, marker, written, commit: probedEntry(search).commit });
   }
 }

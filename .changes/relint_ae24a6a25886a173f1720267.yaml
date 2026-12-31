@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae24a6a25886a173f1720267"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Build the command line with the native compiler of TypeScript 7; the shipped JavaScript has the same bytes as before."

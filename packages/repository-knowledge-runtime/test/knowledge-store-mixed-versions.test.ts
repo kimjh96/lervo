@@ -84,13 +84,13 @@ function shipped(
     projectId: storage.manifest.projectId,
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
-    type: type as never,
+    type,
     schemaVersion,
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  });
+  } as Parameters<ProjectStorage["events"]["append"]>[0]);
 }
 
 it("folds schema 19 history and schema 20 writes in one store, in order, after a reopen", async () => {

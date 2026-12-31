@@ -20,7 +20,10 @@ import {
 import type { SupervisionTaskSource } from "./supervision-task-source.js";
 import { readInstalledNodeMandate, type NodeSupervisionBinding } from "./supervision-authority.js";
 import { observeSupervisionTasks } from "./supervision-task-observation.js";
-import { loadSupervisionPlanningContext } from "./supervision-planning-context.js";
+import {
+  loadSupervisionPlanningContext,
+  type SupervisionPlanningContext,
+} from "./supervision-planning-context.js";
 import {
   MAXIMUM_SUPERVISION_ARTIFACT_BYTES,
   readSupervisionTextArtifact,
@@ -238,7 +241,7 @@ export interface OwnerReasoningContext {
   basisHash: string;
   facts: Awaited<ReturnType<typeof canonicalOwnerReasoningFacts>>["facts"];
   trigger: { reasonCode: string; nextAction: string; assignmentIds: string[] };
-  planning: Awaited<ReturnType<typeof loadSupervisionPlanningContext>>;
+  planning: SupervisionPlanningContext;
   results: { contentHash: string; text: string }[];
   proposalFeedback?: OwnerProposalFeedback;
 }

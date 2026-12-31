@@ -15,7 +15,9 @@ import {
   MAXIMUM_PENDING,
   PROBE_LIMIT_MS,
   probeBranch,
+  probedEntry,
   startSearch,
+  validSearch,
 } from "../lib/main-guard-search.mjs";
 import { gitPort, readMainRed, writeMainRed } from "../lib/main-red-marker.mjs";
 
@@ -34,6 +36,15 @@ const SHARD = [
     conclusion: "failure",
     steps: [{ name: "Run tests", conclusion: "failure" }],
   },
+];
+/** The jobs of a run that ran every test, and of a push that took its landing's pass. */
+const WHOLE = [1, 2, 3, 4].map((shard) => ({
+  name: `Tests (shard ${shard}/4)`,
+  conclusion: "success",
+}));
+const LANDED = [
+  { name: "Tests (shard ${{ matrix.shard }}/4)", conclusion: "skipped" },
+  { name: "CI verification (lervo-ci-v1)", conclusion: "success" },
 ];
 const sha = (digit) => digit.repeat(40);
 
@@ -85,6 +96,10 @@ async function mainline(merges) {
 }
 
 const completed = (conclusion) => ({ status: "completed", conclusion });
+/** A push that passed on the word of the landing that made it. */
+const landed = () => ({ ...completed("success"), jobs: LANDED });
+
+const FIRST_PUSH_RUN = 5000;
 
 /**
  * GitHub as the guard sees it: push runs by commit, dispatched probe runs that a dispatch adds
@@ -130,8 +145,11 @@ function github(pushRuns) {
       if (query.get("event") === "push" && !query.get("head_sha"))
         return JSON.stringify({ workflow_runs: state.newestPush ? [state.newestPush] : [] });
       if (query.get("event") === "push") {
-        const run = pushRuns[query.get("head_sha")];
-        return JSON.stringify({ workflow_runs: run ? [run] : [] });
+        const commit = query.get("head_sha");
+        if (!pushRuns[commit]) return JSON.stringify({ workflow_runs: [] });
+        const id = FIRST_PUSH_RUN + Object.keys(pushRuns).indexOf(commit);
+        state.jobs[id] = pushRuns[commit].jobs ?? WHOLE;
+        return JSON.stringify({ workflow_runs: [{ id, run_attempt: 1, ...pushRuns[commit] }] });
       }
       const runs = state.runs.filter(
         (run) =>
@@ -231,7 +249,11 @@ describe("superseded runs (ADR-0741, decision 2)", () => {
       [sha("2")]: completed("success"),
       [sha("3")]: completed("failure"),
       [sha("4")]: { status: "in_progress", conclusion: null },
+      [sha("6")]: landed(),
     });
+    // A pass that ran no test of its own says nothing about them (ADR-1187).
+    expect(pushVerdict(hub.gh, "o/r", sha("6"))).toBe("partial");
+    expect(fullPass(hub.gh, "o/r", sha("6"))).toBe(false);
     expect(pushVerdict(hub.gh, "o/r", sha("1"))).toBe("superseded");
     expect(pushVerdict(hub.gh, "o/r", sha("2"))).toBe("passed");
     expect(pushVerdict(hub.gh, "o/r", sha("3"))).toBe("other");
@@ -304,7 +326,7 @@ describe("superseded runs (ADR-0741, decision 2)", () => {
     expect(guard({ id: 7 }, "2")).toEqual(["none", []]);
   });
 
-  it("counts a guard probe's pass on a superseded commit as the parent's pass", async () => {
+  it("does not take a probe's pass, which ran only what had failed, for the parent's", async () => {
     const { work, commits } = await mainline([{ number: 1201 }, { number: 1202 }]);
     const [base, parent, head] = commits;
     const hub = github({
@@ -319,11 +341,32 @@ describe("superseded runs (ADR-0741, decision 2)", () => {
       head_sha: parent,
       ...completed("success"),
     });
-    expect(fullPass(hub.gh, "o/r", parent)).toBe(true);
-    const { action } = markHead(work, hub, head);
-    expect(action).toMatchObject({ action: "mark", revert: "opened" });
-    expect(action.search).toBeUndefined();
-    expect(marker(work)).toMatchObject({ redCommit: head, pullRequest: 1202 });
+    expect(fullPass(hub.gh, "o/r", parent)).toBe(false);
+    const { action, started } = markHead(work, hub, head);
+    expect(action.revert).toBeUndefined();
+    expect(started).toEqual({ action: "claim", commit: parent });
+  });
+
+  it("keeps a mark that came after the plan of a push with a landing's pass", async () => {
+    const { work, commits } = await mainline([{ number: 1201 }, { number: 1202 }]);
+    const [, red, next] = commits;
+    const hub = github({});
+    markHead(work, hub, red);
+    const pass = (jobs) => {
+      hub.state.jobs["8"] = jobs;
+      const environment = {
+        GITHUB_REPOSITORY: "o/r",
+        RUN_ID: "8",
+        HEAD_SHA: next,
+        CONCLUSION: "success",
+        RUN_ATTEMPT: "1",
+      };
+      return runMainGuard({ ...context(work, hub), environment }).action;
+    };
+    expect(pass(LANDED)).toBe("none");
+    expect(marker(work)).toMatchObject({ redCommit: red });
+    expect(pass(WHOLE)).toBe("clear");
+    expect(readMainRed(gitPort(work)).status).toBe("none");
   });
 });
 
@@ -369,6 +412,48 @@ describe("the guard's search decisions (ADR-0741, decision 3)", () => {
     }));
     expect(startSearch([...long, { commit: sha("f"), verdict: "passed" }], now)).toBeNull();
   });
+
+  it.each([1, 2, 3, 4, 7, 15, 32])(
+    "names each of %i pending commits, or the head above them, in as few probes as halving takes",
+    (count) => {
+      const commits = Array.from({ length: count + 1 }, (_, index) =>
+        (index + 1).toString(16).padStart(40, "0"),
+      );
+      const head = commits.at(-1);
+      const stretch = [
+        ...commits
+          .slice(0, -1)
+          .reverse()
+          .map((commit, index) => ({ commit, verdict: index % 2 ? "superseded" : "partial" })),
+        { commit: sha("f"), verdict: "passed" },
+      ];
+      for (const red of commits) {
+        let search = startSearch(stretch, at(0));
+        const probed = new Set();
+        let decision;
+        for (let runId = 1; ; runId += 1) {
+          const { commit } = probedEntry(search);
+          probed.add(commit);
+          const conclusion = commit < red ? "success" : "failure";
+          const probe = { runId, attempt: 1, status: "completed", conclusion, inTests: true };
+          const marked = (value) => ({ redCommit: head, search: value });
+          const filled = decideSearch({ marker: marked(search), probe, now: at(runId) });
+          expect(filled.action).toBe("fill");
+          expect(validSearch(filled.search)).toBe(true);
+          decision = decideSearch({ marker: marked(filled.search), probe, now: at(runId) });
+          if (decision.action === "name") break;
+          expect(decision.action).toBe("claim");
+          expect(validSearch(decision.search)).toBe(true);
+          expect(probedEntry(decision.search).commit).toBe(decision.dispatch);
+          search = decision.search;
+        }
+        expect(decision.commit).toBe(red);
+        // The head failed in its own run, so no probe stands for it.
+        expect(decision.probe === null).toBe(red === head);
+        expect(probed.size).toBeLessThanOrEqual(Math.ceil(Math.log2(count + 1)));
+      }
+    },
+  );
 
   it("does not end a second probe dispatched 30 minutes ago after a first that took 80", () => {
     const head = {
@@ -500,7 +585,6 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
     });
     expect(remoteBranch(git, first)).toBe("");
     expect(remoteBranch(git, second)).toBe(second);
-    expect(fullPass(hub.gh, "o/r", first)).toBe(true);
 
     // A first failure in the tests dispatches the same commit again rather than rerunning it.
     expect(continueSearch(context(work, hub))).toEqual({ action: "none" });
@@ -576,7 +660,7 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
 
   it("names the head itself, on a passing parent, when every superseded commit passes", async () => {
     const { work, commits, hub } = await redHead([{ number: 1201 }, { number: 1202 }]);
-    const [, first, head] = commits;
+    const [, , head] = commits;
     markHead(work, hub, head);
     continueSearch(context(work, hub));
     hub.finish(900, "success");
@@ -593,7 +677,39 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
       revertPullRequest: 1300,
     });
     expect(marker(work).search).toBeUndefined();
-    expect(fullPass(hub.gh, "o/r", first)).toBe(true);
+  });
+
+  it("names a commit that failed before the ones below it passed, with its own run", async () => {
+    const { work, git, commits, hub } = await redHead([
+      { number: 1201 },
+      { number: 1202 },
+      { number: 1203 },
+      { number: 1204 },
+    ]);
+    const [, first, second, , head] = commits;
+    expect(markHead(work, hub, head).started).toEqual({ action: "claim", commit: second });
+    hub.state.ledgers["901"] = ["apps/cli/test/m1202.test.ts"];
+    for (const id of [900, 901]) {
+      continueSearch(context(work, hub));
+      hub.finish(id, "failure");
+      if (id === 900) continueSearch(context(work, hub));
+    }
+    expect(continueSearch(context(work, hub))).toEqual({ action: "claim", commit: first });
+    expect(remoteBranch(git, second)).toBe("");
+    continueSearch(context(work, hub));
+    hub.finish(902, "success");
+    expect(continueSearch(context(work, hub))).toEqual({
+      action: "name",
+      commit: second,
+      revert: "opened",
+    });
+    expect(marker(work)).toMatchObject({
+      redCommit: second,
+      run: 901,
+      pullRequest: 1202,
+      failedFiles: ["apps/cli/test/head.test.ts", "apps/cli/test/m1202.test.ts"],
+    });
+    expect(remoteBranch(git, first)).toBe("");
   });
 
   it("only moves the marker to a named merge that brings a release preparation", async () => {
@@ -772,6 +888,7 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
     const [, first, head] = commits;
     markHead(work, hub, head);
     expect(remoteBranch(git, first)).toBe(first);
+    hub.state.jobs["8"] = WHOLE;
     const action = runMainGuard({
       ...context(work, hub),
       environment: {

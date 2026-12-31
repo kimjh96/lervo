@@ -12,6 +12,7 @@ import { ADE_JOB_NAMES, ADE_TESTED_UNITS } from "../lib/ci-ade-scope.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
+import { WHOLE_MAIN_ARTIFACT } from "../lib/ci-main-whole-run.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
@@ -829,7 +830,27 @@ it("reuses only components that an earlier run executed for identical content", 
       "lervo-ci-tests-${{ needs.plan.outputs.testDigest }}",
       "lervo-ci-distribution-${{ needs.plan.outputs.tree }}",
       "lervo-ci-ade-${{ needs.plan.outputs.adeDigest }}",
+      "lervo-ci-landing-${{ needs.plan.outputs.tree }}",
+      WHOLE_MAIN_ARTIFACT,
     ],
+  );
+  // A superseded run ends without failing, so its result has to say that it passed (ADR-1187).
+  for (const [upload, output] of [
+    [uploads[4], "landing"],
+    [uploads[5], "whole"],
+  ])
+    assert.equal(
+      upload.if,
+      `steps.receipts.outputs.${output} == 'true' && steps.disposition.outputs.status == 'passed'`,
+    );
+  assert.equal(plan.outputs.landedRun, "${{ steps.plan.outputs.landedRun }}");
+  assert.equal(plan.permissions.statuses, "read");
+  const landed = workflow.jobs.verification.steps.find(
+    ({ name }) => name === "Passed by the landing of this tree",
+  );
+  assert.equal(
+    landed.if,
+    "needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'",
   );
   // The reuse takes an ADE verdict only when every job of these names passed.
   const { ade, "ade-browser": browser } = workflow.jobs;

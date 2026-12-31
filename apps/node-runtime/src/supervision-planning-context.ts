@@ -12,6 +12,28 @@ import { prepareManagedSearchContext, productDefaultSearchEngine } from "@lervo/
 import { operatingContractHash } from "@lervo/work-controller";
 import { readBoundWorkstreamState } from "./supervision-workstream-state.js";
 
+type ManagedSearch = Awaited<ReturnType<typeof prepareManagedSearchContext>>;
+type BoundWorkstream = NonNullable<Awaited<ReturnType<typeof readBoundWorkstreamState>>>;
+
+export interface SupervisionPlanningContext {
+  observedAt: string;
+  workstream: BoundWorkstream["snapshot"];
+  sources: { path: string; contentHash: string; text: string; required: boolean }[];
+  evidence: {
+    schemaVersion: number;
+    kind: string;
+    workstreamHash: string;
+    attempts: ManagedSearch["attempts"];
+    selectedRecommendationIds: string[];
+    loaded: { path: string; contentHash: string; required: boolean }[];
+    coverage: string;
+    injection: string;
+    use: string;
+  };
+  contextHash: string;
+  delivery: Pick<ManagedSearch, "additionalCandidates" | "recommendationBatches">;
+}
+
 /** Loads exact planning sources; provider injection and use require later execution evidence. */
 export async function loadSupervisionPlanningContext(input: {
   repositoryRoot: string;
@@ -23,7 +45,7 @@ export async function loadSupervisionPlanningContext(input: {
   expectedPaths: string[];
   now(): string;
   storage?: ProjectStorage;
-}) {
+}): Promise<SupervisionPlanningContext> {
   const storage = input.storage ?? (await openProjectStorage(input.repositoryRoot));
   try {
     return await loadContext(storage, input);
@@ -35,7 +57,7 @@ export async function loadSupervisionPlanningContext(input: {
 async function loadContext(
   storage: ProjectStorage,
   input: Parameters<typeof loadSupervisionPlanningContext>[0],
-) {
+): Promise<SupervisionPlanningContext> {
   const workstream = await readBoundWorkstreamState(storage, input.workstreamId);
   if (
     workstream === null ||
@@ -84,7 +106,7 @@ async function loadContext(
       throw new Error("Planning recommendations disagree on source bytes.");
     expected.set(path, recommendation.sourceContentHash);
   }
-  const sources: { path: string; contentHash: string; text: string; required: boolean }[] = [];
+  const sources: SupervisionPlanningContext["sources"] = [];
   let bytes = Buffer.byteLength(workstream.content);
   const observedAt = input.now();
   for (const [path, expectedHash] of expected) {

@@ -25,15 +25,18 @@ export const ADE_INPUT_DIRECTORIES = Object.freeze([
 export const ADE_RELEASE_CHECKER =
   /^scripts\/(?:release\/(?:lib\/[^/]+|commands\/check-ade-release)|shared\/ade-version-files)\.mjs$/u;
 
-/** The script the ADE build runs after `vite build` to mark its output. */
-const ADE_BUILD_MARKER = "scripts/distribution/mark-build-output.mjs";
+/** The scripts the ADE build runs: the compiler before `vite build`, and the mark of its output. */
+const ADE_BUILD_SCRIPTS = new Set([
+  "scripts/distribution/compile.mjs",
+  "scripts/distribution/mark-build-output.mjs",
+]);
 
 /** What the ADE's shared Cargo target and its tests take their temporary directories from. */
 const TEST_RUN_DIRECTORY = "scripts/quality/lib/test-run-directory.mjs";
 
 /**
  * Whether `path` is a file the ADE jobs read beyond the repository's shared inputs: the ADE
- * directories, the release checker, the build marker, the temporary directories' owner, and the ADE
+ * directories, the release checker, the build scripts, the temporary directories' owner, and the ADE
  * specifications, whose motion table the ADE tests check the code against.
  */
 export function adeInput(path) {
@@ -41,7 +44,7 @@ export function adeInput(path) {
     ADE_INPUT_DIRECTORIES.some((directory) => path.startsWith(directory)) ||
     ADE_RELEASE_CHECKER.test(path) ||
     ADE_SPECIFICATION.test(path) ||
-    path === ADE_BUILD_MARKER ||
+    ADE_BUILD_SCRIPTS.has(path) ||
     path === TEST_RUN_DIRECTORY
   );
 }

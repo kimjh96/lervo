@@ -81,12 +81,29 @@ async function plan({
   ref = "refs/pull/1/merge",
   headRef = "feature",
   passedPushes = [],
+  artifacts = {},
 }) {
   if (base) merge(base);
   const calls = [];
   const server = createServer((request, response) => {
     calls.push({ path: request.url, authorization: request.headers.authorization });
     response.writeHead(status, { "content-type": "application/json" });
+    const url = new URL(request.url, "http://127.0.0.1");
+    if (url.pathname.endsWith("/actions/artifacts")) {
+      const source = artifacts[url.searchParams.get("name")];
+      const listed = source ? [{ name: url.searchParams.get("name"), workflow_run: source }] : [];
+      response.end(JSON.stringify({ artifacts: listed }));
+      return;
+    }
+    const byId = Object.values(artifacts).find(({ id }) => url.pathname.endsWith(`/runs/${id}`));
+    if (byId) {
+      response.end(JSON.stringify(byId));
+      return;
+    }
+    if (url.pathname.endsWith("/graphql")) {
+      response.end(JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } }));
+      return;
+    }
     if (request.url.includes("/workflows/")) {
       const workflow_runs = passedPushes.map((head_sha) => ({
         event: "push",
@@ -327,7 +344,8 @@ describe("the plan step on a push to main (ADR-1044)", () => {
     expect(code, text).toBe(0);
     expect(outputs).toMatchObject({ baseRevision: revisions.unrelated, changedPathCount: "1" });
     expect(text).not.toContain("::notice::");
-    expect(calls).toHaveLength(1);
+    // One read finds the earlier pass, and one the newest whole run of main (ADR-1187).
+    expect(calls).toHaveLength(2);
   });
 
   it("names why it verifies everything when no earlier pass is known", async () => {
@@ -339,6 +357,48 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       expect(code).toBe(0);
       expect(outputs).toMatchObject({ coverage: "full", testSelection: "full" });
     }
+  });
+
+  it("runs nothing again for the tree its landing verified (ADR-1187)", async () => {
+    git("checkout", "--quiet", "--detach", revisions.same);
+    const tree = git("rev-parse", "HEAD^{tree}");
+    const run = {
+      path: ".github/workflows/code-quality.yml",
+      status: "completed",
+      conclusion: "success",
+      repository: { full_name: "o/r" },
+      head_repository: { full_name: "o/r" },
+      repository_id: 1,
+      head_repository_id: 1,
+      created_at: new Date().toISOString(),
+    };
+    const landing = { ...run, id: 41, event: "pull_request", head_branch: "landing/1-a" };
+    const whole = { ...run, id: 42, event: "push", head_branch: "main" };
+    const known = { [`lervo-ci-landing-${tree}`]: landing, "lervo-ci-main-whole": whole };
+    const main = { headRef: "", passedPushes: [revisions.unrelated] };
+    const { outputs } = await push({ ...main, artifacts: known });
+    expect(outputs).toMatchObject({
+      coverage: "landed",
+      landedRun: "41",
+      testSelection: "none",
+      distribution: "false",
+      ade: "false",
+    });
+    const due = await push({
+      ...main,
+      artifacts: { ...known, "lervo-ci-main-whole": { ...whole, created_at: "2026-01-01" } },
+    });
+    expect(due.outputs).toMatchObject({
+      coverage: "full",
+      landedRun: "",
+      mainRunReason: "whole_run_due",
+      testSelection: "full",
+      distribution: "true",
+    });
+    expect((await push({ ...main, artifacts: known, attempt: 2 })).outputs).toMatchObject({
+      coverage: "full",
+      mainRunReason: "rerun",
+    });
   });
 
   it("asks for the distribution checks (ADR-1162)", async () => {
