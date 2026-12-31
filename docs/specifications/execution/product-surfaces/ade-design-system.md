@@ -76,6 +76,7 @@ The DTCG token file is the one source. `packages/design-tokens/scripts/build-tok
 | Component | A value one component needs that no role describes, or one its states share | `button.primary.background.hover`       | That component only                |
 
 - A component never reads a primitive. A feature never reads another component's tokens.
+- A custom property a component declares for itself never reaches what the component holds: it is registered with `inherits: false`, since WebKit keeps the styles of everything that inherits one ([ADE performance](../../../foundation/ade-convention/performance.md), "Memory"). `apps/ade/scripts/handed-down-properties.mjs` refuses the rest.
 - A component token exists only when a semantic role does not describe the value. Most components need none.
 - Modes, such as light and dark, live in the semantic tier through `dev.lervo.modes`. Primitives have one value.
 - Increased contrast lives beside them through `dev.lervo.contrast`, a dark and a light value for the few tokens that change: the glass tint becomes opaque, secondary and tertiary text move a step toward primary, and borders strengthen. The build emits them under `prefers-contrast: more`.

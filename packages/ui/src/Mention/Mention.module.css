@@ -1,3 +1,19 @@
+/* The pill's own values, never handed down (ADE performance, "Memory"). */
+@property --mention-color {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --mention-rest {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --mention-active {
+  syntax: "*";
+  inherits: false;
+}
+
 /* A mention pill: its tone's color over a tint of it. A backed name rests at 14% and deepens to 24%
    under the pointer and while its popover is open (Mira's mockup, pli_9c40afe0). An unsent name
    stays at 10% and 15%, the most that keeps the failed color at 4.5:1 on the darkest conversation
