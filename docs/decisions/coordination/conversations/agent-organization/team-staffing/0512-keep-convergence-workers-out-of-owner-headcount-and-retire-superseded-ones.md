@@ -20,10 +20,12 @@ Supervision admission counted every active agent in the repository. Under ADR-04
 
 - `convergence-roster.ts` in `@lervo/repository-knowledge-runtime` owns convergence worker identity:
   - `convergenceAgentName` is the single naming rule that hiring uses.
-  - A worker is a convergence worker only when three conditions hold: its name matches that rule, its parent is the delegation's parent, and its role is the delegation's binding for that role.
+  - A worker is a convergence worker only when its name matches that rule, its parent is the delegation's parent, and its role is the delegation's binding for that role.
 - Before each convergence assignment, `retireSupersededConvergenceAgents` retires convergence workers of other delegation hashes. A worker with a lease or with a queued, leased or blocked assignment is kept until a later call. Each retirement records `agent.status.changed`.
 - Supervision admission and workforce observation count active agents through `countSupervisionStaff`. It excludes the convergence workers of the repository's current delegation document. An unreadable delegation excludes nobody, so doubt never lowers the count.
 
 ## Consequences
 
-axli's count falls from 19 to 5: the owner and its 4 remaining staff, with its 4 current convergence workers outside the count. The superseded convergence workers retire at the next convergence assignment. The owner can again allocate existing staff; a further hire still exceeds `maximumWorkers` and goes to the owner, as ADR-0454 requires.
+- axli's count falls from 19 to 5: the owner and its 4 remaining staff, with its 4 current convergence workers outside the count.
+- The superseded convergence workers retire at the next convergence assignment.
+- The owner can again allocate existing staff. A further hire still exceeds `maximumWorkers` and goes to the owner, as ADR-0454 requires.
