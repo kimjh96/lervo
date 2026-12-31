@@ -263,6 +263,30 @@ const shortenWhileGrowing = (page) => {
 /** How far above the end a reader reads back, in px. */
 const READING_BACK = 900;
 
+/**
+ * How far above the end a reader wheels up before the speakers are named, in px: within what naming
+ * the rows in view takes the scroll on by, at a whole number of rows, and between.
+ */
+const NAMED_ABOVE_PX = [10, 34, 61, 136];
+
+/**
+ * Wheels up by `px` and brings the first reply of another agent, which names the speaker of each row
+ * in view above it. Answers how far above the end the view stood before, and stands at rest.
+ */
+const nameSpeakersUnder = async (page, px) => {
+  const above = () =>
+    page
+      .locator('[role="log"]')
+      .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  await page.evaluate(() => globalThis.__mainArea.nameAgents());
+  await wheelUp(page, px, 1);
+  await page.waitForTimeout(FOLLOWED_MS);
+  const before = await above();
+  await page.evaluate(() => globalThis.__mainArea.join(9_999));
+  await page.waitForTimeout(FOLLOWED_MS);
+  return { before, after: await above() };
+};
+
 /** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
 export const liveEndChecks = (theme, count, open) => [
   ...arrivalChecks(theme, open),
@@ -349,6 +373,15 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(moved < 1, `${theme}: the row being read moved ${moved} px in ${frames} frames`);
     },
   ],
+  ...NAMED_ABOVE_PX.map((px) => [
+    `rows that name their speakers leave a reader ${px} px above the end there, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { before, after } = await nameSpeakersUnder(page, px);
+      assert.ok(before >= px - 1, `${theme}: the wheel left the view ${before} px above the end`);
+      assert.ok(after >= before, `${theme}: the view went from ${before} to ${after} px above it`);
+    },
+  ]),
   [
     `the last page that lands under a reader at a loaded end leaves their rows, in ${theme}`,
     async (page) => {

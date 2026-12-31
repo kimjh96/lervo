@@ -91,6 +91,17 @@ const LEAST_SCROLL_PX = 1;
  * several frames, and each write of the list ends that: Page Up at the end of a list that took an
  * item every 110 ms moved the view by none on a busy Mac (pli_e3331271).
  *
+ * A reader who has scrolled up stands at none of the places the list kept for its end, so none is
+ * kept for them. Rows that named their speakers corrected the scroll by four times 34 px, and a
+ * reader 34, 102, or 136 px above the end came to stand just where the list would have had them
+ * before. Read as told late, that place took them to the end each time (pli_fa8e56d3).
+ *
+ * Nor does a correction take such a reader to the end. It comes before the element is as long as the
+ * rows it is for, so the browser cuts it off at the end from before: four times 34 px put a reader
+ * who stood 34 px up there, and the next commit took them on to the new end (pli_fa8e56d3). Until
+ * the list writes their place in the longer element, or a frame passes, they stand as far above
+ * that end as they did.
+ *
  * Without either they leave the end with their next scroll, or once those frames have passed. Any
  * other scroll up is theirs from its first pixel.
  *
@@ -145,6 +156,11 @@ export function readersScroll(): ReadersScroll {
    * that grew under them.
    */
   let known = { place: 0, end: 0, up: false, away: false };
+  /**
+   * The place at the element's end that the list's correction took a reader who had scrolled up to,
+   * and the place they are read at meanwhile: as far above it as they were.
+   */
+  let held: { readonly told: number; readonly place: number } | null = null;
   /** The end the view last had to stand at. */
   let due = 0;
   /** Counts the frames in which `place` can be told from now on. */
@@ -155,9 +171,9 @@ export function readersScroll(): ReadersScroll {
       left = left.filter((other) => other !== each);
     });
   };
-  const puts = (place: number) => {
+  const puts = (place: number, stoodThere = true) => {
     if (place === put) return;
-    keep(put);
+    if (stoodThere) keep(put);
     put = place;
   };
   const leftAt = (told: number) => left.find(({ place }) => Math.abs(told - place) < REST_PX);
@@ -165,6 +181,7 @@ export function readersScroll(): ReadersScroll {
   /** The place told, read past one from before the list last moved the view. */
   const arrivedAt = (element: HTMLElement) => {
     const told = element.scrollTop;
+    if (told === held?.told) return held.place;
     const goesDown = down !== null && !known.up;
     const stands = leftAt(told) !== undefined || (goesDown && told < standing(element));
     return stands ? standing(element) : told;
@@ -192,7 +209,9 @@ export function readersScroll(): ReadersScroll {
   const takes = (element: HTMLElement) => {
     knows(element);
     if (wentUp(element)) raised = 0;
-    if (showsUp(element)) turned = false;
+    if (!showsUp(element)) return;
+    turned = false;
+    left = [];
   };
   const turnsDown = (element: HTMLElement, onOver: () => void) => {
     // A scroll up before it may not have been heard yet.
@@ -209,21 +228,31 @@ export function readersScroll(): ReadersScroll {
   return {
     writes: (write) => (offset, options, list) => {
       const element = list.scrollElement;
-      // A write from a place told late still moves the view from where it stands.
-      const before = element === null ? 0 : placeOf(element);
-      // The browser may have taken the view up to the end of a shorter list since the last write.
-      const stood = element === null ? 0 : standing(element);
+      if (element === null) return write(offset, options, list);
+      const above = known.up && showsUp(element);
       // Any place but the one the list keeps is one it was asked to go to.
-      const corrects = element !== null && offset === list.scrollOffset && !wentUp(element);
+      const keeps = offset === list.scrollOffset;
+      const corrects = keeps && !wentUp(element);
+      held = null;
+      // A write from a place told late still moves the view from where it stands.
+      const before = placeOf(element);
+      // The browser may have taken the view up to the end of a shorter list since the last write.
+      const stood = above ? put : standing(element);
       write(offset, options, list);
-      if (element === null) return;
-      const moved = element.scrollTop - before;
+      const told = element.scrollTop;
+      const moved = told - before;
       raised = corrects ? Math.max(0, raised - moved) : 0;
-      puts(stood + moved);
+      puts(stood + moved, !above);
+      if (keeps && above && standsAtEnd(told, endOf(element))) {
+        const distance = stood - before;
+        put = told + distance;
+        held = { told, place: told - distance };
+      }
       knows(element);
       if (!known.up) due = Math.min(due, known.end);
     },
     standsAt: (top) => {
+      held = null;
       turned = false;
       puts(top);
     },
@@ -251,7 +280,12 @@ export function readersScroll(): ReadersScroll {
       // No scroll or write tells that the browser held the view at a shorter list's end.
       if (!wentUp(element)) puts(standing(element));
       due = end;
-      if (isCutOff(element)) afterFrames(1, () => knows(element));
+      const holds = held;
+      if (holds === null && !isCutOff(element)) return;
+      afterFrames(1, () => {
+        if (held === holds) held = null;
+        knows(element);
+      });
     },
     dueEnd: () => due,
   };

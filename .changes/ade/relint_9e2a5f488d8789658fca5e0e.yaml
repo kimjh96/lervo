@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9e2a5f488d8789658fca5e0e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A reader a little above the end of a conversation stays there when another agent first speaks, instead of being taken down to the end"

@@ -78,6 +78,11 @@ describe("readersScroll", () => {
       lay: () => {
         reader.laidOut(element as HTMLElement, element.scrollHeight - element.clientHeight);
       },
+      /** Whether the view rests at its end, as the list judges it before a change. */
+      rests: () => {
+        const end = Math.min(reader.dueEnd(), element.scrollHeight - element.clientHeight);
+        return standsAtEnd(reader.placeKept(element as HTMLElement), end);
+      },
       stands: () => {
         reader.standsAt(element.scrollTop);
       },
@@ -263,6 +268,70 @@ describe("readersScroll", () => {
     follow(45);
     element.scrollTop = END;
     expect(wentUp()).toBe(false);
+  });
+
+  it("keeps a reader above the end whom corrections take to where the list would have had the view", () => {
+    const { element, correct, hear, wentUp, place } = atEnd();
+    element.scrollTop -= 34;
+    hear();
+    element.scrollHeight += 200;
+    correct(34);
+    correct(34);
+    expect(place()).toBe(END + 34);
+    expect(wentUp()).toBe(true);
+  });
+
+  it("keeps no place from before a reader scrolled up for where corrections take them", () => {
+    const { element, follow, correct, hear, wentUp } = atEnd();
+    follow(34);
+    element.scrollTop -= 68;
+    hear();
+    element.scrollHeight += 200;
+    correct(34);
+    expect(element.scrollTop).toBe(END);
+    expect(wentUp()).toBe(true);
+  });
+
+  it("follows on from the end once a view a correction held there stands at it", () => {
+    const { element, correct, hear, place, stands } = atEnd();
+    element.scrollTop -= 3;
+    hear();
+    correct(34);
+    expect(place()).toBe(END - 3);
+    stands();
+    expect(place()).toBe(END);
+  });
+
+  it("keeps a reader above the end whom a correction takes to it before the list is laid out longer", () => {
+    // Cut off twice, reached whole and then cut off, cut off by 2 px, and 2 px short of the end.
+    for (const up of [10, 34, 66, 70]) {
+      const { element, correct, hear, wentUp, rests, lay } = atEnd();
+      lay();
+      element.scrollTop -= up;
+      hear();
+      // Two rows above became 34 px taller.
+      correct(34);
+      correct(34);
+      element.scrollHeight += 68;
+      expect(wentUp()).toBe(true);
+      expect(rests()).toBe(false);
+      lay();
+      nextFrame();
+      expect(rests()).toBe(false);
+      expect(wentUp()).toBe(true);
+    }
+  });
+
+  it("takes a reader a correction took to the end as standing there once a frame leaves the list as long", () => {
+    const { element, correct, hear, rests, lay } = atEnd();
+    lay();
+    element.scrollTop -= 34;
+    hear();
+    correct(34);
+    expect(rests()).toBe(false);
+    lay();
+    nextFrame();
+    expect(rests()).toBe(true);
   });
 
   it("counts a scroll up right after a write as the reader's, from the first pixel", () => {
