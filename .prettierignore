@@ -763,7 +763,6 @@ apps/ade/src/i18n/generated/
 # sha256:94e1a9828b46a78b8b77f0d125f2fd63d7014e3eb7caa6e19f627ac74a39c803
 /docs/decisions/release/packaging/0221-reviewed-cli-release-preparation.md
 # sha256:59c34622286206e8b439ba6e8e41bd468d2e2c19faf3f305d78eedeaad2b230b
-/docs/decisions/release/packaging/0223-base-bound-cli-release-completion.md
 # sha256:e318aacaa7072bf43179af9ae0cc25cc1d77f2274a74bcd63078ab76dcb7f119
 /docs/decisions/release/packaging/0330-release-bound-standalone-runtime-version.md
 # sha256:8f91b74f7dd06074cc94f7734ad4717331e89eb8335ad53d89c8ab427cca5b52
