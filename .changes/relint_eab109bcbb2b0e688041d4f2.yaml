@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_eab109bcbb2b0e688041d4f2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Say that held knowledge stages or continuity facts are unknown when their records do not read, instead of showing none"
