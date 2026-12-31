@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-08-26
+Amended by: [ADR-0496](../../operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) (release preparation runs the completion inspection without a nested `pnpm check`)
 
 ## Context
 
