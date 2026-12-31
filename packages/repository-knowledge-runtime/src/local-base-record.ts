@@ -28,14 +28,17 @@ export interface LocalBaseMove {
   at: string;
 }
 
-/** Why a move that was cut could not be ended yet. */
-export type LocalBaseMoveObstacle =
+const MOVE_OBSTACLES = [
   /** A file of the move holds something that Git did not write there. */
-  | "edited"
+  "edited",
   /** The commit it was going to is gone. */
-  | "target_missing"
+  "target_missing",
   /** The one file that differs is too large to tell whether Git was cut in it. */
-  | "file_too_large";
+  "file_too_large",
+] as const;
+
+/** Why a move that was cut could not be ended yet. */
+export type LocalBaseMoveObstacle = (typeof MOVE_OBSTACLES)[number];
 
 /** A move that began and gave no answer, so Git may have written some of its files. */
 export interface LocalBaseBegunMove {
@@ -63,11 +66,6 @@ const HOLD_REASONS: readonly LocalBaseHoldReason[] = [
   "replay_conflict",
   "local_changes",
   "fetch_failed",
-];
-const MOVE_OBSTACLES: readonly LocalBaseMoveObstacle[] = [
-  "edited",
-  "target_missing",
-  "file_too_large",
 ];
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
