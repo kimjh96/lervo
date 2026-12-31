@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useMemo, useReducer, useState } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
@@ -51,8 +51,6 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
     () => passedReplies(replies, [{ window: lead }, ...members]),
     [replies, lead, members],
   );
-  useEffect(() => outbox?.pass(passed), [outbox, passed]);
-  // Those that passed leave in the commit that finds them, before the outbox hears of it.
   const inReach = useMemo(
     () => (passed.length === 0 ? replies : replies.filter((reply) => !passed.includes(reply))),
     [replies, passed],

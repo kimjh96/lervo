@@ -87,7 +87,6 @@ function conversation() {
       reaches && !view.window.hasLater ? outgoingRows(replies, view.landed) : []
     ).filter(({ itemId }) => !view.standing.has(itemId));
     const items = [...view.window.items, ...pending];
-    outbox.pass(passed);
     outbox.land(view.landed);
     return {
       rows: items.map((item) =>
@@ -274,6 +273,18 @@ describe("the person's own message", () => {
     expect(first.keys).toEqual(second.keys);
   });
 
+  it("keeps its place over one sent after it where no line shows yet", async () => {
+    const room = conversation();
+    room.draw();
+    await room.sends("@Ben first", "ben");
+    await room.sends("second");
+    expect(room.draw().rows).toEqual(["[@Ben first]", "[second]"]);
+    room.says(LEAD, own("u2", "second", 10_100));
+    expect(room.draw().rows).toEqual(["[@Ben first]", "u2"]);
+    room.says("ben", own("u1", "@Ben first", 10_050));
+    expect(room.draw().rows).toEqual(["u1", "u2"]);
+  });
+
   it("keeps its place and its row as its session's index moves (pli_b34352c3)", async () => {
     const room = conversation();
     room.says(LEAD, says("l0", 1_000));
@@ -375,6 +386,44 @@ describe("the person's own message", () => {
     expect(room.draw().rows).toEqual(["l9", "[go]"]);
     room.says("ben", own("u1", "go", 99_900));
     expect(room.draw().rows).toEqual(["l9", "u1"]);
+  });
+
+  it("shows again once the history that hid it is read, before its own session is (pli_a1fd1516)", async () => {
+    const room = conversation();
+    room.says(LEAD, says("l1", 1_000));
+    room.draw();
+    await room.sends("@Ben go", "ben");
+    expect(room.draw().rows).toEqual(["l1", "[@Ben go]"]);
+    // The person comes back once the lead's newest page starts after the message; Ben's is not read.
+    room.leaves(LEAD);
+    room.says(LEAD, says("l9", 30_000));
+    room.hasEarlier(LEAD, true);
+    room.reopen();
+    expect(room.draw().rows).toEqual(["l9"]);
+    room.reads(LEAD, says("l1", 1_000));
+    room.hasEarlier(LEAD, false);
+    expect(room.draw().rows).toEqual(["l1", "l9", "[@Ben go]"]);
+    room.reads("ben", own("u1", "@Ben go", 10_100));
+    const came = room.draw();
+    expect(came.rows).toEqual(["l1", "l9", "u1"]);
+    expect(room.draw()).toEqual(came);
+  });
+
+  it("takes its time's place when the page that brings it also ends its being history (pli_a1fd1516)", async () => {
+    const room = conversation();
+    room.says(LEAD, says("l1", 1_000));
+    room.draw();
+    await room.sends("go");
+    room.leaves(LEAD);
+    room.says(LEAD, says("l9", 30_000));
+    room.hasEarlier(LEAD, true);
+    room.reopen();
+    expect(room.draw().rows).toEqual(["l9"]);
+    room.reads(LEAD, own("u1", "go", 10_100));
+    room.reads(LEAD, says("l1", 1_000));
+    room.hasEarlier(LEAD, false);
+    expect(room.draw().rows).toEqual(["l1", "u1", "l9"]);
+    expect(room.draw().rows).toEqual(["l1", "u1", "l9"]);
   });
 
   it("is history while a session it did not go to is read only from after it, and its copy too", async () => {

@@ -16,7 +16,9 @@ type UserMessage = Extract<ConversationItem, { kind: "user_message" }>;
  * as they sent one and came back much later. An agent that has a reply holds its copy, so where the
  * time the conversation shows (`timelineSpan`) starts after the agent had it, the copy stands above
  * that. The press says less: a reply can reach its agent long after. No row at the end stands for
- * such a reply, and its copy keeps the place of its time when a page brings it.
+ * such a reply, and its copy keeps the place of its time when a page brings it. Reading earlier pages
+ * moves that start back, so this is asked anew each time and never stored: a reply once let go of as
+ * history stayed away when the time around it showed and its agent's session was not read yet.
  */
 export function passedReplies(
   replies: readonly OutgoingReply[],
