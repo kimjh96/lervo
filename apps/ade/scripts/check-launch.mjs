@@ -9,13 +9,24 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-launch.mjs
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import {
+  cameAt,
+  footerKept,
+  movedAlong,
+  read,
+  rowOf,
+  SAME_PX,
+  slid,
+  stood,
+  together,
+} from "./launch-rows.mjs";
 
 /** When the core answers in time: within the launch wait (`launchLimitMs`), near its end. */
 const IN_TIME_MS = 900;
@@ -28,12 +39,8 @@ const TRIES_MS = 7_000;
 const SLACK_MS = 1_500;
 /** How long a scene is read after its last answer: past every arrival. */
 const REST_MS = 700;
-/** Places closer than this are the same place. */
-const SAME_PX = 0.5;
 /** Tab presses that pass every control of the first run, twice over. */
 const TABS = 12;
-/** A frame that took longer than two was held back by the machine. */
-const HELD_FRAME_MS = 34;
 /** The width the folded sidebar's own transparent edge keeps. */
 const FOLDED_PX = 1;
 /** A newer bundle under the running one, and what the sidebar's footer then says. */
@@ -97,103 +104,6 @@ const core = (listsMs, agentsMs, team = teamOf(...TEAM)) => ({
   "agents.list": { atMs: agentsMs, ...(team === null ? {} : { result: team }) },
 });
 
-/** Reads, in every frame, where each named element in view stands, until `readMs`. */
-const read = (page, readMs) =>
-  page.evaluate(async (readMs) => {
-    /** The strengths below whole of the element and what holds it. */
-    const fadesOver = (element) => {
-      const found = [];
-      for (let at = element; at !== null; at = at.parentElement) {
-        const opacity = Number(getComputedStyle(at).opacity);
-        if (opacity < 1) found.push(opacity);
-      }
-      return found;
-    };
-    const seen = {};
-    while (performance.now() < readMs) {
-      await new Promise((done) => requestAnimationFrame(done));
-      const at = performance.now();
-      const sidebar = document.querySelector("nav");
-      if (sidebar === null) continue;
-      const width = sidebar.getBoundingClientRect().width;
-      const named = [
-        ...[...sidebar.querySelectorAll("button, h2, h3")].map((element) => [
-          element.textContent.trim(),
-          element,
-        ]),
-        ...[...sidebar.querySelectorAll('[role="status"]')]
-          .filter((element) => element.textContent !== "")
-          .map((element) => ["wait", element]),
-        ...[...sidebar.querySelectorAll('[role="alert"]')]
-          .filter((element) => element.textContent !== "")
-          .map((element) => ["failure", element]),
-        ...[...document.querySelectorAll("main h1")].map((element) => ["heading", element]),
-      ];
-      (seen.sidebar ??= []).push({ at, width, listed: sidebar.querySelector("button") !== null });
-      for (const [name, element] of named) {
-        const fades = fadesOver(element);
-        if (name === "" || fades.includes(0)) continue;
-        const { left, top, height } = element.getBoundingClientRect();
-        if (height > 0) (seen[name] ??= []).push({ at, left, top, height, fades: fades.length });
-      }
-    }
-    return seen;
-  }, readMs);
-
-const rowOf = (seen, name) => {
-  const key = Object.keys(seen).find((text) => text.includes(name));
-  assert.ok(key !== undefined, `"${name}" never showed: ${Object.keys(seen).join(" | ")}`);
-  return seen[key];
-};
-const movedAlong = (places, side) =>
-  Math.max(...places.map((place) => Math.abs(place[side] - places[0][side])));
-const movedBy = (places) => Math.max(movedAlong(places, "left"), movedAlong(places, "top"));
-/** Asserts that each named element stood in one place for as long as it showed. */
-const stood = (seen, ...names) => {
-  for (const name of names) {
-    const moved = movedBy(rowOf(seen, name));
-    assert.ok(moved < SAME_PX, `"${name}" moved ${moved.toFixed(1)} px`);
-  }
-};
-/** Asserts that the words of the sidebar's footer never move sideways nor wrap anew. */
-const footerKept = (seen) => {
-  for (const name of FOOTER) {
-    const places = rowOf(seen, name);
-    for (const [what, moved] of [
-      ["moved", movedAlong(places, "left")],
-      ["changed its height", movedAlong(places, "height")],
-    ])
-      assert.ok(moved < SAME_PX, `"${name}" ${what} ${moved.toFixed(1)} px`);
-  }
-};
-const cameAt = (seen, name) => rowOf(seen, name)[0].at;
-/** Asserts that the named elements all showed from the same frame on. */
-const together = (seen, ...names) => {
-  const times = names.map((name) => cameAt(seen, name));
-  assert.ok(
-    Math.max(...times) === Math.min(...times),
-    `not together: ${names.map((name, index) => `${name} ${times[index].toFixed(0)} ms`).join(", ")}`,
-  );
-  // Two fades inside each other would show their product, fainter than what stands beside it.
-  for (const name of names)
-    assert.ok(
-      rowOf(seen, name).every(({ fades }) => fades <= 1),
-      `"${name}" fades inside what fades`,
-    );
-};
-/** Asserts that an element slid to its new place instead of taking it in one frame. */
-const slid = (seen, name) => {
-  const places = rowOf(seen, name);
-  const way = movedAlong(places, "top");
-  assert.ok(way > SAME_PX, `"${name}" never moved`);
-  for (const [index, { at, top }] of places.slice(1).entries()) {
-    const before = places[index];
-    // A frame the machine held back shows more of the way.
-    if (at - before.at > HELD_FRAME_MS) continue;
-    const step = Math.abs(top - before.top);
-    assert.ok(step < way / 2, `"${name}" jumped ${step.toFixed(1)} of ${way.toFixed(1)} px`);
-  }
-};
 const ROWS = ["New work", ...TEAM, ...conversations];
 
 /** Each scene: what the last launch kept, what the core answers, how long to read, what must hold. */
@@ -332,7 +242,7 @@ const SCENES = {
         !Object.keys(seen).some((name) => name.includes("New work")),
         "the empty sidebar showed its rows",
       );
-      footerKept(seen);
+      footerKept(seen, ...FOOTER);
     },
     after: async (page) => {
       // Past every control of the welcome and back round, no key stops in the folded sidebar. WebKit
