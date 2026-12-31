@@ -1,3 +1,4 @@
+import type { DocumentFreshnessFindingSuspicion } from "./document-freshness-contract.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
@@ -12,16 +13,19 @@ import {
   type DocumentFreshnessAnswerReading,
 } from "./document-freshness-unanswered.js";
 import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
+import { canonicalJson } from "./integrity.js";
 
 /**
  * ADR-0716 section 5: which queued suspicions wait for the freshness stage, and what each one
  * names. `document-freshness-joined-suspicion.ts` decides which of them are still open.
  */
 
-type QueuedReason = QueuedDocumentFreshnessSuspicion["document"]["reasons"][number];
+type QueuedReason = Pick<DocumentFreshnessFindingSuspicion, "reason" | "target" | "via">;
 
 const pathTarget = (reason: QueuedReason): string | null =>
   reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
+
+const reasonPaths = (reason: QueuedReason) => [pathTarget(reason), reason.via];
 
 /** The path whose change is the reason, or null when the reason is not a change of one path. */
 function reasonChangedPath(reason: QueuedReason): string | null {
@@ -60,13 +64,25 @@ export function suspicionNamedPaths(
         (reason) =>
           documentFreshnessReasonAsks(reason.reason) && reasonChangedPath(reason) === null,
       )
-      .flatMap((reason) => [pathTarget(reason), reason.via]),
+      .flatMap(reasonPaths),
+  );
+}
+
+/**
+ * ADR-1164: names the evidence a reason brings into a question, or null when it asks nothing.
+ * Reasons with one name, such as two lines that name one file, bring no more than one of them.
+ */
+export function freshnessReasonEvidence(reason: QueuedReason): string | null {
+  if (!documentFreshnessReasonAsks(reason.reason)) return null;
+  const changed = reasonChangedPath(reason);
+  return canonicalJson(
+    changed === null ? { named: sortedPaths(reasonPaths(reason)) } : { changed },
   );
 }
 
 /** Every path a queued suspicion's reasons name, whether its change is evidence or not. */
 export const suspicionPaths = (queued: QueuedDocumentFreshnessSuspicion): string[] =>
-  sortedPaths(queued.document.reasons.flatMap((reason) => [pathTarget(reason), reason.via]));
+  sortedPaths(queued.document.reasons.flatMap(reasonPaths));
 
 /** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
 export interface DocumentFreshnessQueueHealth {

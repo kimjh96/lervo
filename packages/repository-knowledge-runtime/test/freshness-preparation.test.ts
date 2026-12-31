@@ -28,8 +28,8 @@ afterEach(async () => {
 });
 
 /** A finding of four pages, and the resident's reserved turns over it. */
-async function reservedTurns(maximumTokensPerDay = 150_000) {
-  const { f } = await pagedFinding(maximumTokensPerDay, (fixture) => void fixtures.push(fixture));
+async function reservedTurns(left = 150_000) {
+  const { f } = await pagedFinding(left, (fixture) => void fixtures.push(fixture));
   return turnsOver(f);
 }
 

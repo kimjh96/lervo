@@ -1,7 +1,7 @@
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
 import { derivedDocumentConcept } from "./current-document-concepts.js";
-import { replacedSources, type EditedSourcesInput } from "./edited-scan-sources.js";
+import { patchOrScan, replacedSources, type EditedSourcesInput } from "./edited-scan-sources.js";
 import { fileStamp } from "./file-stamp.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
@@ -12,7 +12,7 @@ import {
   replacedConceptReads,
   type KeptConceptRead,
 } from "./prepared-concept-reads.js";
-import type { PreparedCorpusKey } from "./prepared-corpus.js";
+import type { ChangedKeptCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
 import {
   judgedText,
   preparedKnowledgeEntry,
@@ -30,9 +30,12 @@ import {
   type StoredConcept,
 } from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
+import type { StoppedPatchReadings } from "./stopped-patch-readings.js";
 import type { KnowledgeFreshness } from "./types.js";
 
-interface PatchInput extends EditedSourcesInput {
+interface PatchInput extends Omit<EditedSourcesInput, "changes" | "readings"> {
+  kept: ChangedKeptCorpus;
+  readings: StoppedPatchReadings;
   store: { cache: PreparationCacheStore; key: PreparedCorpusKey };
   evidence?: SupplementalEvidenceUnits;
 }
@@ -43,24 +46,12 @@ interface PatchInput extends EditedSourcesInput {
  * and their entries made again, and every other entry is judged again only where it cites a unit
  * that moved.
  *
- * Null when the edit may change more than that. A failure to read or judge an input is null too:
- * the full preparation that follows reads the same inputs, meets the same failure, and reports it.
+ * Null when the edit may change more than that, or an input could not be read or judged.
  */
 export async function patchedPreparedCorpus(
   input: PatchInput,
 ): Promise<FreshPreparedCorpus | null> {
-  try {
-    return await patched(input);
-  } catch (error) {
-    if (input.signal?.aborted === true) throw input.signal.reason;
-    if (codedFailure(error)) return null;
-    throw error;
-  }
-}
-
-/** A failure this package or the filesystem names; anything else is a defect of the patch. */
-function codedFailure(error: unknown): boolean {
-  return error instanceof Error && "code" in error;
+  return patchOrScan(input.signal, () => patched(input));
 }
 
 async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
@@ -72,7 +63,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   );
   if (index === null) return null;
   await input.readings.load();
-  const replacements = await replacedSources(input, index);
+  const replacements = await replacedSources({ ...input, changes }, index);
   if (replacements === null) return null;
   signal?.throwIfAborted();
   const next = index.replacing(replacements);

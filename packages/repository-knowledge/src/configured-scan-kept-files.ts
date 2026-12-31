@@ -18,8 +18,8 @@ import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGenerations, type RecordedGenerations } from "./recorded-generations.js";
 import { layoutTextReader } from "./repository-layout-source-classification.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
-import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { repositoryScanFingerprintHolds } from "./scan-fingerprint.js";
+import { scanFollowingChanges } from "./scan-following-changes.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import { scannedBytesCheck } from "./scanned-bytes.js";
@@ -99,12 +99,12 @@ export async function scanConfiguredKeepingFiles(
   return settlingStoppedPreparation({ root, store }, async () => {
     const kept = new StoredDocumentFacts(await store.read("document-facts"));
     const readByAPlan = readByPlans(taxonomy);
-    const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
+    const { scan, unstoredScanCaches } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
-      (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
-    );
+      observations: new RepositoryScanObservations(Date.now),
+      needsText: (path, contentHash) => readByAPlan(path) || kept.needsText(path, contentHash),
+    });
     const { factsOf, snapshot } = kept.settle(scan.sources);
     const conceptFiles = new KeptConceptFiles(await store.read("concept-files"), root, Date.now);
     const preparedConcepts = await readConceptRegistry(root, conceptFiles).catch(() => undefined);
@@ -148,12 +148,12 @@ async function scanConfiguredUnattended(
   const { input } = await configuredScanInput(root, {});
   const store = new PreparationCacheStore(root, Date.now);
   return settlingStoppedPreparation({ root, store }, async () => {
-    const { scan, fingerprint } = await scanKeepingFileCaches(
+    const { scan, fingerprint } = await scanFollowingChanges({
       input,
       store,
-      new RepositoryScanObservations(Date.now),
+      observations: new RepositoryScanObservations(Date.now),
       needsText,
-    );
+    });
     return {
       policy: input.policy,
       scan,
