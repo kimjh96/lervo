@@ -21,7 +21,11 @@ vi.mock("../src/file-placement.js", async (original) => {
   return { ...real, moveAside: move(real.moveAside), placeIfFree: move(real.placeIfFree) };
 });
 
-import { applyKnowledgeMigrationPlan, createKnowledgeMigrationPlan } from "../src/index.js";
+import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
+  keptStructuralWriteFolders,
+} from "../src/index.js";
 import { sha256 } from "../src/integrity.js";
 import { replacesOnlyLervoBytes } from "../src/knowledge-build-state.js";
 import { recordedGeneratedKnowledgePaths } from "../src/recorded-generations.js";
@@ -207,8 +211,10 @@ it("keeps the folder of a killed write that holds a person's save", async () => 
   const root = await copyOfBase();
   const folder = await killedWrite(root, 3);
   const [aside] = await readdir(resolve(folder, "aside"));
+  expect(await keptStructuralWriteFolders(root)).toEqual([]);
   await writeFile(resolve(folder, "aside", aside!), SAVED);
   await write(root);
+  expect(await keptStructuralWriteFolders(root)).toEqual([relative(root, folder)]);
   expect(await readFile(resolve(folder, "aside", aside!), "utf8")).toBe(SAVED);
 });
 
@@ -225,4 +231,5 @@ it("deletes a folder without a record, and keeps one that runs or cannot be read
   expect((await writeFolders(root)).sort()).toEqual(
     [running, unreadable].map((folder) => basename(folder)).sort(),
   );
+  expect(await keptStructuralWriteFolders(root)).toEqual([relative(root, unreadable)]);
 });

@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { registerAgent } from "@lervo/agent-workforce";
@@ -22,6 +23,7 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { requestDecisionComparisons } from "../src/decision-comparison-checkout.js";
+import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import {
   resolveCommandRoots,
@@ -182,6 +184,26 @@ describe.skipIf(process.platform === "win32")("a linked worktree Git does not an
     );
     expect(fetch.answer).toBe("");
     expect(fetch.said).toContain("every_reply_rules_unread");
+  });
+
+  // A hook ends within its own limit; a command that somebody waits for gives a slow Git more time.
+  it.each([
+    ["hook", (cwd: string) => hook(cwd, { hook_event_name: "UserPromptSubmit", prompt: "words" })],
+    [
+      "Git hook",
+      (cwd: string) =>
+        runKnowledgeGate(["--action", "commit"], { cwd, stdout: () => {}, stderr: () => {} }),
+    ],
+  ])("a %s stops a Git that a command would still wait for", async (_, ask) => {
+    const { main, worktree } = await repository();
+    const log = join(await temporaryDirectory(), "log");
+    const whereIsIt = `case "$*" in *--git-common-dir*) echo asked >> ${log}; /bin/sleep 5; echo answered >> ${log};; esac`;
+    await gitThat(`${whereIsIt}\nexit 128`, main);
+    await ask(worktree);
+    await delay(5_000);
+    const said = await readFile(log, "utf8");
+    expect(said).toContain("asked");
+    expect(said).not.toContain("answered");
   });
 
   it("says that the checks of a turn's end did not run, instead of passing them", async () => {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_35b1b784b20eff51be0cea46"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A command other than a hook waits up to 15 seconds for a slow Git instead of refusing after 2. Lervo no longer stops the Git that sets core.bare back, which could leave .git/config.lock behind."
