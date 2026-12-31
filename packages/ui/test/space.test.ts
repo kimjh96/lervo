@@ -117,6 +117,17 @@ describe("space motion", () => {
     }
   });
 
+  it("holds a space that already has its new size while old content would lay out larger", () => {
+    vi.stubGlobal("getComputedStyle", () => ({ boxSizing: "border-box", width: "90px" }));
+    const same = { axis: "inline", from: 54, duration: 160 } as const;
+    const larger = element(90);
+    expect(moveSpace(larger.element, { ...same, to: 54, hold: true })).not.toBeNull();
+    expect([...larger.style]).toEqual([["overflow-x", "clip"]]);
+    expect(moveSpace(element(90).element, { ...same, to: 54, hold: false })).toBeNull();
+    // Nothing to hold: the place lays out at that size by itself.
+    expect(moveSpace(element(90).element, { ...same, from: 90, to: 90, hold: true })).toBeNull();
+  });
+
   it("keeps the width of what a line's place holds until the move ends", () => {
     const place = element();
     const words = element(120);

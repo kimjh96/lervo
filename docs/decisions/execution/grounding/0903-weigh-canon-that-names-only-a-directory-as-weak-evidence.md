@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0556](0556-rank-canonical-documents-that-name-the-task-paths-first.md) (which documents come first)
+Amended by: [ADR-0929](0929-find-every-document-a-query-names-however-long-it-is.md)
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) decision 8 (nearest level), [ADR-0550](0550-measure-find-on-terminal-turns-and-replay-past-changes.md) (replay)
 
 ## Context

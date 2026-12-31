@@ -6,13 +6,16 @@ import { queryReadsHold, type KnowledgeReadObservation } from "./query-read-obse
 import {
   repositoryScanChanged,
   repositoryScanFingerprintChanges,
-  restoredRepositoryScanFingerprint,
-  storedRepositoryScanFingerprint,
+  repositoryScanFingerprintRacy,
   type RepositoryScanChanges,
   type RepositoryScanFingerprint,
-  type StoredRepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
+import {
+  restoredRepositoryScanFingerprint,
+  storedRepositoryScanFingerprint,
+  type StoredRepositoryScanFingerprint,
+} from "./stored-scan-fingerprint.js";
 import type {
   EvidenceConsultation,
   SupplementalEvidenceUnits,
@@ -23,7 +26,7 @@ import type {
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 4;
+const PREPARED_CORPUS_SCHEMA_VERSION = 5;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<
@@ -120,7 +123,7 @@ export async function keptPreparedCorpus(input: {
   if (witness === null || !evidenceHolds(witness.evidence, input.evidence)) return null;
   const [readsHold, changes] = await Promise.all([
     queryReadsHold(witness.reads, input.signal),
-    // A stored fingerprint names no racy file, so no bytes are ever judged.
+    // This witness names no racy file, so no bytes are ever judged.
     repositoryScanFingerprintChanges(
       restoredRepositoryScanFingerprint(witness.fingerprint, input.policy),
       () => false,
@@ -173,9 +176,9 @@ export function preparedCorpusWitness(input: {
   reads: KnowledgeReadObservation | null;
   evidence: EvidenceConsultation | null;
 }): [PreparationCacheName, KeyedPreparationProjection] | null {
-  const fingerprint =
-    input.fingerprint === null ? null : storedRepositoryScanFingerprint(input.fingerprint);
-  if (fingerprint === null || input.reads === null || !input.reads.exact) return null;
+  const { fingerprint } = input;
+  if (fingerprint === null || repositoryScanFingerprintRacy(fingerprint)) return null;
+  if (input.reads === null || !input.reads.exact) return null;
   const entries: WitnessedEntry[] = [];
   for (const [read, judgment] of input.entries) {
     if (read === undefined) return null;
@@ -185,7 +188,7 @@ export function preparedCorpusWitness(input: {
   const witness: PreparedCorpusWitness = {
     schemaVersion: PREPARED_CORPUS_SCHEMA_VERSION,
     ...input.key,
-    fingerprint,
+    fingerprint: storedRepositoryScanFingerprint(fingerprint),
     reads: { directories: input.reads.directories, files: input.reads.files },
     evidence: input.evidence,
     corpus,

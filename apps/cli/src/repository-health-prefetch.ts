@@ -12,6 +12,7 @@ import {
   readConvergenceOwnerFence,
   reobserveConvergence,
 } from "@lervo/repository-knowledge-runtime";
+import type { CapturedMoment } from "./inspected-moment.js";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
 import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-attention.js";
@@ -58,8 +59,8 @@ async function state<T>(root: string, path: string): Promise<T | null> {
 
 /** What one prefetch captured, and the step after publication that failed, if one did. */
 export interface RepositoryHealthPrefetch {
-  /** The repository revision the prefetch captured, so a caller reuses that one walk. */
-  readonly revision: string;
+  /** The repository as the prefetch captured it, so a caller reuses that one walk. */
+  readonly repository: CapturedMoment;
   /**
    * The record of unshown stops when it could not be written (ADR-0852 decision 7). The steps
    * after it ran anyway; the caller reports it once its own steps are under way. Null otherwise.
@@ -85,7 +86,7 @@ export async function prefetchRepositoryHealth(
       unknownRepositoryHealth(snapshot.revision, now, "event_store_missing"),
       generation,
     );
-    return { revision: snapshot.revision, failure: null };
+    return { repository: snapshot, failure: null };
   }
   const storage = await openReadOnlyProjectStorage(root);
   let failure: Error | null = null;
@@ -203,7 +204,7 @@ export async function prefetchRepositoryHealth(
   } finally {
     await storage.close();
   }
-  return { revision: snapshot.revision, failure };
+  return { repository: snapshot, failure };
 }
 
 async function refreshLearnedNotice(root: string, now: Date): Promise<void> {

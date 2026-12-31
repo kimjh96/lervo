@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_de6e7e4944df0864f1b4cc6a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": 'Redact a password or token in a failed check''s output also when it stands behind another name, as in "Error: password=...", or its name is in quotes.'

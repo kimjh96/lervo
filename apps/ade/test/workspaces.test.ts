@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   bindWorkspaces,
+  notePainted,
   reloadWorkspaces,
   restoreWorkspaces,
 } from "../src/features/workspaces/model/controller";
@@ -114,6 +115,7 @@ beforeEach(() => {
     selected: null,
     loaded: false,
     cached: false,
+    painted: false,
     arrived: new Set(),
     listFailure: null,
   });
@@ -246,6 +248,7 @@ describe("lists that change outside the app", () => {
     bind(host);
     await flush();
     expect(useWorkspaceStore.getState().workspaces).toEqual([retired, kept]);
+    notePainted();
 
     answers["workspace.list"] = { workspaces: [kept] };
     host.emit(changed("workspaces"));
@@ -358,6 +361,7 @@ describe("reloading the lists", () => {
           ),
       } as unknown as ApplicationCommands;
       await reloadWorkspaces(commands);
+      notePainted();
       listed = [workspace("b", "web", "2026-11-23T02:00:00Z"), ...listed];
       await reloadWorkspaces(commands);
       expect([...useWorkspaceStore.getState().arrived]).toEqual(["b"]);
@@ -396,7 +400,21 @@ describe("the lists kept from the last launch", () => {
     expect(cache.saved).toEqual([{ workspaces: listed([session]), repositories }]);
   });
 
-  it("show at once, then the core's answer replaces them, is kept, and arrives nothing", async () => {
+  it("on screen, move only by what the core's answer changes", async () => {
+    const stays = workspace("a", "web", "2026-11-23T01:00:00Z");
+    const gone = workspace("gone", "web", "2026-11-22T01:00:00Z");
+    const cache = keptLists({ workspaces: [stays, gone], repositories });
+    restoreWorkspaces(cache);
+    notePainted();
+    const host = await connected({
+      "workspace.list": { workspaces: [workspace("b", "web", "2026-11-24T01:00:00Z"), stays] },
+      "repository.list": { repositories },
+    });
+    await reloadWorkspaces(host.commands, cache);
+    expect([...useWorkspaceStore.getState().arrived]).toEqual(["b"]);
+  });
+
+  it("not on screen yet, give way to the core's answer, which is kept and arrives nothing", async () => {
     const kept = [workspace("a", "web", "2026-11-23T01:00:00Z")];
     const cache = keptLists({ workspaces: kept, repositories });
     restoreWorkspaces(cache);
@@ -415,7 +433,7 @@ describe("the lists kept from the last launch", () => {
     await reloadWorkspaces(host.commands, cache);
     const store = useWorkspaceStore.getState();
     expect(store).toMatchObject({ workspaces: answered, cached: false, loaded: true });
-    // "b" appeared while the app was closed, not while the user watched.
+    // Nobody saw the list without "b", so it stands from the first frame.
     expect(store.arrived.size).toBe(0);
     expect(cache.saved).toEqual([{ workspaces: answered, repositories }]);
   });

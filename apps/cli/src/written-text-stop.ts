@@ -69,5 +69,5 @@ export async function writtenTextAtStop(
     ),
   );
   for (const { passing, ...checkout } of checkouts.values())
-    void startWrittenCheck(Promise.resolve(checkout), { ...session, passing }, openAsk);
+    void startWrittenCheck(Promise.resolve(checkout), { ...session, passing }, openAsk, io.stderr);
 }

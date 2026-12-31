@@ -9,6 +9,7 @@ mod files;
 mod host_link;
 mod host_program;
 mod inbox;
+mod late_lines;
 mod login_path;
 mod material;
 mod measure;
@@ -55,6 +56,7 @@ fn main() -> ExitCode {
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
         .manage(view_moves::ViewMoveLog::new(Layout::for_user()))
+        .manage(late_lines::LateLineLog::new(Layout::for_user()))
         .manage(scroll_record::ScrollRecord::new(Layout::for_user()))
         .manage(measurement.clone())
         .manage(focus)
@@ -90,6 +92,7 @@ fn main() -> ExitCode {
             files::reveal_file,
             files::open_folder,
             view_moves::record_view_moves,
+            late_lines::record_late_lines,
             scroll_record::page_scroll_limits,
             scroll_record::record_page_scroll
         ])

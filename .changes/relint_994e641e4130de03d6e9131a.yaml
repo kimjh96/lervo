@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_994e641e4130de03d6e9131a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo no longer reads each agent turn again to record what followed a lesson. Nothing read those records, and the checks they held were always wrong. Records that a store already holds stay readable."

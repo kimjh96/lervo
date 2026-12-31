@@ -90,7 +90,9 @@ async function observedWhileStanding(
     ...options,
     refreshHealth: async (movedAt) => {
       const stood = standing();
-      const { revision } = await prefetchRepositoryHealth(root, movedAt);
+      const {
+        repository: { revision },
+      } = await prefetchRepositoryHealth(root, movedAt);
       if (stood === null || Date.now() - stood < 100) return;
       const { measures } = await readRepositoryHealth({
         root,
