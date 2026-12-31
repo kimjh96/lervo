@@ -185,6 +185,7 @@ it("leaves for attention what it could not store, until a later try stores it (A
     "document-revisions",
     "file-reads",
     "source-units",
+    "staleness-judgments",
   ];
   const folder = resolve(root, PREPARATION_CACHE_DIRECTORY);
   await mkdir(dirname(folder), { recursive: true });
