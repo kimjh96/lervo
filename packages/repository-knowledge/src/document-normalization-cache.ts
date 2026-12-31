@@ -13,6 +13,9 @@ import type {
   RepositoryDocumentNormalizationCompiler,
 } from "./document-normalization.js";
 
+const CACHE_DIRECTORY = ".lervo/state/knowledge/normalization-shards";
+/** Holds only answers being written, and those whose writer was stopped. */
+const STAGING_DIRECTORY = `${CACHE_DIRECTORY}/staged`;
 const MAX_SHARD_CACHE_BYTES = 4 * 1024 * 1024;
 
 export function createDocumentNormalizationShardCache(input: {
@@ -40,11 +43,7 @@ export function createDocumentNormalizationShardCache(input: {
   const cacheId = (envelope: DocumentNormalizationEnvelope): string =>
     stableId("knormcache", cacheInput(envelope));
   const cachePath = (envelope: DocumentNormalizationEnvelope): string =>
-    shardedKnowledgeArtifactPath(
-      ".lervo/state/knowledge/normalization-shards",
-      cacheId(envelope),
-      "json",
-    );
+    shardedKnowledgeArtifactPath(CACHE_DIRECTORY, cacheId(envelope), "json");
   return {
     async load(envelope) {
       try {
@@ -75,12 +74,12 @@ export function createDocumentNormalizationShardCache(input: {
           "knowledge_source_limit_exceeded",
           "A document normalization shard cache exceeds the artifact limit.",
         );
-      const shard = dirname(absolute);
-      await mkdir(shard, { recursive: true, mode: 0o700 });
-      // A stopped write is made again in this folder, which holds one in 256 of the answers.
-      await removeAbandonedStagedFiles(shard);
+      const stagingDirectory = resolve(root, STAGING_DIRECTORY);
+      await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
+      await mkdir(stagingDirectory, { recursive: true, mode: 0o700 });
+      await removeAbandonedStagedFiles(stagingDirectory);
       // An answer is asked for only when none stands here that can be taken, so this one replaces it.
-      await replaceFile(absolute, bytes);
+      await replaceFile(absolute, bytes, { stagingDirectory });
     },
   };
 }

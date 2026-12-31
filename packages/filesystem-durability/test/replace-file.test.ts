@@ -39,6 +39,22 @@ it("replaces a file whole, owner-only by default, and leaves no temporary file",
   expect(await readdir(root)).toEqual(["state.json"]);
 });
 
+it("writes the temporary file in the folder it is given, and nowhere else", async () => {
+  const root = await directory();
+  const path = resolve(root, "state.json");
+  const stagingDirectory = resolve(root, "staged");
+  await writeFile(path, "old\n");
+  await expect(replaceFile(path, "new\n", { stagingDirectory })).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect(await readFile(path, "utf8")).toBe("old\n");
+  await mkdir(stagingDirectory);
+  await replaceFile(path, "new\n", { stagingDirectory });
+  expect(await readFile(path, "utf8")).toBe("new\n");
+  expect((await readdir(root)).sort()).toEqual(["staged", "state.json"]);
+  expect(await readdir(stagingDirectory)).toEqual([]);
+});
+
 it("creates a missing file with the requested mode, whatever the process mask", async () => {
   const root = await directory();
   const path = resolve(root, "fresh.bin");

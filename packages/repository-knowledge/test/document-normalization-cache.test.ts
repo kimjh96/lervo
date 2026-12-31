@@ -63,12 +63,13 @@ it("replaces an answer that a stopped write cut off, wherever it was cut", async
   expect(await files()).toEqual([path]);
 });
 
-it("clears what a writer that has ended left beside the answer, and no other writer's", async () => {
+it("clears what a writer that has ended left half written, and no other writer's", async () => {
   const { files, cache } = await emptyCache();
   await cache.store(envelope, answer("whole"));
   const [path] = await files();
+  const staged = join(dirname(path!), "..", "staged");
   const stagedBy = (processId: number) =>
-    join(dirname(path!), `.${basename(path!)}.${processId}.${randomUUID()}.tmp`);
+    join(staged, `.${basename(path!)}.${processId}.${randomUUID()}.tmp`);
   const running = stagedBy(process.pid);
   await writeFile(running, "half");
   await writeFile(stagedBy(spawnSync(process.execPath, ["--version"]).pid), "half");

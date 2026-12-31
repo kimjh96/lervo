@@ -15,6 +15,11 @@ export interface ReplaceFileOptions {
    * something else at the rename, nothing is replaced, so an edit made meanwhile stays.
    */
   expected?: string | null;
+  /**
+   * An existing folder on the same volume for the temporary file, beside `path` by default. A folder
+   * that holds nothing else can be swept beside a write, however many files stand beside `path`.
+   */
+  stagingDirectory?: string;
   platform?: NodeJS.Platform;
 }
 
@@ -31,7 +36,7 @@ function holds(path: string, expected: string | null): boolean {
 
 /**
  * Replaces `path` with `content` so a reader sees the old bytes or the new, never a mix: the
- * content goes to a hidden temporary file beside it, is synced, and is renamed over `path`; the
+ * content goes to a hidden temporary file, is synced, and is renamed over `path`; the
  * directory is then synced. A failure leaves `path` as it was and removes the temporary file.
  * Returns whether it replaced the file: false only when `expected` is given and no longer holds.
  */
@@ -41,7 +46,7 @@ export async function replaceFile(
   options: ReplaceFileOptions = {},
 ): Promise<boolean> {
   const mode = options.mode ?? 0o600;
-  const temporary = stagedPath(path);
+  const temporary = stagedPath(path, options.stagingDirectory);
   let renamed = false;
   try {
     const handle = await open(
