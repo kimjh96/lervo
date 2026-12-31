@@ -102,6 +102,18 @@ lervo work wait <item> --run -- node scripts/quality/repeat-tests.mjs <test file
 - **`--build`** builds the workspace first, for a test that reads `dist`. That takes about three minutes more.
 - **Where it is.** `.github/workflows/repeat-tests.yml` is the job, `scripts/quality/repeat-tests-run.mjs` its script, and `scripts/quality/lib/repeat-tests-vitest.mjs` one run of Vitest in it. `scripts/quality/lib/repeat-tests-contract.mjs` holds the limits, `scripts/quality/lib/repeat-tests-turn.mjs` says when a request may start, `scripts/quality/lib/repeat-tests-change.mjs` reads the difference it sends, and `scripts/quality/lib/repeat-tests-text.mjs` holds every word it says.
 
+## Try the removable parts of a change
+
+`node scripts/quality/untried-parts.mjs` lists the parts of a change that no test noticed when they were taken out ([ADR-1090](../decisions/foundation/1090-try-every-removable-part-of-a-change-before-its-review.md)). It runs on CI by the workflow and the turn above:
+
+```sh
+lervo work wait <item> --run -- node scripts/quality/untried-parts.mjs [--path <part of a path>]... [--minutes <n>]
+```
+
+- **What it tries.** What the checkout changed since it left `origin/main`, or `--base`, with changes that are not committed. A new file needs `git add` first; the command names the ones it does not send.
+- **What it answers.** The parts tried, left, and not tried, and the system it ran on. It ends with 2 when CI gave no list, and says why.
+- **When CI has no turn within 60 minutes**, or `--within`, nothing was tried. Ask again, or add `--here` to run it on this Mac. Use `--here` also for one or two parts you are working on; a file or a whole change goes to CI.
+
 ## Files a run writes
 
 macOS keeps each new file in the memory of its file event service, `fseventsd`. After a long uptime the service frees none of them, and it reached 8.5 GB on 2026-12-30 (`pli_75ac40ee`). The defect is Apple's, but tests write most of the new files on a Mac that agents work on. A run therefore does not write again what an earlier run wrote.

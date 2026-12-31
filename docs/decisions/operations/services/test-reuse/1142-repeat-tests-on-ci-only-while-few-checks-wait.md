@@ -27,19 +27,20 @@ The day was replayed with repetitions of 10 minutes added, one at a time. The mo
 3. **One at a time, for at most 10 minutes of tests.** The workflow's concurrency group holds this even when two requests start together, and drops none. What the limit cuts off is said as not run, and the command then ends with 2, not 0.
 4. **It runs on macOS,** the system the repetitions ran on before, so a failure that depends on it can still appear. The answer names the system, which the runner itself reports.
 5. **Nothing stops a repetition on the Mac.** One run of a changed file and one run of a group stay there. The guide says when to use CI.
+6. **A trial of removable parts takes the same turn.** `scripts/quality/untried-parts.mjs` asks this workflow by default ([ADR-1090](../../../foundation/1090-try-every-removable-part-of-a-change-before-its-review.md)). It counts as one of the requests that run one at a time, tries parts for at most 20 minutes, and waits 60 minutes for its turn unless `--within` says otherwise.
 
 Not taken: starting always, for the 11 minutes it adds to a check; starting only when nothing waits, because half of 100 would not start within four hours; a self-hosted runner, which would be this Mac again.
 
 ## Consequences
 
 - **A check can wait longer.** The model says 4 to 6 minutes on a full day, and it is a model. The work record compares a day before and after. When the median passed Code quality run is more than 7 minutes longer than on the day before, beside a similar number of runs, the limit goes from 10 waiting checks to 0.
-- **On a full day a repetition can wait for hours, and with 100 a day one in four would not start.** Its agent knows that from the output and can run it as a Lervo wait.
-- **A request that ends early leaves its run.** It holds the runner for 25 minutes at most.
+- **On a full day a repetition can wait for hours, and with 100 a day one in four would not start.** Its agent knows that from the output and can run it as a Lervo wait. Trials add to this. In the day to 2026-12-30T23:30Z at most 10 checks waited in 2.1 of 24 hours, which holds about 16 trials of 8 minutes, and 96 were run. On 2026-12-31 at 12:52 KST, with 10 pull requests open, none waited. So how many trials CI takes depends on how many pull requests are open, and the rest run with `--here`.
+- **A request that ends early leaves its run.** It holds the runner for 25 minutes at most, and a trial for 45.
 - **The order between requests is not kept.** Whichever looks first after the last one ended starts.
 - **API calls.** A look took 11 calls while 38 jobs waited, so a waiting request spends about 330 an hour of the 5,000 of the login of `gh`, which landings and all agents share. Fifteen requests at once would spend them all, so each stops looking below 2,000 and says so. While another repetition runs, a look takes one.
 - **The runs and their inputs are public,** as the repository is. Untracked files other than the named tests are not sent, and the command names them.
 - **Failures that need Linux are not looked for.** One request is recorded: on 2026-12-31, 16 passes on macOS ([run 52881896429](https://github.com/kimjh96/lervo/actions/runs/52881896429)) were reported as passes on Linux for a test that fails only there (`pli_520f3cc2295e4bb5f95780f2`, `pli_bb90c62a411389ca82da7fb5`). The cause was that the answer said only "CI", so the answer now names the system. A choice of system is not added for one request: a Linux repetition takes a runner of the kind that checks wait for, and the Tests job runs each changed test file on Linux once a run. A second failure that only repetitions on Linux can show reopens this.
-- **Rollback.** Delete the workflow and the command. Nothing else reads them.
+- **Rollback.** Delete the workflow and the command, and make `--here` the only way of `untried-parts.mjs`. Nothing else reads them.
 
 ## Verification
 

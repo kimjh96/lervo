@@ -19,6 +19,10 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { gitIn } from "../lib/changed-lines.mjs";
+import { checkoutGit } from "../lib/ci-request-login.mjs";
+import { readTrial } from "../lib/parts-request.mjs";
+import { packPatch, readChange } from "../lib/repeat-tests-change.mjs";
+import { RESULT_FILE } from "../lib/repeat-tests-contract.mjs";
 
 const REPOSITORY = resolve(import.meta.dirname, "../../..");
 const confines = process.platform === "darwin";
@@ -87,7 +91,7 @@ afterEach(() => rm(place, { recursive: true, force: true }));
 
 const command = () => [
   process.execPath,
-  [join(root, "scripts/quality/untried-parts.mjs"), "--base", "main"],
+  [join(root, "scripts/quality/untried-parts.mjs"), "--base", "main", "--here"],
 ];
 const options = () => ({ env: { ...process.env, TMPDIR: temporary } });
 const run = (...args) => {
@@ -135,4 +139,71 @@ it.runIf(!confines)("tries nothing where the system does not confine a trial", a
 
 it("takes a time limit above nothing", async () => {
   await expect(run("--minutes", "0")).rejects.toThrow("untried_parts_minutes_invalid");
+  await expect(run("--within", "none")).rejects.toThrow("untried_parts_within_invalid");
 });
+
+it("asks CI unless it is told to run here, and tries nothing when it cannot ask", async () => {
+  const programs = join(place, "programs");
+  await mkdir(programs);
+  await writeFile(join(programs, "gh"), '#!/bin/sh\necho "$@" >> "$0.asked"\nexit 1\n', {
+    mode: 0o755,
+  });
+  const [program, own] = command();
+  const env = { ...options().env, PATH: `${programs}:${process.env.PATH}` };
+  const asked = promisify(execFile)(program, own.slice(0, -1), { env });
+  await expect(asked).rejects.toMatchObject({
+    code: 2,
+    stdout: expect.stringMatching(/^repeat_no_result: .*gh repo view/u),
+  });
+  expect(await readFile(join(programs, "gh.asked"), "utf8")).toMatch(/^repo view/u);
+  expect(await readdir(temporary)).toEqual([]);
+});
+
+it.runIf(confines)(
+  "tries on a runner what the checkout holds but Git was never pushed",
+  async () => {
+    const origin = join(place, "origin");
+    const git = gitIn(root);
+    await git("clone", "-q", "--bare", root, origin);
+    await git("remote", "add", "origin", origin);
+    await git("fetch", "-q", "origin");
+    // A new file with a part no test notices, committed here only.
+    await write(
+      "src/twice.mjs",
+      'export function twice(n, log) {\n  log("called");\n  return n * 2;\n}\n',
+    );
+    await write(
+      "src/twice.test.mjs",
+      'import { expect, it } from "vitest";\nimport { twice } from "./twice.mjs";\nit("doubles", () => expect(twice(2, () => {})).toBe(4));\n',
+    );
+    await git("add", "-A");
+    const change = readChange({ git: checkoutGit(root), files: [] });
+    const runner = join(place, "runner");
+    await git("clone", "-q", origin, runner);
+    await gitIn(runner)("checkout", "-q", change.base);
+    await symlink(join(REPOSITORY, "node_modules"), join(runner, "node_modules"));
+    const results = join(place, "results");
+    const step = (name) =>
+      promisify(execFile)(
+        process.execPath,
+        [join(REPOSITORY, "scripts/quality/repeat-tests-run.mjs"), name],
+        {
+          cwd: runner,
+          env: {
+            ...options().env,
+            REQUEST_BASE: change.base,
+            REQUEST_PATCH: packPatch(change.patch),
+            REQUEST_TRIAL: JSON.stringify({ since: change.base, minutes: 5, paths: ["src/"] }),
+            RESULT_DIRECTORY: results,
+            RUNNER_OS: "macOS",
+          },
+        },
+      );
+    await step("apply");
+    await step("try");
+    const read = readTrial(JSON.parse(await readFile(join(results, RESULT_FILE), "utf8")));
+    expect(read.exitCode).toBe(0);
+    expect(read.text).toMatch(/src\/twice\.mjs:2 .*log\("called"\)/u);
+    expect(read.text).toContain(`Tried on macOS in CI. Commit ${change.base}`);
+  },
+);

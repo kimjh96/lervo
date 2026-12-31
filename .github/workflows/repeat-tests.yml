@@ -1,9 +1,9 @@
 name: Repeat tests
 run-name: ${{ inputs.title }}
 
-# Runs test files of an agent's checkout again and again, so that the owner's Mac does not
-# (ADR-1142). `scripts/quality/repeat-tests.mjs` starts it when few checks wait for a runner, and
-# reads its result. It decides nothing about a pull request.
+# Runs test files of an agent's checkout again and again, or tries the removable parts of its change
+# (ADR-1090), so that the owner's Mac does not (ADR-1142). `scripts/quality/repeat-tests.mjs` and
+# `scripts/quality/untried-parts.mjs` start it when few checks wait for a runner, and read its result. It decides nothing about a pull request.
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ on:
         type: string
         required: false
       files:
-        description: Test files, as a JSON list
+        description: Test files, as a JSON list; empty for a trial
         type: string
         required: true
       times:
@@ -31,6 +31,10 @@ on:
         description: Build the workspace first
         type: boolean
         default: false
+      trial:
+        description: A trial of removable parts, as JSON; empty for a repetition
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -53,7 +57,8 @@ jobs:
     name: Repeat tests
     # The kind of computer the tests were repeated on before.
     runs-on: macos-15
-    timeout-minutes: 25
+    # The longest trial takes 20 minutes, and the file it is at then goes on to its end.
+    timeout-minutes: ${{ inputs.trial != '' && 45 || 25 }}
     steps:
       # The scripts are main's, since the checkout under test can be older than they are.
       - name: Check out the scripts
@@ -92,7 +97,19 @@ jobs:
       - name: Build the workspace
         if: inputs.build
         run: pnpm build
+      # A trial may write nothing in the checkout, where its tests would otherwise make these.
+      - name: Generate the validators
+        if: inputs.trial != ''
+        run: node packages/schemas/scripts/generate-validators.mjs
+      - name: Try the parts
+        if: inputs.trial != ''
+        env:
+          REQUEST_BASE: ${{ inputs.base }}
+          REQUEST_TRIAL: ${{ inputs.trial }}
+          RESULT_DIRECTORY: ${{ runner.temp }}/repeat-tests-result
+        run: node "${RUNNER_TEMP}/repeat-tests/repeat-tests-run.mjs" try
       - name: Repeat the tests
+        if: inputs.trial == ''
         env:
           REQUEST_BASE: ${{ inputs.base }}
           REQUEST_FILES: ${{ inputs.files }}
