@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
@@ -59,6 +61,19 @@ it("replaces an answer that a stopped write cut off, wherever it was cut", async
     expect(await cache.load(envelope)).toEqual(answer("whole"));
   }
   expect(await files()).toEqual([path]);
+});
+
+it("clears what a writer that has ended left beside the answer, and no other writer's", async () => {
+  const { files, cache } = await emptyCache();
+  await cache.store(envelope, answer("whole"));
+  const [path] = await files();
+  const stagedBy = (processId: number) =>
+    join(dirname(path!), `.${basename(path!)}.${processId}.${randomUUID()}.tmp`);
+  const running = stagedBy(process.pid);
+  await writeFile(running, "half");
+  await writeFile(stagedBy(spawnSync(process.execPath, ["--version"]).pid), "half");
+  await cache.store(envelope, answer("whole"));
+  expect((await files()).sort()).toEqual([running, path].sort());
 });
 
 it("replaces a whole answer, which a caller asks for again only after refusing it", async () => {
