@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d58684f8cf6cc19e7f69dfea"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "On a busy Mac, the app's lists of agents and conversations come sooner: the process that answers them no longer waits its turn among the agents' checks."
