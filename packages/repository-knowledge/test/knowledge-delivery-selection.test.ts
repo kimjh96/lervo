@@ -689,3 +689,30 @@ describe("the form each rule of an answer arrived in (ADR-0853)", () => {
     expect(forms({ kind: "write", paths: ["apps/a.ts"] })).toEqual(["full", "counted", "counted"]);
   });
 });
+
+describe("the marks a long context keeps", () => {
+  const paths = rule("a", "scope:\n  paths:\n    - apps/**");
+  const read: KnowledgeDeliveryTrigger = { kind: "read", paths: ["apps/a.ts"] };
+  const after = (others: number) => {
+    const first = select([paths], read).session;
+    const marks = Object.fromEntries(
+      Array.from({ length: others }, (_, index) => [`memory_${index}`, "sha256:m"]),
+    );
+    const later = rule("b", "scope:\n  paths:\n    - docs/**");
+    return select(
+      [later],
+      { kind: "read", paths: ["docs/b.md"] },
+      { ...first, delivered: { ...first.delivered, ...marks } },
+    ).session;
+  };
+
+  it("does not give a rule again after the marks of a whole context at work", () => {
+    expect(select([paths], read, after(600)).selectedRuleIds).toEqual([]);
+  });
+
+  it("drops the oldest marks of a state that never empties", () => {
+    const session = after(5_000);
+    expect(Object.keys(session.delivered).length).toBeLessThan(5_000);
+    expect(select([paths], read, session).selectedRuleIds).toEqual([paths.ruleId]);
+  });
+});

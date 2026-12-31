@@ -72,3 +72,31 @@ it.each([
   expect((await stat(await stateFile())).mode & 0o777).toBe(0o600);
   expect((await read()).delivered).toEqual(DELIVERED.delivered);
 });
+
+it("reads back a state whose lists are all full", async () => {
+  const hash = `sha256:${"a".repeat(64)}`;
+  const marks = (count: number, suffix = "") =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        `memory_${String(index).padStart(24, "0")}${suffix}`,
+        hash,
+      ]),
+    );
+  const paths = (count: number) =>
+    Array.from({ length: count }, (_, index) => `${"folder/".repeat(12)}${index}.ts`);
+  const full: TerminalKnowledgeSession = {
+    ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+    delivered: marks(1_024),
+    memoryGivenBefore: marks(128),
+    memoryShown: marks(64),
+    redelivered: Object.fromEntries(
+      Object.keys(marks(256, `@${hash}`)).map((key) => [key, 3] as const),
+    ),
+    launchRules: { launchId: "launch", rules: marks(128) },
+    writtenPaths: paths(64),
+    lastWrittenPaths: paths(64),
+    governingToldPaths: paths(128),
+  };
+  await write(full);
+  expect(await read()).toEqual(full);
+});

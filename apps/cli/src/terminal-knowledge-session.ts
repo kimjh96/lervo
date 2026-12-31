@@ -12,6 +12,8 @@ import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-know
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  withDeliveryChanges,
+  type DeliveryChanges,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session-state.js";
 import {
@@ -25,6 +27,7 @@ export {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   filesLastWritten,
   withDeliveryChanges,
+  type DeliveryChanges,
   withWrittenPaths,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
@@ -33,7 +36,11 @@ export {
 } from "./terminal-knowledge-session-state.js";
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
-const MAXIMUM_BYTES = 64 * 1024;
+/**
+ * The most a state's file may hold. A larger one reads as empty, so all that its context was given
+ * would come again: it has room for the 1,024 marks a context keeps beside the state's other bounded lists.
+ */
+const MAXIMUM_BYTES = 256 * 1024;
 
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
@@ -208,7 +215,8 @@ export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
  * file already holds is not written. No lock is
  * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
  * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,
- * so an emptying is written as soon as the state is read (ADR-0989).
+ * so an emptying is written as soon as the state is read (ADR-0989). A hook that changes a state it
+ * read a while ago uses `mergeTerminalKnowledgeSession`.
  */
 export async function writeTerminalKnowledgeSession(
   root: string,
@@ -223,4 +231,32 @@ export async function writeTerminalKnowledgeSession(
   if (await holdsState(path, stored)) return;
   await replaceFile(path, stored, { mode: STATE_FILE_MODE, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
+}
+
+/**
+ * Writes only what changed between `before` and `after` into the state the file holds by now. The
+ * provider runs the hooks of calls it makes at once beside each other, so a hook that wrote back the
+ * whole state it read would take away the marks another made meanwhile.
+ */
+export async function mergeTerminalKnowledgeSession(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+  changes: DeliveryChanges,
+  subagentKey: string | null = null,
+): Promise<void> {
+  if (JSON.stringify(changes.before) === JSON.stringify(changes.after)) return;
+  const current = await readTerminalKnowledgeSession(
+    root,
+    provider,
+    providerSessionId,
+    subagentKey,
+  );
+  await writeTerminalKnowledgeSession(
+    root,
+    provider,
+    providerSessionId,
+    withDeliveryChanges(current, changes),
+    subagentKey,
+  );
 }
