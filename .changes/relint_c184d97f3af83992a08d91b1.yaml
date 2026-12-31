@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c184d97f3af83992a08d91b1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Nothing changes for you: the folders that Lervo's own tests prepare once and copy now keep their folder permissions, and refuse content that names the place they were prepared in."
