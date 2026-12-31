@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-08
 Amended by: [ADR-0522](0522-reuse-ci-verification-for-identical-content.md) (verification reuse for identical content), [ADR-0564](0564-prepare-the-release-inside-the-feature-pull-request.md) (one verification covers a prepared feature pull request), [ADR-0572](../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the build job checks or generates release metadata, and the shared build carries it), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (six test shards), [ADR-1162](merge-admission/1162-verify-the-distribution-before-a-release-candidate-exists.md) (every run whose pass reaches `main` checks the distribution, pending intent or not)
-Amends: [ADR-0470](0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (CI), [ADR-0221](../../release/packaging/0221-reviewed-cli-release-preparation.md) (release workflow)
+Amends: [ADR-0470](0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (CI), [ADR-0221](../../release/packaging/0221-reviewed-cli-release-preparation.md) (release workflow), [ADR-0085](../../distribution/0085-installed-cli-smoke-boundary.md) (`smoke:built-cli` uses the shared build instead of building the workspace)
 
 ## Context and authority
 

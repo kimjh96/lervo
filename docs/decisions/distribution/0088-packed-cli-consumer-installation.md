@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-20
+- Amends: [ADR-0087](0087-single-bundle-cli-deployment-unit.md) (the public dependencies are four pinned ones, not the Claude Agent SDK alone; it stays the only external import)
 
 ## Context
 
