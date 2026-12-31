@@ -20,10 +20,8 @@ import {
   evaluateCurrentRepositoryDocumentLayout,
 } from "./document-layout-enforcement.js";
 import { inspectRepositoryDocumentRewriters } from "./document-rewriter-adapters.js";
-import {
-  gitDocumentStalenessPort,
-  type DocumentStalenessGitPort,
-} from "./document-staleness-git.js";
+import { gitDocumentStalenessPort } from "./document-staleness-git.js";
+import type { JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
 import type { LintRelationWeb } from "./document-unconnected-lint.js";
@@ -466,7 +464,7 @@ export type RepositoryKnowledgeLintOptions = {
    */
   preparationCache?: LintPreparationCache;
   /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
-  stalenessGit?: DocumentStalenessGitPort;
+  stalenessGit?: JudgedStalenessGit;
   /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
   documentFacts?: DocumentTextFactsReader;
   /** The concept registry as the caller just read it; without it the lint reads every file. */
@@ -512,7 +510,7 @@ export async function lintRepositoryKnowledge(
 async function lintRepositoryOnce(
   root: string,
   options: RepositoryKnowledgeLintOptions,
-  stalenessGit: DocumentStalenessGitPort,
+  stalenessGit: JudgedStalenessGit,
   store?: PreparationCacheStore,
 ): Promise<KnowledgeLintResult> {
   await assertNoKnowledgeMaterializationTransaction({

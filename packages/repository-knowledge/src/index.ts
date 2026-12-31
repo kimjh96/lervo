@@ -249,10 +249,8 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
-export type {
-  DocumentStalenessFinding,
-  DocumentStalenessReport,
-} from "./document-staleness-evaluation.js";
+export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
+export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
   documentStalenessStatePath,
   readRecordedDocumentStalenessReport,
