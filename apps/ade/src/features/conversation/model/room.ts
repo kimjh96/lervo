@@ -2,6 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { hasRow, withRows } from "./row-begins";
+import type { WindowItem } from "./row-names";
 import type { ConversationWindow } from "./window";
 
 /** An agent that joined the conversation, and what its own session holds. */
@@ -20,14 +21,16 @@ export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
 export type LaneItems = WeakMap<ConversationItem, ConversationItem>;
 
 /**
- * A joined agent's item under the name the timeline gives it, which carries its session. It stays
- * the same object while the session's item does, so its row is not drawn again for what arrives.
+ * A joined agent's item under the names the timeline gives it and its row, which carry its session:
+ * each session counts its own items and its own index's moves. It stays the same object while the
+ * session's item does, so its row is not drawn again for what arrives.
  */
-function laneItem(named: LaneItems, sessionId: string, item: ConversationItem): ConversationItem {
+function laneItem(named: LaneItems, sessionId: string, item: WindowItem): ConversationItem {
   const itemId = `${sessionId}:${item.itemId}`;
   const known = named.get(item);
   if (known?.itemId === itemId) return known;
-  const made = { ...item, itemId };
+  const row = item.rowId === undefined ? {} : { rowId: `${sessionId}:${item.rowId}` };
+  const made: WindowItem = { ...item, itemId, ...row };
   named.set(item, made);
   return made;
 }
