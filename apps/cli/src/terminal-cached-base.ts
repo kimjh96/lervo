@@ -8,7 +8,10 @@ import { parseArgs } from "node:util";
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
 import { replaceFile } from "@lervo/filesystem-durability";
 import { openProjectStorage } from "@lervo/project-storage";
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  isTerminalIntegrationProvider,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
 import { fallbackOwnerRulesLine, prepareTerminalBaseParts } from "./terminal-degraded-context.js";
@@ -60,7 +63,7 @@ function hookProvider(args: readonly string[]): TerminalIntegrationProvider | nu
     strict: false,
     options: { provider: { type: "string" } },
   }).values;
-  return provider === "claude" || provider === "codex" ? provider : null;
+  return typeof provider === "string" && isTerminalIntegrationProvider(provider) ? provider : null;
 }
 
 /**
