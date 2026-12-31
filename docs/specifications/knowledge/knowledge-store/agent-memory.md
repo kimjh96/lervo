@@ -33,9 +33,9 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget, the agent gets them before it thinks to search. A text comes once per session, and some come again at the next look after a compaction ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
-   - The turns an entry reached are compared with what followed: did their checks pass, and was the work corrected or redone?
+   - The turns an entry reached would be compared with what followed: did their checks pass, and was the work corrected or redone?
    - The comparison is like for like: turns whose scope matched the entry but the budget cut it, and the same agent's turns on that scope before the entry existed. A turn that already holds the entry in context, or one on another subject, is no baseline, and a flaky test is noise.
-   - An effect signal only makes a candidate for the independent cross-check. Records start now; dormancy by effect waits for the baseline.
+   - An effect signal only makes a candidate for the independent cross-check. Not built: nothing records what followed until something reads it ([ADR-1149](../../../decisions/knowledge/store/agent-memory/1149-stop-recording-what-followed-a-lesson-until-something-reads-it.md)).
    - Memory is kept for changing outcomes, not for being large. This goes past validity windows: a fact can be valid and still useless.
 5. **The same memory on every provider and host.**
    - Memory lives in the project's knowledge store, not in a provider's private memory. Claude and Codex sessions of the same agent read the same entries.

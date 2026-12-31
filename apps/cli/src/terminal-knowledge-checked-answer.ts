@@ -259,7 +259,6 @@ async function callSession({
       root: evidenceRoot,
       provider,
       providerSessionId: input.providerSessionId,
-      occasion: "delivery",
       occurredAt: now.toISOString(),
       environment,
     }),
