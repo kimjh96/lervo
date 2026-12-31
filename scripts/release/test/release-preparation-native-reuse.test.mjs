@@ -38,6 +38,7 @@ const fixturePaths = [
   "scripts/distribution/native-runtime-reuse.mjs",
   "scripts/distribution/lib",
   "scripts/shared",
+  "packages/name-order-contract/src",
   "packages/cas/native",
   "packages/cas/scripts",
   "packages/filesystem-durability/native",
