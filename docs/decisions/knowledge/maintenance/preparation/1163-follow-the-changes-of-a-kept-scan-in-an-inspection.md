@@ -7,6 +7,7 @@ Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histori
 Amends: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (who patches a kept index, and what the index holds)
 Amends: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (a group's kept fields)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (two more caches, `kept-scan` and `kept-scan-witness`)
+Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (names are ordered by the English collation, not by the locale of the process)
 Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (files that came and went are followed too)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
