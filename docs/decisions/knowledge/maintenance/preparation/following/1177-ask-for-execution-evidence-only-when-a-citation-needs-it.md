@@ -71,4 +71,4 @@ No event or failure code is added. The entry loses a digest and gains one boolea
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a gate takes the resident's record without a scan or a collection, until a claim cites a missing unit.
 - `apps/cli/test/terminal-knowledge-lifecycle-cache.test.ts`: an entry that asked, or does not say, answers no gate, and a report still shows it.
 - `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: attention inspects, and later shows what was recorded, without collecting an event.
-- Eight planted faults were tried, and these tests caught seven. The eighth, collecting again at every ask, was missed, and now has a test of its own.
+- Eight planted faults were tried, and these tests caught seven. The eighth, collecting again at every ask, was missed. It now has a test of its own, which catches it.
