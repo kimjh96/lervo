@@ -4,7 +4,7 @@
 // place in the order, so an end waits for one part at most. A repository that rests has no part
 // (ADR-0980).
 import { nextRecordTimeOf } from "./work-room-records.js";
-import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import type { RoomDelivery } from "./room-delivery.js";
 import { LookContexts } from "./work-look-contexts.js";
 import { LookCost } from "./work-look-cost.js";
 import type { CutOffTurns } from "./work-room-cut-off.js";
@@ -83,7 +83,7 @@ class RoomLook implements PartedLook {
     private readonly cause: LookCause,
   ) {
     this.cost = new LookCost(() => room.ports.now());
-    this.contexts = new LookContexts((id): Promise<RoomContext | null> => room.ports.contextOf(id));
+    this.contexts = new LookContexts((id, teamOf) => room.ports.contextOf(id, teamOf));
   }
 
   /**

@@ -727,6 +727,10 @@
     "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
     "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
+  "work.approvalBeside": {
+    "defaultMessage": "{by} approved {commit, select, none {without naming a commit{relation, select, earlierResult {, before an earlier result} other {}}} other {{commit}{on, select, none {} other { in {on}}}{relation, select, lands {, which it lands} landedBefore {, which had landed before it} other {}}}}",
+    "description": "In the call that gives a result to its requester, one approval the result does not show by itself. by is the reviewer; commit is the full commit the approval named, or none; on is the record it was said on when that is another work's, or none. relation says how it stands to the result: lands when the result brings that commit, landedBefore when that commit was on the default branch before the result was made, earlierResult when it spoke of a result before this one, other when none of these holds."
+  },
   "work.wentUp": {
     "defaultMessage": "{state}; if you finished it, `lervo work done` still gives its result",
     "description": "In an agent's list of its own work, on work that went one step up because the agent's turns ended without a result. state says who has it now. The command stays as it is."
