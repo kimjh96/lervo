@@ -1,4 +1,4 @@
-import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
+import { askingSession, finishingSession, mayGiveResult } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
@@ -290,8 +290,8 @@ export function finishWork(
   // pli_77e9d35f: an agent gives the result of its own work from any of its sessions.
   const as = finishingSession(record, askingSession(record, input.by));
   if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
-  if (!sameParty(record.worker, as) || !(waitsForOwnerAnswer(record) || sameParty(record.with, as)))
-    return refuseWork("work_not_yours", record.itemId);
+  // pli_bd589fe0: a worker may still finish work that rule 2 sent up.
+  if (!mayGiveResult(record, as)) return refuseWork("work_not_yours", record.itemId);
   // A review says nothing by ending: only its verdict does.
   if (record.reviews !== null && input.result.verdict === null)
     return refuseWork("work_verdict_needed", record.itemId);
