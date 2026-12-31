@@ -142,7 +142,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0394-webhook-backed-discord-agent-identities.md
 # sha256:8c8c4e6c26f688f30250df0bc2117487161294a71d49329e6b5b417aee2a3f91
 /docs/decisions/coordination/conversations/0395-resumable-native-repository-work-turns.md
-# sha256:b9245ec03537210610a839d3295ec843abe0f94504326d25405744017b0de7e7
+# sha256:8cf12fb6af68643e754d96141231355278fac7995caae6b6b169b054b08e7477
 /docs/decisions/coordination/conversations/0408-conversation-task-delegation-to-hired-agents.md
 # sha256:6dcef29444b8f09a0ffb4d741d1737524c45046337a19d3648fddc978a516984
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
