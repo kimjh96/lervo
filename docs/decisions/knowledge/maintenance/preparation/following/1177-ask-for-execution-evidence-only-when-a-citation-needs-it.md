@@ -55,7 +55,7 @@ The time in an installed release is unknown.
 
 ## Limits
 
-- One claim or relation that cites a unit the repository no longer holds makes each `lervo knowledge lint` collect the whole window again, 3.3 s here, and that grows with the event log. No gate does. `pli_60cdaa13866bfbabaf4ad207` holds what still grows in a check.
+- One claim or relation that cites a unit the repository no longer holds makes each `lervo knowledge lint` collect the whole window again, 3.3 s here, and that grows with the event log. No gate does. This is a known defect, not an accepted cost: `pli_ed13bc0c3b87ac06500c4b3f` holds the work that reads only the events recorded since.
 - The lint still grows with the number of files. `pli_54fbaf8dd203c55b38d4aa08` holds the parts of the scan, and `pli_60cdaa13866bfbabaf4ad207` the rest.
 - `skippedForBudget` and the coverage of a lint describe the repository alone. Evidence used to take a share of the budget: 9,143 of the sources here were skipped, which made a lint report a partial scan.
 - A window that cannot be read, or that breaks its contract, fails a lint only when it is asked.
