@@ -1,19 +1,31 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   evaluateRepositoryDocumentStaleness,
   type DocumentStalenessInput,
 } from "../src/document-staleness-evaluation.js";
-import { gitDocumentStalenessPort } from "../src/document-staleness-git.js";
+import {
+  DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
+  documentFreshnessDependencyDigest,
+  type DocumentFreshnessAssessmentV1,
+} from "../src/document-freshness-assessment.js";
+import {
+  gitDocumentStalenessPort,
+  type DocumentStalenessGitPort,
+} from "../src/document-staleness-git.js";
 import { documentTextFacts } from "../src/document-text-facts.js";
+import { lintRepositoryKnowledge } from "../src/index.js";
 import { KeptStalenessJudgments } from "../src/kept-staleness-judgments.js";
 import { withKeptGitHistory } from "../src/lint-git-history.js";
-import type { KeyedPreparationProjection } from "../src/types.js";
+import { loadRepositoryKnowledgePolicy, REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
+import { structuralManifestPath } from "../src/structural-projection.js";
+import type { KeyedPreparationProjection, RepositoryKnowledgePolicy } from "../src/types.js";
 
 const BUILD = "build-1";
 const NOW = new Date("2026-12-31T00:00:00Z");
@@ -93,9 +105,9 @@ async function evaluated(
   stored: KeyedPreparationProjection | null,
   overrides: Overrides = {},
   build = BUILD,
+  plain: DocumentStalenessGitPort = gitDocumentStalenessPort(root),
 ) {
   const judgments = new KeptStalenessJudgments(stored, build);
-  const plain = gitDocumentStalenessPort(root);
   const asked: string[] = [];
   const input = inputOf(overrides);
   const report = await evaluateRepositoryDocumentStaleness({
@@ -193,6 +205,64 @@ describe("kept staleness judgments", () => {
     expect(clockSetBack.documents).toEqual(CONNECTED);
   });
 
+  it("never hold what a review answered, which stands on more than the commits", async () => {
+    const root = await repository();
+    const head = git(root, "rev-parse", "HEAD");
+    const path = "docs/stale.md";
+    const objects = [path, "src/moved.ts"].map((bound) => ({
+      path: bound,
+      objectName: git(root, "rev-parse", `${head}:${bound}`),
+    }));
+    const verificationContractHash = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
+    const dependency: DocumentFreshnessAssessmentV1["dependency"] = {
+      schemaVersion: 1,
+      policyHash: "policy",
+      verificationContractHash,
+      referenceDigest: "references",
+      objects,
+      evidence: [],
+    };
+    const assessment: DocumentFreshnessAssessmentV1 = {
+      schemaVersion: 1,
+      documentPath: path,
+      documentHash: inputOf({}).documents.find((document) => document.path === path)!.facts
+        .textHash,
+      assessedRevision: head,
+      assessedAt: "2026-12-30T00:00:00.000Z",
+      dependency,
+      dependencyDigest: documentFreshnessDependencyDigest(dependency),
+      evidenceBundleHash: "bundle",
+      reviewerIdentity: "reviewer",
+      verificationContractHash,
+      outcome: "verified_no_change",
+    };
+    const review = { assessments: [assessment], assessmentPolicyHash: "policy" };
+    const answered = await evaluated(root, null, review);
+    expect(answered.report.stale.map((finding) => finding.path)).toEqual(["docs/recorded.md"]);
+    const withdrawn = await evaluated(root, answered.snapshot);
+    expect(withdrawn.report.stale.map((finding) => finding.path)).toContain(path);
+    const reviewedLater = await evaluated(root, withdrawn.snapshot, review);
+    expect(reviewedLater.report.stale).toHaveLength(1);
+  });
+
+  it("never hold an answer that evidence could not give", async () => {
+    const root = await repository();
+    const plain = gitDocumentStalenessPort(root);
+    const undated: DocumentStalenessGitPort = {
+      ...plain,
+      latestPathRevisions: async (...asked) => {
+        const latest = await plain.latestPathRevisions(...asked);
+        const change = latest.get("docs/current.md")!;
+        return latest.set("docs/current.md", { ...change, committedAt: "no time" });
+      },
+    };
+    const first = await evaluated(root, null, {}, BUILD, undated);
+    expect(first.report.unknown.map(({ path }) => path)).toEqual(["docs/current.md"]);
+    const again = await evaluated(root, first.snapshot);
+    expect(again.documents).toEqual(["docs/current.md"]);
+    expect(again.report.counts).toMatchObject({ current: 1, unknown: 0 });
+  });
+
   it("are not taken where nobody names the connections, or an entry is not one", async () => {
     const root = await repository();
     const { snapshot } = await evaluated(root, null);
@@ -232,5 +302,91 @@ describe("kept staleness judgments", () => {
       "staleness-judgments",
     ]);
     expect(value).toEqual(before);
+  });
+});
+
+describe("a lint that keeps staleness judgments", () => {
+  /** What a lint that keeps its readings says of staleness, checked against one that keeps none. */
+  async function staleIn(root: string): Promise<string[]> {
+    const kept = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
+    const fresh = await lintRepositoryKnowledge(root);
+    expect(kept.documentStaleness).toEqual(fresh.documentStaleness);
+    expect(kept.issues).toEqual(fresh.issues);
+    return kept.issues.filter(({ code }) => code === "document_stale").map(({ path }) => path);
+  }
+
+  /** Undone after each case, so that nothing but the case itself differs from what was kept. */
+  type Change = (root: string) => Promise<() => Promise<void>>;
+
+  const policyWith =
+    (changed: (policy: RepositoryKnowledgePolicy) => Partial<RepositoryKnowledgePolicy>): Change =>
+    async (root) => {
+      const path = resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
+      const before = await readFile(path, "utf8");
+      const policy = await loadRepositoryKnowledgePolicy(root);
+      await writeFile(path, JSON.stringify({ ...policy, ...changed(policy) }));
+      return () => writeFile(path, before);
+    };
+  const cases: [name: string, unconnected: string, change: Change][] = [
+    [
+      "nothing is left at the root that a path could start from",
+      "docs/weak.md",
+      async (root) => {
+        const aside = await mkdtemp(resolve(tmpdir(), "lervo-staleness-aside-"));
+        roots.push(aside);
+        await rename(resolve(root, "extra"), resolve(aside, "extra"));
+        return () => rename(resolve(aside, "extra"), resolve(root, "extra"));
+      },
+    ],
+    [
+      "the policy excludes a path",
+      "docs/deep.md",
+      policyWith(({ exclude }) => ({ exclude: [...exclude, "src/pub/deep.ts"] })),
+    ],
+    [
+      "the publication root holds a path",
+      "docs/deep.md",
+      policyWith(() => ({ publicationRoot: "src/pub" })),
+    ],
+    [
+      "a generation recorded a path",
+      "docs/deep.md",
+      async (root) => {
+        const manifest = resolve(root, structuralManifestPath);
+        await mkdir(dirname(manifest), { recursive: true });
+        const compiler = {
+          ...{ id: "lervo.structural", version: "2", capability: "bounded_read_only_no_tools" },
+        };
+        await writeFile(
+          manifest,
+          JSON.stringify({
+            ...{ schemaVersion: 2, generationId: "kgen_1", projectId: "prj_staleness" },
+            ...{ sourceSnapshotId: "ksnap_1", compiler },
+            outputs: [{ path: "src/pub/deep.ts", contentHash: `sha256:${"0".repeat(64)}` }],
+          }),
+        );
+        return () => rm(manifest);
+      },
+    ],
+  ];
+
+  it("judges again whenever what connects a document changes", async () => {
+    const root = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_staleness" }));
+    await commit(root, {
+      "docs/weak.md": "# Weak\n\nSee `extra/tool`.\n",
+      "docs/deep.md": "# Deep\n\nSee `src/pub/deep.ts`.\n",
+      "extra/tool": "1\n",
+      "src/pub/deep.ts": "1\n",
+    });
+    await commit(root, { "extra/tool": "2\n", "src/pub/deep.ts": "2\n" });
+    const stale = ["docs/deep.md", "docs/recorded.md", "docs/stale.md", "docs/weak.md"];
+    for (const [name, unconnected, change] of cases) {
+      expect([name, await staleIn(root)]).toEqual([name, stale]);
+      const undo = await change(root);
+      const left = stale.filter((path) => path !== unconnected);
+      expect([name, await staleIn(root)]).toEqual([name, left]);
+      await undo();
+    }
   });
 });

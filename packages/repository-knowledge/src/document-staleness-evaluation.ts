@@ -2,6 +2,8 @@ import {
   documentFreshnessDependencyLookups,
   type DocumentFreshnessAssessmentV1,
 } from "./document-freshness-assessment.js";
+import { NORMALIZATION_RECORD_ROOT } from "./document-format-ownership.js";
+import { DOCUMENT_PATHSPECS } from "./document-staleness-git.js";
 import {
   inferConnectedPathCandidates,
   judgeDocumentStaleness,
@@ -120,7 +122,7 @@ async function stalenessQuestions(
   head: string,
 ): Promise<StalenessQuestion[]> {
   const history = await input.git.latestPathRevisions(
-    ["*.md", "*.mdx", ".lervo/knowledge/document-normalizations"],
+    [...DOCUMENT_PATHSPECS, NORMALIZATION_RECORD_ROOT],
     { tip: head },
   );
   const recordsByOutput = new Map<string, string[]>();

@@ -124,7 +124,11 @@ export {
   splitPartNames,
   type DocumentNormalizationSplit,
 } from "./document-normalization-split.js";
-export * from "./document-format-ownership.js";
+export {
+  isDocumentFormatOwnershipSource,
+  DOCUMENT_FORMAT_OWNERSHIP_ROOTS,
+  documentFormatOwnedPaths,
+} from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
 export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
