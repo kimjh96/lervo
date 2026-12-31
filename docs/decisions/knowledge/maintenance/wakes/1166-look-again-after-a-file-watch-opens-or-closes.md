@@ -27,10 +27,11 @@ The installed core opens and closes one watch for each program an agent hands to
 
 ## Decision
 
-1. **Every directory watch opens through `watchDirectory`** in `packages/project-storage/src/directory-watch.ts`. It knows each opening and closing in the process, which is what the event stream's gap belongs to. The set of listeners is one per process for the same reason.
+1. **Every directory watch opens through `watchDirectory`** in `packages/project-storage/src/directory-watch.ts`. It knows each opening and closing in the process, a failed watch included, which is what the event stream's gap belongs to. The set of listeners is one per process for the same reason.
 2. **`onWatchGap` tells of each gap, 250 ms and 2 seconds after it.** The first look makes the usual catch-up quick. The second is for a busy host, where the new stream starts late. Gaps that follow each other share a look, and the last one always gets a look of its own. Without an opening or a closing no timer runs, so an idle process stays idle.
 3. **`watchFiles` compares and does not guess.** It keeps what its paths were at the last notice: file identity, size, and times. A change the watch delivers reads only the path it names. After a gap it reads all of them again, because a gap does not say what it hid, and notifies only when they differ. A directory that appeared, went, or was replaced inside a gap is followed as if its event had arrived.
-4. **The rule is the same on every system.** Linux and Windows deliver these changes, so a look there finds nothing. It costs one `stat` for each watched path.
+4. **The watch of a repository compares its digest** (`packages/repository-knowledge-runtime/src/repository-gap-look.ts`). After a gap it reads the digest a resident's cycle is fenced on (ADR-0461) and notifies only when it differs from the last reading. What that digest calls unchanged would give the resident nothing to do. One reading runs at a time, and gaps that come meanwhile get one more. A reading that fails counts as a change. A look opens no watch, so it makes no gap and cannot wake itself. After a change the watch delivered, the next gap can notify once more, and the resident's fence then ends that cycle early.
+5. **The rule is the same on every system.** Linux and Windows deliver these changes, so a look there finds nothing. It costs one `stat` for each watched path, and one digest for each watched repository.
 
 ## Rejected alternatives
 
@@ -42,8 +43,10 @@ The installed core opens and closes one watch for each program an agent hands to
 ## Consequences
 
 - With the scenes that showed the loss, run beside the old code at a load average of about 30: writes while another watch opens, 45 of 300 lost before and 0 of 300 now; a write right after its own watch opened, 20 of 30 before and 0 of 30 now, the latest after 250 ms.
-- `packages/repository-knowledge-runtime/src/repository-change-watch.ts` opens its watches here too, so it no longer hides a gap from the others. It does not look after a gap itself yet: an edit or a commit it misses still waits for the next change. Its catch-up is a read of the repository, whose cost has to be measured first (`pli_0153e368497bcdaf8ba28f57`).
-- A look after a gap costs one `stat` for each path below a watched tree. The trees are the role and capability sources of a project and, in the Node runtime, its assignments: at most 131 files in a project on the owner's Mac on 2026-12-31. A tree that keeps history must not be watched this way.
+- An edit or a commit of a repository that a gap hid is found too. Edits and commits in ten repositories while another watch opened, two runs beside the old code at a load average of 49: 26 of 280 lost before, 0 of 280 now, the latest after 716 ms.
+- The digest takes 42 to 109 ms at the median in the five projects of the owner's Mac, most of it Git (load average 46). With the watches a host opens for those five, the start made 45 readings within 10 seconds, and in the 20 minutes after it no watch opened or closed, so nothing was read. Before, a gap read nothing and hid the change. How many gaps a host has in a whole day is not measured.
+- A look after a gap costs one `stat` for each path below a watched tree. The trees are the role and capability sources of a project and, in the Node runtime, its assignments: at most 253 assignments and 147 role and capability files in a project on the owner's Mac on 2026-12-31 at 21:00Z, and 560 assignments in one project earlier that day. A tree that keeps history must not be watched this way.
+- A watch of the ADE's lists that cannot read what it watches says so in the core's error log, once per reason (`apps/cli/src/core-link-list-changes.ts`, `apps/cli/src/core-link-list-watch-failures.ts`).
 - The watches of an event store keep their FIFO channel, which has no such gap. Their directory watch only detects writers without a ping.
 
-`packages/project-storage/test/directory-watch.test.ts` holds decision 2. `packages/repository-knowledge-runtime/test/resident-file-watch-gap.test.ts` holds decision 3 with a kernel that says nothing.
+`packages/project-storage/test/directory-watch.test.ts` holds decision 2. `packages/repository-knowledge-runtime/test/resident-file-watch-gap.test.ts` holds decision 3 with a kernel that says nothing, and `packages/repository-knowledge-runtime/test/repository-change-watch-gap.test.ts` and `packages/repository-knowledge-runtime/test/repository-gap-look.test.ts` hold decision 4.

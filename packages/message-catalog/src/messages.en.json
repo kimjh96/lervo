@@ -1,4 +1,8 @@
 {
+  "coreLink.listWatch.failed": {
+    "defaultMessage": "Lervo could not watch the files behind one of its lists, so a change there may not show by itself. Reload the window to see the latest.",
+    "description": "Line in the core's error log, after the fixed code list_change_watch_failed and the system's error code, when a watch of the files behind a list of the interface could not open or read them."
+  },
   "agentInstruction.added": {
     "defaultMessage": "Your {kind} for {agent} is kept on that agent, not as a rule for every agent",
     "description": "Notice after the owner's words to one agent were kept as its instruction. kind is persona, focus, or habit; agent is its name."

@@ -15,6 +15,7 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "coreLink.listWatch.failed": {},
   "agentInstruction.added": { kind: "focus", agent: "Noel" },
   "agentInstruction.notChanged.refused": { agent: "Noel", code: "c" },
   "agentInstruction.notChanged.saidLater": { agent: "Noel" },

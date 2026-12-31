@@ -43,6 +43,18 @@ it("tells of the gap an opened watch makes, and of the one its closing makes", a
   expect(look).toHaveBeenCalledTimes(4);
 });
 
+it("tells of the gap a failed watch makes, which Node closes without saying so", () => {
+  const { look, open } = scene();
+  const watcher = open();
+  watcher.on("error", () => undefined);
+  vi.advanceTimersByTime(EVERY_LOOK_MS);
+  look.mockClear();
+  watcher.emit("error", new Error("the watch failed"));
+  vi.advanceTimersByTime(EVERY_LOOK_MS);
+  expect(look).toHaveBeenCalledTimes(2);
+  watcher.close();
+});
+
 it("keeps looking while watches open without a pause, and looks once more after the last", () => {
   const { look, open } = scene();
   const watchers = [];

@@ -1,8 +1,5 @@
-import type { FSWatcher } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-
-import { watchDirectory } from "@lervo/project-storage";
 
 import {
   locateRepositoryEvent,
@@ -12,16 +9,18 @@ import {
 import {
   classifyRepositoryChange,
   createRepositoryChangeScope,
-  isWithinRepositoryPath,
 } from "./repository-change-classification.js";
 import { listRepositoryChangeDirectories } from "./repository-change-directories.js";
 import { repositoryChangeGit } from "./repository-change-git.js";
+import { lookAtRepositoryAfterGaps } from "./repository-gap-look.js";
+import { repositoryWatchHandles } from "./repository-watch-handles.js";
 import { repositoryWatchReporter } from "./repository-watch-state.js";
 import {
   defaultRepositoryChangeWatchMode,
   foldsRepositoryPathCase,
   type RepositoryChangeWatchMode,
 } from "./repository-change-platform.js";
+import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 
 /**
  * Watches source directories and Git coordinates, ignoring caches and Git object storage.
@@ -33,18 +32,35 @@ import {
  * and reads the scope again, until a read finds nothing more to watch. A watch that cannot be armed
  * or fails is recorded as `repository_watch_unavailable` and reported through `failed`, so the
  * caller re-reads at once and restarts the watch.
+ *
+ * ADR-1166: a change that a gap of the process's event stream swallowed is found after the gap, by
+ * comparing the repository's digest with the one before it. The digest is the resident's own fence,
+ * so what it calls unchanged would also have given the resident nothing to do.
  */
 export async function watchRepositoryChanges(
   root: string,
   notify: () => void,
   failed: () => void = notify,
-  options: { watchMode?: RepositoryChangeWatchMode } = {},
+  options: {
+    watchMode?: RepositoryChangeWatchMode;
+    /** What the repository is, read after a gap. */
+    digest?: (root: string) => Promise<string>;
+  } = {},
 ): Promise<() => void> {
   const watchMode = options.watchMode ?? defaultRepositoryChangeWatchMode(process.platform);
   const foldCase = foldsRepositoryPathCase(process.platform);
-  const watchers = new Map<string, FSWatcher>();
   const report = repositoryWatchReporter(root);
+  const watches = repositoryWatchHandles({
+    foldCase,
+    lost: (error) => {
+      // ADR-0602: a lost watch is visible until a new one is armed.
+      void report.failed(error);
+      close();
+      failed();
+    },
+  });
   let stopped = false;
+  let stopLooking: (() => void) | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshing: Promise<void> | undefined;
   const git = repositoryChangeGit(root);
@@ -60,8 +76,8 @@ export async function watchRepositoryChanges(
   const close = () => {
     stopped = true;
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
-    for (const watcher of watchers.values()) watcher.close();
-    watchers.clear();
+    stopLooking?.();
+    watches.closeAll();
   };
   const scheduleRefresh = () => {
     if (stopped || refreshTimer !== undefined) return;
@@ -81,35 +97,12 @@ export async function watchRepositoryChanges(
         });
     }, 250);
   };
-  const open = (
-    key: string,
-    path: string,
-    recursive: boolean,
-    listener: (event: string, name?: string) => void,
-  ): boolean => {
-    try {
-      const watcher = watchDirectory(path, { recursive }, (event, filename) =>
-        listener(event, filename ?? undefined),
-      );
-      watcher.on("error", (error) => {
-        // ADR-0602: a lost watch is visible until a new one is armed.
-        void report.failed(error);
-        close();
-        failed();
-      });
-      watchers.set(key, watcher);
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      return false;
-    }
-  };
   // Opens only bases without a handle: a missing base is retried on the next refresh, while an
   // open handle is never closed or reopened, which would rebuild the macOS FSEventStream.
   const openRecursive = async (): Promise<boolean> => {
     let began = false;
     for (const logical of [root, commonDirectory, gitDirectory, state]) {
-      if (watchers.has(logical)) continue;
+      if (watches.has(logical)) continue;
       let real: string;
       try {
         real = await realpath(logical);
@@ -118,12 +111,12 @@ export async function watchRepositoryChanges(
         throw error;
       }
       if (stopped) return false;
-      if (watchers.has(logical)) continue;
+      if (watches.has(logical)) continue;
       const candidate = { logical, real };
       bases.set(logical, candidate);
-      const watched = [...watchers.keys()].flatMap((key) => bases.get(key) ?? []);
+      const watched = watches.paths().flatMap((key) => bases.get(key) ?? []);
       if (!needsRecursiveWatch(candidate, watched, foldCase)) continue;
-      const opened = open(logical, real, true, (event, name) => {
+      const opened = watches.open(logical, real, true, (event, name) => {
         const location = locateRepositoryEvent(candidate, name, [...bases.values()], foldCase);
         const decision = classifyRepositoryChange(event, location.base, location.filename, scope);
         if (!decision.notify) return;
@@ -135,12 +128,12 @@ export async function watchRepositoryChanges(
     return began;
   };
   const openDirectory = (path: string) =>
-    open(path, path, false, (event, name) => {
+    watches.open(path, path, false, (event, name) => {
       const decision = classifyRepositoryChange(event, path, name, scope);
       if (!decision.notify) return;
       if (event === "rename" && name !== undefined) {
         const changed = name === basename(path) ? path : resolve(path, name);
-        closeDirectoryWatches(watchers, changed, foldCase);
+        watches.closeDirectory(changed);
       }
       notify();
       if (decision.refresh) scheduleRefresh();
@@ -161,9 +154,8 @@ export async function watchRepositoryChanges(
     if (watchMode === "recursive") {
       began = (await openRecursive()) || [...directories].some((path) => !known.has(path));
     } else {
-      for (const path of watchers.keys())
-        if (!directories.has(path)) closeDirectoryWatches(watchers, path, foldCase);
-      const missing = [...directories].filter((path) => !watchers.has(path));
+      for (const path of watches.paths()) if (!directories.has(path)) watches.closeDirectory(path);
+      const missing = [...directories].filter((path) => !watches.has(path));
       began = missing.map(openDirectory).includes(true);
     }
     if (stopped || !began) return;
@@ -173,6 +165,17 @@ export async function watchRepositoryChanges(
   };
   try {
     await refresh();
+    const digest = options.digest ?? convergenceRepositoryDigest;
+    stopLooking = await lookAtRepositoryAfterGaps({
+      read: () => digest(root),
+      // A directory that arrived in the gap is not watched yet, so what to watch is read again too.
+      changed: () => {
+        notify();
+        scheduleRefresh();
+      },
+    });
+    // A watch that failed meanwhile closed before there was a look to stop.
+    if (stopped) stopLooking();
     await report.armed();
   } catch (error) {
     await report.failed(error);
@@ -183,21 +186,4 @@ export async function watchRepositoryChanges(
     close();
     void report.armed();
   };
-}
-
-/**
- * Closes the watch of a directory that was removed, moved, or replaced, and every watch below it:
- * on Linux those follow the old directory, not the one now at the same path.
- */
-function closeDirectoryWatches(
-  watchers: Map<string, FSWatcher>,
-  directory: string,
-  foldCase: boolean,
-): void {
-  if (!watchers.has(directory)) return;
-  for (const [path, watcher] of watchers) {
-    if (!isWithinRepositoryPath(directory, path, foldCase)) continue;
-    watcher.close();
-    watchers.delete(path);
-  }
 }
