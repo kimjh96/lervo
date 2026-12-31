@@ -36,7 +36,7 @@ Only one judgment needs evidence: whether a unit that a claim or a relation cite
 
 Decision 5 closes a gap that the digest of all evidence had hidden. A verdict on a document's place makes a layout plan that was ready need a review. No coordinate named it, but the next recorded event ended the entry anyway. Without that digest a gate would have passed on the answer from before the verdict. Nari found it while reviewing the first version of this decision.
 
-Commands that write knowledge, such as `lervo migrate knowledge`, still scan the evidence with the repository.
+Commands that write knowledge, such as `lervo migrate knowledge`, still scan the evidence with the repository. `lervo upgrade` plans with that scan and lints after it, and both take one scan (ADR-0582). Its lint therefore reads the evidence in the scan as well (`lintEvidence` in `apps/cli/src/knowledge-command.ts`). In the first version it did not, and an upgrade with nothing left to apply scanned the repository twice.
 
 ## Measurements
 
@@ -79,6 +79,7 @@ No event or failure code is added. The entry loses the digest of the evidence. A
 - `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a gate takes the resident's record without a scan, also when a claim cites a missing unit. After a verdict arrived for the same files it inspects again and finds the review the layout needs. A verdict that arrives during a recording discards it.
 - `packages/repository-knowledge/test/recorded-judgments.test.ts`: the digest differs after each of the three files came, was written, could not be read, or went.
 - `apps/cli/test/terminal-knowledge-lifecycle-cache.test.ts`: an entry that does not name the judgments answers no gate.
+- `apps/cli/test/upgrade-knowledge-scan-reuse.test.ts`: an upgrade with nothing left to apply scans once.
 - `apps/cli/test/recorded-lifecycle-moment.test.ts`: a checkout takes another's entry with that checkout's judgments.
 - `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: attention inspects, and later shows what was recorded, without collecting an event.
 - Eight planted faults were tried on the first version, and its tests caught seven. The eighth, collecting again at every ask, was missed and has a test of its own now. Nari planted five and found one more, a lint that asks for no unit IDs. Five faults were planted in this version, that one among them: a moment without the judgments, a moment with the judgments of the asking checkout, a digest without the assessments, and an unread file taken for an absent one. The tests caught all five.
