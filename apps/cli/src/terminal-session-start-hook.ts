@@ -44,6 +44,7 @@ import {
   type TerminalStartPart,
 } from "./terminal-start-failures.js";
 import type { CliIo } from "./types.js";
+import { earlierContextFailure } from "./hosted-context-carry.js";
 import { readResumeSections } from "./session-resume-read.js";
 import {
   keepOmittedStart,
@@ -165,6 +166,8 @@ export async function answerSessionStart(
         (error: unknown) => (abandoned.aborted ? null : failed("epoch")(error)),
       );
       waitsFor = "agent";
+      const earlier = await earlierContextFailure(provider, input, environment);
+      if (earlier !== null) failures.push(earlier);
       // ADR-0693: the session's agent and conversation from its launch record, never the hook
       // process's environment; records that do not read deliver no agent's memory, and say so.
       agent = await memorySessionAgent({
