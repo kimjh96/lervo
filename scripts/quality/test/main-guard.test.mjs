@@ -148,7 +148,7 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
     });
   });
 
-  it("waits for a dispatched run to finish, and guards only Code quality push runs on main", async () => {
+  it("waits for a dispatched run to finish, and guards only the Code quality checks of main", async () => {
     const states = ["in_progress", "queued", "completed"];
     const run = (overrides) => ({
       path: ".github/workflows/code-quality.yml",
@@ -167,8 +167,19 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
       await awaitGuardedRun({ gh, repository: "o/r", runId: 7, sleep: async () => void polls++ }),
     ).toEqual({ RUN_ID: "7", RUN_ATTEMPT: "2", CONCLUSION: "failure", HEAD_SHA: RED });
     expect(polls).toBe(2);
+    // The landing step dispatches the check of its own merge (ADR-1192).
+    expect(
+      await awaitGuardedRun({
+        gh: () => JSON.stringify(run({ event: "workflow_dispatch" })),
+        repository: "o/r",
+        runId: 7,
+        sleep: async () => {},
+      }),
+    ).toMatchObject({ RUN_ID: "7" });
     for (const other of [
       { event: "pull_request" },
+      { event: "schedule" },
+      { event: "workflow_dispatch", head_branch: "x" },
       { head_branch: "x" },
       { path: ".github/workflows/ade.yml" },
     ])
@@ -327,7 +338,14 @@ function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } 
     if (args[0] === "api" && path.includes("/workflows/code-quality.yml/runs"))
       return JSON.stringify({
         workflow_runs: [
-          { id: PARENT_RUN, run_attempt: 1, status: "completed", conclusion: parentConclusion },
+          {
+            id: PARENT_RUN,
+            event: "push",
+            head_branch: "main",
+            run_attempt: 1,
+            status: "completed",
+            conclusion: parentConclusion,
+          },
         ],
       });
     if (args[0] === "api" && path.includes(`/runs/${PARENT_RUN}/`))

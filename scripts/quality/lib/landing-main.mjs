@@ -2,6 +2,8 @@
 // comes only after a push run of `main` failed twice, and a landing fails long before that. So a
 // head that failed alone is judged by the push runs of the `main` commits it may have stood on.
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { isMainCheck } from "./ci-main-check.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { CANCELLED_RUN, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
@@ -29,13 +31,13 @@ const superseded = (run) =>
   (run.conclusion === CANCELLED_RUN || (succeeded(run) && run.whole === false));
 const failed = (run) => run.status === "completed" && !succeeded(run) && !superseded(run);
 
-/** The newest Code quality push runs of `main`, each with whether it passed the `whole` suite. */
+/** The newest checks of `main`, each with whether it passed the `whole` suite. */
 export async function mainRunsOf(api, repository) {
   const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&per_page=${PAGE_SIZE}`,
+    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${MAIN_BRANCH}&per_page=${PAGE_SIZE}`,
   );
   const whole = new Set((await wholeMainRuns(api, repository)).map(({ id }) => id));
-  return runs.map((run) => ({ ...run, whole: whole.has(run.id) }));
+  return runs.filter(isMainCheck).map((run) => ({ ...run, whole: whole.has(run.id) }));
 }
 
 /**
