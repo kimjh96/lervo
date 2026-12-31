@@ -336,6 +336,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     named: "yes",
     commit: "c",
   },
+  "workCall.notKept": { itemId: "pli_1" },
 };
 
 describe("messageText", () => {
