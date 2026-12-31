@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8f7b8f5841ae8ccbb5149ca4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background upkeep no longer records a failed step on every turn in a repository that has no commit yet."

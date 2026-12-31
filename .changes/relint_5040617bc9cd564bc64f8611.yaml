@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5040617bc9cd564bc64f8611"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write only new documents when a knowledge view moves, so each knowledge change no longer rewrites about 2,000 temporary files"

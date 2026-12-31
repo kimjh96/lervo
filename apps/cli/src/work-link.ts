@@ -294,7 +294,7 @@ export class WorkLink {
 
   /**
    * What a session wrote: how its turns ended, how many commands and subagents it runs when that
-   * changed, which of its messages ended an answer, and where its provider took up work, as
+   * changed, which of its messages ended an answer or were worded by the provider, and where its provider took up work, as
    * {@link WorkSession.takesLateEnd} reads it. Answers the turns that ride this answer.
    */
   async output(
@@ -304,11 +304,20 @@ export class WorkLink {
     tasks: number | null,
     answers: readonly string[] = [],
     uptakes: readonly number[] | null = [],
+    retold: readonly string[] = [],
   ): Promise<readonly RoomDelivery[]> {
     const session = this.of(sessionId);
     if (session.takesLateEnd(ends.length, uptakes)) {
-      const rest = leaveTurn(session.turn, events, answers);
-      const after = this.output(sessionId, rest.events, ends.slice(1), tasks, rest.answers);
+      const rest = leaveTurn(session.turn, events, answers, retold);
+      const after = this.output(
+        sessionId,
+        rest.events,
+        ends.slice(1),
+        tasks,
+        rest.answers,
+        [],
+        retold,
+      );
       // Nothing is judged again, but what waited while the provider wrote on may start now.
       const free = this.inOrder("due", () => this.dueAfter()).catch(() => []);
       return [...(await after), ...(await free)];
@@ -316,7 +325,7 @@ export class WorkLink {
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
     this.ports.pauses?.heard(sessionId, { events, background: tasks !== null });
-    for (const event of events) followTurn(session.turn, event);
+    for (const event of events) followTurn(session.turn, event, retold);
     for (const text of answers) answerEnded(session.turn, text);
     const changes = turnChanges(events);
     if (changes.includes("turn_started")) session.began(this.ports.now());
@@ -406,6 +415,8 @@ export class WorkLink {
   }
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
+    // What the person saw last says whether their message was answered, whoever worded it.
+    const { latest } = session.turn;
     const ended = {
       end,
       ...takeTurnWords(session.turn),
@@ -413,7 +424,7 @@ export class WorkLink {
       startedMs: session.since,
     };
     const answered = this.inOrder("turn_end", () =>
-      this.messages.turnEnded(sessionId, ended.text),
+      this.messages.turnEnded(sessionId, latest),
     ).catch((): readonly string[] => []);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)

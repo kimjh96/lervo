@@ -1,11 +1,13 @@
 // ADR-0973: when the resident checks agents' memory against the owner rules. It runs beside full
 // cycles, because it only waits for answers from the provider: inside a cycle it held the host's one
 // slot while it waited, so its pace followed how often cycles came, not how fast lessons are written.
-import { watchKnowledgeStoreChanges } from "@lervo/project-storage";
+import { existsSync } from "node:fs";
+
+import { knowledgeStoreDirectoryOf, watchKnowledgeStoreChanges } from "@lervo/project-storage";
 
 import type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
-import { runResidentMemoryPass } from "./resident-memory-pass.js";
+import { residentJudgment } from "./resident-judgments.js";
 import { residentPasses, type ResidentPasses } from "./resident-passes.js";
 
 /** A pause, a missing delegation, or a spent ceiling lasts minutes at least. */
@@ -59,9 +61,15 @@ export function startResidentMemoryCanon(
 ): ResidentPasses {
   const { signal } = wiring;
   let watching = false;
-  // From the first pass on, before it reads the entries, so no change after that read is missed.
-  const watchStore = (directory: string | undefined) => {
-    if (watching || directory === undefined || signal.aborted) return;
+  // Before a pass reads the entries, so no change after that read is missed; and after one, which may
+  // have made the project's store.
+  const watchStore = async () => {
+    if (watching) return;
+    // Why it could not be read is told by the pass, which reads the same manifest to open the store.
+    const directory = await knowledgeStoreDirectoryOf(worker.storage.paths.repositoryRoot).catch(
+      () => null,
+    );
+    if (directory === null || !existsSync(directory) || signal.aborted) return;
     watching = true;
     const stop = watchKnowledgeStoreChanges(directory, () => canon.hurry());
     signal.addEventListener("abort", stop, { once: true });
@@ -72,13 +80,12 @@ export function startResidentMemoryCanon(
     onCheck: (result) => worker.onMemoryCheck?.(result),
     onFailure: (error) => worker.onFailure(error, "memory_canon"),
     stopped: () => signal.aborted,
-    check: () =>
-      runResidentMemoryPass(worker, signal, "canon", async (context, store) => {
-        watchStore(store.directory);
-        // Loaded only here, so the hook bundle never carries the check (ADR-0542).
-        const { checkAgentMemoryAgainstCanon } = await import("./agent-memory-canon.js");
-        return await checkAgentMemoryAgainstCanon(context, store);
-      }),
+    async check() {
+      await watchStore();
+      const result = await residentJudgment(worker, "memory_canon", signal);
+      await watchStore();
+      return result;
+    },
   });
   return canon;
 }

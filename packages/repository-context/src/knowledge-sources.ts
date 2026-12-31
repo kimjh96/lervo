@@ -5,15 +5,17 @@ import {
   RepositoryKnowledgeError,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
-import { openProjectStorage } from "@lervo/project-storage";
+import { openExistingProjectStorage } from "@lervo/project-storage";
 import { loadVerificationSuiteIfPresent } from "@lervo/verification";
 
 export const LOCAL_KNOWLEDGE_EXECUTION_EVENT_LIMIT = 4_096;
 
+/** A project with no store yet recorded nothing, and reading it makes no store. */
 export async function collectLocalKnowledgeSources(
   repositoryRoot: string,
 ): Promise<RepositorySupplementalSource[]> {
-  const storage = await openProjectStorage(repositoryRoot);
+  const storage = await openExistingProjectStorage(repositoryRoot);
+  if (storage === null) return [];
   try {
     // Verification results are a typed read; the recent window resumes after its anchor (ADR-0778).
     const verificationSources = await collectVerificationResultSources({
@@ -52,6 +54,15 @@ export interface InteractiveKnowledgeSources {
   readonly evidence: InteractiveKnowledgeEvidence;
 }
 
+/** A project that never made a store left nothing out: it recorded no result and no event. */
+const NOTHING_RECORDED: InteractiveKnowledgeSources = {
+  sources: [],
+  evidence: {
+    verificationResults: { status: "complete" },
+    executionEvents: { status: "complete" },
+  },
+};
+
 function unverifiableEvidence(error: unknown): boolean {
   return (
     error instanceof RepositoryKnowledgeError && error.code === "knowledge_evidence_source_invalid"
@@ -67,7 +78,8 @@ function unverifiableEvidence(error: unknown): boolean {
 export async function collectInteractiveKnowledgeSources(
   repositoryRoot: string,
 ): Promise<InteractiveKnowledgeSources> {
-  const storage = await openProjectStorage(repositoryRoot);
+  const storage = await openExistingProjectStorage(repositoryRoot);
+  if (storage === null) return NOTHING_RECORDED;
   try {
     let verificationResults: InteractiveKnowledgeEvidence["verificationResults"];
     let verificationSources: RepositorySupplementalSource[] = [];

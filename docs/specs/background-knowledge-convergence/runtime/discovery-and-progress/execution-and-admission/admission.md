@@ -38,6 +38,8 @@ Locations include the npm prefix read from `~/.npmrc`, common npm global bins, H
 
 Dispatch policy `filesystem-root-allowlist-v1` runs version and identity checks, contract probes, and model calls at the filesystem root. These paths use one environment constructor that filters inherited and supplied variables through the provider allow-list. The captured login PATH and resolved account HOME and SHELL override inherited values. Checkout and scratch-directory names cannot alter shim dispatch. Response schemas remain in private temporary files passed by absolute path. The policy identifier is part of the identity hash, so caches created under the previous dispatch context require fresh admission.
 
+One process of the host at a time resolves a provider and writes the host cache, `~/.lervo/state/provider-clis/current.json`. The kernel holds that lock (`packages/repository-knowledge-runtime/src/provider-cli-cache-lock.ts`), so it ends with its holder. Another process that asks meanwhile gets `knowledge_capacity_unavailable` at once. A resolution that saw nothing new leaves the cache as it is. It leaves the repository's projection, `.lervo/state/knowledge/provider-clis.json`, too, except that it writes the projection's `observedAt` again once that is a minute old (`packages/repository-knowledge-runtime/src/provider-cli-projection.ts`). Resolutions come several times a minute, and each write wakes the resident and the Mac's file event service.
+
 An optional `~/.lervo/provider-clis.json` names owner overrides:
 
 ```json

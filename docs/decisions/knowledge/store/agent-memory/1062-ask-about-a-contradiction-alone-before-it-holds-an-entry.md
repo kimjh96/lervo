@@ -58,4 +58,14 @@ What stays: which entries share a call, how a call without a verdict halves the 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/agent-memory-canon-one-rule.test.ts`: a suspicion confirmed, cleared, kept across passes, without an answer, of a rule that changed, and followed by the rules left; two suspected rules; an earlier build's hold released, kept, and without an answer; one entry and one rule in the words for one entry. `agent-memory-canon.test.ts` in the same folder: a malformed `confirmed` is read as unreadable.
-- On the installed build: `suspected`, `confirmed`, and `cleared` over one day in lervo and axli apart, and the holds of that day judged again as on 2026-12-28, under pli_ce9886627e1b581ba8bfcc57. Until then the effect is unknown.
+- On the installed build, 0.109.0 and later, from 2026-12-28T18:30Z to 2026-12-29T20:00Z (pli_ce9886627e1b581ba8bfcc57):
+
+  | Project    | Confirmed | Cleared | Suspected, not asked again yet |
+  | ---------- | --------- | ------- | ------------------------------ |
+  | `lervo`    | 33        | 3       | 1                              |
+  | `axli`     | 109       | 38      | 8                              |
+  | Two others | 5         | 2       | not counted                    |
+
+  The second question let 43 of 190 entries go (23%). No hold was left without a confirmation: 0 of 36 in `lervo` and 0 of 124 in `axli`.
+
+- The 30 holds that began by 2026-12-29T20:10Z, 7 in `lervo` and 23 in `axli`, were read again beside the text of their rule: 13 right, 4 wrong, 13 unsure. On the day before this decision it was 26, 23, and 10 of 59. Of the decided ones, the wrong share went from 23 of 49 to 4 of 17 (24%, 95% interval 10% to 47%). At this size the fall is not shown (Fisher p = 0.15). One reader judged each hold once, without a second reader.

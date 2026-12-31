@@ -5,17 +5,14 @@ import {
   knowledgeMaintenanceEventSchemaVersion,
 } from "@lervo/event-contract";
 import {
-  canonicalJson,
   sha256,
   stableId,
-  DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
   answeredCodeNames,
   answeredQuestions,
   carriedFreshnessQuestions,
   readDocumentFreshnessAssessments,
-  storeDocumentFreshnessAssessment,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessRejection,
@@ -25,7 +22,7 @@ import { reviewOverPages, type FreshnessAssessmentVerdict } from "./freshness-as
 import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
-import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
+import { recordFreshnessAssessment } from "./freshness-assessment-record.js";
 import { recordFreshnessRejection, recordFreshnessCandidateOutcome } from "./freshness-events.js";
 import { freshnessGit } from "./freshness-git-evidence.js";
 import { freshnessRequestBytesBound } from "./freshness-request-bound.js";
@@ -84,32 +81,16 @@ export async function settleFreshnessAssessment(input: {
     verificationContractHash: DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
     outcome: "verified_no_change",
   };
-  const receipt = await context.storage.artifacts.put(canonicalJson(assessment));
-  if (
-    !appendFreshnessMaintenanceEvent({
-      storage: context.storage,
-      type: "document.freshness.assessment.recorded",
-      receiptHash: receipt.contentHash,
-      occurredAt: assessment.assessedAt,
-      payload: {
-        findingDigest: candidate.findingDigest,
-        documentHash: candidate.sourceHash,
-        evidenceContractHash: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-        outcome: assessment.outcome,
-        dependencyDigest: assessment.dependencyDigest,
-        verificationContractHash: assessment.verificationContractHash,
-      },
-    })
-  )
-    return candidate;
-  await storeDocumentFreshnessAssessment(root, {
-    receiptHash: receipt.contentHash,
+  const receiptHash = await recordFreshnessAssessment({
+    storage: context.storage,
+    findingDigest: candidate.findingDigest,
     assessment,
   });
+  if (receiptHash === null) return candidate;
   const next = {
     ...candidate,
     state: "verified" as const,
-    assessmentReceiptHash: receipt.contentHash,
+    assessmentReceiptHash: receiptHash,
     updatedAt: assessment.assessedAt,
   };
   await writeFreshnessCandidate(context.storage.paths.repositoryRoot, next);

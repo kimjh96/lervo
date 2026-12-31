@@ -14,6 +14,7 @@ import {
   updateDocumentFreshnessSuspicionSets,
 } from "@lervo/repository-knowledge";
 
+import { recordFreshnessAssessment } from "../src/freshness-assessment-record.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
@@ -236,6 +237,128 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
       await new Promise((passed) => setTimeout(passed, 5));
       await again("e");
       expect(await targets()).toEqual([]);
+    });
+  });
+
+  describe("an open finding whose candidate was already answered (ADR-1148)", () => {
+    const receiptPath = async (f: FreshnessFixture, receiptHash: string) => {
+      const { checkoutRoot } = (await knowledgeStoreViewOf(f.root))!;
+      const hash = receiptHash.slice("sha256:".length);
+      const { cas } = resolveProjectPaths(checkoutRoot);
+      return resolve(cas, "sha256", hash.slice(0, 2), hash.slice(2));
+    };
+
+    /** The stage rests until something is committed or the day turns; this is what wakes it. */
+    const wake = async (f: FreshnessFixture, note: string) => {
+      await f.write("notes.txt", `${note}\n`);
+      await f.commit(note);
+    };
+
+    /** One answered document whose kept answer is gone, while its candidate and receipt stand. */
+    async function answerLost() {
+      const f = await questioned(["one"]);
+      await settle(f, 1);
+      const [one] = await readDocumentFreshnessAssessments(f.root);
+      await rm(keptAnswersPath(f));
+      await wake(f, "something else");
+      expect((await observed(f)).findings).toHaveLength(1);
+      return { f, one: one!, asked: (await f.providerCalls()).length };
+    }
+
+    it("closes it from the candidate's receipt, without a call", async () => {
+      const { f, asked } = await answerLost();
+      expect(await f.cycle()).toMatchObject({ status: "completed", findingCount: 0 });
+      // Another suspicion of the document may have stood behind it, so the stage looks once more.
+      expect(await f.cycle()).toMatchObject({ status: "completed", findingCount: 0 });
+      expect(await f.cycle()).toMatchObject({ status: "unchanged" });
+      expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+      expect(await f.providerCalls()).toHaveLength(asked);
+    });
+
+    it("closes an earlier answer beside the ones that were kept", async () => {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      for (const name of ["a", "b", "c"])
+        await f.write(`src/${name}.ts`, "export const limit = 1;\n");
+      await f.write(
+        document("one"),
+        "# One\n\nSee `src/a.ts`.\n\nAlso `src/b.ts`.\n\nAnd `src/c.ts`.\n",
+      );
+      await f.commit("add the document");
+      await f.plan({ [document("one")]: { operation: "no_change_needed" } });
+      for (const [name, line] of [
+        ["a", 3],
+        ["b", 5],
+        ["c", 7],
+      ] as const) {
+        await f.write(`src/${name}.ts`, "export const limit = 2;\n");
+        await f.commit(`change ${name}`);
+        await new Promise((passed) => setTimeout(passed, 5));
+        await f.queueSuspicion(document("one"), `src/${name}.ts`, null, line);
+        await settle(f, 1);
+      }
+      const asked = (await f.providerCalls()).length;
+      // 0.111.5 carried no earlier answer, so one it replaced is gone: here the one about `src/a.ts`.
+      const [kept] = await readDocumentFreshnessAssessments(f.root);
+      const carried = kept!.assessment.answeredQuestions!;
+      expect(carried.map(({ reasons }) => reasons[0]!.target)).toEqual([
+        "path:src/b.ts",
+        "path:src/a.ts",
+      ]);
+      const later = { ...kept!.assessment, answeredQuestions: carried.slice(0, 1) };
+      await recordFreshnessAssessment({
+        storage: f.storage,
+        findingDigest: sha256("the later answer"),
+        assessment: later,
+      });
+      await wake(f, "something else");
+      expect((await observed(f)).findings).toHaveLength(1);
+
+      await f.cycle();
+      expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+      expect(await f.providerCalls()).toHaveLength(asked);
+      const [again] = await readDocumentFreshnessAssessments(f.root);
+      expect(again!.assessment.dependency.question).toEqual(later.dependency.question);
+      expect(again!.assessment.answeredQuestions).toEqual(carried);
+    });
+
+    it("asks once more when no receipt proves the answer, and closes it", async () => {
+      const { f, one, asked } = await answerLost();
+      await rm(await receiptPath(f, one.receiptHash));
+      await settle(f, 1);
+      expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+      expect((await f.providerCalls()).slice(asked).map((call) => call.task)).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_assessment_review",
+      ]);
+    });
+
+    it("asks nothing while the receipt cannot be read, and closes it afterwards", async () => {
+      const { f, one, asked } = await answerLost();
+      const receipt = await receiptPath(f, one.receiptHash);
+      await chmod(receipt, 0o000);
+      try {
+        await settle(f, 1);
+      } finally {
+        await chmod(receipt, 0o600);
+      }
+      expect(await f.providerCalls()).toHaveLength(asked);
+      expect((await observed(f)).findings).toHaveLength(1);
+      await wake(f, "something later");
+      await f.cycle();
+      expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+      expect(await f.providerCalls()).toHaveLength(asked);
+    });
+
+    it("leaves a finding about a new change to be asked", async () => {
+      const { f, asked } = await answerLost();
+      await f.write("src/one.ts", "export const limit = 3;\n");
+      await f.commit("change one again");
+      await new Promise((passed) => setTimeout(passed, 5));
+      await f.queueSuspicion(document("one"), "src/one.ts");
+      await settle(f, 1);
+      expect((await f.providerCalls()).length).toBeGreaterThan(asked);
+      expect(await observed(f)).toMatchObject({ findings: [], complete: true });
     });
   });
 

@@ -314,6 +314,7 @@ export {
   sendBackTurnJudgment,
 } from "./owner-rule-send-back.js";
 export {
+  claimedLineStretch,
   claimLineCheck,
   finishLineCheck,
   type LineCheckClaim,
@@ -480,6 +481,14 @@ export type {
   ResidentFailureSubject,
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
+export {
+  residentJudgmentsIn,
+  type ResidentJudgmentCall,
+  type ResidentJudgmentControl,
+  type ResidentJudgmentKind,
+  type ResidentJudgmentResults,
+  type RunResidentJudgment,
+} from "./resident-judgments.js";
 export {
   residentActivity,
   type ResidentActivity,
@@ -889,7 +898,7 @@ export {
   declineDocumentProposal,
   documentProposalOffered,
   inspectDocumentProposals,
-  KNOWLEDGE_PROPOSAL_AGE_MS,
+  KNOWLEDGE_PROPOSAL_AGE_DAYS,
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,

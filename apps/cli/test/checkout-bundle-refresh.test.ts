@@ -12,11 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
+import { copyPrepared } from "@lervo/prepared-folder";
 import { resolveProjectPaths } from "@lervo/project";
 import { holdRepository, releaseRepositoryHold } from "@lervo/repository-registry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refreshCheckoutBundle } from "../src/checkout-bundle-refresh.js";
+import { leftByKilledWrites, refreshCheckoutBundle } from "../src/checkout-bundle-refresh.js";
 import { runCli } from "../src/main.js";
 
 const STATE = ".lervo/state/knowledge";
@@ -24,26 +25,37 @@ const PAGE = "docs/knowledge/index.md";
 const SOURCE = "docs/guide.md";
 const UNFINISHED_WRITE = ".lervo/state/knowledge/materialization-transaction";
 const WHOLE_REFRESH_MS = 120_000;
+/** No process has it: macOS and Linux both end below. */
+const ENDED_PID = 999_999_999;
 
+let directory: string;
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(resolve(tmpdir(), "lervo-checkout-bundle-"));
-  execFileSync("git", ["init", "--quiet", root]);
-  await mkdir(resolve(root, "docs"));
-  await writeFile(resolve(root, ".gitignore"), "/docs/knowledge/\n");
-  await writeFile(resolve(root, SOURCE), "# Guide\n\nThe first rule.\n");
-  await run("init");
-  const { planId } = JSON.parse(await run("knowledge", "refresh", "--json")) as { planId: string };
-  await run("knowledge", "refresh", "--apply", planId, "--json");
+  directory = await mkdtemp(resolve(tmpdir(), "lervo-checkout-bundle-"));
+  root = resolve(directory, "repository");
+  await copyPrepared("checkout-bundle", root, prepareRepository);
 }, WHOLE_REFRESH_MS);
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await rm(directory, { recursive: true, force: true });
 });
 
-async function run(...args: string[]): Promise<string> {
+/** A repository whose generated knowledge is there and current. */
+async function prepareRepository(repository: string): Promise<void> {
+  execFileSync("git", ["init", "--quiet", repository]);
+  await mkdir(resolve(repository, "docs"));
+  await writeFile(resolve(repository, ".gitignore"), "/docs/knowledge/\n");
+  await writeFile(resolve(repository, SOURCE), "# Guide\n\nThe first rule.\n");
+  await run(repository, "init");
+  const { planId } = JSON.parse(await run(repository, "knowledge", "refresh", "--json")) as {
+    planId: string;
+  };
+  await run(repository, "knowledge", "refresh", "--apply", planId, "--json");
+}
+
+async function run(cwd: string, ...args: string[]): Promise<string> {
   const lines: string[] = [];
   const write = (line: string): void => void lines.push(line);
-  const code = await runCli(args, { cwd: root, stdout: write, stderr: write });
+  const code = await runCli(args, { cwd, stdout: write, stderr: write });
   expect([code, code === 0 ? "" : lines.join("")]).toEqual([0, ""]);
   return lines.join("");
 }
@@ -115,6 +127,26 @@ describe("the generated knowledge of a checkout (ADR-1139)", () => {
     },
     WHOLE_REFRESH_MS,
   );
+
+  it("names the folder of a killed write that may hold a person's save, and says when it cannot look", async () => {
+    expect(await leftByKilledWrites(root)).toEqual({ status: "left", folders: [] });
+    const folder = `${STATE}/apply-${ENDED_PID}-killed`;
+    await mkdir(resolve(root, folder, "aside"), { recursive: true });
+    await writeFile(
+      resolve(root, folder, "writes.json"),
+      JSON.stringify({ schemaVersion: 1, files: [{ path: PAGE, hashes: [] }] }),
+    );
+    await writeFile(resolve(root, folder, "aside/0"), "# My own notes\n");
+    expect(await leftByKilledWrites(root)).toEqual({ status: "left", folders: [folder] });
+
+    // A folder where the record's file belongs cannot be read as one.
+    await rm(resolve(root, folder, "writes.json"));
+    await mkdir(resolve(root, folder, "writes.json"));
+    expect(await leftByKilledWrites(root)).toMatchObject({
+      status: "left_unread",
+      detail: expect.stringContaining("EISDIR") as string,
+    });
+  });
 
   it(
     "changes nothing when it would replace a person's edit or a file that Git tracks",

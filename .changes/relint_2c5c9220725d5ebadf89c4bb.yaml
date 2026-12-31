@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2c5c9220725d5ebadf89c4bb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the times of recent commits inside the event database and write a subscriber's last seen event less often, so a commit causes fewer file events"

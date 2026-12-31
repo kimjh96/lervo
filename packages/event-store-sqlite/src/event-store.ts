@@ -37,7 +37,7 @@ import {
   validateCheckpointOptions,
   type CheckpointOptions,
 } from "./checkpoint-policy.js";
-import { recordCommitTime } from "./change-channel-commit-times.js";
+import { readCommitTimes, recordCommitTime } from "./change-channel-commit-times.js";
 import { notifyEventStoreChange } from "./change-channel-notify.js";
 import { ensureDatabasePath } from "./database-lifecycle.js";
 import { initializeDatabase } from "./database-initialization.js";
@@ -257,7 +257,10 @@ export class SQLiteEventStore implements OutboxStore {
       // ADR-0602: the commit's time, recorded while the write lock still serializes writers.
       const headAfter = this.events.latestSeq();
       if (headAfter !== null && headAfter !== headBefore)
-        recordCommitTime(this.path, { from: (headBefore ?? 0) + 1, to: headAfter });
+        recordCommitTime(this.database, this.path, {
+          from: (headBefore ?? 0) + 1,
+          to: headAfter,
+        });
       this.database.exec("COMMIT;");
       committed = true;
       return result;
@@ -318,6 +321,12 @@ export class SQLiteEventStore implements OutboxStore {
   latestSeq() {
     this.assertOpen();
     return this.events.latestSeq();
+  }
+
+  /** ADR-0602: when the recent commits were made, for `inspectEventStoreChannel`. */
+  commitTimes() {
+    this.assertOpen();
+    return readCommitTimes(this.database);
   }
 
   latestHash() {
