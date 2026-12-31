@@ -60,6 +60,20 @@ describe("the worker gives the result of work that went up (pli_bd589fe0)", () =
     expect(room.calls()).toEqual([]);
   });
 
+  it("stays with the agent that decides when its turn, told of the result or not, ends", () => {
+    for (const told of [false, true]) {
+      const { room, work } = raised(yuna);
+      room.calls();
+      expect(room.done(juno, work, MERGE, null, null).ok).toBe(true);
+      const { revision } = room.record(work);
+      const call = { itemId: work, revision, shown: [], toldAt: at };
+      room.end(yuna, work, told ? { told: [call] } : {});
+      expect(room.record(work)).toMatchObject({ with: yuna, result: { commit: MERGE } });
+      expect(ownerList(room)).toEqual([]);
+      expect(room.calls()).toEqual([`yuna:${work}`]);
+    }
+  });
+
   it("starts the work that waited for it", () => {
     const { room, work } = raised(juno);
     const next = room.assign(haru, haru, null, "After the lock", [work]);

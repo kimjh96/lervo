@@ -43,7 +43,8 @@ No event, field, or cause is new. The change is `done` or `closed`, and its `by`
 ## Consequences
 
 - Finished work leaves the owner's list with its result, without anybody moving the record first.
-- An agent above that is deciding about the record may find it finished. Its running turn is told so at the next tool call, as for any change by another agent.
+- An agent above that is deciding about the record may find it finished. The result calls it, also when its turn for the record was running: that turn's end leaves the record with it, and the next turn shows the result. Without that call, rule 2 read the end as a turn that brought nothing and sent the finished work to the owner.
+- An agent above that hands the record to somebody else after the result came takes the result off without a word, as `lervo work assign <item-id> --to` already did with any result.
 - Work whose worker is gone, or never comes back to it, still waits for the one it went up to.
 
 ## Rejected alternatives

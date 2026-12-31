@@ -1,4 +1,4 @@
-import { askingSession, finishingSession, mayGiveResult } from "./work-record-asker.js";
+import { askingSession, finishingSession, mayGiveResult, wentUp } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
@@ -343,7 +343,10 @@ export function finishWork(
     callWaiting(draft, ended, turn);
     return draft.move(record.itemId);
   }
-  const reported = draft.change(record.itemId, "done", { ...fields, with: record.requester });
+  // Whoever decides on work that went up may be in its turn for it: the call keeps rule 2 from
+  // reading that turn's end, which never saw the result, as one that brought nothing.
+  const news = { ...fields, with: record.requester };
+  const reported = draft.change(record.itemId, "done", news, wentUp(record));
   callWaiting(draft, reported, turn, input.result.verdict === "problem" ? "problem" : "ended");
   return draft.move(record.itemId);
 }
