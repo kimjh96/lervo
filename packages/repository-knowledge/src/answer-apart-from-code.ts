@@ -137,11 +137,21 @@ async function inventoriedSources(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
     throw error;
   }
-  const inventory = JSON.parse(text) as Partial<Pick<RepositoryKnowledgeScan, "sources">> | null;
+  const inventory = parsedInventory(text);
   if (!Array.isArray(inventory?.sources)) return null;
   return new Map(
     inventory.sources
       .filter(contentSnapshotSource)
       .map(({ path, contentHash }) => [path, contentHash]),
   );
+}
+
+/** Null for text that is no JSON: a write that was cut off names no sources. */
+function parsedInventory(text: string): Partial<Pick<RepositoryKnowledgeScan, "sources">> | null {
+  try {
+    return JSON.parse(text) as Partial<Pick<RepositoryKnowledgeScan, "sources">> | null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
 }

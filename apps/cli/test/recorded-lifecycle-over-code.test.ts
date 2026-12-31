@@ -5,12 +5,13 @@ import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
 import {
+  answerApartFromCode,
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
   createRepositoryLayoutMigrationPlan,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { inspectedMoment } from "../src/inspected-moment.js";
 import {
@@ -23,6 +24,11 @@ import {
   recordRepositoryKnowledgeLifecycle,
 } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+
+vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@lervo/repository-knowledge")>();
+  return { ...original, answerApartFromCode: vi.fn(original.answerApartFromCode) };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -306,5 +312,29 @@ it.each([
     ENTRY,
     JSON.stringify({ ...entry, apartFromCode: { ...entry.apartFromCode, ...damage } }),
   );
+  expect(await recorded(root)).toMatchObject({ taken: false });
+});
+
+it("stands for its exact files alone where the inventory was cut off", async () => {
+  const root = await repositoryWithKnowledge();
+  await appendFile(resolve(root, "docs/guide.md"), "\nLater.\n");
+  const inventory = await readFile(resolve(root, lervoRelativePaths.knowledgeInventory), "utf8");
+  await put(root, lervoRelativePaths.knowledgeInventory, inventory.slice(0, -10));
+  await record(root);
+  expect(await recorded(root)).toMatchObject({ taken: true });
+  await appendFile(resolve(root, CODE), "// more\n");
+  expect(await recorded(root)).toMatchObject({ taken: false });
+});
+
+it("records nothing, and says why, when what the answer rests on cannot be told", async () => {
+  const root = await repository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  const refused = Object.assign(new Error("refused"), { code: "EACCES" });
+  vi.mocked(answerApartFromCode).mockRejectedValueOnce(refused);
+  const recording = await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined);
+  expect(recording).toMatchObject({
+    status: "not_recorded",
+    code: expect.stringContaining(refused.code),
+  });
   expect(await recorded(root)).toMatchObject({ taken: false });
 });

@@ -269,15 +269,20 @@ async function inspectAndRecord(
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
-  const apartFromCode =
+  const { apartFromCode, untold } = await (
     preparedScan === undefined || !generatedOutputsHold
-      ? null
-      : await restsApartFromCode(root, preparedScan, structuralIssues.code);
+      ? Promise.resolve(null)
+      : restsApartFromCode(root, preparedScan, structuralIssues.code)
+  ).then(
+    (told) => ({ apartFromCode: told, untold: null }),
+    (error: unknown) => ({ apartFromCode: null, untold: notRecorded(error) }),
+  );
   let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
   if (recording.status === "recorded")
     recording =
       unread ??
       unfinishedStep(issues) ??
+      untold ??
       (await store({ ...recordedFor, ...entry, holdsUntil, apartFromCode }));
   return { entry, recording };
 }
@@ -290,10 +295,7 @@ function unfinishedStep(issues: readonly LifecycleIssue[]): KnowledgeLifecycleRe
   return { status: "not_recorded", code: `${failed.code}: ${why}` };
 }
 
-/**
- * What the answer rests on besides code (ADR-1191). When that cannot be told, the entry stands for
- * its exact files, as one does that code could change.
- */
+/** What the answer rests on besides code (ADR-1191); null when some code could change it. */
 async function restsApartFromCode(
   root: string,
   scan: InspectionScan,
@@ -301,7 +303,7 @@ async function restsApartFromCode(
 ): Promise<AnswerApartFromCode | null> {
   if (code === "read") return null;
   const generationAsked = code === "tells_the_generation";
-  return answerApartFromCode({ repositoryRoot: root, scan, generationAsked }).catch(() => null);
+  return answerApartFromCode({ repositoryRoot: root, scan, generationAsked });
 }
 
 function store(
