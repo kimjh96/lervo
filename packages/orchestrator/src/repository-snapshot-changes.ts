@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { RepositorySnapshot } from "./repository-snapshot.js";
+import type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 import { GIT_ENTRY } from "./repository-snapshot-git.js";
 import type { ManagedFileChangeEvidence } from "./types.js";
 

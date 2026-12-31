@@ -8,7 +8,9 @@ import {
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
 import { repositoryRevision } from "./repository-snapshot-changes.js";
+import type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 import { requireRealDirectory } from "./repository-snapshot-root.js";
+export type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 export {
   defaultRepositorySnapshotPolicy,
   resolveRepositorySnapshotPolicy,
@@ -37,19 +39,6 @@ import { readRepositoryFile } from "@lervo/context";
 import { inOneOrder } from "@lervo/name-order-contract";
 
 import { boundedConcurrency, type BoundedConcurrency } from "./bounded-concurrency.js";
-
-export interface RepositorySnapshot {
-  revision: string;
-  files: Readonly<Record<string, string>>;
-  commits?: Readonly<Record<string, string>>;
-  /** The commits a merge still waiting for its own commit was bringing in; absent without one. */
-  mergeHeads?: readonly string[];
-  /**
-   * What stands at the top as Git's own entry, which `files` and the revision leave out; null
-   * without one. In a linked worktree it names the Git folder, so it differs between checkouts.
-   */
-  gitEntry?: string | null;
-}
 
 export type CaptureRepositorySnapshot = (
   repositoryRoot: string,

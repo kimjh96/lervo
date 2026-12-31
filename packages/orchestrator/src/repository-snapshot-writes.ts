@@ -1,7 +1,7 @@
 // Whether anybody wrote a file of a revision, or moved HEAD, between two captures of one checkout.
 import { createHash } from "node:crypto";
 
-import type { RepositorySnapshot } from "./repository-snapshot.js";
+import type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 
 /** What a capture's policy left out of the revision. */
 export interface RepositoryPathsLeftOut {
