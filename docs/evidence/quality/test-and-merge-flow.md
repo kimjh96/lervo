@@ -166,6 +166,8 @@ Minutes, median and p90, TypeScript 7 in the build:
 | By functions, gaps closed             | 40      | 4.5, 7.8    | 5.0, 8.9          | 9.4, 16.3            | 59        |
 | Gaps closed, twice the pull requests  | 20      | 70.9, 120.1 | 111.0, 240.3      | 179.4, 351.5         | 17 of 212 |
 | Gaps closed, twice the pull requests  | 40      | 5.9, 14.2   | 6.6, 17.5         | 13.8, 29.5           | 56 of 212 |
+| Gaps open, twice the pull requests    | 20      | 89.1, 163.8 | 188.6, 381.9      | 281.0, 511.8         | 4 of 212  |
+| Gaps open, twice the pull requests    | 40      | 8.4, 26.7   | 10.5, 38.4        | 24.0, 57.0           | 42 of 212 |
 | Gaps open, ADE and long files uncut   | 20      | 16.2, 38.1  | 18.3, 56.5        | 42.2, 86.8           | 19        |
 | Gaps open, ADE and long files uncut   | 40      | 6.0, 10.7   | 5.8, 14.3         | 12.8, 24.7           | 36        |
 | Gaps closed, ADE and long files uncut | 20      | 10.7, 26.4  | 11.9, 29.1        | 24.9, 52.5           | 24        |
@@ -175,6 +177,9 @@ Minutes, median and p90, TypeScript 7 in the build:
 - **If landings could go first** on 20 runners, with gaps closed: check 10.6, landing 6.0, both 19.1 and 39.0.
 - **A whole run** takes a median of 19 minutes and at most 26 on 20 runners with gaps closed, 20 and 43 with gaps open, and 7 and 11 on 40. The own checks of release candidates took 10 to 59 minutes for the command line and 39 to 199 for the ADE in the two weeks.
 - **What the record of step 3 costs.** Tests chosen by files read stand for today's units here. On 20 runners, both together take 40.6 minutes without the record at a rate of 2.0, and 39.3 when only the whole runs record; at 1.83 it is 49.0 and 45.0. So recording in the whole runs costs nothing this replay can show. If every run recorded, at 1.65, it would be 63.1.
+
+- **Why a six-hour record cannot judge a failure.** Over 14 windows of `main`, something a test runs may have changed for a median of 33% of the test files one hour after a record, 60% after three hours, and 66% after six (69%, 92%, and 94% of the test time). These are upper bounds. A function first called since then would look like a miss, and one no longer called would hide a miss. So step 3 records the failed file again on the tree where it last passed.
+- **How many failures step 3 can count.** The 228 repaired pairs are 16 a day, in 9 runs a day. In 23 of the 202 pairs that functions marked, the change had edited the failed test file itself. Those rerun without any record and prove nothing about it, which leaves about 13 a day, so 100 take about eight days.
 
 ## The new flow, run whole
 

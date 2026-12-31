@@ -37,9 +37,13 @@ Three causes hold nearly all of it:
 ### The release
 
 11. **The whole run before a release is the candidate's own.** It runs without any proof on the exact commit that the tag will name, as today, and no second one runs on `main` for it. The tag still needs that run (ADR-0712, ADR-0767).
-12. **A landing starts what a passed push to `main` starts today.** Its last job starts both release preparations at the commit it merged, which its own check verified. An open candidate stays as it is. No candidate is prepared while `main` is marked red.
-13. **A red `main` still holds back no verified tag** (ADR-0725, decision 4). The step that only tags runs after every landing and every whole run, whatever its verdict. When the candidate's own run fails on a test, nothing is tagged. If a proof had covered that test, it is a `proof_missed`, and the guard searches as in decision 10.
-14. **Nobody goes first.** We know of no GitHub setting that puts one waiting job before another, so a candidate, a landing, and a check wait alike.
+12. **A landing starts what a passed push to `main` starts today.** Its last job starts both release preparations at the commit it merged, which its own check verified. An open candidate stays as it is, unless decision 14 replaces it. No candidate is prepared while `main` is marked red.
+13. **A red `main` still holds back no verified tag** (ADR-0725, decision 4). The step that only tags runs after every landing and every whole run, whatever its verdict. When the candidate's own run fails on a test, nothing is tagged, and decision 14 applies.
+14. **A failed candidate says whose defect it is.** When a test fails twice in the candidate's own run, the failed files run without proofs on the commit it was prepared from.
+    - They fail there too: `main` has the defect. It is marked red, and the guard searches. If a proof had covered them, this is a `proof_missed` (decision 10). The mark ends with the landing of a repair or revert in which those files ran and passed, and that landing prepares the candidate again.
+    - They pass there: `main` stays as it is, and a work record opens. The next landing prepares the candidate once more. If the same files fail again, only a landing that reaches them, or a run by hand, prepares it again.
+    - They cannot run there: the cause is unknown, a work record says so, and the second case applies.
+15. **Nobody goes first.** We know of no GitHub setting that puts one waiting job before another, so a candidate, a landing, and a check wait alike.
 
 ### What stays out
 
@@ -61,7 +65,7 @@ The jobs of two real landings were also run on GitHub. With runners free, the te
 - **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 5 minutes on 40 runners and 9 on 20. How long reviews alone take was not measured.
 - **Why both together stay over five.** Both the check and the landing pay a plan, half a minute of set-up, and then the longest job, which is the typed lint rule, a part of the ADE, or the build with the tests that read it. On 20 runners they also wait for one.
 - **What going lower would lose.** Without the check of the joined tree, the duplicate number, the type error, and the count of two weeks that only a joined tree showed would have reached `main`. Without the function records of child processes, defects behind a spawned command line would.
-- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests: both together then take a median of 179 minutes. On 40 they take 13.8. GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
+- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests: both together then take a median of 179 minutes. On 40 they take 13.8, or 24.0 while the recorder's gaps are open (281 on 20). GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
 - **Releases.** A whole run takes a median of 19 minutes on 20 runners and 7 on 40.
 
 ## What it catches and what it misses
@@ -77,7 +81,7 @@ Each step is one or a few pull requests, measured before the next. The [roadmap]
 
 1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice, and cut its browser suites into twelve parts.
 2. The landing that merges itself, early requests, and the whole suite on `main` every six hours.
-3. Proofs by functions, in shadow. Only the six-hour runs on `main` record, so no pull request, landing, or release gets slower. They skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. What counts as repaired or unsteady is settled before anyone sees the marks. One miss starts the count again.
+3. Proofs by functions, in shadow. The six-hour runs on `main` record. After a failure, that one test file also runs once, recorded, on the exact tree where it last passed, and that record gives the mark. No pull request, landing, or release waits for either. Proofs skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. A failure whose change edited the test file itself does not count towards the 100. What counts as repaired or unsteady is settled before anyone sees the marks. One miss starts the count again.
 4. Proofs decide. The old holds, units, and shadow leave in the same change.
 5. The recorder sees child processes. Then the ADE's scenes get proofs.
 6. Overlapping tests are judged one by one, in their own reviewed changes. A test goes only when every fault planted in what it runs is still caught by another. No test is deleted or loosened before.
