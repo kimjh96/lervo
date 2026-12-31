@@ -39,10 +39,10 @@ describe("the changes of speaker that show a line", () => {
   );
 
   it("wait for the list of agents, except a peer message, which names its sender", () => {
-    expect([...view.changes]).toEqual(["i1", "ses_arin:i1", "i2"]);
+    expect([...view.changes]).toEqual(["ses_arin:i1", "i2"]);
     expect([...namedChanges(view, [])]).toEqual(["i2"]);
     expect([...namedChanges(view, ["agt_arin"])]).toEqual(["ses_arin:i1", "i2"]);
-    expect([...namedChanges(view, ["agt_lead", "agt_arin"])]).toEqual([...view.changes]);
+    expect([...namedChanges(view, ["agt_lead"])]).toEqual(["i2"]);
   });
 });
 
@@ -126,7 +126,7 @@ describe("a conversation of several agents' sessions", () => {
       "ses_arin:i2",
       "i4",
     ]);
-    expect([...view.changes]).toEqual(["i2", "ses_arin:i2", "i4"]);
+    expect([...view.changes]).toEqual(["ses_arin:i2", "i4"]);
     expect(view.speakers.get("ses_arin:i2")).toBe("agt_arin");
   });
 

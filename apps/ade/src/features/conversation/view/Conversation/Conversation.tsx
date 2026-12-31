@@ -17,7 +17,7 @@ import { useEarlierPages } from "../earlier-pages";
 import { useBoxHeight } from "./box-height";
 import { useFoldedRows } from "./folded-rows";
 import { ListEnd } from "../ListEnd";
-import { useArrivals } from "./arrivals";
+import { lineOpener, useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { rowReads } from "../row-reads";
 import { useTimeline } from "../timeline";
@@ -74,7 +74,7 @@ export function Conversation(props: {
   );
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
-  const arrives = useArrivals(arriving);
+  const arrives = useArrivals(arriving, room.entered);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
@@ -93,6 +93,7 @@ export function Conversation(props: {
     arriving: useContext(Arriving),
     writes,
     judged,
+    stands: room.stands,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
@@ -110,14 +111,14 @@ export function Conversation(props: {
     placed,
     follow,
   } = list;
+  const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = useEarlierPages(shown);
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
-  const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
-    const index = shown.findIndex((item) => item.itemId === itemId);
-    if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
-  });
+  const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow, () =>
+    room.letIn(!window.hasLater),
+  );
+  const questions = useQuestionsView(room, !window.hasLater, room.letIn, list.showItem);
 
   return (
     <Questions value={questions}>
@@ -158,6 +159,7 @@ export function Conversation(props: {
                       marks={marks(row.index)}
                       arrived={arrived}
                       opens={arrived && opens(row)}
+                      lineOpens={lineOpens(item.itemId)}
                       reads={rowReads(item, room, over, held, questions)}
                       history={history}
                       queued={queued.has(item.itemId)}

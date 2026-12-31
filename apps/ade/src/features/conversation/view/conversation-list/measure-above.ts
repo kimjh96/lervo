@@ -2,6 +2,7 @@ import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 import { useEffect, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
+import { changedOverWords } from "./row-marks";
 import { ROWS_A_FRAME, withRowsToMeasure } from "./rows-to-mount";
 
 type Key = string | number | bigint;
@@ -52,7 +53,7 @@ export function useMeasuredAbove(
   count: number,
   keyOf: (index: number) => Key,
   shows: (index: number) => number,
-  measureNow: (index: number) => void,
+  measureNow: (index: number, overWords: boolean) => void,
   landed: (index: number) => "holds" | "stale" | null,
   keyScrolls: () => boolean,
 ): {
@@ -133,10 +134,11 @@ export function useMeasuredAbove(
       const still = mounted.filter(({ key }) => watched.current.has(key));
       for (const { index, key } of still) {
         const now = shows(index);
-        if (shown.current.get(key) === now) continue;
+        const was = shown.current.get(key);
+        if (was === now) continue;
         shown.current.set(key, now);
         changed.current.add(key);
-        measureNow(index);
+        measureNow(index, was !== undefined && changedOverWords(was, now));
       }
       watched.current = new Set(still.map(({ key }) => key));
       for (const unsettled of [changed.current, opening.current])

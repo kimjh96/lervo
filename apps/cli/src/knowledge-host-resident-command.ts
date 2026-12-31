@@ -17,6 +17,7 @@ import { untilTerminated } from "./process-termination.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
 import { recordedRefresh } from "./repository-health-refresh-record.js";
 import { residentProjectionProcess } from "./resident-projection-process.js";
+import { residentJudgmentProcess } from "./resident-judgment-process.js";
 import { slowProjectionLine } from "./slow-projection-line.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
 import {
@@ -98,6 +99,7 @@ export async function runHostKnowledgeResidentsCommand(
   const projections = residentProjectionProcess((slow) =>
     io.stderr(slowProjectionLine(slow, stamp(), conditions())),
   );
+  const judgments = residentJudgmentProcess();
   const onFailure = (root: string, error: unknown, subject: HostResidentFailureSubject) =>
     io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
   const stop = startHostKnowledgeResidents({
@@ -105,6 +107,7 @@ export async function runHostKnowledgeResidentsCommand(
     refreshProjections: recordedRefresh(projections.refresh, (root, error) =>
       onFailure(root, error, "health_refresh_record"),
     ),
+    judge: judgments.judge,
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
@@ -153,6 +156,7 @@ export async function runHostKnowledgeResidentsCommand(
     stopLogBound();
     await stop();
     projections.stop();
+    judgments.stop();
   }
   return 0;
 }

@@ -1,6 +1,7 @@
 import { type EventDraft, type RedactionRecord } from "@lervo/event-contract";
 import { type EventEnvelope } from "@lervo/schemas";
 
+export * from "./artifact-uri.js";
 export * from "./event-reader.js";
 
 export interface AppendEventResult {

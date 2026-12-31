@@ -20,18 +20,23 @@ export const REQUEST_LIFETIME_MS = 30 * 24 * 60 * 60 * 1_000;
 export interface SeenDecisionRequests {
   look(requests: readonly DecisionComparisonRequest[]): void;
   arrived(requests: readonly DecisionComparisonRequest[]): boolean;
+  /** What was looked at last; null when nothing was. */
+  looked(): readonly DecisionComparisonRequest[] | null;
 }
 
 export function seenDecisionRequests(): SeenDecisionRequests {
+  let last: readonly DecisionComparisonRequest[] | null = null;
   let seen = new Set<string>();
   // Asking again for the same bytes asks nothing new, so the time is no part of the key.
   const key = ({ checkout, path, blob }: DecisionComparisonRequest) =>
     JSON.stringify([checkout, path, blob]);
   return {
     look(requests) {
+      last = requests;
       seen = new Set(requests.map(key));
     },
     arrived: (requests) => requests.some((request) => !seen.has(key(request))),
+    looked: () => last,
   };
 }
 

@@ -12,7 +12,7 @@ const ROWS = [
 /** Two mounted rows at the live end, before the list has settled there, and how they landed. */
 function twoRows(live = true, landed: "holds" | "stale" | null = null, keyScrolls = () => false) {
   const texts = ["reply", "next"];
-  const measureNow = vi.fn<(index: number) => void>();
+  const measureNow = vi.fn<(index: number, overWords: boolean) => void>();
   const made: ReturnType<typeof useMeasuredAbove>[] = [];
   const List = () => {
     made.push(
@@ -49,7 +49,7 @@ describe("useMeasuredAbove", () => {
     texts[1] = "next, under its speaker's name";
     above.committed(null, ROWS, 0);
     above.committed(null, ROWS, 0);
-    expect(measureNow.mock.calls).toEqual([[1]]);
+    expect(measureNow.mock.calls).toEqual([[1, false]]);
   });
 
   it("measures a row again, in a frame of its own, that unmounted after a commit changed it", () => {
