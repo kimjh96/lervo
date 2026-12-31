@@ -42,7 +42,8 @@ const OTHER_CODE = "src/two.ts";
 const SKILL_SCRIPT = ".agents/skills/plan/scripts/run.mjs";
 /** Code in a tree of canonical documents, which a scan admits as one of them. */
 const CODE_IN_DOCS = "docs/architecture/sample.ts";
-const LERVO_SCRIPT = ".lervo/scripts/check.mjs";
+const LERVO_SCRIPT = ".lervo/verifications/check.mjs";
+const OTHER_TEXT = "export const two = 2;\n";
 const CODE_TEXT = "export const one = 1;\n";
 
 function git(root: string, ...args: string[]): void {
@@ -56,6 +57,7 @@ async function put(root: string, path: string, content: string | Uint8Array): Pr
 }
 
 const LAYOUT_WAITS = "repository_layout_review_required";
+const DRIFT = "document_stale";
 const KNOWLEDGE_WAITS = "repository_knowledge_ready";
 
 /** A repository whose entrypoint waits for the routes that Lervo would add to it. */
@@ -73,7 +75,7 @@ async function repositoryWithoutRoutes(): Promise<string> {
   await put(root, "README.md", "# Project\n");
   await put(root, ENTRYPOINT, "# Agents\n");
   await put(root, CODE, CODE_TEXT);
-  await put(root, OTHER_CODE, "export const two = 2;\n");
+  await put(root, OTHER_CODE, "export const two = 1;\n");
   await put(root, CODE_IN_DOCS, "export const sample = 1;\n");
   await put(root, "tsconfig.json", "{}\n");
   await put(
@@ -85,6 +87,9 @@ async function repositoryWithoutRoutes(): Promise<string> {
   await put(root, LERVO_SCRIPT, "console.log(1);\n");
   git(root, "add", "-A");
   git(root, "commit", "-qm", "docs: start");
+  // A commit of code that the guide names, so that an inspection has drift to tell of.
+  await put(root, OTHER_CODE, OTHER_TEXT);
+  git(root, "commit", "-qam", "feat: change two");
   return root;
 }
 
@@ -183,6 +188,7 @@ describe.each(generations)("where %s", (_name, waits, make) => {
     const before = await recorded(root);
     expect(before.taken).toBe(true);
     expect(codes(before)).toContain(waits);
+    expect(before.advisories).toContainEqual(expect.objectContaining({ code: DRIFT }));
     await change(root);
     const after = await recorded(root);
     expect(after).toEqual(before);
@@ -234,7 +240,7 @@ it("no longer takes an entry once code is what the knowledge was generated from"
   expect(await recorded(root)).toMatchObject({ taken: false });
   await record(root);
   expect(codes(await recorded(root))).toContain(KNOWLEDGE_WAITS);
-  await writeFile(resolve(root, OTHER_CODE), "export const two = 2;\n");
+  await writeFile(resolve(root, OTHER_CODE), OTHER_TEXT);
   expect(await recorded(root)).toMatchObject({ taken: false });
   expect(codes(await inspected(root))).toEqual(codes(generated));
 });
@@ -284,6 +290,18 @@ it("stands in a linked worktree whose code differs from the repository's", async
   expect(await shared()).toMatchObject({ current: true, issues, advisories });
   await appendFile(resolve(checkoutRoot, "docs/guide.md"), "\nMore.\n");
   expect(await shared()).toMatchObject({ current: false });
+});
+
+it("stands after an edit of code where a skill holds more scripts than it could name", async () => {
+  const root = await repository();
+  const folder = dirname(SKILL_SCRIPT);
+  const scripts = Array.from({ length: 65 }, (_, index) => `${folder}/${index}.mjs`);
+  await Promise.all(scripts.map((path) => put(root, path, CODE_TEXT)));
+  await record(root);
+  await appendFile(resolve(root, CODE), "// more\n");
+  expect(await recorded(root)).toMatchObject({ taken: true });
+  await put(root, scripts[0]!, "");
+  expect(await recorded(root)).toMatchObject({ taken: false });
 });
 
 it("stands for its exact files alone where more code than it names is among the documents", async () => {
