@@ -3,7 +3,12 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { canonicalJson, personHeldPublicationPages, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  knowledgeMaterializationTransactionRoot,
+  personHeldPublicationPages,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
@@ -208,7 +213,7 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root))),
-      materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
+      materialization: metadata(knowledgeMaterializationTransactionRoot(root)),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
       // ADR-0927: Git shows no change to an ignored page, so one a person replaced wakes a cycle.
@@ -235,7 +240,7 @@ export function nonOwnerRepositoryDigest(root: string): string {
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root, 1))),
-      materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
+      materialization: metadata(knowledgeMaterializationTransactionRoot(root)),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
     }),

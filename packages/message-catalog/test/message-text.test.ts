@@ -96,6 +96,16 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.pathHistory.state": { status: "reading", waiting: 2, code: "", detail: "" },
   "freshness.status.listed": { count: 2 },
   "freshness.status.narrowed": { count: 2 },
+  "freshness.status.viewRecoveries": {
+    settled: 2,
+    reset: 1,
+    at: "2026-12-30T09:00:00.000Z",
+    reason: "knowledge_recovery_invalid",
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    code: "knowledge_store_view_recoveries_unreadable",
+    path: "/repo/.lervo/state/knowledge/store-view/recoveries.json",
+  },
   "health.refresh": {
     state: "failed",
     code: "git_ignored_paths_unavailable",
