@@ -39,16 +39,19 @@ export class StartPoints {
     else this.points.delete(sessionId);
   }
 
+  /** The items of `window` said since the session's point, or none when it has no point. */
+  since(sessionId: string, window: ConversationWindow): string[] {
+    const point = this.points.get(sessionId);
+    if (point === undefined) return [];
+    return window.items
+      .filter(({ createdAtMs }) => createdAtMs > point)
+      .map(({ itemId }) => itemId);
+  }
+
   /** The rows a page brought to the session's lane that were said since its point, which it ends. */
   take(sessionId: string, before: ConversationWindow, after: ConversationWindow): string[] {
-    const point = this.points.get(sessionId);
+    const said = this.since(sessionId, after);
     this.points.delete(sessionId);
-    if (point === undefined) return [];
-    const since = after.items.filter(({ createdAtMs }) => createdAtMs > point);
-    return rowsBegun(
-      before,
-      after,
-      since.map(({ itemId }) => itemId),
-    );
+    return rowsBegun(before, after, said);
   }
 }

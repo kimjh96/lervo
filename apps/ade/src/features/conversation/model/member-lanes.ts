@@ -56,9 +56,16 @@ export class MemberLanes {
     const { sessionId } = member;
     const lane = this.lanes[sessionId] ?? { ...member, window: emptyWindow };
     this.lanes = { ...this.lanes, [sessionId]: change(lane) };
-    this.arriving = [...this.arriving, ...arriving.map((itemId) => `${sessionId}:${itemId}`)];
+    this.hold(sessionId, arriving);
     if (this.shows(sessionId)) this.show();
     else this.showTogether();
+  }
+
+  /** Marks rows the lane holds as arriving: now when it shows, or else as it does. */
+  arrive(sessionId: string, itemIds: readonly string[]): void {
+    if (itemIds.length === 0) return;
+    this.hold(sessionId, itemIds);
+    if (this.shows(sessionId)) this.letArrive();
   }
 
   /**
@@ -117,9 +124,17 @@ export class MemberLanes {
   private show(grown: { readonly grownAt?: Readonly<Record<string, number>> } = {}): void {
     clearTimeout(this.wait);
     this.wait = undefined;
+    this.letArrive();
+    useRoomStore.setState({ members: this.lanes, ...grown });
+  }
+
+  private hold(sessionId: string, itemIds: readonly string[]): void {
+    this.arriving = [...this.arriving, ...itemIds.map((itemId) => `${sessionId}:${itemId}`)];
+  }
+
+  private letArrive(): void {
     const { arriving } = this;
     this.arriving = [];
     if (arriving.length > 0) arriveInRoom(arriving);
-    useRoomStore.setState({ members: this.lanes, ...grown });
   }
 }
