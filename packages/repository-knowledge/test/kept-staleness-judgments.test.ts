@@ -194,8 +194,11 @@ describe("kept staleness judgments", () => {
 
   it("hold until a review is due, and again once it is", async () => {
     const root = await repository();
-    const { snapshot } = await evaluated(root, null);
+    const { snapshot, report: first } = await evaluated(root, null);
     const due = await evaluated(root, snapshot, { now: PAST_EVERY_REVIEW });
+    // Each document is due a year after the commit that verified it, and then never again.
+    expect(first.nextReviewDueAt).toBe("2027-12-01T00:00:00.000Z");
+    expect(due.report.nextReviewDueAt).toBeNull();
     // Nothing connected to a document means no review of it.
     expect(due.documents).toEqual(CONNECTED);
     expect(due.report.counts).toMatchObject({ current: 0, stale: 3, unevaluated: 1 });
@@ -239,6 +242,11 @@ describe("kept staleness judgments", () => {
     const review = { assessments: [assessment], assessmentPolicyHash: "policy" };
     const answered = await evaluated(root, null, review);
     expect(answered.report.stale.map((finding) => finding.path)).toEqual(["docs/recorded.md"]);
+    // Past the review date of every document, the answer still ends a year after it was given.
+    const later = { ...review, now: new Date("2027-12-10T00:00:00Z") };
+    const { report } = await evaluated(root, null, later);
+    expect(report.counts).toMatchObject({ current: 1, stale: 2 });
+    expect(report.nextReviewDueAt).toBe("2027-12-30T00:00:00.000Z");
     const withdrawn = await evaluated(root, answered.snapshot);
     expect(withdrawn.report.stale.map((finding) => finding.path)).toContain(path);
     const reviewedLater = await evaluated(root, withdrawn.snapshot, review);

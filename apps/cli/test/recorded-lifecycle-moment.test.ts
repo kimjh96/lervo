@@ -20,7 +20,7 @@ import {
   createKnowledgeMigrationPlan,
   documentRouteClassificationStatePath,
 } from "@lervo/repository-knowledge";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { inspectedMoment } from "../src/inspected-moment.js";
 import {
@@ -92,14 +92,14 @@ async function record(root: string): Promise<void> {
 }
 
 /** Whether a report, the exact read of a command, and the end of a declared turn take the entry. */
-async function takenForPresent(root: string) {
+async function takenForPresent(root: string, now?: Date) {
   const captured = await captureTerminalRepositorySnapshot(root);
-  const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured });
+  const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured, now });
   const present = {
     root,
     moment: await inspectedMoment(root, captured),
   };
-  const exact = await readTerminalKnowledgeLifecycleCacheEntry(present);
+  const exact = await readTerminalKnowledgeLifecycleCacheEntry({ ...present, now });
   const gates = await readTerminalKnowledgeLifecycleGates(present);
   return {
     revision: captured.revision,
@@ -223,6 +223,28 @@ it("does not record for generated knowledge that cannot be looked at", async () 
   } finally {
     await chmod(structural, 0o700);
   }
+});
+
+it("takes a recorded lifecycle for the present until a review date passes", async () => {
+  const root = await repository();
+  const DAY = 86_400_000;
+  // A document is reviewed a year after the commit that last changed it, if it names a file.
+  const committed = new Date(Date.now() - 364 * DAY).toISOString();
+  await mkdir(resolve(root, "src"));
+  await writeFile(resolve(root, "src/main.ts"), "export const value = 1;\n");
+  await writeFile(resolve(root, "guide.md"), "# Guide\n\nSee `src/main.ts`.\n");
+  git(root, "add", "-A");
+  vi.stubEnv("GIT_COMMITTER_DATE", committed);
+  git(root, "commit", "-qm", "docs: name a file", "--date", committed);
+  vi.unstubAllEnvs();
+  await record(root);
+  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true, gates: true });
+  // No gate rests on a review date, so the end of a declared turn still takes the entry.
+  expect(await takenForPresent(root, new Date(Date.now() + 2 * DAY))).toMatchObject({
+    reported: false,
+    exact: false,
+    gates: true,
+  });
 });
 
 it("keeps a recorded lifecycle while only a folder no scan reads changes", async () => {

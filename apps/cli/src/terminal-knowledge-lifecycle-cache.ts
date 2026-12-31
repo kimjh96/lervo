@@ -16,6 +16,8 @@ interface TerminalKnowledgeLifecycleCache {
   /** Absent in an entry of an earlier release, which then describes no known moment. */
   head?: string | null;
   unrevisedInputsDigest?: string;
+  /** When a review date changes the advisories; absent when none does (ADR-1180). */
+  holdsUntil?: string;
   issues: LifecycleIssue[];
   /** Agent-owned document drift attention (ADR-0464); never gates lifecycle status. */
   advisories?: LifecycleIssue[];
@@ -87,6 +89,8 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
     (cache.unrevisedInputsDigest !== undefined &&
       (typeof cache.unrevisedInputsDigest !== "string" ||
         !HASH.test(cache.unrevisedInputsDigest))) ||
+    (cache.holdsUntil !== undefined &&
+      (typeof cache.holdsUntil !== "string" || Number.isNaN(Date.parse(cache.holdsUntil)))) ||
     !Array.isArray(cache.issues) ||
     cache.issues.length > 128 ||
     !cache.issues.every(validIssue) ||
@@ -133,17 +137,20 @@ async function readStoredCache(
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
   moment: InspectedMoment;
+  now?: Date;
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  if (!sameRepositoryState(stored.cache, input.moment)) return null;
+  if (!sameRepositoryState(stored.cache, input.moment, input.now)) return null;
   return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
 }
 
 function sameRepositoryState(
   cache: TerminalKnowledgeLifecycleCache,
   moment: InspectedMoment,
+  now = new Date(),
 ): boolean {
+  if (cache.holdsUntil !== undefined && now >= new Date(cache.holdsUntil)) return false;
   return cache.head === moment.head && sameFiles(cache, moment);
 }
 
@@ -168,6 +175,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
   checkoutRoot?: string;
   /** A capture of the checkout asked about. */
   repository: CapturedMoment;
+  now?: Date;
 }): Promise<RecordedKnowledgeLifecycle | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
@@ -177,7 +185,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
     issues: stored.cache.issues,
     advisories: stored.cache.advisories ?? [],
     recordedAt: stored.recordedAt,
-    current: sameRepositoryState(stored.cache, moment),
+    current: sameRepositoryState(stored.cache, moment, input.now),
   };
 }
 
@@ -186,6 +194,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   moment: InspectedMoment;
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
+  holdsUntil?: string | null;
 }): Promise<void> {
   const advisories = input.advisories ?? [];
   if (
@@ -206,6 +215,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   const cache: TerminalKnowledgeLifecycleCache = {
     schemaVersion: 2,
     ...coordinates,
+    ...(typeof input.holdsUntil === "string" ? { holdsUntil: input.holdsUntil } : {}),
     issues: input.issues,
     ...(advisories.length === 0 ? {} : { advisories }),
   };
