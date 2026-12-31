@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_232675a0ee9676bd8f1f01d3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge of one repository gets the same snapshot ID from processes that run in different locales."

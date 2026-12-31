@@ -3,6 +3,7 @@ import type { ConversationItem, ConversationPageMessage } from "@lervo/session-h
 
 import { shownItem } from "./delivered";
 import type { LiveAppend } from "./live-append";
+import { withMovedPage } from "./moved-index";
 import type { Shown } from "./open-failure";
 import { withRows } from "./row-begins";
 import { FIRST_MESSAGE_ID } from "./stand-in";
@@ -66,6 +67,8 @@ function rowsAdded(saved: ConversationWindow, joined: ConversationWindow): strin
  *   page used to take the window's place whole, and its new rows carried the ones in view up by
  *   their height in one frame (pli_064d5f30). A page that does not go on from them (`goesOnFrom`)
  *   still does, and its items stand in the rows of the saved ones they are (`inSavedRows`).
+ * - When the session's index moved its items (`moved-index.ts`), `again` holds what was read of it
+ *   again: the page joins that, each message in the row it had, and the others arrive.
  * - Otherwise the page is the window.
  */
 export function withLivePage(
@@ -73,14 +76,18 @@ export function withLivePage(
   page: ConversationPageMessage,
   shown: Shown,
   watches: boolean,
+  again?: ConversationWindow,
 ): Entering & { readonly window: ConversationWindow } {
   if (page.items.length === 0 && window.items[0]?.itemId === FIRST_MESSAGE_ID) return { window };
-  if (shown === "live") return { window: applyLatest(window, page) };
+  if (shown === "live" && again === undefined) return { window: applyLatest(window, page) };
   const whole = applyPage(emptyWindow, page, "latest");
   if (shown === "nothing") return { window: whole };
-  const joined = goesOnFrom(window.items, page.items)
-    ? applyLatest(window, page)
-    : { ...whole, items: inSavedRows(window.items, whole.items) };
+  const joined =
+    again !== undefined
+      ? withMovedPage(window, again, page)
+      : goesOnFrom(window.items, page.items)
+        ? applyLatest(window, page)
+        : { ...whole, items: inSavedRows(window.items, whole.items) };
   const added = watches ? rowsAdded(window, joined) : [];
   return { window: joined, arrived: new Set(added), added };
 }
