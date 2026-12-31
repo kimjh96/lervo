@@ -13,7 +13,6 @@ import {
   type StalenessQuestion,
 } from "./document-staleness-judgment.js";
 import type { DocumentTextFacts } from "./document-text-facts.js";
-import { canonicalJson, sha256 } from "./integrity.js";
 import type { JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { compareScanPaths } from "./scan-priority.js";
 import type { RepositoryKnowledgeScan } from "./types.js";
@@ -114,6 +113,29 @@ function revisionLookups(
   return [...lookups].sort();
 }
 
+/** The tracked normalization records that name a document as an output. */
+type RecordsOfDocument = (path: string) => readonly string[];
+
+function recordsOfDocuments(
+  records: DocumentStalenessInput["normalizationRecords"],
+): RecordsOfDocument {
+  const byOutput = new Map<string, string[]>();
+  for (const { path, outputPaths } of records)
+    for (const output of outputPaths) {
+      const named = byOutput.get(output);
+      if (named === undefined) byOutput.set(output, [path]);
+      else named.push(path);
+    }
+  return (path) => byOutput.get(path) ?? [];
+}
+
+function candidatesOf(
+  { ignored, topLevel }: Pick<DocumentStalenessInput, "ignored" | "topLevel">,
+  { path, facts }: EvaluatedDocument,
+): string[] {
+  return inferConnectedPathCandidates({ path, references: facts.references, ignored, topLevel });
+}
+
 /**
  * What to ask about each document. Its verified revision is the later of the last first-parent
  * commit that changed its bytes and the last commit that changed a tracked normalization record
@@ -122,21 +144,15 @@ function revisionLookups(
 async function stalenessQuestions(
   input: DocumentStalenessInput,
   documents: readonly EvaluatedDocument[],
+  recordsOf: RecordsOfDocument,
   head: string,
 ): Promise<StalenessQuestion[]> {
   const history = await input.git.latestPathRevisions(
     [...DOCUMENT_PATHSPECS, NORMALIZATION_RECORD_ROOT],
     { tip: head },
   );
-  const recordsByOutput = new Map<string, string[]>();
-  for (const record of input.normalizationRecords)
-    for (const output of record.outputPaths) {
-      const records = recordsByOutput.get(output);
-      if (records === undefined) recordsByOutput.set(output, [record.path]);
-      else records.push(record.path);
-    }
   return documents.map(({ path, facts }) => {
-    const changes = [path, ...(recordsByOutput.get(path) ?? [])]
+    const changes = [path, ...recordsOf(path)]
       .map((changed) => history.get(changed))
       .filter((change) => change !== undefined)
       .sort((left, right) => left.order - right.order);
@@ -144,12 +160,7 @@ async function stalenessQuestions(
       path,
       textHash: facts.textHash,
       verified: changes[0] ?? null,
-      candidates: inferConnectedPathCandidates({
-        path,
-        references: facts.references,
-        ignored: input.ignored,
-        topLevel: input.topLevel,
-      }),
+      candidates: candidatesOf(input, { path, facts }),
     };
   });
 }
@@ -169,22 +180,23 @@ async function judgeDocuments(
     [...(input.assessments ?? [])].reverse().map((item) => [item.documentPath, item]),
   );
   const kept = connections === undefined ? undefined : git.judgments;
-  if (connections !== undefined)
-    kept?.under({
-      head,
-      connections,
-      normalization: sha256(
-        canonicalJson(
-          input.normalizationRecords.map(({ path, outputPaths }) => [path, outputPaths]),
-        ),
-      ),
-    });
-  const known = documents.map(({ path, facts }) =>
-    assessments.has(path) ? null : (kept?.known({ path, textHash: facts.textHash }, now) ?? null),
-  );
+  if (connections !== undefined) await kept?.under({ head, connections });
+  const recordsOf = recordsOfDocuments(input.normalizationRecords);
+  const known = documents.map((document) => {
+    const { path, facts } = document;
+    if (kept === undefined || assessments.has(path)) return null;
+    return kept.known(
+      {
+        ...{ path, textHash: facts.textHash, records: recordsOf(path) },
+        references: facts.references,
+        candidates: () => candidatesOf(input, document),
+      },
+      now,
+    );
+  });
   const asked = documents.filter((_, position) => known[position] === null);
   if (asked.length === 0) return known.flatMap((judgment) => judgment ?? []);
-  const questions = await stalenessQuestions(input, asked, head);
+  const questions = await stalenessQuestions(input, asked, recordsOf, head);
   const objects = await git.objectNames(
     revisionLookups(questions, [...assessments.values()], head),
   );
@@ -196,7 +208,8 @@ async function judgeDocuments(
         ? {}
         : { review: { assessment, policyHash: assessmentPolicyHash } }),
     });
-    if (assessment === undefined && settledJudgment(judgment)) kept?.learn(question, judgment, now);
+    if (assessment === undefined && settledJudgment(judgment))
+      kept?.learn({ ...question, records: recordsOf(question.path) }, judgment, now);
     return judgment;
   });
   const answers = judged.values();

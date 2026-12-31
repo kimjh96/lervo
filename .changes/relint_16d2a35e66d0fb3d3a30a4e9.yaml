@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_16d2a35e66d0fb3d3a30a4e9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a commit, a lint judges again only the documents that the commit touched something of, and not every document."

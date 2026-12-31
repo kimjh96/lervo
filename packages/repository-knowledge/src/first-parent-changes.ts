@@ -3,6 +3,20 @@ import { optionalGitRead } from "./optional-git-read.js";
 /** Commits one check follows; a commit further back is read as if it were unrelated. */
 const MAXIMUM_FOLLOWED_COMMITS = 512;
 
+/** What the commits between two changed, as `firstParentChanges` answers it for one repository. */
+export type ChangesSince = (from: string, to: string) => Promise<ReadonlySet<string> | null>;
+
+/** Asks Git once for each two commits, for readers that kept something at the same one. */
+export function rememberedFirstParentChanges(root: string): ChangesSince {
+  const asked = new Map<string, Promise<ReadonlySet<string> | null>>();
+  return (from, to) => {
+    const range = `${from}..${to}`;
+    const changes = asked.get(range) ?? firstParentChanges(root, from, to);
+    asked.set(range, changes);
+    return changes;
+  };
+}
+
 /**
  * Every path that the commits after `from`, up to and including `to`, changed against their first
  * parents; null when `from` is not on the first-parent line of `to` or Git could not answer.

@@ -60,8 +60,8 @@ The time in an installed release is unknown.
 ## Limits
 
 - The lint still grows with the repository. After an edit it took 106 to 138 ms more in the larger clone. `pli_60cdaa13866bfbabaf4ad207` holds the rest of that growth.
-- After a commit every document is judged again, because HEAD is in the header. `pli_8f131f7582b5eb3861dcef13` holds the work on judging only what the commit touched.
-- A change of the excluded paths, a generated path, a normalization record, or a name at the root also has every document judged again.
+- At the time of this decision every document was judged again after a commit, because HEAD was in the header. [ADR-1195](1195-judge-again-only-what-a-commit-touched.md) ended that, and moved HEAD and the normalization records out of the header.
+- A change of the excluded paths, a generated path, or a name at the root also has every document judged again.
 - The list of documents is still walked once, to look up each judgment and to count.
 - Documents with a review answer are judged on every lint, so that part grows with their number. `pli_7205ca9b57a1fcd55a06ab93` holds the work on keeping those too.
 - Git gives one answer, `missing`, for a path that a commit does not have and for an object that this repository does not hold. The second is no property of the commit, yet a judgment made from it is kept until HEAD moves. Two ways there are known: a repository that lost an object, and a partial clone linted with `GIT_NO_LAZY_FETCH=1`. In this repository only the call that looks for the objects of a knowledge view (`packages/repository-knowledge-runtime/src/knowledge-store-view-base-commit.ts`) sets that variable, for itself. A partial clone whose remote cannot be reached fails in Git, and nothing is kept.

@@ -20,6 +20,7 @@ import {
   type DocumentStalenessGitPort,
 } from "../src/document-staleness-git.js";
 import { documentTextFacts } from "../src/document-text-facts.js";
+import { rememberedFirstParentChanges } from "../src/first-parent-changes.js";
 import { lintRepositoryKnowledge } from "../src/index.js";
 import { KeptStalenessJudgments } from "../src/kept-staleness-judgments.js";
 import { withKeptGitHistory } from "../src/lint-git-history.js";
@@ -110,7 +111,7 @@ async function evaluated(
   build = BUILD,
   plain: DocumentStalenessGitPort = gitDocumentStalenessPort(root),
 ) {
-  const judgments = new KeptStalenessJudgments(stored, build);
+  const judgments = new KeptStalenessJudgments(stored, build, rememberedFirstParentChanges(root));
   const asked: string[] = [];
   const input = inputOf(overrides);
   const report = await evaluateRepositoryDocumentStaleness({
@@ -132,6 +133,13 @@ async function evaluated(
   return { report, documents, snapshot: judgments.snapshot() };
 }
 
+/** The documents a snapshot holds a judgment of; its one other entry names the commit. */
+const judgedIn = (snapshot: KeyedPreparationProjection | null) =>
+  snapshot?.entries
+    .map(([key]) => key.split("\0")[0]!)
+    .filter((path) => path !== "")
+    .sort();
+
 const CONNECTED = ["docs/current.md", "docs/recorded.md", "docs/stale.md"];
 
 describe("kept staleness judgments", () => {
@@ -140,7 +148,7 @@ describe("kept staleness judgments", () => {
     const first = await evaluated(root, null);
     expect(first.documents).toEqual(CONNECTED);
     expect(first.report.counts).toMatchObject({ current: 1, stale: 2, unevaluated: 1 });
-    expect(first.snapshot?.entries).toHaveLength(4);
+    expect(judgedIn(first.snapshot)).toEqual(Object.keys(TEXTS).sort());
     const again = await evaluated(root, first.snapshot);
     expect(again.documents).toEqual([]);
     expect(again.snapshot).toBeNull();
@@ -153,7 +161,7 @@ describe("kept staleness judgments", () => {
     const edited = await evaluated(root, snapshot, { texts });
     expect(edited.documents).toEqual(["docs/current.md"]);
     expect(edited.report.stale.map(({ path }) => path)).toEqual(CONNECTED);
-    expect(edited.snapshot?.entries).toHaveLength(4);
+    expect(judgedIn(edited.snapshot)).toEqual(Object.keys(TEXTS).sort());
     const back = await evaluated(root, edited.snapshot);
     expect(back.documents).toEqual(["docs/current.md"]);
     expect(back.report.counts).toMatchObject({ current: 1, stale: 2 });
@@ -165,22 +173,18 @@ describe("kept staleness judgments", () => {
     const { "docs/stale.md": _gone, ...left } = TEXTS;
     const went = await evaluated(root, snapshot, { texts: left });
     expect(went.documents).toEqual([]);
-    expect(went.snapshot?.entries).toHaveLength(3);
+    expect(judgedIn(went.snapshot)).toEqual(Object.keys(left).sort());
     const came = await evaluated(root, went.snapshot);
     expect(came.documents).toEqual(["docs/stale.md"]);
   });
 
-  it("say nothing after a commit, under other connections, or from other code", async () => {
+  it("say nothing under other connections, or from other code", async () => {
     const root = await repository();
     const { snapshot } = await evaluated(root, null);
     const connections = { connections: "none of src", ignored: () => true };
     const unconnected = await evaluated(root, snapshot, connections);
     expect(unconnected.report.counts).toMatchObject({ evaluated: 0, unevaluated: 4 });
     expect((await evaluated(root, snapshot, {}, "build-2")).documents).toEqual(CONNECTED);
-    await commit(root, { "src/kept.ts": "2\n" });
-    const after = await evaluated(root, snapshot);
-    expect(after.documents).toEqual(CONNECTED);
-    expect(after.report.counts).toMatchObject({ current: 0, stale: 3 });
   });
 
   it("say nothing once a record that verifies a document came", async () => {
@@ -329,6 +333,115 @@ describe("kept staleness judgments", () => {
   });
 });
 
+describe("kept staleness judgments after a commit", () => {
+  const RECORD = ".lervo/knowledge/document-normalizations/one.yaml";
+  const FOLDER = "docs/folder.md";
+  const texts = {
+    ...TEXTS,
+    [FOLDER]: "# Folder\n\nSee `src/part/`.\n",
+    // A link to a document connects nothing, so a commit of that one leaves this one alone.
+    "docs/current.md": "# Current\n\nSee `src/kept.ts` and [the folder](folder.md).\n",
+  };
+  const committed: Overrides = {
+    texts,
+    normalizationRecords: [{ path: RECORD, outputPaths: ["docs/recorded.md"] }],
+  };
+
+  async function committedRepository(): Promise<string> {
+    const root = await repository();
+    await commit(root, { ...texts, [RECORD]: "one\n", "src/part/deep/one.ts": "1\n" });
+    await commit(root, { "src/moved.ts": "3\n" });
+    return root;
+  }
+  const removed = async (root: string, path: string) => {
+    git(root, "rm", "-rq", path);
+    git(root, "commit", "-qm", "docs: remove");
+  };
+
+  const cases: [what: string, again: string[], change: (root: string) => Promise<unknown>][] = [
+    ["a file that nothing names", [], (root) => commit(root, { "src/other.ts": "1\n" })],
+    ["a connected file", ["docs/current.md"], (root) => commit(root, { "src/kept.ts": "2\n" })],
+    [
+      "a file deep in a connected folder",
+      [FOLDER],
+      (root) => commit(root, { "src/part/deep/one.ts": "2\n" }),
+    ],
+    ["the last file of a connected folder", [FOLDER], (root) => removed(root, "src/part")],
+    [
+      "a connected file that became a folder",
+      ["docs/current.md"],
+      async (root) => {
+        await rm(resolve(root, "src/kept.ts"));
+        await commit(root, { "src/kept.ts/one.ts": "1\n" });
+      },
+    ],
+    [
+      "a document, which another one links to",
+      [FOLDER],
+      (root) => commit(root, { [FOLDER]: "# Folder\n\nOther words.\n" }),
+    ],
+    [
+      "a document, and then took that back",
+      ["docs/stale.md"],
+      async (root) => {
+        await commit(root, { "docs/stale.md": "# Stale\n\nOther words.\n" });
+        await commit(root, { "docs/stale.md": TEXTS["docs/stale.md"]! });
+      },
+    ],
+    [
+      "the record that verifies a document",
+      ["docs/recorded.md"],
+      (root) => commit(root, { [RECORD]: "two\n" }),
+    ],
+    [
+      "a connected file on a branch that was merged",
+      ["docs/current.md"],
+      async (root) => {
+        git(root, "checkout", "-qb", "side");
+        await commit(root, { "src/kept.ts": "2\n" });
+        git(root, "checkout", "-q", "main");
+        await commit(root, { "src/other.ts": "1\n" });
+        git(root, "merge", "-q", "--no-ff", "-m", "docs: merge", "side");
+      },
+    ],
+  ];
+  it.each(cases)("are made again only of what is tied to %s", async (_what, again, change) => {
+    const root = await committedRepository();
+    const { snapshot } = await evaluated(root, null, committed);
+    await change(root);
+    const after = await evaluated(root, snapshot, committed);
+    expect(after.documents).toEqual(again);
+    expect(judgedIn(after.snapshot)).toEqual(Object.keys(texts).sort());
+    const settled = await evaluated(root, after.snapshot, committed);
+    expect(settled).toMatchObject({ documents: [], snapshot: null });
+  });
+
+  it("are not of a document that the commit before had removed", async () => {
+    const root = await committedRepository();
+    await removed(root, "docs/current.md");
+    const { snapshot, report } = await evaluated(root, null, committed);
+    expect(report.stale.map(({ path }) => path)).toContain("docs/current.md");
+    await commit(root, { "src/other.ts": "1\n" });
+    const after = await evaluated(root, snapshot, committed);
+    expect(after.documents).toEqual(["docs/current.md"]);
+    expect(after.report.unknown.map(({ path }) => path)).toEqual(["docs/current.md"]);
+  });
+
+  it("are all made again on another line of commits, and without the entry that names one", async () => {
+    const root = await committedRepository();
+    const { snapshot } = await evaluated(root, null, committed);
+    const every = Object.keys(texts).filter((path) => path !== "docs/alone.md");
+    git(root, "reset", "-q", "--hard", "HEAD~1");
+    expect((await evaluated(root, snapshot, committed)).documents).toEqual(every.sort());
+    git(root, "reset", "-q", "--hard", "HEAD@{1}");
+    const unnamed = {
+      header: snapshot!.header,
+      entries: snapshot!.entries.filter(([key]) => !key.startsWith("\0")),
+    };
+    expect((await evaluated(root, unnamed, committed)).documents).toEqual(every.sort());
+  });
+});
+
 describe("a lint that keeps staleness judgments", () => {
   /** What a lint that keeps its readings says of staleness, checked against one that keeps none. */
   async function staleIn(root: string): Promise<string[]> {
@@ -393,6 +506,21 @@ describe("a lint that keeps staleness judgments", () => {
       },
     ],
   ];
+
+  it("answers from the stored judgments of the last commit, also where one changed", async () => {
+    const root = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_staleness" }));
+    await commit(root, {});
+    const stale = ["docs/recorded.md", "docs/stale.md"];
+    expect(await staleIn(root)).toEqual(stale);
+    await commit(root, { "src/kept.ts": "2\n" });
+    const more = ["docs/current.md", ...stale];
+    expect(await staleIn(root)).toEqual(more);
+    // The bytes of the document are the ones the first lint judged otherwise.
+    expect(await staleIn(root)).toEqual(more);
+    await commit(root, { "src/other.ts": "1\n" });
+    expect(await staleIn(root)).toEqual(more);
+  });
 
   it("judges again whenever what connects a document changes", async () => {
     const root = await repository();

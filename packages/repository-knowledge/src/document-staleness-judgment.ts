@@ -40,15 +40,6 @@ export type StalenessJudgment =
   | { status: "unevaluated"; reviewDueAt: null }
   | { status: "stale" | "unknown"; reviewDueAt: string | null; finding: DocumentStalenessFinding };
 
-/** What decides a judgment beside the document's own path and text. */
-export interface StalenessJudgmentScope {
-  head: string;
-  /** Names which references connect a document: what is ignored, and what the root holds. */
-  connections: string;
-  /** Names which normalization records verify which documents. */
-  normalization: string;
-}
-
 /** A document with the revision that verified it and the paths it may be connected to. */
 export interface StalenessQuestion {
   path: string;
