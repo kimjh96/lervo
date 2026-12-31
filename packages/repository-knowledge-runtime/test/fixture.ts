@@ -28,6 +28,11 @@ import {
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 const execute = promisify(execFile);
 const PROJECT_ID = "prj_convergence_runtime";
+/**
+ * A run writes its delegation once and copies it, and a test may look past the next UTC midnight.
+ * One day ended before that look in a test that ran just after midnight.
+ */
+const DELEGATION_LIFETIME_MILLISECONDS = 2 * 24 * 60 * 60_000;
 
 /**
  * The root of a registered convergence view, where Lervo's own stages write (ADR-0708). They write
@@ -238,7 +243,7 @@ async function authorize(
       ref: "refs/heads/knowledge-integration",
       repositoryIdentityHash: calculateProjectIdentityHash(manifest),
     },
-    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    expiresAt: new Date(Date.now() + DELEGATION_LIFETIME_MILLISECONDS).toISOString(),
     resourceCeilings: {
       maximumStages: 8,
       maximumDocuments: 8,
