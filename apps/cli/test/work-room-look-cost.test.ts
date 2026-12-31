@@ -68,6 +68,8 @@ class Host {
   rootsFail = false;
   /** How many times a conversation was loaded, and how many loads fail before one reads. */
   contexts = 0;
+  /** How many of those loads were given the look's own reader of teams. */
+  teamsShared = 0;
   contextsFailing = 0;
   /** What loading a conversation costs on this host's clock. */
   contextMs = 0;
@@ -105,8 +107,9 @@ class Host {
       if (move.ok) this.ledgers.set(root, foldWorkLedger(move.events, this.ledgers.get(root)!));
       return move;
     },
-    contextOf: async () => {
+    contextOf: async (_workspaceId, teamOf) => {
       this.contexts += 1;
+      this.teamsShared += teamOf === undefined ? 0 : 1;
       this.ms += this.contextMs;
       if (this.contextsFailing > 0) {
         this.contextsFailing -= 1;
@@ -280,6 +283,8 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     expect(host.contexts).toBe(1);
     expect(await host.room.due()).toEqual([]);
     expect(host.contexts).toBe(2);
+    // Each load reads the team through the look, which reads each once (pli_51f7663a).
+    expect(host.teamsShared).toBe(host.contexts);
   });
 
   it("reads an agent's session and its offers once however many of its calls wait, and again at the next look (pli_f3c31bcc)", async () => {

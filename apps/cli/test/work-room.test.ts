@@ -268,7 +268,8 @@ class Host {
       callTraced: (trace) => this.traces.push(trace),
       lookFailed: (error) => this.lookFailures.push(error),
       now: () => this.now,
-      handedRun: async (_root, itemId) => this.runners.get(itemId) ?? { exit: null, alive: true },
+      handedRunsLeft: async (_root, waits) =>
+        waits.map(({ itemId }) => this.runners.get(itemId) ?? { exit: null, alive: true }),
       handedRuns: async () => this.runFiles,
       stopRunner: async (_root, { itemId, sinceMs }) => {
         this.stoppedRunners.push(`${itemId}@${sinceMs}`);

@@ -11,6 +11,7 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
+import type { TeamOf } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { TurnMemoryPort } from "./turn-memory-gate.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
@@ -21,7 +22,12 @@ import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
 import type { KeepPushed } from "./work-pushed-checks.js";
 import type { DefaultBranchReading, LandedReading } from "./work-landed.js";
-import type { HandedRunFiles, HandedRunnerStop, HandedRunReading } from "./work-wait-files.js";
+import type {
+  HandedRunFiles,
+  HandedRunnerStop,
+  HandedRunReading,
+  HandedRunWait,
+} from "./work-wait-files.js";
 import type { WorkExchange } from "./work-words-store.js";
 import type { OriginWords } from "./work-origin-words.js";
 import type { WorkOffers } from "./work-turn-offers.js";
@@ -70,8 +76,11 @@ export interface WorkOfferPort extends Pick<WorkOffers, "of" | "offer" | "told" 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
-  /** What the runner of a run wait left (ADR-0730); its files by default. */
-  handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
+  /** What the runners of run waits left (ADR-0730), in the waits' order; their files by default. */
+  handedRunsLeft?(
+    root: string,
+    waits: readonly HandedRunWait[],
+  ): Promise<readonly HandedRunReading[]>;
   /** The run waits whose files this host keeps; its files by default. */
   handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
   /** Watches for ends that runners leave unwritten (ADR-1049). Absent where nothing watches. */
@@ -104,8 +113,11 @@ export interface WorkRoomPorts {
     decide: (ledger: WorkLedger) => WorkMove,
     providerSessionDigest?: string | null,
   ): Promise<WorkMove>;
-  /** What the core knows of a conversation, or null when it cannot be loaded. */
-  contextOf(workspaceId: string): Promise<RoomContext | null>;
+  /**
+   * What the core knows of a conversation, or null when it cannot be loaded. The team comes from
+   * `teamOf` where a caller loads several conversations and reads each team once.
+   */
+  contextOf(workspaceId: string, teamOf?: TeamOf): Promise<RoomContext | null>;
   /** What a conversation an agent started opens with, while its session has not opened. */
   opening(workspaceId: string, agentId: string): Promise<string | null>;
   /**
