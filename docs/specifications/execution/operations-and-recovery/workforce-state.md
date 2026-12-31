@@ -8,7 +8,7 @@ The kernel holds the lock, through SQLite on `<lock>.sqlite` (`packages/project-
 
 A state file is written to a hidden name first and then renamed. A crash in between leaves the hidden file, `.<file>.<process>.<random>.tmp`. `lervo upgrade` removes those whose process has ended, in the workforce home and in each of its folders. Its receipt lists `abandoned_workforce_writes` as applied when a file went, and as skipped with the failure's code when the sweep stopped ([ADR-1002](../../../decisions/operations/storage/crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md)).
 
-Every SQLite file Lervo creates before opening goes through `packages/sqlite-connection/src/private-file.ts`, which never opens an existing one: closing a second handle would drop the locks the process holds on it. A directory or a link in the place of such a file ends `sqlite_path_not_regular_file`, with the path to move away.
+Every SQLite file Lervo creates before opening goes through `packages/sqlite-connection/src/private-file.ts`, which never opens an existing one: closing a second handle would drop the locks the process holds on it. A directory or a link in the place of such a file ends `sqlite_path_not_regular_file`, with the path to move away. The first holder of a file lock (`packages/sqlite-connection/src/file-lock.ts`) leaves SQLite's first page in its file. An empty file would make every holder create and delete a journal beside it, which a file watch reports each time.
 
 How many simultaneous writers succeed depends on whether they share a process. Measured with assignment creations on one busy Mac, with the shared wait in place (commit `028052142`):
 

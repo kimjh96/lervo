@@ -25,6 +25,7 @@ import {
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
   type ResidentActivity,
+  type RunResidentJudgment,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -88,12 +89,16 @@ function observedRepositories(
   ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
 }
 
-/** What a resident reports to its host, each report named with the repository it is about. */
-function residentReports(
+/**
+ * What every resident shares with its host: the count of cycles, the process that judges, and the
+ * reports, each named with the repository it is about.
+ */
+function sharedWithHost(
   root: string,
   host: Pick<
     HostKnowledgeResidentsInput,
     | "activity"
+    | "judge"
     | "onCycle"
     | "onMemoryCheck"
     | "onDecisionComparison"
@@ -102,10 +107,17 @@ function residentReports(
   >,
 ): Pick<
   Parameters<typeof startAutonomousKnowledgeWorker>[0],
-  "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onMemoryGround" | "onFailure"
+  | "activity"
+  | "judge"
+  | "onCycle"
+  | "onMemoryCheck"
+  | "onDecisionComparison"
+  | "onMemoryGround"
+  | "onFailure"
 > {
   return {
     ...(host.activity === undefined ? {} : { activity: host.activity }),
+    judge: host.judge,
     onCycle: (result, cost) => host.onCycle?.(root, result, cost),
     onMemoryCheck: (result) => host.onMemoryCheck?.(root, result),
     onDecisionComparison: (result) => host.onDecisionComparison?.(root, result),
@@ -128,6 +140,8 @@ interface HostKnowledgeResidentsInput {
   onFailure: (root: string, error: unknown, subject: HostResidentFailureSubject) => void;
   /** Refreshes one repository's projections off this event loop; absent refreshes none. */
   refreshProjections?: RefreshProjections;
+  /** Runs the judgments beside the cycles off this event loop; absent runs them on it (ADR-1147). */
+  judge?: RunResidentJudgment;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;
   scanMilliseconds?: number;
@@ -206,7 +220,7 @@ export function startHostKnowledgeResidents(
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       ...residentHealthRefresh({ root, storage, now, refresh: input.refreshProjections }),
-      ...residentReports(root, input),
+      ...sharedWithHost(root, input),
     });
     residents.set(root, { storage, stop });
   };

@@ -107,18 +107,20 @@ it("activates an outdated local writer and then starts the resident", async () =
   }
 });
 
-it("gives each resident the activity the host counts its cycles in", async () => {
+it("gives each resident the host's count of cycles and its process that judges", async () => {
   const { delegated } = await delegatedHost();
   ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
   const activity = residentActivity();
+  const judge = vi.fn();
   const stop = startHostKnowledgeResidents({
     provider: null,
     activity,
+    judge,
     onFailure: () => undefined,
   });
   try {
     await until(() => ports.start.mock.calls.length >= 1);
-    expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ activity }));
+    expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ activity, judge }));
   } finally {
     await stop();
   }
