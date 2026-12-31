@@ -45,11 +45,29 @@ pub(crate) struct Left {
 }
 
 impl Left {
-    /// Gives the next run what waited, and has the followers attach to it.
-    pub(crate) async fn go_on(self, next: &SessionHandle) {
-        for turn in self.words.into_iter().chain(self.delivered) {
+    /// Adds the turns that came since, in order, behind those that wait.
+    pub(crate) fn add(&mut self, turns: Vec<Command>) {
+        let (delivered, words): (Vec<_>, Vec<_>) = turns
+            .into_iter()
+            .partition(|turn| matches!(turn, Command::Deliver(_)));
+        self.words.extend(words);
+        self.delivered.extend(delivered);
+    }
+
+    /// Whether no turn waits.
+    pub(crate) fn is_handed_over(&self) -> bool {
+        self.words.is_empty() && self.delivered.is_empty()
+    }
+
+    /// Gives the next run what waits.
+    pub(crate) async fn hand_over(&mut self, next: &SessionHandle) {
+        for turn in self.words.drain(..).chain(self.delivered.drain(..)) {
             next.send(turn).await;
         }
+    }
+
+    /// Has the followers attach to the next run.
+    pub(crate) fn go_on(self) {
         self.followers.attach_again();
     }
 

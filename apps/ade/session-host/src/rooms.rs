@@ -76,18 +76,35 @@ pub(crate) enum RoomWork {
     HandOver(oneshot::Sender<CarriedRoom>),
 }
 
-/// Gives the delivered turn to the session. False when the session cannot take it: its actor is
-/// gone, or it is a terminal session, which writes no delivered turn.
-async fn hand(handle: &SessionHandle, delivery: &RoomDelivery, arrived: u64) -> bool {
-    let turn = Command::Deliver(Delivery {
-        delivery_id: delivery.delivery_id.clone(),
-        text: delivery.text.clone(),
-        arrived,
-    });
-    handle.mode == ConversationMode::Native && handle.send(turn).await
-}
-
 impl<C: Core> Host<C> {
+    /// Gives the delivered turn to the session, behind what its renewal still hands over. False when
+    /// the session cannot take it: its actor is gone, or it is a terminal session, which writes no
+    /// delivered turn.
+    async fn hand(
+        &self,
+        session: &str,
+        handle: &SessionHandle,
+        delivery: &RoomDelivery,
+        arrived: u64,
+    ) -> bool {
+        let Some(session) = messages::identifier(session) else {
+            return false;
+        };
+        if handle.mode != ConversationMode::Native {
+            return false;
+        }
+        let turn = Command::Deliver(Delivery {
+            delivery_id: delivery.delivery_id.clone(),
+            text: delivery.text.clone(),
+            arrived,
+        });
+        let turn = self.registry().keep_for_next(&session, turn);
+        match turn {
+            Some(turn) => handle.send(turn).await,
+            None => true,
+        }
+    }
+
     /// Performs the deliveries native sessions send, one at a time and in order, for as long as
     /// the host serves. A delivery a session took is ignored when it arrives again. One that
     /// failed, or that its session did not write, is tried again, because its agent never got
@@ -307,7 +324,7 @@ impl<C: Core> Host<C> {
         // A named session that ends before it takes the turn joins again below.
         if let Some(session) = delivery.session_id.as_deref()
             && let Some(handle) = self.running_session(session)
-            && hand(&handle, delivery, arrived).await
+            && self.hand(session, &handle, delivery, arrived).await
         {
             return Ok(session.to_owned());
         }
@@ -350,7 +367,8 @@ impl<C: Core> Host<C> {
             // only a check under it tells whether the launch's input would reach the session.
             if let Some(handle) = self.running_session(&launch.session_id) {
                 drop(serial);
-                return hand(&handle, delivery, arrived)
+                return self
+                    .hand(&launch.session_id, &handle, delivery, arrived)
                     .await
                     .then(|| launch.session_id.clone())
                     .ok_or_else(unavailable);
@@ -367,7 +385,11 @@ impl<C: Core> Host<C> {
             "room.joined",
             &[("session", Field::Code(&launch.session_id))],
         );
-        if resumed && !hand(&handle, delivery, arrived).await {
+        if resumed
+            && !self
+                .hand(&launch.session_id, &handle, delivery, arrived)
+                .await
+        {
             return Err(unavailable());
         }
         Ok(launch.session_id)

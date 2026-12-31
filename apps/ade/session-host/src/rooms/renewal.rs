@@ -70,7 +70,7 @@ impl<C: Core> Host<C> {
         let Some(request) = messages::identifier(session) else {
             return outcome::ENDED;
         };
-        self.registry().renewing = Some(BetweenRuns::new(request.clone()));
+        self.registry().renewing = Some(BetweenRuns::new(request.clone(), &handle));
         let left = match handle.give_way(STOP_DEADLINE).await {
             Renewal::Ended(left) => Ok(left),
             Renewal::Declined => Err(outcome::OCCUPIED),
@@ -83,32 +83,40 @@ impl<C: Core> Host<C> {
         } else {
             None
         };
-        // From here the next run takes what comes, or nothing does.
-        let between = self.registry().renewing.take();
-        let written = between.map(|between| between.words).unwrap_or_default();
-        let mut left = match left {
-            Ok(left) => left,
-            Err(outcome) => {
-                for words in written {
-                    words.give_back(session, &self.room);
+        match (left, next.filter(SessionHandle::is_running)) {
+            (Ok(mut left), Some(handle)) => {
+                // Handed over at once, before what was kept is shown and its file saved. What comes
+                // meanwhile is kept behind it, so no turn that comes later is given first.
+                loop {
+                    let kept = self.registry().kept_for_next(left.is_handed_over());
+                    left.add(kept);
+                    if left.is_handed_over() {
+                        break;
+                    }
+                    left.hand_over(&handle).await;
                 }
-                return outcome;
-            }
-        };
-        left.words.extend(written);
-        // Handed over at once, before what was kept is shown and its file saved, so no turn that
-        // comes later is given first.
-        match next.filter(SessionHandle::is_running) {
-            Some(handle) => {
-                left.go_on(&handle).await;
+                left.go_on();
                 self.show_kept(session, &handle).await;
                 outcome::RENEWED
             }
-            None => {
+            (Ok(mut left), None) => {
+                left.add(self.keep_no_more());
                 left.give_back(&self.room);
                 outcome::NOT_STARTED
             }
+            (Err(outcome), _) => {
+                for turn in self.keep_no_more() {
+                    turn.give_back(session, &self.room);
+                }
+                outcome
+            }
         }
+    }
+
+    /// Keeps no turn for a next run any more, and answers those that were.
+    fn keep_no_more(&self) -> Vec<Command> {
+        let between = self.registry().renewing.take();
+        between.map(|between| between.turns).unwrap_or_default()
     }
 
     /// The launch that resumes `session`, and its role, or the outcome that says why there is none.
