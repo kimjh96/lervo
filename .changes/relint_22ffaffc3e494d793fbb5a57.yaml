@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_22ffaffc3e494d793fbb5a57"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The launch record of a conversation that already runs names the settings and hooks it started with, and the check whether many conversations run on outdated settings reads each settings file once."

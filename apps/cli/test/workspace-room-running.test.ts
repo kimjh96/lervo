@@ -1,6 +1,7 @@
 // `room.join` continues the session of an agent that runs, when the session host names it
 // (Lervo ADE rooms, "Several sessions of one agent"), and what a repeated join does.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -284,6 +285,36 @@ describe("room.join when another session host claims one of the agent's sessions
   });
 });
 
+/**
+ * Makes `sessionId` one whose provider started from a settings file without one of today's handlers.
+ * `earlier` is what its record says of that file, and `planned` what a launch now would have it say.
+ */
+async function startedEarlier(workspaceId: string, agentId: string, sessionId: string) {
+  const recorded = async () => {
+    const records = await agentSessionRecords(hostedLaunchRecordsPath(), workspaceId, agentId);
+    return records.find((record) => record.sessionId === sessionId)!;
+  };
+  const path = resolve(hostedSessionSettingsDirectory(), `${sessionId}.json`);
+  const onDisk = async () => settingsFileDigest({ content: await readFile(path, "utf8") });
+  const { hooks, ...rest } = JSON.parse(await readFile(path, "utf8")) as { hooks: object };
+  const { PostToolBatch: _batch, ...others } = hooks as Record<string, unknown>;
+  await writeFile(path, JSON.stringify({ ...rest, hooks: others }));
+  const first = await recorded();
+  const handlers = first.terminalHooks!.handlers!.filter(
+    (handler) => !handler.startsWith("PostToolBatch"),
+  );
+  const earlier = {
+    settingsDigest: await onDisk(),
+    terminalHooks: { ...first.terminalHooks!, handlers },
+  };
+  await recordHostedLaunch(hostedLaunchRecordsPath(), { ...first, ...earlier });
+  const planned = async () => ({
+    settingsDigest: await onDisk(),
+    terminalHooks: first.terminalHooks,
+  });
+  return { recorded, earlier, planned };
+}
+
 describe("room.join for a session that runs on outdated settings (ADR-1076)", () => {
   it("keeps the file it started from until a join renews it, which resumes it past the bound", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
@@ -332,35 +363,37 @@ describe("room.join for a session that runs on outdated settings (ADR-1076)", ()
 
   it("keeps in its record what it started from until a join renews it", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
-    const recorded = async () => {
-      const records = await agentSessionRecords(hostedLaunchRecordsPath(), workspaceId, agentId);
-      return records.find((record) => record.sessionId === working)!;
-    };
-    const path = resolve(hostedSessionSettingsDirectory(), `${working}.json`);
-    const { hooks, ...rest } = JSON.parse(await readFile(path, "utf8")) as { hooks: object };
-    const { PostToolBatch: _batch, ...earlier } = hooks as Record<string, unknown>;
-    const started = JSON.stringify({ ...rest, hooks: earlier });
-    await writeFile(path, started);
-    const first = await recorded();
-    const handlers = first.terminalHooks!.handlers!.filter(
-      (handler) => !handler.startsWith("PostToolBatch"),
-    );
-    const terminalHooks = { ...first.terminalHooks!, handlers };
-    await recordHostedLaunch(hostedLaunchRecordsPath(), { ...first, terminalHooks });
+    const { recorded, earlier, planned } = await startedEarlier(workspaceId, agentId, working);
 
     // A join that only names the running session, whose provider goes on with the file it has.
     const names = { workspaceId, agentId, runningSessionIds: [working], carriesContinues: true };
     await joinRoom({ ...names, instruction: "And on a 429 without the header?" });
-    expect(await recorded()).toMatchObject({
-      settingsDigest: settingsFileDigest({ content: started }),
-      terminalHooks,
-    });
+    expect(await recorded()).toMatchObject(earlier);
 
     await joinRoom({ ...names, renewsSessionId: working });
-    expect(await recorded()).toMatchObject({
-      settingsDigest: settingsFileDigest({ content: await readFile(path, "utf8") }),
-      terminalHooks: first.terminalHooks,
-    });
+    expect(await recorded()).toMatchObject(await planned());
+  });
+
+  it("keeps it when the conversation is opened, until its process has ended", async () => {
+    const { workspaceId } = await twoSessions();
+    const [lead] = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+    const { sessionId, agentId } = lead!;
+    const { recorded, earlier, planned } = await startedEarlier(workspaceId, agentId!, sessionId);
+
+    // A process that names the session, as its provider's does.
+    const waits = ["-e", "setInterval(() => {}, 1000)", sessionId];
+    const provider = spawn(process.execPath, waits, { stdio: "ignore" });
+    const ended = once(provider, "exit");
+    try {
+      expect((await openWorkspace(workspaceId)).sessionId).toBe(sessionId);
+      expect(await recorded()).toMatchObject(earlier);
+    } finally {
+      provider.kill();
+      await ended;
+    }
+
+    await openWorkspace(workspaceId);
+    expect(await recorded()).toMatchObject(await planned());
   });
 
   it("renews one that started before a release added a hook handler (ADR-1099)", async () => {
