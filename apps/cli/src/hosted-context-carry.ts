@@ -6,6 +6,7 @@ import {
   type HostedLaunchIntent,
   type HostedSessionAdapter,
 } from "@lervo/adapter-contract";
+import { messageText } from "@lervo/message-catalog";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -32,6 +33,9 @@ export const CONTEXT_NOT_CARRIED = {
 } as const;
 
 export type ContextNotCarried = (typeof CONTEXT_NOT_CARRIED)[keyof typeof CONTEXT_NOT_CARRIED];
+
+/** What the core's log says first when a session starts without that context. */
+const EARLIER_CONTEXT_NOT_CARRIED = "earlier_context_not_carried";
 
 /** What a launch record says of the earlier session's context: carried, or why not. */
 export const CONTEXT_CARRIED = "carried";
@@ -78,7 +82,9 @@ export function reportContextNotCarried(
   warn: (line: string) => void = (line) => process.stderr.write(line),
 ): void {
   if (context !== undefined && context !== CONTEXT_CARRIED)
-    warn(`earlier_context_not_carried ${context} ${sessionId}\n`);
+    warn(
+      `${EARLIER_CONTEXT_NOT_CARRIED} (${context}): ${messageText("session.earlierContextNotCarried", { session: sessionId })}\n`,
+    );
 }
 
 /**

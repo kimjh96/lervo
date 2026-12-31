@@ -263,10 +263,7 @@ async function continueSession(
   const leads = isConversationLead(own, workspaceId);
   // The lead of a conversation it started opens its prepared session from the delivered turn.
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
-  // A session that keeps its ID resumes when it runs, or when the provider holds a record of it
-  // under the bound: one that never ran starts under its ID, and one whose record reached the
-  // bound starts under a new ID that continues it (ADR-0821), when the session host says with
-  // `carriesContinues` that it carries the conversation there.
+  // Whether it resumes, starts, or goes on under a new ID past the transcript bound (ADR-0821).
   const plan =
     starting === null
       ? await planSessionLaunch({

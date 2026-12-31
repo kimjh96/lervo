@@ -1,9 +1,10 @@
 // Where a session's own lines start in its transcript. A session that starts with the context of
 // the one it continues begins with a copy of that one's lines (ADR-1168), which are no part of its
 // first turn.
+import { messageText } from "@lervo/message-catalog";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
-import { errorCode } from "./command-error-output.js";
+import { codedFailureMessage } from "./terminal-coded-message.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import type { OpenTerminalTurn } from "./terminal-open-turns.js";
 
@@ -25,7 +26,9 @@ export async function transcriptOwnStart(
   try {
     return await reading.ownLinesStart(path);
   } catch (error) {
-    warn(`${OWN_START_UNREADABLE} ${errorCode(error)}\n`);
+    warn(
+      codedFailureMessage(OWN_START_UNREADABLE, [], messageText("turn.ownStartUnread", {}), error),
+    );
     return null;
   }
 }

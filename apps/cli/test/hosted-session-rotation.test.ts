@@ -388,7 +388,8 @@ describe("the context a session starts with past the bound (ADR-1168)", () => {
     expect(newSessionStart(planned, "Go on.")).toEqual({ kind: "new", instruction: "Go on." });
     const log: string[] = [];
     reportContextNotCarried("new", planned.context, (line) => log.push(line));
-    expect(log).toEqual([`earlier_context_not_carried ${code} new\n`]);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain(`earlier_context_not_carried (${code}): session new takes over`);
   });
 
   it("is none when the earlier record is gone", async () => {

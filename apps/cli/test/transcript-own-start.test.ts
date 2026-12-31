@@ -38,7 +38,10 @@ describe("where a session's own lines start in its transcript (ADR-1168)", () =>
   it("is unknown, with the read's code said, when the transcript cannot be read", async () => {
     const said: string[] = [];
     expect(await transcriptOwnStart("claude", path, (line) => said.push(line))).toBeNull();
-    expect(said).toEqual(["transcript_own_start_unreadable ENOENT\n"]);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(
+      /^transcript_own_start_unreadable \(ENOENT\): Lervo could not read where .+\n$/u,
+    );
   });
 
   it("is read for a turn whose transcript its prompt did not find, and for no other", async () => {
