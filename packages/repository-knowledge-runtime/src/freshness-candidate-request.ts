@@ -33,7 +33,7 @@ import { freshnessQuestionRequests } from "./freshness-turns.js";
  * `freshness_evidence_truncated`: the evidence was cut to fit, and the finding has no missing
  * reference, so the call could answer `no_change_needed`, which truncated evidence never settles.
  * ADR-1164: `freshness_question_over_turns`: the question needs more requests than its document's
- * turns pay (`freshnessQuestionRequests`); one about fewer reasons is asked in its place.
+ * turns pay (`freshnessQuestionRequests`); one over fewer parts is asked in its place.
  */
 const FRESHNESS_REQUEST_DEFERRALS = [
   "freshness_request_over_budget",
@@ -103,20 +103,20 @@ interface FreshnessRequestSize {
   estimatedTokens: number;
   /** How many requests the question is asked over. */
   requests: number;
-  /** How many reasons of the document's suspicions it asks about together. */
-  reasons: number;
+  /** How many parts it can be asked in (`freshnessQuestionParts`). */
+  parts: number;
 }
 
 /** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
 function freshnessRequestDeferral(
   bundle: FreshnessEvidenceBundleV1,
-  { estimatedTokens, requests, reasons }: FreshnessRequestSize,
+  { estimatedTokens, requests, parts }: FreshnessRequestSize,
   policy: DocumentFreshnessPolicy,
 ): FreshnessRequestDeferral | null {
   if (estimatedTokens > policy.maximumTokensPerCandidate) return "freshness_request_over_budget";
   if (bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0)
     return "freshness_evidence_truncated";
-  if (requests > freshnessQuestionRequests(policy, reasons)) return "freshness_question_over_turns";
+  if (requests > freshnessQuestionRequests(policy, parts)) return "freshness_question_over_turns";
   return null;
 }
 

@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  freshnessQuestionParts,
   sha256,
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   type DocumentFreshnessCandidateV1,
@@ -59,6 +60,7 @@ export function freshnessRecoveryKey(
   entry: Pick<PrioritizedDocumentFreshnessFinding, "finding">,
   policy: DocumentFreshnessPolicy,
 ): string {
+  const parts = freshnessQuestionParts(entry.finding);
   return sha256(
     canonicalJson([
       entry.finding.documentPath,
@@ -79,6 +81,9 @@ export function freshnessRecoveryKey(
       ...(entry.finding.namedObjects === undefined
         ? []
         : [{ namedObjects: entry.finding.namedObjects }]),
+      // Without the amendments that only inform, a question has the same changes and fewer parts,
+      // and its requests carry fewer documents: that is a smaller question (ADR-1164).
+      ...(parts > 1 ? [{ parts }] : []),
     ]),
   );
 }

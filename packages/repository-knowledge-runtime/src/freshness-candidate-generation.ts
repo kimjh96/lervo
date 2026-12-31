@@ -6,6 +6,7 @@ import {
   buildDocumentFreshnessCandidate,
   documentFreshnessFindingActionable,
   filesystemDocumentFreshnessOracle,
+  freshnessQuestionParts,
   freshnessReferenceMissing,
   recordSynchronousGitProcess,
   reviewIntervalOnlyFreshnessCandidate,
@@ -115,7 +116,7 @@ async function proposedFreshnessCandidate(
     receiptHash: stored.contentHash,
     estimatedTokens,
     requests: pages.length,
-    reasons: entry.finding.suspicions?.length ?? 0,
+    parts: freshnessQuestionParts(entry.finding),
     policy,
     tokensAvailable: input.tokensAvailable ?? Number.POSITIVE_INFINITY,
   });

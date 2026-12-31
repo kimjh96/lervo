@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amended by: [ADR-1164](1164-begin-only-a-document-question-that-its-turns-can-finish.md) (decision 10)
+Amended by: [ADR-1164](1164-begin-only-a-document-question-that-its-turns-can-finish.md) (9, 10)
 Amends: [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (decision 8: what is left out is a reason, and the smaller question is asked in the same cycle), [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (decision 5: a folder with more than 256 changed files is not asked about), [ADR-0780](../0780-page-a-freshness-request-by-the-documents-sections.md) (a part of the document takes up to half of a request), [ADR-0463](../../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (files of the same name are looked for in place of a renamed one), [ADR-0751](../0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (after a question that is too large, the cycle first asks the smaller one)
 Related: [ADR-0791](../0791-carry-answered-freshness-pages-across-days.md), [ADR-1117](1117-read-the-views-settled-answers-from-its-checkouts-history.md), [ADR-1119](1119-give-a-repeated-document-question-the-change-and-the-reviewers-reason.md)
 
