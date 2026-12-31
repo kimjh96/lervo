@@ -5,9 +5,10 @@
 // conversation (ADE performance, "Memory"). A property registered with `inherits: false` stays on
 // its element and leaves that set alone.
 //
-// Not seen: a property a component names through a constant or writes with `setAttribute("style", …)`,
-// one whose value is an empty block, and a name with letters other than English ones. A list that only reads such names is refused like one that
-// writes them.
+// Not seen: a property a component names through a constant, writes with `setAttribute("style", …)`,
+// gives to `setProperty` in backticks, or casts to more than one word, as in
+// `["--x" as keyof CSSProperties]`; one whose value is an empty block; and a name with letters other
+// than English ones. A list that only reads such names is refused like one that writes them.
 
 import { declarations } from "./declarations.mjs";
 import { splitOutside } from "./selectors.mjs";
