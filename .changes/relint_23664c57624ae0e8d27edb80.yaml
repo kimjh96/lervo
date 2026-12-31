@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_23664c57624ae0e8d27edb80"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask a stale-document question that needs too many requests in smaller ones, each finished within its document's turns, so one large document no longer takes most of the daily token budget for weeks"

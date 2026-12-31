@@ -85,7 +85,9 @@ export function createCiVerificationPlan({
           paths,
           revision,
           mainPaths,
-          reach: testReach(event.pull_request?.head?.ref),
+          reach: verifiedAgain(event.pull_request?.head?.ref)
+            ? TEST_REACH.change
+            : TEST_REACH.dependents,
         })
       : {
           ade: adeVerificationRequired({ eventName, paths }),
@@ -119,6 +121,11 @@ export function createCiVerificationPlan({
     changedPathCount: paths?.length ?? null,
     // ADR-0800: the ADE jobs run inside the required check whenever the change reaches the ADE.
     ade: String(ade),
+    // ADR-1162: the run whose pass reaches `main` installs the packed CLI, pending intent or not.
+    distribution: String(
+      classification.coverage === "full" && !verifiedAgain(event.pull_request?.head?.ref),
+    ),
+    // ADR-1159: a run that a landing repeats tests its change, and any other run every dependent.
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,
@@ -165,12 +172,12 @@ function mainSincePass({ git, passedBase, base, head }) {
 }
 
 /**
- * ADR-1159: how far the run of the pull request from `headRef` follows its change. A landing verifies
- * the head again with everything it reaches; a head that merges itself, or whose branch is unknown,
- * has only this run.
+ * Whether a landing verifies the head of the pull request from `headRef` again before it reaches
+ * `main`. A head that merges itself, or whose branch is unknown, has only this run, and so has a run
+ * without a pull request.
  */
-function testReach(headRef) {
-  return !headRef || mergesItself(headRef) ? TEST_REACH.dependents : TEST_REACH.change;
+function verifiedAgain(headRef) {
+  return Boolean(headRef) && !mergesItself(headRef);
 }
 
 function full(testSelectionReason) {

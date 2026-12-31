@@ -33,6 +33,8 @@ const CACHES: Record<PreparationCacheName, true> = {
   "source-units": true,
   ranker: true,
   "scan-index": true,
+  "kept-scan": true,
+  "kept-scan-witness": true,
   corpus: true,
   "corpus-witness": true,
   "patch-readings": true,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_983e2f3c7ba6dc97403719a9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After an edit, lervo knowledge lint, lervo terminal status, a declaration, and the resident read only the files that changed, and no longer build every source and unit of the repository again"

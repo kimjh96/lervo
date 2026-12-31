@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  freshnessQuestionParts,
   sha256,
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   type DocumentFreshnessCandidateV1,
@@ -14,6 +15,7 @@ import {
 } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { generateFreshnessCandidate } from "./freshness-candidate-generation.js";
+import { isFreshnessRequestDeferral } from "./freshness-candidate-request.js";
 import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
@@ -58,6 +60,7 @@ export function freshnessRecoveryKey(
   entry: Pick<PrioritizedDocumentFreshnessFinding, "finding">,
   policy: DocumentFreshnessPolicy,
 ): string {
+  const parts = freshnessQuestionParts(entry.finding);
   return sha256(
     canonicalJson([
       entry.finding.documentPath,
@@ -78,6 +81,9 @@ export function freshnessRecoveryKey(
       ...(entry.finding.namedObjects === undefined
         ? []
         : [{ namedObjects: entry.finding.namedObjects }]),
+      // Without the amendments that only inform, a question has the same changes and fewer parts,
+      // and its requests carry fewer documents: that is a smaller question (ADR-1164).
+      ...(parts > 1 ? [{ parts }] : []),
     ]),
   );
 }
@@ -101,9 +107,7 @@ async function recordEvidenceDeferral(input: {
   const { outcome, entry } = input;
   const attempts = Math.min(16, (input.prior?.attempts ?? 0) + 1);
   // A request not sent (ADR-0751) keeps its reason once exhausted, so status still says why.
-  const unsent =
-    outcome.reason === "freshness_request_over_budget" ||
-    outcome.reason === "freshness_evidence_truncated";
+  const unsent = isFreshnessRequestDeferral(outcome.reason);
   const exhausted = evidenceRecoveryExhausted({ attempts, nextCursor: outcome.nextCursor });
   const record: EvidenceRecovery = {
     attempts,
