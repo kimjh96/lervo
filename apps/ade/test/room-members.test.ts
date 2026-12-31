@@ -256,12 +256,18 @@ describe("a joined agent's session in the open conversation", () => {
     const reports = (status: "working" | "ended") =>
       useWorkspaceStore.setState({ statuses: { ses_arin: status } });
 
-    /** Follows one agent that rests, whose index holds one item, in a conversation that shows. */
-    async function resting() {
+    /**
+     * Follows one agent that rests, whose index holds one item, in a conversation that shows. The
+     * page is asked for at 6 on the clock and answered at `answeredAt`.
+     */
+    async function resting(answeredAt = 6) {
       const stands = { runs: false, items: [at(5)], now: 6 };
       const running = host(
         () => stands.runs,
-        async () => ({ ...page, items: stands.items, stored: !stands.runs }),
+        async () => {
+          stands.now = answeredAt;
+          return { ...page, items: stands.items, stored: !stands.runs };
+        },
       );
       const connection = { tell: (_: string) => {} };
       const client = {
@@ -292,6 +298,16 @@ describe("a joined agent's session in the open conversation", () => {
       reports("working");
       await settle();
       expect(arrived()).toEqual(["ses_arin:itm_9"]);
+      room.close();
+    });
+
+    it("brings what was said while its stored page was on its way", async () => {
+      const { stands, room } = await resting(20);
+      useRoomStore.setState({ arrived: new Set() });
+      Object.assign(stands, { runs: true, items: [at(5), at(12)] });
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
       room.close();
     });
 
