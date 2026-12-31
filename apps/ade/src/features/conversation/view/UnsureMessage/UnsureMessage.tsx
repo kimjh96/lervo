@@ -50,7 +50,7 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
  * A message of the owner's of which nobody can tell whether the agent got it. Text the person wrote
  * is never cut (ADE design system, "Truncation"): closed, the line shows its first two lines, the
  * second fading out at its end, and a caret opens all of it. Where the core gave only the start
- * and the whole message can be read, opening reads it; without that, the start shows as the core
+ * and the whole message can be read, opening shows it; without that, the start shows as the core
  * cut it, and nothing more is cut. A text that fits its two lines has no caret, since its words
  * would only repeat. Lervo never sends the message again by itself.
  */
