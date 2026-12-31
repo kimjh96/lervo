@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_02925533e1d27033482cb28a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop no Git command for the time Lervo was too busy to read it, and say why a check of agent memory could not read the repository"

@@ -9,7 +9,7 @@ import {
   type AgentMemoryGroundWhole,
 } from "@lervo/repository-knowledge";
 
-import { baseRef, git } from "./agent-memory-git.js";
+import { baseRef, gitOutput } from "./agent-memory-git.js";
 import { askAboutGround, type GroundAsked } from "./agent-memory-ground-ask.js";
 import { memoryGroundMaterial } from "./agent-memory-ground-material.js";
 import { groundRestNotice } from "./agent-memory-ground-notice.js";
@@ -278,9 +278,12 @@ export async function judgeMemoryGround(
   };
   const base = await baseRef(root);
   if (base === null) return result;
-  const tip = await git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
-  if (!tip.ok) throw new Error("agent_memory_ground_base_unread");
-  const tree = await readGroundTree(root, tip.out.trim());
+  const tip = await gitOutput(
+    root,
+    ["rev-parse", "--verify", "--quiet", `${base}^{commit}`],
+    "agent_memory_ground_base_unread",
+  );
+  const tree = await readGroundTree(root, tip.trim());
   const state = await readMemoryGroundState(root);
   const pending = state.pendingNotices;
   state.pendingNotices = [];

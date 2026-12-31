@@ -1,4 +1,24 @@
 {
+  "gitRead.ended": {
+    "defaultMessage": "it ended with {code}",
+    "description": "Why a Git command gave no answer, inside gitRead.failed. code is its exit code, the system's error code, or a signal."
+  },
+  "gitRead.unexplained": {
+    "defaultMessage": "the system did not say how it ended",
+    "description": "Why a Git command gave no answer, inside gitRead.failed, when its failure holds no exit code, no error code, and no signal."
+  },
+  "gitRead.failed": {
+    "defaultMessage": "{command} gave no answer: {why}",
+    "description": "Why Lervo could not read a repository through Git, after the failure's fixed code. command is git and its subcommand; why is one of the gitRead reasons."
+  },
+  "gitRead.stopped": {
+    "defaultMessage": "Lervo stopped it at its limit of {limit} ms",
+    "description": "Why a Git command gave no answer, inside gitRead.failed. limit is a number of milliseconds."
+  },
+  "gitRead.stoppedAfterMore": {
+    "defaultMessage": "Lervo stopped it at its limit of {limit} ms and {granted} ms more, given because Lervo was too busy to read it",
+    "description": "Why a Git command gave no answer, inside gitRead.failed, when Lervo gave it more time first. limit and granted are numbers of milliseconds."
+  },
   "agentInstruction.added": {
     "defaultMessage": "Your {kind} for {agent} is kept on that agent, not as a rule for every agent",
     "description": "Notice after the owner's words to one agent were kept as its instruction. kind is persona, focus, or habit; agent is its name."

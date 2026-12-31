@@ -1,6 +1,6 @@
 import { knowledgeGlobMatch } from "@lervo/repository-knowledge";
 
-import { git } from "./agent-memory-git.js";
+import { git, gitOutput } from "./agent-memory-git.js";
 import { readGitObjects } from "./git-object-batch.js";
 
 /** The files of one commit, as the judgment of an entry's ground reads them (ADR-1071). */
@@ -18,10 +18,13 @@ const isGlob = (path: string) => /[*?[]/u.test(path);
 const bare = (path: string) => path.replace(/\/+$/u, "");
 
 export async function readGroundTree(root: string, tip: string): Promise<GroundTree> {
-  const listed = await git(root, ["ls-tree", "-r", "-z", tip]);
-  if (!listed.ok) throw new Error("agent_memory_ground_tree_unread");
+  const listed = await gitOutput(
+    root,
+    ["ls-tree", "-r", "-z", tip],
+    "agent_memory_ground_tree_unread",
+  );
   const blobs = new Map<string, string>();
-  for (const line of listed.out.split("\0")) {
+  for (const line of listed.split("\0")) {
     const [meta, path] = line.split("\t");
     const [, type, blob] = (meta ?? "").split(" ");
     if (path !== undefined && blob !== undefined && type === "blob") blobs.set(path, blob);
@@ -67,15 +70,12 @@ export async function tipsSince(
   tip: string,
   since: string,
 ): Promise<(at: string) => string | null> {
-  const log = await git(root, [
-    "log",
-    "--first-parent",
-    "--format=%H %cI %P",
-    `--since=${since}`,
-    tip,
-  ]);
-  if (!log.ok) throw new Error("agent_memory_ground_log_unread");
-  const landed = log.out
+  const log = await gitOutput(
+    root,
+    ["log", "--first-parent", "--format=%H %cI %P", `--since=${since}`, tip],
+    "agent_memory_ground_log_unread",
+  );
+  const landed = log
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {

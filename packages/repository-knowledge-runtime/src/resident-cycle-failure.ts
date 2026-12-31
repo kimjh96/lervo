@@ -11,6 +11,7 @@ const TYPED_FAILURES = new Set([
   "RepositorySnapshotError",
   "ResidentProcessError",
   "ResidentStepError",
+  "GitReadError",
 ]);
 
 /**

@@ -3,6 +3,7 @@
 import { execFile } from "@lervo/bounded-process";
 
 import { baseBranchRef, repositoryBaseBranch } from "./checkout-base-branch.js";
+import { GitReadError } from "./git-read-error.js";
 import { MAXIMUM_PER_ITEM_RECORD_BYTES } from "./instruction-capture-private-file.js";
 
 export const AGENT_MEMORY_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
@@ -13,19 +14,33 @@ export const AGENT_MEMORY_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
  */
 export const AGENT_MEMORY_STATE_BYTES = MAXIMUM_PER_ITEM_RECORD_BYTES;
 
+export interface GitAnswer {
+  ok: boolean;
+  out: string;
+  /** What the process failed with; null when it answered. */
+  failure: Error | null;
+}
+
 export function git(
   root: string,
   args: string[],
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ ok: boolean; out: string }> {
+): Promise<GitAnswer> {
   return new Promise((resolveRun) => {
     execFile(
       "git",
       args,
       { cwd: root, env, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 },
-      (error, out) => resolveRun({ ok: error === null, out: String(out) }),
+      (error, out) => resolveRun({ ok: error === null, out: String(out), failure: error }),
     );
   });
+}
+
+/** Git's output, or a failure named `code` that says why there is none. */
+export async function gitOutput(root: string, args: string[], code: string): Promise<string> {
+  const { out, failure } = await git(root, args);
+  if (failure !== null) throw new GitReadError(code, `git ${args[0]}`, failure);
+  return out;
 }
 
 /**

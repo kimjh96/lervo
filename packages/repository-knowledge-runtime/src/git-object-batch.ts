@@ -1,5 +1,7 @@
 import { execFile } from "@lervo/bounded-process";
 
+import { GitReadError } from "./git-read-error.js";
+
 const MAXIMUM_BUFFER = 256 * 1024 * 1024;
 
 /**
@@ -22,7 +24,7 @@ export async function readGitObjects(
       ["-C", root, "cat-file", "--batch"],
       { encoding: "buffer", maxBuffer: MAXIMUM_BUFFER, timeout: 120_000 },
       (error, stdout) => {
-        if (error !== null) reject(error);
+        if (error !== null) reject(new GitReadError("git_objects_unread", "git cat-file", error));
         else if (inputError !== null) reject(inputError);
         else resolveRead(stdout);
       },
