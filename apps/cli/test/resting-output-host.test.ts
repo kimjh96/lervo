@@ -206,7 +206,8 @@ it("sees at the second look what a linking worktree did since the first, and a m
   const found = { ...outputs[0]!, uses: [use, linked.use] };
   expect(await lookAgain(found)).toEqual(found.uses);
 
-  const later = new Date(linked.use.at + HOUR_MS);
+  // A whole second: Linux cuts a written time to microseconds, so another one can read back earlier.
+  const later = new Date(Math.ceil((linked.use.at + HOUR_MS) / 1000) * 1000);
   await utimes(await gitFile(user, "index"), later, later);
   expect(await lookAgain(found)).toEqual([use, { directory: user, at: later.getTime() }]);
 
