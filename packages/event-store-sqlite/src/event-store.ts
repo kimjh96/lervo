@@ -53,6 +53,7 @@ import { createReportWriter } from "./report-writer.js";
 import { sqliteRow } from "./sqlite-row.js";
 import { assertStoreAcceptsWrites } from "./store-move-marker.js";
 import { preparedStatement } from "./statement-cache.js";
+import { undoTransaction } from "./undo-transaction.js";
 
 const reportStorageFormatRequiredMessage = `Report storage requires an explicit version-${reportStorageEventSchemaVersion} format selection.`;
 
@@ -265,7 +266,7 @@ export class SQLiteEventStore implements OutboxStore {
       committed = true;
       return result;
     } catch (error) {
-      this.database.exec("ROLLBACK;");
+      undoTransaction(this.database, "ROLLBACK;");
       throw error;
     } finally {
       this.transactionActive = false;
