@@ -80,6 +80,8 @@ async function watchedList() {
   const Watched = ({ draws }: { draws: number }) => {
     watch = useViewMoves(refs.scroller, refs.flow);
     now += DRAW_MS;
+    // A render that waits for what it lacks: React drops it, and the drawn view stays.
+    if (lacked !== null) throw lacked;
     // As the conversation does for rows it finds in its render, so React calls it again at once.
     const [found, setFound] = useState(draws);
     if (found !== draws) setFound(draws);
@@ -87,6 +89,7 @@ async function watchedList() {
     return null;
   };
   const root = createRoot(page);
+  let lacked: Promise<void> | null = null;
   /** Draws the conversation, in two renders when its props are `new`. */
   let draws = 0;
   const redraw = (props: "same" | "new" = "same") => {
@@ -95,6 +98,21 @@ async function watchedList() {
     return act(async () =>
       root.render(createElement(AdaptersProvider, { value: adapters }, watched)),
     );
+  };
+  /** Begins a draw that React drops, and lets `passed` ms go by before what it waited for is there. */
+  const dropDraw = async (passed: number) => {
+    let arrive = () => {};
+    const waited = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    lacked = waited;
+    await redraw("new");
+    now += passed;
+    lacked = null;
+    await act(async () => {
+      arrive();
+      await waited;
+    });
   };
   await redraw();
   if (watch === undefined) throw new Error("The list was not drawn.");
@@ -115,6 +133,7 @@ async function watchedList() {
     showings,
     scrolls,
     redraw,
+    dropDraw,
     frames,
     turnUp: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: -40 })),
     turnDown: () => list.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: 40 })),
@@ -184,4 +203,15 @@ it("counts each render of a draw that React calls again for a state set in it", 
   expect(scrolls.flatMap(({ frames }) => frames.map(({ drawMs }) => drawMs))).toContain(
     2 * DRAW_MS,
   );
+});
+
+it("counts nothing from a draw that React dropped", async () => {
+  const { scrolls, dropDraw, frames, turnDown } = await watchedList();
+  turnDown();
+  frames(1);
+  await dropDraw(1_000);
+  frames(FEW);
+  const drawn = scrolls.flatMap(({ frames }) => frames.map(({ drawMs }) => drawMs));
+  expect(drawn).toContain(2 * DRAW_MS);
+  expect(Math.max(...drawn)).toBe(2 * DRAW_MS);
 });
