@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractPracticeSteps } from "../src/practice-transcript.js";
+import { extractTurnSteps } from "../src/terminal-turn-steps.js";
 
 describe.each(["claude", "codex"] as const)("%s completed-work adapter contract", (provider) => {
   function entries(code?: number) {
@@ -56,13 +56,12 @@ describe.each(["claude", "codex"] as const)("%s completed-work adapter contract"
   it.each([0, 1, undefined])(
     "keeps recorded exit status %s distinct from an unobserved outcome",
     (code) => {
-      const result = extractPracticeSteps(entries(code), "/repo");
-      expect(result.steps[0]!.outcome).toBe(
+      const result = extractTurnSteps(entries(code));
+      expect(result[0]!.outcome).toBe(
         code === undefined ? "unknown" : code === 0 ? "passed" : "failed",
       );
-      expect(result.steps[0]!.executable).toBe("pnpm");
+      expect(result[0]!.verification).toBe(true);
       expect(JSON.stringify(result)).not.toContain("private-argument");
-      expect(result.complete).toBe(true);
     },
   );
 });
@@ -70,18 +69,15 @@ describe.each(["claude", "codex"] as const)("%s completed-work adapter contract"
 it.each(["echo test", "pnpm test || true", "pnpm test --help"])(
   "does not infer verification from %s",
   (command) => {
-    const result = extractPracticeSteps(
-      [
-        {
-          type: "assistant",
-          message: {
-            content: [{ type: "tool_use", id: "call", name: "Bash", input: { command } }],
-          },
+    const result = extractTurnSteps([
+      {
+        type: "assistant",
+        message: {
+          content: [{ type: "tool_use", id: "call", name: "Bash", input: { command } }],
         },
-      ],
-      "/repo",
-    );
-    expect(result.steps[0]!.verification).toBe(false);
+      },
+    ]);
+    expect(result[0]!.verification).toBe(false);
   },
 );
 
@@ -123,25 +119,22 @@ describe("Codex command sessions", () => {
           format === "structured" ? { exit_code: 0 } : "Process exited with code 0",
         ),
       ];
-      const interim = extractPracticeSteps(entries.slice(0, 6), "/repo");
-      expect(interim.steps[0]!.outcome).toBe("unknown");
-      const complete = extractPracticeSteps(entries, "/repo");
-      expect(complete.steps[0]).toMatchObject({ verification: true, outcome: "passed" });
-      expect(complete.steps[1]).toMatchObject({ verification: true, outcome: "failed" });
-      expect(complete.steps[2]!.outcome).toBe("unknown");
+      const interim = extractTurnSteps(entries.slice(0, 6));
+      expect(interim[0]!.outcome).toBe("unknown");
+      const complete = extractTurnSteps(entries);
+      expect(complete[0]).toMatchObject({ verification: true, outcome: "passed" });
+      expect(complete[1]).toMatchObject({ verification: true, outcome: "failed" });
+      expect(complete[2]!.outcome).toBe("unknown");
       expect(JSON.stringify(complete)).not.toContain("session_id");
     },
   );
   it("leaves a running or unknown session unverified", () => {
-    const extracted = extractPracticeSteps(
-      [
-        call("start", "exec_command", { cmd: "pnpm check" }),
-        result("start", { session_id: 101 }),
-        call("unrelated", "write_stdin", { session_id: 999, chars: "" }),
-        result("unrelated", { exit_code: 0 }),
-      ],
-      "/repo",
-    );
-    expect(extracted.steps[0]!.outcome).toBe("unknown");
+    const extracted = extractTurnSteps([
+      call("start", "exec_command", { cmd: "pnpm check" }),
+      result("start", { session_id: 101 }),
+      call("unrelated", "write_stdin", { session_id: 999, chars: "" }),
+      result("unrelated", { exit_code: 0 }),
+    ]);
+    expect(extracted[0]!.outcome).toBe("unknown");
   });
 });

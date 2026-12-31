@@ -38,8 +38,6 @@ const INVENTORY: readonly InventoryRow[] = [
     kind: "lifecycle_baseline",
   },
   { root: "docs/knowledge/", decision: "moves_where_generated", kind: "catalog_entry" },
-  { root: ".agents/skills/", decision: "moves_where_generated", kind: "learned_skill" },
-  { root: ".claude/skills/", decision: "moves_where_generated", kind: "learned_skill" },
   { root: ".lervo/knowledge/policy.yaml", decision: "stays" },
   { root: ".lervo/knowledge/document-layout.yaml", decision: "stays" },
   { root: ".lervo/knowledge/instruction-bridges/", decision: "stays" },

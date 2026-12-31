@@ -78,10 +78,13 @@ describe("knowledge store migration inventory", () => {
     expect(
       knowledgeStoreMigrationDecision(".lervo/knowledge/history-acceptance.json"),
     ).toMatchObject({ decision: "moves", kind: "lifecycle_baseline" });
-    expect(knowledgeStoreMigrationDecision(".agents/skills/x/SKILL.md")).toMatchObject({
+    expect(knowledgeStoreMigrationDecision("docs/knowledge/x.md")).toMatchObject({
       decision: "moves_where_generated",
-      kind: "learned_skill",
+      kind: "catalog_entry",
     });
+    // A skill in a repository is a person's; the move leaves it alone (ADR-1144).
+    expect(knowledgeStoreMigrationDecision(".agents/skills/x/SKILL.md")).toBeNull();
+    expect(knowledgeStoreMigrationDecision(".claude/skills/x")).toBeNull();
     expect(knowledgeStoreMigrationDecision(".lervo/knowledge/policy.yaml")).toEqual({
       decision: "stays",
       root: ".lervo/knowledge/policy.yaml",
