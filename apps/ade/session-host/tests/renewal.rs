@@ -107,12 +107,17 @@ impl Upgraded {
         std::thread::sleep(Duration::from_millis(300));
     }
 
-    /// Lets the disk take what waits: this reads the save that was held, and the next one finds
-    /// no pipe.
+    /// Lets the disk take what waits. The pipe is moved away before anyone reads it: a save that
+    /// still finds it once it is read fails twice on Linux, which syncs no pipe, and its turn goes
+    /// back to the core.
     fn lets_the_disk_go(&self) {
-        let held = std::fs::File::open(self.pipe()).unwrap();
-        std::fs::remove_file(self.pipe()).unwrap();
-        std::thread::spawn(move || std::io::copy(&mut { held }, &mut std::io::sink()));
+        let held = self.files.join("held");
+        std::fs::rename(self.pipe(), &held).unwrap();
+        // Opening it waits for the save that was held.
+        std::thread::spawn(move || {
+            let mut held = std::fs::File::open(held).unwrap();
+            std::io::copy(&mut held, &mut std::io::sink()).unwrap();
+        });
     }
 }
 

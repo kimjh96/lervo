@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_90ec235773d04d95f7d80acc"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Read what joined agents said back to the first message as you scroll up, where only the newest part of each showed with nothing said. Rows you read stay when Lervo connects again."

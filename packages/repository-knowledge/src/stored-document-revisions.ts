@@ -27,8 +27,9 @@ export function storedDocumentRevisions(input: {
   return {
     git: {
       ...input.git,
-      async latestPathRevisions(pathspecs) {
-        const commit = await input.git.headRevision();
+      async latestPathRevisions(pathspecs, range) {
+        if (range?.since !== undefined) return input.git.latestPathRevisions(pathspecs, range);
+        const commit = range?.tip ?? (await input.git.headRevision());
         const key = sha256(canonicalJson(pathspecs));
         const earlier = kept.get(key);
         const usable = earlier?.schemaVersion === SCHEMA_VERSION ? earlier : undefined;

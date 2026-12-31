@@ -1,8 +1,24 @@
+/* Each is given to the part that draws with it and never handed down, so a notice does not make WebKit
+   keep the styles of what it holds (ADE performance, "Memory"). */
+@property --notice-color {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --notice-tint {
+  syntax: "*";
+  inherits: false;
+}
+
 /* A Lervo notice (ADE design patterns, "A notice is not a speaker"): its severity's icon, then its
    sentence in the secondary text, on a faint tint of the severity's color. It reaches out to the
    side by its padding, so its icon starts where the turn's speaker marks do. */
-.notice {
+.notice,
+.icon {
   --notice-color: var(--color-status-info);
+}
+
+.notice {
   --notice-tint: var(--opacity-tint-notice);
   display: grid;
   min-width: 0;
@@ -15,12 +31,17 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.notice[data-severity="warning"] {
+.notice[data-severity="warning"],
+.notice[data-severity="warning"] .icon {
   --notice-color: var(--color-status-needs-you);
 }
 
-.notice[data-severity="failure"] {
+.notice[data-severity="failure"],
+.notice[data-severity="failure"] .icon {
   --notice-color: var(--color-status-failed);
+}
+
+.notice[data-severity="failure"] {
   --notice-tint: var(--opacity-tint-notice-failure);
 }
 

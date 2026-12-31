@@ -4,6 +4,7 @@ import { probeProcessPresence, wakeProcessPresence } from "@lervo/project-storag
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
 import { database, identifiedFailure, type FullCycleStep } from "./full-cycle-admission-store.js";
+import type { WaiterAhead } from "./full-cycle-admission-silence.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
 /** Rows with the presence each holder or waiter of this release recorded beside them. */
@@ -24,13 +25,24 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** A row's process: its presence when it has one, else its pid (an earlier release). */
+/**
+ * A row's process: its presence when it has one, else its pid (an earlier release). `out_of_reach`
+ * lives, but its presence stands in another state directory or namespace, so no wake gets to it from
+ * here and its exit is not seen (ADR-1179).
+ */
+async function rowStanding(row: {
+  owner_pid?: unknown;
+  presence?: unknown;
+}): Promise<"alive" | "out_of_reach" | "gone"> {
+  const lives = () => alive(Number(row.owner_pid));
+  if (typeof row.presence !== "string") return lives() ? "alive" : "gone";
+  const probe = await probeProcessPresence(row.presence);
+  if (probe === "unknown") return lives() ? "out_of_reach" : "gone";
+  return probe;
+}
+
 export async function rowAlive(row: { owner_pid?: unknown; presence?: unknown }): Promise<boolean> {
-  if (typeof row.presence === "string") {
-    const probe = await probeProcessPresence(row.presence);
-    return probe === "alive" || (probe === "unknown" && alive(Number(row.owner_pid)));
-  }
-  return alive(Number(row.owner_pid));
+  return (await rowStanding(row)) !== "gone";
 }
 
 /** What an attempt saw, so the waiter knows which signals can end its wait. */
@@ -38,10 +50,14 @@ export interface AdmissionAttempt {
   admitted: boolean;
   /** The holder's presence and lease expiry while it holds; null when free. */
   holder: { nonce: string; presence: string | null; expiresAt: number } | null;
-  /** The presence of the waiter just ahead, if any. */
-  ahead: string | null;
+  /** The presences of the waiters ahead, the one just ahead last. */
+  ahead: readonly string[];
+  /** ADR-1179: the holder or a waiter ahead sends no signal to here, which only a retry can observe. */
+  outOfReach: boolean;
   /** A holder or waiter of an earlier release is present, which only a retry can observe. */
   legacy: boolean;
+  /** ADR-1179: the waiters ahead that an admission went past. */
+  passed: readonly WaiterAhead[];
 }
 
 /**
@@ -56,12 +72,23 @@ export async function tryAcquireOrWait(
   try {
     const db = (connection.db ??= await database(input.directory));
     const holder = sqliteRow(db.prepare(HOLDER).get());
-    const holderLives = holder === undefined ? false : await rowAlive(holder);
+    const holderStanding = holder === undefined ? "gone" : await rowStanding(holder);
     const dead: string[] = [];
-    for (const row of sqliteRows(db.prepare(WAITERS).all()))
-      if (row.nonce !== input.nonce && typeof row.presence === "string" && !(await rowAlive(row)))
-        dead.push(String(row.nonce));
-    return tryAcquire(db, { ...input, probedHolder: holder?.nonce ?? null, holderLives, dead });
+    const outOfReach = new Set<string>();
+    if (holderStanding === "out_of_reach") outOfReach.add(String(holder!.nonce));
+    for (const row of sqliteRows(db.prepare(WAITERS).all())) {
+      if (row.nonce === input.nonce || typeof row.presence !== "string") continue;
+      const standing = await rowStanding(row);
+      if (standing === "gone") dead.push(String(row.nonce));
+      if (standing === "out_of_reach") outOfReach.add(String(row.nonce));
+    }
+    return tryAcquire(db, {
+      ...input,
+      probedHolder: holder?.nonce ?? null,
+      holderLives: holderStanding !== "gone",
+      dead,
+      outOfReach,
+    });
   } catch (error) {
     if (isSqliteLockContention(error)) return null;
     throw identifiedFailure(error);
@@ -79,6 +106,7 @@ interface Admission {
 }
 
 function insertHolder(db: DatabaseSync, input: Admission): void {
+  db.exec("DELETE FROM slot_free");
   db.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)").run(
     process.pid,
     input.nonce,
@@ -124,6 +152,9 @@ function tryAcquire(
     probedHolder?: unknown;
     holderLives?: boolean;
     dead?: readonly string[];
+    outOfReach?: ReadonlySet<string>;
+    /** ADR-1179: whether this waiter may take the slot from those ahead; null while it is held. */
+    mayTake: (ahead: readonly WaiterAhead[] | null) => boolean;
   },
 ): AdmissionAttempt {
   db.exec("BEGIN IMMEDIATE");
@@ -160,13 +191,19 @@ function tryAcquire(
     );
     const queue = sqliteRows(db.prepare(`${WAITERS} ORDER BY w.since, w.nonce`).all());
     const position = queue.findIndex((row) => row.nonce === input.nonce);
-    const admitted = !held && position === 0;
+    const ahead = queue.slice(0, position);
+    const waitersAhead = ahead.map((row) => ({
+      nonce: String(row.nonce),
+      heartbeat: Number(row.heartbeat),
+    }));
+    const admitted = input.mayTake(held ? null : waitersAhead);
     if (admitted) {
       insertHolder(db, input);
       db.prepare("DELETE FROM waiters WHERE nonce=?").run(input.nonce);
-    }
+    } else if (held) db.exec("DELETE FROM slot_free");
+    // A holder that was killed, or is of an earlier release, does not say when it left.
+    else db.prepare("INSERT OR IGNORE INTO slot_free VALUES(1,?)").run(input.now);
     db.exec("COMMIT");
-    const ahead = position > 0 ? queue[position - 1]! : null;
     return {
       admitted,
       holder:
@@ -177,13 +214,17 @@ function tryAcquire(
               expiresAt: Number(holder.expires_at),
             }
           : null,
-      ahead: ahead !== null && typeof ahead.presence === "string" ? ahead.presence : null,
+      ahead: ahead.flatMap((row) => (typeof row.presence === "string" ? [row.presence] : [])),
+      outOfReach: [...(held ? [holder!] : []), ...ahead].some(
+        (row) => input.outOfReach?.has(String(row.nonce)) === true,
+      ),
       // Mixed versions only: a holder or waiter of an earlier release either blocks this waiter
       // without a signal or deletes rows by heartbeat age, so this waiter keeps retrying, which
       // refreshes its heartbeat, until none is left.
       legacy:
         (holder !== undefined && typeof holder.presence !== "string") ||
         queue.some((row) => typeof row.presence !== "string"),
+      passed: admitted ? waitersAhead : [],
     };
   } catch (error) {
     db.exec("ROLLBACK");
@@ -194,11 +235,14 @@ function tryAcquire(
 /**
  * `registeredBefore` limits the answer to upgrades, whose turn is registered a year back.
  * ADR-0602: a waiter counts while its presence answers; an earlier release's while it heartbeats.
+ * ADR-1179: one the holder went past counts again once it asks: a cycle that gave way to it before
+ * would leave the slot to nobody.
  */
 export async function othersWaiting(
   directory: string,
   nonce: string,
   now: number,
+  passed: readonly WaiterAhead[],
   registeredBefore = Number.MAX_SAFE_INTEGER,
 ): Promise<boolean> {
   const db = await database(directory);
@@ -210,7 +254,11 @@ export async function othersWaiting(
         )
         .all(nonce, registeredBefore, now - WAITER_STALE_MILLISECONDS),
     );
-    for (const row of rows) if (await rowAlive(row)) return true;
+    const asksNothing = (row: { nonce?: unknown; heartbeat?: unknown }) =>
+      passed.some(
+        (waiter) => waiter.nonce === row.nonce && waiter.heartbeat === Number(row.heartbeat),
+      );
+    for (const row of rows) if (!asksNothing(row) && (await rowAlive(row))) return true;
     return false;
   } finally {
     db.close();
@@ -269,6 +317,25 @@ export async function admitImmediately(
     throw identifiedFailure(error);
   } finally {
     db?.close();
+  }
+}
+
+/** Gives the slot back, and records since when it is free. A holder that was replaced changes nothing. */
+export async function releaseHolder(directory: string, nonce: string, now: number): Promise<void> {
+  const db = await database(directory);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const { changes } = db.prepare("DELETE FROM holder WHERE slot=1 AND nonce=?").run(nonce);
+      if (Number(changes) === 1)
+        db.prepare("INSERT OR REPLACE INTO slot_free VALUES(1,?)").run(now);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    db.close();
   }
 }
 

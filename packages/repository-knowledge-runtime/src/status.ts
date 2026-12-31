@@ -15,6 +15,7 @@ import {
   convergenceMaterializationBusyStatus,
   convergenceRecoveryStatus,
 } from "./recovery-status.js";
+import { withNormalizationBacklog } from "./normalization-backlog.js";
 import { withNormalizationScopeGap } from "./normalization-scope-gap.js";
 import { withParkedSourcesStatus } from "./convergence-parking.js";
 import { withVerificationChangesStatus } from "./verification-source-changes.js";
@@ -42,7 +43,8 @@ export function convergenceQueueStatus(
   return withNormalizationScopeGap(storage, status, replay)
     .then((next) => withParkedSourcesStatus(storage, next, replay))
     .then((next) => withVerificationChangesStatus(storage, next, replay))
-    .then((next) => withStopCauseStatus(storage, next, replay));
+    .then((next) => withStopCauseStatus(storage, next, replay))
+    .then((next) => withNormalizationBacklog(storage, next));
 }
 
 /**

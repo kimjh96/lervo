@@ -1,7 +1,12 @@
-import { rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  lintRepositoryKnowledge,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 
 import {
   assertConvergenceSourceCurrent,
@@ -13,6 +18,7 @@ import type { ConvergenceSourceObservation } from "../src/source-observation.js"
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { durableEffectState, durableStateChanges } from "./durable-effect-state.js";
 import { sweepSourceFences, type Fixture } from "./effect-fence-sweep.js";
+import { falseKeptReadings } from "./false-kept-readings.js";
 import { fixture } from "./fixture.js";
 
 // The sweep's own failure modes: each test hands it a worker that misbehaves on purpose.
@@ -69,6 +75,61 @@ it("observes artifacts in the content store", async () => {
   expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
     expect.stringMatching(/^artifacts: \+\["convergence_asset_settlement:/u),
   ]);
+});
+
+it("exempts the readings a document check keeps, and no other file beside them", async () => {
+  const { f } = await boundState();
+  const before = durableEffectState(f, "README.md");
+  await lintRepositoryKnowledge(f.root, { preparationCache: "reuse" });
+  const kept = resolve(f.root, ".lervo/state/knowledge/indexes/query-preparation");
+  expect(await readdir(kept)).toContain("file-reads.cache");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([]);
+  await writeFile(resolve(kept, "settled.json"), "{}");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
+    expect.stringContaining("query-preparation/settled.json"),
+  ]);
+});
+
+it("proves the kept readings on edits that change no size, from readings that are used", async () => {
+  const { f } = await boundState();
+  const page = (index: number, word: string) =>
+    writeFile(resolve(f.root, `docs/pages/${index}.md`), `# Page ${index}\n\nThe ${word} line.\n`);
+  await mkdir(resolve(f.root, "docs/pages"), { recursive: true });
+  // So many files that one edit is followed from the kept scan instead of scanned in full.
+  for (let index = 0; index < 40; index++) await page(index, "first");
+  const later = (minutes: number) =>
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + minutes * 60_000 });
+  try {
+    // Past the moments after a write in which no reading of the file is kept.
+    later(1);
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+    await page(1, "other");
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+    // More than one file in ten: the scan is made in full, from the kept reading of each file.
+    for (let index = 0; index < 20; index++) await page(index, "third");
+    later(2);
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("proves the kept staleness judgments on a commit that leaves the judged document alone", async () => {
+  const { f } = await boundState();
+  const git = (...args: string[]) => execFileSync("git", ["-C", f.root, ...args]);
+  const commitTool = async (word: string) => {
+    await writeFile(resolve(f.root, "src/tool.ts"), `export const tool = "${word}";\n`);
+    git("add", "src/tool.ts", "docs/tool.md");
+    git("commit", "-qm", `tool ${word}`);
+  };
+  await mkdir(resolve(f.root, "src"), { recursive: true });
+  await writeFile(resolve(f.root, "docs/tool.md"), "# Tool\n\nIt is `src/tool.ts`.\n");
+  await commitTool("first");
+  expect(await falseKeptReadings(f.root)).toEqual([]);
+  await commitTool("other");
+  const { documentStaleness } = await lintRepositoryKnowledge(f.root);
+  expect(documentStaleness?.verificationDue).toBe(1);
+  expect(await falseKeptReadings(f.root)).toEqual([]);
 });
 
 it("fails an event appended after an exact fence refused", async () => {
