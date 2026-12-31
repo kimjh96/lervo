@@ -149,6 +149,42 @@ const twitchAfterHeldFrame = (page) =>
     [TWITCH_PX, HELD_MS],
   );
 
+/** How long the frame that takes a twitch back is held: past the time that parts two moves. */
+const TAKEN_BACK_MS = 300;
+
+/** Has the rows twitch, stand for one frame, and go back in a frame whose own scripts hold it. */
+const takenBackLate = (page) =>
+  page.evaluate(
+    ([by, heldMs]) =>
+      new Promise((resolve) => {
+        const room = document.createElement("div");
+        room.style.height = `${by}px`;
+        requestAnimationFrame(() => {
+          document.querySelector('[role="log"] [data-index]').before(room);
+          requestAnimationFrame(() =>
+            requestAnimationFrame((at) => {
+              while (performance.now() - at < heldMs);
+              room.remove();
+              resolve();
+            }),
+          );
+        });
+      }),
+    [TWITCH_PX, TAKEN_BACK_MS],
+  );
+
+/** Opens a conversation whose list loses its rows and gets the same ones back in one task. */
+const emptiedAndBack = async (page, theme) => {
+  await page.evaluate((mode) => globalThis.__mainArea.open(mode), theme);
+  await page.evaluate((rows) => globalThis.__mainArea.deliver(rows), LANDED_ROWS);
+  await recorded(page);
+  await page.evaluate((rows) => {
+    globalThis.__mainArea.deliver(0);
+    globalThis.__mainArea.deliver(rows);
+  }, LANDED_ROWS);
+  await recorded(page);
+};
+
 /** The moves recorded since the last call, once the view has rested. */
 const recorded = async (page) => {
   await rested(page);
@@ -255,6 +291,29 @@ export const viewMoveChecks = (theme, open) => [
       const told = `${theme}: the held frame left ${JSON.stringify(moves)}`;
       assert.equal(moves.length, 1, told);
       assert.ok(moves[0].gapMs >= HELD_MS, told);
+    },
+  ],
+  [
+    `a twitch that a frame held for ${TAKEN_BACK_MS} ms takes back is one move with that wait, in ${theme}`,
+    async (page) => {
+      await restAt(page, open, PLACES["further up"]);
+      await takenBackLate(page);
+      const moves = await recorded(page);
+      const told = `${theme}: the late frame left ${JSON.stringify(moves)}`;
+      assert.equal(moves.length, 1, told);
+      assert.partialDeepStrictEqual(moves[0], { largest: TWITCH_PX, moved: 0 }, told);
+      assert.ok(moves[0].gapMs >= TAKEN_BACK_MS, told);
+    },
+  ],
+  [
+    `a twitch after the list lost its rows and got them back is recorded whole, in ${theme}`,
+    async (page) => {
+      await emptiedAndBack(page, theme);
+      await twitch(page, 0);
+      const moves = await recorded(page);
+      const told = `${theme}: the twitch left ${JSON.stringify(moves)}`;
+      assert.equal(moves.length, 1, told);
+      assert.partialDeepStrictEqual(moves[0], { largest: TWITCH_PX, moved: 0 }, told);
     },
   ],
   [
