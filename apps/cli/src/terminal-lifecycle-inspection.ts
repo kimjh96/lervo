@@ -4,12 +4,10 @@ import { resolve } from "node:path";
 import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { openExistingProjectStorage, openProjectStorage } from "@lervo/project-storage";
 import {
-  EvidenceWhenCited,
   inspectTerminalIntegration,
   type KnowledgeMaterializationSettlement,
 } from "@lervo/repository-knowledge";
 
-import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { rememberLifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
@@ -61,20 +59,20 @@ interface LifecycleInspectionReads {
 /**
  * The checkout's knowledge lifecycle. `as_recorded` takes the last one recorded, for this revision
  * or an earlier one, and inspects completely only when none was ever recorded (ADR-0923): an
- * inspection reads the whole repository and the whole event log. The end of a turn asks only for
+ * inspection reads the whole repository. The end of a turn asks only for
  * the gates of what it declared, and gets no advisories.
  */
 async function inspectLifecycleKnowledge(
-  coordinates: Omit<Parameters<typeof inspectTerminalRepositoryKnowledge>[0], "evidence">,
+  input: Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
   repositoryRoot: string,
   knowledgeEvidence: KnowledgeEvidence | "declared_turn_gates",
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
       ? await readRecordedTerminalRepositoryKnowledge({
-          root: coordinates.root,
-          repository: coordinates.repository,
-          materialization: coordinates.materialization,
+          root: input.root,
+          repository: input.repository,
+          materialization: input.materialization,
           repositoryRoot,
         })
       : null;
@@ -82,12 +80,6 @@ async function inspectLifecycleKnowledge(
     const { issues, advisories, current, recordedAt } = recorded;
     return { issues, advisories, recorded: { current, at: recordedAt } };
   }
-  const input = {
-    ...coordinates,
-    evidence: new EvidenceWhenCited(coordinates.root, () =>
-      collectLocalKnowledgeSources(coordinates.root),
-    ),
-  };
   if (knowledgeEvidence === "declared_turn_gates") {
     const issues = await inspectDeclaredTurnKnowledgeGates(input);
     return { issues, advisories: undefined, recorded: null };

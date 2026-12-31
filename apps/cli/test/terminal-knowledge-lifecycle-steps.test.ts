@@ -16,7 +16,6 @@ import {
   inspectStructuralLifecycle,
   inspectValidationLifecycle,
 } from "../src/terminal-knowledge-lifecycle-steps.js";
-import { noEvidence } from "./no-evidence.js";
 
 // The real plan and lint run unless a test says what one of them answers.
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
@@ -58,7 +57,6 @@ async function structuralCodes(root: string): Promise<string[]> {
 async function validationCodes(root: string): Promise<string[]> {
   const { issues } = await inspectValidationLifecycle({
     root,
-    evidence: noEvidence(root),
     preparedScan: undefined,
     stalenessGit: undefined,
     documentFacts: undefined,

@@ -1,15 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, loadDecisionTaxonomy } from "@lervo/project";
 import {
-  EvidenceWhenCited,
+  createDocumentRouteClassificationRequest,
+  createRepositoryLayoutMigrationPlan,
+  createDocumentRouteClassificationRecords,
+  documentRouteClassificationStatePath,
   PREPARATION_CACHE_DIRECTORY,
+  recordDocumentRouteClassifications,
   sha256,
 } from "@lervo/repository-knowledge";
 
@@ -22,7 +26,6 @@ import {
 } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import { inspectionScan } from "../src/terminal-knowledge-lifecycle-readings.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
-import { noEvidence } from "./no-evidence.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -83,7 +86,7 @@ it.each<[string, (root: string) => () => void]>([
     putBack?.();
     putBack = null;
   };
-  const input = { root, repository, evidence: noEvidence(root) };
+  const input = { root, repository };
   await inspectTerminalRepositoryKnowledge({ ...input, keepReadings });
   expect(putBack).toBeNull();
   expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
@@ -115,7 +118,7 @@ it("records an inspection that read a file the revision leaves out", async () =>
   expect(Object.keys(repository.files)).not.toContain(".vercel/notes.md");
   const { scan } = await inspectionScan({ root });
   expect(scan.sources.map(({ path }) => path)).toContain(".vercel/notes.md");
-  await inspectTerminalRepositoryKnowledge({ root, repository, evidence: noEvidence(root) });
+  await inspectTerminalRepositoryKnowledge({ root, repository });
   expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
     current: true,
   });
@@ -133,46 +136,91 @@ it("does not call a file changed that it could not look at", async () => {
   }
 });
 
-it("lets a gate take the resident's record, whatever was recorded since, until a citation asks (ADR-1177)", async () => {
+it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", async () => {
   const root = await inspectedRepository();
+  await writeClaimOnMissingUnit(root);
   const repository = await captureTerminalRepositorySnapshot(root);
-  let collected = 0;
-  const gates = async () => {
-    // A new window for every gate, as every hook of a turn records events.
-    const evidence = new EvidenceWhenCited(root, () => {
-      collected += 1;
-      return Promise.resolve([]);
-    });
-    let inspected = false;
-    const keepReadings = () => void (inspected = true);
-    const issues = await inspectDeclaredTurnKnowledgeGates({
-      ...{ root, repository, evidence, keepReadings },
-    });
-    return { codes: issues.map(({ code }) => code), inspected };
-  };
   const { revision } = repository;
   expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
     "recorded",
   );
   const { issues } = (await readRecordedKnowledgeLifecycle({ root, repository }))!;
-  expect(await gates()).toEqual({ codes: issues.map(({ code }) => code), inspected: false });
-  expect(collected).toBe(0);
-
-  await writeClaimOnMissingUnit(root);
-  const cited = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, cited.revision, () => undefined)).toBe(
-    "recorded",
-  );
-  Object.assign(repository, cited);
-  // The resident had no window to ask, so its record answers no gate; neither does a gate's own.
-  for (const asked of [1, 2]) {
-    expect((await gates()).inspected).toBe(true);
-    expect(collected).toBe(asked);
-  }
-  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
-    current: true,
-  });
+  expect(await gates(root)).toEqual({ issues, inspected: false });
 });
+
+it("inspects again once a verdict on a document's place has arrived (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  const record = () => recordRepositoryKnowledgeLifecycle(root, revision, () => undefined);
+  expect(await record()).toBe("recorded");
+  const before = await gates(root);
+  expect(before.inspected).toBe(false);
+  expect(before.issues.map(({ code }) => code)).not.toContain("repository_layout_review_required");
+
+  await classifyDeferredDocument(root);
+  const repository = await captureTerminalRepositorySnapshot(root);
+  expect(repository.revision).toBe(revision);
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
+    current: false,
+  });
+  const after = await gates(root);
+  expect(after.inspected).toBe(true);
+  expect(after.issues.map(({ code }) => code)).toContain("repository_layout_review_required");
+});
+
+it("records nothing that a verdict arrived during (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  let first = true;
+  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+    if (first) writeState(root, documentRouteClassificationStatePath, "{}");
+    first = false;
+  });
+  expect(outcome).toBe("repository_changed");
+});
+
+/** The gates of a declared turn's end, and whether they were inspected for it. */
+async function gates(root: string) {
+  let inspected = false;
+  const issues = await inspectDeclaredTurnKnowledgeGates({
+    root,
+    repository: await captureTerminalRepositorySnapshot(root),
+    keepReadings: () => void (inspected = true),
+  });
+  return { issues, inspected };
+}
+
+/** Records that the first document waiting for a place belongs to a configured route. */
+async function classifyDeferredDocument(root: string): Promise<void> {
+  const taxonomy = await loadDecisionTaxonomy(root);
+  const waiting = (await createRepositoryLayoutMigrationPlan({ repositoryRoot: root }))
+    .deferredDocuments[0]!;
+  const { subject, path, contentHash } = waiting;
+  const content = readFileSync(resolve(root, path), "utf8");
+  const { request, requestDigest } = createDocumentRouteClassificationRequest({
+    taxonomy,
+    documents: [{ subject, path, contentHash, content, workspacePackage: null }],
+  });
+  const verdict = { path, contentHash, outcome: "route", roleId: null, rationale: "A guide." };
+  await recordDocumentRouteClassifications({
+    files: {
+      read: () => Promise.resolve(null),
+      replace: (at, _maximumBytes, value) =>
+        Promise.resolve(writeState(root, at, JSON.stringify(value))),
+    },
+    records: createDocumentRouteClassificationRecords({
+      ...{ request, requestDigest, provider: "codex", responseDigest: sha256("answer") },
+      verdicts: [{ ...verdict, outcome: "route", routeId: taxonomy.routes[0]!.id }],
+      ...{ observationArtifactHash: null, classifiedAt: new Date() },
+    }),
+    liveClassificationIds: new Set(),
+  });
+}
+
+function writeState(root: string, path: string, text: string): void {
+  mkdirSync(dirname(resolve(root, path)), { recursive: true });
+  writeFileSync(resolve(root, path), text);
+}
 
 /** Stores a claim whose cited unit is nowhere in the repository. */
 async function writeClaimOnMissingUnit(root: string): Promise<void> {
@@ -235,7 +283,6 @@ it("leaves for attention what it could not store, until a later try stores it (A
       await inspectTerminalRepositoryKnowledge({
         root,
         repository,
-        evidence: noEvidence(root),
         keepReadings,
       });
     return told.sort();

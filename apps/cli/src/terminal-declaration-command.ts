@@ -7,7 +7,6 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import { validateSchema, type TerminalTurnDeclaredEventPayload } from "@lervo/schemas";
 import {
   assessCanonicalization,
-  EvidenceWhenCited,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -32,7 +31,6 @@ import { freshnessOpenAtDeclaration } from "./terminal-freshness-turn-end.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 import { terminalDeliberationDeclarationMatches } from "./terminal-turn-observation.js";
-import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import type { CliIo } from "./types.js";
 
@@ -229,7 +227,6 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       ? await inspectTerminalRepositoryKnowledgeLifecycle({
           root,
           repository,
-          evidence: new EvidenceWhenCited(root, () => collectLocalKnowledgeSources(root)),
           materialization: foregroundKnowledgeMaterializationSettlement({
             repositoryRoot: root,
             io,

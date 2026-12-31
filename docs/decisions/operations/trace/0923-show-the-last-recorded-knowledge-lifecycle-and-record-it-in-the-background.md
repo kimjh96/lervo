@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what attention does when no entry matches its revision)
 Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here), [ADR-1139](../../knowledge/maintenance/preparation/1139-rebuild-a-checkouts-generated-knowledge-where-its-health-is-refreshed.md) (a checkout's bundle is rebuilt first in the slot), [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an entry is current only for the same HEAD and the same files outside the revision too)
-Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a gate takes an entry that asked for no evidence, the resident's too)
+Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a gate takes the resident's entry too)
 Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`, `pli_acaa8509`
 
 ## Context

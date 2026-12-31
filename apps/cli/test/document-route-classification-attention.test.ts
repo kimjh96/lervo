@@ -15,7 +15,6 @@ import {
 import { documentRouteDeferralAdvisories } from "../src/document-route-deferral-attention.js";
 import { inspectTerminalRepositoryKnowledge } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
-import { noEvidence } from "./no-evidence.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -73,7 +72,6 @@ it("raises a broken classifier answer as named route attention (ADR-0604)", asyn
   const knowledge = await inspectTerminalRepositoryKnowledge({
     root,
     repository: await captureTerminalRepositorySnapshot(root),
-    evidence: noEvidence(root),
   });
   expect(knowledge.advisories.map((item) => item.code)).toEqual(
     expect.arrayContaining([

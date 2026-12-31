@@ -30,11 +30,11 @@ async function repository(): Promise<string> {
   return root;
 }
 
-const event = (name: string): RepositorySupplementalSource => ({
+const event = (name: string, text = "as recorded"): RepositorySupplementalSource => ({
   path: `@event/${name}`,
   kind: "execution_event",
   classification: "ordinary",
-  content: `{"eventId":"${name}"}\n`,
+  content: `{"eventId":"${name}","text":"${text}"}\n`,
   origin: "execution_event_store",
   unitKind: "event",
   locator: `event:${name}`,
@@ -112,6 +112,9 @@ describe("evidence read when it is cited (ADR-1177)", () => {
       asked: true,
       cited: [],
     });
+    // The window holds the event with other content, so the unit is there and its version is not.
+    const changed = await linted(root, [event("evt_cited", "written again")]);
+    expect(changed).toEqual({ collected: 1, asked: true, cited: ["claim_evidence_stale"] });
     // The window has moved past the event.
     const gone = await linted(root, [event("evt_other")]);
     expect(gone).toMatchObject({ collected: 1, asked: true });

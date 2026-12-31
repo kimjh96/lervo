@@ -97,7 +97,7 @@ describe("document drift attention", () => {
       "document_drift_attention_truncated",
     ]);
     await writeTerminalKnowledgeLifecycleCache({
-      ...{ ...coordinates, evidenceAsked: false },
+      ...coordinates,
       ...{ issues: [], advisories },
     });
     await expect(readTerminalKnowledgeLifecycleGates(coordinates)).resolves.toEqual([]);

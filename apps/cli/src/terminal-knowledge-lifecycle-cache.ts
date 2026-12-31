@@ -19,11 +19,6 @@ interface TerminalKnowledgeLifecycleCache {
   /** Absent in an entry of an earlier release, which then describes no known moment. */
   head?: string | null;
   unrevisedInputsDigest?: string;
-  /**
-   * Whether a citation asked for evidence outside the repository, which moves with every recorded
-   * event; such an entry is no gate's answer (ADR-1177). Absent in an entry of an earlier release.
-   */
-  evidenceAsked?: boolean;
   knowledgeProjectionDigest: string;
   issues: LifecycleIssue[];
   /** Agent-owned document drift attention (ADR-0464); never gates lifecycle status. */
@@ -88,7 +83,7 @@ async function cacheCoordinates(input: {
 }): Promise<RepositoryStateCoordinates | null> {
   const { repositoryRevision, head, unrevisedInputs } = input.moment;
   if (unrevisedInputs.digest === null)
-    throw new Error("What a scan reads outside the repository revision could not be told.", {
+    throw new Error("What an inspection reads outside the repository revision could not be told.", {
       cause: unrevisedInputs.error,
     });
   const projectionDigest = await knowledgeProjectionDigest(input.root);
@@ -131,7 +126,6 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
     (cache.unrevisedInputsDigest !== undefined &&
       (typeof cache.unrevisedInputsDigest !== "string" ||
         !HASH.test(cache.unrevisedInputsDigest))) ||
-    (cache.evidenceAsked !== undefined && typeof cache.evidenceAsked !== "boolean") ||
     typeof cache.knowledgeProjectionDigest !== "string" ||
     !HASH.test(cache.knowledgeProjectionDigest) ||
     !Array.isArray(cache.issues) ||
@@ -159,11 +153,7 @@ export async function readTerminalKnowledgeLifecycleGates(input: {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
   const expected = await readableCoordinates(input);
-  return expected !== null &&
-    stored.cache.evidenceAsked === false &&
-    sameFiles(stored.cache, expected)
-    ? stored.cache.issues
-    : null;
+  return expected !== null && sameFiles(stored.cache, expected) ? stored.cache.issues : null;
 }
 
 /** Coordinates that cannot be read match no entry, so a reader treats them as a miss. */
@@ -194,12 +184,7 @@ export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
   const expected = await readableCoordinates(input);
-  if (
-    expected === null ||
-    stored.cache.evidenceAsked !== false ||
-    !sameRepositoryState(stored.cache, expected)
-  )
-    return null;
+  if (expected === null || !sameRepositoryState(stored.cache, expected)) return null;
   return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
 }
 
@@ -226,9 +211,7 @@ function sameFiles(
 /**
  * The last entry a complete inspection recorded in this checkout, for a reader that only reports
  * (ADR-0923). `current` tells whether it describes this moment, knowledge projection, and CLI
- * version; an entry that does not is still returned, with when it was recorded. Whether it asked for
- * execution events is never compared: they change with every hook and cost a full traversal to read
- * (ADR-0776).
+ * version; an entry that does not is still returned, with when it was recorded.
  */
 export async function readRecordedKnowledgeLifecycle(input: {
   root: string;
@@ -241,7 +224,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
   if (stored === null) return null;
   const expected = await readableCoordinates({
     root: input.root,
-    moment: await inspectedMoment(input.checkoutRoot ?? input.root, input.repository),
+    moment: await inspectedMoment(input.checkoutRoot ?? input.root, input.repository, input.root),
   });
   return {
     issues: stored.cache.issues,
@@ -254,7 +237,6 @@ export async function readRecordedKnowledgeLifecycle(input: {
 export async function writeTerminalKnowledgeLifecycleCache(input: {
   root: string;
   moment: InspectedMoment;
-  evidenceAsked: boolean;
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
 }): Promise<void> {
@@ -279,7 +261,6 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   const cache: TerminalKnowledgeLifecycleCache = {
     schemaVersion: 2,
     ...coordinates,
-    evidenceAsked: input.evidenceAsked,
     issues: input.issues,
     ...(advisories.length === 0 ? {} : { advisories }),
   };

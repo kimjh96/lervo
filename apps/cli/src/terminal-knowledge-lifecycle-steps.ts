@@ -12,7 +12,6 @@ import {
   inspectStructuralKnowledge,
   lintRepositoryKnowledge,
   RepositoryKnowledgeError,
-  type EvidenceOutsideScan,
   type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
 } from "@lervo/repository-knowledge";
@@ -194,11 +193,13 @@ export async function inspectStructuralLifecycle(input: {
   return { issues, advisories };
 }
 
-/** What the lint and the document normalization find. */
+/**
+ * What the lint and the document normalization find. The lint gets no execution evidence: whether a
+ * cited event is still held is a warning, and this takes only the errors, the coverage, and the
+ * document drift of a lint (ADR-1177).
+ */
 export async function inspectValidationLifecycle(input: {
   root: string;
-  /** Asked by the lint for a citation the scan does not hold. */
-  evidence: EvidenceOutsideScan;
   preparedScan: InspectionScan | undefined;
   stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
@@ -224,7 +225,6 @@ export async function inspectValidationLifecycle(input: {
 
   try {
     const lint = await lintRepositoryKnowledge(input.root, {
-      evidence: input.evidence,
       ...sharedScan(input.preparedScan),
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
       ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),

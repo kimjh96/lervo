@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 
 import {
   assertNoKnowledgeMaterializationTransaction,
-  EvidenceWhenCited,
   sha256,
   type KnowledgeMaterializationSettlement,
 } from "@lervo/repository-knowledge";
@@ -44,8 +43,6 @@ interface TerminalRepositoryKnowledgeInput {
   root: string;
   /** A capture of `root` from before the inspection; a result is recorded for its revision. */
   repository: CapturedRepositorySnapshot;
-  /** The evidence a citation may name; whether it was asked is part of what is recorded. */
-  evidence: EvidenceWhenCited;
   /** Defaults to the hook-bounded wait; foreground commands pass their own settlement. */
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
@@ -87,9 +84,7 @@ type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_reco
 
 /**
  * Records the lifecycle of the repository's present bytes for the readers above. The resident runs
- * it away from every command. It reads no execution events, as the resident's own currency
- * inspection does not, because collecting them walks the whole event log. The entry says whether a
- * citation asked for them, and then a gate still inspects for itself (ADR-1177). It keeps its readings, in a held repository too: like this record,
+ * it away from every command. It keeps its readings, in a held repository too: like this record,
  * they are rebuildable state of the resident's own (ADR-1107). Nobody asked for it, so a cache it
  * could not store is recorded for attention as a hook's is (ADR-0838).
  */
@@ -101,8 +96,7 @@ export async function recordRepositoryKnowledgeLifecycle(
   const repository = await present(root);
   if (typeof repository === "string") return repository;
   if (repository.revision !== repositoryRevision) return "repository_changed";
-  const evidence = new EvidenceWhenCited(root, () => Promise.resolve([]));
-  const input = { root, repository, evidence, keepReadings };
+  const input = { root, repository, keepReadings };
   return (await inspectAndRecord(input, await settledMoment(input))).recording;
 }
 
@@ -126,8 +120,8 @@ const MOVED_WHILE_CAPTURED: ReadonlySet<RepositorySnapshotError["fault"]> = new 
 /**
  * Whether an inspection read the files of its revision and no others. A file that was changed and
  * put back leaves the revision as it was, so the captures must also agree that nobody wrote one,
- * and on HEAD, whose history some findings read, and what the scan reads outside the revision must
- * be as it was in `moment`.
+ * and on HEAD, whose history some findings read, and what is read outside the revision must be as
+ * it was in `moment`.
  * A file that came and went is in neither capture, so the scan is asked for those it read.
  */
 async function readOnlyTheRevision(
@@ -221,7 +215,7 @@ async function inspectAndRecord(
   entry: TerminalKnowledgeLifecycleCacheEntry;
   recording: KnowledgeLifecycleRecording;
 }> {
-  const { root, repository, evidence, keepReadings } = input;
+  const { root, repository, keepReadings } = input;
   const { moment } = recordedFor;
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
   if (cached !== null) return { entry: cached, recording: "recorded" };
@@ -238,7 +232,7 @@ async function inspectAndRecord(
         generations: reading?.generations,
       }),
       inspectValidationLifecycle({
-        ...{ ...inspected, evidence },
+        ...inspected,
         ...{ stalenessGit, documentFacts, keepReadings },
       }),
     ]);
@@ -251,9 +245,7 @@ async function inspectAndRecord(
     const complete =
       preparedScan !== undefined &&
       !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code));
-    recording = complete
-      ? await store({ ...recordedFor, ...entry, evidenceAsked: evidence.asked })
-      : "not_recorded";
+    recording = complete ? await store({ ...recordedFor, ...entry }) : "not_recorded";
   }
   return { entry, recording };
 }
