@@ -1,8 +1,12 @@
 // Lists every part of this branch's change that can be taken out, takes each out alone, and prints
 // the ones no test noticed (ADR-1090). It judges nothing: the author reads the list before review.
 //
-//   node scripts/quality/untried-parts.mjs [--base <commit>] [--path <part of a path>]...
-//     [--minutes <n>] [--within <minutes>] [--here]
+//   node scripts/quality/untried-parts.mjs [--base <commit> | --since <commit>]
+//     [--path <part of a path>]... [--minutes <n>] [--within <minutes>] [--here]
+//
+// The change is what the checkout holds since it left `--base`, `origin/main` unless named. `--since`
+// names the commit to compare with itself: a runner takes the one the asking checkout found, since a
+// merge that is not pushed is no part of the runner's history.
 //
 // It runs on CI, since its tests write more files than this Mac's file event service frees (ADR-1142),
 // and asks for that as `repeat-tests.mjs` does: when few checks wait for a runner, and with the checkout
@@ -33,6 +37,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
     base: { type: "string", default: "origin/main" },
+    since: { type: "string" },
     minutes: { type: "string", default: "20" },
     path: { type: "string", multiple: true, default: [""] },
     within: { type: "string", default: DEFAULT_WITHIN_MINUTES },
@@ -43,7 +48,7 @@ const [minutes, within] = [Number(values.minutes), Number(values.within)];
 for (const [name, value] of Object.entries({ minutes, within }))
   if (!(value > 0) || value === Infinity)
     throw new Error(`untried_parts_${name}_invalid: --${name} takes a number above 0.`);
-const base = (await gitIn(root)("merge-base", values.base, "HEAD")).trim();
+const since = values.since ?? (await gitIn(root)("merge-base", values.base, "HEAD")).trim();
 await (values.here ? tryHere() : askCi());
 
 async function askCi() {
@@ -54,7 +59,7 @@ async function askCi() {
         ...login,
         git: checkoutGit(root),
         id: randomUUID().slice(0, 8),
-        since: base,
+        since,
         minutes,
         paths: values.path,
         withinMs: within * 60_000,
@@ -79,7 +84,7 @@ async function tryHere() {
   const { files, notInGit } = await partsToTry({
     git: gitIn(copy),
     root: copy,
-    base,
+    since,
     paths: values.path,
   });
 

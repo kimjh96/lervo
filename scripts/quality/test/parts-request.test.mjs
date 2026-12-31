@@ -1,23 +1,28 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, it } from "vitest";
 
 import { askTrial, readTrial } from "../lib/parts-request.mjs";
 import { MAXIMUM_TRIAL_MINUTES, RESULT_ARTIFACT } from "../lib/repeat-tests-contract.mjs";
+import { noPushedCommitText } from "../lib/repeat-tests-text.mjs";
 
 const PUSHED = "a".repeat(40);
 const MINUTE = 60_000;
 
 /** A checkout of a pushed commit. `local` are the commits GitHub does not have, `untracked` its files. */
 const checkout =
-  ({ local = [], untracked = [] } = {}) =>
+  ({ local = [], untracked = [], pushed = [PUSHED] } = {}) =>
   (args) => {
     const answer = {
       "rev-list": () =>
         args.includes("--max-count=1")
           ? local.filter((commit) => args.includes(commit))
           : args.includes("--first-parent")
-            ? [PUSHED]
+            ? pushed
             : [],
       "ls-files": () => untracked,
       "diff-index": () => [],
@@ -68,7 +73,8 @@ describe("a trial of removable parts on CI (ADR-1090)", () => {
   it("asks the workflow that repeats tests, and reads its result", async () => {
     const { dispatched, downloaded, said } = await ask();
     assert.equal(dispatched.length, 1);
-    const [{ title, trial, files }] = dispatched;
+    const [{ title, trial, files, base }] = dispatched;
+    assert.equal(base, PUSHED);
     assert.equal(title, "Try parts ab12, waited 0 min");
     assert.deepEqual(JSON.parse(trial), { since: PUSHED, minutes: 5, paths: ["packages/core"] });
     assert.equal(files, "[]");
@@ -81,8 +87,36 @@ describe("a trial of removable parts on CI (ADR-1090)", () => {
     assert.match(long.text, /^untried_parts_minutes_too_many: 21 .* at most 20.*--here/u);
     const local = await ask({ since: "b".repeat(40), git: checkout({ local: ["b".repeat(40)] }) });
     assert.match(local.text, /^untried_parts_base_not_pushed: .*--here/u);
-    for (const { exitCode, dispatched } of [long, local])
+    const alone = await ask({ git: checkout({ pushed: [] }) });
+    assert.equal(alone.text, noPushedCommitText);
+    for (const { exitCode, dispatched } of [long, local, alone])
       assert.deepEqual([exitCode, dispatched.length], [2, 0]);
+  });
+
+  it("sends a base GitHub has, and refuses one only this Mac has", async () => {
+    const place = mkdtempSync(join(tmpdir(), "lervo-parts-request-"));
+    try {
+      const git = (args, { env, input } = {}) =>
+        execFileSync("git", ["-C", place, ...args], { env: { ...process.env, ...env }, input });
+      const commit = () => {
+        const author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        git([...author, "commit", "-q", "--allow-empty", "--no-verify", "-m", "a"]);
+        return git(["rev-parse", "HEAD"]).toString("utf8").trim();
+      };
+      git(["init", "-q", "-b", "main"]);
+      const old = commit();
+      git(["update-ref", "refs/remotes/origin/main", old]);
+      const own = commit();
+      // Another remote is not GitHub's copy of this repository.
+      git(["update-ref", "refs/remotes/backup/main", own]);
+      const sent = await ask({ git, since: old });
+      assert.deepEqual([sent.dispatched.length, sent.dispatched[0]?.base], [1, old]);
+      const refused = await ask({ git, since: own });
+      assert.match(refused.text, /^untried_parts_base_not_pushed: /u);
+      assert.deepEqual([refused.exitCode, refused.dispatched.length], [2, 0]);
+    } finally {
+      rmSync(place, { recursive: true, force: true });
+    }
   });
 
   it("names the files it does not send", async () => {

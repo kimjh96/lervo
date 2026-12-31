@@ -68,7 +68,7 @@ function tryParts() {
   const { status, signal, stdout, stderr } = spawnSync(
     process.execPath,
     [
-      ...[TRIAL_PROGRAM, "--here", `--base=${since}`, `--minutes=${minutes}`],
+      ...[TRIAL_PROGRAM, "--here", `--since=${since}`, `--minutes=${minutes}`],
       ...paths.map((path) => `--path=${path}`),
     ],
     { encoding: "utf8", maxBuffer: REPORT_BYTES },

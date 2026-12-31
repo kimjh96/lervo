@@ -32,7 +32,10 @@ describe("what is tried of a branch's change", () => {
     return git(...author, "-c", "commit.gpgsign=false", "commit", "-qm", "a", "--no-verify");
   };
   afterEach(() => rm(root, { recursive: true, force: true }));
-  const toTry = (...paths) => partsToTry({ git, root, base: "main", paths });
+  const toTry = async (...paths) => {
+    const since = (await git("merge-base", "main", "HEAD")).trim();
+    return partsToTry({ git, root, since, paths });
+  };
 
   it("gives each changed source file its new parts and the tests that still stand", async () => {
     await write(SOURCE, "export const fold = () => 1;\nfirst();\nsecond();\n");
