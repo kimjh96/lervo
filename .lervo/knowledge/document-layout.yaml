@@ -61,6 +61,10 @@ routes:
     path: knowledge/maintenance/publication
     priority: 98
     description: "How settled knowledge outputs reach the base branch: the publication pull request, what stands before its merge, and when the publisher holds a merge."
+  - id: knowledge.maintenance.admission.slot
+    path: knowledge/maintenance/admission/slot
+    priority: 99
+    description: "Who gets the one full-cycle slot of a host next: how a freed slot is offered to the processes that wait, and when one that does not take it is passed."
   - id: knowledge.maintenance.admission
     path: knowledge/maintenance/admission
     priority: 98
@@ -76,7 +80,7 @@ routes:
   - id: knowledge.maintenance.preparation.following
     path: knowledge/maintenance/preparation/following
     priority: 99
-    description: "How a kept scan follows the repository instead of being made again: which files, folders, and ignore rules may change under it, and which change still asks for a full scan."
+    description: "How a kept scan, and what a lint judged from it, follow the repository instead of being made again: which files, folders, and ignore rules may change under them, and which change still asks for all of it."
   - id: knowledge.maintenance.preparation
     path: knowledge/maintenance/preparation
     priority: 98

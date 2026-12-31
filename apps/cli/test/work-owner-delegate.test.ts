@@ -18,6 +18,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
@@ -609,7 +610,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
       ledger,
       record: ledger.records.get(itemId)!,
       shown: [],
-      landed: { landed: new Map(), misses: new Map() },
+      landed: { landed: NOTHING_LANDED, misses: new Map() },
       message: { from: null, text: "Lervo calls you on what the owner holds." },
       nameOf: (who) => (who.kind === "agent" ? who.agentId : who.kind),
     });

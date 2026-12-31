@@ -2,7 +2,7 @@ import { posix } from "node:path";
 
 import { parse } from "yaml";
 
-const NORMALIZATION_RECORD_ROOT = ".lervo/knowledge/document-normalizations/";
+export const NORMALIZATION_RECORD_ROOT = ".lervo/knowledge/document-normalizations/";
 const DOCUMENT_MANIFEST_ROOT = ".lervo/documents/";
 const LEGACY_DOCUMENT_REGISTRY = ".lervo/documents.yaml";
 

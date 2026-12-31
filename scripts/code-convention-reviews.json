@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:48529db07e2bf82615854fc28009dd08d0e6b0ffb83ed5a0dd7b352f991d33fe",
+      "contentHash": "sha256:26a1c3bd628c52d31505ad1128dd52f62e1efaf8a2e3fb52de42466ee72147c0",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:154a98239fa9703d612f4b5c6a4a153f4baa6bd1a32839401082aa9e80f4dce2",
+      "contentHash": "sha256:14cff296f96785c1dfbc9e8d6a9862cf25f588f54d36a0dec8291a4bf981cf3d",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), an inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, older ids (ADR-1042), and wording (ADR-1161) are apart. Coverage is guarded before calls; same-snapshot mismatch is stale (ADR-0604), split layout judges big documents (ADR-0653), inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:13d810e81c0766dde81572c473126406a7a7b67b648bfd2b4d436c2b6f0dea79",
+      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"
     },
     {
@@ -214,14 +214,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:7c36e5b33d39d6efb44c67d28d8d88d94b2ad36043bb00b3b9a0197317caff88",
+      "contentHash": "sha256:a423fbcfe48308dfbda9d0ee3a6e44e5db62088fb677ae76ff5a2ed73bea3606",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6f2b0a40198ff40d772f1b72edbdc698dc69bf8928e56ffd56431d76ddace695",
+      "contentHash": "sha256:ba34c0bd894fb69f266a2954acf1f715791eb8774b1cdda3db840586b4b7005c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

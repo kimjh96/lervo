@@ -6,9 +6,13 @@ Amends: [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-o
 Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn gave way only before a repeated stage)
 Amends: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (where a holder yields to a waiting resident)
 Amends: [ADR-0793](../../../execution/verification/0793-run-background-verification-suites-under-a-host-check-slot.md) (what ends a suite's wait for a slot)
+Amends: [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (past the bound a rejected answer gets no second call, so its first is spent)
 Amended by: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (the 10 minutes no longer end a round of convergence stages)
 Amended by: [ADR-1053](1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (the turn after one that never reached convergence begins with it)
 Amended by: [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (a spent share does not stop a turn's first step)
+Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (a scope step may start calls after the 20 minutes)
+Amended by: [ADR-1171](1171-wait-for-another-processs-provider-cli-check-and-say-which-calls-a-cycle-put-off.md) (a `busy` outcome also carries the calls that were put off)
+Amended by: [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the abandoned scan of a document check keeps what it read)
 Related: [ADR-0960](0960-show-who-holds-the-knowledge-cycle-slot.md) (the slot's reading; this is the third change it names), [ADR-0962](0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the first), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md), `pli_c8c79a97`
 
 ## Context
@@ -57,7 +61,7 @@ Work in flight listens for a signal instead of polling (ADR-0602). The hold send
 
 - A repository waits at most about 20 minutes for one holder, plus the provider call in flight, which has at most 10 minutes left, and the step that writes, if one runs.
 - The second call that a rejected answer gets (ADR-0752) is a new call, so past the bound it does not start. The first call stays charged, as any rejected answer does.
-- An abandoned scan is lost and starts again in the repository's next turn. If a repository's scan always takes longer than 20 minutes while others wait, it never ends. In the 715 cycles, a scan took 34 seconds at p95. Repeated outcomes with the new reason in the host log would show it.
+- An abandoned scan of convergence discovery is lost and starts again in the repository's next turn. If it always takes longer than 20 minutes while others wait, it never ends. The scan of a document check goes on from the files the abandoned one read (ADR-1173). In the 715 cycles, a scan took 34 seconds at p95. Repeated outcomes with the new reason in the host log would show it.
 - Steps late in a cycle can be left for a later turn. Replayed on the 715 cycles, the steps before convergence used up the 10 minutes in 11 cycles, never more than two in a row for one repository, so convergence is put off but not starved.
 - The replay does not show how the waits change. That needs a day on an installed build.
 

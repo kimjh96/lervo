@@ -468,6 +468,7 @@ export type PreparationCacheName =
   | "patch-readings"
   | "author-histories"
   | "document-revisions"
+  | "staleness-judgments"
   | "document-facts"
   | "concept-files";
 

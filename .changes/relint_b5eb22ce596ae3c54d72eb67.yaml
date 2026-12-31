@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b5eb22ce596ae3c54d72eb67"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When the event store cannot write, such as on a full disk, Lervo now says why instead of 'cannot rollback - no transaction is active'."

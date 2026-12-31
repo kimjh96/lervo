@@ -5,16 +5,34 @@ import type {
   KnowledgeCycleSlotUnreadableAttentionItemV1,
 } from "@lervo/application-contract";
 import { messageText } from "@lervo/message-catalog";
-import { readFullCycleSlot } from "@lervo/repository-knowledge-runtime";
+import { readFullCycleSlot, type FullCycleSlotReading } from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
+/** ADR-1179: a live process that waits and did not ask for the slot when it last came free. */
+interface SilentCycleWaiter {
+  /** Null when this host's registry does not name it, or could not be read. */
+  repository: string | null;
+  pid: number;
+  lastAskedAt: string;
+}
+
 /** The slot as a person reads it: the holder by name, and times as ISO instants. */
 export type KnowledgeCycleSlot =
   | { status: "free" }
+  | {
+      /** Nobody holds the slot though somebody waits for it. */
+      status: "untaken";
+      registryUnreadable: string | null;
+      /** Null when nobody recorded it, so which waiters are silent is unknown. */
+      freeSince: string | null;
+      waiting: number;
+      waitingSince: string;
+      silent: SilentCycleWaiter[];
+    }
   | { status: "unreadable"; code: string }
   | {
       status: "held";
@@ -29,6 +47,7 @@ export type KnowledgeCycleSlot =
       waitingSince: string | null;
       /** ADR-0982: something waits though the holder's cycle has reached its bound. */
       pastBound: boolean;
+      silent: SilentCycleWaiter[];
     };
 
 const iso = (milliseconds: number) => new Date(milliseconds).toISOString();
@@ -46,6 +65,17 @@ async function registeredRepositories(path: string | undefined) {
   }
 }
 
+function silentWaiters(
+  reading: Extract<FullCycleSlotReading, { silent: unknown }>,
+  nameOf: (root: string | null) => string | null,
+): SilentCycleWaiter[] {
+  return reading.silent.map((waiter) => ({
+    repository: nameOf(waiter.repositoryRoot),
+    pid: waiter.pid,
+    lastAskedAt: iso(waiter.lastAskedAt),
+  }));
+}
+
 /** Reads the slot. A registry that does not read is said with its code; the rest still shows. */
 export async function readKnowledgeCycleSlot(
   now: Date,
@@ -57,13 +87,23 @@ export async function readKnowledgeCycleSlot(
     now: now.getTime(),
     ...(sources.directory === undefined ? {} : { directory: sources.directory }),
   });
-  if (reading.status !== "held") return reading;
+  if (reading.status === "free" || reading.status === "unreadable") return reading;
+  const nameOf = (root: string | null) =>
+    repositories.find((repository) => repository.repositoryRoot === root)?.name ?? null;
+  const silent = silentWaiters(reading, nameOf);
+  if (reading.status === "untaken")
+    return {
+      status: "untaken",
+      registryUnreadable: unreadable,
+      freeSince: reading.freeSince === null ? null : iso(reading.freeSince),
+      waiting: reading.waiting,
+      waitingSince: iso(reading.waitingSince),
+      silent,
+    };
   const { holder } = reading;
   return {
     status: "held",
-    repository:
-      repositories.find((repository) => repository.repositoryRoot === holder.repositoryRoot)
-        ?.name ?? null,
+    repository: nameOf(holder.repositoryRoot),
     registryUnreadable: unreadable,
     heldSince: iso(holder.heldSince),
     step: holder.step?.name ?? null,
@@ -71,6 +111,7 @@ export async function readKnowledgeCycleSlot(
     waiting: reading.waiting,
     waitingSince: reading.waitingSince === null ? null : iso(reading.waitingSince),
     pastBound: reading.pastBound,
+    silent,
   };
 }
 
@@ -84,7 +125,14 @@ type SlotItem = KnowledgeCycleSlotAttentionItemV1 | KnowledgeCycleSlotUnreadable
 export function knowledgeCycleSlotAttentionItems(
   slot: KnowledgeCycleSlot | null | undefined,
 ): SlotItem[] {
-  if (slot === null || slot === undefined || slot.status === "free") return [];
+  if (
+    slot === null ||
+    slot === undefined ||
+    slot.status === "free" ||
+    // Any waiter that can still take it ends this by itself (ADR-1179); the convergence status shows it.
+    slot.status === "untaken"
+  )
+    return [];
   const base = {
     schemaVersion: 1,
     actionOwner: "host resident",
