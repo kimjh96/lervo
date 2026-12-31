@@ -31,7 +31,7 @@ ADR-1025 refused more findings in a turn because "the first finding would still 
 4. **Every existing bound holds between two findings.** The turn ends when the slot must be given up (ADR-0982), when the day cannot pay another candidate, when a call was put off, or when a cycle got nowhere.
 5. **An answer that is refused without a call does not end the turn.** Its finding is done for now, and the next one gets its turn.
 
-The judgment itself does not change: the same requests, the same model, the same review of a "no change" answer, and the same cross-check of an edit. `packages/repository-knowledge-runtime/src/freshness-reserved-turn.ts` owns what the cycles share, `packages/repository-knowledge-runtime/src/freshness-preparation.ts` when the next one starts, and `packages/repository-knowledge-runtime/src/freshness-waiting-review.ts` the cycle that reviews a waiting answer. No event, state, or reason code is added. Each cycle records its own event, and the counts of the step cover all cycles of the turn.
+The judgment itself does not change: the same requests, the same model, the same review of a "no change" answer, and the same cross-check of an edit. `packages/repository-knowledge-runtime/src/freshness-reserved-turn.ts` owns what the cycles share, `packages/repository-knowledge-runtime/src/freshness-preparation.ts` when the next one starts, and `packages/repository-knowledge-runtime/src/freshness-pending-review.ts` the cycle that reviews a waiting answer. No event, state, or reason code is added. Each cycle records its own event, and the counts of the step cover all cycles of the turn.
 
 ## What this can do to the backlog
 

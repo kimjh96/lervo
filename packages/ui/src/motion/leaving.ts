@@ -1,6 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
-import { motionsOf } from "./ended";
+import { animate, motionsOf } from "./ended";
 import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 import { STRENGTH } from "./strength-change";
@@ -142,6 +142,23 @@ export function valuesOnScreen(animation: Animation): Record<string, string> {
         values[name] = style.getPropertyValue(name);
       }
   return values;
+}
+
+/**
+ * Holds a pseudo-element at `values`, by their CSS names, until the motion returned is cancelled: a
+ * pseudo-element takes no inline value.
+ */
+export function holdUnder(
+  element: Element,
+  pseudoElement: string,
+  values: Readonly<Record<string, string>>,
+): Animation {
+  const still = Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [keyframeNameOf(name), value]),
+  );
+  const held = animate(element, [still, still], { pseudoElement, duration: 1, fill: "both" });
+  held.pause();
+  return held;
 }
 
 /**

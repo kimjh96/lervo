@@ -23,6 +23,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -321,7 +322,7 @@ function room(top: string, refuse = false) {
       return move;
     },
     changedFiles: async () => false,
-    landed: async () => ({ landed: new Map(), misses: new Map() }),
+    landed: async () => ({ landed: NOTHING_LANDED, misses: new Map() }),
     pushed: async (sessionId: string) => {
       claims.push(sessionId);
       return claimPushedHeads(top, reached);
