@@ -6,49 +6,54 @@ import type { ReadMessage } from "../whole-messages";
 export interface WholeMessageRead {
   readonly words: string | null;
   readonly failed: boolean;
+  /** The line is open and its words are still on their way, so its text stays folded until then. */
+  readonly waits: boolean;
   readonly retry: () => void;
 }
 
 /**
  * Reads the whole message once its line is on the page, so that a press opens straight to the
- * height of all its words. A press before they are here opens to the beginning, since how high the
- * words stand is not known yet, and the space moves on as they come. A reading that failed before
- * the person asked for the words says nothing, and opening the line reads again. The view that draws the disclosure holds this, so
- * the words come with a render of the disclosure, which moves its space in that same commit. Held
- * inside the details, words that came after the opening stood at their full height for a frame
- * before the space heard of them (pli_0d4ff971).
+ * height of all its words. A press before they are here turns the caret, and the text unfolds once
+ * they come or could not be read, so the space moves once. A reading that failed before the person
+ * asked for the words says nothing, and opening the line reads again. The view that draws the
+ * disclosure holds this, so the words come with a render of the disclosure, which moves its space
+ * in that same commit. Held inside the details, words that came after the opening stood at their
+ * full height for a frame before the space heard of them (pli_0d4ff971).
  */
 export function useWholeMessage(
   read: ReadMessage,
   message: string | undefined,
   opened: boolean,
 ): WholeMessageRead {
-  const [whole, setWhole] = useState<string | "failed" | null>(null);
+  // `again` is a reading the person asked for under text that is already unfolded.
+  const [whole, setWhole] = useState<{ words: string } | "failed" | "again" | null>(null);
   const [tries, setTries] = useState(0);
-  const again = () => {
-    setWhole(null);
+  const readAgain = (from: "again" | null) => {
+    setWhole(from);
     setTries((count) => count + 1);
   };
   const [wasOpened, setWasOpened] = useState(opened);
   if (wasOpened !== opened) {
     setWasOpened(opened);
-    if (opened && whole === "failed") again();
+    if (opened && whole === "failed") readAgain(null);
+    // Folded since, the text waits for the words like any other opening.
+    if (opened && whole === "again") setWhole(null);
   }
   useEffect(() => {
     if (read === undefined || message === undefined) return;
     let current = true;
     read(message).then(
-      (text) => current && setWhole(text),
+      (words) => current && setWhole({ words }),
       () => current && setWhole("failed"),
     );
     return () => {
       current = false;
     };
   }, [read, message, tries]);
-  const failed = opened && whole === "failed";
   return {
-    words: opened && !failed ? whole : null,
-    failed,
-    retry: again,
+    words: opened && whole !== null && typeof whole === "object" ? whole.words : null,
+    failed: opened && whole === "failed",
+    waits: opened && whole === null && read !== undefined && message !== undefined,
+    retry: () => readAgain("again"),
   };
 }

@@ -50,9 +50,10 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
  * A message of the owner's of which nobody can tell whether the agent got it. Text the person wrote
  * is never cut (ADE design system, "Truncation"): closed, the line shows its first two lines, the
  * second fading out at its end, and a caret opens all of it. Where the core gave only the start
- * and the whole message can be read, opening shows it; without that, the start shows as the core
- * cut it, and nothing more is cut. A text that fits its two lines has no caret, since its words
- * would only repeat. Lervo never sends the message again by itself.
+ * and the whole message can be read, opening shows it: opened before the words are here, the caret
+ * turns at once and the text unfolds when they come. Without that, the start shows as the core cut
+ * it, and nothing more is cut. A text that fits its two lines has no caret, since its words would
+ * only repeat. Lervo never sends the message again by itself.
  */
 export function UnsureMessage(props: { line: string; text: string; message: string | undefined }) {
   const read = useReadMessage();
@@ -67,7 +68,7 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
     <p
       ref={folded}
       className={`${styles.detail} ${styles.folded}`}
-      data-folded={opened ? undefined : ""}
+      data-folded={opened && !whole.waits ? undefined : ""}
     >
       {props.text}
     </p>
