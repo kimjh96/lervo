@@ -334,29 +334,19 @@ jobs:
   # fifth: the conversation's checks had come to 793 to 883 s in 27 runs (pli_defd22d1). What comes
   # to the live end runs on a sixth: those scenes took 419 s of the conversation's, which the 15
   # minutes cut off (PR #3219).
+  # Each job runs two of its suite's checks, or the two halves of one, beside each other: one
+  # scene leaves part of the runner's four processors idle. That took the jobs from about 7 to 11
+  # minutes to 5 or 6 (run 53013596033), where more jobs would only wait for a runner (ADR-1183).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
     if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         suite: [layout, questions, conversation, live-end, reading, motion]
-        include:
-          - suite: layout
-            minutes: 15
-          - suite: questions
-            minutes: 15
-          - suite: conversation
-            minutes: 15
-          - suite: live-end
-            minutes: 15
-          - suite: reading
-            minutes: 15
-          - suite: motion
-            minutes: 15
     env:
       # ADR-1120: a run that passed every ADE job on identical ADE inputs.
       REUSED_RUN: ${{ needs.plan.outputs.reuseAde }}
@@ -419,7 +409,7 @@ jobs:
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
       - name: Check the ${{ matrix.suite }}
         if: env.REUSED_RUN == ''
-        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }}
+        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }} --at-once=2
       - name: Check accessibility
         if: env.REUSED_RUN == '' && matrix.suite == 'layout'
         run: pnpm --filter @lervo/catalog run test:accessibility

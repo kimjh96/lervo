@@ -14,7 +14,7 @@
 // fail by it (pli_341d730f).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
-//   node scripts/check-questions.mjs [--shots <directory>]
+//   node scripts/check-questions.mjs [--shots <directory>] [--part=1/2]
 //
 // With `--shots`, it writes each scene's capture, and the frames of the card as it changes asker,
 // to the directory. Headless WebKit draws no backdrop blur, so the glass shows its tint only.
@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { scenesToRun } from "./check-part.mjs";
 import { cardRecallChecks } from "./card-recall-checks.mjs";
 import { keptFileChecks } from "./kept-file-checks.mjs";
 import { imagePreviewChecks } from "./image-preview-checks.mjs";
@@ -333,6 +334,8 @@ async function failureOf(browser, site, check) {
   }
 }
 
+// A scene that must fail by what the policy refuses is dealt out with the others.
+const scenes = scenesToRun({ ...checks, ...refusedAtTheEnd });
 const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));
 let failed = 0;
 const report = (name, failure) => {
@@ -346,10 +349,12 @@ try {
   const site = await serve(directory, { guarded: true });
   const browser = await (await webkit()).launch();
   try {
-    for (const [name, check] of Object.entries(checks))
-      report(name, await failureOf(browser, site, check));
-    for (const [name, check] of Object.entries(refusedAtTheEnd)) {
+    for (const [name, check] of scenes) {
       const failure = await failureOf(browser, site, check);
+      if (!Object.hasOwn(refusedAtTheEnd, name)) {
+        report(name, failure);
+        continue;
+      }
       const caught = failure?.message.includes(REFUSED) === true;
       report(name, caught ? null : (failure ?? new Error("it passed")));
     }

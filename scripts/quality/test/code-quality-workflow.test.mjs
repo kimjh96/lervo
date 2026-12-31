@@ -157,20 +157,31 @@ describe("code-quality workflow", () => {
     const checks = suites.flatMap((suite) => {
       const [node, runner, ...names] = scripts[`test:${suite}`].split(" ");
       assert.deepEqual([node, runner], ["node", "scripts/run-checks.mjs"], `test:${suite}`);
-      for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
-      return names;
+      // `run-checks.mjs` gives an option to the check before it: a check is whole, or in all its parts.
+      const parts = new Map();
+      for (const [index, name] of names.entries()) {
+        if (name.startsWith("--")) continue;
+        assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
+        const option = names[index + 1]?.startsWith("--") ? names[index + 1] : null;
+        parts.set(name, [...(parts.get(name) ?? []), option]);
+      }
+      for (const [name, options] of parts) {
+        const whole = options.length === 1 && options[0] === null;
+        const every = options.map((_, index) => `--part=${index + 1}/${options.length}`);
+        assert.deepEqual(options, whole ? [null] : every, `${name} in test:${suite}`);
+      }
+      return [...parts.keys()];
     });
-    // Each suite carries its own time limit, which `include` adds to the suite's combination.
-    const { include } = workflow.jobs["ade-browser"].strategy.matrix;
-    for (const suite of suites) {
-      const limits = include.filter((entry) => entry.suite === suite);
-      assert.equal(limits.length, 1, `minutes for ${suite}`);
-      assert.ok(
-        Number.isInteger(limits[0].minutes) && limits[0].minutes > 0,
-        `minutes for ${suite}`,
-      );
-    }
-    assert.equal(workflow.jobs["ade-browser"]["timeout-minutes"], "${{ matrix.minutes }}");
+    assert.equal(new Set(checks).size, checks.length, "a check runs in one suite alone");
+    const step = workflow.jobs["ade-browser"].steps.find(({ run }) => run?.includes("run test:"));
+    assert.equal(
+      step.run,
+      "pnpm --filter @lervo/ade run test:${{ matrix.suite }} --at-once=2",
+      "a job runs two of its suite's checks at once",
+    );
+    assert.deepEqual(Object.keys(workflow.jobs["ade-browser"].strategy.matrix), ["suite"]);
+    const minutes = workflow.jobs["ade-browser"]["timeout-minutes"];
+    assert.ok(Number.isInteger(minutes) && minutes > 0, "one time limit for every suite");
     for (const check of [
       "check-layout",
       "check-views",
