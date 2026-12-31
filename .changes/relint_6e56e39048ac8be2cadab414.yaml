@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6e56e39048ac8be2cadab414"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo's document clean-up keeps pace with your agents: it waits while 20 proposals nobody saw are open, and proposes no rewrite that changes no words."

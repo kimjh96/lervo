@@ -16,6 +16,8 @@ import { completeConvergenceStage } from "./stage-receipt.js";
 export const NORMALIZATION_TURN_SKIP = {
   noDocumentReady: "no_document_ready",
   documentsHeld: "documents_held",
+  /** ADR-1161: enough proposals wait that no session was shown. */
+  backlogFull: "proposals_unshown",
 } as const;
 
 /** Whether the canonical cursor still has sources to pass. */
