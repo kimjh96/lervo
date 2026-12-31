@@ -108,7 +108,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0049-durable-conversation-deployment.md
 # sha256:d3bdb34a1a0f735511a7cd6b674735686a717ab0175ab256fe5687e9dcfe9ee3
 /docs/decisions/coordination/conversations/0050-principal-bound-conversation-command-review.md
-# sha256:cc52fcae4fc1430857cdc0aa7fb5bc8907b8739e690c7a9ef592982066d6a9c1
+# sha256:47fd7cd9c24923d2b75fb2ea3e7a954a706057c2e52f9b5ab5027ae38cee9b1e
 /docs/decisions/coordination/conversations/0140-authoritative-conversation-deliberation-reconciliation.md
 # sha256:899c6cc20c56bf6b04f552dd43d29c7f917a86a40e242532bf31fb80da1438b0
 /docs/decisions/coordination/conversations/0143-execution-and-conversation-boundary-hardening.md
@@ -122,7 +122,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0384-explicit-discord-read-and-continuation-modes.md
 # sha256:7ef2288782590e6339978da079d104b03dfabc99e114937070bc5618c8e7650e
 /docs/decisions/coordination/conversations/0385-distinct-discord-agent-identities.md
-# sha256:da09a694029b861522ea463f29189173a5d153cd5198cd388472f83335d1ab82
+# sha256:2d21b18e5d59a5a4fde64d7136e401d825a1177a797e3c9b95063eb660139d7f
 /docs/decisions/coordination/conversations/0386-organization-teams-and-agent-identities.md
 # sha256:0564de3d1b0515236b7a9d3c541d0f54a12664f91c96ea65bead20feefe1eae2
 /docs/decisions/coordination/conversations/0387-terminal-conversation-response-failures.md
@@ -246,7 +246,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0414-remove-change-driven-batch-barriers.md
 # sha256:feadbd0632affd0d8780ea94b85a6ebc93fed9ab188d8ce7012c75c0f4abcdd4
 /docs/decisions/coordination/sync/0456-hand-off-repositories-atomically-with-a-writer-lease.md
-# sha256:4e2353c323faf68d698a9736aedc8fb35d1be0ecb08f224aca33abe5619a3a63
+# sha256:6a968a0d7f4e70e5e7cc418ad62f98a3216507e495d31ed6ca39253e0ad6aaed
 /docs/decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md
 # sha256:b9c37b16d1b4b554f85e142f6843b13af4819ffb23900fa6a6ea84b99047f128
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md

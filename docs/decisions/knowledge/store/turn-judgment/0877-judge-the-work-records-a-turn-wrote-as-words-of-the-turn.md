@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-1133](../delivery-evidence/1133-check-a-suspected-break-in-the-turn-it-stands-in.md) (the check reads the record in its turn, not that record alone)
 Related: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0747](../../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0845](0845-answer-a-served-stop-once-no-earlier-turn-is-left-to-hold.md), pli_2b6fa843cb1eb1320b60ed73, pli_4df4e079d1427540d07776ac
 
 ## Context

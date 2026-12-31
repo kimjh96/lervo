@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-22
+- Amended by: [ADR-0393](0393-named-agent-identity-and-installed-organization-effects.md) (the installed worker inspects an uncertain deliberation by itself, a bounded number of times)
 
 ## Context
 
