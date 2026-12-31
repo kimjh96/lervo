@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b6d88d1d5adeb9849e4eff36"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "End a verification suite as cancelled when the cycle stopped before its second run outside the background band"

@@ -319,6 +319,14 @@
     "defaultMessage": "{code}: Lervo left the generated knowledge of {repository} as it was, because {code, select, repository_owner_hold {the owner holds the repository} knowledge_plan_blocked {its plan is blocked; lervo knowledge refresh names each blocker} other {rebuilding it would change a file that Git tracks or that someone edited; lervo knowledge refresh names each file}}.",
     "description": "Log line of the resident when the generated knowledge files do not match their sources and Lervo may not rebuild them alone. repository is a path."
   },
+  "knowledgeBundle.left": {
+    "defaultMessage": "checkout_bundle_write_left: Lervo was stopped while it rebuilt the generated knowledge of {repository}, and {count, plural, one {this folder} other {these folders}} may hold the only copy of text that someone saved then: {folders}. Lervo does not delete {count, plural, one {it} other {them}}. Take what you need, then delete {count, plural, one {the folder} other {the folders}}.",
+    "description": "Log line of the resident at each look, at most once an hour, while a folder of an interrupted rebuild holds bytes that Lervo did not write. folders lists paths in the repository, count is their number, and repository is a path."
+  },
+  "knowledgeBundle.leftUnread": {
+    "defaultMessage": "{code}: Lervo could not read what interrupted rebuilds left in {repository}, so it is not known whether they hold text that someone saved. Lervo looks again in about an hour.{known, select, true { Detail: {detail}.} other {}}",
+    "description": "Log line of the resident when it could not read the folders of interrupted rebuilds. code is the fixed failure code and detail is Lervo's own text about it, shown when known is true. repository is a path."
+  },
   "knowledgeBundle.rebuilt": {
     "defaultMessage": "Rebuilt the generated knowledge of {repository}: {files, plural, one {# file} other {# files}} changed, none of them for Git.",
     "description": "Log line of the resident when it brought the generated knowledge files, which Git ignores, to the repository's present files. repository is a path."
@@ -503,6 +511,18 @@
     "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change, and none was offered. {cause}: Lervo could not record that this check is missing, so nothing repeats it. `lervo knowledge proposal list` shows what waits.",
     "description": "In a hook's answer to an agent that commits. reason and cause are fixed codes. Nothing reminds of this check later."
   },
+  "records.contentLeft": {
+    "defaultMessage": "There is no Lervo event store in {root}, but files that Lervo recorded beside one are still there. The store may have been lost.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store but still holds content files, which Lervo writes only beside a store. root is the folder."
+  },
+  "records.inRepository": {
+    "defaultMessage": "There is no Lervo event store in this linked worktree. Its repository has one: run the command again with --root {root}.",
+    "description": "A command that reads Lervo's records was run in a Git worktree that has no event store. root is the folder of the repository, which has one."
+  },
+  "records.none": {
+    "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
+    "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
+  },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
@@ -646,6 +666,10 @@
   "turnLines.work": {
     "defaultMessage": "your work records (`lervo work list`)",
     "description": "Part of turnLines.leftOut. The command is literal."
+  },
+  "verification.judgedAgain": {
+    "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
+    "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

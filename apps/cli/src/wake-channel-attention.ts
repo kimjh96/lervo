@@ -48,7 +48,7 @@ async function nodeServiceSettling(root: string): Promise<boolean> {
  */
 export async function readWakeChannelAttention(
   root: string,
-  events?: Pick<EventStore, "latest"> & { latestSeq?(): number | null },
+  events?: Pick<EventStore, "latest" | "latestSeq" | "commitTimes">,
 ): Promise<Issue[]> {
   const issues: Issue[] = [];
   // ADR-0602: the store's head lets inspection tell a stalled subscriber. While the Node service
@@ -56,7 +56,10 @@ export async function readWakeChannelAttention(
   const history =
     events === undefined || (await nodeServiceSettling(root))
       ? undefined
-      : { headSeq: () => events.latestSeq?.() ?? events.latest()?.seq ?? null };
+      : {
+          headSeq: () => events.latestSeq?.() ?? events.latest()?.seq ?? null,
+          commitTimes: () => events.commitTimes?.() ?? [],
+        };
   try {
     for (const issue of inspectEventStoreChannel(
       resolveProjectPaths(root).eventDatabase,

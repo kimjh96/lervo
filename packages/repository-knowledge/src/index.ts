@@ -64,6 +64,7 @@ export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
+export { gitBlobName } from "./git-blob-name.js";
 export * from "./git-ignored-paths.js";
 export {
   followProcessCostScopes,
@@ -232,6 +233,7 @@ export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
 export {
   scanConfiguredKeepingFiles,
+  scanInstructionsKeepingFiles,
   snapshotConfiguredKeepingFiles,
 } from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
@@ -265,6 +267,7 @@ export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
   answeredQuestions,
+  provenFreshnessAnswer,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -444,6 +447,7 @@ export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
 export * from "./structural-projection.js";
+export { keptStructuralWriteFolders } from "./unfinished-structural-writes.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";
 export * from "./verification-source.js";

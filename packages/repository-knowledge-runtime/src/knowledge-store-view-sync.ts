@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { canonicalJson, parseRepositoryKnowledgePolicy, sha256 } from "@lervo/repository-knowledge";
 
+import { writeBaseCommit } from "./knowledge-store-view-base-commit.js";
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import {
@@ -20,12 +21,7 @@ import {
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
 } from "./knowledge-store-view-base.js";
-import {
-  revision,
-  viewChangedPaths,
-  viewGit,
-  writeBaseCommit,
-} from "./knowledge-store-view-git.js";
+import { revision, viewChangedPaths, viewGit } from "./knowledge-store-view-git.js";
 import {
   knowledgeStoreViewLocation,
   readKnowledgeStoreViewRegistration,

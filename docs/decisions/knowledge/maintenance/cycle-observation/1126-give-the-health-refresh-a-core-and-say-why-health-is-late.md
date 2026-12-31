@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-1110](1110-refresh-repository-health-in-a-process-of-its-own.md) (the scheduling of the refresh process, and what a prompt reads when health is old)
+Amended by: [ADR-1151](1151-judge-a-suite-that-failed-in-the-background-band-once-more-outside-it.md) (decision 2: a suite that failed in the band also leaves it, once)
 Related: [ADR-0792](../../../distribution/0792-run-the-host-follower-at-interactive-priority.md) (the follower left the background band for the same cause), [ADR-0595](../0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md), `pli_7c94f284`, `pli_6f743315`
 
 ## Context
