@@ -1,6 +1,9 @@
-import { watch, type FSWatcher } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { basename, resolve } from "node:path";
+
+import { watchDirectory } from "@lervo/project-storage";
+
 import {
   locateRepositoryEvent,
   needsRecursiveWatch,
@@ -85,8 +88,8 @@ export async function watchRepositoryChanges(
     listener: (event: string, name?: string) => void,
   ): boolean => {
     try {
-      const watcher = watch(path, { persistent: false, recursive }, (event, filename) =>
-        listener(event, filename?.toString()),
+      const watcher = watchDirectory(path, { recursive }, (event, filename) =>
+        listener(event, filename ?? undefined),
       );
       watcher.on("error", (error) => {
         // ADR-0602: a lost watch is visible until a new one is armed.

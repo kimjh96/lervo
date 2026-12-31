@@ -2,11 +2,12 @@ export { useArrivals } from "./arrivals";
 export { afterMotion, Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export { motionsOf } from "./ended";
-export { onItsWay, startMotion, startMotionsOnTheirFrame } from "./first-frame";
+export { holdStill, onItsWay, startMotion, startMotionsOnTheirFrame } from "./first-frame";
 export { useItemFade } from "./item-fade";
 export {
   fadeOnFromFrozen,
   fadesOf,
+  holdUnder,
   LAYER,
   leaveFrom,
   markLeaving,

@@ -7,6 +7,7 @@ Amended by: [ADR-0576](../operations/storage/0576-keep-full-cycle-admission-wait
 Amended by: [ADR-0982](../knowledge/maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (past 10 minutes a waiting resident stops the holder at any step, as an upgrade does)
 Amended by: [ADR-1036](../knowledge/maintenance/cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md) (a yielded cycle with a scheduled retry wakes the resident for that attempt)
 Amended by: [ADR-1179](../knowledge/maintenance/admission/slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (a cycle does not stop for an upgrade it went past until that upgrade asks again)
+Amended by: [ADR-0832](../knowledge/maintenance/admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md) (long stages also give way inside a stage)
 Related: [ADR-0571](0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md) (Stage 2, S3)
 
 ## Context

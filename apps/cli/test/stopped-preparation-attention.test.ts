@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { knowledgeStoreViewLocation } from "@lervo/repository-knowledge-runtime";
 import { expect, it } from "vitest";
 
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
@@ -82,6 +83,17 @@ it("reads the checkout that is asked beside the repository's own, and names its 
   expect(shown).toContain(`file-reads · the write failed with EACCES`);
   expect(shown).toContain(`source-units · the write failed with EACCES`);
   expect(shown).toContain(join(checkout, ".lervo/state/knowledge/indexes/query-preparation"));
+});
+
+it("reads the view that the background document check runs in (ADR-1173)", async () => {
+  const { root } = await repository();
+  const { viewRoot } = knowledgeStoreViewLocation(root);
+  const why = { code: "preparation_cache_write_failed", reason: "ENOSPC" };
+  await left(viewRoot, "source-units", record("source-units", why));
+  const { items } = await inspectOperatingAttention({ repositoryRoot: root });
+  const shown = JSON.stringify(items);
+  expect(shown).toContain("source-units · the write failed with ENOSPC");
+  expect(shown).toContain(join(viewRoot, ".lervo/state/knowledge/indexes/query-preparation"));
 });
 
 it("shows them in the operating attention report", async () => {

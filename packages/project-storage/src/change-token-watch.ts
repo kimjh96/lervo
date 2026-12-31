@@ -1,4 +1,6 @@
-import { watch, type FSWatcher } from "node:fs";
+import type { FSWatcher } from "node:fs";
+
+import { watchDirectory } from "./directory-watch.js";
 
 /** A writer-side channel as the change-token watch drives it. */
 export interface ChangeTokenChannel {
@@ -128,12 +130,8 @@ export function watchChangeToken(
   }
   if (options.directory !== undefined) {
     try {
-      watcher = watch(options.directory, { persistent: false }, (_event, entry) => {
-        if (
-          options.entries !== undefined &&
-          entry !== null &&
-          !options.entries.includes(entry.toString())
-        )
+      watcher = watchDirectory(options.directory, {}, (_event, entry) => {
+        if (options.entries !== undefined && entry !== null && !options.entries.includes(entry))
           return;
         signal("hint");
       });

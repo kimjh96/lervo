@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { onItsWay, startMotion, startMotionsOnTheirFrame } from "../src/motion/first-frame";
+import {
+  holdStill,
+  onItsWay,
+  startMotion,
+  startMotionsOnTheirFrame,
+  startOnItsFrame,
+} from "../src/motion/first-frame";
 
 /** A view that runs the next frame's callbacks when `frame` is called, at the timeline's time. */
 function view() {
@@ -188,6 +194,18 @@ describe("a stylesheet motion a change to the page started", () => {
     };
     return { ...bound, frames, motion, unbind };
   }
+
+  it("stays where it is held still before its first frame, until it is started again", () => {
+    const { frames, motion, change } = bound();
+    const fade = motion();
+    change();
+    holdStill(fade as unknown as Animation);
+    frames.frame(116);
+    expect([fade.playState, fade.startTime]).toEqual(["paused", null]);
+    startOnItsFrame(fade as unknown as Animation);
+    frames.frame(132);
+    expect([fade.playState, fade.startTime]).toEqual(["running", 132]);
+  });
 
   it("holds at its start through the task that made it and runs from its first frame", () => {
     const { frames, motion, change } = bound();
