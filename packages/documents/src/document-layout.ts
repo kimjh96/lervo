@@ -124,12 +124,17 @@ interface DocumentLayoutMembers {
 }
 
 function members(paths: Iterable<string>): DocumentLayoutMembers {
-  const documents = [...new Set(paths)].filter(documentPath).sort();
+  const documents = [...new Set(paths)].filter(documentPath);
   const direct = new Map<string, Set<string>>();
   const children = new Map<string, Set<string>>();
   for (const path of documents) {
     const directory = parentDirectory(path);
-    direct.set(directory, (direct.get(directory) ?? new Set<string>()).add(path));
+    const siblings = direct.get(directory);
+    if (siblings === undefined) direct.set(directory, new Set([path]));
+    else siblings.add(path);
+  }
+  // A directory's ancestors are the same for every document in it.
+  for (const directory of direct.keys()) {
     const segments = directory === "." ? [] : directory.split("/");
     for (let index = 0; index < segments.length; index += 1) {
       const parent = index === 0 ? "." : segments.slice(0, index).join("/");
@@ -163,13 +168,14 @@ function receivesMembers(
   projected: ReadonlySet<string> | undefined,
   renamedInPlace: ReadonlySet<string> = new Set(),
 ): boolean {
+  if (projected === observed) return false;
   return [...(projected ?? [])].some(
     (member) => !(observed?.has(member) ?? false) && !renamedInPlace.has(member),
   );
 }
 
 function parentDirectory(path: string): string {
-  return posix.dirname(path) === "." ? "." : posix.dirname(path);
+  return posix.dirname(path);
 }
 
 function applicableLimit(
@@ -229,15 +235,23 @@ export function describeDocumentLayoutFinding(blocker: DocumentLayoutBlocker): s
   return `${blocker.code}${where} (observed ${blocker.observed}, projected ${blocker.projected}, limit ${blocker.limit})`;
 }
 
-export function evaluateDocumentLayout(input: {
+interface DocumentLayoutEvaluationInput {
   snapshot: readonly DocumentLayoutSnapshotEntry[];
   operations: readonly DocumentLayoutOperation[];
   policy: RepositoryDocumentCapacityPolicy;
   roles: readonly RepositoryDocumentRole[];
-}): DocumentLayoutEvaluation {
-  const snapshot = sortedSnapshot(input.snapshot);
+}
+
+/**
+ * What an evaluation finds, for a caller that binds no permit to it: the hashes that name the
+ * evaluation's inputs cost more than its findings, and only a permit reads them.
+ */
+export function documentLayoutFindings(
+  input: DocumentLayoutEvaluationInput,
+): Pick<DocumentLayoutEvaluation, "observed" | "projected" | "blockers" | "advisories"> {
+  const documents = input.snapshot.flatMap(({ path }) => (documentPath(path) ? [path] : []));
   const operations = sortedOperations(input.operations);
-  const projectedPaths = new Set(snapshot.map((entry) => entry.path));
+  const projectedPaths = new Set(documents);
   for (const operation of operations) {
     if (operation.action === "delete") projectedPaths.delete(operation.path);
     else if (operation.action === "move" || operation.action === "move_update") {
@@ -253,10 +267,11 @@ export function evaluateDocumentLayout(input: {
         : [],
     ),
   );
-  const observedMembers = members(snapshot.map((entry) => entry.path));
-  const projectedMembers = members(projectedPaths);
+  const observedMembers = members(documents);
   const observed = counts(observedMembers);
-  const projected = counts(projectedMembers);
+  // Without an operation nothing is projected but what is there.
+  const projectedMembers = operations.length === 0 ? observedMembers : members(projectedPaths);
+  const projected = operations.length === 0 ? observed : counts(projectedMembers);
   const blockers: DocumentLayoutBlocker[] = roleBlockers(projectedPaths, input.roles);
   const advisories: DocumentLayoutCapacityFinding[] = [];
   // ADR-0583: overflow blocks only when the operations grow it or put a document into it;
@@ -315,6 +330,15 @@ export function evaluateDocumentLayout(input: {
     },
     false,
   );
+  return { observed, projected, blockers, advisories };
+}
+
+export function evaluateDocumentLayout(
+  input: DocumentLayoutEvaluationInput,
+): DocumentLayoutEvaluation {
+  const { observed, projected, blockers, advisories } = documentLayoutFindings(input);
+  const snapshot = sortedSnapshot(input.snapshot);
+  const operations = sortedOperations(input.operations);
   return {
     evaluatorVersion: 1,
     status: blockers.length === 0 ? "bounded" : "blocked",

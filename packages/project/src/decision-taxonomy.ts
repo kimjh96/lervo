@@ -34,6 +34,9 @@ export interface DecisionTaxonomy {
   documentPolicy: RepositoryDocumentPolicy;
 }
 
+/** The route that the default taxonomy once had for a decision no other route took. */
+const REMOVED_FALLBACK_ROUTE_PATH = "foundation";
+
 export const defaultDecisionTaxonomy: DecisionTaxonomy = {
   schemaVersion: 2,
   taxonomyId: "decisions.default",
@@ -96,6 +99,14 @@ export const defaultDecisionTaxonomy: DecisionTaxonomy = {
     },
   ],
 };
+
+/** Whether a decision lies where the default taxonomy put it for want of a route, which it no longer does. */
+export function removedFallbackRoute(taxonomy: DecisionTaxonomy, routePath: string): boolean {
+  return (
+    taxonomy.taxonomyId === defaultDecisionTaxonomy.taxonomyId &&
+    routePath === REMOVED_FALLBACK_ROUTE_PATH
+  );
+}
 
 export type {
   DecisionTaxonomyIssue,

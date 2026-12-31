@@ -1,3 +1,4 @@
+import { DisclosureOpen } from "../Disclosure";
 import { DisclosureCaret } from "../DisclosureCaret";
 import styles from "./FoldMark.module.css";
 
@@ -20,7 +21,9 @@ export function FoldMark(props: { open: boolean; onToggle: () => void }) {
         props.onToggle();
       }}
     >
-      <DisclosureCaret open={props.open} turn="end-down" />
+      <DisclosureOpen value={props.open}>
+        <DisclosureCaret />
+      </DisclosureOpen>
     </span>
   );
 }

@@ -14,13 +14,13 @@ interface Entry {
   object: string;
 }
 
-interface Change {
+export interface Change {
   path: string;
   before: Entry;
   after: Entry;
 }
 
-const ABSENT_MODE = "000000";
+export const ABSENT_MODE = "000000";
 
 const sameEntry = (left: Entry, right: Entry) =>
   left.mode === right.mode && (left.mode === ABSENT_MODE || left.object === right.object);
@@ -99,16 +99,19 @@ function sharesOneFile(changes: readonly Change[]): boolean {
   return names.size !== changes.length;
 }
 
-/**
- * The changes from `head` to `target` whose file already holds the target's content while the index
- * still holds `head`'s. Null when any path the move changes holds something else, in the file or
- * staged, because then the move has to wait. An unresolved conflict stays Git's to refuse.
- */
-async function sameContentChanges(
+/** One path a move changes, with what its file and its index entry hold where they left `head`. */
+export interface ComparedChange {
+  change: Change;
+  file: Entry | undefined;
+  staged: Entry | undefined;
+}
+
+/** Every path from `head` to `target` beside its file, or null when Git cannot tell. */
+export async function comparedChanges(
   root: string,
   head: string,
   target: string,
-): Promise<Change[] | null> {
+): Promise<ComparedChange[] | null> {
   const changes = rawChanges(
     await localBaseGit(root, [
       "diff-tree",
@@ -129,14 +132,39 @@ async function sameContentChanges(
   );
   if (files === null) return null;
   const staged = await indexChanges(root, head);
+  return changes.map((change) => ({
+    change,
+    file: files.get(change.path)?.after,
+    staged: staged.get(change.path)?.after,
+  }));
+}
+
+/** Whether the file holds something that neither side of the move has. A missing file holds none. */
+export const holdsOther = ({ change, file }: ComparedChange) =>
+  file !== undefined && file.mode !== ABSENT_MODE && !sameEntry(file, change.after);
+
+/**
+ * The changes from `head` to `target` whose file already holds the target's content while the index
+ * still holds `head`'s. Null when any path the move changes holds something else, in the file or
+ * staged, because then the move has to wait. A file that is only missing does not: `reset --keep`
+ * writes it, as it does without this comparison. An unresolved conflict stays Git's to refuse.
+ */
+async function sameContentChanges(
+  root: string,
+  head: string,
+  target: string,
+): Promise<Change[] | null> {
+  const compared = await comparedChanges(root, head, target);
+  if (compared === null) return null;
   const unstaged: Change[] = [];
-  for (const change of changes) {
-    const file = files.get(change.path);
-    const entry = staged.get(change.path);
-    if (file === undefined && entry === undefined) continue;
-    if (!sameEntry(file?.after ?? change.before, change.after)) return null;
-    if (entry === undefined) unstaged.push(change);
-    else if (!sameEntry(entry.after, change.after)) return null;
+  for (const path of compared) {
+    const { change, file, staged } = path;
+    if (file === undefined && staged === undefined) continue;
+    if (staged !== undefined) {
+      if (!sameEntry(file ?? change.before, change.after) || !sameEntry(staged, change.after))
+        return null;
+    } else if (holdsOther(path)) return null;
+    else if (file !== undefined && sameEntry(file, change.after)) unstaged.push(change);
   }
   return unstaged;
 }

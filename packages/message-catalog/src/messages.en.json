@@ -11,6 +11,10 @@
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: {agent} holds words you said later",
     "description": "Notice that the owner's words did not replace an agent's instruction because the owner gave that instruction after saying them. agent is its name."
   },
+  "agentInstruction.notChanged.takenAway": {
+    "defaultMessage": "{agent} held your words, and a later change took them away before this notice; they were not put back",
+    "description": "Notice about the owner's words that Lervo wrote on an agent as its instruction and could not tell the owner of at the time. Someone retired or replaced that instruction since. agent is its name."
+  },
   "agentInstruction.notChanged.unclear": {
     "defaultMessage": "Your words change what {agent} holds, but nothing changed: which instruction, or how much of it, was not clear",
     "description": "Notice that the owner's words did not replace an agent's instruction because the check could not name one whole instruction they change."
@@ -231,6 +235,14 @@
     "defaultMessage": "document check: maintenance_schedule_unreadable · Lervo could not read which steps of its maintenance turns ran, so when the check last ran is unknown · the next turn writes the record again",
     "description": "The same line when the record of the turns cannot be read. The code comes first."
   },
+  "freshness.pathHistory.notObserved": {
+    "defaultMessage": "absent paths that documents name: not observed in the last cycle",
+    "description": "A line of `lervo knowledge freshness status`: the last check of the documents could not look at the repository, so whether the paths they name were ever there is unknown."
+  },
+  "freshness.pathHistory.state": {
+    "defaultMessage": "absent paths that documents name: {status, select, read {compared with the whole history} reading {the history is not read to its end yet, and the next check reads on} shallow {this clone holds only part of the history, so each of them counts as removed} other {{code} · Lervo could not read the history ({detail}), so it does not know which of them were ever there, and the next check asks again}}{waiting, plural, =0 {} one { · 1 document waits and is not judged} other { · {waiting} documents wait and are not judged}}",
+    "description": "A line of `lervo knowledge freshness status`. A document that names a path no commit ever held is not outdated for it, and only the repository's Git history tells. status is read, reading, shallow, or unavailable. code is the fixed failure code and detail the code of what failed, such as Git's exit code or a database's, both empty unless it failed. waiting is how many documents Lervo does not judge until the history is read."
+  },
   "freshness.review.disagreed": {
     "defaultMessage": "reviewer disagreed: {reason}",
     "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept the answer that a document needs no change. reason is the reviewer's own sentence."
@@ -246,6 +258,14 @@
   "freshness.status.narrowed": {
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
     "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
+  },
+  "freshness.status.viewRecoveries": {
+    "defaultMessage": "writes that stopped part-way in the store view: {settled} settled · {reset} put back to the view''s base{reason, select, none {} other { (last reason {reason})}} · last {at}",
+    "description": "Line of `lervo knowledge freshness status`: how often a background write was cut off in the knowledge store view, and how it was put right. `reason` is a code, or none."
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    "defaultMessage": "{code}: Lervo could not read how often a write stopped part-way in the store view, so that is unknown. Delete {path} to count again from now on.",
+    "description": "Line of `lervo knowledge freshness status` when the count of cut-off background writes cannot be read. `path` is the file that holds the count."
   },
   "health.brokenLinks": {
     "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
@@ -503,6 +523,22 @@
     "defaultMessage": "Lervo could not remove {record}, which says that a cache was left unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
     "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
   },
+  "proposal.aged": {
+    "defaultMessage": "Lervo debt: {count, plural, one {1 stored document proposal} other {{count} stored document proposals}} unapplied for {days} days or more (oldest stored {since}). Each is handed to one agent at a time, a few to an agent in {hours} hours at its next prompt or commit, and what one leaves goes to another; `lervo knowledge proposal list` shows them, and nothing waits for the owner.",
+    "description": "In the report of what needs attention. A proposal is a reviewed change to a repository document that an agent applies. since is a time, days how long one waits before it is handed over, hours how long an agent has for it."
+  },
+  "proposal.agedStep": {
+    "defaultMessage": "Apply or decline each proposal an agent is handed at its next prompt",
+    "description": "The next step beside proposal.aged. The step is an agent's, never the owner's."
+  },
+  "proposal.offerHanded": {
+    "defaultMessage": "Lervo holds reviewed proposals unapplied for {days} days or more for documents no pull request touched, and hands these to you alone (ADR-1154). Apply each as a separate commit in a pull request, or decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`. What you leave goes to another agent after {hours} hours:",
+    "description": "In a hook's answer to an agent, above one line for each proposal. days is how long a proposal waits before it is handed over, hours how long this agent has for them."
+  },
+  "proposal.offerTouched": {
+    "defaultMessage": "Lervo holds reviewed proposals for documents this change touches (ADR-0687). Apply each as a separate commit in this pull request, or decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`:",
+    "description": "In a hook's answer to an agent, above one line for each proposal."
+  },
   "proposal.unchecked": {
     "defaultMessage": "{reason}: Lervo could not check stored document proposals for this change. None was offered, and the check is kept as Lervo debt until one finishes; `lervo knowledge proposal list` shows what waits.",
     "description": "In a hook's answer to an agent that commits. reason is a fixed code."
@@ -522,6 +558,10 @@
   "records.none": {
     "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
     "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
+  },
+  "residentJudgment.slow": {
+    "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",
+    "description": "Log line of the resident when the process that judges lessons and decision records has left a request without an answer for long. Nothing failed yet. repository is a path."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
@@ -670,6 +710,10 @@
   "verification.judgedAgain": {
     "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
     "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
+  },
+  "work.wentUp": {
+    "defaultMessage": "{state}; if you finished it, `lervo work done` still gives its result",
+    "description": "In an agent's list of its own work, on work that went one step up because the agent's turns ended without a result. state says who has it now. The command stays as it is."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

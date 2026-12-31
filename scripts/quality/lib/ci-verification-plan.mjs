@@ -5,7 +5,13 @@ import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { rerunScope } from "./ci-rerun-scope.mjs";
 import { readFileUsers } from "./ci-script-users.mjs";
-import { readCiTestWorkspace, selectCiTests, withFailingFiles } from "./ci-test-selection.mjs";
+import {
+  TEST_REACH,
+  readCiTestWorkspace,
+  selectCiTests,
+  withFailingFiles,
+} from "./ci-test-selection.mjs";
+import { mergesItself } from "./landing-queue.mjs";
 import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
@@ -73,7 +79,16 @@ export function createCiVerificationPlan({
   // its merge's main check runs the full suite before release preparation admits it.
   const { ade, selection } =
     classification.coverage === "full"
-      ? planScope({ repositoryRoot, eventName, paths, revision, mainPaths })
+      ? planScope({
+          repositoryRoot,
+          eventName,
+          paths,
+          revision,
+          mainPaths,
+          reach: verifiedAgain(event.pull_request?.head?.ref)
+            ? TEST_REACH.change
+            : TEST_REACH.dependents,
+        })
       : {
           ade: adeVerificationRequired({ eventName, paths }),
           selection: {
@@ -106,6 +121,11 @@ export function createCiVerificationPlan({
     changedPathCount: paths?.length ?? null,
     // ADR-0800: the ADE jobs run inside the required check whenever the change reaches the ADE.
     ade: String(ade),
+    // ADR-1162: the run whose pass reaches `main` installs the packed CLI, pending intent or not.
+    distribution: String(
+      classification.coverage === "full" && !verifiedAgain(event.pull_request?.head?.ref),
+    ),
+    // ADR-1159: a run that a landing repeats tests its change, and any other run every dependent.
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,
@@ -151,12 +171,21 @@ function mainSincePass({ git, passedBase, base, head }) {
   }
 }
 
+/**
+ * Whether a landing verifies the head of the pull request from `headRef` again before it reaches
+ * `main`. A head that merges itself, or whose branch is unknown, has only this run, and so has a run
+ * without a pull request.
+ */
+function verifiedAgain(headRef) {
+  return Boolean(headRef) && !mergesItself(headRef);
+}
+
 function full(testSelectionReason) {
   return { testSelection: "full", testUnits: [], testSelectionReason };
 }
 
 // A workspace or red marker that cannot be read selects the full suite rather than failing the plan.
-function planScope({ repositoryRoot, eventName, paths, revision, mainPaths }) {
+function planScope({ repositoryRoot, eventName, paths, revision, mainPaths, reach }) {
   const ownAde = adeVerificationRequired({ eventName, paths });
   let workspace;
   try {
@@ -164,7 +193,7 @@ function planScope({ repositoryRoot, eventName, paths, revision, mainPaths }) {
   } catch {
     return { ade: ownAde, selection: full("workspace_unreadable") };
   }
-  const own = selectCiTests({ eventName, paths, workspace });
+  const own = selectCiTests({ eventName, paths, workspace, reach });
   const { ade, selection } =
     mainPaths === null
       ? { ade: ownAde, selection: own }

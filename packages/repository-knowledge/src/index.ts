@@ -172,6 +172,8 @@ export {
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
+export { transactionRoot as knowledgeMaterializationTransactionRoot } from "./materialization-journal.js";
+export { discardInterruptedKnowledgeMaterialization } from "./materialization-discard.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
@@ -298,7 +300,6 @@ export {
   markNeverTrackedReferences,
   type DocumentFreshnessTreeOracle,
 } from "./document-freshness-references.js";
-export { neverTrackedReferenceTargets } from "./document-freshness-reference-history.js";
 export {
   activeDocumentFreshnessHold,
   admitDocumentFreshnessFindings,
@@ -373,7 +374,10 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
-export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
+export {
+  freshnessQuestionParts,
+  type GivenUpFreshnessQuestion,
+} from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -446,6 +450,12 @@ export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
+export type { RecordedGenerations } from "./recorded-generations.js";
+export type { ConceptRegistryReading } from "./concept-registry-reading.js";
+export {
+  inspectStructuralKnowledge,
+  type StructuralKnowledgeCurrency,
+} from "./structural-currency.js";
 export * from "./structural-projection.js";
 export { keptStructuralWriteFolders } from "./unfinished-structural-writes.js";
 export * from "./terminal-integration.js";
@@ -604,6 +614,7 @@ export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
 export * from "./work-record-lift.js";
+export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";

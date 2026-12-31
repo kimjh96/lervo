@@ -8,10 +8,11 @@ import { useWorkspaceStore } from "../../features/workspaces";
 import type { ConnectionState } from "../../ports";
 
 /**
- * The cold-start budget (ADE performance, "Budgets"): the launch view never holds the first
- * screen longer, counted from the window's navigation start.
+ * The launch wait (ADE performance, "Budgets"): the launch view never holds the first screen for
+ * the core's lists longer, counted from the window's navigation start, so that a conversation can
+ * be used within 2 s of launch.
  */
-export const launchLimitMs = 500;
+export const launchLimitMs = 1_300;
 
 /** The launch view's element, which `index.html` draws before any script runs. */
 export const LAUNCH_VIEW_ID = "launch";
@@ -23,29 +24,29 @@ export interface LaunchProgress {
   readonly connection: ConnectionState;
   /**
    * Whether the core's first lists loaded or failed. The lists kept from the last launch stand in
-   * only once the budget passes, so a kept list the core no longer holds, such as projects
+   * only once the wait passes, so a kept list the core no longer holds, such as projects
    * removed outside the ADE, never shows and is then replaced.
    */
   readonly listsSettled: boolean;
   /**
    * Whether the current project's agents loaded or failed, or there are none to ask for. The team
-   * kept from the last launch stands in only once the budget passes, as the lists do.
+   * kept from the last launch stands in only once the wait passes, as the lists do.
    */
   readonly teamSettled: boolean;
   /** Whether the views the first screen shows from what is stored have loaded or failed. */
   readonly viewsReady: boolean;
-  /** Whether the cold-start budget has passed since the window's navigation start. */
-  readonly budgetPassed: boolean;
+  /** Whether the launch wait has passed since the window's navigation start. */
+  readonly waitPassed: boolean;
 }
 
 /**
  * Whether the first screen may replace the launch view: its views are ready and its lists
- * and team have loaded or failed or the session host is unavailable, or the cold-start budget has passed.
+ * and team have loaded or failed or the session host is unavailable, or the launch wait has passed.
  */
 export function launchReady(progress: LaunchProgress): boolean {
-  const { connection, listsSettled, teamSettled, viewsReady, budgetPassed } = progress;
+  const { connection, listsSettled, teamSettled, viewsReady, waitPassed } = progress;
   return (
-    budgetPassed || (viewsReady && ((listsSettled && teamSettled) || connection === "unavailable"))
+    waitPassed || (viewsReady && ((listsSettled && teamSettled) || connection === "unavailable"))
   );
 }
 
@@ -70,17 +71,17 @@ export function useLaunched(viewsReady: boolean): boolean {
   const connection = useConnectionStore((store) => store.state);
   const listsSettled = useWorkspaceStore((store) => store.loaded || store.listFailure !== null);
   const teamSettled = useTeamSettled();
-  const [budgetPassed, setBudgetPassed] = useState(() => performance.now() >= launchLimitMs);
+  const [waitPassed, setWaitPassed] = useState(() => performance.now() >= launchLimitMs);
   // The first screen never goes back to the launch view, even if the connection changes again.
   const [launched, setLaunched] = useState(false);
-  if (!launched && launchReady({ connection, listsSettled, teamSettled, viewsReady, budgetPassed }))
+  if (!launched && launchReady({ connection, listsSettled, teamSettled, viewsReady, waitPassed }))
     setLaunched(true);
 
   useEffect(() => {
-    if (launched || budgetPassed) return;
-    const timer = setTimeout(() => setBudgetPassed(true), launchLimitMs - performance.now());
+    if (launched || waitPassed) return;
+    const timer = setTimeout(() => setWaitPassed(true), launchLimitMs - performance.now());
     return () => clearTimeout(timer);
-  }, [launched, budgetPassed]);
+  }, [launched, waitPassed]);
   useLaunchViewLeaves(launched);
   return launched;
 }

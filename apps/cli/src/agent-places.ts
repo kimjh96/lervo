@@ -17,11 +17,10 @@ import {
   type HostedPlace,
 } from "./hosted-launch-records.js";
 import { madeWorktrees } from "./made-worktrees.js";
-import type { OutputPlace } from "./resting-output.js";
+import type { BesideWorktree, OutputPlace } from "./resting-output.js";
 import { listWorktrees } from "./workspace-start-effects.js";
 
 export interface AgentPlace extends OutputPlace {
-  readonly repositoryRoot: string;
   /** Null when no launch record names the place, and not exactly one conversation is checked out. */
   readonly owner: HostedPlace | null;
 }
@@ -50,11 +49,17 @@ function ownerOf(
   return workspaceId === undefined || others.length > 0 ? null : { ...place, workspaceId };
 }
 
+/** The places of one project or more, and the registered worktrees that are in none of them. */
+interface HostWorktrees {
+  readonly places: readonly AgentPlace[];
+  readonly beside: readonly BesideWorktree[];
+}
+
 /** One project's places: the worktrees Lervo made, each with those registered inside it. */
 async function placesOf(
   { projectId, repositoryRoot }: { projectId: string; repositoryRoot: string },
   records: readonly HostedLaunchRecord[],
-): Promise<AgentPlace[]> {
+): Promise<HostWorktrees> {
   const listing = await listWorktrees(repositoryRoot);
   // A readable repository lists its main worktree at least.
   if (listing.paths.size === 0) throw new Error("The worktrees could not be listed.");
@@ -68,7 +73,7 @@ async function placesOf(
     ),
   ]);
   const made = [...(await madeWorktrees(listing, repositoryRoot))];
-  return made
+  const places = made
     .filter(([worktree]) => paths.includes(worktree))
     .map(([worktree, branch]) => {
       const launches = records.filter(
@@ -87,20 +92,24 @@ async function placesOf(
         owner: ownerOf({ projectId, branch }, launches, own),
       };
     });
+  const within = new Set(places.flatMap(({ worktrees }) => worktrees));
+  const beside = paths.filter((path) => !within.has(path));
+  return { places, beside: beside.map((worktree) => ({ worktree, repositoryRoot })) };
 }
 
 /** Every place on this host; `unread` counts the projects whose places could not be read. */
-export async function hostAgentPlaces(): Promise<{
-  readonly places: readonly AgentPlace[];
-  readonly unread: number;
-}> {
+export async function hostAgentPlaces(): Promise<HostWorktrees & { readonly unread: number }> {
   const records = await launchRecords();
-  const places: AgentPlace[] = [];
+  const found: HostWorktrees[] = [];
   let unread = 0;
   for (const entry of await listRegisteredRepositories(defaultRepositoryRegistryPath()))
     await placesOf(entry, records).then(
-      (found) => places.push(...found),
+      (own) => found.push(own),
       () => (unread += 1),
     );
-  return { places, unread };
+  return {
+    places: found.flatMap(({ places }) => places),
+    beside: found.flatMap(({ beside }) => beside),
+    unread,
+  };
 }

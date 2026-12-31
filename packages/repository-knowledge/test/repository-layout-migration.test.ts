@@ -145,6 +145,7 @@ describe("repository layout migration", () => {
     const whole = await createRepositoryLayoutMigrationPlan({
       repositoryRoot: root,
       preparedScan: (await scanConfiguredRepositoryKnowledge(root)).scan,
+      documentFacts: undefined,
     });
     expect(whole.referenceUpdates.map(({ path }) => path)).toContain("check.mjs");
 
@@ -157,7 +158,11 @@ describe("repository layout migration", () => {
       expect(check).toMatchObject({ contentRetention: "deferred" });
       expect(check).not.toHaveProperty("content");
       expect(
-        await createRepositoryLayoutMigrationPlan({ repositoryRoot: root, preparedScan: scan }),
+        await createRepositoryLayoutMigrationPlan({
+          repositoryRoot: root,
+          preparedScan: scan,
+          documentFacts: undefined,
+        }),
       ).toEqual(whole);
     } finally {
       vi.useRealTimers();

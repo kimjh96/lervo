@@ -104,6 +104,8 @@ interface HoldingRecordsInput {
   claimantConversationId: string | null;
   /** The claimant's agent, whose idle generations never hold against it; null for none. */
   claimantAgentId: string | null;
+  /** The named workspaces, by ID; one that is gone, removed or invalid may be left out. */
+  workspacesOf: (workspaceIds: readonly string[]) => Promise<ReadonlyMap<string, AgentWorkspace>>;
   /** The assignment a workspace record names, or undefined when there is none. */
   assignmentOf: (assignmentId: string) => Promise<WorkforceAssignment | undefined>;
   /** Whether a record's held entries matter to the reader; the others cost only their own file. */
@@ -136,10 +138,7 @@ async function holdingRecords(input: HoldingRecordsInput): Promise<HoldingRecord
     return input.concerns(held) ? [{ record, held }] : [];
   });
   if (concerned.length === 0) return [];
-  const workspaces = await readUsableWorkspaces(
-    input.repositoryRoot,
-    concerned.map(({ record }) => record.workspaceId),
-  );
+  const workspaces = await input.workspacesOf(concerned.map(({ record }) => record.workspaceId));
   const found = await Promise.all(
     concerned.map(async ({ record, held }): Promise<HoldingRecord | null> => {
       const workspace = workspaces.get(record.workspaceId);
@@ -166,7 +165,9 @@ async function holdingRecords(input: HoldingRecordsInput): Promise<HoldingRecord
  * worktree no longer changes and names what it saw for the rest.
  */
 export async function readUnsealedChangedPathHolders(
-  input: Omit<HoldingRecordsInput, "assignmentOf" | "concerns"> & {
+  input: Omit<HoldingRecordsInput, "workspacesOf" | "assignmentOf" | "concerns"> & {
+    /** The workspaces the claim already reads, so it reads none twice; absent, only those needed. */
+    liveWorkspaces?: Promise<readonly AgentWorkspace[]>;
     /** Every assignment, as the claim read them. */
     assignments: readonly WorkforceAssignment[];
     /** What the holders' worktrees showed for the entries this claim meets. */
@@ -174,8 +175,14 @@ export async function readUnsealedChangedPathHolders(
   },
 ): Promise<ChangedPathHolder[]> {
   const holders: ChangedPathHolder[] = [];
+  const { liveWorkspaces } = input;
   const records = await holdingRecords({
     ...input,
+    workspacesOf:
+      liveWorkspaces === undefined
+        ? (workspaceIds) => readUsableWorkspaces(input.repositoryRoot, workspaceIds)
+        : async () =>
+            new Map((await liveWorkspaces).map((workspace) => [workspace.workspaceId, workspace])),
     assignmentOf: async (assignmentId) =>
       input.assignments.find((item) => item.assignmentId === assignmentId),
     concerns: (held) => held.length !== 0,
@@ -199,7 +206,10 @@ export async function readUnsealedChangedPathHolders(
  * it; a record rewritten since carries another `recordedAt`, and its review then applies to nothing.
  */
 export async function readHeldChangeCandidates(
-  input: Omit<HoldingRecordsInput, "workforceDirectory" | "assignmentOf" | "concerns"> & {
+  input: Omit<
+    HoldingRecordsInput,
+    "workforceDirectory" | "workspacesOf" | "assignmentOf" | "concerns"
+  > & {
     paths: readonly string[];
   },
 ): Promise<HeldChangeCandidate[]> {
@@ -211,6 +221,7 @@ export async function readHeldChangeCandidates(
   const records = await holdingRecords({
     ...input,
     workforceDirectory: home.workforce,
+    workspacesOf: (workspaceIds) => readUsableWorkspaces(input.repositoryRoot, workspaceIds),
     assignmentOf: async (assignmentId) => storedAssignment(input.repositoryRoot, assignmentId),
     concerns: (held) => overlappingEntries(held, claimed).length !== 0,
   });

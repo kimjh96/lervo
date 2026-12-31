@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cc89954331e264ef587d512e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the messages in view still when a conversation shown from its saved copy learns that the copy lacked some: only the missing ones open their space."

@@ -4,7 +4,6 @@ import { dirname } from "node:path";
 
 import {
   defaultRepositorySnapshotPolicy,
-  type RepositorySnapshot,
   type RepositorySnapshotCacheTemperature,
   type RepositorySnapshotFileReader,
   type RepositorySnapshotPolicy,
@@ -14,6 +13,7 @@ import {
   partialRepositorySnapshotCache,
   type RepositorySnapshotCacheState,
 } from "./repository-snapshot-cache.js";
+import type { CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
@@ -71,10 +71,10 @@ export async function capturePersistentRepositorySnapshot(
   policy: RepositorySnapshotPolicy = defaultRepositorySnapshotPolicy,
   fileReader?: RepositorySnapshotFileReader,
   options?: { onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void },
-): Promise<RepositorySnapshot> {
+): Promise<CapturedRepositorySnapshot> {
   const stored = (await rememberedCache(cachePath)) ?? (await readStoredCache(cachePath));
   const previous = stored?.cache;
-  let captured: { snapshot: RepositorySnapshot; cache: RepositorySnapshotCacheState };
+  let captured: { snapshot: CapturedRepositorySnapshot; cache: RepositorySnapshotCacheState };
   try {
     captured = await captureRepositorySnapshotIncrementally({
       repositoryRoot,

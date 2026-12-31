@@ -15,7 +15,7 @@ import type {
   RepositorySourceUnitIdentity,
 } from "./types.js";
 
-const KEPT_SCAN_INDEX_SCHEMA_VERSION = 2;
+const KEPT_SCAN_INDEX_SCHEMA_VERSION = 3;
 const KEY_SEPARATOR = "\0";
 
 /** A source as the scan holds it now, with the units of its bytes. */
@@ -32,9 +32,9 @@ interface ScanGroup {
 type UnitRow = Pick<RepositorySourceUnitIdentity, "unitId" | "unitVersionId">;
 
 /**
- * The identities of the scan a kept corpus was prepared from, in the groups its snapshot id is made
- * of, so that a query after an edit makes the new ones from the edited sources' groups instead of
- * scanning the repository again (ADR-0990).
+ * The identities of a kept scan, in the groups its snapshot id is made of, so that a query or an
+ * inspection after an edit makes the new ones from the edited sources' groups instead of scanning
+ * the repository again (ADR-0990).
  */
 export class KeptScanIndex {
   readonly snapshotId: string;
@@ -122,6 +122,22 @@ export class KeptScanIndex {
     return keptGroupSources(group).find((source) => source.path === path) ?? null;
   }
 
+  /** The sources of each group as the scan's identity names them, without their texts. */
+  sourcesByGroup(): Map<string, RepositorySource[]> {
+    return new Map([...this.groups].map(([name, group]) => [name, keptGroupSources(group)]));
+  }
+
+  /** Every unit's identity, in the order a scan gives them. */
+  identities(): RepositorySourceUnitIdentity[] {
+    const identities: RepositorySourceUnitIdentity[] = [];
+    for (const group of this.groups.values()) {
+      const sourceIds = keptGroupSources(group).map(({ sourceId }) => sourceId);
+      for (const { source, ...unit } of keptGroupUnits(group))
+        identities.push({ ...unit, sourceId: sourceIds[source]! });
+    }
+    return identities.sort(byUnit);
+  }
+
   /** The versions of the units the sources at `paths` have. */
   versionsOf(paths: readonly string[]): Set<string> {
     const versions = new Set<string>();
@@ -150,12 +166,22 @@ export class KeptScanIndex {
     for (const group of this.groups.values()) yield* keptGroupUnits(group);
   }
 
+  /** The scan's `contentSnapshotId`. */
+  contentSnapshotId(): string {
+    return this.partSnapshotId(({ contentDigest }) => contentDigest);
+  }
+
   /** What `repositoryKnowledgePublicationSnapshotId` gives this scan. */
   publicationSnapshotId(): string {
+    return this.partSnapshotId(({ publicationDigest }) => publicationDigest);
+  }
+
+  private partSnapshotId(digestOf: (group: KeptScanGroup) => string | null): string {
     return snapshotIdOfGroups(
-      [...this.groups].flatMap(([name, { publicationDigest }]) =>
-        publicationDigest === null ? [] : [[name, publicationDigest] as const],
-      ),
+      [...this.groups].flatMap(([name, group]) => {
+        const digest = digestOf(group);
+        return digest === null ? [] : [[name, digest] as const];
+      }),
     );
   }
 

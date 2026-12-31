@@ -34,6 +34,11 @@ process.on("message", async (request) => {
       id,
       reported: failure("ResidentStepError", "agent_memory_step_unkept", "It was not kept."),
     });
+  if (root.endsWith("reports-and-stays"))
+    return process.send({
+      id,
+      reported: failure("ResidentStepError", "agent_memory_step_unkept", "It was not kept."),
+    });
   for (let step = 0; step < 10; step += 1) await wait(5);
   if (!root.endsWith("unkept")) writeFileSync(root, `${process.pid}`);
   process.send({ id, ok: true, result: { kind: request.kind, call: request.call } });

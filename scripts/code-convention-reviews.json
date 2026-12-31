@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:6d9358ca00ade68c0da3d00ad75d269832686e5f57d856c240b76ce7e66e6967",
+      "contentHash": "sha256:d528cdee70d1180444d38fa5dcb775050346b32b37894b815f9f0d0e26489646",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
       "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages, passing, unjudged ends, and pauses of a turn live in work-messages.ts, work-link-pass.ts, work-session-ends.ts, and work-turn-pauses.ts. The queue, its steps by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:8d70e66816d1a1b453e7c7dc80ff5d0ba8eff9eac3dd95c2892c96083b1a7ceb",
+      "contentHash": "sha256:0141ba2580c81cb67aae8069082f802aadefd65467c039cafc657182e545e94d",
       "responsibility": "Decoding Claude Code's stream-json conversation",
-      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, reworded messages, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
       "disposition": "cohesive"
     },
     {
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:931986c8a01141622fc346cb7db12aa02aa1cc6e013476d8af2e77ad9aa3418e",
+      "contentHash": "sha256:c7edbe0f92d8f82298c004834d2999516b2c4e62eb97a42888a39e7c6be41052",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -137,9 +137,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5bb99fca62ea5d8d76cdd34db88430a2a1ae593bd4aee91ffcd2f81faa7195f9",
-      "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical grouping, desired outputs, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included. A scan keeps its caller's unit type (ADR-1058).",
+      "contentHash": "sha256:092ec5aff07f418ae84fd3ea11bdbcd7bbfa06f912d35690534af7b06e8d82c5",
+      "responsibility": "Structural knowledge plan",
+      "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
     },
     {
@@ -158,21 +158,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:c5940cf7166c81adce0f05de7d5c32eabf5635f341ad59c04ad071ac48119f8c",
+      "contentHash": "sha256:1ea1579a841a918642cc603cd93f2c9d348929a235ff4c61a0870eb060a5bdda",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:4ff40cb3e65a0ba1b31eaf1b8dec4103bdf10792ff8fe8195c35ff298c3fe011",
+      "contentHash": "sha256:e56be7850232647455031069971caee3f9ea6d63f77d76581515e67f4e7282d2",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:9cc4231c7d983e4bf7bfaa2a96e420155933f663e83eaeb3dd07021e08373449",
+      "contentHash": "sha256:7d071219c4e9324c0565543cd7aed58edd144e77b62a5f7be47b149afd255e10",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
@@ -186,9 +186,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:084d5b0d0ac58390a0938d8a5c9b784e445352ff00bb4597a2e7bf8ed133a9cb",
+      "contentHash": "sha256:147b13d90c1a7cc445cc950bccf007042d7efe24a971af347a18e0bd0a5e4174",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
+      "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are in concept-registry-holds (ADR-0713), and reading it in concept-registry-reading (ADR-1150). No independent policy or persistence is added.",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:8d8b5856f521f474e656521855df88e62fac9ee1914a8a59f47203bef3a227c1",
+      "contentHash": "sha256:13d810e81c0766dde81572c473126406a7a7b67b648bfd2b4d436c2b6f0dea79",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts; a caller, ADR-1107), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts.",
       "disposition": "cohesive"
     },
     {
@@ -214,14 +214,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:b197f1b4d9c05d3a80d07a5e294710d7167bfb72583040e9d217b6927439c033",
+      "contentHash": "sha256:7c36e5b33d39d6efb44c67d28d8d88d94b2ad36043bb00b3b9a0197317caff88",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:82e2f6863af3fc246145b2d6095d413a05683f2636ea1d33164275e7eafd603c",
+      "contentHash": "sha256:6f2b0a40198ff40d772f1b72edbdc698dc69bf8928e56ffd56431d76ddace695",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

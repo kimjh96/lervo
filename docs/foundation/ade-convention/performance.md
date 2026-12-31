@@ -115,33 +115,42 @@ A window that is not on screen at all still counts as hidden and draws nothing. 
 
 These are the ADE's budgets, including S1's initial targets. Until S1 records a measured baseline, they are targets.
 
-| Measure                                                               | Target                             |
-| --------------------------------------------------------------------- | ---------------------------------- |
-| Cold start to the start screen right after another start, p95         | 500 ms                             |
-| Cold start to the start screen after a minute without one, p95        | 650 ms                             |
-| Keystroke to echo, p95                                                | The next frame (25 ms at most)     |
-| UI idle memory                                                        | 150 MB                             |
-| Session host idle memory                                              | 30 MB                              |
-| Installed size, excluding provider CLIs                               | 20 MB                              |
-| Interface JavaScript that the start screen loads, gzip                | 120 KB                             |
-| Any interface chunk that loads on first use, gzip                     | 160 KB                             |
-| UI CPU, idle with the window visible and no text field focused        | under 0.5% of one core             |
-| Web process CPU while agents work, window visible, p95 of the minutes | at most 10% of one core            |
-| The same with the shell and the GPU process, p95 of the minutes       | at most 14% of one core            |
-| UI CPU, idle with the window hidden                                   | under 0.1% of one core             |
-| Session host CPU with twenty idle sessions                            | under 0.2% of one core             |
-| Looks at commands' memory while a session works                       | under 0.5% of one core             |
-| Session host memory per idle session                                  | at most 5 MB                       |
-| First paint after opening a workspace with 100,000 conversation items | 100 ms                             |
-| Scrolling that conversation                                           | 60 fps; no task longer than 50 ms  |
-| UI memory with that conversation open                                 | at most 50 MB above idle           |
-| Highest UI memory while that conversation opens                       | 200 MB; not met, held to 270 MB    |
-| Memory grown while rows arrive in it for 45 seconds                   | at most 50 MB                      |
-| Streamed delta to the page, p95                                       | 33 ms                              |
-| Streamed delta to screen, p95                                         | 33 ms plus `motion.duration.pace`  |
-| Memory after the soak run                                             | within 5% of the starting baseline |
+| Measure                                                                                  | Target                             |
+| ---------------------------------------------------------------------------------------- | ---------------------------------- |
+| Launch until a conversation can be used, p95                                             | 2 s                                |
+| The launch view's wait for the core's first lists and team, from the navigation, at most | 1,300 ms                           |
+| Cold start to the start screen right after another start, without that wait, p95         | 500 ms                             |
+| Cold start to the start screen after a minute without one, without that wait, p95        | 650 ms                             |
+| Keystroke to echo, p95                                                                   | The next frame (25 ms at most)     |
+| UI idle memory                                                                           | 150 MB                             |
+| Session host idle memory                                                                 | 30 MB                              |
+| Installed size, excluding provider CLIs                                                  | 20 MB                              |
+| Interface JavaScript that the start screen loads, gzip                                   | 120 KB                             |
+| Any interface chunk that loads on first use, gzip                                        | 160 KB                             |
+| UI CPU, idle with the window visible and no text field focused                           | under 0.5% of one core             |
+| Web process CPU while agents work, window visible, p95 of the minutes                    | at most 10% of one core            |
+| The same with the shell and the GPU process, p95 of the minutes                          | at most 14% of one core            |
+| UI CPU, idle with the window hidden                                                      | under 0.1% of one core             |
+| Session host CPU with twenty idle sessions                                               | under 0.2% of one core             |
+| Looks at commands' memory while a session works                                          | under 0.5% of one core             |
+| Session host memory per idle session                                                     | at most 5 MB                       |
+| First paint after opening a workspace with 100,000 conversation items                    | 100 ms                             |
+| Scrolling that conversation                                                              | 60 fps; no task longer than 50 ms  |
+| UI memory with that conversation open                                                    | at most 50 MB above idle           |
+| Highest UI memory while that conversation opens                                          | 200 MB; not met, held to 270 MB    |
+| Memory grown while rows arrive in it for 45 seconds                                      | at most 50 MB                      |
+| Streamed delta to the page, p95                                                          | 33 ms                              |
+| Streamed delta to screen, p95                                                            | 33 ms plus `motion.duration.pace`  |
+| Memory after the soak run                                                                | within 5% of the starting baseline |
 
-The launch view counts toward the cold-start budget. It waits for the first lists and the current project's agents so the start screen does not fill in after it appears, but it leaves no later than 500 ms after the window's navigation start, whether they have loaded or not.
+The launch view waits for the core's projects, conversations, and the current project's agents, so the start screen does not fill in after it appears. It leaves no later than 1,300 ms after the window's navigation start (`launchLimitMs` in `apps/ade/src/app/App/launch.ts`), whether they have loaded or not. The kept lists and team then stand (ADE motion, "Launch"). The wait was 500 ms until 2026-12-31, which had no reason measured against the real core (pli_d5bbd871):
+
+- **What the core takes.** 240 asks of the owner's real core, one a minute at load 12 to 91, took 246 ms at the median, 2,330 ms at p95, and 7,876 ms at most until all lists had answered. None failed. The window's own ask comes 88 to 191 ms after the navigation; 191 ms is added below. No wait inside 2 seconds covers that p95.
+- **Why 1,300 ms.** The 2 seconds count from the launch of the app. Less 376 ms from `main` to the navigation (p95 of rested starts, below) and 300 ms for opening a conversation (84 to 198 ms in 10 starts on a scripted core), 1,324 ms remain.
+- **Known gap.** 40 of the 240 asks would still have come later: 4 of 66 at a load under 35, and 36 of 174 above. A row that changed since the last launch then moves after it was shown. The team and the conversations were the same in all 240, and how often they differ from the last launch is unknown. At 500 ms it was 99.
+- **What it costs.** 59 of 240 starts show the mark longer than before, by 800 ms at most. The two start screen targets therefore no longer count this wait. `measure-webview.mjs` judges them on a scripted core, which answers at once.
+- **When it is looked at again.** Once the core's late team list is fixed (pli_55fc4d24), the wait becomes the shortest one that covers p95.
+- **Not measured.** A core that has just started, and opening a conversation on the real core.
 
 A cold start has a part Lervo cannot shorten. On 2026-12-25 the smallest hidden WebKit window, which loads one script and nothing of Lervo, took 178 ms from `main` to its page's navigation at the median and 280 ms at p95 (20 starts, load 13 to 23). Lervo's own window took 181 to 287 ms for the same step in 20 starts of ADE 0.27.20 at load 18 to 25, so what remains to shorten lies after the navigation: the page's script, its connection to the session host, the first lists, and the first paint. After a minute without a start, that same step took longer for both windows, which is why such a start has its own target.
 

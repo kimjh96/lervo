@@ -173,6 +173,10 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
+export {
+  readKnowledgeStoreViewRecoveries,
+  type KnowledgeStoreViewRecoveriesRead,
+} from "./knowledge-store-view-recovery.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
@@ -315,6 +319,7 @@ export {
   sendBackTurnJudgment,
 } from "./owner-rule-send-back.js";
 export {
+  claimedLineStretch,
   claimLineCheck,
   finishLineCheck,
   type LineCheckClaim,
@@ -673,12 +678,12 @@ export {
 export { readConvergenceOwnerHost, CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
+export { localBaseKeeper } from "./local-base-alignment.js";
 export {
   acknowledgeLocalBaseMove,
-  localBaseKeeper,
   readLocalBaseRecord,
   type LocalBaseRecord,
-} from "./local-base-alignment.js";
+} from "./local-base-record.js";
 export { reconcileKnowledgeSupersession } from "./knowledge-supersession.js";
 export {
   parseKnowledgeSupersessionEntries,
@@ -898,7 +903,7 @@ export {
   declineDocumentProposal,
   documentProposalOffered,
   inspectDocumentProposals,
-  KNOWLEDGE_PROPOSAL_AGE_MS,
+  KNOWLEDGE_PROPOSAL_AGE_DAYS,
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,

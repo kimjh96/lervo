@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db59b5d230522849d7c492d4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When Lervo opens, the agents and conversations in the sidebar appear together where they stay. The agents no longer push the conversations down a moment later, and the first welcome no longer slides sideways."

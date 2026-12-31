@@ -1,6 +1,6 @@
 // ADR-1075: the titles of the rules for every reply end a batch of tool calls once, and a call's own
 // answer leaves them out only where the batch hook is registered and was seen to run.
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -169,6 +169,18 @@ it("keeps the mark of a session at work, however long ago it began", async () =>
   await Promise.all(younger.map((path) => utimes(path, 2, 2)));
   await batchEnd(root, { session_id: "session-2" });
   expect(await readdir(marks)).toContain(mark);
+});
+
+it("leaves a mark younger than an hour as it is", async () => {
+  const root = await everyReplyCheckout(roots, [ruleId]);
+  await batchEnd(root);
+  const marks = join(state, "batch-hook-seen");
+  const [mark] = await readdir(marks);
+  // Linux may give back a time with milliseconds a microsecond early, so a whole second is written.
+  const halfHourAgo = new Date(Math.floor(Date.now() / 1000 - 30 * 60) * 1000);
+  await utimes(join(marks, mark!), halfHourAgo, halfHourAgo);
+  expect(await batchEnd(root)).toBe(TITLES);
+  expect((await lstat(join(marks, mark!))).mtimeMs).toBe(halfHourAgo.getTime());
 });
 
 it("keeps a bounded number of marks, the newest", async () => {

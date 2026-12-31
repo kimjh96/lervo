@@ -231,7 +231,7 @@ function takeOutcome(
     result.deferral = asked.reason;
     return null;
   }
-  if (asked.status !== "answered" && asked.status !== "failed") return 0;
+  if (asked.status === "advanced") return 0;
   store.noteCall(day, lane);
   result.calls += 1;
   if (lane === "backlog") result.backlogCalls += 1;

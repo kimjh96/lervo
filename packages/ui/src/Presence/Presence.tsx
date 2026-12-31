@@ -4,6 +4,7 @@ import { Arriving } from "../motion";
 import { useDwell } from "./dwell";
 import { useLayerMotion } from "./layer-motion";
 import { usePlaceSpace } from "./place-space";
+import { SpaceAround } from "./space-around";
 import styles from "./Presence.module.css";
 import { differs, initialPresence, want, type Wanted } from "../presence-layers";
 import { LayerPresence } from "../LayerPresence";
@@ -91,10 +92,11 @@ export function Presence(props: {
   useLayerMotion(own, state, setState);
   const Element = props.as ?? "div";
   // A floating surface lies over what is around it, and a held place's space is its parent's, so
-  // neither place opens or clips a space.
+  // neither place opens or clips a space. Nor does one in a column whose space moves around it.
   const floating = props.arrival === "rise";
+  const around = useContext(SpaceAround) && Element === "div";
   const space = usePlaceSpace(
-    floating || props.held === true
+    floating || around || props.held === true
       ? ""
       : state.layers.map((layer) => `${layer.key}${layer.leaving === false ? "+" : "-"}`).join(" "),
     Element === "span" ? "inline" : "block",
@@ -112,6 +114,7 @@ export function Presence(props: {
       ref={place}
       className={[styles.presence, props.className].filter(Boolean).join(" ")}
       data-inline={Element === "span" ? "" : undefined}
+      data-space-around={around ? "" : undefined}
       data-align={props.align}
       data-justify={props.justify}
       data-fill={props.fill === true ? "" : undefined}

@@ -54,14 +54,14 @@ export interface DecisionComparisonRun {
 }
 
 /**
- * What one question came to. `advanced` is a step that needed no call, and `stopped` a call the
- * resident's stop cut short: it says nothing about its decision, so nothing is kept of it.
+ * What one question came to. `advanced` is a step that needed no call. `deferred` is a call that
+ * was put off, one the resident's stop cut short included: nothing is kept of it.
  * `answeredIn` leaves out what comes before the question, as ADR-0991 does.
  */
 export type AskedOutcome =
   | { status: "answered" | "failed"; answeredIn: number }
   | { status: "deferred"; reason: GovernedCallDeferral }
-  | { status: "advanced" | "stopped" };
+  | { status: "advanced" };
 
 const unread = { olderQuote: "", newQuote: "" };
 
@@ -117,7 +117,6 @@ async function ask(
     },
   });
   if (call.status === "deferred") return { status: "deferred", reason: call.reason };
-  if (call.status === "failed" && run.context.signal.aborted) return { status: "stopped" };
   const now = run.context.now();
   const answeredIn = askedAt === null ? 0 : now.getTime() - askedAt;
   const usage = call.status === "assessed" ? call.usage : null;

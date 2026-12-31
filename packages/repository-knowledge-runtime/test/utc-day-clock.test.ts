@@ -1,8 +1,11 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 
+import { fixture } from "./fixture.js";
+
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 
 // A test that takes one time from the real clock and another from `testNow()` runs on two clocks:
 // in the last UTC hour they are an hour apart, and a day's freshness budget resets between them.
@@ -40,3 +43,16 @@ it.each(["12:00:00", "21:59:59", "22:00:01", "22:58:30", "23:58:30"])(
     }
   },
 );
+
+// A freshness test runs a cycle on the next UTC day, up to a day and its look ahead from now.
+it("gives the fixture a delegation that outlasts a look into the next UTC day", async () => {
+  const { SAME_DAY_MINUTES_AHEAD } = await import("./utc-day-clock.js");
+  const { delegation, directory, storage } = await fixture(true);
+  try {
+    const farthest = Date.now() + DAY + SAME_DAY_MINUTES_AHEAD * MINUTE;
+    expect(Date.parse(delegation!.expiresAt)).toBeGreaterThan(farthest);
+  } finally {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

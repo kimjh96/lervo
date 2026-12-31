@@ -1,17 +1,24 @@
+import { relative, resolve, sep } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { repositoryPublicationMessages } from "../src/publication-language.js";
-import { categoryPublications } from "../src/structural-navigation.js";
+import { categoryPublications, markdownLink } from "../src/structural-navigation.js";
 import type { RepositorySource } from "../src/types.js";
 
 const messages = repositoryPublicationMessages("en");
 
-/** Documents whose lines differ in length and hold characters of one, two, and three bytes. */
 function sources(count: number): RepositorySource[] {
-  return Array.from({ length: count }, (_, index) => {
-    const title = `${"é".repeat(index % 7)}${"—".repeat(index % 3)} Document ${index}`;
-    return { path: `docs/guides/d-${index}.md`, content: `# ${title}\n` } as RepositorySource;
-  });
+  return Array.from(
+    { length: count },
+    (_, index) => ({ path: `docs/guides/d-${index}.md` }) as RepositorySource,
+  );
+}
+
+/** Titles that differ in length and hold characters of one, two, and three bytes. */
+function titleOf({ path }: RepositorySource): string {
+  const index = Number(/\d+/u.exec(path)![0]);
+  return `${"é".repeat(index % 7)}${"—".repeat(index % 3)} Document ${index}`.trim();
 }
 
 function publish(input: { count: number; maxEntries: number; maxBytes: number }) {
@@ -23,7 +30,7 @@ function publish(input: { count: number; maxEntries: number; maxBytes: number })
     messages,
     maxEntries: input.maxEntries,
     maxBytes: input.maxBytes,
-    language: "en",
+    titleOf,
     historical: false,
   });
 }
@@ -74,4 +81,25 @@ describe("category publications", () => {
     const maxBytes = Buffer.byteLength(first!.content);
     expect(() => publish({ count: 2, maxEntries: 1, maxBytes })).toThrow(refusal("page-002"));
   });
+});
+
+it("links a page to every path as resolving both does", () => {
+  const paths = [
+    ...["index.md", "docs/knowledge/index.md", "docs/knowledge/guides/page-001.md", "docs/a b.md"],
+    ...[
+      "docs/\ud55c\uae00.md",
+      "docs/knowledge",
+      "docs",
+      "docsy/a.md",
+      ".github/x#1.md",
+      "a/.../b.md",
+    ],
+    ...["docs/../a.md", "./a.md", "docs//a.md", "../a.md", "a/.", "a/..", "/a.md", "docs/", ""],
+  ];
+  for (const page of paths)
+    for (const target of paths) {
+      const resolved = relative(resolve("/repository", page, ".."), resolve("/repository", target));
+      const link = resolved.split(sep).map(encodeURIComponent).join("/");
+      expect([page, target, markdownLink(page, target)]).toEqual([page, target, link]);
+    }
 });

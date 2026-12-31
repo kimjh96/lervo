@@ -32,12 +32,18 @@ import {
   readHeldChangeCandidates,
   readUnsealedChangedPathHolders,
 } from "../src/conversation-changed-path-holds.js";
+import { readConversationPathHolders } from "../src/conversation-path-holders.js";
+import { conversationWorkspaceRecordId } from "../src/conversation-workspace.js";
+import { listLiveWorkspaces } from "../src/workspace-store.js";
 
 /** Files whose next reads fail as they do when no file handle is left, and how many still do. */
 const unread = vi.hoisted(() => new Map<string, number>());
+/** Every file read so far, in order. */
+const opened = vi.hoisted((): string[] => []);
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
   const readFileOrFail = async (path: string, encoding: BufferEncoding) => {
+    opened.push(path);
     const left = unread.get(path) ?? 0;
     if (left === 0) return actual.readFile(path, encoding);
     unread.set(path, left - 1);
@@ -470,6 +476,42 @@ describe("recording a generation's changed paths", () => {
     // Without an assignment the record holds nothing.
     await rm(resolve(assignments, `${workspace.assignmentId}.json`));
     expect(await candidates("src/a.ts")).toEqual([]);
+  });
+
+  it("reads each live workspace once for a claim, and no removed one", async () => {
+    const fixture = await repository();
+    const { workspace, assignment } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const { home } = await RepositoryCoordinationRecords.open(fixture.root);
+    const file = (workspaceId: string) => resolve(home.workspaces, `${workspaceId}.json`);
+    const removed = {
+      ...workspace,
+      workspaceId: conversationWorkspaceRecordId(HOLDER_CONVERSATION, 2),
+      generation: 2,
+      state: "removed",
+    };
+    await writeFile(file(removed.workspaceId), `${JSON.stringify(removed)}\n`, { mode: 0o600 });
+    // The first listing learns which workspaces are removed for good.
+    expect((await listLiveWorkspaces(fixture.root)).map((live) => live.workspaceId)).toEqual([
+      workspace.workspaceId,
+    ]);
+    // Rewriting the live record's bytes in place makes the next listing read its file again.
+    await writeFile(file(workspace.workspaceId), await readFile(file(workspace.workspaceId)));
+    await writeFile(file(removed.workspaceId), "{}", { mode: 0o600 });
+    opened.length = 0;
+    const holders = await readConversationPathHolders({
+      repositoryRoot: fixture.root,
+      workforceDirectory: home.workforce,
+      claimantConversationId: CLAIMANT_CONVERSATION,
+      claimantAgentId: null,
+      assignments: [assignment],
+      now: NOW,
+    });
+    expect(holders).toMatchObject([
+      { path: "src/a.ts", holderWorkspaceId: HOLDER_CONVERSATION, code: "path_changed_unsealed" },
+    ]);
+    expect(opened.filter((path) => path === file(workspace.workspaceId))).toHaveLength(1);
+    expect(opened).not.toContain(file(removed.workspaceId));
   });
 
   it("holds only uncommitted paths, and a record of an earlier release whole (ADR-0679)", async () => {

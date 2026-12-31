@@ -17,8 +17,10 @@ import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
-/** When a late answer comes: past the launch budget of 500 ms, on a slow machine too. */
-const LATE_MS = 1_600;
+/** When the core answers in time: within the launch wait (`launchLimitMs`), near its end. */
+const IN_TIME_MS = 900;
+/** When a late answer comes: past the launch wait, on a slow machine too. */
+const LATE_MS = 2_400;
 /** Agents that come much later than the lists, within the limit of their ask (`listing.ts`). */
 const MUCH_LATER_MS = 5_000;
 /** The waits between the four tries of a refused list, and the most a busy machine may add. */
@@ -180,10 +182,10 @@ const ROWS = ["New work", ...TEAM, ...conversations];
 
 /** Each scene: what the last launch kept, what the core answers, how long to read, what must hold. */
 const SCENES = {
-  "agents a little after the lists, within the budget, come with the first screen": {
+  "agents a little after the lists, within the launch wait, come with the first screen": {
     kept,
-    answers: core(60, 380),
-    readMs: 1_800,
+    answers: core(60, IN_TIME_MS),
+    readMs: 2_300,
     holds: (seen) => {
       stood(seen, ...ROWS);
       together(seen, ...ROWS);
@@ -192,8 +194,8 @@ const SCENES = {
   },
   "a team changed before the first screen shows is there from its first frame": {
     kept: keptTeam,
-    answers: core(60, 380, teamOf("Di", ...TEAM)),
-    readMs: 1_800,
+    answers: core(60, IN_TIME_MS, teamOf("Di", ...TEAM)),
+    readMs: 2_300,
     holds: (seen) => {
       stood(seen, "Di", ...ROWS);
       together(seen, "Di", ...ROWS);
@@ -237,10 +239,13 @@ const SCENES = {
   "conversations changed before the first screen shows stand from its first frame": {
     kept: keptTeam,
     answers: {
-      ...core(60, 380),
-      "workspace.list": { atMs: 60, result: { workspaces: changedSince, commands: COMMANDS } },
+      ...core(60, IN_TIME_MS),
+      "workspace.list": {
+        atMs: IN_TIME_MS,
+        result: { workspaces: changedSince, commands: COMMANDS },
+      },
     },
-    readMs: 1_800,
+    readMs: 2_300,
     holds: (seen) => {
       const rows = ["New work", ...TEAM, BEGUN, conversations[0], conversations[2]];
       stood(seen, ...rows);

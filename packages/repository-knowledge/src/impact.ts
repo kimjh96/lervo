@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { allInOrder } from "./all-in-order.js";
 import { stableId } from "./integrity.js";
 import {
   loadStoredClaims,
@@ -168,7 +169,7 @@ export async function analyzeRepositoryKnowledgeImpact(input: {
   evidence?: EvidenceOutsideScan;
 }): Promise<KnowledgeImpactReport> {
   const root = resolve(input.repositoryRoot);
-  const [storedClaims, storedRelations] = await Promise.all([
+  const [storedClaims, storedRelations] = await allInOrder([
     loadStoredClaims(root),
     loadStoredRelations(root),
   ]);
