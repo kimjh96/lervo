@@ -234,7 +234,10 @@ fn begun<D: StreamDecoder>(
     diagnostics: Diagnostics,
 ) -> SessionHandle {
     let prepared = prepared(directory, launch, decoder, diagnostics);
-    prepared.start(around, Box::new(|_, _, _| {}), first)
+    let started = prepared.start(around, Box::new(|_, _, _| {}), first);
+    let handle = started.handle.clone();
+    started.go_on();
+    handle
 }
 
 /// The session of `launch` with its provider running, before its actor runs.
