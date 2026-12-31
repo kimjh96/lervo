@@ -369,7 +369,7 @@ The rows of the last line were added straight to the file. `show` of all titles 
 | 31 to 39     | 40     | 385 / 809 ms              | 284 / 511 ms              | 528 / 1,055 ms    | 466 / 1,104 ms    |
 | 39 to 43     | 20     | 436 / 1,231 ms            | 364 / 589 ms              | 635 / 1,021 ms    | 525 / 1,000 ms    |
 
-`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grows with what the agent has written; `pli_8f6f8fcf939f093ef6e04085` holds that.
+`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grew with what the agent had written, until [recall read an index of words](#an-index-of-words-for-recall).
 
 ### An index of words for recall
 
@@ -384,7 +384,19 @@ Measured on 2026-12-30 from built code, on two copies of the owner's store on th
 
 The load average at the end of each was 40 and 51. The results were the same in all 35 pairs. In the second copy the old code also said each time that 727 replaced texts were past its limit. The new code opened those in its first three recalls, and then nothing was left to look at.
 
-The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once. The time of the installed command is unknown until a release holds this change.
+The first recall of an agent opens its texts once to learn their words. On the copy of the store as it was, with the rows made again as after an upgrade, it took 1.7 s of CPU time and 3.2 s in all. In the larger copy it took 4.8 and 9.9 s. Each was measured once.
+
+**The installed command.** Release 0.111.8 holds the index and 0.111.7 does not. On 2026-12-31 both installed releases ran `recall` in turns on the owner's Mac, whole process, with four queries: a phrase, a path, a word nobody wrote, and a sentence. Each release had a home of its own with a clone of the store: in one shared home each rewrote the other's hook runtime at every turn, which took about 110 ms of CPU time. In every round 0.111.8 also ran against the live store. Each set has 44 rounds. Wall time, median / p95:
+
+| Load average | 0.111.7, clone   | 0.111.8, clone | 0.111.8, live store |
+| ------------ | ---------------- | -------------- | ------------------- |
+| 39 to 47     | 576 / 1,198 ms   | 406 / 745 ms   | 371 / 847 ms        |
+| 41 to 54     | 1,398 / 2,390 ms | 784 / 1,583 ms | 766 / 1,392 ms      |
+| 40 to 81     | 1,055 / 2,268 ms | 516 / 1,425 ms | 583 / 1,232 ms      |
+
+The median CPU time was 375 to 411 ms with 0.111.7 and 224 to 246 ms with 0.111.8, on the clone and on the live store alike. Both releases gave equal answers in all 132 rounds. `recall` meets the target of 1 s in the first set and still misses it in the other two, so the target is not met at these loads. Its time at a lower load was not measured. `pli_7af6c246252483562ab2d0b9` holds what is left.
+
+The first recall after the rows were removed from the clone took 7.8 to 9.6 s in all and 2.3 to 2.5 s of CPU time, over 5 runs. It makes the rows of the whole store and learns the asking agent's words. The load average was 81 just after. The recall after it gave the same answer each time.
 
 ## The Git hook gate
 
