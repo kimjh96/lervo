@@ -48,6 +48,14 @@ import {
 import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
+// pli_197509d0: before a transcript leaves, the core reads this host's process table and keeps the
+// transcript when that takes over 10 seconds, as `ps` did once on a busy machine. The table here
+// lists this process alone; hosted-session-rotation.test.ts tests one that cannot be read.
+vi.mock("../src/host-process-observation.js", async (original) => ({
+  ...(await original<typeof import("../src/host-process-observation.js")>()),
+  readHostProcessTable: async () => `${process.pid} vitest\n`,
+}));
+
 /** The room text a start shows when all of it fits. */
 const roomText = async (...input: Parameters<typeof roomSections>) =>
   (await roomSections(...input))?.map((section) => section.text).join("\n\n") ?? null;
