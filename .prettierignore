@@ -156,7 +156,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
 # sha256:dc83140eef29e42aeaeea0bfe3e101d8670bff8520b4daf786222cc31ecc67c6
 /docs/decisions/coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md
-# sha256:6e3ccf0d01ec954e092b8093072735537792a66c30dbef26970868c31b11b4e7
+# sha256:bde1be423db78e0861aaf1887ff44af8f49d723323c7fb3933d5232d3a4aefab
 /docs/decisions/coordination/conversations/delivery/0424-bound-delivery-uncertainty-and-reconciliation.md
 # sha256:50ca210aaa93a540a6a7d91acdd6c660b93a3d21fb619154a57da67a74312b68
 /docs/decisions/coordination/conversations/delivery/0629-separate-webhook-publication-from-task-control.md
