@@ -57,7 +57,7 @@ A settled transaction ends with one rename: its folder moves from `materializati
 
 A write is prepared in a `.materialization-preparing-*` folder, which one rename turns into the transaction. A write killed before that rename leaves the folder, and it blocks nothing. The clean-up of the next write or recovery deletes it. That clean-up holds the repository's exclusive source gate, so no live write owns the folder.
 
-The journal is read and replaced by `packages/repository-knowledge/src/materialization-journal.ts`. Parent folders are created and pruned by `packages/repository-knowledge/src/safe-parent-directories.ts`.
+The journal is read and replaced by `packages/repository-knowledge/src/materialization-journal.ts`. A write keeps to what recovery reads: a journal holds at most 20,000 operations and 16 MiB. A write whose journal would pass either at any phase is refused with `knowledge_source_limit_exceeded` before it changes a file, because recovery could not settle it after a crash (`packages/repository-knowledge/test/materialization-journal.test.ts`). Parent folders are created and pruned by `packages/repository-knowledge/src/safe-parent-directories.ts`.
 
 A transaction folder that an earlier version left half deleted, without its journal, still stops with `knowledge_recovery_invalid`.
 

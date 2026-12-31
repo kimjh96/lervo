@@ -6,11 +6,13 @@ import { validateDocumentLayoutPermit, type DocumentLayoutPermit } from "@lervo/
 import { syncDirectory } from "@lervo/filesystem-durability";
 
 import { evaluateCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
-import { canonicalJson, sha256 } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 import { withKnowledgeSourceWrite } from "./knowledge-source-gate.js";
 import {
+  assertRecoverableJournal,
   beforePath,
   JOURNAL_NAME,
+  journalText,
   nextPath,
   readJournal,
   safeTarget,
@@ -106,7 +108,7 @@ async function replaceJournal(
 ): Promise<void> {
   const next = resolve(root, ".journal.next");
   await rm(next, { force: true });
-  await writeDurableExclusive(next, `${canonicalJson(journal)}\n`);
+  await writeDurableExclusive(next, journalText(journal));
   await rename(next, resolve(root, JOURNAL_NAME));
   await syncDirectory(root);
 }
@@ -329,12 +331,6 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
       ((operation.action === "create" || operation.action === "update") &&
         operation.content !== undefined),
   );
-  if (changed.length > 20_000) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_limit_exceeded",
-      "The knowledge materialization transaction exceeds the bounded operation limit.",
-    );
-  }
   if (
     input.operations.some(
       (operation) =>
@@ -416,7 +412,6 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
             afterHash: operation.desiredHash,
           },
   );
-  await assertBindings(root, bindings, "before");
   const journal: KnowledgeMaterializationJournal = {
     schemaVersion: 1,
     transactionType: "knowledge_materialization",
@@ -428,6 +423,8 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
     activeIndex: null,
     operations: bindings,
   };
+  assertRecoverableJournal(journal);
+  await assertBindings(root, bindings, "before");
   const transactionParent = dirname(transaction);
   await ensureSafeParent(root, transaction);
   let preparing: string | undefined;

@@ -95,7 +95,7 @@
     "packages/repository-knowledge/src/document-structure-merge.ts:createKnowledgeDocumentMergePlan": 345,
     "packages/repository-knowledge/src/document-structure-move.ts:createKnowledgeDocumentMovePlan": 221,
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 268,
-    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 238,
+    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 233,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 180,
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
