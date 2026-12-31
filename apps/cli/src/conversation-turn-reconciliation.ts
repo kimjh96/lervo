@@ -23,6 +23,7 @@ import {
   unverifiedReconciliationMessage,
 } from "./reconciliation-message.js";
 import { reconciliationSteps, type ReconciliationSteps } from "./reconciliation-steps.js";
+import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import {
   clearTurnCheckWait,
   recordTurnCheckWait,
@@ -31,13 +32,6 @@ import {
   UNTIL_RESUMED,
 } from "./turn-check-waits.js";
 import { noteUncheckedTurn } from "./unchecked-turn-stop.js";
-
-/**
- * How long after the `Stop` began its reconciliation may still start a step (ADR-0981). Git calls
- * are bounded by the time left, and the turn's repository capture runs after, on
- * its own deadline. It stays below half the hook budget, past which a context server exits.
- */
-export const STOP_RECONCILIATION_MS = 6_000;
 
 export interface TurnReconciliationInput {
   readonly provider: TerminalIntegrationProvider;
@@ -278,7 +272,7 @@ export async function reconcileAtStop(input: {
   /** The hook's error output, which a served hook's answer carries. */
   readonly stderr: (message: string) => void;
 }): Promise<string | null> {
-  const deadline = input.startedAt + STOP_RECONCILIATION_MS;
+  const deadline = input.startedAt + TERMINAL_HOOK_LIMITS.stopReconciliation;
   // The first run also checks the branch commands that went ahead unchecked, and blocks once on
   // what it finds; the second run lets the turn end.
   const [turn, branchFindings] = await Promise.all([
