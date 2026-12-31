@@ -2,7 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { DrawnLines } from "./drawn-lines";
-import { OwnPlaces, type SaidItem } from "./own-places";
+import { KeptPlaces, type SaidItem } from "./kept-places";
 import { hasRow, withRows } from "./row-begins";
 import { rowOf, type WindowItem } from "./row-names";
 import { WaitingLines } from "./waiting-lines";
@@ -56,9 +56,11 @@ export interface RoomView {
   readonly entered: ReadonlySet<string>;
   /** Each folded copy of the owner's turn, by its item ID, to the copy the timeline shows. */
   readonly copies: ReadonlyMap<string, string>;
-  /** The copies that came of the replies on their way, by item ID, to each reply's key. */
+  /** The items that stand in a sent reply's row, by item ID, to that row's key. */
+  readonly sentRows: ReadonlyMap<string, string>;
+  /** The copies that just came of the replies on their way, by row name, to each reply's key. */
   readonly landed: ReadonlyMap<string, string>;
-  /** The replies on their way that the window holds over later lines, by key (`OwnPlaces`). */
+  /** The replies on their way that the window holds over later lines, by key (`KeptPlaces`). */
   readonly standing: ReadonlySet<string>;
 }
 
@@ -106,7 +108,7 @@ export function roomView(
   named: LaneItems = new WeakMap(),
   drawn: DrawnLines = new DrawnLines(),
   waiting: WaitingLines = new WaitingLines(),
-  places: OwnPlaces = new OwnPlaces(),
+  places: KeptPlaces = new KeptPlaces(),
 ): RoomView {
   if (members.length === 0) {
     const items = withRows(lead.items);
@@ -207,11 +209,14 @@ export function roomView(
  * question.
  */
 function linesOf(
-  { rows, found, standing }: ReturnType<OwnPlaces["order"]>,
+  { rows, sentRows, landed, standing }: ReturnType<KeptPlaces["order"]>,
   speakersIn: (rows: readonly SaidItem[]) => ReturnType<typeof speakersOf>,
   drawn: DrawnLines,
   waiting: WaitingLines,
-): Pick<RoomView, "speakers" | "changes" | "cameWith" | "entered" | "landed" | "standing"> & {
+): Pick<
+  RoomView,
+  "speakers" | "changes" | "cameWith" | "entered" | "sentRows" | "landed" | "standing"
+> & {
   shown: readonly SaidItem[];
 } {
   const nameOf = ({ item }: SaidItem) => rowOf(item);
@@ -235,7 +240,8 @@ function linesOf(
     names.size === 0 ? NO_ITEMS : itemIds(shown.filter((row) => names.has(nameOf(row))));
   return {
     shown,
-    landed: found,
+    sentRows,
+    landed,
     standing,
     speakers,
     changes: itemsIn(lines),

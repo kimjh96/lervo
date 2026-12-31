@@ -70,8 +70,8 @@ function resumeWith(items: ConversationItem[]): void {
     hasEarlier: true,
     hasLater: false,
   };
-  const { added: _, ...landed } = withLivePage(window, page, "saved", true);
-  useConversationStore.setState(landed);
+  const { added = [], ...landed } = withLivePage(window, page, "saved", true);
+  useConversationStore.setState({ ...landed, paged: new Set(added) });
 }
 
 /** What a driver brings late. */

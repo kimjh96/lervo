@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
-import { outgoingRows, standingRows } from "../../model/outgoing-rows";
+import { outgoingRows } from "../../model/outgoing-rows";
 import { NOTHING_SENT } from "../../model/outbox-state";
 import type { ReplyOutbox } from "../../model/reply-outbox";
 import type { RoomView } from "../../model/room";
@@ -17,19 +17,14 @@ import { type QueuedSince, queuedReplies } from "../../model/turns";
  */
 export function useOutgoing(
   outbox: ReplyOutbox | undefined,
-  room: Pick<RoomView, "window" | "lanes" | "copies" | "landed" | "standing">,
+  room: Pick<RoomView, "window" | "lanes" | "copies" | "sentRows" | "landed" | "standing">,
   queuedSince: QueuedSince,
   /** Whether the conversation still opens, and so shows no row yet. */
   opening: boolean,
 ) {
-  const { replies, rows: landed } = useStore(outbox?.store ?? NOTHING_SENT);
-  const { window, lanes, copies, landed: found, standing } = room;
-  const rows = useMemo(() => standingRows(landed, copies), [landed, copies]);
+  const { replies } = useStore(outbox?.store ?? NOTHING_SENT);
+  const { window, lanes, copies, sentRows, landed: found, standing } = room;
   useEffect(() => outbox?.land(found), [outbox, found]);
-  const sentRows = useMemo(
-    () => (found.size === 0 ? rows : new Map([...rows, ...found])),
-    [rows, found],
-  );
   const pending = useMemo(
     () => (!opening && !window.hasLater ? outgoingRows(replies, found) : NO_ROWS),
     [opening, window.hasLater, replies, found],

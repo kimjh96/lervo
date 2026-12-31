@@ -1,5 +1,5 @@
 // Which lines of an open conversation wait to go in between lines being read (Lervo ADE rooms, "A
-// line that comes late").
+// line a page brings").
 
 /**
  * Where the reader stands: at the live end; on a scroll that has not come to rest; or at rest above

@@ -280,6 +280,13 @@ function show(
   render(String(view), view === "start" ? <Start /> : <Workspace working={ending !== undefined} />);
 }
 
+/** Opens the conversation shown anew, with every item it holds now, none of which comes live. */
+function reopen(): void {
+  useConversationStore.setState({ arrived: new Set() });
+  useRoomStore.setState({ arrived: new Set() });
+  render("reopened", <Workspace working={false} />);
+}
+
 /** Shows `content` as the main area's `view`, in the window's frame. */
 function render(view: string, content: ReactNode): void {
   flushSync(() => {
@@ -377,6 +384,7 @@ const page = {
   readWhole,
   pagesRead,
   show,
+  reopen,
   showAgentsWork,
   showTeamRoom,
   readRoomToItsEnd,

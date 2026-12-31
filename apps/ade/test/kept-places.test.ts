@@ -1,14 +1,16 @@
-// Where the person's own message stands in an open conversation (Lervo ADE rooms, "The person's own
-// message"): its row stays as the session's copy takes it, whichever line reached the app first.
+// Where lines stand in an open conversation (Lervo ADE rooms, "A line that comes late" and "The
+// person's own message"): a line shown stays, and one that comes goes under the last, whatever its
+// time.
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { DrawnLines } from "../src/features/conversation/model/drawn-lines";
-import { outgoingRows, standingRows } from "../src/features/conversation/model/outgoing-rows";
-import { OwnPlaces } from "../src/features/conversation/model/own-places";
+import { outgoingRows } from "../src/features/conversation/model/outgoing-rows";
+import { KeptPlaces } from "../src/features/conversation/model/kept-places";
 import { ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { Carrier } from "../src/features/conversation/model/reply-sending";
 import { recordedSender, roomView } from "../src/features/conversation/model/room";
+import { rowOf } from "../src/features/conversation/model/row-names";
 import { WaitingLines } from "../src/features/conversation/model/waiting-lines";
 import { noImages, storedDrafts } from "./stored-drafts";
 
@@ -44,11 +46,23 @@ function conversation() {
   const lanes: Record<string, ConversationItem[]> = { [LEAD]: [] };
   const [named, drawn] = [new WeakMap(), new DrawnLines()];
   let waiting = new WaitingLines();
-  let places = new OwnPlaces();
-  const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+  let places = new KeptPlaces();
+  /** The items a page brought; every other one came live. */
+  const read = new Set<string>();
+  let reaches = true;
+  const windowOf = (items: ConversationItem[]) => ({
+    items,
+    hasEarlier: false,
+    hasLater: false,
+  });
   const draw = () => {
     const { replies, rows } = outbox.store.getState();
-    places.takes({ replies, rows, shows: true });
+    places.takes({
+      replies,
+      rows,
+      shows: reaches,
+      cameLive: (itemId) => !read.has(itemId.replace(/^.*:/u, "")),
+    });
     const members = Object.entries(lanes)
       .filter(([agentId]) => agentId !== LEAD)
       .map(([agentId, items]) => ({
@@ -58,8 +72,8 @@ function conversation() {
       }));
     const lead = windowOf([...(lanes[LEAD] ?? [])]);
     const view = roomView(lead, LEAD, members, recordedSender, named, drawn, waiting, places);
-    const keyed = new Map([...standingRows(rows, view.copies), ...view.landed]);
-    const pending = outgoingRows(replies, view.landed).filter(
+    const keyed = view.sentRows;
+    const pending = (reaches ? outgoingRows(replies, view.landed) : []).filter(
       ({ itemId }) => !view.standing.has(itemId),
     );
     const items = [...view.window.items, ...pending];
@@ -70,14 +84,23 @@ function conversation() {
           ? `[${item.text}]`
           : item.itemId.replace(/^.*:/u, ""),
       ),
+      words: items.map((item) => ("text" in item ? item.text : item.itemId)),
       keys: items.map(({ itemId }) => keyed.get(itemId) ?? itemId),
     };
   };
   return {
     draw,
     says: (agentId: string, item: ConversationItem) => {
-      lanes[agentId] = [...(lanes[agentId] ?? []), item];
+      const lane = (lanes[agentId] ?? []).filter(({ itemId }) => itemId !== item.itemId);
+      lanes[agentId] = [...lane, item].toSorted((a, b) => a.createdAtMs - b.createdAtMs);
     },
+    /** A page of the session's history brings `item`, which the saved rows lacked. */
+    reads(agentId: string, item: ConversationItem) {
+      read.add(item.itemId);
+      this.says(agentId, item);
+    },
+    /** Whether the list reaches the live end; otherwise it shows history. */
+    reaches: (end: boolean) => void (reaches = end),
     /** Sends a message; its answer comes at once, and its copy when the test says. */
     async sends(words: string) {
       outbox.post({
@@ -89,6 +112,23 @@ function conversation() {
       });
       await new Promise((resolve) => setTimeout(resolve));
     },
+    /**
+     * A start puts `item` in the session's index after the first line. Each later line keeps its row
+     * and takes the ID of the line after it, as `withMovedPage` leaves them.
+     */
+    indexGains(agentId: string, item: ConversationItem) {
+      const [first, ...later] = lanes[agentId] ?? [];
+      if (first === undefined) return;
+      const ids = [...later.map(({ itemId }) => itemId), `${agentId}_last`];
+      const moved = later.map((line, at) => ({
+        ...line,
+        itemId: ids[at + 1] as string,
+        rowId: rowOf(line),
+      }));
+      const found = { ...item, itemId: ids[0] as string, rowId: `moved1:${ids[0]}` };
+      read.add(found.itemId);
+      lanes[agentId] = [first, found, ...moved];
+    },
     /** The reader stands above the end, with the rows of `keys` in view. */
     readsAbove: (keys: readonly string[]) => waiting.stands(new Set(keys)),
     /** The time a sent row waits for its copy is over. */
@@ -96,7 +136,7 @@ function conversation() {
     /** The conversation is opened anew: what the list knew of its rows is gone. */
     reopen: () => {
       waiting = new WaitingLines();
-      places = new OwnPlaces();
+      places = new KeptPlaces();
     },
   };
 }
@@ -189,6 +229,39 @@ describe("the person's own message", () => {
     expect(first.keys).toEqual(second.keys);
   });
 
+  it("keeps its place and its row as its session's index moves (pli_b34352c3)", async () => {
+    const room = conversation();
+    room.says(LEAD, says("l0", 1_000));
+    room.says(LEAD, says("l1", 7_000));
+    room.says("ben", says("b1", 8_000));
+    room.draw();
+    await room.sends("go");
+    room.says("ben", says("b2", 10_300));
+    room.draw();
+    room.says(LEAD, own("u1", "go", 10_100));
+    const before = room.draw();
+    expect(before.words).toEqual(["l0", "l1", "b1", "b2", "go"]);
+    room.indexGains(LEAD, says("found", 1_500));
+    const moved = room.draw();
+    expect(moved.words).toEqual(["l0", "found", "l1", "b1", "b2", "go"]);
+    expect(moved.keys.at(-1)).toBe("sending_go");
+  });
+
+  it("keeps its place when its copy came while the list showed history (pli_b34352c3)", async () => {
+    const room = conversation();
+    room.says(LEAD, says("l1", 1_000));
+    room.draw();
+    await room.sends("go");
+    room.reaches(false);
+    room.says("ada", says("a1", 10_150));
+    room.says("ben", own("u1", "go", 10_200));
+    expect(room.draw().words).toEqual(["l1", "a1", "go"]);
+    room.says(LEAD, own("u2", "go", 10_100));
+    expect(room.draw().words).toEqual(["l1", "a1", "go"]);
+    room.reaches(true);
+    expect(room.draw().words).toEqual(["l1", "a1", "go"]);
+  });
+
   it("neither leaves nor shows twice while the reader stands above the end (pli_960b73cd)", async () => {
     const room = conversation();
     room.says(LEAD, says("l1", 1_000));
@@ -204,5 +277,87 @@ describe("the person's own message", () => {
     const { rows } = room.draw();
     expect(rows.filter((row) => row === "u1" || row === "[go]")).toHaveLength(1);
     expect(rows).toEqual(["l1", "b1", "b2", "u1"]);
+  });
+});
+
+describe("a line that comes late", () => {
+  /** A room at rest that shows a line of each of two agents. */
+  const opened = () => {
+    const room = conversation();
+    room.says(LEAD, says("l1", 1_000));
+    room.says("ben", says("b1", 2_000));
+    room.draw();
+    return room;
+  };
+
+  it("stands under the last line, and by its time once the conversation is opened anew", () => {
+    const room = opened();
+    room.says(LEAD, says("l2", 1_500));
+    expect(room.draw().rows).toEqual(["l1", "b1", "l2"]);
+    room.says("ben", says("b2", 3_000));
+    expect(room.draw().rows).toEqual(["l1", "b1", "l2", "b2"]);
+    room.reopen();
+    expect(room.draw().rows).toEqual(["l1", "l2", "b1", "b2"]);
+  });
+
+  it("waits for nothing while the reader stands above the end", () => {
+    const room = opened();
+    room.readsAbove(["l1", "ben:b1"]);
+    room.says(LEAD, says("l2", 1_500));
+    expect(room.draw().rows).toEqual(["l1", "b1", "l2"]);
+  });
+
+  it("stands in time order with those that come with it, over what its session says next", () => {
+    const room = opened();
+    room.says(LEAD, says("l2", 1_700));
+    room.says("ada", says("a1", 1_600));
+    expect(room.draw().rows).toEqual(["l1", "b1", "a1", "l2"]);
+    room.says("ada", says("a2", 1_650));
+    expect(room.draw().rows).toEqual(["l1", "b1", "a1", "l2", "a2"]);
+  });
+
+  it("stands under a message the person sent after it began", async () => {
+    const room = opened();
+    await room.sends("go");
+    room.says(LEAD, own("u1", "go", 10_100));
+    room.draw();
+    room.says("ben", says("b2", 9_000));
+    expect(room.draw().rows).toEqual(["l1", "b1", "u1", "b2"]);
+  });
+
+  it("stands over a message whose copy comes in the same commit, however often it is drawn", async () => {
+    const room = opened();
+    await room.sends("go");
+    room.draw();
+    room.says("ada", says("a1", 1_600));
+    room.says(LEAD, own("u1", "go", 1_550 + SENT_AT));
+    expect(room.draw().rows).toEqual(["l1", "b1", "a1", "u1"]);
+    expect(room.draw().rows).toEqual(["l1", "b1", "a1", "u1"]);
+  });
+
+  it("moves no line its own session said after it that shows already", () => {
+    const room = opened();
+    room.says(LEAD, says("l3", 3_000));
+    room.draw();
+    room.says(LEAD, says("l2", 2_500));
+    expect(room.draw().rows).toEqual(["l1", "b1", "l3", "l2"]);
+    expect(room.draw().rows).toEqual(["l1", "b1", "l3", "l2"]);
+  });
+
+  it("goes in by its time when a page brought it, but after what its session said before", () => {
+    const room = opened();
+    room.reads(LEAD, says("l2", 1_500));
+    expect(room.draw().rows).toEqual(["l1", "l2", "b1"]);
+    room.says("ada", says("a1", 1_600));
+    expect(room.draw().rows).toEqual(["l1", "l2", "b1", "a1"]);
+    room.reads("ada", says("a2", 1_700));
+    expect(room.draw().rows).toEqual(["l1", "l2", "b1", "a1", "a2"]);
+  });
+
+  it("goes in by its time where the list shows history", () => {
+    const room = opened();
+    room.reaches(false);
+    room.says(LEAD, says("l2", 1_500));
+    expect(room.draw().rows).toEqual(["l1", "l2", "b1"]);
   });
 });
