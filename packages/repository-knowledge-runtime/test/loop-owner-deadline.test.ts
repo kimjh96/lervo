@@ -144,10 +144,15 @@ it("arms no timer once a standalone owner is idle (ADR-0602)", { timeout: 60_000
     expect(afterCycle).toHaveBeenCalledTimes(1);
     expect(runResidentCycle).toHaveBeenCalledTimes(1);
     expect(observe).toHaveBeenCalledTimes(1);
+    // Each opened watch asks for looks at the gap it made (ADR-1166): at 2 seconds the last, and
+    // one more after it for the watches opened meanwhile. None opens a watch, so they end there.
+    await vi.advanceTimersByTimeAsync(4_000);
+    await turns(50);
     // No owner renewal, no reconcile, no poll: an idle owner waits on changes alone.
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     await turns(20);
+    expect(vi.getTimerCount()).toBe(0);
     expect(runResidentCycle).toHaveBeenCalledTimes(1);
     expect(observe).toHaveBeenCalledTimes(1);
   } finally {
