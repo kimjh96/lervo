@@ -19,7 +19,7 @@ import {
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import {
   listHandedRuns,
-  readHandedRun,
+  readHandedRuns,
   stopHandedRunner,
   type HandedRunFiles,
 } from "./work-wait-files.js";
@@ -68,17 +68,18 @@ export async function endWatchedWaits(
  * a write that fails is told too, so a later look tries it again (ADR-1049).
  */
 export async function endHandedRunWaits(
-  ports: WaitPorts & Pick<WorkRoomPorts, "handedRun" | "runEnds">,
+  ports: WaitPorts & Pick<WorkRoomPorts, "handedRunsLeft" | "runEnds">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
   const held = heldRunWaits(ledger);
   ports.runEnds?.expect(root, held);
   if (held.length === 0) return ledger;
-  const read = ports.handedRun ?? readHandedRun;
+  const read = ports.handedRunsLeft ?? readHandedRuns;
+  const readings = await read(root, held);
   let moved = false;
-  for (const { itemId, since, until } of held) {
-    const { exit, alive } = await read(root, itemId, since);
+  for (const [index, { itemId, since, until }] of held.entries()) {
+    const { exit, alive } = readings[index]!;
     const late = Date.parse(ports.now()) >= Date.parse(until) + RUN_WAIT_GRACE_SECONDS * 1000;
     const end: HandedWaitEnd | null =
       exit !== null

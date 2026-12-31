@@ -9,6 +9,7 @@ import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
   handWait,
+  heldRunWaits,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -276,9 +277,9 @@ describe("what the look tells of the run waits it reads (ADR-1049)", () => {
           if (result instanceof Error) throw result;
           return decide(ledger);
         },
-        handedRun: async () => {
+        handedRunsLeft: async (_root, waits) => {
           told.push("read");
-          return { exit: EXIT, alive: false };
+          return waits.map(() => ({ exit: EXIT, alive: false }));
         },
         runEnds: {
           expect: (root, waits) =>
@@ -302,6 +303,33 @@ describe("what the look tells of the run waits it reads (ADR-1049)", () => {
     expect(refused).toEqual([`expect /repository ${WORK}`, "read", "unwritten /repository"]);
   });
 
+  it("ends the wait whose program ended, and not the one beside it (pli_51f7663a)", async () => {
+    let ledger = waiting();
+    ledger = apply(ledger, assigned(ledger, SINCE, OTHER));
+    ledger = apply(
+      ledger,
+      handWait(ledger, { itemId: OTHER, agent: HARU, on: "run", now: SINCE, until: UNTIL }),
+    );
+    const ended = await endHandedRunWaits(
+      {
+        now: () => SINCE,
+        ledger: async () => ledger,
+        move: async (_root, decide) => {
+          const move = decide(ledger);
+          if (move.ok) ledger = foldWorkLedger(move.events, ledger);
+          return move;
+        },
+        handedRunsLeft: async (_root, waits) =>
+          waits.map(({ itemId }) =>
+            itemId === OTHER ? { exit: EXIT, alive: false } : { exit: null, alive: true },
+          ),
+      },
+      "/repository",
+      ledger,
+    );
+    expect(heldRunWaits(ended).map(({ itemId }) => itemId)).toEqual([WORK]);
+  });
+
   it("says that no wait holds, so the last one's watch ends", async () => {
     const expected = vi.fn();
     await endHandedRunWaits(
@@ -320,13 +348,13 @@ describe("what the look tells of the run waits it reads (ADR-1049)", () => {
   });
 });
 
-const assigned = (ledger: WorkLedger, now: string): WorkMove =>
+const assigned = (ledger: WorkLedger, now: string, itemId = WORK): WorkMove =>
   assignWork(ledger, {
-    itemId: WORK,
+    itemId,
     by: HARU,
     to: HARU,
     parentId: null,
-    title: "the work",
+    title: `the work ${itemId}`,
     doneWhen: "it is finished",
     after: [],
     now,

@@ -16,7 +16,7 @@ import {
   outputPath,
   pruneHandedWaits,
   stopHandedRunner,
-  readHandedRun,
+  readHandedRuns,
   readJson,
   requestPath,
   runnerPath,
@@ -82,6 +82,10 @@ function ports(end: RunnerPorts["end"] = async () => undefined) {
     } satisfies RunnerPorts,
   };
 }
+
+/** What the runner of one wait left. */
+const readOne = async (root: string, itemId: string, since: string) =>
+  (await readHandedRuns(root, [{ itemId, since }]))[0];
 
 const node = (script: string) => [process.execPath, "-e", script];
 
@@ -336,19 +340,19 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     const since = new Date().toISOString();
     const at = handedWaitDirectory(root, itemId, since);
     // No files: the wait began only after its runner wrote them, so they are gone.
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: false });
     await writeJson(runnerPath(at), { identity: localProcessIdentity() });
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
+    expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: true });
     const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]);
     const dead = { ...localProcessIdentity(), pid: Number(gone.stdout.toString()) };
     await writeJson(runnerPath(at), { identity: dead });
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: false });
     const exit = { exitCode: 0, signal: null, endedAt: since, timedOut: false };
     await writeJson(exitPath(at), exit);
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit, alive: false });
+    expect(await readOne(root, itemId, since)).toEqual({ exit, alive: false });
     // An exit file that does not read never counts as an end.
     await writeFile(exitPath(at), "{");
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: false });
   });
 
   it("reads a runner as alive when `ps` rounds its start past the time it wrote", async () => {
@@ -356,7 +360,7 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     const itemId = `pli_${"f".repeat(24)}`;
     const since = new Date().toISOString();
     const at = handedWaitDirectory(root, itemId, since);
-    await writeFile(join(root, "ps"), '#!/bin/sh\necho "Sat Dec  5 09:30:01 2026"\n', {
+    await writeFile(join(root, "ps"), '#!/bin/sh\necho "$4 Sat Dec  5 09:30:01 2026"\n', {
       mode: 0o700,
     });
     vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
@@ -365,9 +369,9 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     // A runner of an earlier version kept no start of its process; one that could not read it, null.
     for (const kept of [{}, { processStartedAt: null }]) {
       await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:30:00.400Z", ...kept });
-      expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
+      expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: true });
       await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:29:50.000Z", ...kept });
-      expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+      expect(await readOne(root, itemId, since)).toEqual({ exit: null, alive: false });
     }
   });
 
@@ -382,7 +386,7 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     onTestFinished(() => void child.kill("SIGKILL"));
     await new Promise((settle) => child.once("spawn", settle));
     const identity = { ...localProcessIdentity(), pid: child.pid! };
-    const read = () => readHandedRun(root, files.itemId, since);
+    const read = () => readOne(root, files.itemId, since);
     for (const back of [60_000, 3_600_000]) {
       // The runner ended, and the clock went back, before the process that has its number started.
       const runnerStart = new Date(Date.now() + back).toISOString();
@@ -400,6 +404,71 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     }
   });
 
+  it("asks `ps` once for every live runner and answers in the waits' order (pli_51f7663a)", async () => {
+    const root = await directory();
+    const since = new Date().toISOString();
+    const wait = (digit: string) => ({ itemId: `pli_${digit.repeat(24)}`, since });
+    const [live, ended, gone, reused] = [wait("1"), wait("2"), wait("3"), wait("4")];
+    const at = ({ itemId }: { itemId: string }) => handedWaitDirectory(root, itemId, since);
+    const self = { ...localProcessIdentity(), pid: process.pid };
+    const parent = { ...localProcessIdentity(), pid: process.ppid };
+    await writeJson(runnerPath(at(live)), {
+      identity: self,
+      processStartedAt: "2026-12-05T09:30:01.000Z",
+    });
+    const exit = { exitCode: 3, signal: null, endedAt: since, timedOut: false };
+    await writeJson(exitPath(at(ended)), exit);
+    // Its number runs, as the first process of a host always does, but its end is known.
+    await writeJson(runnerPath(at(ended)), { identity: { ...localProcessIdentity(), pid: 1 } });
+    await writeJson(runnerPath(at(reused)), {
+      identity: parent,
+      processStartedAt: "2026-12-05T09:30:01.000Z",
+    });
+    const asked = join(root, "asked");
+    await writeFile(
+      join(root, "ps"),
+      `#!/bin/sh
+echo "$@" >> "${asked}"
+echo "${process.ppid} Sat Dec  5 11:00:00 2026"
+echo "  ${process.pid} Sat Dec  5 09:30:01 2026"
+`,
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    expect(await readHandedRuns(root, [reused, gone, ended, live])).toEqual([
+      { exit: null, alive: false },
+      { exit: null, alive: false },
+      { exit, alive: false },
+      { exit: null, alive: true },
+    ]);
+    expect(await readFile(asked, "utf8")).toBe(
+      `-o pid=,lstart= -p ${process.ppid},${process.pid}\n`,
+    );
+  });
+
+  it("reads an exit its runner wrote just before it was found gone", async () => {
+    const root = await directory();
+    const itemId = `pli_${"8".repeat(24)}`;
+    const since = new Date().toISOString();
+    const at = handedWaitDirectory(root, itemId, since);
+    const processStartedAt = "2026-12-05T09:30:01.000Z";
+    await writeJson(runnerPath(at), { identity: localProcessIdentity(), processStartedAt });
+    const exit = { exitCode: 0, signal: null, endedAt: since, timedOut: false };
+    // The exit comes while `ps` answers, and the number then belongs to a later process.
+    await writeFile(
+      join(root, "ps"),
+      `#!/bin/sh
+echo '${JSON.stringify(exit)}' > "${exitPath(at)}"
+echo "$4 Sat Dec  5 11:00:00 2026"
+`,
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    expect(await readOne(root, itemId, since)).toEqual({ exit, alive: false });
+  });
+
   it("does not know or signal a runner whose start `ps` does not give", async () => {
     const root = await directory();
     const files = { itemId: `pli_${"9".repeat(24)}`, sinceMs: Date.now() };
@@ -415,7 +484,7 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     await writeFile(join(root, "ps"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
     vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
     onTestFinished(() => void vi.unstubAllEnvs());
-    expect(await readHandedRun(root, files.itemId, since)).toEqual({ exit: null, alive: null });
+    expect(await readOne(root, files.itemId, since)).toEqual({ exit: null, alive: null });
     expect(await stopHandedRunner(root, files)).toBe("not_signalled");
   });
 
