@@ -24,6 +24,7 @@ import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
+import { type Placed, usePlacement } from "./placement";
 import { estimatedRowHeight } from "./row-estimate";
 import { useRowKeys } from "./row-keys";
 import { type RowRooms, rowRooms } from "./row-marks";
@@ -73,8 +74,8 @@ interface ListInput<W extends ShownWindow> {
   dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
-  /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
-  arriving: boolean;
+  /** Whether the sessions it opens with are still being read. */
+  opening: boolean;
   /** Notes how far each write moves the scroll, for the record of the view's moves. */
   writes: ReturnType<typeof useViewMoves>["writes"];
   /** Notes each judgment of whether the view stands at the end, for the same record. */
@@ -114,7 +115,9 @@ interface ListView {
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
-  placed: "now" | "arrive" | null;
+  /** Whether and how the list shows, and what marks its scroller until then (`usePlacement`). */
+  placed: Placed;
+  arrival: ReturnType<typeof usePlacement>["arrival"];
   /** Goes to the end, once `showLatest` shows the newest page where the window ends before it. */
   follow: (showLatest: ShowLatest) => void;
   /** Brings the row of an item to the view's middle, if the list has it. */
@@ -235,7 +238,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     else
       input.stands(rests ? edgesInView(virtualizer, mounted, shown, input.dock.current) : "moving");
   });
-  const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
+  const awaited = input.opening || items.length > 0;
+  const placement = usePlacement({ awaited, hasRows: count > 0, settled }, input.continues);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
   const rows = [...landing.rows, ...mounted];
   const lies = (index: number) => rowLies(index, range, OVERSCAN_ROWS, told);
@@ -256,7 +260,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
       start !== undefined && lies(index) === "flow" && start >= (virtualizer.scrollOffset ?? 0),
     marks: (index) => rooms.marks(index + behind),
     live,
-    placed,
+    ...placement,
     follow,
     showItem: (itemId) => {
       const index = shown.findIndex((item) => item.itemId === itemId);
@@ -331,31 +335,4 @@ function useJump(
     jumping.current = showLatest;
     setJumps((jumped) => jumped + 1);
   }, []);
-}
-
-/**
- * When the list first shows: once it has settled at its end, so no frame shows its rows on the way
- * there; it then fades in. A list placed while its view still arrives shows at once, and fades with
- * it alone. One that continues a list already on screen, such as new work's first message, shows in
- * the commit that first has its rows.
- */
-function usePlacement(
-  hasItems: boolean,
-  settled: boolean,
-  continues: boolean,
-  arriving: boolean,
-): "now" | "arrive" | null {
-  const [placed, setPlaced] = useState<"now" | "arrive" | null>(null);
-  // `lervo:` marks time each step of opening a conversation for the interface harness.
-  useLayoutEffect(() => {
-    if (hasItems) performance.mark("lervo:conversation-rows");
-  }, [hasItems]);
-  useLayoutEffect(() => {
-    if (placed !== null || !hasItems || !(continues || settled)) return;
-    performance.mark("lervo:conversation-placed");
-    // Placed after its mark above; placing it during render would skip that mark.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPlaced(continues || arriving ? "now" : "arrive");
-  }, [placed, hasItems, settled, continues, arriving]);
-  return placed;
 }
