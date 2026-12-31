@@ -88,3 +88,18 @@ it("stops regenerating after the bounded number of stale contexts", async () => 
     ),
   ).rejects.toMatchObject({ code: "review_context_stale" });
 });
+
+it("keeps a normalization review whose stored context changed, because it no longer binds any", async () => {
+  // ADR-1186: an obligation an earlier release left behind still carries the context it was sent.
+  const { f, state, host } = await waitingReview("docs/knowledge/context.md");
+  const { canonicalBatch, ...stageData } = state.stageData as {
+    canonicalBatch: { context: { path: string; contentHash: string }[] };
+  };
+  const reviewed = {
+    ...state,
+    stageData: { ...stageData, normalizationReview: { context: canonicalBatch.context } },
+  };
+  await writeFile(resolve(f.root, "docs/knowledge/context.md"), "# Context\n\nRewritten.\n");
+  await expect(host.assertCurrent(reviewed)).resolves.toBeUndefined();
+  expect(await host.prepareStage!("normalization_apply", reviewed)).toBeNull();
+});

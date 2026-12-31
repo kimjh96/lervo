@@ -11,6 +11,7 @@ Amended by: [ADR-0894](../maintenance/cycle-observation/0894-wait-for-git-withou
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 Amended by: [ADR-0715](../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the repository observation outlives its cycle, for at most 30 minutes)
 Amended by: [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, a failed normalization review ends only its turn)
+Amended by: [ADR-1186](normalization/1186-send-the-normalization-review-only-the-source-and-the-rewrite.md) (a normalization review binds no context, so it is not regenerated)
 
 ## Context
 

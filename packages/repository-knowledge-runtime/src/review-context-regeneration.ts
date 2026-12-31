@@ -26,14 +26,6 @@ const REGENERATION: Partial<
     nextStage: "assessment",
     clear: { canonicalBatch: null, canonicalApproval: null },
   },
-  normalization_review: {
-    nextStage: "normalization_generation",
-    clear: {
-      normalizationBatch: null,
-      normalizationReview: null,
-      normalizationAcceptedCandidateId: null,
-    },
-  },
 };
 
 export function staleReviewContext(error: unknown): boolean {
