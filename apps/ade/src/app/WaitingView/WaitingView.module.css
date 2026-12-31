@@ -1,0 +1,13 @@
+/* The words stand in the middle of the main area, the strip above them included, and never move: the
+   conversation comes over them as they leave. */
+.words {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  margin: 0;
+  margin-block-start: calc(-1 * var(--layout-header-height));
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  pointer-events: none;
+}

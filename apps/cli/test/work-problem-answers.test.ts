@@ -67,8 +67,8 @@ describe("what Git says of the approvals after a problem (pli_d1b5974c)", () => 
     const answers = await readProblemAnswers(empty, [
       { problem: found, approved: [fix], result: fix },
     ]);
-    expect([answers.newer.size, answers.landed.size]).toEqual([0, 1]);
-    expect(answers.landed.get(fix)).toEqual([]);
+    expect([answers.newer.size, answers.landed.covering.size]).toEqual([0, 1]);
+    expect(answers.landed.covering.get(fix)).toEqual([]);
   });
 
   it("reads what the work's result landed when no approval is newer", async () => {
@@ -79,7 +79,7 @@ describe("what Git says of the approvals after a problem (pli_d1b5974c)", () => 
     const result = await runGit(root, ["rev-parse", "HEAD"]);
     const read = (approved: string) =>
       readProblemAnswers(root, [{ problem: found, approved: [approved], result }]);
-    expect((await read(early)).landed.get(result)).toContain(early);
-    expect((await read(late)).landed.size).toBe(0);
+    expect((await read(early)).landed.covering.get(result)).toContain(early);
+    expect((await read(late)).landed.covering.size).toBe(0);
   });
 });

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b9e9f7a285fb266ff2a63584"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Take a work result whose first approved commit had landed by an earlier merge, once another reviewer approved the rest."

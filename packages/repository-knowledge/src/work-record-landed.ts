@@ -3,7 +3,7 @@
 // the record's done-when itself. One its reviews do not approve gives each reviewer whose word holds
 // it a review of what landed (pli_78809554). The core reads Git; this decides from what it read.
 import { LERVO, sameParty, type WorkLedger, type WorkRecord } from "./work-record.js";
-import { unapprovedWords, type WorkLanded } from "./work-record-approval.js";
+import { NOTHING_LANDED, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import {
   type LandedFollows,
@@ -33,7 +33,6 @@ export interface LandingLook {
   readonly now: string;
 }
 
-const NOTHING_LANDED: WorkLanded = new Map();
 const NOTHING_ASKED: LandedFollows = new Map();
 
 /** The commit of a result the look judges: given, on the default branch, and not stopped. */

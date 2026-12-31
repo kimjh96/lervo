@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:154a98239fa9703d612f4b5c6a4a153f4baa6bd1a32839401082aa9e80f4dce2",
+      "contentHash": "sha256:14cff296f96785c1dfbc9e8d6a9862cf25f588f54d36a0dec8291a4bf981cf3d",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), an inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, older ids (ADR-1042), and wording (ADR-1161) are apart. Coverage is guarded before calls; same-snapshot mismatch is stale (ADR-0604), split layout judges big documents (ADR-0653), inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
       "disposition": "cohesive"
     },
     {
@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:5f081d3961d2c15c912b3e9f4e279333833abf329dc6e59c67536a56415a5022",
+      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"

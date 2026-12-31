@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 import { resolveProjectPaths } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
-import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
+import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
 import { loadConvergenceDelegation } from "./delegation.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -111,8 +111,8 @@ export async function syncedKnowledgeStoreView(
   )
     return null;
   const root = storage.paths.repositoryRoot;
-  const location = await withKnowledgeStoreAt(root, (knowledge) =>
-    syncedLocation(storage, knowledge, now),
+  const location = await withProcessCostScope("view_sync", () =>
+    withKnowledgeStoreAt(root, (knowledge) => syncedLocation(storage, knowledge, now)),
   );
   return { location, storage: knowledgeStoreViewStorage(storage, location) };
 }
@@ -137,7 +137,9 @@ async function syncedLocation(
         { location: existing, storage: knowledgeStoreViewStorage(storage, existing) },
         now(),
       );
-    await harvestKnowledgeStoreView({ location: existing, storage: knowledge, now });
+    await withProcessCostScope("harvest", () =>
+      harvestKnowledgeStoreView({ location: existing, storage: knowledge, now }),
+    );
   }
   return syncKnowledgeStoreView(root, knowledge);
 }
