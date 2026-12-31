@@ -524,6 +524,7 @@ export {
   takenActionsLine,
   writtenFilesLine,
 } from "./knowledge-delivery-lines.js";
+export { deliverLeftOutRules } from "./knowledge-left-out-rules.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";

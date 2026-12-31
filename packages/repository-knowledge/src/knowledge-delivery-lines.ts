@@ -15,14 +15,19 @@ export function titleLine(rule: KnowledgeRuleProfile): string {
   return `- ${rule.title} (${state}) · ${showCommand(rule.ruleId)}`;
 }
 
-/** The line for rules left out for space, and how many of them, from the first, it names by ID. */
+/**
+ * The line for rules left out for space, and how many of them, from the first, it names by ID. A
+ * tool call's come by themselves in the answers that follow (`comesLater`, ADR-1196).
+ */
 export function omittedLine(
   ruleIds: readonly string[],
   room: number,
+  comesLater: boolean,
 ): { text: string; named: number } {
   if (ruleIds.length === 0) return { text: "", named: 0 };
-  const head =
-    "Also applies, not shown for space; read each with `lervo knowledge rules show <rule-id>`: ";
+  const head = comesLater
+    ? "Also applies; each comes in full later in this answer or with a later tool call. Read one now with `lervo knowledge rules show <rule-id>`: "
+    : "Also applies, not shown for space; read each with `lervo knowledge rules show <rule-id>`: ";
   let listed = ruleIds.length;
   for (; listed > 0; listed -= 1) {
     const rest = ruleIds.length - listed;

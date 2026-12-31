@@ -96,6 +96,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState,
    */
   governingToldPaths?: string[];
   /**
+   * Rules a read of this context named only, for space, the first left out first; a later answer
+   * brings them whole (ADR-1196). Forgotten when the context is emptied.
+   */
+  rulesLeftOut?: string[];
+  /**
    * How many times a file's documents had no room in the answer to a call on it (ADR-1022). Kept
    * when the context is emptied, since it counts the session and not what the context holds.
    */
@@ -138,6 +143,11 @@ export interface KnowledgeSessionBaseline {
 export const MAXIMUM_WRITTEN_PATHS = 64;
 /** Files kept as told about their canonical documents; an older one is told about again. */
 export const MAXIMUM_GOVERNING_TOLD_PATHS = 128;
+/**
+ * Rules kept as left out by a read; past it the oldest wait for a call their scope matches. The
+ * longest wait counted on 2026-12-31 was 36.
+ */
+export const MAXIMUM_RULES_LEFT_OUT = 128;
 /** Memory remembered from earlier contexts; an older one comes again as if never given. */
 export const MAXIMUM_MEMORY_GIVEN_BEFORE = 128;
 
@@ -197,7 +207,7 @@ function withListChanges(
 }
 
 /** The lists that hooks which run at once each add their own entries to. */
-const SHARED_LISTS = ["writtenPaths", "governingToldPaths"] as const;
+const SHARED_LISTS = ["writtenPaths", "governingToldPaths", "rulesLeftOut"] as const;
 
 /**
  * `current` with only what one hook changed between `before` and `after`. The rest of `current` is
@@ -264,6 +274,7 @@ export function emptiedKnowledgeSession(
     everyReplyRecorded: _ending,
     launchRules: _launch,
     governingToldPaths: _told,
+    rulesLeftOut: _leftOut,
     unprovenWrites,
     lastWrittenPaths,
     ...kept

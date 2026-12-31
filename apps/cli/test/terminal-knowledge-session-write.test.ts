@@ -102,6 +102,7 @@ it("reads back a state whose lists are all full", async () => {
       writtenPaths: paths,
       lastWrittenPaths: paths,
       governingToldPaths: paths,
+      rulesLeftOut: Object.keys(marks(beyondEveryBound)),
     }),
   );
   await write(full);

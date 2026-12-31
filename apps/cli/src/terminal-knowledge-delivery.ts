@@ -43,7 +43,7 @@ import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
-import { governingDocumentsNotice } from "./terminal-governing-documents.js";
+import { answerRemainder } from "./terminal-answer-remainder.js";
 import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
@@ -195,25 +195,6 @@ function openDeliveryStore(input: TerminalKnowledgeDeliveryInput) {
   );
 }
 
-/** The documents that name the calls' files, in the room left after the texts said `before`. */
-function governingStep(
-  room: TerminalKnowledgeDeliveryInput,
-  triggers: readonly KnowledgeDeliveryTrigger[],
-  session: TerminalKnowledgeSession,
-  before: readonly string[],
-) {
-  return step("governing_documents", () =>
-    governingDocumentsNotice({
-      evidenceRoot: room.evidenceRoot,
-      executionRoot: room.executionRoot,
-      triggers,
-      session,
-      characterLimit: room.governingCharacterLimit ?? room.characterLimit,
-      before,
-    }),
-  );
-}
-
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -336,8 +317,6 @@ export async function deliverTerminalKnowledge(
     for (const { call, delivery } of chosen)
       session = await step("record", () => record({ session, ...delivery }, call));
     session = await step("record_ending", () => recordEnding(session, denied ? "deny" : "context"));
-    // The next answer's ending is recorded again, since this one's may not be on record.
-    if (missed.delivery) session = withoutRecordedEnding(session);
     session = shell.after(session, {
       denied,
       writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
@@ -362,17 +341,23 @@ export async function deliverTerminalKnowledge(
     // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
     // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
     const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
-    const governing = denied
+    const remainder = denied
       ? null
-      : await governingStep(room, triggers, session, [...texts, ...after]);
-    if (governing !== null) session = governing.session;
+      : await answerRemainder({
+          ...{ room, triggers, rules, session, chosen, versionLine, record },
+          before: [...texts, ...after],
+          ending: recordNotices,
+        });
+    if (remainder !== null) session = remainder.session;
+    // The next answer's ending is recorded again, since this one's may not be on record.
+    if (missed.delivery) session = withoutRecordedEnding(session);
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     if (!answering()) await kept.keepAdjusted();
     else await keepMarks(kept, session, denied ? null : launched, input.holdMark);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) texts.push(launched.notice);
-    if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
+    if (remainder !== null && answering()) texts.push(...remainder.texts);
     // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
     texts.push(...recordNotices);
     if (missed.delivery) texts.push(DELIVERY_UNRECORDED_NOTICE);
