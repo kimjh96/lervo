@@ -22,6 +22,8 @@ export const SILENCE_LIMIT_MS = SILENCE_LIMIT_HOURS * 3_600_000;
 const FAILED_RUNS = new Set(["failure", "timed_out", "startup_failure"]);
 /** GitHub's conclusion of a run that something cancelled. */
 export const CANCELLED_RUN = "cancelled";
+/** GitHub's conclusion of a run whose jobs all passed. */
+export const PASSED_RUN = "success";
 /** GitHub's status of a run none of whose jobs goes on. */
 export const RUN_ENDED = "completed";
 

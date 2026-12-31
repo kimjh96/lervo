@@ -6,7 +6,7 @@ import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
-import { CANCELLED_RUN, RUN_ENDED, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
+import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
 
 /**
  * What the push runs say: `passed` clears `main`; `repaired` means it was broken and passed later;
@@ -20,7 +20,7 @@ export const MAIN_STATE = {
   unverified: "unverified",
 };
 
-const succeeded = ({ status, conclusion }) => status === RUN_ENDED && conclusion === "success";
+const succeeded = ({ status, conclusion }) => status === RUN_ENDED && conclusion === PASSED_RUN;
 /**
  * A newer push stops the run of an older one, which then gives no verdict (ADR-1044). Neither does a
  * pass without the whole suite: the test that failed in a landing may be broken on `main` all the

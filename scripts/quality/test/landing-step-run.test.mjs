@@ -49,7 +49,11 @@ async function scene({ endsAfter = 0, ...options } = {}) {
     }
     if (kind === "runs") return { workflow_runs: runs.get(workflow) ?? [] };
     if (path.endsWith("/commits/main"))
-      return { sha: `m${main.length}`, parents: [{ sha: "before" }] };
+      return {
+        sha: `m${main.length}`,
+        parents: [{ sha: "before" }],
+        commit: { committer: { date: new Date() } },
+      };
     if (path.endsWith("/pulls"))
       return main.length > 0 ? [{ number: 9, merge_commit_sha: `m${main.length}` }] : [];
     if (path.endsWith("/pulls/9")) return { merged_by: { login: ACTIONS_LOGIN } };

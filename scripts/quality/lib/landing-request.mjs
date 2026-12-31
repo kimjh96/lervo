@@ -20,7 +20,7 @@ import {
   urgentDescription,
 } from "./landing-queue.mjs";
 import { MERGEABLE } from "./landing-step.mjs";
-import { CANCELLED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
+import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 
 /** A landing takes about as long as one Code quality run, so a look every two minutes is enough. */
 const LOOK_MS = 120_000;
@@ -76,7 +76,7 @@ async function brokenSteps(github) {
     .slice(0, FAILED_STEPS_LIMIT);
   const broken =
     ended.length === FAILED_STEPS_LIMIT &&
-    ended.every(({ conclusion }) => conclusion !== "success");
+    ended.every(({ conclusion }) => conclusion !== PASSED_RUN);
   return broken ? ended[0].html_url : null;
 }
 
