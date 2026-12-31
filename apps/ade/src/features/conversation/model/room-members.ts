@@ -287,9 +287,9 @@ export class RoomMembers {
       // A live page after a refused attach: the session started between the two.
       if (landing.page.stored !== true && this.attaches.isRefused(sessionId))
         this.again.add(sessionId);
-      this.settle(member, ran && !ended);
+      this.settle(sessionId, ran && !ended);
     } catch (failure) {
-      this.settle(member, ran && !ended);
+      this.settle(sessionId, ran && !ended);
       // Read once more right after, the lane still waits for its page.
       if (!this.again.has(sessionId)) this.lanes.read(sessionId);
       const code = failureCode(failure);
@@ -304,13 +304,11 @@ export class RoomMembers {
   }
 
   /**
-   * Notes, as a read ends, whether the member is attached and read once more right after
-   * (`unattached`). A lane that closed or was replaced meanwhile listens for no refusal.
+   * Notes, as a read ends, whether the session is attached and read once more right after
+   * (`unattached`). A lane that closed or was replaced meanwhile has let its attach go already.
    */
-  private settle(member: RoomMember, ran: boolean): void {
-    const { sessionId } = member;
-    if (!this.isFollowed(member)) this.attaches.drop(sessionId);
-    else if (this.unattached(sessionId, ran)) this.again.add(sessionId);
+  private settle(sessionId: string, ran: boolean): void {
+    if (this.unattached(sessionId, ran)) this.again.add(sessionId);
   }
 
   /**
