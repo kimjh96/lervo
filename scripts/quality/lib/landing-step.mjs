@@ -3,6 +3,7 @@
 // same branch, which only one can create. When two landings open anyway, the lower number stays.
 import { endAlone, settleSetAside } from "./landing-alone.mjs";
 import { LandingGitError } from "./landing-git-merge.mjs";
+import { settleEarly } from "./landing-early.mjs";
 import { nextBatch } from "./landing-order.mjs";
 import { landingBranch, limitAfterFailure, mainMayBeRed } from "./landing-queue.mjs";
 import { headWaitsLine, leftQueueDescription } from "./landing-notices.mjs";
@@ -170,14 +171,18 @@ export async function landingStep({
   log = () => {},
   now = Date.now,
 }) {
-  const { requests, landings } = queue;
+  const { requests: asked, landings } = queue;
+  const requests = asked.filter(({ awaitsPass }) => !awaitsPass);
+  // A red `main` fails the checks of every head on it, so their end says nothing until it is repaired.
+  if (requests.length < asked.length && !mainMayBeRed(readMainRed()))
+    await settleEarly({ github, early: asked.filter((entry) => entry.awaitsPass), now: now() });
   const [landing, ...later] = landings;
   for (const duplicate of later) await github.close(duplicate);
   if (landing) {
     const step = await advance({ github, landing, requests, readMainRed, now });
     return { step, landing: landing.number };
   }
-  if (requests.length === 0) return { step: "empty" };
+  if (requests.length === 0) return { step: asked.length === 0 ? "empty" : "awaits_pass" };
   // A fix for a red `main` merges on its own pass; nothing else can pass until then.
   if (mainMayBeRed(readMainRed())) return { step: "main_red" };
   const isSetAside = ({ awaitsMain }) => awaitsMain !== undefined;

@@ -43,10 +43,7 @@ async function refusalOf({ github, readApproval, number, head, review, urgent, l
     return landingOutcome("notOpen", { number });
   if (pullRequest.head.sha !== head)
     return landingOutcome("headMoved", { number, now: pullRequest.head.sha });
-  const unapproved = approvalRefusal({ readApproval, head, review, log });
-  if (unapproved) return unapproved;
-  if (!(await github.passed(head))) return landingOutcome("notPassed", { head });
-  return null;
+  return approvalRefusal({ readApproval, head, review, log });
 }
 
 /**
@@ -90,8 +87,14 @@ export function landingTurns({ github, readApproval, template, readMainRed, log,
       // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
       // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.
       const standing = parseRequest(await github.landingStatus(head));
+      // The head may be asked for while its own checks still run (ADR-1190).
+      const awaitsPass = !(await github.passed(head));
       if (urgent) await github.markUrgent(head, urgentDescription(urgent));
-      await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
+      await github.writeStatus(
+        head,
+        "pending",
+        requestDescription({ ...standing, review, awaitsPass }),
+      );
       const heard = standing?.awaitsMain;
       if (heard !== undefined) {
         const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });

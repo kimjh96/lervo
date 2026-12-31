@@ -22,7 +22,7 @@ export const OPENING_WINDOW_MS = 600_000;
 
 const WORK_RECORD = /^pli_[0-9a-f]{24}$/u;
 const REQUEST =
-  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?$/u;
+  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?( awaits-pass)?$/u;
 
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
 
@@ -51,21 +51,23 @@ export function isUrgent(status) {
 /**
  * The status description of a request. `limit` is the most heads its next landing may join, and
  * `awaitsMain` the landing it failed in alone while nobody knew whether `main` was the cause.
+ * `awaitsPass` says that the head was asked for before its own checks passed (ADR-1190).
  */
-export function requestDescription({ review, limit, awaitsMain }) {
+export function requestDescription({ review, limit, awaitsMain, awaitsPass }) {
   const part = (name, value) => (value === undefined ? "" : ` ${name}=${value}`);
-  return `requested review=${review}${part("limit", limit)}${part("awaits-main", awaitsMain)}`;
+  return `requested review=${review}${part("limit", limit)}${part("awaits-main", awaitsMain)}${awaitsPass ? " awaits-pass" : ""}`;
 }
 
 /** The request a commit status makes, or null when the status asks for nothing. */
 export function parseRequest(status) {
   if (String(status?.state).toLowerCase() !== "pending") return null;
-  const [, review, limit, awaitsMain] = REQUEST.exec(status.description ?? "") ?? [];
+  const [, review, limit, awaitsMain, awaitsPass] = REQUEST.exec(status.description ?? "") ?? [];
   if (!review) return null;
   return {
     review,
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(awaitsMain === undefined ? {} : { awaitsMain: Number(awaitsMain) }),
+    ...(awaitsPass === undefined ? {} : { awaitsPass: true }),
   };
 }
 
