@@ -28,13 +28,24 @@ export interface LocalBaseMove {
   at: string;
 }
 
-/** A move that began and is not known to have ended. */
+/** Why a move that was cut could not be ended yet. */
+export type LocalBaseMoveObstacle =
+  /** A file of the move holds something that Git did not write there. */
+  | "edited"
+  /** The commit it was going to is gone. */
+  | "target_missing"
+  /** The one file that differs is too large to tell whether Git was cut in it. */
+  | "file_too_large";
+
+/** A move that began and gave no answer, so Git may have written some of its files. */
 export interface LocalBaseBegunMove {
   from: string;
   to: string;
   replayed: number;
   rewritten: boolean;
   at: string;
+  /** What stopped the last try to end it. */
+  obstacle?: LocalBaseMoveObstacle;
 }
 
 /** The private record attention reads: the current hold, the last rewrite, and its acknowledgement. */
@@ -52,6 +63,11 @@ const HOLD_REASONS: readonly LocalBaseHoldReason[] = [
   "replay_conflict",
   "local_changes",
   "fetch_failed",
+];
+const MOVE_OBSTACLES: readonly LocalBaseMoveObstacle[] = [
+  "edited",
+  "target_missing",
+  "file_too_large",
 ];
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
@@ -88,7 +104,8 @@ export async function readLocalBaseRecord(root: string): Promise<LocalBaseRecord
     COMMIT.test(begun.to) &&
     Number.isInteger(begun.replayed) &&
     typeof begun.rewritten === "boolean" &&
-    Number.isFinite(Date.parse(begun.at))
+    Number.isFinite(Date.parse(begun.at)) &&
+    (begun.obstacle === undefined || MOVE_OBSTACLES.includes(begun.obstacle))
       ? { begunMove: begun }
       : {}),
   };

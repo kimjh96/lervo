@@ -17,13 +17,14 @@ A stop is not the only way there. A power loss does the same, and so does the li
 
 ## Decision
 
-1. **A move is written down before Git may write a file.** `.lervo/state/knowledge/local-base.json` gets `begunMove: {from, to, replayed, rewritten, at}`. It goes when the branch moved, or is current. While the branch stays, it stays too, because a refusal and a cut look the same from outside. An older version ignores the field and drops it at its next write.
-2. **The next cycle ends the begun move first**, to its own target, and only then follows the remote. This applies while the branch still stands at `from`. Every file Git wrote then holds exactly the target's content, which ADR-0610 already lets pass. When the begun move cannot end, because someone edited one of its files, the branch is judged against the remote as before, and the begun move is kept.
-3. **A missing file is no edit.** Git writes it again by itself, and has always done so in a plain move.
-4. **A file that holds only the beginning of its new content is removed, so that Git writes it whole.** Git writes one file at a time, so this holds only when it is the single path of the move that has neither side's content. All its bytes are in the target commit.
-5. **The index lock of the Git that was cut is removed.** A killed Git leaves `index.lock`, and every later Git command that writes the index fails. Lervo removes the lock only when it was last written within the 120 seconds that Git may run after `at`, and only 10 minutes after `at`. Until then the cycle waits and records no hold.
-6. **Git that was stopped is not Git that refused.** Without an exit code the cycle fails and says so, instead of recording `local_changes`.
-7. **The index is refreshed before a move.** `reset --keep` compares file times, not content. After a move over files with the same content, their index entries carry no times, so the next move was refused on a clean checkout until something else refreshed the index.
+1. **A move is written down before Git may write a file.** `.lervo/state/knowledge/local-base.json` gets `begunMove: {from, to, replayed, rewritten, at}`, where `at` is the time the move begins. An older version ignores the field and drops it at its next write.
+2. **Only a move without an answer stays written down.** When the cycle returns, Git moved the branch or refused, and the field goes. A refusal wrote nothing, so a file that differs then is somebody's edit. Git ends with the same exit code when it refuses and when it fails half way, for example on a full disk. So `git read-tree --dry-run -m -u` asks first whether the move is possible. A refusal there is the answer. A move that fails after it makes the cycle fail, and the field stays.
+3. **The next cycle ends the begun move first**, to its own target, and only then follows the remote. This applies while the branch still stands at `from`. Every file Git wrote then holds exactly the target's content, which ADR-0610 already lets pass. When the begun move cannot end, the branch is judged against the remote as before. The begun move is kept with its `obstacle`: `edited`, `target_missing`, or `file_too_large`.
+4. **A missing file is no edit.** Git writes it again by itself, and has always done so in a plain move.
+5. **A file that holds only the beginning of its new content is removed, so that Git writes it whole.** Git writes one file at a time, so this holds only when it is the single path of the move that has neither side's content, and when it was last written within the 120 seconds that Git may run after `at`. All its bytes are in the target commit.
+6. **The index lock of the Git that was cut is removed.** A killed Git leaves `index.lock`, and every later Git command that writes the index fails. Lervo removes the lock only when it was last written within the 120 seconds that Git may run after `at`, and only 10 minutes after `at`. Until then the cycle waits and records no hold.
+7. **Git that was stopped is not Git that refused.** Without an exit code the cycle fails and says so, instead of recording `local_changes`.
+8. **The index is refreshed before a move.** `reset --keep` compares file times, not content. After a move over files with the same content, their index entries carry no times, so the next move was refused on a clean checkout until something else refreshed the index.
 
 ## Alternatives rejected
 
@@ -33,11 +34,14 @@ A stop is not the only way there. A power loss does the same, and so does the li
 
 ## Privacy and failure meaning
 
-The new field holds two commit IDs, a count, a flag, and a time. A cycle in which Git was stopped reports its error. A cycle that waits for a lock reports nothing yet; the lock is at most 10 minutes old then.
+The new field holds two commit IDs, a count, a flag, a time, and a fixed word for what stands in its way. A cycle in which Git was stopped reports its error. A cycle that waits for a lock reports nothing yet; the lock is at most 10 minutes old then.
 
 ## Limits
 
 - **A checkout that was already stuck has no `begunMove`.** It is not freed by the update alone. On the owner's Mac there is one, and its target is known.
+- **Someone who shortens a file within 120 seconds after a cut can lose that edit**, when it is the only file that differs and still holds a beginning of the new content. The same holds for an edit between Git's answer and its first write.
+- **A begun move whose target the remote dropped by a forced push** still ends at that target. The branch then holds commits the remote does not have, and stays at `other_commits`.
+- **A file over 16 MiB that Git was cut in** is not removed, and the branch is held with `file_too_large`.
 - **A lock on the branch instead of the index is not removed.** Git holds it for the last moment of a move.
 - **Another program's lock can be taken for Git's own** when that program wrote it within 120 seconds after the move began and still needs it 10 minutes later.
 - **After a power loss a file can hold bytes that were never written**, such as zeros. That looks like an edit, and the branch is held.
@@ -45,5 +49,5 @@ The new field holds two commit IDs, a count, a flag, and a time. A cycle in whic
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/local-base-cut-move.test.ts` cuts a real Git with a signal while it writes a chosen file, and lets the remote change the same files again before the next cycle.
+- `packages/repository-knowledge-runtime/test/local-base-cut-move.test.ts` cuts a real Git with a signal while it writes a chosen file, and lets the remote change the same files again before the next cycle. It also lets Git refuse, and fail by itself after it wrote files, and looks at whose bytes stay.
 - `packages/repository-knowledge-runtime/test/local-base-same-content.test.ts` moves twice in a row, and past a file whose time alone changed.

@@ -4,8 +4,8 @@
 import { lstat, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { GIT_TIMEOUT_MS, localBaseGit } from "./local-base-git.js";
-import type { LocalBaseBegunMove } from "./local-base-record.js";
+import { GIT_TIMEOUT_MS, LocalBaseGitError, localBaseGit } from "./local-base-git.js";
+import type { LocalBaseBegunMove, LocalBaseMoveObstacle } from "./local-base-record.js";
 import { comparedChanges, holdsOther } from "./local-base-same-content.js";
 
 /** How long after a move began its Git has surely ended, also when the host did not stop it. */
@@ -16,6 +16,12 @@ const missing = (error: unknown): null => {
   if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
   throw error;
 };
+
+/** Whether `mtimeMs` is a time at which the Git of `begun` may have written. */
+function writtenByMove(begun: LocalBaseBegunMove, mtimeMs: number): boolean {
+  const began = Date.parse(begun.at);
+  return mtimeMs >= began && mtimeMs <= began + GIT_TIMEOUT_MS;
+}
 
 /**
  * Removes the index lock that the Git of `begun` left. A lock last written outside the time that Git
@@ -32,9 +38,8 @@ async function clearCutLock(
   );
   const found = await lstat(lock).catch(missing);
   if (found === null) return "clear";
-  const began = Date.parse(begun.at);
-  if (found.mtimeMs < began || found.mtimeMs > began + GIT_TIMEOUT_MS) return "clear";
-  if (Date.parse(at) < began + CUT_LOCK_REST_MS) return "waits";
+  if (!writtenByMove(begun, found.mtimeMs)) return "clear";
+  if (Date.parse(at) < Date.parse(begun.at) + CUT_LOCK_REST_MS) return "waits";
   await rm(lock, { force: true });
   return "clear";
 }
@@ -42,29 +47,47 @@ async function clearCutLock(
 /**
  * Removes the file Git was writing when it was cut: the only path of the move that holds neither
  * side's content, and holds just the beginning of what the move writes there. Git writes one file
- * at a time, so a second such path is an edit. Everything the file holds is in the target commit.
+ * at a time, so a second such path is an edit, and so is a file last written at another time.
+ * Everything the file holds is in the target commit.
  */
-async function removeCutFile(root: string, { from, to }: LocalBaseBegunMove): Promise<void> {
+async function removeCutFile(
+  root: string,
+  begun: LocalBaseBegunMove,
+): Promise<"clear" | "file_too_large"> {
+  const { from, to } = begun;
   const other = ((await comparedChanges(root, from, to)) ?? []).filter(holdsOther);
-  if (other.length !== 1) return;
+  if (other.length !== 1) return "clear";
   const { change, staged } = other[0]!;
-  if (staged !== undefined || !REGULAR_FILE_MODES.has(change.after.mode)) return;
-  const whole = await localBaseGit(root, ["cat-file", "--filters", `${to}:${change.path}`], {
-    encoding: "latin1",
-  });
+  if (staged !== undefined || !REGULAR_FILE_MODES.has(change.after.mode)) return "clear";
   const path = resolve(root, change.path);
   const found = await lstat(path).catch(missing);
-  if (found === null || !found.isFile() || found.size >= whole.length) return;
-  if (whole.startsWith(await readFile(path, "latin1"))) await rm(path);
+  if (found === null || !found.isFile() || !writtenByMove(begun, found.mtimeMs)) return "clear";
+  const whole = await localBaseGit(root, ["cat-file", "--filters", `${to}:${change.path}`], {
+    encoding: "latin1",
+  }).catch((error: unknown) => {
+    if (error instanceof LocalBaseGitError && error.overflowed) return null;
+    throw error;
+  });
+  if (whole === null) return "file_too_large";
+  if (found.size < whole.length && whole.startsWith(await readFile(path, "latin1"))) await rm(path);
+  return "clear";
 }
 
-/** Makes the checkout ready to end `begun`; `waits` when the Git that was cut may still run. */
+/**
+ * Makes the checkout ready to end `begun`. `waits` when the Git that was cut may still run, and
+ * otherwise what is known to stand in the way.
+ */
 export async function clearCutMove(
   root: string,
   begun: LocalBaseBegunMove,
   at: string,
-): Promise<"clear" | "waits"> {
+): Promise<"clear" | "waits" | Exclude<LocalBaseMoveObstacle, "edited">> {
   if ((await clearCutLock(root, begun, at)) === "waits") return "waits";
-  await removeCutFile(root, begun);
-  return "clear";
+  const target = await localBaseGit(root, ["cat-file", "-e", `${begun.to}^{commit}`]).catch(
+    (error: unknown) => {
+      if (error instanceof LocalBaseGitError && error.exitCode !== null) return null;
+      throw error;
+    },
+  );
+  return target === null ? "target_missing" : removeCutFile(root, begun);
 }

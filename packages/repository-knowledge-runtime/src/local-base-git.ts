@@ -14,6 +14,8 @@ export class LocalBaseGitError extends Error {
   constructor(
     readonly exitCode: number | null,
     options?: ErrorOptions,
+    /** Git was stopped because it wrote more than this module reads. */
+    readonly overflowed = false,
   ) {
     super("Keeping the base branch at its remote copy failed in Git.", options);
     this.name = "LocalBaseGitError";
@@ -52,6 +54,10 @@ export async function localBaseGit(
     return (await running).stdout;
   } catch (error) {
     const code = (error as { code?: unknown }).code;
-    throw new LocalBaseGitError(typeof code === "number" ? code : null, { cause: error });
+    throw new LocalBaseGitError(
+      typeof code === "number" ? code : null,
+      { cause: error },
+      code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+    );
   }
 }

@@ -50,17 +50,30 @@ async function behind(): Promise<Scene & { target: string }> {
   return { ...scene, target };
 }
 
-/** Runs one cycle whose Git gets `signal` when it comes to write `path` in the checkout itself. */
-async function cutCycle(checkout: string, signal: "TERM" | "KILL", path = CUT_AT) {
+/** Makes Git run `shell` when it comes to write `path` in the checkout itself. Returns the undo. */
+async function breakGit(checkout: string, shell: string, path = CUT_AT) {
   const attributes = join(checkout, ".git/info/attributes");
-  const cut = `if [ . -ef '${checkout}' ]; then kill -${signal} $PPID; sleep 1; else cat; fi`;
-  git(checkout, ["config", "filter.cut.smudge", cut]);
+  const smudge = `if [ . -ef '${checkout}' ]; then ${shell}; else cat; fi`;
+  git(checkout, ["config", "filter.cut.smudge", smudge]);
+  git(checkout, ["config", "filter.cut.clean", "cat"]);
+  git(checkout, ["config", "filter.cut.required", "true"]);
   await writeFile(attributes, `${path} filter=cut\n`);
+  return async () => {
+    await rm(attributes);
+    git(checkout, ["config", "--remove-section", "filter.cut"]);
+  };
+}
+
+/** Runs one cycle in which Git breaks off at `path` by `shell`. */
+async function brokenCycle(checkout: string, shell: string, path?: string) {
+  const mend = await breakGit(checkout, shell, path);
   await expect(alignAndRecordLocalBase(checkout, now())).rejects.toThrow();
-  await rm(attributes);
-  git(checkout, ["config", "--remove-section", "filter.cut"]);
+  await mend();
   expect((await readLocalBaseRecord(checkout)).begunMove).toBeDefined();
 }
+
+const cutCycle = (checkout: string, signal: "TERM" | "KILL", path?: string) =>
+  brokenCycle(checkout, `kill -${signal} $PPID; sleep 1`, path);
 
 const lockOf = (checkout: string) => join(checkout, ".git/index.lock");
 const locked = (checkout: string) =>
@@ -224,5 +237,133 @@ describe("a move of the base branch that was cut (ADR-1158)", () => {
       localBaseMove: expect.objectContaining({ from, to: head(), replayed: 1 }),
     });
     expect(git(checkout, ["status", "--porcelain"])).toBe("");
+  });
+
+  it("ends a move in which Git failed by itself after it wrote files", async () => {
+    const scene = await behind();
+    const { checkout } = scene;
+    await brokenCycle(checkout, "exit 1");
+    expect(await readFile(join(checkout, "f0.md"), "utf8")).toBe(text("f0.md", "two"));
+    const next = await publish(scene, "three");
+    await alignAndRecordLocalBase(checkout, now());
+    await expectFollows(scene, next, "three");
+  });
+
+  it("keeps a file that someone shortened after the time of the cut", async () => {
+    const scene = await behind();
+    const { checkout } = scene;
+    await cutCycle(checkout, "TERM");
+    const file = join(checkout, "f0.md");
+    await writeFile(file, "f0.md two\n");
+    const edited = new Date(Date.now() + 5 * 60_000);
+    await utimes(file, edited, edited);
+    await publish(scene, "three");
+    expect(await alignAndRecordLocalBase(checkout, later())).toMatchObject({
+      localBase: { reason: "local_changes" },
+      begunMove: { obstacle: "edited" },
+    });
+    expect(await readFile(file, "utf8")).toBe("f0.md two\n");
+  });
+
+  it("notes the time from which Git writes, not the cycle's", async () => {
+    const { checkout } = await behind();
+    const times = [1, 2].map((minutes) => new Date(Date.now() + minutes * 60_000).toISOString());
+    const clock = () => times.shift()!;
+    const writes = times[1];
+    await breakGit(checkout, "exit 1");
+    await expect(alignAndRecordLocalBase(checkout, now(), clock)).rejects.toThrow();
+    expect((await readLocalBaseRecord(checkout)).begunMove?.at).toBe(writes);
+  });
+
+  it("removes the lock of a Git that was killed before it wrote a file", async () => {
+    const scene = await behind();
+    const { checkout, target } = scene;
+    const mend = await breakGit(checkout, "cat");
+    const once = "if mkdir .git/killed; then kill -KILL $PPID; sleep 1; else cat; fi";
+    git(checkout, ["config", "filter.cut.clean", once]);
+    await utimes(join(checkout, CUT_AT), new Date(), new Date());
+    await expect(alignAndRecordLocalBase(checkout, now())).rejects.toThrow();
+    await mend();
+    expect(await locked(checkout)).toBe(true);
+    await alignAndRecordLocalBase(checkout, later());
+    await expectFollows(scene, target, "two");
+  });
+
+  it("judges the branch as always when the commit it was going to is gone", async () => {
+    const scene = await behind();
+    const { checkout, head } = scene;
+    const from = await commit(checkout, "lervo.md", "lervo\n", lervo);
+    await cutCycle(checkout, "TERM");
+    git(checkout, ["gc", "--quiet", "--prune=now"]);
+    await publish(scene, "three");
+    expect(await alignAndRecordLocalBase(checkout, now())).toMatchObject({
+      localBase: { reason: "local_changes", head: from },
+      begunMove: { obstacle: "target_missing" },
+    });
+    git(checkout, ["reset", "--quiet", "--hard"]);
+    git(checkout, ["clean", "--quiet", "--force"]);
+    expect(await alignAndRecordLocalBase(checkout, now())).not.toHaveProperty("begunMove");
+    expect(head()).not.toBe(from);
+  });
+
+  it("holds on a file too large to tell whether Git was cut in it", async () => {
+    const scene = await behind();
+    const { checkout, other } = scene;
+    const large = "x".repeat(17 * 1024 * 1024);
+    await publish(scene, "large", () => writeFile(join(other, "large.txt"), large));
+    await cutCycle(checkout, "TERM");
+    await writeFile(join(checkout, "large.txt"), "x");
+    expect(await alignAndRecordLocalBase(checkout, now())).toMatchObject({
+      localBase: { reason: "local_changes" },
+      begunMove: { obstacle: "file_too_large" },
+    });
+    expect(await readFile(join(checkout, "large.txt"), "utf8")).toBe("x");
+  });
+});
+
+describe("a move of the base branch that Git refused (ADR-1158)", () => {
+  it.each([
+    ["shortened", "f0.md", "f0.md two\n"],
+    ["emptied", "f0.md", ""],
+    ["began, untracked", "added.md", "add"],
+  ])("keeps a file that someone %s, and notes no begun move", async (_name, path, mine) => {
+    const scene = await behind();
+    const { checkout, head } = scene;
+    const from = head();
+    await writeFile(join(checkout, path), mine);
+    for (const at of [now(), now(), later()])
+      expect(await alignAndRecordLocalBase(checkout, at)).toEqual({
+        localBase: { reason: "local_changes", head: from, since: expect.any(String) },
+      });
+    expect(await readLocalBaseRecord(checkout)).not.toHaveProperty("begunMove");
+    expect(await readFile(join(checkout, path), "utf8")).toBe(mine);
+  });
+
+  it("does not go to the refused commit once the remote took it back", async () => {
+    const scene = await behind();
+    const { checkout, other } = scene;
+    await writeFile(join(checkout, "f0.md"), "mine\n");
+    await alignAndRecordLocalBase(checkout, now());
+    git(other, ["reset", "--quiet", "--hard", "HEAD~1"]);
+    git(other, ["push", "--quiet", "--force", "origin", "main"]);
+    const next = await publish(scene, "three");
+    git(checkout, ["checkout", "--quiet", "--", "f0.md"]);
+    await alignAndRecordLocalBase(checkout, now());
+    await expectFollows(scene, next, "three");
+  });
+
+  it("keeps an earlier cut move beside a refusal", async () => {
+    const scene = await behind();
+    const { checkout, target } = scene;
+    await cutCycle(checkout, "TERM");
+    const { begunMove } = await readLocalBaseRecord(checkout);
+    await appendFile(join(checkout, "f0.md"), "mine\n");
+    await publish(scene, "three");
+    await alignAndRecordLocalBase(checkout, later());
+    expect(begunMove?.to).toBe(target);
+    expect((await readLocalBaseRecord(checkout)).begunMove).toEqual({
+      ...begunMove,
+      obstacle: "edited",
+    });
   });
 });
