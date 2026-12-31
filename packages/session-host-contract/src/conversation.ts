@@ -115,6 +115,9 @@ export const toolActivityItemSchema = {
   },
 } as const;
 
+/** The code of a `conversation.range` the index cannot answer, as from an item it does not hold. */
+export const RANGE_INVALID = "range_invalid";
+
 /** The notice where the agent stopped: a turn ends there, whatever came between. */
 export const TURN_ENDED = "turn_ended";
 

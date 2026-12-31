@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { namedChanges, roomView } from "../src/features/conversation/model/room";
+import { rowIn, rowOf } from "../src/features/conversation/model/row-names";
 
 function item(itemId: string, at: number, content: Partial<ConversationItem>): ConversationItem {
   return { itemId, createdAtMs: at, state: "complete", ...content } as ConversationItem;
@@ -42,6 +43,29 @@ describe("the changes of speaker that show a line", () => {
     expect([...namedChanges(view, [])]).toEqual(["i2"]);
     expect([...namedChanges(view, ["agt_arin"])]).toEqual(["ses_arin:i1", "i2"]);
     expect([...namedChanges(view, ["agt_lead", "agt_arin"])]).toEqual([...view.changes]);
+  });
+});
+
+// Three rows had one name, so the list gave them one key and one height (Eren, pli_f9e1fa7c).
+describe("the rows of sessions whose index moved", () => {
+  const moved = (at: number) => ({
+    items: [rowIn(1, said("i5", at, "Read."))],
+    hasEarlier: false,
+    hasLater: false,
+  });
+  const lane = (name: string, at: number) => ({
+    agentId: `agt_${name}`,
+    sessionId: `ses_${name}`,
+    window: moved(at),
+  });
+
+  it("each have a name of their own", () => {
+    const view = roomView(moved(1000), "agt_lead", [lane("arin", 2000), lane("bora", 3000)]);
+    expect(view.window.items.map(rowOf)).toEqual([
+      "moved1:i5",
+      "ses_arin:moved1:i5",
+      "ses_bora:moved1:i5",
+    ]);
   });
 });
 
