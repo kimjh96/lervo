@@ -29,13 +29,15 @@ export interface ReservedFreshnessTurn {
   ended(entries: readonly PrioritizedDocumentFreshnessFinding[], othersWait: boolean): void;
   /** How many documents the turn took so far. */
   taken(): number;
+  /** Whether a finding may wait that the turn did not take; true until a cycle has looked. */
   othersWait(): boolean;
 }
 
 export function reservedFreshnessTurn(): ReservedFreshnessTurn {
   let kept: DocumentFreshnessObservation | undefined;
   const taken = new Set<string>();
-  let othersWait = false;
+  // Until a cycle of the turn has looked, a review left by an earlier turn may stand before others.
+  let othersWait = true;
   return {
     async observation(observe, candidates) {
       if (kept === undefined) return (kept = await observe());

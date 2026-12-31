@@ -25,7 +25,7 @@ ADR-1025 refused more findings in a turn because "the first finding would still 
 
 ## Decision
 
-1. **A reserved turn starts the next finding once the one before needs nothing more.** Each cycle still admits one. A review that is due comes before any new finding, so the calls settle some instead of starting many.
+1. **A reserved turn starts the next finding once the one before needs nothing more.** Each cycle still admits one. A review that is due comes before any new finding, so the calls settle some instead of starting many. A turn that begins with a review an earlier turn left goes on in the same way.
 2. **It starts one only when the calls left could settle the smallest finding**, one call to ask and one to review or cross-check. The bound of eight calls stays.
 3. **All cycles of a turn work from one observation.** Reading the repository is the longest part of a turn. A finding that settled is left out of it, and a document has one place in a turn. What a request carries, and what its answer is bound to, is still read when it is asked, so a source that moved after the observation is asked about as it is then.
 4. **Every existing bound holds between two findings.** The turn ends when the slot must be given up (ADR-0982), when the day cannot pay another candidate, when a call was put off, or when a cycle got nowhere.
@@ -63,7 +63,7 @@ This is a reckoning, not a measurement.
 - Three findings settle in one turn with six calls and one observation, for edits and for "no change", and both calls about a document come before the next document.
 - With three calls the turn settles one finding and does not start the second.
 - It starts none when it must give way, when a call was put off, or when the day cannot pay.
-- It goes on after an answer that was refused without a call.
+- It goes on after an answer that was refused without a call, and after a review that an earlier turn left.
 - A source that changes after the observation is asked about with its new content.
 
 Not shown: how many findings an installed turn settles, and whether the backlog falls. After one installed day the counts of the table above are read again, with the tokens, the share of answers that a cross-check refused, and each repository's wait for the slot.

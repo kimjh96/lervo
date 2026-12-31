@@ -320,6 +320,23 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
     expect([await states(), await calls()]).toEqual([["rejected", "rejected"], 2]);
   });
 
+  it(
+    "goes on from the review that an earlier turn left to the findings behind it",
+    { timeout: 240_000 },
+    async () => {
+      const { turn, states, calls } = await changedParts(["first", "second", "third"]);
+      expect(await turn({ mustYield: async () => true })).toMatchObject({
+        result: { admittedCount: 1, verifiedCount: 0, reviewDue: true },
+      });
+      observed.times = 0;
+      expect(await turn()).toMatchObject({
+        result: { admittedCount: 2, verifiedCount: 3, deferred: null, reviewDue: false },
+      });
+      expect(observed.times).toBe(1);
+      expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
+
   it("starts no finding that the calls left could not settle", { timeout: 240_000 }, async () => {
     const { turn, states, calls } = await changedParts(["first", "second"]);
     expect(await turn({ calls: 3 })).toMatchObject({
