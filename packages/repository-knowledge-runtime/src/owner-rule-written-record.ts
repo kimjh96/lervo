@@ -81,15 +81,40 @@ export interface WrittenRecord {
   updatedAt: string;
 }
 
-/** A checkout first seen: what it already held was not written while Lervo looked. */
-export function firstWrittenRecord(checkout: string, head: string, now: Date): WrittenRecord {
+/** A commit a check has yet to claim. */
+const waitingCommit = (
+  { hash, previous, branch }: Pick<WrittenCommit, "hash" | "previous" | "branch">,
+  seenAt: string,
+): WrittenCommit => ({
+  hash,
+  previous,
+  branch,
+  state: "waiting",
+  seenAt,
+  attempts: 0,
+  unchecked: { files: 0, named: [] },
+  unread: false,
+  cleared: 0,
+  undecided: 0,
+});
+
+/**
+ * A checkout first seen: what it already held was not written while Lervo looked, except the
+ * `commits` made there since the session reached it, oldest first.
+ */
+export function firstWrittenRecord(
+  checkout: string,
+  head: string,
+  now: Date,
+  commits: readonly Pick<WrittenCommit, "hash" | "previous" | "branch">[] = [],
+): WrittenRecord {
   const at = now.toISOString();
   return {
     schemaVersion: 1,
     checkout,
     head,
     lookedAt: at,
-    commits: [],
+    commits: commits.map((commit) => waitingCommit(commit, at)),
     breaks: [],
     updatedAt: at,
   };
@@ -107,18 +132,7 @@ export function withNewCommits(
   const seen = new Set([record.head, ...record.commits.map(({ hash }) => hash)]);
   const added = commits
     .filter(({ hash }) => !seen.has(hash))
-    .map(({ hash, previous, branch }): WrittenCommit => ({
-      hash,
-      previous,
-      branch,
-      state: "waiting",
-      seenAt: at,
-      attempts: 0,
-      unchecked: { files: 0, named: [] },
-      unread: false,
-      cleared: 0,
-      undecided: 0,
-    }));
+    .map((commit) => waitingCommit(commit, at));
   return { ...listed, head, lookedAt: at, commits: [...record.commits, ...added], updatedAt: at };
 }
 

@@ -1,4 +1,14 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -31,6 +41,7 @@ import {
 } from "../src/written-send-back-delivery.js";
 import { writtenTextAtStop } from "../src/written-text-stop.js";
 import { toldBy } from "./hook-delivery-fixture.js";
+import { noteReachedCheckouts } from "../src/terminal-turn-reached-checkouts.js";
 import { storeCommandIo } from "./knowledge-store-command-fixture.js";
 import { git, write } from "./knowledge-store-fixture.js";
 import {
@@ -145,6 +156,133 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
       (await readWrittenRecord(root, root))!.commits.find(({ hash }) => hash === head)?.state;
     await expect.poll(last, { timeout: 5_000 }).toBe("done");
     await updateWrittenRecord(root, root, () => ({ record: null, result: null }), { waitMs: 2000 });
+  });
+
+  /** A repository no check has looked at, and another worktree of it. */
+  async function twoCheckouts() {
+    const root = await repository();
+    await commit(root, "first();");
+    return { root, other: (await movedTo(root)).executionRoot };
+  }
+  /** What the pre-tool hook notes of a command that commits in `directory`, from `from`. */
+  const noteCommitIn = (directory: string, from: string, by = session) =>
+    noteReachedCheckouts({
+      ...by,
+      workingDirectory: from,
+      calls: [{ kind: "action", action: "commit", directory }],
+      now: new Date(),
+    });
+  /** What it notes of a program that `by` runs from `from` and that names a file of `directory`. */
+  const notePassing = (directory: string, from: string, by: typeof session) =>
+    noteReachedCheckouts({
+      ...by,
+      workingDirectory: from,
+      calls: [{ kind: "write", paths: [resolve(directory, "src/a.ts")], possible: true }],
+      now: new Date(),
+    });
+  const passer = { ...session, providerSessionId: "session-2" };
+  const endTurnIn = async (cwd: string, looked = true, by = session) => {
+    const said: string[] = [];
+    const stderr = (line: string) => void said.push(line);
+    const io = { cwd, answer: () => undefined, stderr };
+    await writtenTextAtStop(io, by.provider, by.providerSessionId, openAsk, false);
+    // The check goes on after the answer; the test's folder is removed only once it has written.
+    if (looked)
+      await expect.poll(() => readWrittenRecord(cwd, cwd), { timeout: 5_000 }).not.toBeNull();
+    await updateWrittenRecord(cwd, cwd, () => ({ record: null, result: null }), { waitMs: 2_000 });
+    return said.join("");
+  };
+
+  it("judges what a command committed in a checkout no call ran in (ADR-1156)", async () => {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, root);
+    await commit(other, "wait(500);");
+    const head = git(other, "rev-parse", "HEAD").trim();
+    expect(await endTurnIn(root)).toBe("");
+    const checkout = await realpath(other);
+    const judged = async () => (await readWrittenRecord(root, checkout))?.commits;
+    await expect
+      .poll(judged, { timeout: 5_000 })
+      .toMatchObject([{ hash: head, state: "done", unread: false }]);
+    expect((await readWrittenRecord(root, checkout))!.breaks).toHaveLength(1);
+    expect(await writtenCheckoutsOf(root, session)).toEqual([checkout]);
+    await noteWrittenCheckout(root, session, checkout, { waitMs: 2_000 });
+  });
+
+  it("judges it too when the first call that runs there comes after the commit", async () => {
+    const { root, other } = await twoCheckouts();
+    await commit(other, "before();");
+    await setTimeout(1_100); // the log of HEAD keeps whole seconds
+    await noteCommitIn(other, root);
+    await commit(other, "wait(500);");
+    const head = git(other, "rev-parse", "HEAD").trim();
+    const checkout = await realpath(other);
+    const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
+    expect(await startWrittenCheck(roots, session, openAsk)).toBe("finished");
+    const kept = (await readWrittenRecord(root, checkout))!;
+    expect(kept.commits.map(({ hash }) => hash)).toEqual([head]);
+  });
+
+  /** `passer` ends its turn first after `session` committed a break in `other`. */
+  async function foundByPasser() {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, other);
+    await notePassing(other, root, passer);
+    await commit(other, "wait(500);");
+    expect(await endTurnIn(root, true, passer)).toBe("");
+    const checkout = await realpath(other);
+    const found = async () => (await readWrittenRecord(root, checkout))?.commits[0]?.state;
+    await expect.poll(found, { timeout: 5_000 }).toBe("done");
+    await updateWrittenRecord(root, checkout, () => ({ record: null, result: null }), {
+      waitMs: 2_000,
+    });
+    return { root, checkout };
+  }
+
+  it("asks a break of who committed, not of a session that passed there and ended first", async () => {
+    const { root, checkout } = await foundByPasser();
+    await endTurnIn(root, true, passer); // the break stands untold when it ends its next turn
+    expect(await writtenCheckoutsOf(root, passer)).toEqual([]);
+    const elsewhere = { evidenceRoot: root, executionRoot: root };
+    expect(await unansweredBreaksAtStop(elsewhere, passer, now)).toBeNull();
+    const there = { evidenceRoot: root, executionRoot: checkout };
+    expect(
+      await toldBy(writtenSendBackWithinHook(there, session, now, ROOM, () => true)),
+    ).not.toBeNull();
+  });
+
+  it("has who committed there and left follow a break another session's check found", async () => {
+    const { root, checkout } = await foundByPasser();
+    await endTurnIn(root);
+    expect(await writtenCheckoutsOf(root, session)).toEqual([checkout]);
+    const held = await unansweredBreaksAtStop(
+      { evidenceRoot: root, executionRoot: root },
+      session,
+      now,
+    );
+    expect(held).toContain(`In the checkout ${checkout}, which this turn has left`);
+  });
+
+  it("keeps a commit new when a session without notes looks there first", async () => {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, root);
+    await commit(other, "wait(500);");
+    const head = git(other, "rev-parse", "HEAD").trim();
+    const checkout = await realpath(other);
+    const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
+    expect(await startWrittenCheck(roots, passer, openAsk)).toBe("finished");
+    expect((await readWrittenRecord(root, checkout))!.commits).toMatchObject([
+      { hash: head, state: "done" },
+    ]);
+  });
+
+  it("ends the turn, and says so, when the notes of its checkouts cannot be read", async () => {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, root);
+    const notes = resolve(root, ".lervo/state/terminal-integration/turn-reached");
+    for (const name of await readdir(notes)) await writeFile(resolve(notes, name), "{\n");
+    expect(await endTurnIn(root, false)).toContain("written_breaks_unsettled");
+    expect(await readWrittenRecord(root, root)).toBeNull();
   });
 
   it("says so, before and after its answer, when the list of its checkouts cannot be read", async () => {

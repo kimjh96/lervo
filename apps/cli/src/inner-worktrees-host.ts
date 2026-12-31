@@ -18,7 +18,7 @@ import {
 } from "./inner-worktrees.js";
 import { processDirectories, worksIn } from "./process-directories.js";
 import { runGit } from "./workspace-base-git.js";
-import { gitDirectoryOf, lookAtWorktree } from "./worktree-use.js";
+import { gitDirectoryOf, worktreeUsedAt } from "./worktree-use.js";
 
 /** Whether someone locked the worktree, which says it is to stay. */
 const locked = async (worktree: string) =>
@@ -49,7 +49,7 @@ function innerWorktreePort(): InnerWorktreePort {
     },
     landed: async ({ repositoryRoot, worktree }) =>
       tipMergedIntoDefault(repositoryRoot, await runGit(worktree, ["rev-parse", "HEAD"])),
-    usedAt: async (worktree) => (await lookAtWorktree(worktree)).usedAt,
+    usedAt: worktreeUsedAt,
     async removal(worktree) {
       if (await locked(worktree)) return "locked";
       const state = await worktreeState(worktree);

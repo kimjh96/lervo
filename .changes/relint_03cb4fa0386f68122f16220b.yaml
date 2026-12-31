@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_03cb4fa0386f68122f16220b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Prepare the repository that Lervo's own tests start from once for a run; nothing in the installed CLI changes"

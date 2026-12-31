@@ -107,7 +107,12 @@ async function repository(): Promise<string> {
 /** Every plan one discovery makes of the repository as it is now. */
 async function plans(root: string, derivations?: DocumentDerivations) {
   const { scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
-  const shared = { repositoryRoot: root, preparedScan: scan, derivations };
+  const shared = {
+    repositoryRoot: root,
+    preparedScan: scan,
+    documentFacts: undefined,
+    derivations,
+  };
   return {
     layout: await createRepositoryLayoutMigrationPlan(shared),
     migration: await createKnowledgeMigrationPlan({ ...shared, mode: "migrate" }),

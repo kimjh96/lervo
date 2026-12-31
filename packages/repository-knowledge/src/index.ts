@@ -64,6 +64,7 @@ export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
+export { gitBlobName } from "./git-blob-name.js";
 export * from "./git-ignored-paths.js";
 export {
   followProcessCostScopes,
@@ -171,6 +172,8 @@ export {
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
+export { transactionRoot as knowledgeMaterializationTransactionRoot } from "./materialization-journal.js";
+export { discardInterruptedKnowledgeMaterialization } from "./materialization-discard.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
@@ -297,7 +300,6 @@ export {
   markNeverTrackedReferences,
   type DocumentFreshnessTreeOracle,
 } from "./document-freshness-references.js";
-export { neverTrackedReferenceTargets } from "./document-freshness-reference-history.js";
 export {
   activeDocumentFreshnessHold,
   admitDocumentFreshnessFindings,
@@ -445,7 +447,14 @@ export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
+export type { RecordedGenerations } from "./recorded-generations.js";
+export type { ConceptRegistryReading } from "./concept-registry-reading.js";
+export {
+  inspectStructuralKnowledge,
+  type StructuralKnowledgeCurrency,
+} from "./structural-currency.js";
 export * from "./structural-projection.js";
+export { keptStructuralWriteFolders } from "./unfinished-structural-writes.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";
 export * from "./verification-source.js";

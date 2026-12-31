@@ -25,6 +25,7 @@ import { verifyInstalledClaudeNativeRuntime } from "../../distribution/lib/claud
 import {
   createMixedEventReaderFixture,
   installMixedEventReaderFixture,
+  readEventStoreHead,
 } from "../../distribution/lib/mixed-event-reader-fixture.mjs";
 import { packCliArtifact } from "../../distribution/lib/packed-cli-artifact.mjs";
 import { parseSmokeTarballSource, smokeTarball } from "../lib/smoke-tarball-source.mjs";
@@ -226,8 +227,16 @@ async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContra
   ]);
   assert.equal(rolledBack.stderr, "");
   assert.equal(JSON.parse(rolledBack.stdout).selectedEventSchemaVersion, 1);
-  const events = createMixedEventReaderFixture(projectId, eventContract.computeEventHash);
-  installMixedEventReaderFixture(resolve(consumerRoot, ".lervo/data/events.sqlite"), events);
+  const { resolveProjectPaths } = await importBuiltWorkspacePackage("project");
+  const eventStore = resolveProjectPaths(consumerRoot).eventDatabase;
+  // Everything above only read, or wrote the writer's coordinate, so no store may be there yet.
+  await assert.rejects(access(eventStore), { code: "ENOENT" });
+  const pruned = await runConsumerCli(consumerRoot, ["state", "prune", "--apply", "--json"]);
+  assert.equal(pruned.stderr, "");
+  const head = readEventStoreHead(eventStore);
+  assert.equal(head.type, "state.pruned");
+  const events = createMixedEventReaderFixture(projectId, eventContract.computeEventHash, head);
+  installMixedEventReaderFixture(eventStore, events);
   const trace = await runConsumerCli(consumerRoot, [
     "trace",
     "run_packed_reader_proof_01",

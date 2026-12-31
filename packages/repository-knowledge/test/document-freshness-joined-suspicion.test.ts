@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
+import { gitBlobNames } from "../src/git-blob-name.js";
 import {
-  gitBlobNames,
   joinedSuspicion,
   openSuspicions,
   raisedRevisions,

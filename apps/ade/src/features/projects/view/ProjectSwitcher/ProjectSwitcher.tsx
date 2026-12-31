@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useIntl } from "react-intl";
-import { DisclosureCaret, ListRow, Presence, StatusDot } from "@lervo/ui";
+import { Disclosure, DisclosureCaret, ListRow, Presence, StatusDot } from "@lervo/ui";
 
 import { useViewChunk, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
@@ -109,66 +109,69 @@ export function ProjectSwitcher() {
       onPointerEnter={preload}
       onFocus={preload}
     >
-      {/* motion: Renaming in place */}
-      {renaming === current.projectId && surface !== null ? (
-        <surface.RenameField
-          project={current}
-          leading={<ProjectMark project={current} size="md" />}
-          dependencies={dependencies}
-        />
-      ) : (
-        <ListRow
-          current={false}
-          expanded={expanded}
-          accessibleName={intl.formatMessage(
-            { id: "projects.current" },
-            { name: projectName(current) },
-          )}
-          // The second click of a double-click edits the name instead of closing the list.
-          onClick={(event) => {
-            if (event.detail > 1) return;
-            ensure(() => useProjectStore.setState({ expanded: !expanded }));
-          }}
-          onDoubleClick={() => {
-            if (context.managed)
-              ensure(() =>
-                useProjectStore.setState({ renaming: current.projectId, expanded: false }),
-              );
-          }}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            ensure((module) => module.showProjectMenu(context, current));
-          }}
-          // Switching projects crossfades the mark and name in place, as the lists below do.
-          leading={
-            <Presence dwell={false} as="span" contentKey={current.projectId}>
-              <ProjectMark project={current} size="md" />
-            </Presence>
-          }
-          label={
-            <Presence dwell={false} as="span" contentKey={current.projectId} fill>
-              <span className={styles.name}>{projectName(current)}</span>
-            </Presence>
-          }
-          trailing={
-            <span className={signs.trailing}>
-              <Presence as="span">
-                {elsewhere ? (
-                  <StatusDot label={intl.formatMessage({ id: "projects.needsYou" })} />
-                ) : null}
-              </Presence>
-              <span className={styles.chevron}>
-                <DisclosureCaret open={expanded} turn="down-up" />
-              </span>
-            </span>
-          }
-        />
-      )}
-      <Presence dwell={false}>
-        {expanded && surface !== null ? (
-          <surface.ProjectList context={context} current={current} />
-        ) : null}
-      </Presence>
+      <Disclosure
+        open={expanded && surface !== null}
+        line={
+          /* motion: Renaming in place */
+          renaming === current.projectId && surface !== null ? (
+            <surface.RenameField
+              project={current}
+              leading={<ProjectMark project={current} size="md" />}
+              dependencies={dependencies}
+            />
+          ) : (
+            <ListRow
+              current={false}
+              expanded={expanded}
+              accessibleName={intl.formatMessage(
+                { id: "projects.current" },
+                { name: projectName(current) },
+              )}
+              // The second click of a double-click edits the name instead of closing the list.
+              onClick={(event) => {
+                if (event.detail > 1) return;
+                ensure(() => useProjectStore.setState({ expanded: !expanded }));
+              }}
+              onDoubleClick={() => {
+                if (context.managed)
+                  ensure(() =>
+                    useProjectStore.setState({ renaming: current.projectId, expanded: false }),
+                  );
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                ensure((module) => module.showProjectMenu(context, current));
+              }}
+              // Switching projects crossfades the mark and name in place, as the lists below do.
+              leading={
+                <Presence dwell={false} as="span" contentKey={current.projectId}>
+                  <ProjectMark project={current} size="md" />
+                </Presence>
+              }
+              label={
+                <Presence dwell={false} as="span" contentKey={current.projectId} fill>
+                  <span className={styles.name}>{projectName(current)}</span>
+                </Presence>
+              }
+              trailing={
+                <span className={signs.trailing}>
+                  <Presence as="span">
+                    {elsewhere ? (
+                      <StatusDot label={intl.formatMessage({ id: "projects.needsYou" })} />
+                    ) : null}
+                  </Presence>
+                  <span className={styles.chevron}>
+                    <DisclosureCaret />
+                  </span>
+                </span>
+              }
+            />
+          )
+        }
+      >
+        {/* motion: Fixed parts */}
+        {surface === null ? null : <surface.ProjectList context={context} current={current} />}
+      </Disclosure>
       <SwitcherFailure surface={surfaceState} />
     </section>
   );

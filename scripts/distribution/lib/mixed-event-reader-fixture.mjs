@@ -18,8 +18,23 @@ function eventWithoutHash(projectId, seq, previousHash, overrides) {
   };
 }
 
-export function createMixedEventReaderFixture(projectId, computeEventHash) {
-  const firstWithoutHash = eventWithoutHash(projectId, 1, null, {
+/** The last event of the store at `databasePath`, which the installed CLI must have made. */
+export function readEventStoreHead(databasePath) {
+  const database = new DatabaseSync(databasePath, { readOnly: true, allowExtension: false });
+  try {
+    const head = database
+      .prepare("SELECT seq, type, event_hash AS eventHash FROM events ORDER BY seq DESC LIMIT 1")
+      .get();
+    if (head === undefined) throw new Error("The packed CLI recorded no event in its store.");
+    return head;
+  } finally {
+    database.close();
+  }
+}
+
+/** A v1 and a v2 event of one run, linked after `head`. */
+export function createMixedEventReaderFixture(projectId, computeEventHash, head) {
+  const firstWithoutHash = eventWithoutHash(projectId, head.seq + 1, head.eventHash, {
     schemaVersion: 1,
     type: "run.requested",
     payload: {
@@ -29,7 +44,7 @@ export function createMixedEventReaderFixture(projectId, computeEventHash) {
     },
   });
   const first = { ...firstWithoutHash, eventHash: computeEventHash(firstWithoutHash) };
-  const secondWithoutHash = eventWithoutHash(projectId, 2, first.eventHash, {
+  const secondWithoutHash = eventWithoutHash(projectId, head.seq + 2, first.eventHash, {
     schemaVersion: 2,
     type: "work.causality.recorded",
     payload: {
@@ -61,8 +76,11 @@ export function installMixedEventReaderFixture(databasePath, events) {
     allowExtension: false,
   });
   try {
-    const count = database.prepare("SELECT COUNT(*) AS count FROM events").get()?.count;
-    if (count !== 0) throw new Error("The packed event-reader fixture database is not empty.");
+    const head = database
+      .prepare("SELECT seq, event_hash AS eventHash FROM events ORDER BY seq DESC LIMIT 1")
+      .get();
+    if (head?.eventHash !== events[0].previousHash || head.seq + 1 !== events[0].seq)
+      throw new Error("The packed event-reader fixture does not follow the store's last event.");
     const insert = database.prepare(`
       INSERT INTO events (
         event_id, project_id, seq, run_id, session_id, type, occurred_at,

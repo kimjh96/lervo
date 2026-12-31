@@ -1,7 +1,10 @@
 // The layout check's unsure messages (ADE design patterns, "Notifications and notices"): a message
 // nobody can tell the agent got folds past two lines with a caret to open it, keeps that caret while
-// it is open, and folds again; a message left open, or one that fits, shows none.
-/* global document -- handed to the page */
+// it is open, and folds again; a message left open, or one that fits, shows none. Where the core gave
+// only the beginning, opening reads the whole, and one space takes the line from height to height
+// whenever the words come. Until 2026-12-31 the two texts moved spaces of their own inside it, so
+// the line showed its end height for a frame and started again (Orin, pli_0d4ff971).
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** A message the person wrote, long enough to run past two folded lines at 320 px. */
@@ -17,6 +20,79 @@ const unsureState = (page) =>
       height: text === null ? 0 : text.getBoundingClientRect().height,
     };
   });
+
+/** Where an opening stands as the whole message comes, or reading it fails. */
+const READS = [
+  { when: "at once", whole: true },
+  { when: "mid-opening", whole: true },
+  { when: "after the opening", whole: true },
+  { when: "mid-opening", whole: false },
+  { when: "after the opening", whole: false },
+];
+/** How far a height may stand from another that it goes on from: rounding to whole pixels. */
+const CLOSE_PX = 1;
+
+/**
+ * Opens an unsure message whose whole text is read, then closes it. For each change it reads the
+ * height before it, the height in the very commit that made it, before a frame shows it, the ends
+ * of each motion of a height, and the height the message comes to rest at.
+ */
+const readWhole = (page, { when, whole }, text, message) =>
+  page.evaluate(
+    async ({ when, whole, text, message }) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const rested = () => new Promise((done) => setTimeout(done, 300));
+      let answer;
+      const reading = new Promise((done, failed) => {
+        answer = whole ? () => done(text.repeat(3)) : () => failed(new Error("unread"));
+      });
+      globalThis.__layout.unsure(`${text}…`, false, { message, read: () => reading });
+      await frame();
+      const control = document.querySelector("button[aria-expanded]");
+      const box = control.parentElement;
+      const height = () => Number.parseFloat(getComputedStyle(box).height);
+      const moves = () =>
+        box
+          .getAnimations({ subtree: true })
+          .filter(({ effect }) => effect.getKeyframes().some((key) => "height" in key));
+      /** Makes a change, and reads the line in the commit that drew it. */
+      const change = async (make) => {
+        const before = height();
+        const drawn = new Promise((done) => {
+          const seen = new MutationObserver(() => {
+            seen.disconnect();
+            const spaces = moves().map(({ effect }) =>
+              effect.getKeyframes().map((key) => Number.parseFloat(key.height)),
+            );
+            done({ before, after: height(), spaces });
+          });
+          seen.observe(box, { subtree: true, childList: true, attributes: true });
+        });
+        make();
+        return drawn;
+      };
+      const changes = {};
+      if (when === "at once") answer();
+      changes.press = await change(() => control.click());
+      if (when === "mid-opening") {
+        await frame();
+        await frame();
+        for (const move of moves()) {
+          move.pause();
+          move.currentTime = 100;
+        }
+      }
+      if (when === "after the opening") await rested();
+      if (when !== "at once") changes.words = await change(answer);
+      await rested();
+      changes[when === "at once" ? "press" : "words"].rests = height();
+      changes.close = await change(() => control.click());
+      await rested();
+      changes.close.rests = height();
+      return changes;
+    },
+    { when, whole, text, message },
+  );
 
 /** The checks; each opens the layout page itself. */
 export const unsureChecks = {
@@ -44,5 +120,24 @@ export const unsureChecks = {
     await page.evaluate(() => globalThis.__layout.unsure("Fix the build.", false));
     await page.waitForTimeout(100);
     assert.equal((await unsureState(page)).caret, null, "a message that fits has a caret");
+  },
+  "an unsure message read whole moves one space, whenever its words come": async (page) => {
+    for (const [index, read] of READS.entries()) {
+      const changes = await readWhole(page, read, LONG, `m${String(index)}`);
+      for (const [name, { before, after, spaces, rests }] of Object.entries(changes)) {
+        const at = `${read.whole ? "read" : "unread"} ${read.when}, ${name}`;
+        assert.ok(
+          Math.abs(after - before) <= CLOSE_PX,
+          `${at}: the line went from ${String(before)} to ${String(after)} px in one frame`,
+        );
+        assert.equal(spaces.length, 1, `${at}: ${String(spaces.length)} spaces move one height`);
+        // Words that come during an opening change where it ends, so only later moves are held to it.
+        if (name !== "press")
+          assert.ok(
+            Math.abs(spaces[0].at(-1) - spaces[0][0] - (rests - before)) <= CLOSE_PX,
+            `${at}: the space moves ${JSON.stringify(spaces[0])}, and the line rests at ${String(rests)} px`,
+          );
+      }
+    }
   },
 };

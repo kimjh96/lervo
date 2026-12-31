@@ -23,6 +23,8 @@ const SOURCES = new Map([
   ["@lervo/design-tokens", "packages/design-tokens"],
 ]);
 const VIEWPORT = { width: 1200, height: 900 };
+/** The most a revision's archive may weigh; the three packages passed Node's default of 1 MiB. */
+const ARCHIVE_BYTES = 64 * 1024 * 1024;
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
@@ -47,7 +49,8 @@ export function revisionAliases(tree) {
  * package's `node_modules`, so they resolve React from here as the working tree's catalog does.
  */
 async function buildRevision(ref, directory) {
-  const git = (...args) => execFileSync("git", args, { cwd: REPOSITORY_ROOT });
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: REPOSITORY_ROOT, maxBuffer: ARCHIVE_BYTES });
   try {
     git("cat-file", "-e", `${ref}:packages/catalog/package.json`);
   } catch {

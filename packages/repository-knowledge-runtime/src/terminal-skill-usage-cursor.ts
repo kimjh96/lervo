@@ -11,6 +11,7 @@ import {
 export const TERMINAL_SKILL_USAGE_CURSOR_PATH =
   ".lervo/state/knowledge/terminal-skills/usage-cursor.json";
 
+/** Raise it when what the tally counts changes: a kept tally is added to, never counted again. */
 const CURSOR_VERSION = 2;
 /** Far above 30 days of hours for the skills a repository installs. */
 const MAXIMUM_CURSOR_BYTES = 8 * 1024 * 1024;

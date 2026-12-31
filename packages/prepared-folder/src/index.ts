@@ -43,9 +43,9 @@ export async function copyPrepared(
       await mkdir(directory);
       await prepare(directory);
       // In one step, so no worker copies a folder that is still being prepared.
-      await rename(directory, kept);
-    } catch (error) {
-      if (!TAKEN.has(codeOf(error))) throw error;
+      await rename(directory, kept).catch((error: unknown) => {
+        if (!TAKEN.has(codeOf(error))) throw error;
+      });
     } finally {
       await rm(own, { recursive: true, force: true });
     }

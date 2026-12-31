@@ -1,8 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { RepositorySnapshot } from "@lervo/orchestrator";
-import { openProjectStorage } from "@lervo/project-storage";
+import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
+import { openExistingProjectStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   inspectTerminalIntegration,
   type KnowledgeMaterializationSettlement,
@@ -51,7 +51,7 @@ type KnowledgeEvidence = "collected" | "as_recorded";
 interface LifecycleInspectionReads {
   knowledgeEvidence?: KnowledgeEvidence;
   /** A capture of `checkoutRoot` the caller already started, taken instead of a second one. */
-  repositoryCapture?: Promise<RepositorySnapshot>;
+  repositoryCapture?: Promise<CapturedRepositorySnapshot>;
   /** For a foreground command: an inspection keeps what each file came to for the next one. */
   keepReadings?: KeepReadings;
 }
@@ -71,7 +71,12 @@ async function inspectLifecycleKnowledge(
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
-      ? await readRecordedTerminalRepositoryKnowledge({ ...coordinates, repositoryRoot })
+      ? await readRecordedTerminalRepositoryKnowledge({
+          root: coordinates.root,
+          repositoryRevision: coordinates.repository.revision,
+          materialization: coordinates.materialization,
+          repositoryRoot,
+        })
       : null;
   if (recorded !== null) {
     const { issues, advisories, current, recordedAt } = recorded;
@@ -82,6 +87,75 @@ async function inspectLifecycleKnowledge(
     supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
   });
   return { ...inspected, recorded: null };
+}
+
+/**
+ * The checkpoint and declaration a turn owes on its workstream, and whether its declaration asks
+ * for the knowledge inspection; null when no declaration was read.
+ */
+async function inspectLifecycleWorkstream({
+  root,
+  checkoutRoot,
+  expected,
+  changed,
+  revision,
+}: {
+  root: string;
+  checkoutRoot: string;
+  expected: PreparedTerminalTurnExpectation | undefined;
+  changed: boolean;
+  revision: string;
+}): Promise<{
+  issues: TerminalLifecycleInspection["issues"];
+  knowledgeInspectionRequired: boolean | null;
+}> {
+  const issues: TerminalLifecycleInspection["issues"] = [];
+  let knowledgeInspectionRequired: boolean | null = null;
+  // Outside a turn this only reads, so a project that never made a store keeps none.
+  const workstreamStorage = await (expected === undefined
+    ? openExistingProjectStorage(root)
+    : openProjectStorage(root));
+  try {
+    const current =
+      workstreamStorage === null
+        ? null
+        : await recordedCurrentWorkstream(workstreamStorage, checkoutRoot);
+    const checkpointRequired = expected === undefined || changed;
+    if (checkpointRequired && current === null) {
+      issues.push({ code: "workstream_missing", command: "lervo workstream start --stdin" });
+    } else if (checkpointRequired && expected !== undefined && current !== null) {
+      if (expected.workstreamId !== null && current.workstreamId !== expected.workstreamId) {
+        issues.push({
+          code: "workstream_identity_changed",
+          command: "lervo workstream current --json",
+        });
+      } else if (expected.revision !== null && current.revision <= expected.revision) {
+        issues.push({
+          code: "workstream_checkpoint_required",
+          command: "lervo workstream update --stdin",
+        });
+      }
+    }
+    if (
+      workstreamStorage !== null &&
+      expected !== undefined &&
+      changed &&
+      (await terminalTurnDeclarationRequired(root))
+    ) {
+      const declared = inspectTurnDeclaration(workstreamStorage.events, expected, revision);
+      issues.push(...declared.issues);
+      knowledgeInspectionRequired = declared.knowledgeInspectionRequired;
+    }
+  } catch (error) {
+    issues.push({
+      code: error instanceof WorkstreamProblem ? error.code : WORKSTREAM_STATE_INVALID,
+      command: "lervo workstream current --json",
+      cause: failureIdentity(error),
+    });
+  } finally {
+    await workstreamStorage?.close();
+  }
+  return { issues, knowledgeInspectionRequired };
 }
 
 /**
@@ -159,47 +233,16 @@ export async function inspectTerminalLifecycle(
   }
   const replicaService = await inspectTerminalRepositoryReplicaService();
   issues.push(...replicaService.issues);
-  const workstreamStorage = await openProjectStorage(root);
-  try {
-    const current = await recordedCurrentWorkstream(workstreamStorage, checkoutRoot);
-    const checkpointRequired = expected === undefined || repositoryChange.changed;
-    if (checkpointRequired && current === null) {
-      issues.push({ code: "workstream_missing", command: "lervo workstream start --stdin" });
-    } else if (checkpointRequired && expected !== undefined && current !== null) {
-      if (expected.workstreamId !== null && current.workstreamId !== expected.workstreamId) {
-        issues.push({
-          code: "workstream_identity_changed",
-          command: "lervo workstream current --json",
-        });
-      } else if (expected.revision !== null && current.revision <= expected.revision) {
-        issues.push({
-          code: "workstream_checkpoint_required",
-          command: "lervo workstream update --stdin",
-        });
-      }
-    }
-    if (
-      expected !== undefined &&
-      repositoryChange.changed &&
-      (await terminalTurnDeclarationRequired(root))
-    ) {
-      const declared = inspectTurnDeclaration(
-        workstreamStorage.events,
-        expected,
-        currentRepository.revision,
-      );
-      issues.push(...declared.issues);
-      repositoryKnowledgeInspectionRequired = declared.knowledgeInspectionRequired;
-    }
-  } catch (error) {
-    issues.push({
-      code: error instanceof WorkstreamProblem ? error.code : WORKSTREAM_STATE_INVALID,
-      command: "lervo workstream current --json",
-      cause: failureIdentity(error),
-    });
-  } finally {
-    await workstreamStorage.close();
-  }
+  const workstream = await inspectLifecycleWorkstream({
+    root,
+    checkoutRoot,
+    expected,
+    changed: repositoryChange.changed,
+    revision: currentRepository.revision,
+  });
+  issues.push(...workstream.issues);
+  repositoryKnowledgeInspectionRequired =
+    workstream.knowledgeInspectionRequired ?? repositoryKnowledgeInspectionRequired;
   const terminal = await inspectTerminalIntegration(checkoutRoot);
   issues.push(...terminalIntegrationIssues(terminal, checkoutRoot));
   const knowledge =
@@ -207,7 +250,7 @@ export async function inspectTerminalLifecycle(
       ? await inspectLifecycleKnowledge(
           {
             root: checkoutRoot,
-            repositoryRevision: currentRepository.revision,
+            repository: currentRepository,
             materialization,
             keepReadings,
           },

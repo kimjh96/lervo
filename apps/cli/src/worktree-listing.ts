@@ -8,9 +8,20 @@ export async function listed(worktree: string, ...arguments_: string[]): Promise
 }
 
 /**
- * What Git ignores in the worktree. A directory it ignores whole, with no tracked file inside, is
- * one entry that ends in a slash.
+ * What Git ignores in the worktree, or only under `within`. A directory it ignores whole, with no
+ * tracked file inside, is one entry that ends in a slash.
  */
-export function ignoredEntries(worktree: string): Promise<string[]> {
-  return listed(worktree, "--others", "--ignored", "--exclude-standard", "--directory");
+export function ignoredEntries(worktree: string, within?: string): Promise<string[]> {
+  return listed(
+    worktree,
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory",
+    ...(within === undefined ? [] : ["--", `:(literal)${within}`]),
+  );
 }
+
+/** What Git neither tracks nor ignores in the worktree; a directory with nothing tracked is one. */
+export const untrackedEntries = (worktree: string): Promise<string[]> =>
+  listed(worktree, "--others", "--exclude-standard", "--directory");

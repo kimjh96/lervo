@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { residentCycleFailure } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SLOW_PROJECTION_MILLISECONDS } from "../src/slow-projection-watch.js";
+import { SLOW_REQUEST_MILLISECONDS } from "../src/slow-request-watch.js";
 import {
   residentProjectionProcess,
   type ResidentProjectionProcess,
@@ -144,7 +144,7 @@ it("names the refresh that holds the process, also after its resident stopped (A
     const answered = line.refresh("/behind", now, never);
     resident.abort();
     expect(await stopping).toBe("stopped");
-    vi.advanceTimersByTime(SLOW_PROJECTION_MILLISECONDS);
+    vi.advanceTimersByTime(SLOW_REQUEST_MILLISECONDS);
     expect(onSlow.mock.calls).toEqual([[expect.objectContaining({ root: "/held", waiting: 1 })]]);
     channel.emit("message", { id: 1, ok: true });
     channel.emit("message", { id: 2, ok: true });
@@ -153,7 +153,7 @@ it("names the refresh that holds the process, also after its resident stopped (A
     const lost = line.refresh("/lost", now, never).catch((error: unknown) => error);
     channel.emit("exit", null, "SIGKILL");
     expect(await lost).toMatchObject({ code: "health_refresh_process_ended" });
-    vi.advanceTimersByTime(10 * SLOW_PROJECTION_MILLISECONDS);
+    vi.advanceTimersByTime(10 * SLOW_REQUEST_MILLISECONDS);
     expect(onSlow).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();

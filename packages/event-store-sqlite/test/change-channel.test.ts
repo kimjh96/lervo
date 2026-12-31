@@ -30,11 +30,14 @@ import {
   type EventStoreChannelListener,
 } from "../src/change-channel.js";
 import {
+  COMMIT_TIMES_KEPT,
   committedBy,
   readCommitTimes,
-  recordCommitTime,
-  commitTimesPath,
 } from "../src/change-channel-commit-times.js";
+import {
+  EVENT_CHANNEL_STALL_MILLISECONDS,
+  OBSERVATION_WRITE_MILLISECONDS,
+} from "../src/change-channel-listener.js";
 import { localBootKey, localHostKey } from "../src/process-identity.js";
 
 const UNIX = process.platform !== "win32";
@@ -45,6 +48,7 @@ const roots: string[] = [];
 const listeners: EventStoreChannelListener[] = [];
 const children: ReturnType<typeof spawn>[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   // A child a failed test left running would outlive vitest; stop it before its files go.
   for (const running of children.splice(0))
     if (running.exitCode === null && running.signalCode === null) running.kill("SIGKILL");
@@ -303,28 +307,42 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     }
   });
 
-  it("reports a subscriber that left a committed event unobserved, by commit time", async () => {
+  it("reports a subscriber that left a committed event unobserved, by commit time", () => {
+    vi.useFakeTimers();
     const path = database();
     const listener = listen(path);
     listener.observe(5);
-    // The writer records when events 6 and 7 were committed, whatever they claim to have occurred.
-    recordCommitTime(path, { from: 6, to: 7 });
-    const history = (head: number) => ({ headSeq: () => head });
-    const later = Date.now() + 60_000;
-    expect(inspectEventStoreChannel(path, { history: history(5), now: later })).toEqual([]);
-    expect(
-      inspectEventStoreChannel(path, { history: history(7), now: later }).map(
-        (issue) => issue.code,
-      ),
-    ).toEqual(["event_channel_subscriber_stalled"]);
+    // Events 6 and 7 are committed now, whatever they claim to have occurred.
+    const commitTimes = [{ from: 6, to: 7, at: Date.now() }];
+    const codes = (head: number) =>
+      inspectEventStoreChannel(path, {
+        history: { headSeq: () => head, commitTimes: () => commitTimes },
+      }).map((issue) => issue.code);
+    vi.advanceTimersByTime(EVENT_CHANNEL_STALL_MILLISECONDS);
     // Within the bound of that commit it is not a stall yet.
-    expect(inspectEventStoreChannel(path, { history: history(7), now: Date.now() })).toEqual([]);
-    // Observing the head clears it; the write follows within a second.
+    expect(codes(7)).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(codes(7)).toEqual(["event_channel_subscriber_stalled"]);
+    expect(codes(5)).toEqual([]);
+    // Observing the head clears it.
     listener.observe(7);
-    await vi.waitFor(
-      () => expect(inspectEventStoreChannel(path, { history: history(7), now: later })).toEqual([]),
-      { timeout: 3_000 },
-    );
+    expect(codes(7)).toEqual([]);
+  });
+
+  it("never calls a subscriber stalled that saw a commit at once, however late it is written", () => {
+    vi.useFakeTimers();
+    const path = database();
+    const listener = listen(path);
+    listener.observe(1);
+    // Seen right after the first write, so its own write waits as long as one ever does.
+    const commitTimes = [{ from: 2, to: 2, at: Date.now() }];
+    listener.observe(2);
+    vi.advanceTimersByTime(EVENT_CHANNEL_STALL_MILLISECONDS + 1);
+    expect(
+      inspectEventStoreChannel(path, {
+        history: { headSeq: () => 2, commitTimes: () => commitTimes },
+      }),
+    ).toEqual([]);
   });
 
   it("times a gap in the ring by the next later commit, never sooner", () => {
@@ -341,8 +359,6 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
 
   /** How many appends a racing writer may run ahead of the other. */
   const WRITER_LEAD = 4;
-  /** How long each racing writer holds a ring write between reading and replacing the ring. */
-  const RING_WRITE_HOLD_MS = 3;
 
   it("keeps every racing writer's commit in the ring, under the write lock", async () => {
     const path = database();
@@ -352,18 +368,8 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     const progress = (name: string) => join(scratch, `progress-${name}`);
     const writer = (name: string, other: string) =>
       child(
-        `import fs, { existsSync, readFileSync, writeFileSync } from "node:fs";
-         import { syncBuiltinESMExports } from "node:module";
-         const [mine, theirs, lead, hold] = process.argv.slice(5);
-         // Each ring write holds its read-to-replace window open for a moment. Inside the write
-         // lock that only slows the writers; outside it, the other writer's entry is lost.
-         const rename = fs.renameSync;
-         fs.renameSync = (from, to) => {
-           if (String(to).endsWith("commit-times.json"))
-             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(hold));
-           return rename(from, to);
-         };
-         syncBuiltinESMExports();
+        `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+         const [mine, theirs, lead] = process.argv.slice(5);
          const { SQLiteEventStore } = await import(process.argv[1]);
          const store = await SQLiteEventStore.open({ path: process.argv[2], projectId: "prj_01234567" });
          const appended = (path) => (existsSync(path) ? Number(readFileSync(path, "utf8")) : 0);
@@ -394,7 +400,6 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
         progress(name),
         progress(other),
         String(WRITER_LEAD),
-        String(RING_WRITE_HOLD_MS),
       );
     // The writers open one after the other. Opening migrates under `BEGIN IMMEDIATE`, and two
     // opens at once on a loaded CI runner made the second wait past its 5-second busy timeout and
@@ -421,20 +426,22 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     const order = readAll(path).map((event) => event.eventId.slice(4, 8));
     const switches = order.filter((name, index) => index > 0 && name !== order[index - 1]).length;
     expect(switches).toBeGreaterThan(1);
-    // Under that interleaving the ring is still contiguous over its last 64 commits. With the entry
-    // written after COMMIT, outside the lock, this assertion failed on every run (2026-11-20); on
-    // 2026-12-22 the unheld test passed that fault 2 runs of 2, so each ring write is now held.
-    const ring = readCommitTimes(commitTimesPath(eventStoreChannelLocation(path).records));
+    // Under that interleaving the ring is still contiguous over its last commits: each writer reads
+    // and replaces it inside the transaction it times, so neither loses the other's entry.
+    const stored = new DatabaseSync(path, { readOnly: true });
+    const ring = readCommitTimes(stored);
+    stored.close();
     const covered = ring.flatMap((entry) =>
       Array.from({ length: entry.to - entry.from + 1 }, (_, index) => entry.from + index),
     );
     expect(covered).toEqual(
       Array.from({ length: covered.length }, (_, index) => 400 - covered.length + 1 + index),
     );
-    expect(ring).toHaveLength(64);
+    expect(ring).toHaveLength(COMMIT_TIMES_KEPT);
   }, 60_000);
 
-  it("writes the observed head only when it changed, at most once a second", async () => {
+  it("writes the observed head only when it changed, at most once in its interval", () => {
+    vi.useFakeTimers();
     const path = database();
     const listener = listen(path);
     const record = () =>
@@ -450,9 +457,12 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     listener.observe(1);
     expect(record().observed?.seq).toBe(1);
     for (let seq = 2; seq <= 50; seq += 1) listener.observe(seq);
-    // Inside the second only the first write happened; the last head follows at its end.
+    // Inside the interval only the first write happened; the last head follows at its end.
     expect(record().observed?.seq).toBe(1);
-    await vi.waitFor(() => expect(record().observed?.seq).toBe(50), { timeout: 3_000 });
+    vi.advanceTimersByTime(OBSERVATION_WRITE_MILLISECONDS - 1);
+    expect(record().observed?.seq).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(record().observed?.seq).toBe(50);
   });
 
   it("never blocks on a stopped subscriber, keeps waking the others, and reports the stall", async () => {

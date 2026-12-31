@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
+import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 
 const execute = promisify(execFile);
 const MAXIMUM_BYTES = 256 * 1024;
@@ -10,29 +11,33 @@ interface TreeEntry {
   hash: string;
 }
 
-/** Bounded Git object reads. No working-tree file can supply historical skill evidence. */
-export async function terminalSkillRevisionFiles(
-  root: string,
-  revision?: string,
-  /** The blobs read so far, by their object ID. A caller of several revisions shares them. */
-  blobs: Map<string, Buffer> = new Map(),
-) {
-  const commit =
-    revision ??
-    (
-      await execute("git", ["-C", root, "rev-parse", "--verify", "HEAD^{commit}"], {
-        timeout: 2000,
-        maxBuffer: 1024,
-      })
-    ).stdout.trim();
+/** The tree's skill files as Git lists them, NUL-separated. */
+async function listed(root: string, commit: string): Promise<string> {
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) throw new Error("Invalid skill revision.");
   const { stdout } = await execute(
     "git",
     ["-C", root, "ls-tree", "-r", "-z", commit, "--", ".agents", ".claude/skills", ".codex/skills"],
     { timeout: 5000, maxBuffer: 2 * 1024 * 1024 },
   );
+  return stdout;
+}
+
+/**
+ * Bounded Git object reads. No working-tree file can supply historical skill evidence. Without
+ * `revision` it reads HEAD; a checkout that has no commit yet holds no committed skill. A HEAD that
+ * Git cannot read rejects.
+ */
+export async function terminalSkillRevisionFiles(
+  root: string,
+  revision?: string,
+  /** The blobs read so far, by their object ID. A caller of several revisions shares them. */
+  blobs: Map<string, Buffer> = new Map(),
+) {
+  const commit = revision ?? (await repositorySnapshotGitHead(root));
   const tree = new Map<string, TreeEntry>();
-  const entries = stdout.split("\0").filter(Boolean);
+  const entries = (commit === undefined ? "" : await listed(root, commit))
+    .split("\0")
+    .filter(Boolean);
   if (entries.length > 8192) throw new Error("Skill tree exceeds its bound.");
   for (const line of entries) {
     const match = /^(\d+) blob ([a-f0-9]+)\t(.+)$/u.exec(line);

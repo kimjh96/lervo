@@ -18,6 +18,7 @@ Nothing left at the turn's end tells which other checkouts to look at. Looking a
 The knowledge hook that runs before each tool call already reads what the call does. When it lets a call run, it notes every checkout of this repository that the call may change, with the time. It notes before the call runs, so whatever the call changes comes after the note.
 
 - A file tool's write reaches the checkout its path is in, and the note names the path.
+- A call that is to commit is noted as such for the checkout it runs in, so a session that committed there is told from one that only passed ([ADR-1156](../../knowledge/store/delivery-evidence/1156-judge-a-commit-where-the-turn-made-it-and-count-the-ones-no-check-looked-at.md)).
 - A shell statement that may write reaches the checkout it runs in and the ones its words name. It names no written path, because its words do not bound what it wrote.
 - A plain read reaches nothing.
 - A checkout of another repository is left out. It keeps its own evidence.
