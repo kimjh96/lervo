@@ -263,12 +263,17 @@ it("observes many paths in their order and keeps them for the scan that follows"
   expect(await observations.listing(resolve(root, "docs"))).toBe(listed);
 });
 
-it("fails when one of many paths is gone and observes only that one again", async () => {
+it("names which of many paths are gone and observes only those again", async () => {
   const root = await repository();
   const observations = new RepositoryScanObservations(settled);
   const guide = resolve(root, "docs/guide.md");
   const later = resolve(root, "docs/later.md");
-  await expect(observations.everyStat([guide, later])).rejects.toMatchObject({ code: "ENOENT" });
+  const under = resolve(guide, "under.md");
+  expect(
+    (await observations.everyStat([guide, later, under])).map((stat) => stat === null),
+  ).toEqual([false, true, true]);
+  expect(await observations.everyListing([later])).toEqual([null]);
+  await expect(observations.everyListing([guide])).resolves.toEqual([null]);
   const kept = await observations.stat(guide);
   await writeFile(later, "# Later\n");
 

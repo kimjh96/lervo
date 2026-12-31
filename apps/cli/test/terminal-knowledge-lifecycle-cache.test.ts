@@ -2,18 +2,27 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import type { RepositorySupplementalSource } from "@lervo/repository-knowledge";
+import {
+  unrevisedScanInputsDigest,
+  type RepositorySupplementalSource,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   readRecordedKnowledgeLifecycle,
-  readTerminalKnowledgeLifecycleCache,
+  readTerminalKnowledgeLifecycleGates,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
 } from "../src/terminal-knowledge-lifecycle-cache.js";
 
 const roots: string[] = [];
 const revision = `sha256:${"a".repeat(64)}`;
+const captured = { revision, head: null, leftOut: { paths: [], ignored: [] } };
+const moment = {
+  repositoryRevision: revision,
+  head: null,
+  unrevisedInputs: { digest: await unrevisedScanInputsDigest(tmpdir(), captured.leftOut) },
+};
 
 function source(content: string): RepositorySupplementalSource {
   return {
@@ -41,29 +50,29 @@ describe("terminal knowledge lifecycle cache", () => {
     const issues = [{ code: "document_normalization_pending", command: "lervo migrate knowledge" }];
     await writeTerminalKnowledgeLifecycleCache({
       root,
-      repositoryRevision: revision,
+      moment,
       supplementalSources,
       issues,
     });
 
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
-        repositoryRevision: revision,
+        moment,
         supplementalSources,
       }),
     ).resolves.toEqual(issues);
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
-        repositoryRevision: `sha256:${"b".repeat(64)}`,
+        moment: { ...moment, repositoryRevision: `sha256:${"b".repeat(64)}` },
         supplementalSources,
       }),
     ).resolves.toBeNull();
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
-        repositoryRevision: revision,
+        moment,
         supplementalSources: [source("failed")],
       }),
     ).resolves.toBeNull();
@@ -84,25 +93,31 @@ describe("terminal knowledge lifecycle cache", () => {
     roots.push(root);
     const issues = [{ code: "document_normalization_pending", command: "lervo migrate knowledge" }];
     await expect(
-      readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
+      readRecordedKnowledgeLifecycle({ root, repository: captured }),
     ).resolves.toBeNull();
     await writeTerminalKnowledgeLifecycleCache({
       root,
-      repositoryRevision: revision,
+      moment,
       supplementalSources: [source("passed"), source("failed")],
       issues,
     });
+    await expect(readRecordedKnowledgeLifecycle({ root, repository: captured })).resolves.toEqual({
+      issues,
+      advisories: [],
+      recordedAt: expect.any(Date),
+      current: true,
+    });
     await expect(
-      readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
-    ).resolves.toEqual({ issues, advisories: [], recordedAt: expect.any(Date), current: true });
-    await expect(
-      readRecordedKnowledgeLifecycle({ root, repositoryRevision: `sha256:${"b".repeat(64)}` }),
+      readRecordedKnowledgeLifecycle({
+        root,
+        repository: { ...captured, revision: `sha256:${"b".repeat(64)}` },
+      }),
     ).resolves.toMatchObject({ issues, current: false });
     // The gates still match exactly.
     await expect(
       readTerminalKnowledgeLifecycleCacheEntry({
         root,
-        repositoryRevision: revision,
+        moment,
         supplementalSources: [],
       }),
     ).resolves.toBeNull();
@@ -120,24 +135,24 @@ describe("terminal knowledge lifecycle cache", () => {
     const issues = [{ code: "repository_knowledge_ready", command: "lervo migrate knowledge" }];
     await writeTerminalKnowledgeLifecycleCache({
       root,
-      repositoryRevision: revision,
+      moment,
       supplementalSources,
       issues,
     });
 
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
-        repositoryRevision: revision,
+        moment,
         supplementalSources,
       }),
     ).resolves.toEqual(issues);
 
     await writeFile(resolve(current, "source-units.json"), '{"snapshotId":"two"}\n');
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
-        repositoryRevision: revision,
+        moment,
         supplementalSources,
       }),
     ).resolves.toBeNull();
@@ -147,5 +162,22 @@ describe("terminal knowledge lifecycle cache", () => {
       "utf8",
     );
     expect(stored).not.toContain("snapshotId");
+  });
+
+  it("records for a repository whose generation manifest is large, and sees it change", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-knowledge-cache-"));
+    roots.push(root);
+    const manifests = resolve(root, ".lervo/state/knowledge/current/structural/manifests");
+    await mkdir(manifests, { recursive: true });
+    const manifest = (end: string) =>
+      writeFile(resolve(manifests, "current.json"), `"${"a".repeat(2 * 1024 * 1024)}${end}"\n`);
+    await manifest("one");
+    await writeTerminalKnowledgeLifecycleCache({
+      ...{ root, moment, supplementalSources: [], issues: [] },
+    });
+    const recorded = () => readRecordedKnowledgeLifecycle({ root, repository: captured });
+    await expect(recorded()).resolves.toMatchObject({ current: true });
+    await manifest("two");
+    await expect(recorded()).resolves.toMatchObject({ current: false });
   });
 });
