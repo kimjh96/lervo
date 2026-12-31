@@ -33,10 +33,8 @@ export async function runResidentProjectionWorker(io: CliIo): Promise<number> {
             io.stderr(stampedTextLine(stamp(), `${line}\n`));
           }
         },
-        (checkout, refresh) =>
-          io.stderr(
-            stampedTextLine(stamp(), `${checkoutBundleLine(oneLine(checkout), refresh)}\n`),
-          ),
+        (checkout, news) =>
+          io.stderr(stampedTextLine(stamp(), `${checkoutBundleLine(oneLine(checkout), news)}\n`)),
       ),
     );
   } catch (error) {

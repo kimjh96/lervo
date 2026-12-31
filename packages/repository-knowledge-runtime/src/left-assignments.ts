@@ -1,4 +1,4 @@
-// The stage assignments that workforce retention could not cancel or archive in its last cycle, as
+// The assignments that workforce retention could not cancel or archive in its last cycle, as
 // the one record it leaves while there are any. Attention reads it.
 import { rm } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";

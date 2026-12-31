@@ -22,6 +22,9 @@ export type {
 
 export type TraceSelector = "last" | string;
 
+/** Why a folder has no event store to check, as far as a look at it can tell. */
+export type MissingEventStore = NonNullable<DoctorCheck["source"]>;
+
 export interface DoctorInspection {
   check: DoctorCheck;
   issues: DoctorIssue[];

@@ -15,10 +15,13 @@ it("counts served hooks, starts, exits, and retirements by lane, and removes sta
   roots.push(root);
   const stale = resolve(root, "context-stats.json.4242.tmp");
   const recent = resolve(root, "context-stats.json.4243.tmp");
+  const staleExit = resolve(root, "context-stats.json.4242.exit.tmp");
   await writeFile(stale, "{}");
+  await writeFile(staleExit, "{}");
   await writeFile(recent, "{}");
   const old = new Date(Date.now() - 120_000);
   await utimes(stale, old, old);
+  await utimes(staleExit, old, old);
   const stats = terminalContextStats(`sha256:${"a".repeat(64)}`, 3, root);
   stats.outcome("served", { kind: "stop", launcher: "host", lane: 2 });
   stats.outcome("served", { kind: "prompt", launcher: "host", lane: 1 });
@@ -28,21 +31,24 @@ it("counts served hooks, starts, exits, and retirements by lane, and removes sta
   stats.started(2);
   stats.ended(2, "exited");
   stats.ended(2, "retired");
+  await stats.flush();
+  const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
+  expect(written).toMatchObject({
+    lanes: 3,
+    served: 2,
+    servedKinds: { stop: 1, prompt: 1 },
+    servedLanes: { "1": 1, "2": 1 },
+    laneStarts: { "1": 1, "2": 2 },
+    laneExits: { "2": 1 },
+    laneRetirements: { "2": 1 },
+    declined: { busy: 1 },
+  });
   await vi.waitFor(async () => {
-    const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
-    expect(written).toMatchObject({
-      lanes: 3,
-      served: 2,
-      servedKinds: { stop: 1, prompt: 1 },
-      servedLanes: { "1": 1, "2": 1 },
-      laneStarts: { "1": 1, "2": 2 },
-      laneExits: { "2": 1 },
-      laneRetirements: { "2": 1 },
-      declined: { busy: 1 },
-    });
+    const left = await readdir(root);
+    expect(left).not.toContain("context-stats.json.4242.tmp");
+    expect(left).not.toContain("context-stats.json.4242.exit.tmp");
   });
   const names = await readdir(root);
-  expect(names).not.toContain("context-stats.json.4242.tmp");
   // A writer may still be between its write and its rename.
   expect(names).toContain("context-stats.json.4243.tmp");
 });
@@ -72,45 +78,43 @@ it("tallies what held each slot at a busy decline, unknown kept apart, with the 
     ],
     declinedAt + 1000,
   );
-  await vi.waitFor(async () => {
-    const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
-    expect(written.busyDeclines).toMatchObject({
-      count: 2,
-      holders: {
-        "1": { "stop:records": 1, "stop:hook": 1 },
-        "2": { "tool:unknown": 1, free: 1 },
-        "3": { loading: 1, failure_wait: 1 },
-      },
-      // A lane that did not answer counts as unknown, never as holding no work.
-      work: { "1": { claim_record: 2, hook: 1 }, "2": { unknown: 1 } },
-    });
-    // Each sample is dated at its decline, not when the lanes' answers arrived.
-    expect(
-      written.busyDeclines.recent.map((each: { kind: string; at: string }) => [each.kind, each.at]),
-    ).toEqual([
-      ["tool", "2026-12-19T03:00:00.000Z"],
-      ["prompt", "2026-12-19T03:00:01.000Z"],
-    ]);
-    expect(written.busyDeclines.recent[0].slots).toEqual([
-      server,
-      silent,
-      { lane: 3, state: "loading" },
-    ]);
+  await stats.flush();
+  const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
+  expect(written.busyDeclines).toMatchObject({
+    count: 2,
+    holders: {
+      "1": { "stop:records": 1, "stop:hook": 1 },
+      "2": { "tool:unknown": 1, free: 1 },
+      "3": { loading: 1, failure_wait: 1 },
+    },
+    // A lane that did not answer counts as unknown, never as holding no work.
+    work: { "1": { claim_record: 2, hook: 1 }, "2": { unknown: 1 } },
   });
+  // Each sample is dated at its decline, not when the lanes' answers arrived.
+  expect(
+    written.busyDeclines.recent.map((each: { kind: string; at: string }) => [each.kind, each.at]),
+  ).toEqual([
+    ["tool", "2026-12-19T03:00:00.000Z"],
+    ["prompt", "2026-12-19T03:00:01.000Z"],
+  ]);
+  expect(written.busyDeclines.recent[0].slots).toEqual([
+    server,
+    silent,
+    { lane: 3, state: "loading" },
+  ]);
   for (let index = 0; index < 100; index += 1)
     stats.busyDecline("stop", [{ lane: 1, state: "free" }], declinedAt);
-  await vi.waitFor(async () => {
-    const written = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
-    expect(written.busyDeclines.count).toBe(102);
-    // Only the latest hundred are kept as samples; the tallies count every decline.
-    expect(written.busyDeclines.recent).toHaveLength(100);
-    expect(
-      written.busyDeclines.recent.every((each: { kind: string }) => each.kind === "stop"),
-    ).toBe(true);
-    expect(written.busyDeclines.holders["1"]).toEqual({
-      "stop:records": 1,
-      "stop:hook": 1,
-      free: 100,
-    });
+  await stats.flush();
+  const later = JSON.parse(await readFile(resolve(root, "context-stats.json"), "utf8"));
+  expect(later.busyDeclines.count).toBe(102);
+  // Only the latest hundred are kept as samples; the tallies count every decline.
+  expect(later.busyDeclines.recent).toHaveLength(100);
+  expect(later.busyDeclines.recent.every((each: { kind: string }) => each.kind === "stop")).toBe(
+    true,
+  );
+  expect(later.busyDeclines.holders["1"]).toEqual({
+    "stop:records": 1,
+    "stop:hook": 1,
+    free: 100,
   });
 });

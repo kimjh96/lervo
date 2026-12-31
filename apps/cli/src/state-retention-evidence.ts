@@ -45,13 +45,14 @@ async function activeDeliberationIds(repositoryRoot: string): Promise<Set<string
   return result;
 }
 
+/** With no event store no deliberation is known to have ended, so the state of each one is kept. */
 export async function inspectStateRetentionEvidence(input: {
   repositoryRoot: string;
-  storage: ProjectStorage;
+  storage: ProjectStorage | null;
 }): Promise<StateRetentionEvidence> {
   const completedDeliberationIds = new Set<string>();
-  const latest = input.storage.events.latest();
-  if (latest !== null) {
+  const latest = input.storage?.events.latest() ?? null;
+  if (input.storage !== null && latest !== null) {
     visitEventSnapshot({
       events: input.storage.events,
       throughSeq: latest.seq,

@@ -14,6 +14,7 @@ import {
   agentMemoryWritable,
   measureAgentMemoryUse,
   readAgentMemory,
+  readAgentMemoryItems,
   readKnowledgeRuleSetDigest,
   readKnowledgeStoreHead,
   recallAgentMemory,
@@ -48,7 +49,7 @@ const READ_UNRECORDED = {
 const RECALL_INCOMPLETE = {
   code: "agent_memory_recall_incomplete",
   text: ({ unreadable, unowned, unsearched }: Omit<AgentMemoryRecall, "results">) =>
-    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older replaced texts are past the limit of one recall.`,
+    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} others are past the limit of one recall or came while it ran.`,
 } as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
@@ -85,8 +86,9 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
 }
 
 /**
- * What the read commands know of the agent's current entries: which items canon holds back, so
- * no version of them is given as memory, and which no check against the owner rules settled.
+ * What the read commands know of the `current` entries they were asked for: which items canon holds
+ * back, so no version of them is given as memory, and which no check against the owner rules
+ * settled.
  */
 async function canonView(
   storage: Parameters<typeof readAgentMemory>[0],
@@ -291,7 +293,11 @@ export async function runAgentMemoryReadCommand(
       const canon = await canonView(
         storage,
         roots.evidenceRoot,
-        (await readAgentMemory(storage, agentId)).entries,
+        await readAgentMemoryItems(
+          storage,
+          agentId,
+          found.map(({ itemId }) => itemId),
+        ),
       );
       // No version of an item canon holds back reaches a session as memory: the one before the
       // hold has the same text. Each is recorded omitted.

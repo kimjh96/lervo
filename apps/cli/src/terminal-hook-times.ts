@@ -7,10 +7,10 @@
 // Each server process writes only its own file (terminal-hook-times-file.ts), so a server that
 // overlaps its replacement never writes the other's counts. Files untouched for the kept days are
 // removed when a server starts.
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { gatheredFile, type GatheredFile } from "./terminal-context-gathered-file.js";
 import {
   TERMINAL_HOOK_CONDITION_UNKNOWN,
   type TerminalHookConditions,
@@ -33,11 +33,6 @@ import {
 /** How many UTC days a file keeps, and how long an untouched file stays. */
 const TERMINAL_HOOK_TIMES_DAYS = 14;
 const DAY_MILLISECONDS = 86_400_000;
-/**
- * How long the first unwritten count waits for others before one write carries them all. It bounds
- * a server's writes by the time it runs, not by its hooks, and what a forced kill loses.
- */
-const TERMINAL_HOOK_TIMES_WRITE_WAIT_MS = 10_000;
 const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json(?:\.exit)?\.tmp$/u;
 
 /** One UTC day's counts while this server still adds to them. */
@@ -76,7 +71,7 @@ async function removeUntouched(directory: string, now: number, own: string): Pro
   }
 }
 
-export interface TerminalHookTimes {
+export interface TerminalHookTimes extends Pick<GatheredFile, "flush" | "writeBeforeExit"> {
   /**
    * Counts one served hook's answer time, from the client's start to the answer leaving, and,
    * when known, the client's part of it before it connected, the hook's run within the rest, what
@@ -95,13 +90,6 @@ export interface TerminalHookTimes {
    * in its own process; a client that left before any answer; or a client that sent no start.
    */
   untimed(): void;
-  /** Writes the counts that still wait for a write, and resolves once the latest write landed. */
-  flush(): Promise<void>;
-  /**
-   * Writes every count so far before the process exits at once, as after an overrun, which waits
-   * for no `flush`. Its own temporary file keeps a write still in flight out of it.
-   */
-  writeBeforeExit(): void;
 }
 
 /** This server's counts in `directory`, which it creates owner-only; `now` reads the clock. */
@@ -137,33 +125,15 @@ export function terminalHookTimes(
     }
     return counts;
   };
-  let writing: Promise<void> = ready.catch(() => undefined);
   const contents = () => {
-    const file: TerminalHookTimesFile = {
+    const held: TerminalHookTimesFile = {
       schemaVersion: TERMINAL_HOOK_TIMES_SCHEMA_VERSION,
       bounds: TERMINAL_HOOK_TIME_BOUNDS,
       days: Object.fromEntries(days),
     };
-    return `${JSON.stringify(file)}\n`;
+    return `${JSON.stringify(held)}\n`;
   };
-  let waiting: NodeJS.Timeout | undefined;
-  const write = () => {
-    clearTimeout(waiting);
-    waiting = undefined;
-    const bytes = contents();
-    const temporary = resolve(directory, `${name}.tmp`);
-    writing = writing
-      .then(async () => {
-        await writeFile(temporary, bytes, { mode: 0o600 });
-        await rename(temporary, resolve(directory, name));
-      })
-      // Each write holds every count so far, so the next one carries what a failed write missed;
-      // only a server whose last write failed leaves its file short.
-      .catch(() => undefined);
-  };
-  const writeSoon = () => {
-    waiting ??= setTimeout(write, TERMINAL_HOOK_TIMES_WRITE_WAIT_MS).unref();
-  };
+  const file = gatheredFile({ directory, name, temporary: name, contents, ready });
   return {
     answered(kind, milliseconds, clientMilliseconds, runMilliseconds, conditions, stages) {
       const counts = today();
@@ -187,25 +157,13 @@ export function terminalHookTimes(
         const beside = conditions?.beside ?? TERMINAL_HOOK_CONDITION_UNKNOWN;
         countHookStages((counts.stagesBeside[beside] ??= {}), stages);
       }
-      writeSoon();
+      file.changed();
     },
     untimed() {
       today().untimed += 1;
-      writeSoon();
+      file.changed();
     },
-    flush() {
-      if (waiting !== undefined) write();
-      return writing;
-    },
-    writeBeforeExit() {
-      const temporary = resolve(directory, `${name}.exit.tmp`);
-      try {
-        mkdirSync(directory, { recursive: true, mode: 0o700 });
-        writeFileSync(temporary, contents(), { mode: 0o600 });
-        renameSync(temporary, resolve(directory, name));
-      } catch {
-        // Like a failed write above: the file keeps what the last write that landed held.
-      }
-    },
+    flush: file.flush,
+    writeBeforeExit: file.writeBeforeExit,
   };
 }

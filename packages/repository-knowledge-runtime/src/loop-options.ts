@@ -7,6 +7,7 @@ import type { DecisionComparisonPassResult } from "./decision-comparison-pass.js
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
 import type { ResidentActivity } from "./resident-activity.js";
+import type { RunResidentJudgment } from "./resident-judgments.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
@@ -50,6 +51,11 @@ export interface AutonomousKnowledgeWorkerInput {
   wakeDebounceMilliseconds?: number;
   /** `cost` covers the fence observation and the full cycle, attributed by scope. */
   onCycle?: (result: AutonomousKnowledgeWorkerResult, cost: ProcessCostMeasurement) => void;
+  /**
+   * ADR-1147: runs one pass of a judgment beside the cycles. Absent, the pass runs in this process,
+   * where a cycle's step that holds the event loop also holds the answers the pass waits for.
+   */
+  judge?: RunResidentJudgment | undefined;
   /** Each pass of the memory check beside the cycles that asked or was put off (ADR-0973). */
   onMemoryCheck?: ((result: AgentMemoryCanonResult) => void) | undefined;
   /** Each comparison of decision records beside the cycles that asked or could not (ADR-1065). */
