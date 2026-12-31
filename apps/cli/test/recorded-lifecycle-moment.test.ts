@@ -12,9 +12,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
 import {
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
@@ -63,8 +63,6 @@ async function repository(): Promise<string> {
   return root;
 }
 
-const GENERATED = ".lervo/state/knowledge/current";
-
 /** The same, with its knowledge generated. */
 async function repositoryWithKnowledge(): Promise<string> {
   const root = await repository();
@@ -75,12 +73,12 @@ async function repositoryWithKnowledge(): Promise<string> {
   return root;
 }
 
-/** The first file in a shard of one kind of generated structural knowledge. */
-async function firstShardFile(root: string, kind: "bundles" | "concepts"): Promise<string> {
-  const folder = resolve(root, GENERATED, "structural", kind);
+/** The first file in one of the shards that this folder of generated knowledge holds. */
+async function firstShardFile(root: string, shards: string): Promise<string> {
+  const folder = resolve(root, shards);
   const files = await readdir(folder, { recursive: true, withFileTypes: true });
   const first = files.find((entry) => entry.isFile() && entry.parentPath !== folder);
-  if (first === undefined) throw new Error(`No file of the ${kind} was generated.`);
+  if (first === undefined) throw new Error(`No file in ${shards} was generated.`);
   return resolve(first.parentPath, first.name);
 }
 
@@ -162,28 +160,42 @@ it.each<[string, (root: string) => Promise<unknown>, sameFiles?: true]>([
 );
 
 it.each<[string, (root: string) => Promise<unknown>]>([
-  ["the inventory went", (root) => rm(resolve(root, GENERATED, "inventory.json"))],
-  ["the inventory changed", (root) => appendFile(resolve(root, GENERATED, "inventory.json"), "\n")],
-  ["the impacts went", (root) => rm(resolve(root, GENERATED, "impact.json"))],
-  ["the impacts changed", (root) => appendFile(resolve(root, GENERATED, "impact.json"), "\n")],
-  ["the source units went", (root) => rm(resolve(root, GENERATED, "source-units.json"))],
+  ["the inventory went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeInventory))],
+  [
+    "the inventory changed",
+    (root) => appendFile(resolve(root, lervoRelativePaths.knowledgeInventory), "\n"),
+  ],
+  ["the impacts went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeImpacts))],
+  [
+    "the impacts changed",
+    (root) => appendFile(resolve(root, lervoRelativePaths.knowledgeImpacts), "\n"),
+  ],
+  ["the source units went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeSourceUnits))],
   [
     "the manifest changed",
-    (root) => appendFile(resolve(root, GENERATED, "structural/manifests/current.json"), "\n"),
+    (root) =>
+      appendFile(
+        resolve(root, lervoRelativePaths.knowledgeStructuralManifests, "current.json"),
+        "\n",
+      ),
   ],
   [
     "the bundles went",
-    (root) => rm(resolve(root, GENERATED, "structural/bundles"), { recursive: true }),
+    (root) => rm(resolve(root, lervoRelativePaths.knowledgeStructuralBundles), { recursive: true }),
   ],
   [
     "the bundle was written in place",
-    async (root) => appendFile(await firstShardFile(root, "bundles"), "\n"),
+    async (root) =>
+      appendFile(await firstShardFile(root, lervoRelativePaths.knowledgeStructuralBundles), "\n"),
   ],
-  ["a concept went", async (root) => rm(await firstShardFile(root, "concepts"))],
+  [
+    "a concept went",
+    async (root) => rm(await firstShardFile(root, lervoRelativePaths.knowledgeStructuralConcepts)),
+  ],
   [
     "a concept was replaced",
     async (root) => {
-      const concept = await firstShardFile(root, "concepts");
+      const concept = await firstShardFile(root, lervoRelativePaths.knowledgeStructuralConcepts);
       await writeFile(`${concept}.next`, "{}\n");
       await rename(`${concept}.next`, concept);
     },
@@ -210,7 +222,7 @@ it("records nothing when the generated knowledge was written during the inspecti
   const { revision } = await captureTerminalRepositorySnapshot(root);
   let first = true;
   const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
-    if (first) appendFileSync(resolve(root, GENERATED, "inventory.json"), "\n");
+    if (first) appendFileSync(resolve(root, lervoRelativePaths.knowledgeInventory), "\n");
     first = false;
   });
   expect(first).toBe(false);
@@ -220,7 +232,7 @@ it("records nothing when the generated knowledge was written during the inspecti
 it("does not record for generated knowledge that cannot be looked at", async () => {
   const root = await repositoryWithKnowledge();
   await record(root);
-  const structural = resolve(root, GENERATED, "structural");
+  const structural = resolve(root, lervoRelativePaths.knowledgeStructural);
   await chmod(structural, 0o000);
   try {
     expect(await takenForPresent(root)).toMatchObject({ reported: false, exact: false });
@@ -294,8 +306,8 @@ it("shows an entry of an earlier release, which names no moment, as earlier", as
 it("judges an entry of another checkout by what the checkout asked about holds", async () => {
   const root = await repository();
   // The entry rests on what its own checkout judged and generated, which the other has none of.
-  await mkdir(resolve(root, GENERATED), { recursive: true });
-  await writeFile(resolve(root, GENERATED, "inventory.json"), "{}");
+  await mkdir(dirname(resolve(root, lervoRelativePaths.knowledgeInventory)), { recursive: true });
+  await writeFile(resolve(root, lervoRelativePaths.knowledgeInventory), "{}");
   await writeFile(resolve(root, documentRouteClassificationStatePath), "{}");
   await rm(resolve(root, OUTSIDE), { recursive: true });
   git(root, "add", "-A");

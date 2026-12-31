@@ -2,6 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import { lervoRelativePaths } from "@lervo/project";
 import { afterEach, expect, it } from "vitest";
 
 import { generatedKnowledgeDigest } from "../src/generated-knowledge-stamps.js";
@@ -11,7 +12,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-const SHARD = ".lervo/state/knowledge/current/structural/concepts/0a";
+const SHARD = `${lervoRelativePaths.knowledgeStructuralConcepts}/0a`;
 
 async function checkout(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "lervo-generated-stamps-"));
@@ -34,7 +35,7 @@ it("answers the same until the generated knowledge changes, also where there is 
 
 it("differs after a bundle was written in place, which no folder's stamp shows", async () => {
   const root = await checkout();
-  const bundle = resolve(root, ".lervo/state/knowledge/current/structural/bundles/45/one.yaml");
+  const bundle = resolve(root, lervoRelativePaths.knowledgeStructuralBundles, "45/one.yaml");
   await mkdir(dirname(bundle), { recursive: true });
   await writeFile(bundle, "one: 1\n");
   const before = await generatedKnowledgeDigest(root);
