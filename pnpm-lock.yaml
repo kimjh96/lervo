@@ -216,6 +216,9 @@ importers:
       '@lervo/message-catalog':
         specifier: workspace:*
         version: link:../../packages/message-catalog
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../../packages/name-order-contract
       '@lervo/node-runtime':
         specifier: workspace:*
         version: link:../node-runtime
@@ -384,6 +387,9 @@ importers:
       '@lervo/interaction':
         specifier: workspace:*
         version: link:../../packages/interaction
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../../packages/name-order-contract
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../../packages/node-work-admission
@@ -478,6 +484,9 @@ importers:
       '@lervo/bounded-process':
         specifier: workspace:*
         version: link:../bounded-process
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -502,6 +511,9 @@ importers:
 
   packages/agent-organization:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -520,6 +532,9 @@ importers:
       '@lervo/filesystem-durability':
         specifier: workspace:*
         version: link:../filesystem-durability
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -556,6 +571,9 @@ importers:
 
   packages/capabilities:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/runtime-security':
         specifier: workspace:*
         version: link:../runtime-security
@@ -626,6 +644,9 @@ importers:
 
   packages/context-coverage:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -651,6 +672,9 @@ importers:
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../event-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -839,6 +863,9 @@ importers:
       '@lervo/execution-observability':
         specifier: workspace:*
         version: link:../execution-observability
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -851,6 +878,9 @@ importers:
       '@lervo/filesystem-durability':
         specifier: workspace:*
         version: link:../filesystem-durability
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -866,6 +896,9 @@ importers:
 
   packages/environment:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -902,6 +935,9 @@ importers:
 
   packages/execution-contract:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -911,6 +947,9 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -959,6 +998,9 @@ importers:
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../event-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -969,8 +1011,13 @@ importers:
         specifier: 12.2.0
         version: 12.2.0
 
+  packages/name-order-contract: {}
+
   packages/node-work-admission:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/sqlite-connection':
         specifier: workspace:*
         version: link:../sqlite-connection
@@ -1004,6 +1051,9 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project-storage':
         specifier: workspace:*
         version: link:../project-storage
@@ -1049,6 +1099,9 @@ importers:
       '@lervo/filesystem-durability':
         specifier: workspace:*
         version: link:../filesystem-durability
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -1109,6 +1162,9 @@ importers:
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../event-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -1163,6 +1219,9 @@ importers:
       '@lervo/message-catalog':
         specifier: workspace:*
         version: link:../message-catalog
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -1251,6 +1310,9 @@ importers:
       '@lervo/message-catalog':
         specifier: workspace:*
         version: link:../message-catalog
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../node-work-admission
@@ -1306,6 +1368,9 @@ importers:
 
   packages/repository-registry:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -1323,6 +1388,9 @@ importers:
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../event-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -1334,7 +1402,11 @@ importers:
         specifier: workspace:*
         version: link:../cas
 
-  packages/runtime-security: {}
+  packages/runtime-security:
+    dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
 
   packages/schemas:
     dependencies:
@@ -1354,6 +1426,9 @@ importers:
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../event-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
 
   packages/search-adapter-lexical-v2:
     dependencies:
@@ -1397,6 +1472,9 @@ importers:
 
   packages/skills:
     dependencies:
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/runtime-security':
         specifier: workspace:*
         version: link:../runtime-security
@@ -1490,6 +1568,9 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -1501,6 +1582,9 @@ importers:
       '@lervo/filesystem-durability':
         specifier: workspace:*
         version: link:../filesystem-durability
+      '@lervo/name-order-contract':
+        specifier: workspace:*
+        version: link:../name-order-contract
       '@lervo/workspace-host':
         specifier: workspace:*
         version: link:../workspace-host

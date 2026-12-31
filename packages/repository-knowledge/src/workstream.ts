@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, posix, relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { validateSchema, type WorkstreamSnapshot } from "@lervo/schemas";
 import {
   applyDurableKnowledgeOperations,
@@ -802,7 +803,7 @@ export async function createContinuationWorkstreamMigrationPlan(input: {
       const candidate = continuationCandidate(item);
       return candidate === null ? [] : [candidate];
     })
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   if (
     current !== null &&
     input.sourcePath === undefined &&

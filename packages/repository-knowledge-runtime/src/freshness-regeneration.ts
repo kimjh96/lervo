@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { DocumentFreshnessCandidateV1 } from "@lervo/repository-knowledge";
 
 import type { FreshnessRegenerationEvidence } from "./freshness-evidence-bundle.js";
@@ -14,7 +15,7 @@ export function freshnessRegenerationEvidence(
 ): FreshnessRegenerationEvidence | undefined {
   const latest = candidates
     .filter((candidate) => candidate.findingDigest === findingDigest)
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    .sort((left, right) => inOneOrder(right.createdAt, left.createdAt))[0];
   if (latest?.state !== "rejected") return undefined;
   if (latest.rejection?.reasonCode === "cross_check_disagreement") {
     const replacements = new Map(latest.hunks.map((hunk) => [hunk.hunkId, hunk.replacement]));

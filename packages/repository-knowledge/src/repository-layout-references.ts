@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { DecisionTaxonomy } from "@lervo/project";
 
@@ -213,5 +214,5 @@ export function repositoryLayoutReferenceUpdates(input: {
             },
           ];
     }),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
 }

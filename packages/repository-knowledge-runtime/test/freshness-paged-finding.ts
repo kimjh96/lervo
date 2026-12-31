@@ -16,13 +16,17 @@ export const lines = (prefix: string, value: number) =>
 export const TOKENS_PER_DAY = 150_000;
 
 /** A later day: the observation is read again, and other documents spent all but `left` of it. */
-export async function startDay(f: FreshnessFixture, left = TOKENS_PER_DAY) {
+export async function startDay(
+  f: FreshnessFixture,
+  left = TOKENS_PER_DAY,
+  perDay = TOKENS_PER_DAY,
+) {
   const state = await readFreshnessCycleState(f.root);
   const day = freshnessBudgetDay(new Date(testNow()));
   await writeFreshnessCycleState(f.root, {
     ...state,
     observationKey: null,
-    budget: { ...state.budget, day, tokensUsed: TOKENS_PER_DAY - left, attempts: 0, verified: 0 },
+    budget: { ...state.budget, day, tokensUsed: perDay - left, attempts: 0, verified: 0 },
   });
 }
 

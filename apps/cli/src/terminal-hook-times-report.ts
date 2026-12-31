@@ -4,6 +4,7 @@
 // A file that could not be read may hold any of the day's answers, so while one is unreadable
 // every count is a lower bound and no percentile is judged.
 import { messageText } from "@lervo/message-catalog";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
 import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
@@ -229,7 +230,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
       };
     })
     .filter((times) => times.answered > 0)
-    .sort((left, right) => left.kind.localeCompare(right.kind));
+    .sort((left, right) => inOneOrder(left.kind, right.kind));
   return {
     day,
     files: read.files,

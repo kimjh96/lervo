@@ -10,6 +10,7 @@ lervo:
 Status: `accepted`
 Decision date: 2026-09-06
 Amended by: [ADR-0938](../documents/capture/0938-correct-an-owner-rule-from-the-words-kept-beside-it.md), [ADR-0782](../store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md) (in the Lervo store, intake writes the statement and ends the rule it reverses)
+Amended by: [ADR-0467](../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (a prompt hook queues the owner's words, and the resident makes the candidates)
 
 ## Context
 

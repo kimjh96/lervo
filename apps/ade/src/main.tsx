@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { startMotionsOnTheirFrame } from "@lervo/ui";
 
 import { App } from "./app/App";
+import { restoreTeams } from "./features/agents";
 import { restoreProjects } from "./features/projects";
 import { restoreWorkspaces } from "./features/workspaces";
 import { withMessages } from "./i18n/catalog";
@@ -15,7 +16,7 @@ import { shellMenus } from "./platform/menus";
 import { tauriNotifier } from "./platform/notifications";
 import { SessionHostClient, SessionHostCommands, tauriTransport } from "./platform/session-host";
 import { shellPageScrolls } from "./platform/page-scrolls";
-import { localDrafts, localLists, localProjects } from "./platform/storage";
+import { localDrafts, localLists, localProjects, localTeams } from "./platform/storage";
 import { shellLateLines } from "./platform/late-lines";
 import { shellViewMoves } from "./platform/view-moves";
 import { bindVisibility } from "./platform/visibility";
@@ -44,6 +45,7 @@ const adapters = {
   commands: new SessionHostCommands(host),
   drafts: localDrafts(async () => (await import("./app/draft-images")).draftImages()),
   lists: localLists(),
+  teams: localTeams(),
   clipboard: webClipboard(),
   images: canvasImages(),
   files: shellFiles(),
@@ -55,8 +57,9 @@ const adapters = {
   pageScrolls: shellPageScrolls(),
 };
 host.start();
-// The lists kept from the last launch show at once; the core's answer replaces them.
+// The lists and teams kept from the last launch stand in until the core answers.
 restoreWorkspaces(adapters.lists);
+restoreTeams(adapters.teams);
 restoreProjects(adapters.projects);
 
 createRoot(container).render(

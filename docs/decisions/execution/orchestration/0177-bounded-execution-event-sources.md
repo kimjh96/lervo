@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Decision date: 2026-08-23
+- Amended by: [ADR-0840](../../knowledge/maintenance/preparation/0840-read-the-evidence-window-apart-from-a-querys-scan.md) (what a query's snapshot ID covers)
+- Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (the same for a lint and an inspection)
 
 ## Context
 

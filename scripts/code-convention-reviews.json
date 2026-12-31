@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:5068af57c4a07ef6e3714350d309a755dde500415e976e3ea5df68f975f658f4",
+      "contentHash": "sha256:f24fe39d4fe1f934d6ea2a4c5a12497db68ef1f7fb8766803227af95424ef452",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:48529db07e2bf82615854fc28009dd08d0e6b0ffb83ed5a0dd7b352f991d33fe",
+      "contentHash": "sha256:26a1c3bd628c52d31505ad1128dd52f62e1efaf8a2e3fb52de42466ee72147c0",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
@@ -123,7 +123,7 @@
     },
     {
       "path": "packages/project/src/decision-taxonomy-validation.ts",
-      "contentHash": "sha256:3bb4954265db781ad4c21303ef373d8573079ae2d7289b100b619b8de73258e4",
+      "contentHash": "sha256:5cdf00a33a937089d768125f85ef95a89349c820192e8f292a5669940c9b65b5",
       "responsibility": "Document-layout contract validation",
       "rationale": "Declarative validation of one tracked layout contract: capacity, roles, routes with their prose descriptions, and legacy title terms read only for compatibility all report through the same JSON-pointer issue collector; loading, upgrade, and serialization live in the taxonomy module.",
       "disposition": "cohesive"
@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:092ec5aff07f418ae84fd3ea11bdbcd7bbfa06f912d35690534af7b06e8d82c5",
+      "contentHash": "sha256:062fe90ade6203ce78857a10b5b13783fb9437cb60e5184156562096f0153ac1",
       "responsibility": "Structural knowledge plan",
       "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:1d5700ecc81d05485ee7fc9f1812b60183e135a9f8a80ac1abb18be710e8870d",
+      "contentHash": "sha256:0c06f7e6c43d78ed07b9b0264467eea73f9b7da58132897ce810bbddc16f7711",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, older ids (ADR-1042), and wording (ADR-1161) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges large documents (ADR-0653), an inspection takes a caller's scan and text facts (ADR-1058, ADR-1081).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, older ids (ADR-1042), and wording (ADR-1161) are apart. Coverage is guarded before calls; same-snapshot mismatch is stale (ADR-0604), split layout judges big documents (ADR-0653), inspection takes a caller's scan, facts, and unit lookup (ADR-1058, ADR-1081, ADR-1172).",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:13d810e81c0766dde81572c473126406a7a7b67b648bfd2b4d436c2b6f0dea79",
+      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission is in scan-completeness.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"
     },
     {
@@ -214,21 +214,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:7c36e5b33d39d6efb44c67d28d8d88d94b2ad36043bb00b3b9a0197317caff88",
+      "contentHash": "sha256:65abd244c954a8a2b3615fcd1fd7d9dc4363255ccc76247bdb1c75572922ef51",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6f2b0a40198ff40d772f1b72edbdc698dc69bf8928e56ffd56431d76ddace695",
+      "contentHash": "sha256:ba34c0bd894fb69f266a2954acf1f715791eb8774b1cdda3db840586b4b7005c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:77d10c0b95b23dd5d85558e2124da76031e31dea8a4331d72133dffd0c1eebd7",
+      "contentHash": "sha256:a2e3db9c0dc38fe987c7f38c2964e98d5a8984e420481540021964134eba7551",
       "responsibility": "Revisioned workstream snapshot lifecycle",
       "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, the projection file's write, and context rendering live in sibling modules.",
       "disposition": "cohesive"

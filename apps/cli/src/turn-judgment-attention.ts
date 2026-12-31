@@ -12,6 +12,7 @@ import type {
   UncheckedCorrectionV1,
   UncheckedLaterWordsV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   readSendBackRecords,
   readTurnJudgmentRecord,
@@ -113,11 +114,11 @@ export function ruleComplianceUncheckedItems(
       ruleIds: sentBackRuleIds(entry, entries),
       reason,
     }))
-    .sort((left, right) => right.at.localeCompare(left.at));
+    .sort((left, right) => inOneOrder(right.at, left.at));
   const laterWords: UncheckedLaterWordsV1[] = [...uncheckedLaterWords(entries, notCorrected)]
     .filter(([entry]) => withinDay(entry.at, now))
     .map(([entry, reason]) => ({ at: entry.at, agentId: entry.agentId, reason }))
-    .sort((left, right) => right.at.localeCompare(left.at));
+    .sort((left, right) => inOneOrder(right.at, left.at));
   const uncounted = uncountedSendBacks(entries, now, sendBacks);
   const times = [...unchecked, ...unjudged, ...recent, ...corrections, ...laterWords].map(
     (item) => item.at,

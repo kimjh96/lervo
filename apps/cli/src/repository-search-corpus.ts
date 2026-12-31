@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { canonicalHash, type SearchSourceInput } from "@lervo/search";
 import type { RepositoryKnowledgeScan } from "@lervo/repository-knowledge";
 
@@ -41,7 +42,7 @@ export function createRepositoryKnowledgeSearchCorpus(scan: RepositoryKnowledgeS
       text: source.content,
     });
   }
-  const sources = [...byPath.values()].sort((left, right) => left.path!.localeCompare(right.path!));
+  const sources = [...byPath.values()].sort((left, right) => inOneOrder(left.path!, right.path!));
   return {
     sources,
     digest: canonicalHash(

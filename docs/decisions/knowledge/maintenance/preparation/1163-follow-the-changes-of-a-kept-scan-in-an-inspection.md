@@ -7,6 +7,12 @@ Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histori
 Amends: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (who patches a kept index, and what the index holds)
 Amends: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (a group's kept fields)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (two more caches, `kept-scan` and `kept-scan-witness`)
+Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (names are ordered by the English collation, not by the locale of the process)
+Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (files that came and went are followed too)
+Amended by: [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) (the normalization check and the lint make no unit)
+Amended by: [ADR-1174](following/1174-keep-a-full-scan-that-read-files-just-written.md) (a scan just after an edit is kept, and one with many changed files is made in full)
+Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a scan of a checkout with execution events is followed too)
+Amended by: [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) (every package and script puts names in this one order)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
 
@@ -21,15 +27,15 @@ A query has not done that since ADR-0990: it keeps an index of the scan and make
 `scanFollowingChanges` in `packages/repository-knowledge/src/scan-following-changes.ts` makes the scan of `scanConfiguredKeepingFiles`, `snapshotConfiguredKeepingFiles`, `scanInstructionsKeepingFiles`, and a `lervo knowledge lint` that keeps its readings (`packages/repository-knowledge/src/lint-scan.ts`). They share one kept scan.
 
 - After a full scan it keeps the scan: its groups in `kept-scan`, and in `kept-scan-witness` the fingerprint of everything the scan read, the order of its sources, and the build and inputs that made it (`packages/repository-knowledge/src/kept-repository-scan.ts`).
-- The next command observes each input again (ADR-0990). When only the bytes of included text files or the revision moved, it reads those files, makes their groups again, and stores the moved groups and the witness.
+- The next command observes each input again (ADR-0990). When only the bytes of included text files, which files there are, or the revision moved, it reads the files that changed or came, makes their groups again, and stores the moved groups and the witness.
 - The text of an unchanged file is read only when the caller asks for it, as before, and must have the hash the kept source names. At the end the revision must still be the one the scan names.
 - Units are read from the index when a caller first asks for them.
 
 The result is the scan that reading every file gives, down to the order of its keys, because the written inventory follows that order. The index therefore keeps each source with its keys in the scan's order, the kind of each unit, and the group's digest in the content snapshot. A query's `scan-index` holds the same groups. An index of the schema before this one is not used, so the first query of a new CLI prepares in full, as it does with any new build.
 
-The repository is scanned in full, as before, in every case ADR-0990 names, and also:
+The repository is scanned in full, as before, in every case ADR-0990 names except most files that came or went ([ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md)), and also:
 
-- when the scan is given execution events or verification results. Their window moves with each recorded event, and they are no part of the repository. Such a scan keeps nothing.
+- when the scan is given execution events or verification results. Their window moves with each recorded event, and they are no part of the repository. Such a scan keeps nothing. Since [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) an inspection and `lervo knowledge lint` give it none.
 - when a file cache of the full scan could not be stored. The scan is then not kept, so the next command tries that cache again.
 
 ### Two copies of one index
@@ -68,16 +74,15 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 - The listing of every folder and the stat of every file. In a profile of the larger clone they were the largest part of what is left. ADR-1043 gives the reason for the look. `pli_c72fbe3de88bed5af6e30aac` holds the work that removes it.
 - The kept sources are read whole, and each document's kept facts are looked up.
-- The normalization inspection and the lint ask for every unit after the scan. Reading them took 0.22 s of CPU time in the smaller clone (one run). `pli_30ef44ee8023d90b1ca36469` holds that.
-- An inspection of a checkout with execution events scans in full. `pli_27c6736b718fa04f50780eeb` holds that. A linked worktree of this repository had none, and its registered checkout had 65,740.
+- The normalization inspection and the lint asked for every unit after the scan, which took 0.22 s of CPU time in the smaller clone (one run). [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) ended that.
+- At the time of this decision an inspection of a checkout with execution events scanned in full. ADR-1177 (`pli_27c6736b718fa04f50780eeb`) ended that. A linked worktree of this repository had none, and its registered checkout had 65,740.
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan. This is a known defect, not an accepted cost: `pli_d99e4f7a4d195a079b521df5` holds the work that makes such a change followed too.
 - `file-reads` and `source-units` are not updated by a followed scan, so the next full scan reads the files again that were edited since the last one.
 - A full scan of a file written less than two seconds before is not kept.
 - After edits of many files the followed scan saves less: in Nari's runs in a clone of 12,561 files, 300 edited files took 1,361 instead of 2,613 ms of CPU time, and 3,000 took 4,293 instead of 4,638. The full scan after that, for an added file, took 3,033 instead of 1,913 ms, and 4,812 instead of 1,886 (one run each, load 35 to 50).
-- Other names are still put in order by the locale of the process, also in generated documents. `pli_649055575244135db4b9fd89` holds the work that ends that.
+- Other names were still put in order by the locale of the process, also in generated documents. [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) ended that.
 - After going back to a release before this one, a record that one of the two caches could not be stored may show as `stopped_preparation_unread`, since that release does not know the name.
 
 ## Alternatives
@@ -89,7 +94,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 A scan put its sources and units in the order of the process's locale, and a snapshot ID is made from that order. A terminal in one language and the resident, which has none set, gave the same files two IDs. A kept scan holds the order of the process that kept it, so a followed scan then differed from a full one for good. Nari reproduced it with Korean file names, and with ASCII ones in Czech and Danish.
 
-`packages/repository-knowledge/src/one-order.ts` now gives one order to the scan, its units, and the keys of every hashed object, whatever the locale. It is the English collation, which a process without a locale used before, so IDs already recorded there stay. In a repository whose names another locale orders differently, the IDs that a process of that locale made change once.
+`packages/name-order-contract/src/one-order.mjs` now gives one order to the scan, its units, and the keys of every hashed object, whatever the locale. It is the English collation, which a process without a locale used before, so IDs already recorded there stay. In a repository whose names another locale orders differently, the IDs that a process of that locale made change once.
 
 ## Verification
 

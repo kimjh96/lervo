@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { validateSchema, type SkillManifest } from "@lervo/schemas";
 
 export interface SkillAuthorizationPlan {
@@ -51,7 +52,7 @@ function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
       .join(",")}}`;
   return JSON.stringify(value);

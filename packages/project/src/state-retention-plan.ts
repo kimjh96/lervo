@@ -3,6 +3,8 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { resolveProjectPaths } from "./layout.js";
 import {
   defaultStateRetentionPolicy,
@@ -63,7 +65,7 @@ async function inventoryFiles(stateRoot: string): Promise<FileCoordinate[]> {
   let bytes = 0;
   async function visit(current: string): Promise<void> {
     for (const entry of (await readdir(current, { withFileTypes: true })).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      inOneOrder(a.name, b.name),
     )) {
       const path = resolve(current, entry.name);
       if (lifecycleOwnedRoots.has(relative(stateRoot, path).split(sep).join("/"))) continue;
@@ -141,7 +143,7 @@ function buildArtifacts(files: FileCoordinate[], evidence: StateRetentionEvidenc
     else groups.set(key, { retentionClass, files: [file] });
   }
   return [...groups.entries()].map(([relativePath, group]) => {
-    const ordered = group.files.toSorted((a, b) => a.relativePath.localeCompare(b.relativePath));
+    const ordered = group.files.toSorted((a, b) => inOneOrder(a.relativePath, b.relativePath));
     return {
       relativePath,
       retentionClass: group.retentionClass,
@@ -164,7 +166,7 @@ function selectOperations(
     const candidates = artifacts
       .filter((item) => item.retentionClass === retentionClass)
       .toSorted(
-        (a, b) => b.modifiedMs - a.modifiedMs || a.relativePath.localeCompare(b.relativePath),
+        (a, b) => b.modifiedMs - a.modifiedMs || inOneOrder(a.relativePath, b.relativePath),
       );
     let retainedBytes = 0;
     for (const [index, item] of candidates.entries()) {
@@ -192,7 +194,7 @@ function selectOperations(
       });
     }
   }
-  return selected.toSorted((a, b) => a.operationId.localeCompare(b.operationId));
+  return selected.toSorted((a, b) => inOneOrder(a.operationId, b.operationId));
 }
 
 function summarize(
@@ -244,7 +246,7 @@ export async function planStatePrune(input: {
       byteCount,
       modifiedMs,
     }))
-    .toSorted((left, right) => left.relativePath.localeCompare(right.relativePath));
+    .toSorted((left, right) => inOneOrder(left.relativePath, right.relativePath));
   const inventoryDigest = sha256(JSON.stringify(retentionInventory));
   const blockers = [...(input.blockers ?? [])].toSorted();
   const planDigest = sha256(JSON.stringify({ policyHash, inventoryDigest, blockers, operations }));

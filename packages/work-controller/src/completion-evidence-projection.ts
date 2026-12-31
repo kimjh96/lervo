@@ -1,4 +1,5 @@
 import type { AssignmentCompletionEvidenceV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   validateSchema,
   type AssignmentCompletionPreparedEventPayload,
@@ -109,6 +110,6 @@ export function projectCompletionEvidence(input: {
   }
 
   return [...byEvidenceId.values()].sort((left, right) =>
-    left.completionEvidenceId.localeCompare(right.completionEvidenceId),
+    inOneOrder(left.completionEvidenceId, right.completionEvidenceId),
   );
 }

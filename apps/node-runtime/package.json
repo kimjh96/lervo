@@ -54,6 +54,7 @@
     "@lervo/sync-contract": "workspace:*",
     "@lervo/writing": "workspace:*",
     "@lervo/application-contract": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/work-controller": "workspace:*",
     "@lervo/workspace-host-git": "workspace:*",
     "@lervo/verification": "workspace:*",

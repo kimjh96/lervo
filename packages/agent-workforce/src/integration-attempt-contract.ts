@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type {
   WorkspaceIntegrationAttempt,
   WorkspaceIntegrationAttemptEvent,
@@ -15,7 +17,7 @@ export function stableWorkspaceIntegrationAttemptJson(value: unknown): string {
     return `[${value.map(stableWorkspaceIntegrationAttemptJson).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableWorkspaceIntegrationAttemptJson(item)}`)
       .join(",")}}`;
   return JSON.stringify(value);

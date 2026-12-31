@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type {
   DurableKnowledgeMoveOperation,
   DurableKnowledgeMoveUpdateOperation,
@@ -170,10 +172,10 @@ export function planRepositoryLayoutDocumentMoves(input: {
   // One batch, so the scan's snapshot is digested once instead of once per changed document.
   const virtualScan = upsertRepositoryKnowledgeScanSources(scan, [
     ...[...movedContentChanges]
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([path, change]) => ({ path, content: change.content })),
     ...[...referenceChanges.values()]
-      .sort((left, right) => left.source.path.localeCompare(right.source.path))
+      .sort((left, right) => inOneOrder(left.source.path, right.source.path))
       .map((change) => ({ path: change.source.path, content: change.content })),
     ...(managedAgentRouteOperation?.content === undefined
       ? []
@@ -185,7 +187,7 @@ export function planRepositoryLayoutDocumentMoves(input: {
   const moveOperations: Array<DurableKnowledgeMoveOperation | DurableKnowledgeMoveUpdateOperation> =
     [];
   const referenceApprovalBindings = [...referenceChanges.values()]
-    .sort((left, right) => left.source.path.localeCompare(right.source.path))
+    .sort((left, right) => inOneOrder(left.source.path, right.source.path))
     .map((change) => ({
       path: change.source.path,
       beforeHash: change.source.contentHash,

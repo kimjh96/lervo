@@ -1,4 +1,5 @@
 import { messageText } from "@lervo/message-catalog";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   documentFreshnessUndoCommand,
   type DocumentFreshnessCandidateV1,
@@ -39,7 +40,7 @@ const CODE_NAMES_TEXT = {
 } as const;
 
 function counts(record: Record<string, number>): string {
-  const entries = Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
+  const entries = Object.entries(record).sort(([left], [right]) => inOneOrder(left, right));
   return entries.length === 0
     ? "none"
     : entries.map(([key, value]) => `${key} ${value}`).join(", ");

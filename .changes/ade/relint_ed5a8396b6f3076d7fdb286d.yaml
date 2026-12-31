@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ed5a8396b6f3076d7fdb286d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Opening the sidebar again while it still folds, or the other way round, goes on from where its edge stands instead of jumping."

@@ -4,7 +4,7 @@
  */
 export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
-export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
+export { bindWorkspaces, notePainted, reloadWorkspaces, restoreWorkspaces } from "./controller";
 export { isRunning, needsOwner, runsTurn, sessionsOf, visibleStatus } from "./decisions";
 export {
   dueAt,

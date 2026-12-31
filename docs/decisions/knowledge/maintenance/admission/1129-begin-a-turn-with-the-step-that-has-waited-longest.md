@@ -9,6 +9,7 @@ Amends: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (practice
 Amends: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (the first step of a turn does not ask for the share)
 Amends: [ADR-1061](../wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md) (the woken turn begins with the longest wait, not always with the usual order)
 Amends: [ADR-0463](../../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (freshness no longer always runs after per-change intake)
+Amended by: [ADR-1144](../../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md) (the `practice` step is gone, so a turn has one step less)
 Related: [ADR-1025](../../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (what one reserved preparation does), [ADR-1061](../wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md) (when the turn after it wakes), `pli_85c364e0`, `pli_26972b13`
 
 ## Context

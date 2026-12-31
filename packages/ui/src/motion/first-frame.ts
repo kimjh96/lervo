@@ -34,6 +34,9 @@ function hasStart(animation: Animation): boolean {
   );
 }
 
+/** The motions held here for their first frame. */
+const forFrame = new WeakSet<Animation>();
+
 /**
  * Holds a motion at its own time until the next frame, which is the first that shows it, and runs
  * it from that time on that frame. A motion that ended, turned, or started again by then is left
@@ -43,13 +46,26 @@ export function startOnItsFrame(animation: Animation): void {
   const view = (animation.effect as KeyframeEffect | null)?.target?.ownerDocument.defaultView;
   if (view === null || view === undefined || !hasStart(animation)) return;
   animation.startTime = null;
+  forFrame.add(animation);
   view.requestAnimationFrame(() => {
+    if (!forFrame.delete(animation)) return;
     const now = animation.timeline?.currentTime;
     const at = animation.currentTime;
     const held = animation.playState === "paused" && animation.startTime === null;
     if (!held || animation.pending || typeof now !== "number" || typeof at !== "number") return;
     animation.startTime = now - at / animation.playbackRate;
   });
+}
+
+/**
+ * Stops a motion where it is until `startOnItsFrame` starts it again. It takes the start time away, as
+ * that hold does, which acts at once. `pause` ends in a later frame, and WebKit put a leaving at 167
+ * ms back to 4 ms there, so a view almost gone stood whole again (Orin, pli_9d1e4a6b). A motion that
+ * still waited for its first frame no longer starts on it.
+ */
+export function holdStill(animation: Animation): void {
+  forFrame.delete(animation);
+  animation.startTime = null;
 }
 
 /** The two motions of the light over words, or over an image, in progress (`motion.css`). */

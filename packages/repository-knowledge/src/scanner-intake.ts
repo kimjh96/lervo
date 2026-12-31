@@ -115,6 +115,8 @@ export async function readRepositoryKnowledgeSources(
       fingerprint?.nestedWorkingTree(step.absolute);
       continue;
     }
+    // This walk goes into every directory.
+    if (step.kind === "directory_not_entered") continue;
     const path = step.path;
     const identityPath = sourceLineages.identityPathByCurrentPath.get(path);
     const fields = walkedPathFields({ projectId: input.projectId, path, identityPath });
@@ -207,7 +209,7 @@ export async function readRepositoryKnowledgeSources(
 }
 
 /** What the scan holds of an entry the walk names and neither opens nor follows. */
-function entryNotFollowed(
+export function entryNotFollowed(
   kind: "excluded" | "symbolic_link",
 ): Pick<RepositorySource, "status" | "classification" | "byteCount" | "contentHash" | "reason"> {
   const unread = { byteCount: 0, contentHash: null };
@@ -229,7 +231,7 @@ function fileLimitExceeded(): RepositoryKnowledgeError {
 }
 
 /** The stamp the walk read for a file, or the failure that ends the scan when it read none. */
-function observedStat(
+export function observedStat(
   path: string,
   stat: ScanWalkFileStat,
 ): Extract<ScanWalkFileStat, { kind: "observed" }> {

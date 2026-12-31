@@ -8,6 +8,7 @@ import type { Dirent, Stats } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { KnowledgeRuleEffectChange } from "@lervo/repository-knowledge";
 
 /** The most entries one walk reads; past it the walk is partial, never read as unchanged. */
@@ -94,7 +95,7 @@ function result(
 ): DeniedDirectoryChanges {
   return {
     changes: [...changes]
-      .sort((a, b) => a.time - b.time || a.path.localeCompare(b.path))
+      .sort((a, b) => a.time - b.time || inOneOrder(a.path, b.path))
       .map((change) => ({ path: change.path, at: new Date(change.time).toISOString() })),
     complete,
   };

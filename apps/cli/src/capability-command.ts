@@ -11,6 +11,7 @@ import {
   applyCapabilityMigration,
   type CapabilityMigrationPlan,
 } from "@lervo/capabilities";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { loadProjectManifest } from "@lervo/project";
 
 import { runCapabilityInstall } from "./capability-install-command.js";
@@ -142,9 +143,7 @@ export async function runCapabilityCommand(
         )
       )
         .flat()
-        .sort(
-          (a, b) => a.capabilityId.localeCompare(b.capabilityId) || a.scope.localeCompare(b.scope),
-        );
+        .sort((a, b) => inOneOrder(a.capabilityId, b.capabilityId) || inOneOrder(a.scope, b.scope));
       io.stdout(
         parsed.values.json
           ? `${JSON.stringify({ schemaVersion: 1, packages }, null, 2)}\n`

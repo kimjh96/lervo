@@ -4,6 +4,7 @@ import { smokeNativeCas } from "../../shared/native-cas-smoke.mjs";
 import { smokeNativeFileSync } from "../../shared/native-file-sync-smoke.mjs";
 import { readNativeRuntimeArtifact } from "../../shared/native-runtime-artifact.mjs";
 import { validateNativeRuntimeSbom } from "../../shared/native-runtime-contract.mjs";
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import {
   NodeRuntimeDistributionError,
   maximumFiles,
@@ -80,7 +81,7 @@ function inside(root, path) {
 
 async function walk(root, directory, entries, excluded) {
   const children = await readdir(directory, { withFileTypes: true });
-  for (const child of children.sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const child of children.sort((left, right) => inOneOrder(left.name, right.name))) {
     const absolute = resolve(directory, child.name);
     const path = relative(root, absolute).split(sep).join("/");
     if (excluded.has(path)) continue;

@@ -10,6 +10,7 @@ Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections
 Amended by: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (a lint no longer reads every document's text)
 Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (`lervo terminal status`, a declaration, and the resident use the kept caches too)
 Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (a lint that keeps its readings follows the changes of a kept scan)
+Amended by: [ADR-1175](following/1175-judge-only-the-documents-that-changed-for-staleness.md) (a lint also keeps whether each document was stale by these histories)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (the per-file caches)
 Work records: `pli_26cda270`
 

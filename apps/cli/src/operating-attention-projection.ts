@@ -28,6 +28,7 @@ import {
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
 import type { CheckSlotSnapshot } from "@lervo/node-work-admission";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type {
   AgentMemoryStepFailure,
   DetachedRunReading,
@@ -125,8 +126,8 @@ function ordered(items: OperatingAttentionItemV1[]): OperatingAttentionItemV1[] 
     if (user !== 0) return user;
     const blocking = Number(right.blocking) - Number(left.blocking);
     if (blocking !== 0) return blocking;
-    const kind = left.kind.localeCompare(right.kind);
-    return kind === 0 ? left.itemId.localeCompare(right.itemId) : kind;
+    const kind = inOneOrder(left.kind, right.kind);
+    return kind === 0 ? inOneOrder(left.itemId, right.itemId) : kind;
   });
 }
 

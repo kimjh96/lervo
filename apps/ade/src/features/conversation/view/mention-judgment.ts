@@ -4,13 +4,20 @@ import type { BackedName, BackedWorkReader } from "../model/backed-work";
 import type { MentionJudgment } from "../model/mention-judgments";
 
 /** How a name that called nobody reads; the conversation's own view gives it with its words. */
-export type UnsentPill = ComponentType<{ name: string; to: string; from: string | null }>;
+export type UnsentPill = ComponentType<{
+  name: string;
+  to: string;
+  from: string | null;
+  /** Whether it was found only after its message was painted (`late-mentions.ts`). */
+  quiet: boolean;
+}>;
 
 /** How a backed name that opens its work reads; the conversation's own view gives it too. */
 export type BackedPill = ComponentType<{
   name: string;
   backed: BackedName;
   read: BackedWorkReader;
+  quiet: boolean;
 }>;
 
 const Judgment = createContext<{

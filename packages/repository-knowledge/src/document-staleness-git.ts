@@ -5,6 +5,8 @@ import { execFile } from "@lervo/bounded-process";
 
 const executeFile = promisify(execFile);
 const objectName = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+/** The documents whose history Git is asked about, for `latestPathRevisions`. */
+export const DOCUMENT_PATHSPECS = ["*.md", "*.mdx"] as const;
 const MAXIMUM_LOG_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_LOOKUPS = 300_000;
 

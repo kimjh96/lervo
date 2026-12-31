@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 export function sha256(value: string | Uint8Array): string {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;

@@ -23,8 +23,8 @@ export function sheetUnavailable(code: string): void {
   useAgentStore.setState({ sheet: null, failure: code });
 }
 
-/** Names why the hire menu could not load on the agents' failure line, under the plus. */
-export function hireMenuUnavailable(code: string): void {
+/** Names why a menu of the agents could not load on their failure line, under the plus. */
+export function agentsMenuUnavailable(code: string): void {
   useAgentStore.setState({ failure: code });
 }
 
