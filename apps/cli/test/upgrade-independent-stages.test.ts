@@ -217,7 +217,6 @@ describe("lervo upgrade with a blocked stage", () => {
     const knowledge = await inspectTerminalRepositoryKnowledge({
       root,
       repository: await captureTerminalRepositorySnapshot(root),
-      supplementalSources: [],
     });
     expect(knowledge.advisories).toContainEqual({
       code: "document_route_classification_deferred",

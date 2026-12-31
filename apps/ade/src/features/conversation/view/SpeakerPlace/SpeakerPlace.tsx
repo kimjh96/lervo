@@ -39,7 +39,7 @@ export function SpeakerPlace(props: {
   return (
     <Presence key={`${props.history} ${line.atOnce}`} enterOnMount={false}>
       {speaks ? (
-        <div className={styles.speakerRoom}>
+        <div className={styles.speakerRoom} data-row-room>
           <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
         </div>
       ) : null}

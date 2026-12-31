@@ -1,7 +1,7 @@
 // `scripts/capture-window.mjs` opens a shell's window over the scripted core only when the shell
 // keeps that window's page state apart from the user's window: an older shell measured in the
 // user's own WebKit store (pli_bfbdb23e). The script finds the mark that `measure.rs` gives the
-// page in the shell's bytes, so the two must name the same mark.
+// page in the shell's bytes (`opened-shell.mjs`), so the two must name the same mark.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
+
+import { PRIVATE_STORE } from "../scripts/opened-shell.mjs";
 
 const ade = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(ade, "scripts/capture-window.mjs");
@@ -26,9 +28,7 @@ describe("capture-window", () => {
       readFileSync(join(ade, "src-tauri/src/measure.rs"), "utf8"),
       /const PRIVATE_STORE: &str = "([^"]+)";/u,
     );
-    const script = markIn(readFileSync(SCRIPT, "utf8"), /const PRIVATE_STORE = "([^"]+)";/u);
-    expect(shell).toBeDefined();
-    expect(script).toBe(shell);
+    expect(shell).toBe(PRIVATE_STORE);
   });
 
   it("refuses a shell that would open the page in the user's own store", () => {

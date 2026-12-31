@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { formatTerminalAttentionContext } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import {
-  readTerminalKnowledgeLifecycleCache,
+  readTerminalKnowledgeLifecycleGates,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
 } from "../src/terminal-knowledge-lifecycle-cache.js";
@@ -82,8 +82,11 @@ describe("document drift attention", () => {
     roots.push(root);
     const coordinates = {
       root,
-      repositoryRevision: `sha256:${"a".repeat(64)}`,
-      supplementalSources: [],
+      moment: {
+        repositoryRevision: `sha256:${"a".repeat(64)}`,
+        head: null,
+        unrevisedInputs: { digest: `sha256:${"b".repeat(64)}` },
+      },
     };
     const advisories = documentDriftAttentionIssues(argoDriftLint(10), 4);
     expect(advisories.map((item) => item.code)).toEqual([
@@ -93,8 +96,11 @@ describe("document drift attention", () => {
       "document_stale",
       "document_drift_attention_truncated",
     ]);
-    await writeTerminalKnowledgeLifecycleCache({ ...coordinates, issues: [], advisories });
-    await expect(readTerminalKnowledgeLifecycleCache(coordinates)).resolves.toEqual([]);
+    await writeTerminalKnowledgeLifecycleCache({
+      ...coordinates,
+      ...{ issues: [], advisories },
+    });
+    await expect(readTerminalKnowledgeLifecycleGates(coordinates)).resolves.toEqual([]);
     await expect(readTerminalKnowledgeLifecycleCacheEntry(coordinates)).resolves.toEqual({
       issues: [],
       advisories,

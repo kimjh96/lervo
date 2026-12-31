@@ -5,7 +5,6 @@ import {
   assertNoKnowledgeMaterializationTransaction,
   sha256,
   type KnowledgeMaterializationSettlement,
-  type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
@@ -16,6 +15,7 @@ import {
   type CapturedRepositorySnapshot,
 } from "@lervo/orchestrator";
 
+import { inspectedMoment, type InspectedMoment } from "./inspected-moment.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import {
   inspectionHistory,
@@ -31,6 +31,7 @@ import {
 import {
   readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCacheEntry,
+  readTerminalKnowledgeLifecycleGates,
   writeTerminalKnowledgeLifecycleCache,
   type RecordedKnowledgeLifecycle,
   type TerminalKnowledgeLifecycleCacheEntry,
@@ -42,7 +43,6 @@ interface TerminalRepositoryKnowledgeInput {
   root: string;
   /** A capture of `root` from before the inspection; a result is recorded for its revision. */
   repository: CapturedRepositorySnapshot;
-  supplementalSources: RepositorySupplementalSource[];
   /** Defaults to the hook-bounded wait; foreground commands pass their own settlement. */
   materialization?: KnowledgeMaterializationSettlement | undefined;
   /** Absent, the inspection reads every file and keeps nothing. */
@@ -51,13 +51,12 @@ interface TerminalRepositoryKnowledgeInput {
 
 /**
  * The last lifecycle a complete inspection recorded, for operating attention (ADR-0923): the
- * checkout's own entry when it describes this revision, otherwise the newer of the checkout's and
+ * checkout's own entry when it describes this moment, otherwise the newer of the checkout's and
  * the repository's. The resident keeps only the repository's entry fresh, and a linked worktree
  * has no resident. Null only when neither was ever recorded.
  */
 export async function readRecordedTerminalRepositoryKnowledge(
-  input: Pick<TerminalRepositoryKnowledgeInput, "root" | "materialization"> & {
-    repositoryRevision: string;
+  input: Pick<TerminalRepositoryKnowledgeInput, "root" | "repository" | "materialization"> & {
     /** The registered repository; the checkout itself unless the checkout is a linked worktree. */
     repositoryRoot: string;
   },
@@ -65,10 +64,14 @@ export async function readRecordedTerminalRepositoryKnowledge(
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
-  const { root, repositoryRoot, repositoryRevision } = input;
-  const own = await readRecordedKnowledgeLifecycle({ root, repositoryRevision });
+  const { root, repositoryRoot, repository } = input;
+  const own = await readRecordedKnowledgeLifecycle({ root, repository });
   if (own?.current === true || repositoryRoot === root) return own;
-  const shared = await readRecordedKnowledgeLifecycle({ root: repositoryRoot, repositoryRevision });
+  const shared = await readRecordedKnowledgeLifecycle({
+    root: repositoryRoot,
+    checkoutRoot: root,
+    repository,
+  });
   if (own === null || shared === null) return own ?? shared;
   return shared.current || shared.recordedAt > own.recordedAt ? shared : own;
 }
@@ -81,9 +84,7 @@ type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_reco
 
 /**
  * Records the lifecycle of the repository's present bytes for the readers above. The resident runs
- * it away from every command. It reads no execution events, as the resident's own currency
- * inspection does not, because collecting them walks the whole event log; a gate that needs them
- * still inspects for itself. It keeps its readings, in a held repository too: like this record,
+ * it away from every command. It keeps its readings, in a held repository too: like this record,
  * they are rebuildable state of the resident's own (ADR-1107). Nobody asked for it, so a cache it
  * could not store is recorded for attention as a hook's is (ADR-0838).
  */
@@ -95,8 +96,8 @@ export async function recordRepositoryKnowledgeLifecycle(
   const repository = await present(root);
   if (typeof repository === "string") return repository;
   if (repository.revision !== repositoryRevision) return "repository_changed";
-  return (await inspectAndRecord({ root, repository, supplementalSources: [], keepReadings }))
-    .recording;
+  const input = { root, repository, keepReadings };
+  return (await inspectAndRecord(input, await settledMoment(input))).recording;
 }
 
 /** The repository now, or why nothing can be recorded for it. */
@@ -119,19 +120,28 @@ const MOVED_WHILE_CAPTURED: ReadonlySet<RepositorySnapshotError["fault"]> = new 
 /**
  * Whether an inspection read the files of its revision and no others. A file that was changed and
  * put back leaves the revision as it was, so the captures must also agree that nobody wrote one,
- * and on HEAD, whose history some findings read.
+ * and on HEAD, whose history some findings read, and what is read outside the revision must be as
+ * it was in `moment`.
  * A file that came and went is in neither capture, so the scan is asked for those it read.
  */
 async function readOnlyTheRevision(
   root: string,
   {
     repository,
+    moment,
     scan,
-  }: { repository: CapturedRepositorySnapshot; scan: InspectionScan | undefined },
+  }: {
+    repository: CapturedRepositorySnapshot;
+    moment: InspectedMoment;
+    scan: InspectionScan | undefined;
+  },
 ): Promise<KnowledgeLifecycleRecording> {
   const now = await present(root);
   if (typeof now === "string") return now;
   if (!sameRepositoryMoment(repository, now)) return "repository_changed";
+  const { digest } = (await inspectedMoment(root, now)).unrevisedInputs;
+  if (digest === null || moment.unrevisedInputs.digest === null) return "not_recorded";
+  if (digest !== moment.unrevisedInputs.digest) return "repository_changed";
   const others = (scan?.sources ?? []).filter(
     ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
   );
@@ -148,11 +158,23 @@ export async function inspectTerminalRepositoryKnowledgeLifecycle(
   return (await inspectTerminalRepositoryKnowledge(input)).issues;
 }
 
+/**
+ * The gates for the end of a declared turn: those its declaration found for these files, also after
+ * a commit of them. It inspects only when none are recorded for the files (ADR-1165).
+ */
+export async function inspectDeclaredTurnKnowledgeGates(
+  input: TerminalRepositoryKnowledgeInput,
+): Promise<LifecycleIssue[]> {
+  const recordedFor = await settledMoment(input);
+  const recorded = await readTerminalKnowledgeLifecycleGates(recordedFor);
+  return recorded ?? (await inspectAndRecord(input, recordedFor)).entry.issues;
+}
+
 /** Lifecycle gates plus bounded, agent-owned document drift advisories for attention. */
 export async function inspectTerminalRepositoryKnowledge(
   input: TerminalRepositoryKnowledgeInput,
 ): Promise<TerminalKnowledgeLifecycleCacheEntry> {
-  return (await inspectAndRecord(input)).entry;
+  return (await inspectAndRecord(input, await settledMoment(input))).entry;
 }
 
 /**
@@ -174,16 +196,27 @@ async function lookedAt(
   }
 }
 
-/** One inspection, and what became of its record: `recorded` when the entry is on disk. */
-async function inspectAndRecord(input: TerminalRepositoryKnowledgeInput): Promise<{
-  entry: TerminalKnowledgeLifecycleCacheEntry;
-  recording: KnowledgeLifecycleRecording;
-}> {
+/** What an entry for this input names, once no knowledge write is under way. */
+async function settledMoment(
+  input: TerminalRepositoryKnowledgeInput,
+): Promise<Parameters<typeof readTerminalKnowledgeLifecycleCacheEntry>[0]> {
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
-  const { root, repository, supplementalSources, keepReadings } = input;
-  const recordedFor = { root, repositoryRevision: repository.revision, supplementalSources };
+  const { root, repository } = input;
+  return { root, moment: await inspectedMoment(root, repository) };
+}
+
+/** One inspection, and what became of its record: `recorded` when the entry is on disk. */
+async function inspectAndRecord(
+  input: TerminalRepositoryKnowledgeInput,
+  recordedFor: Awaited<ReturnType<typeof settledMoment>>,
+): Promise<{
+  entry: TerminalKnowledgeLifecycleCacheEntry;
+  recording: KnowledgeLifecycleRecording;
+}> {
+  const { root, repository, keepReadings } = input;
+  const { moment } = recordedFor;
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
   if (cached !== null) return { entry: cached, recording: "recorded" };
   const reading = await inspectionScan(input).catch(() => undefined);
@@ -191,20 +224,23 @@ async function inspectAndRecord(input: TerminalRepositoryKnowledgeInput): Promis
   const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
     const documentFacts = reading?.documentFacts;
     const preparedConcepts = reading?.preparedConcepts;
-    const inspected = { root, supplementalSources, preparedScan, preparedConcepts };
+    const inspected = { root, preparedScan, preparedConcepts };
     return Promise.all([
       inspectStructuralLifecycle({
         ...inspected,
         documentFacts,
         generations: reading?.generations,
       }),
-      inspectValidationLifecycle({ ...inspected, stalenessGit, documentFacts, keepReadings }),
+      inspectValidationLifecycle({
+        ...inspected,
+        ...{ stalenessGit, documentFacts, keepReadings },
+      }),
     ]);
   });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
-  let recording = await readOnlyTheRevision(root, { repository, scan: preparedScan });
+  let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
   if (recording === "recorded") {
     const complete =
       preparedScan !== undefined &&
