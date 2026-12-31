@@ -53,10 +53,12 @@ describe("the index concept does not grow with the repository (root of #1157)", 
     const small = await createKnowledgeMigrationPlanForScan({
       repositoryRoot: root,
       scan: withUnits(4_000),
+      documentFacts: undefined,
     });
     const large = await createKnowledgeMigrationPlanForScan({
       repositoryRoot: root,
       scan: withUnits(40_000),
+      documentFacts: undefined,
     });
     // Nothing is held or refused, and the index concept cites no unit and stays the same size.
     const smallIndex = indexConcept(small.operations as { path: string; content?: string }[]);

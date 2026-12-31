@@ -1,4 +1,4 @@
-import { documentConceptTitle } from "./document-concepts.js";
+import { documentConceptTitle, documentFirstHeading } from "./document-concepts.js";
 import { historicalDocumentMarker, type archiveScopes } from "./historical-documents.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import type { PublicationText } from "./query-publications.js";
@@ -55,7 +55,7 @@ export function judgedText(
     title:
       concept.ownership === "user"
         ? documentConceptTitle(
-            { path: concept.path, content: publication.content },
+            { path: concept.path, firstHeading: documentFirstHeading(publication.content) },
             context.titles.language,
             context.titles.fallback,
           )

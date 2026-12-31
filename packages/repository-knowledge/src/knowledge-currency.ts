@@ -55,16 +55,18 @@ export async function inspectRepositoryKnowledgeCurrency(
     options.preparedScan ?? (await scanCompleteConfiguredRepositoryKnowledge(repositoryRoot)).scan;
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, scan);
   const shared = { preparedScan: scan };
+  // A complete scan holds every text, so its plans need no kept facts.
+  const planned = { ...shared, documentFacts: undefined };
   const { derivations } = options;
   const [bootstrap, layout, migration, normalization] = await Promise.all([
     withProcessCostScope("bootstrap", () =>
       createKnowledgeInstructionBootstrapPlan({ repositoryRoot, ...shared }),
     ),
     withProcessCostScope("layout", () =>
-      createRepositoryLayoutMigrationPlan({ repositoryRoot, derivations, ...shared }),
+      createRepositoryLayoutMigrationPlan({ repositoryRoot, derivations, ...planned }),
     ),
     withProcessCostScope("migration", () =>
-      createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", derivations, ...shared }),
+      createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", derivations, ...planned }),
     ),
     options.preparedNormalization ??
       inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
@@ -75,7 +77,7 @@ export async function inspectRepositoryKnowledgeCurrency(
       repositoryRoot,
       provider: MAINTAINED_INSTRUCTION_BRIDGE,
       derivations,
-      ...shared,
+      ...planned,
     }),
   );
   const lint = await withProcessCostScope("lint", () =>

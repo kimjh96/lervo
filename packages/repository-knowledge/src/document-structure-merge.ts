@@ -2,10 +2,7 @@ import { resolve } from "node:path";
 
 import { parse, stringify } from "yaml";
 
-import {
-  createKnowledgeMigrationPlanForScan,
-  scanCompleteConfiguredRepositoryKnowledge,
-} from "./compiler.js";
+import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
   applyDurableKnowledgeOperations,
   type DurableKnowledgeDeleteOperation,
@@ -18,7 +15,6 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  heldConceptFiles,
 } from "./concept-registry-holds.js";
 import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
@@ -35,6 +31,7 @@ import {
   type KnowledgeFileOperation,
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
+import { recompileAfterDocumentChange } from "./structural-recompilation.js";
 
 export interface KnowledgeDocumentMergePlan {
   schemaVersion: 1;
@@ -257,21 +254,12 @@ export async function createKnowledgeDocumentMergePlan(input: {
     destinationPath,
     destinationContent,
   });
-  const structural = await createKnowledgeMigrationPlanForScan({
-    repositoryRoot: root,
-    scan: virtualScan,
-    mode: "refresh",
-    heldOutputPaths: heldConceptFiles(held),
+  const structural = await recompileAfterDocumentChange({
+    root,
+    virtualScan,
+    held,
+    change: "merge",
   });
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  ) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the merge.",
-    );
-  }
   // Only the source concept is rewritten, so only its sidecar is read as an object.
   const sourceConceptFile = sourceRelated[0]!.file;
   const sourceConceptSidecar = await readConceptRegistryObject(resolve(root, sourceConceptFile));

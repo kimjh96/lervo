@@ -3,10 +3,7 @@ import { lstat } from "node:fs/promises";
 
 import { parse } from "yaml";
 
-import {
-  createKnowledgeMigrationPlanForScan,
-  scanCompleteConfiguredRepositoryKnowledge,
-} from "./compiler.js";
+import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import {
   applyDurableKnowledgeOperations,
@@ -18,7 +15,6 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  heldConceptFiles,
 } from "./concept-registry-holds.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { splitMarkdownHeadingSubtree } from "./markdown-split.js";
@@ -36,6 +32,7 @@ import {
   type KnowledgeFileOperation,
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
+import { recompileAfterDocumentChange } from "./structural-recompilation.js";
 
 export interface KnowledgeDocumentSplitPlan {
   schemaVersion: 1;
@@ -262,21 +259,12 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     sourceContent: split.sourceContent,
     destinationContent: split.destinationContent,
   });
-  const structural = await createKnowledgeMigrationPlanForScan({
-    repositoryRoot: root,
-    scan: virtualScan,
-    mode: "refresh",
-    heldOutputPaths: heldConceptFiles(held),
+  const structural = await recompileAfterDocumentChange({
+    root,
+    virtualScan,
+    held,
+    change: "split",
   });
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  ) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the split.",
-    );
-  }
   const lineageOperation: KnowledgeFileOperation = {
     path: lineage.file,
     action: "create",

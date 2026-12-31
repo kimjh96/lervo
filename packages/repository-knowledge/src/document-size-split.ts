@@ -5,10 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  createKnowledgeMigrationPlanForScan,
-  scanCompleteConfiguredRepositoryKnowledge,
-} from "./compiler.js";
+import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { DOCUMENT_SINGLE_PASS_BYTES } from "./document-size-partition.js";
@@ -29,8 +26,9 @@ import {
   unreadDocuments,
   withoutHeldConceptSources,
 } from "./document-size-split-sources.js";
-import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
-import { RepositoryKnowledgeError, type RepositoryKnowledgeScanOptions } from "./types.js";
+import { heldConceptRegistryItems } from "./concept-registry-holds.js";
+import { recompileAfterDocumentChange } from "./structural-recompilation.js";
+import type { RepositoryKnowledgeScanOptions } from "./types.js";
 
 /**
  * Each linking document checked as the cross-check will check it: one whose written text would
@@ -128,21 +126,13 @@ export async function createDocumentSizeSplitPlan(input: {
     );
   const structural =
     planned.length === 0
-      ? { status: "ready" as const, operations: [] }
-      : await createKnowledgeMigrationPlanForScan({
-          repositoryRoot: root,
-          scan: virtualScan,
-          mode: "refresh",
-          heldOutputPaths: heldConceptFiles(held),
+      ? { operations: [] }
+      : await recompileAfterDocumentChange({
+          root,
+          virtualScan,
+          held,
+          change: "document_split",
         });
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  )
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the document split.",
-    );
   const operations: DocumentSizeSplitPlan["operations"] = [
     ...structural.operations,
     ...planned.flatMap((item) => item.lineageOperations),

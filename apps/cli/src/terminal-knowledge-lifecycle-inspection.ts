@@ -127,9 +127,14 @@ async function inspectAndRecord(
   const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
     const { root, supplementalSources, keepReadings } = input;
     const documentFacts = reading?.documentFacts;
-    const inspected = { root, supplementalSources, preparedScan };
+    const preparedConcepts = reading?.preparedConcepts;
+    const inspected = { root, supplementalSources, preparedScan, preparedConcepts };
     return Promise.all([
-      inspectStructuralLifecycle(inspected),
+      inspectStructuralLifecycle({
+        ...inspected,
+        documentFacts,
+        generations: reading?.generations,
+      }),
       inspectValidationLifecycle({ ...inspected, stalenessGit, documentFacts, keepReadings }),
     ]);
   });

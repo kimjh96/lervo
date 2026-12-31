@@ -43,7 +43,8 @@ export type FlatDecisionClassification =
   | { kind: "deferred"; deferral: DeferredDocumentRoute }
   | { kind: "classified"; destination: ClassifiedDecisionDestination };
 
-function flatDecisionName(path: string, taxonomy: DecisionTaxonomy): string | null {
+/** The name of a decision that lies directly in a decision root; null for any other path. */
+export function flatDecisionName(path: string, taxonomy: DecisionTaxonomy): string | null {
   for (const root of [taxonomy.decisionRoot, ...taxonomy.legacyRoots]) {
     const prefix = `${root}/`;
     if (!path.startsWith(prefix)) continue;

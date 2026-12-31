@@ -1,4 +1,4 @@
-import { basename, extname, posix } from "node:path";
+import { extname, posix } from "node:path";
 
 import type { RepositorySourceKind } from "./types.js";
 
@@ -71,7 +71,7 @@ export function workspacePackageRoots(sources: readonly { path: string }[]): str
   return [
     ...new Set(
       sources
-        .filter((source) => PACKAGE_MANIFESTS.has(basename(source.path)))
+        .filter(({ path }) => PACKAGE_MANIFESTS.has(path.slice(path.lastIndexOf("/") + 1)))
         .map((source) => posix.dirname(source.path)),
     ),
   ].sort((left, right) => right.length - left.length || left.localeCompare(right));
