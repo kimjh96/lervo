@@ -28,11 +28,22 @@ const CUT = new Error("the run was cut off");
 const WORKFLOWS = resolve(import.meta.dirname, "../../../.github/workflows");
 const workflowText = (name) => readFileSync(resolve(WORKFLOWS, name), "utf8");
 
-const main = { event: "push", head_branch: "main", head_sha: HEAD, display_title: "a merge" };
+const NOW = Date.parse("2027-01-01T00:00:00Z");
+const HOUR_MS = 60 * 60_000;
+/** When something happened `hours` before the step, as GitHub writes it. */
+const ago = (hours) => new Date(NOW - hours * HOUR_MS).toISOString();
+const main = {
+  event: "push",
+  head_branch: "main",
+  head_sha: HEAD,
+  display_title: "a merge",
+  created_at: ago(0),
+};
 /** The ended check of an earlier merge, as the landing step dispatched it. */
 const ended = (overrides = {}) => ({
   ...main,
   id: 70,
+  created_at: ago(1),
   run_attempt: 1,
   event: "workflow_dispatch",
   head_sha: BEFORE,
@@ -46,7 +57,13 @@ const ended = (overrides = {}) => ({
  * GitHub with the runs of each workflow. A dispatched run is listed after `lag` further reads.
  * `cut` ends the step at that dispatch, before it (`refused`) or after it (`unanswered`).
  */
-function github({ runs = {}, mergedBy = ACTIONS_LOGIN, lag = 0, cut = null } = {}) {
+function github({
+  runs = {},
+  mergedBy = ACTIONS_LOGIN,
+  lag = 0,
+  cut = null,
+  mergedAt = ago(0),
+} = {}) {
   const listed = structuredClone(runs);
   const hidden = [];
   const dispatched = [];
@@ -91,11 +108,15 @@ function github({ runs = {}, mergedBy = ACTIONS_LOGIN, lag = 0, cut = null } = {
         (run) =>
           (!query.get("head_sha") || run.head_sha === query.get("head_sha")) &&
           (!query.get("event") || run.event === query.get("event")) &&
-          (!query.get("status") || run.status === query.get("status")),
+          (!query.get("status") || run.status === query.get("status")) &&
+          `>=${run.created_at}` >= query.get("created"),
       );
-      return { workflow_runs: matching };
+      const size = Number(query.get("per_page"));
+      const from = (Number(query.get("page")) - 1) * size;
+      return { workflow_runs: matching.slice(from, from + size) };
     }
-    if (url.pathname.endsWith("/commits/main")) return { sha: HEAD, parents: [{ sha: BEFORE }] };
+    if (url.pathname.endsWith("/commits/main"))
+      return { sha: HEAD, parents: [{ sha: BEFORE }], commit: { committer: { date: mergedAt } } };
     if (url.pathname.endsWith(`/commits/${HEAD}/pulls`))
       return [{ number: 7, merge_commit_sha: mergedBy === null ? BEFORE : HEAD }];
     assert.ok(url.pathname.endsWith("/pulls/7"), path);
@@ -115,6 +136,7 @@ const start = (hub, { changed = [], sleep = async () => {} } = {}) =>
     workflowText,
     log: () => {},
     sleep,
+    now: () => NOW,
   });
 const names = ({ dispatched }) => dispatched.map(([workflow]) => workflow);
 
@@ -183,6 +205,7 @@ describe("what follows an ended check of main that the token started (ADR-1192)"
       const answer = await api(path, options);
       if (path.includes("main-guard.yml/runs"))
         answer.workflow_runs.push({
+          ...main,
           display_title: `Main guard${followsTitle({ id: 70, run_attempt: 1 })}`,
         });
       return answer;
@@ -198,6 +221,52 @@ describe("what follows an ended check of main that the token started (ADR-1192)"
       { actor: { login: "someone" } },
     ])
       assert.deepEqual(await start(only(ended(other))), [], JSON.stringify(other));
+  });
+});
+
+describe("a main that stays quiet (ADR-1192)", () => {
+  /** Ended checks with every follower, then `hours` of nothing but a run every 15 minutes. */
+  const quiet = (hours) => {
+    const checks = Array.from({ length: 10 }, (_, index) =>
+      ended({ id: 100 - index, created_at: ago(hours + index / 10) }),
+    );
+    const timer = Array.from({ length: hours * 4 }, (_, index) => ({
+      ...main,
+      event: "schedule",
+      created_at: ago(index / 4),
+    }));
+    const sweeps = timer.map((run) => ({ ...run, event: "workflow_dispatch" }));
+    const after = (check) => ({
+      ...main,
+      display_title: `Follower${followsTitle(check)}`,
+      created_at: check.created_at,
+    });
+    const own = { ...main, event: "workflow_dispatch", created_at: ago(hours) };
+    const followers = [...timer, ...checks.map(after)];
+    return github({
+      mergedAt: ago(hours),
+      runs: {
+        ...Object.fromEntries(AFTER_CHECK.map(({ workflow }) => [workflow, followers])),
+        "code-quality.yml": [own, ...checks],
+        "commit-convention.yml": [own],
+        "code-quality-main-moved.yml": [...sweeps, { ...own, display_title: `${HOLD_TITLE}x` }],
+      },
+    });
+  };
+
+  it("starts nothing a second time, however many runs came after", async () => {
+    for (const hours of [1, 5, 6, 7, 24, 25, 48, 72])
+      assert.deepEqual(await start(quiet(hours)), [], `${hours} h`);
+  });
+
+  it("reads past the first page before it calls a run missing", async () => {
+    const busy = Array.from({ length: 250 }, () => ({ ...main, event: "schedule" }));
+    const follower = { ...main, display_title: `Main guard${followsTitle(ended())}` };
+    const hub = github({
+      mergedBy: null,
+      runs: { "code-quality.yml": [ended()], "main-guard.yml": [...busy, follower] },
+    });
+    assert.deepEqual(await start(hub), PREPARATIONS);
   });
 });
 

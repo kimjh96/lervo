@@ -58,6 +58,22 @@ describe("history trust", () => {
       shardJobs(),
       { use: true, trusted: true },
     ],
+    [
+      "a dispatched check of main that succeeded (ADR-1192)",
+      runOf(1, { event: "workflow_dispatch", head_branch: "main", conclusion: "success" }),
+      shardJobs(),
+      { use: true, trusted: true },
+    ],
+    [
+      "a release candidate's own run",
+      runOf(1, {
+        event: "workflow_dispatch",
+        head_branch: "lervo/release-cli",
+        conclusion: "success",
+      }),
+      shardJobs(),
+      { use: true, trusted: false },
+    ],
     // A1: a superseded main run is cancelled with partial ledgers; a failed shard is no proof.
     [
       "a cancelled push to main",

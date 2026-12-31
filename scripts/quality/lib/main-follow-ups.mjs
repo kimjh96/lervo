@@ -2,7 +2,7 @@
 // workflows of a push to `main`, and those that follow the end of its check. This is the one list of
 // both. Nothing here remembers a call: each one reads which runs exist and starts only the missing
 // ones, so a run that was cut off is continued by the next.
-import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { allPages } from "./ci-github-rest.mjs";
 import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
@@ -44,8 +44,12 @@ export const AFTER_CHECK = [
 /** How the name of a run ends that follows `attempt` of the check `id`. */
 export const followsTitle = ({ id, run_attempt: attempt }) => ` after run ${id} attempt ${attempt}`;
 
-/** How many of the newest checks are looked at; one ends every few minutes at most. */
-const CHECKS_READ = 10;
+/**
+ * How far back a merge or a check is looked at. Every step reads all runs since then, so what is missing
+ * is missing for certain, and the time bounds that reading however long `main` stays quiet. The step's
+ * timer runs many times within it.
+ */
+const LOOKS_BACK_MS = 6 * 60 * 60_000;
 /** A run appears in GitHub's list some seconds after its dispatch. */
 const LISTING_PAUSE_MS = 3_000;
 const LISTING_READS_LIMIT = 20;
@@ -83,7 +87,8 @@ export function pushPathsOf(workflow, text) {
 }
 
 /**
- * Starts what is missing after the newest merge of `main` and after its newest ended checks. Returns
+ * Starts what is missing after the newest merge of `main` and after its checks that ended, none
+ * older than `LOOKS_BACK_MS`. Returns
  * the names of the workflows it started. `changedPaths(before, after)` and
  * `workflowText(name)` read the checkout of `main`.
  */
@@ -94,13 +99,17 @@ export async function startMainFollowUps({
   workflowText,
   log,
   sleep = defaultSleep,
+  now = Date.now,
 }) {
-  const runsOf = async (workflow, query) =>
-    (
-      await api(
-        `repos/${repository}/actions/workflows/${workflow}/runs?${query}&per_page=${PAGE_SIZE}`,
-      )
-    ).workflow_runs;
+  const since = new Date(now() - LOOKS_BACK_MS);
+  const madeSince = `created=${encodeURIComponent(`>=${since.toISOString()}`)}`;
+  /** Every run of `workflow` that `query` asks for and that was made within the time looked at. */
+  const runsOf = (workflow, query) =>
+    allPages(
+      api,
+      `repos/${repository}/actions/workflows/${workflow}/runs?${query}&${madeSince}`,
+      ({ workflow_runs: runs }) => runs,
+    );
 
   /**
    * Starts `workflow` unless `isIt` knows one of its `runs`, which `query` lists, and waits until
@@ -132,7 +141,8 @@ export async function startMainFollowUps({
   }
 
   async function afterMerge() {
-    const { sha: head, parents } = await api(`repos/${repository}/commits/${MAIN_BRANCH}`);
+    const { sha: head, parents, commit } = await api(`repos/${repository}/commits/${MAIN_BRANCH}`);
+    if (Date.parse(commit.committer.date) < since.getTime()) return [];
     if (!(await mergedByActions(head))) return [];
     const before = parents[0].sha;
     const changed = changedPaths(before, head);
@@ -160,7 +170,7 @@ export async function startMainFollowUps({
       `branch=${MAIN_BRANCH}&event=workflow_dispatch&status=completed`,
     );
     // The end of a check that a person started starts these by itself.
-    const own = checks.filter(({ actor }) => actor?.login === ACTIONS_LOGIN).slice(0, CHECKS_READ);
+    const own = checks.filter(({ actor }) => actor?.login === ACTIONS_LOGIN);
     const started = [];
     for (const { workflow, follows } of AFTER_CHECK) {
       const followed = own.filter(({ conclusion }) => follows(conclusion));
