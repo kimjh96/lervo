@@ -106,9 +106,10 @@ export const allBy = (moved, px) => moved.every((by) => Math.abs(by - px) <= DOW
 /**
  * Has the page follow the last row in each frame it paints with the late line in the list, and keep
  * the furthest it moves as `__lastMoved`, which is not a number until such a frame. A line goes in
- * once the list takes the reader to be at the end (`data-live`), a few px early. What they had yet
- * to scroll in that frame is their own scroll and no move of the row: a runner that drew a frame there
- * took it for one of 2.3 px (run 53013596033).
+ * once the list takes the reader to be at the end, a few px early. What their last scroll before the
+ * line left to go is their own scroll and no move of the row: a runner that drew a frame there took
+ * it for one of 2.3 px (run 53013596033). It is read before the line is in, so a line that pushes
+ * the last row down counts in full.
  */
 export const followLast = (page) =>
   page.evaluate(
@@ -116,17 +117,26 @@ export const followLast = (page) =>
       globalThis.__lastMoved = Number.NaN;
       const stood = [];
       const log = document.querySelector('[role="log"]');
-      let yetToScroll = null;
+      const holdsLine = () =>
+        [...document.querySelectorAll(rows)].some((row) => row.textContent.includes(name));
+      const leftToEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop;
+      let yetToScroll = 0;
+      // On the way down to the list, so that it is read before the list can let the line in.
+      document.addEventListener(
+        "scroll",
+        ({ target }) => {
+          if (target === log && !holdsLine()) yetToScroll = leftToEnd();
+        },
+        { capture: true, passive: true },
+      );
       const painted = new MessageChannel();
       painted.port1.onmessage = () => {
-        const mounted = [...document.querySelectorAll(rows)];
-        if (!mounted.some((row) => row.textContent.includes(name))) return;
-        const last = mounted.reduce((one, other) =>
+        if (!holdsLine()) return;
+        const last = [...document.querySelectorAll(rows)].reduce((one, other) =>
           Number(one.dataset.index) > Number(other.dataset.index) ? one : other,
         );
-        const left = log.scrollHeight - log.clientHeight - log.scrollTop;
-        yetToScroll ??= log.dataset.live === "true" ? left : 0;
-        stood.push(last.getBoundingClientRect().bottom - Math.min(left, yetToScroll));
+        const ownScroll = Math.min(leftToEnd(), yetToScroll);
+        stood.push(last.getBoundingClientRect().bottom - ownScroll);
         globalThis.__lastMoved = Math.max(...stood) - Math.min(...stood);
       };
       const follow = () => {

@@ -1,5 +1,5 @@
 // Which scenes of a browser check one run plays. A check whose scenes take longer than one CI job
-// should last runs in parts, `--part=1/2` and `--part=2/2`, each on a runner of its own (ADR-1183).
+// should last runs in parts, `--part=1/2` and `--part=2/2`, beside each other in its job (ADR-1183).
 // The scenes are dealt out in turn, so every scene is in exactly one part however many there are,
 // and scenes that belong together, and take alike long, spread over the parts.
 
