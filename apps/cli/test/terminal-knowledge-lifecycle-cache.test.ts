@@ -138,4 +138,21 @@ describe("terminal knowledge lifecycle cache", () => {
     );
     expect(stored).not.toContain("snapshotId");
   });
+
+  it("records for a repository whose generation manifest is large, and sees it change", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-knowledge-cache-"));
+    roots.push(root);
+    const manifests = resolve(root, ".lervo/state/knowledge/current/structural/manifests");
+    await mkdir(manifests, { recursive: true });
+    const manifest = (end: string) =>
+      writeFile(resolve(manifests, "current.json"), `"${"a".repeat(2 * 1024 * 1024)}${end}"\n`);
+    await manifest("one");
+    await writeTerminalKnowledgeLifecycleCache({
+      ...{ root, moment, evidenceAsked: false, issues: [] },
+    });
+    const recorded = () => readRecordedKnowledgeLifecycle({ root, repository: captured });
+    await expect(recorded()).resolves.toMatchObject({ current: true });
+    await manifest("two");
+    await expect(recorded()).resolves.toMatchObject({ current: false });
+  });
 });

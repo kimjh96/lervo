@@ -43,13 +43,16 @@ export interface RecordedKnowledgeLifecycle extends TerminalKnowledgeLifecycleCa
 
 const CACHE_PATH = ".lervo/state/terminal-integration/knowledge-lifecycle-cache.json";
 const MAXIMUM_CACHE_BYTES = 64 * 1024;
-const MAXIMUM_PROJECTION_COORDINATE_BYTES = 512 * 1024;
 const KNOWLEDGE_PROJECTION_COORDINATE_PATHS = [
   ".lervo/state/knowledge/current/source-units.json",
   ".lervo/state/knowledge/current/structural/manifests/current.json",
 ] as const;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
+/**
+ * Names the generated knowledge. The manifest grows with the repository and Lervo wrote it, so its
+ * size bounds nothing here: one that was refused left a large repository without any record.
+ */
 async function knowledgeProjectionDigest(root: string): Promise<string | null> {
   const coordinates: Array<{ path: string; contentHash: string | null }> = [];
   for (const path of KNOWLEDGE_PROJECTION_COORDINATE_PATHS) {
@@ -57,7 +60,7 @@ async function knowledgeProjectionDigest(root: string): Promise<string | null> {
       coordinates.push({
         path,
         contentHash: (await repositoryFileExists(root, path))
-          ? sha256(await readRepositoryFile(root, path, MAXIMUM_PROJECTION_COORDINATE_BYTES))
+          ? sha256(await readRepositoryFile(root, path))
           : null,
       });
     } catch {
