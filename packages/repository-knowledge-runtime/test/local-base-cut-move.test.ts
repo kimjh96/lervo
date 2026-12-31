@@ -1,12 +1,13 @@
 // ADR-1158: Git that is cut while it moves the base branch leaves files of the new commit under the
 // old one. The next cycle ends that move, also when the remote changed the same files again since.
 // The cuts are real: a smudge filter ends the Git that writes the file.
-import { appendFile, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { alignAndRecordLocalBase } from "../src/local-base-alignment.js";
+import { moveFileMarks } from "../src/local-base-cut-move.js";
 import { readLocalBaseRecord } from "../src/local-base-record.js";
 import {
   commit,
@@ -383,5 +384,34 @@ describe("a move of the base branch that Git refused (ADR-1158)", () => {
       ...begunMove,
       obstacle: "edited",
     });
+  });
+});
+
+describe("the marks that tell a refused move from a failed one (ADR-1158)", () => {
+  it("change with a file of the move, also when its bytes stay, and with no other file", async () => {
+    const scene = await behind();
+    const { checkout, head, target } = scene;
+    git(checkout, ["fetch", "--quiet", "origin", "main"]);
+    const marks = () => moveFileMarks(checkout, head(), target);
+    const before = await marks();
+    await writeFile(join(checkout, "a.md"), "not in the move\n");
+    expect(await marks()).toBe(before);
+    const file = join(checkout, "f0.md");
+    await writeFile(file, await readFile(file));
+    expect(await marks()).not.toBe(before);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("fail on a path that cannot be read", async () => {
+    const scene = await behind();
+    const { checkout, other, head } = scene;
+    const target = await publish(scene, "three", async () => {
+      await mkdir(join(other, "closed"));
+      await writeFile(join(other, "closed/file.md"), "file\n");
+    });
+    git(checkout, ["fetch", "--quiet", "origin", "main"]);
+    const closed = join(checkout, "closed");
+    await mkdir(closed, { mode: 0o000 });
+    await expect(moveFileMarks(checkout, head(), target)).rejects.toThrow("EACCES");
+    await chmod(closed, 0o700);
   });
 });
