@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0821](0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md) (the new session starts with the earlier one's context, not empty), [ADR-0719](../../../knowledge/store/0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (its rule handlers also run at a `fork` start)
-Related: [ADR-1095](1095-ask-a-compaction-for-the-state-of-the-work-and-an-index.md) (what a compaction's summary holds), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the restored working state), [ADR-0854](../../../knowledge/store/turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (the check of an agent's words), pli_32662e48, pli_a2d17da6
+Amends: [ADR-0821](0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md) (the new session starts with the earlier one's context, not empty), [ADR-0719](../../../knowledge/store/0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (its rule handlers also run at a `fork` start), [ADR-0854](../../../knowledge/store/turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (the check of an agent's words reads a different transcript from its own first line, past the lines copied into it)
+Related: [ADR-1095](1095-ask-a-compaction-for-the-state-of-the-work-and-an-index.md) (what a compaction's summary holds), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the restored working state), pli_32662e48, pli_a2d17da6
 
 ## Context
 
