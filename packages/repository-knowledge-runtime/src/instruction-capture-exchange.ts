@@ -2,6 +2,7 @@
 // together, in the order the owner sent them, once the record closes or the owner has been quiet
 // in it for a while, so a correction said a minute later wins before anything is stored. No
 // message is ever left out: a record whose messages pile up is assessed in batches.
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { WorkLedger } from "@lervo/repository-knowledge";
 
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
@@ -86,7 +87,7 @@ export function groupOwnerRecordExchanges(
   let releaseAt: number | null = null;
   const waitingRecords: string[] = [];
   for (const [record, members] of groups) {
-    members.sort((left, right) => saidAt(left).localeCompare(saidAt(right)));
+    members.sort((left, right) => inOneOrder(saidAt(left), saidAt(right)));
     const { batch, full } = firstBatch(members);
     const open = ledger.records.get(record)?.state === "open";
     const recent = now.getTime() - Date.parse(saidAt(members.at(-1)!)) < EXCHANGE_QUIET_MS;
@@ -103,7 +104,7 @@ export function groupOwnerRecordExchanges(
     waiting.push(...members.slice(batch.length));
   }
   return {
-    queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))),
+    queue: ready.sort((l, r) => inOneOrder(saidAt(l), saidAt(r))),
     waiting,
     releaseAt,
     waitingRecords,

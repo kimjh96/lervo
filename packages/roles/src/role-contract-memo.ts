@@ -1,4 +1,5 @@
 import { canonicalJson } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { roleSha256 } from "./integrity.js";
 import type { ResolvedRoleContract, RoleContractError } from "./types.js";
@@ -36,7 +37,7 @@ export function memoizedRoleRegistry(
   const key = roleSha256(
     canonicalJson(
       [...sources]
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => inOneOrder(left, right))
         .map(([roleId, entry]) => [
           roleId,
           entry.path,

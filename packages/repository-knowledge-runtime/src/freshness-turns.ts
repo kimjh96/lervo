@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type {
   DocumentFreshnessCandidateV1,
   DocumentFreshnessPolicy,
@@ -30,7 +31,7 @@ export function recordFreshnessTurn(
   const { [documentPath]: _earlier, ...others } = state.turns ?? {};
   const newestFirst = [
     [documentPath, at.toISOString()] as const,
-    ...Object.entries(others).sort(([, left], [, right]) => right.localeCompare(left)),
+    ...Object.entries(others).sort(([, left], [, right]) => inOneOrder(right, left)),
   ];
   state.turns = Object.fromEntries(newestFirst.slice(0, MAXIMUM_FRESHNESS_TURNS));
 }

@@ -5,6 +5,7 @@ import { canonicalJson } from "@lervo/event-contract";
 import { validateSchema, type ConversationInboundEvent } from "@lervo/schemas";
 import type { ArtifactStore } from "@lervo/storage-contract";
 import type { ConversationContextTurn } from "@lervo/conversation-responder";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 export interface ConversationHistoryPort {
   recent(event: ConversationInboundEvent): Promise<ConversationContextTurn[]>;
@@ -160,8 +161,8 @@ export class SQLiteConversationHistory implements ConversationHistoryPort {
         .sort(
           (left, right) =>
             Date.parse(left.turn.occurredAt) - Date.parse(right.turn.occurredAt) ||
-            left.row.source_id.localeCompare(right.row.source_id) ||
-            left.row.source_role_id.localeCompare(right.row.source_role_id),
+            inOneOrder(left.row.source_id, right.row.source_id) ||
+            inOneOrder(left.row.source_role_id, right.row.source_role_id),
         );
       const selected = new Set([
         ...matchingTurns.slice(-8),

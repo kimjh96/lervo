@@ -5,6 +5,7 @@ import { lstat, mkdir, open, readFile } from "node:fs/promises";
 import { basename, dirname, posix, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { parse, stringify } from "yaml";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackageProjection } from "@lervo/skills";
@@ -384,7 +385,7 @@ function portableSkillResourceBindings(
         source.contentHash !== null,
     )
     .map((source) => ({ path: source.path, contentHash: source.contentHash! }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 function frontmatterName(content: string): string | null {
@@ -532,7 +533,7 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
         },
       ];
     })
-    .sort((left, right) => left.source.path.localeCompare(right.source.path));
+    .sort((left, right) => inOneOrder(left.source.path, right.source.path));
 }
 
 function normalizationEnvelopes(input: {
@@ -1582,7 +1583,7 @@ export async function compileDocumentNormalizationCandidateObserved(
               ),
             ].sort(),
           }))
-          .sort((left, right) => left.path.localeCompare(right.path));
+          .sort((left, right) => inOneOrder(left.path, right.path));
         const operationId = stableId("knormop", {
           sourceSnapshotId: input.scan.snapshotId,
           sourcePath: source.source.path,
@@ -1620,7 +1621,7 @@ export async function compileDocumentNormalizationCandidateObserved(
         };
       }),
     )
-    .sort((left, right) => left.sourcePath.localeCompare(right.sourcePath));
+    .sort((left, right) => inOneOrder(left.sourcePath, right.sourcePath));
   const materials: Omit<DocumentNormalizationCandidate, "schemaVersion" | "candidateId"> = {
     sourceSnapshotId: input.scan.snapshotId,
     outputLanguage: input.outputLanguage,
@@ -1728,7 +1729,7 @@ function projectedNormalizationResourceBindings(input: {
   }
   return [...projected]
     .map(([path, contentHash]) => ({ path, contentHash }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 function rewrittenSkillManifest(content: string, contentHash: string): string {
@@ -1794,9 +1795,7 @@ async function projectedSkillManifestOperations(input: {
         "A project skill package changed while its normalized projection was prepared.",
       );
     }
-    for (const source of manifestSources.sort((left, right) =>
-      left.path.localeCompare(right.path),
-    )) {
+    for (const source of manifestSources.sort((left, right) => inOneOrder(left.path, right.path))) {
       const content = rewrittenSkillManifest(source.content!, firstHash);
       const desiredHash = sha256(content);
       if (desiredHash === source.contentHash) continue;

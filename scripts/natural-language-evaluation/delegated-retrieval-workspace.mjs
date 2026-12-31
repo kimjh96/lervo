@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { cp, readFile, readdir, stat } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { delegatedRetrievalDigest } from "./delegated-retrieval-contract.mjs";
 
 const excludedWorkspaceRoots = [
@@ -56,7 +57,7 @@ async function markdownFiles(path) {
   const entries = await readdir(path, { withFileTypes: true });
   const nested = await Promise.all(
     entries
-      .sort((left, right) => left.name.localeCompare(right.name))
+      .sort((left, right) => inOneOrder(left.name, right.name))
       .map((entry) => markdownFiles(resolve(path, entry.name))),
   );
   return nested.flat();

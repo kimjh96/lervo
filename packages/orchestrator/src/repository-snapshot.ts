@@ -27,6 +27,7 @@ import { lstat, readdir, readlink } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 
 import { readRepositoryFile } from "@lervo/context";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { boundedConcurrency, type BoundedConcurrency } from "./bounded-concurrency.js";
 
@@ -81,15 +82,6 @@ function sha256(value: string | Uint8Array): string {
 const SNAPSHOT_READ_CONCURRENCY = 8;
 /** Stats, link reads, and directory reads a capture runs at once. */
 const SNAPSHOT_STAT_CONCURRENCY = 64;
-
-/**
- * `localeCompare`'s order, from one collator instead of one per comparison (ECMA-402). A Node built
- * without `Intl` keeps `localeCompare` itself.
- */
-const nameOrder: { compare(left: string, right: string): number } =
-  typeof Intl === "object"
-    ? new Intl.Collator()
-    : { compare: (left, right) => left.localeCompare(right) };
 
 export async function captureRepositorySnapshot(
   repositoryRoot: string,
@@ -222,7 +214,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     live();
     // A nested `.git` marks another checkout, such as a linked worktree, with its own snapshot.
     if (directory !== root && entries.some((entry) => entry.name === ".git")) return [];
-    entries.sort((left, right) => nameOrder.compare(left.name, right.name));
+    entries.sort((left, right) => inOneOrder(left.name, right.name));
     const visitEntry = async (entry: (typeof entries)[number]): Promise<[string, string][]> => {
       live();
       const absolutePath = `${directory}${sep}${entry.name}`;

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { boundedString, record } from "./contract-common.mjs";
 import {
   buildMarkerDerivedPathsV6Coverage,
@@ -151,7 +152,7 @@ export function buildStagedEvidenceV7NoHitCatalog(corpus, maximumBytes) {
       title: boundedString(source.title ?? source.path, "catalog.title", 500),
       selectionToken: selectionToken(source),
     }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   const content = [
     "# Repository source selection catalog v7",
     "",

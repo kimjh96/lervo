@@ -7,6 +7,7 @@ import {
   type DocumentRewriteOwnership,
   type DocumentRewriterDescriptor,
 } from "@lervo/documents";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { loadDecisionTaxonomy, loadDocumentRegistry } from "@lervo/project";
 
 import {
@@ -89,7 +90,7 @@ export async function inspectRepositoryDocumentRewriters(input: {
     ownershipByPath.set(path, { path, owner: "reviewer", rewritePolicy: "reviewed_exact" });
   }
   const ownership = [...ownershipByPath.values()].sort((left, right) =>
-    left.path.localeCompare(right.path),
+    inOneOrder(left.path, right.path),
   );
   const evaluation = evaluateDocumentRewriters({
     ownership,

@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { assertMovedSourceBindings } from "./moved-source-bindings.js";
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { withProcessCostScope } from "./process-cost-observation.js";
 import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
 import { repositoryScanSignal } from "./scan-abandonment.js";

@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type {
   KnowledgeMigrationPlan,
   RepositoryAgentArtifact,
@@ -27,7 +29,7 @@ export function summarizeRepositoryAgentArtifacts(
             },
           ],
     )
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   const byRole: KnowledgeMigrationPlan["agentArtifacts"]["byRole"] = {};
   for (const item of items) byRole[item.role] = (byRole[item.role] ?? 0) + 1;
   return {

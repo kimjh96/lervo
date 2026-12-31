@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { constants, lstatSync, readdirSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { inOneOrder } from "@lervo/name-order-contract";
 import { inspectPrivate } from "./instruction-capture-private-file.js";
 import { requestKnowledgeResidentCycle } from "./knowledge-resident-request.js";
 import { setAsidePrivateRecord } from "./private-record-set-aside.js";
@@ -128,7 +130,7 @@ export async function queuedTerminalSkillTurns(
   }
   result.sort(
     (a, b) =>
-      a.enqueuedAt.localeCompare(b.enqueuedAt) || a.contextEventId.localeCompare(b.contextEventId),
+      inOneOrder(a.enqueuedAt, b.enqueuedAt) || inOneOrder(a.contextEventId, b.contextEventId),
   );
   for (const item of result.splice(0, Math.max(0, result.length - MAXIMUM_RECORDS)))
     await removeTerminalSkillTurn(root, item.contextEventId);

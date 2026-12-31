@@ -1,6 +1,8 @@
 import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { DocumentRouteClassificationRequest } from "./document-route-classification-contract.js";
 import { documentRouteClassificationId } from "./document-route-classification-store.js";
 import type { DocumentRouteStateFiles } from "./document-route-state-files.js";
@@ -128,9 +130,9 @@ export async function recordDocumentRouteClassificationViolation(input: {
       (item) =>
         input.liveClassificationIds.has(item.classificationId) || fresh.has(item.classificationId),
     )
-    .sort((left, right) => right.lastObservedAt.localeCompare(left.lastObservedAt))
+    .sort((left, right) => inOneOrder(right.lastObservedAt, left.lastObservedAt))
     .slice(0, MAXIMUM_VIOLATIONS)
-    .sort((left, right) => left.classificationId.localeCompare(right.classificationId));
+    .sort((left, right) => inOneOrder(left.classificationId, right.classificationId));
   await input.files.replace(documentRouteClassificationViolationStatePath, MAXIMUM_STATE_BYTES, {
     schemaVersion: 1,
     violations: kept,

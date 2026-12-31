@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   replayKnowledgeConvergence,
@@ -64,7 +65,7 @@ export function mergeParkedSources(
   const merged = new Map(current.map((item) => [key(item), item]));
   for (const item of added) merged.set(key(item), item);
   return [...merged.values()]
-    .sort((left, right) => key(left).localeCompare(key(right)))
+    .sort((left, right) => inOneOrder(key(left), key(right)))
     .slice(0, MAXIMUM_PARKED_SOURCES);
 }
 

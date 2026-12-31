@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 export const digest = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 export async function artifactBuildHash(repository) {
   const entries = [];
@@ -28,5 +30,5 @@ export async function artifactBuildHash(repository) {
         if (error.code !== "ENOENT") throw error;
       }
     }
-  return digest(JSON.stringify(entries.sort((a, b) => a[0].localeCompare(b[0]))));
+  return digest(JSON.stringify(entries.sort((a, b) => inOneOrder(a[0], b[0]))));
 }

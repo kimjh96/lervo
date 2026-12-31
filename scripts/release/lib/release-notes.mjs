@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import { codeMentions } from "./markdown-mentions.mjs";
 
 export const currentReleaseNotesPath = ".changes/current-release.md";
@@ -24,7 +25,7 @@ export function renderChangeList(intents) {
   return intents
     .toSorted(
       (left, right) =>
-        left.summary.localeCompare(right.summary) || left.intentId.localeCompare(right.intentId),
+        inOneOrder(left.summary, right.summary) || inOneOrder(left.intentId, right.intentId),
     )
     .map((intent) => `- ${codeMentions(intent.summary)}`);
 }

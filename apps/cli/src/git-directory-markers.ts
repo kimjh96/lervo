@@ -6,6 +6,8 @@ import { randomBytes } from "node:crypto";
 import { lstat, readdir, readFile, rename } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 /**
  * The Git directory of the checkout `directory` is in, read from its `.git` entry without running
  * Git, since a hook path that runs on every tool call cannot spawn it. A linked worktree's `.git`
@@ -77,7 +79,7 @@ export async function claimMarkerFiles(directory: string, name: string): Promise
     (first, second) =>
       Number(first.place !== null) - Number(second.place !== null) ||
       (first.place ?? first.appended) - (second.place ?? second.appended) ||
-      first.path.localeCompare(second.path),
+      inOneOrder(first.path, second.path),
   );
   const claimed = left.map(({ path }) => path);
   if (!names.includes(name)) return claimed;

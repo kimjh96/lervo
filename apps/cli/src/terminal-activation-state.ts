@@ -1,4 +1,5 @@
 import { isContextPreparationReport } from "@lervo/context";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
@@ -93,7 +94,7 @@ export async function readTerminalActivationReceipts(
   }
   return receipts.sort(
     (left, right) =>
-      left.provider.localeCompare(right.provider) || left.hookEvent.localeCompare(right.hookEvent),
+      inOneOrder(left.provider, right.provider) || inOneOrder(left.hookEvent, right.hookEvent),
   );
 }
 

@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:5068af57c4a07ef6e3714350d309a755dde500415e976e3ea5df68f975f658f4",
+      "contentHash": "sha256:f24fe39d4fe1f934d6ea2a4c5a12497db68ef1f7fb8766803227af95424ef452",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -123,7 +123,7 @@
     },
     {
       "path": "packages/project/src/decision-taxonomy-validation.ts",
-      "contentHash": "sha256:3bb4954265db781ad4c21303ef373d8573079ae2d7289b100b619b8de73258e4",
+      "contentHash": "sha256:5cdf00a33a937089d768125f85ef95a89349c820192e8f292a5669940c9b65b5",
       "responsibility": "Document-layout contract validation",
       "rationale": "Declarative validation of one tracked layout contract: capacity, roles, routes with their prose descriptions, and legacy title terms read only for compatibility all report through the same JSON-pointer issue collector; loading, upgrade, and serialization live in the taxonomy module.",
       "disposition": "cohesive"
@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:092ec5aff07f418ae84fd3ea11bdbcd7bbfa06f912d35690534af7b06e8d82c5",
+      "contentHash": "sha256:062fe90ade6203ce78857a10b5b13783fb9437cb60e5184156562096f0153ac1",
       "responsibility": "Structural knowledge plan",
       "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
@@ -151,7 +151,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:af047c2980f38fe03ec7b229a2facd10a2803b71fd46a86975714295f457c7ef",
+      "contentHash": "sha256:51ee6e2b45910ad5561164d41d3ac0abacc12af5e217f6d2ac9aaf7978eb0bf0",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan and its text facts (ADR-1058, ADR-1081).",
       "disposition": "cohesive"
@@ -228,7 +228,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:77d10c0b95b23dd5d85558e2124da76031e31dea8a4331d72133dffd0c1eebd7",
+      "contentHash": "sha256:a2e3db9c0dc38fe987c7f38c2964e98d5a8984e420481540021964134eba7551",
       "responsibility": "Revisioned workstream snapshot lifecycle",
       "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, the projection file's write, and context rendering live in sibling modules.",
       "disposition": "cohesive"

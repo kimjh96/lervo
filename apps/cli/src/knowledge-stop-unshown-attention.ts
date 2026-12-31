@@ -9,6 +9,7 @@ import type {
   KnowledgeStopUnshownUnreadableAttentionItemV1,
 } from "@lervo/application-contract";
 import { replaceFile } from "@lervo/filesystem-durability";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
@@ -142,7 +143,7 @@ export async function recordUnshownStops(
           .map((window) => ({ ...window, reportedAt: null })),
       ]
         .filter((window) => Date.parse(window.until) >= now.getTime() - LONGEST_STOP_WINDOW_MS)
-        .sort((left, right) => left.since.localeCompare(right.since))
+        .sort((left, right) => inOneOrder(left.since, right.since))
         .slice(-MAXIMUM_WINDOWS);
       if (recorded === null || JSON.stringify(windows) !== JSON.stringify(recorded))
         await writeWindows(root, windows);

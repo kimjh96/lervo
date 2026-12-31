@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type {
   OrganizationAgentMembershipChangedEventPayload,
   OrganizationChannelMembershipChangedEventPayload,
@@ -162,6 +163,10 @@ function applyChannelMembership(
     conflict("The channel membership transition is stale or changes immutable identity.");
   }
   projection.channelMemberships[index] = structuredClone(payload);
+}
+
+function participantKey(participant: { deliberationId: string; agentId: string }): string {
+  return `${participant.deliberationId}\0${participant.agentId}`;
 }
 
 export function projectAgentOrganization(input: {
@@ -372,15 +377,13 @@ export function projectAgentOrganization(input: {
       }
     }
   }
-  projection.memberships.sort((left, right) => left.membershipId.localeCompare(right.membershipId));
-  projection.deployments.sort((left, right) => left.deploymentId.localeCompare(right.deploymentId));
+  projection.memberships.sort((left, right) => inOneOrder(left.membershipId, right.membershipId));
+  projection.deployments.sort((left, right) => inOneOrder(left.deploymentId, right.deploymentId));
   projection.channelMemberships.sort((left, right) =>
-    left.channelMembershipId.localeCompare(right.channelMembershipId),
+    inOneOrder(left.channelMembershipId, right.channelMembershipId),
   );
   projection.deliberationParticipants.sort((left, right) =>
-    `${left.deliberationId}\0${left.agentId}`.localeCompare(
-      `${right.deliberationId}\0${right.agentId}`,
-    ),
+    inOneOrder(participantKey(left), participantKey(right)),
   );
   return projection;
 }

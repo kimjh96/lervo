@@ -10,6 +10,7 @@ import {
   type HostedDecodedEvent,
   type HostedStreamDecoder,
 } from "@lervo/adapter-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -283,7 +284,7 @@ export class CoreLinkWork {
     { given, ahead, aheadBy }: TurnPlace,
     started: number,
   ): void {
-    const by = Object.entries(aheadBy).sort(([one], [other]) => one.localeCompare(other));
+    const by = Object.entries(aheadBy).sort(([one], [other]) => inOneOrder(one, other));
     const steps = by.map(([step, count]) => `${step}:${count}`).join(",") || "none";
     const of = `session=${sha256(sessionId)} given=${given.join(",") || "none"} ahead=${ahead} ahead_by=${steps}`;
     this.handlers.report?.(`work_turn_late ${of} waited_ms=${TURN_END_WAIT_MS}`);

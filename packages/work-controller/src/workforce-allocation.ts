@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { operatingContractHash } from "./operating-mandate-admission.js";
 
 export interface WorkforceAllocationCandidate {
@@ -34,7 +36,7 @@ export function selectWorkforceAllocation(input: {
   )
     throw new TypeError("The workforce allocation observation is invalid.");
   const candidates = structuredClone(input.candidates).sort(
-    (a, b) => Number(a.isOwner) - Number(b.isOwner) || a.agentId.localeCompare(b.agentId),
+    (a, b) => Number(a.isOwner) - Number(b.isOwner) || inOneOrder(a.agentId, b.agentId),
   );
   const available = candidates.find((item) => item.status === "available");
   const unknown = candidates.some((item) => item.status === "unobserved");

@@ -4,6 +4,7 @@ import { posix, resolve } from "node:path";
 
 import { parse } from "yaml";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import {
   FROZEN_LIST_BEGIN,
   PRETTIER_IGNORE,
@@ -143,7 +144,7 @@ async function registryRecords(repositoryRoot) {
         .filter(
           (entry) => entry.isFile() && !entry.isSymbolicLink() && entry.name.endsWith(".yaml"),
         )
-        .sort((left, right) => left.name.localeCompare(right.name))
+        .sort((left, right) => inOneOrder(left.name, right.name))
         .map(async (entry) => {
           const manifest = parse(
             await readFile(resolve(repositoryRoot, documentManifestRoot, entry.name), "utf8"),
