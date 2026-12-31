@@ -199,7 +199,7 @@ An agent's memory follows the same principle: it keeps what later work needs and
 
 - It keeps results, decisions, and feedback, each once, keyed by subject. A repeat merges into the existing entry.
 - The per-turn conversation notes of ADR-0648 are removed. An agent writes an entry itself when it changes a work record, and no AI reads its turn for one.
-- It is delivered before a read or action its scope matches, once per context, within a budget of its own (ADR-1074).
+- It is delivered before a read or action its scope matches, once per context, within a budget of its own. An agent's own lesson for a whole folder is the exception: after a compaction only a write in the folder brings it again ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)).
 - Its dormancy, superseding, restore, and retirement follow this page's decisions. Unlike a rule, an entry whose text reached 10 sessions and was never named as applied goes dormant (ADR-0726).
 
 ## The 2026-11-30 knowledge review
