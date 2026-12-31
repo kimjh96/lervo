@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { formatTerminalAttentionContext } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import {
-  readTerminalKnowledgeLifecycleCache,
+  readTerminalKnowledgeLifecycleGates,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
 } from "../src/terminal-knowledge-lifecycle-cache.js";
@@ -98,7 +98,7 @@ describe("document drift attention", () => {
       "document_drift_attention_truncated",
     ]);
     await writeTerminalKnowledgeLifecycleCache({ ...coordinates, issues: [], advisories });
-    await expect(readTerminalKnowledgeLifecycleCache(coordinates)).resolves.toEqual([]);
+    await expect(readTerminalKnowledgeLifecycleGates(coordinates)).resolves.toEqual([]);
     await expect(readTerminalKnowledgeLifecycleCacheEntry(coordinates)).resolves.toEqual({
       issues: [],
       advisories,

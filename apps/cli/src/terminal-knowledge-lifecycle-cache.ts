@@ -169,12 +169,24 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
   return cache as TerminalKnowledgeLifecycleCache;
 }
 
-export async function readTerminalKnowledgeLifecycleCache(input: {
+/**
+ * The gates found for these files, sources, knowledge projection, and CLI version, whichever commit
+ * HEAD named then. The end of a turn asks this: its declaration was judged for these files, and a
+ * commit of them is no new work to judge (ADR-1165). A report of the present takes the whole entry.
+ */
+export async function readTerminalKnowledgeLifecycleGates(input: {
   root: string;
   moment: InspectedMoment;
   supplementalSources: RepositorySupplementalSource[];
 }): Promise<LifecycleIssue[] | null> {
-  return (await readTerminalKnowledgeLifecycleCacheEntry(input))?.issues ?? null;
+  const stored = await readStoredCache(input.root);
+  if (stored === null) return null;
+  const expected = await readableCoordinates(input);
+  return expected !== null &&
+    stored.cache.supplementalSourcesDigest === expected.supplementalSourcesDigest &&
+    sameFiles(stored.cache, expected)
+    ? stored.cache.issues
+    : null;
 }
 
 /** Coordinates that cannot be read match no entry, so a reader treats them as a miss. */
@@ -219,10 +231,17 @@ function sameRepositoryState(
   cache: TerminalKnowledgeLifecycleCache,
   expected: RepositoryStateCoordinates,
 ): boolean {
+  return cache.head === expected.head && sameFiles(cache, expected);
+}
+
+/** The same state, whichever commit HEAD names. */
+function sameFiles(
+  cache: TerminalKnowledgeLifecycleCache,
+  expected: RepositoryStateCoordinates,
+): boolean {
   return (
     cache.cliVersion === expected.cliVersion &&
     cache.repositoryRevision === expected.repositoryRevision &&
-    cache.head === expected.head &&
     cache.unrevisedInputsDigest === expected.unrevisedInputsDigest &&
     cache.knowledgeProjectionDigest === expected.knowledgeProjectionDigest
   );

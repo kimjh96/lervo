@@ -32,6 +32,7 @@ import {
 import {
   readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCacheEntry,
+  readTerminalKnowledgeLifecycleGates,
   writeTerminalKnowledgeLifecycleCache,
   type RecordedKnowledgeLifecycle,
   type TerminalKnowledgeLifecycleCacheEntry,
@@ -99,8 +100,8 @@ export async function recordRepositoryKnowledgeLifecycle(
   const repository = await present(root);
   if (typeof repository === "string") return repository;
   if (repository.revision !== repositoryRevision) return "repository_changed";
-  return (await inspectAndRecord({ root, repository, supplementalSources: [], keepReadings }))
-    .recording;
+  const input = { root, repository, supplementalSources: [], keepReadings };
+  return (await inspectAndRecord(input, await settledMoment(input))).recording;
 }
 
 /** The repository now, or why nothing can be recorded for it. */
@@ -161,11 +162,23 @@ export async function inspectTerminalRepositoryKnowledgeLifecycle(
   return (await inspectTerminalRepositoryKnowledge(input)).issues;
 }
 
+/**
+ * The gates for the end of a declared turn: those its declaration found for these files, also after
+ * a commit of them. It inspects only when none are recorded for the files (ADR-1165).
+ */
+export async function inspectDeclaredTurnKnowledgeGates(
+  input: TerminalRepositoryKnowledgeInput,
+): Promise<LifecycleIssue[]> {
+  const recordedFor = await settledMoment(input);
+  const recorded = await readTerminalKnowledgeLifecycleGates(recordedFor);
+  return recorded ?? (await inspectAndRecord(input, recordedFor)).entry.issues;
+}
+
 /** Lifecycle gates plus bounded, agent-owned document drift advisories for attention. */
 export async function inspectTerminalRepositoryKnowledge(
   input: TerminalRepositoryKnowledgeInput,
 ): Promise<TerminalKnowledgeLifecycleCacheEntry> {
-  return (await inspectAndRecord(input)).entry;
+  return (await inspectAndRecord(input, await settledMoment(input))).entry;
 }
 
 /**
@@ -187,17 +200,27 @@ async function lookedAt(
   }
 }
 
-/** One inspection, and what became of its record: `recorded` when the entry is on disk. */
-async function inspectAndRecord(input: TerminalRepositoryKnowledgeInput): Promise<{
-  entry: TerminalKnowledgeLifecycleCacheEntry;
-  recording: KnowledgeLifecycleRecording;
-}> {
+/** What an entry for this input names, once no knowledge write is under way. */
+async function settledMoment(
+  input: TerminalRepositoryKnowledgeInput,
+): Promise<Parameters<typeof readTerminalKnowledgeLifecycleCacheEntry>[0]> {
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
+  const { root, repository, supplementalSources } = input;
+  return { root, moment: await inspectedMoment(root, repository), supplementalSources };
+}
+
+/** One inspection, and what became of its record: `recorded` when the entry is on disk. */
+async function inspectAndRecord(
+  input: TerminalRepositoryKnowledgeInput,
+  recordedFor: Awaited<ReturnType<typeof settledMoment>>,
+): Promise<{
+  entry: TerminalKnowledgeLifecycleCacheEntry;
+  recording: KnowledgeLifecycleRecording;
+}> {
   const { root, repository, supplementalSources, keepReadings } = input;
-  const moment = await inspectedMoment(root, repository);
-  const recordedFor = { root, moment, supplementalSources };
+  const { moment } = recordedFor;
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
   if (cached !== null) return { entry: cached, recording: "recorded" };
   const reading = await inspectionScan(input).catch(() => undefined);

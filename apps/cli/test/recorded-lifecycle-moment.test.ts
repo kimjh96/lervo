@@ -19,6 +19,7 @@ import { inspectedMoment } from "../src/inspected-moment.js";
 import {
   readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCacheEntry,
+  readTerminalKnowledgeLifecycleGates,
 } from "../src/terminal-knowledge-lifecycle-cache.js";
 import { recordRepositoryKnowledgeLifecycle } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
@@ -62,20 +63,31 @@ async function record(root: string): Promise<void> {
   );
 }
 
-/** Whether a report, and the exact read of a command, still take the entry for the present. */
+/** Whether a report, the exact read of a command, and the end of a declared turn take the entry. */
 async function takenForPresent(root: string) {
   const captured = await captureTerminalRepositorySnapshot(root);
   const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured });
-  const exact = await readTerminalKnowledgeLifecycleCacheEntry({
+  const present = {
     root,
     moment: await inspectedMoment(root, captured),
     supplementalSources: [],
-  });
-  return { revision: captured.revision, reported: reported?.current, exact: exact !== null };
+  };
+  const exact = await readTerminalKnowledgeLifecycleCacheEntry(present);
+  const gates = await readTerminalKnowledgeLifecycleGates(present);
+  return {
+    revision: captured.revision,
+    reported: reported?.current,
+    exact: exact !== null,
+    gates: gates !== null,
+  };
 }
 
-it.each<[string, (root: string) => Promise<unknown>]>([
-  ["HEAD moved to a commit of the same files", async (root) => git(root, "reset", "-q", "HEAD~1")],
+it.each<[string, (root: string) => Promise<unknown>, sameFiles?: true]>([
+  [
+    "HEAD moved to a commit of the same files",
+    async (root) => git(root, "reset", "-q", "HEAD~1"),
+    true,
+  ],
   [
     "a file outside the revision was edited",
     (root) => writeFile(resolve(root, OUTSIDE, "notes.md"), "# Notes\n\n[gone](gone.md)\n"),
@@ -101,21 +113,26 @@ it.each<[string, (root: string) => Promise<unknown>]>([
       await writeFile(resolve(root, "docs", OUTSIDE, "notes.md"), "# Notes\n");
     },
   ],
-])("does not take a recorded lifecycle for the present after %s", async (_name, change) => {
-  const root = await repository();
-  await record(root);
-  const before = await takenForPresent(root);
-  expect(before).toMatchObject({ reported: true, exact: true });
-  await change(root);
-  // The revision alone does not tell the two apart.
-  expect(await takenForPresent(root)).toEqual({
-    revision: before.revision,
-    reported: false,
-    exact: false,
-  });
-  await record(root);
-  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
-});
+])(
+  "does not take a recorded lifecycle for the present after %s",
+  async (_name, change, sameFiles) => {
+    const root = await repository();
+    await record(root);
+    const before = await takenForPresent(root);
+    expect(before).toMatchObject({ reported: true, exact: true });
+    await change(root);
+    // The revision alone does not tell the two apart.
+    expect(await takenForPresent(root)).toEqual({
+      revision: before.revision,
+      reported: false,
+      exact: false,
+      // The end of a declared turn asks for the gates of the same files, whichever commit holds them.
+      gates: sameFiles === true,
+    });
+    await record(root);
+    expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+  },
+);
 
 it("keeps a recorded lifecycle while only a folder no scan reads changes", async () => {
   const root = await repository();

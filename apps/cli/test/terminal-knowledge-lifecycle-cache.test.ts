@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   readRecordedKnowledgeLifecycle,
-  readTerminalKnowledgeLifecycleCache,
+  readTerminalKnowledgeLifecycleGates,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
 } from "../src/terminal-knowledge-lifecycle-cache.js";
@@ -56,21 +56,21 @@ describe("terminal knowledge lifecycle cache", () => {
     });
 
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
         moment,
         supplementalSources,
       }),
     ).resolves.toEqual(issues);
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
         moment: { ...moment, repositoryRevision: `sha256:${"b".repeat(64)}` },
         supplementalSources,
       }),
     ).resolves.toBeNull();
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
         moment,
         supplementalSources: [source("failed")],
@@ -141,7 +141,7 @@ describe("terminal knowledge lifecycle cache", () => {
     });
 
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
         moment,
         supplementalSources,
@@ -150,7 +150,7 @@ describe("terminal knowledge lifecycle cache", () => {
 
     await writeFile(resolve(current, "source-units.json"), '{"snapshotId":"two"}\n');
     await expect(
-      readTerminalKnowledgeLifecycleCache({
+      readTerminalKnowledgeLifecycleGates({
         root,
         moment,
         supplementalSources,
