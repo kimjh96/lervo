@@ -13,6 +13,7 @@ import {
   unexemptEventsAfter,
   type FenceRefusal,
 } from "./durable-effect-state.js";
+import { falseKeptReadings } from "./false-kept-readings.js";
 import { fenceRefusalLog } from "./fence-refusal-recorder.js";
 import { lyingSourceObservation } from "./lying-source-observation.js";
 
@@ -30,7 +31,8 @@ export type Fixture = Awaited<ReturnType<typeof fixture>>;
  * `source_bytes_changed`: the refusal's stack names it. Callers mock `../src/failure.js` with
  * `recordingFailureModule` so refusals are recorded as they are raised. Verification evidence refuses through its
  * stage receipt instead. Between the refusing fence and the next observation, no durable state may
- * change and no event outside the census exemptions may be appended.
+ * change and no event outside the census exemptions may be appended. After each cycle with an edit,
+ * the readings a document check keeps must say what the files say.
  */
 export async function sweepSourceFences(input: {
   f: Fixture;
@@ -159,7 +161,8 @@ export async function sweepSourceFences(input: {
       armed = null;
       observation.resync();
     }
-    if (injected.length === injectedBefore && (await input.done(f))) break;
+    if (injected.length > injectedBefore) violations.push(...(await falseKeptReadings(f.root)));
+    else if (await input.done(f)) break;
   }
   settlePending("end");
   return { injected, unfenced, violations, trace: observation.trace };

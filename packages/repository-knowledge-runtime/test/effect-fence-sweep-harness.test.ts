@@ -1,7 +1,11 @@
-import { rm, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  lintRepositoryKnowledge,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 
 import {
   assertConvergenceSourceCurrent,
@@ -68,6 +72,19 @@ it("observes artifacts in the content store", async () => {
   await f.artifacts.put(canonicalJson({ kind: "convergence_asset_settlement", assets: [] }));
   expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
     expect.stringMatching(/^artifacts: \+\["convergence_asset_settlement:/u),
+  ]);
+});
+
+it("exempts the readings a document check keeps, and no other file beside them", async () => {
+  const { f } = await boundState();
+  const before = durableEffectState(f, "README.md");
+  await lintRepositoryKnowledge(f.root, { preparationCache: "reuse" });
+  const kept = resolve(f.root, ".lervo/state/knowledge/indexes/query-preparation");
+  expect(await readdir(kept)).toContain("file-reads.cache");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([]);
+  await writeFile(resolve(kept, "settled.json"), "{}");
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
+    expect.stringContaining("query-preparation/settled.json"),
   ]);
 });
 

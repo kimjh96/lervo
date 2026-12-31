@@ -51,6 +51,10 @@ const EXEMPT_STATE_PATHS: readonly RegExp[] = [
   // ADR-1066: what the same observation read about code names, for the next one to go on from. It is
   // made from committed blobs, rebuilt from Git when it is gone, and grants no effect.
   /^knowledge\/freshness-suspicions\/code-names\.json$/u,
+  // ADR-1173: what the same observation read of each file and derived from it, for the next one to go
+  // on from. Each entry names the bytes it was read from, a rebuild needs only the repository, and no
+  // fence reads one. `falseKeptReadings` holds them to that after every edit of a sweep.
+  /^knowledge\/indexes\/query-preparation\/(author-histories|document-facts|document-revisions|file-reads|kept-scan|kept-scan-witness|source-units)(\.cache|\.shards\/[\da-f]{64}\.cache)$/u,
   // ADR-0743: the previous UTC day's owner rule report, and the temporary file it is renamed from.
   // The worker writes it beside convergence once the day has closed, from the turn judgments and
   // the rules in the store, never from a source the session captured, and no effect reads it.
