@@ -223,10 +223,10 @@ ADE 0.27.32 was read once, on 2026-12-29, after 11 hours 38 minutes open: 502 MB
 
 - **Each change of conversation left the styles of the whole view behind.** Rows and the conversation's header declared custom properties that everything inside them inherited, and WebKit kept a style for each new set of them ("Memory" above). A copy of the app on the scripted core went back and forth between a short conversation and the one of 100,000 items on 2026-12-31, at load 28 to 48, with the heap read after a forced collection:
 
-  | After 150 changes, in light                              | Before | After |
-  | -------------------------------------------------------- | ------ | ----- |
-  | Growth of what is live in the heap                       | 83 MB  | 44 MB |
-  | Of it, given back once WebKit's kept styles were emptied | 41 MB  | 6 MB  |
+  | Heap that is live                                        | Light, 150 changes, before | After | Dark, 100 changes, before | After |
+  | -------------------------------------------------------- | -------------------------- | ----- | ------------------------- | ----- |
+  | Growth over the changes                                  | 83 MB                      | 44 MB | 74 MB                     | 30 MB |
+  | Of it, given back once WebKit's kept styles were emptied | 41 MB                      | 6 MB  | 44 MB                     | 3 MB  |
 
   The rest slows: from the 70th to the 140th change of another run with the change, the live heap grew by 7 MB, 3 of them code WebKit compiled from the page's scripts and 2 styles. Each figure is one run. How often the owner changes conversations in a day is not recorded, so how much of the owner's heap this was is unknown, and no installed release has been read with the change.
 
