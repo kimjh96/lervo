@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) (the call when all the work under a record ended)
+Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) (the call when all the work under a record ended), [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (that a result under the record calls nobody by itself: it does once only its worker's own steps are left)
 Related: [what a record waits for](../../../../specifications/knowledge/work-records/observed-waits.md), [ADR-1085](1085-call-an-agent-again-only-for-what-is-new-to-it.md), [ADR-0731](../0731-name-the-record-behind-every-next-step-at-turn-end.md), `pli_e76f9a99`
 
 ## Context
