@@ -14,7 +14,7 @@ Compact preparation records an empty deterministic query projection and retrieve
 
 Under [ADR-0531](../../../../decisions/execution/providers/hooks/0531-bound-terminal-hooks-and-retain-degraded-context.md), internal prompt failure retains independently read base context and a closed degraded code. It creates no new preparation evidence for a missing snapshot. Failed stage recording is best effort; unavailable storage is never successful inspection evidence. Managed execution stays typed and fail-closed.
 
-The lifecycle cache binds CLI version, repository revision, supplemental-source digests, and generated-projection digests. Any change invalidates it.
+The lifecycle cache binds CLI version, repository revision, the commit HEAD names, what a scan reads outside the revision ([ADR-1165](../../../../decisions/operations/trace/1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md)), supplemental-source digests, and generated-projection digests. Any change invalidates it.
 
 Direct root `Stop` records bounded lifecycle and reference observations when possible. Non-current state records `action_required` with completion `allowed`. Unmatched audits return empty success without completion evidence. Internal audit errors return empty success and record a closed stage failure reason when storage permits.
 

@@ -1,0 +1,55 @@
+# ADR-1165: Name the moment a recorded knowledge lifecycle describes
+
+Status: `accepted`
+Decision date: 2026-12-31
+Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares), [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (which entries count as current, and which undone changes a recording sees)
+Related: [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md), `pli_e0035224`, `pli_21615df4`
+
+## Context
+
+A recorded knowledge lifecycle counted as current while the repository revision, the generated knowledge, and the CLI version were the ones it was recorded with. An inspection reads two more things, and a change of either left the old answer standing as the present one:
+
+- **The history of HEAD.** Document staleness is judged from the commits after a document's last check. A commit, a reset, or a checkout of the same files moves HEAD and not the revision, which names bytes.
+- **Files the revision leaves out.** The snapshot policy skips folders by name, such as `.vercel` and `vendor`. The knowledge policy of a repository decides what a scan reads, and the default one does not exclude `.vercel`.
+
+Nari reproduced both while reviewing #3189. Two commits with one revision gave different answers, and an edited `.vercel/n.md` still got the answer from before the edit.
+
+## Decision
+
+1. An entry names the moment it describes: the revision, the commit HEAD names, and a digest of what a scan reads outside the revision (`apps/cli/src/inspected-moment.ts`). It is current, and an exact read takes it, only when all three are the present ones (`apps/cli/src/terminal-knowledge-lifecycle-cache.ts`).
+2. A capture returns `leftOut`: the paths its policy skipped, without those Git ignores (`packages/orchestrator/src/repository-snapshot.ts`). It passes them on its walk, so naming them reads nothing more.
+3. `packages/repository-knowledge/src/unrevised-scan-inputs.ts` drops the paths the knowledge policy excludes too and walks the rest with the scan's own walk. The digest holds each path and each file's stat stamp, no bytes. When nothing is left, it makes no walk.
+4. A digest that cannot be told matches no entry, and nothing is recorded with it.
+5. A recording (`apps/cli/src/terminal-knowledge-lifecycle-inspection.ts`) compares the digest before and after the inspection as well. A file outside the revision that was written and put back therefore discards the recording, also when only a step read it.
+6. A checkout that reads another checkout's entry judges it by its own files. The stamps name files of one checkout, so where it holds such files, that entry is `earlier` for it.
+
+An entry of an earlier release names no moment. It is shown as `earlier` until the next inspection or recording replaces it. The two fields are optional in schema version 2, so an earlier release still reads the entry after a rollback, by its own rule.
+
+### Why HEAD is not split off
+
+Only the staleness advisories read history, so the other findings of an entry still hold after a commit of the same files. Keeping two validities in one entry would let a report call one half current. The report has one coverage value for the whole, and it has to be true of all of it. The price is that a commit makes the entry `earlier` although no file changed: a command that needs an exact entry inspects again, and the resident records again by the interval of ADR-0923.
+
+### Alternatives
+
+- Add the skipped files to the revision. Rejected: the revision also names what a turn changed, and build output would enter it.
+- Compare contents instead of stamps. Rejected: every read of the entry would read every such file. A stamp only errs toward `earlier`.
+
+## Limits
+
+- Every look lists and stats all scanned files in the skipped folders, also when none changed, so it costs more as those folders grow. This is a known defect, not an accepted cost: `pli_4da6efe6bc8512bc8820d467` holds the work that removes it.
+- A file that Git ignores inside a skipped folder counts, though the scan does not read it. The entry then looks `earlier` without need.
+- A folder outside the revision that came and went during a recording, and a file there that only a step read before it went, are still not seen. ADR-0923 lists the undone changes that stay unseen.
+
+- The revision of a linked worktree holds its `.git` file, which the repository has as a folder and the revision leaves out. The repository's entry is therefore `earlier` in every linked worktree, before this decision too. `pli_7f1b8437483da0879081301d` holds the correction.
+
+## Failure and privacy
+
+No event or failure code is added. The entry gains a commit hash and a digest, and no path or text.
+
+## Verification
+
+- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry is no longer current after HEAD moved, after a file outside the revision was edited, came, or went, and after such a folder came, went, or was moved. An entry stays current while only `node_modules` changes. An entry of an earlier release is `earlier`. A checkout that reads another's entry judges it by its own files.
+- `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording sees such a file written and put back by a step.
+- `packages/orchestrator/test/repository-snapshot-left-out.test.ts`: a capture names what its policy skipped, and not what Git ignores.
+- Seven faults planted one at a time each failed one of these tests. With the policy filter of item 3 taken out they all pass: the walk applies the same policy, so the filter only saves the walk.
+- In this checkout and seven repositories of the owner's Mac (65 to 12,581 files, 2026-12-31) no scan reads anything outside the revision. Telling that took 0.6 to 2.0 ms of CPU, the last of seven looks each, in a source bundle. The installed release was not measured.

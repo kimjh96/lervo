@@ -82,7 +82,11 @@ describe("document drift attention", () => {
     roots.push(root);
     const coordinates = {
       root,
-      repositoryRevision: `sha256:${"a".repeat(64)}`,
+      moment: {
+        repositoryRevision: `sha256:${"a".repeat(64)}`,
+        head: null,
+        unrevisedInputsDigest: `sha256:${"b".repeat(64)}`,
+      },
       supplementalSources: [],
     };
     const advisories = documentDriftAttentionIssues(argoDriftLint(10), 4);

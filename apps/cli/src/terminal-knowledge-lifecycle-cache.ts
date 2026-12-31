@@ -10,6 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { readRepositoryFile, repositoryFileExists } from "@lervo/context";
 
+import { inspectedMoment, type CapturedMoment, type InspectedMoment } from "./inspected-moment.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { readCliPackageVersion } from "./version-command.js";
 
@@ -19,6 +20,9 @@ interface TerminalKnowledgeLifecycleCache {
   schemaVersion: 2;
   cliVersion: string;
   repositoryRevision: string;
+  /** Absent in an entry of an earlier release, which then describes no known moment. */
+  head?: string | null;
+  unrevisedInputsDigest?: string;
   supplementalSourcesDigest: string;
   knowledgeProjectionDigest: string;
   issues: LifecycleIssue[];
@@ -31,7 +35,7 @@ export interface TerminalKnowledgeLifecycleCacheEntry {
   advisories: LifecycleIssue[];
 }
 
-/** A recorded entry as a report shows it: what it found, when, and whether it is this revision's. */
+/** A recorded entry as a report shows it: what it found, when, and whether it is this moment's. */
 export interface RecordedKnowledgeLifecycle extends TerminalKnowledgeLifecycleCacheEntry {
   recordedAt: Date;
   current: boolean;
@@ -81,19 +85,35 @@ async function knowledgeProjectionDigest(root: string): Promise<string | null> {
   return sha256(canonicalJson(coordinates));
 }
 
+/** What names the state of a repository an entry describes, its supplemental sources aside. */
+type RepositoryStateCoordinates = Required<
+  Pick<
+    TerminalKnowledgeLifecycleCache,
+    | "cliVersion"
+    | "repositoryRevision"
+    | "head"
+    | "unrevisedInputsDigest"
+    | "knowledgeProjectionDigest"
+  >
+>;
+
 async function cacheCoordinates(input: {
   root: string;
-  repositoryRevision: string;
+  moment: InspectedMoment;
   supplementalSources: RepositorySupplementalSource[];
-}): Promise<Pick<
-  TerminalKnowledgeLifecycleCache,
-  "cliVersion" | "repositoryRevision" | "supplementalSourcesDigest" | "knowledgeProjectionDigest"
-> | null> {
+}): Promise<
+  | (RepositoryStateCoordinates &
+      Pick<TerminalKnowledgeLifecycleCache, "supplementalSourcesDigest">)
+  | null
+> {
+  const { repositoryRevision, head, unrevisedInputsDigest } = input.moment;
   const projectionDigest = await knowledgeProjectionDigest(input.root);
-  if (projectionDigest === null) return null;
+  if (projectionDigest === null || unrevisedInputsDigest === null) return null;
   return {
     cliVersion: readCliPackageVersion(),
-    repositoryRevision: input.repositoryRevision,
+    repositoryRevision,
+    head,
+    unrevisedInputsDigest,
     supplementalSourcesDigest: supplementalSourcesDigest(input.supplementalSources),
     knowledgeProjectionDigest: projectionDigest,
   };
@@ -124,6 +144,10 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
     typeof cache.cliVersion !== "string" ||
     typeof cache.repositoryRevision !== "string" ||
     !HASH.test(cache.repositoryRevision) ||
+    (cache.head !== undefined && cache.head !== null && typeof cache.head !== "string") ||
+    (cache.unrevisedInputsDigest !== undefined &&
+      (typeof cache.unrevisedInputsDigest !== "string" ||
+        !HASH.test(cache.unrevisedInputsDigest))) ||
     typeof cache.supplementalSourcesDigest !== "string" ||
     !HASH.test(cache.supplementalSourcesDigest) ||
     typeof cache.knowledgeProjectionDigest !== "string" ||
@@ -143,7 +167,7 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
 
 export async function readTerminalKnowledgeLifecycleCache(input: {
   root: string;
-  repositoryRevision: string;
+  moment: InspectedMoment;
   supplementalSources: RepositorySupplementalSource[];
 }): Promise<LifecycleIssue[] | null> {
   return (await readTerminalKnowledgeLifecycleCacheEntry(input))?.issues ?? null;
@@ -169,10 +193,10 @@ async function readStoredCache(
   }
 }
 
-/** The entry for exactly this revision, knowledge projection, CLI version, and these sources. */
+/** The entry for exactly this moment, knowledge projection, CLI version, and these sources. */
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
-  repositoryRevision: string;
+  moment: InspectedMoment;
   supplementalSources: RepositorySupplementalSource[];
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
@@ -189,32 +213,38 @@ export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
 
 function sameRepositoryState(
   cache: TerminalKnowledgeLifecycleCache,
-  expected: Pick<
-    TerminalKnowledgeLifecycleCache,
-    "cliVersion" | "repositoryRevision" | "knowledgeProjectionDigest"
-  >,
+  expected: RepositoryStateCoordinates,
 ): boolean {
   return (
     cache.cliVersion === expected.cliVersion &&
     cache.repositoryRevision === expected.repositoryRevision &&
+    cache.head === expected.head &&
+    cache.unrevisedInputsDigest === expected.unrevisedInputsDigest &&
     cache.knowledgeProjectionDigest === expected.knowledgeProjectionDigest
   );
 }
 
 /**
  * The last entry a complete inspection recorded in this checkout, for a reader that only reports
- * (ADR-0923). `current` tells whether it describes this revision, knowledge projection, and CLI
+ * (ADR-0923). `current` tells whether it describes this moment, knowledge projection, and CLI
  * version; an entry that does not is still returned, with when it was recorded. The execution
  * events it read are never compared: they change with every hook and cost a full traversal to read
  * (ADR-0776).
  */
 export async function readRecordedKnowledgeLifecycle(input: {
   root: string;
-  repositoryRevision: string;
+  /** The checkout asked about: `root` unless a linked worktree reads the repository's entry. */
+  checkoutRoot?: string;
+  /** A capture of the checkout asked about. */
+  repository: CapturedMoment;
 }): Promise<RecordedKnowledgeLifecycle | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  const expected = await readableCoordinates({ ...input, supplementalSources: [] });
+  const expected = await readableCoordinates({
+    root: input.root,
+    moment: await inspectedMoment(input.checkoutRoot ?? input.root, input.repository),
+    supplementalSources: [],
+  });
   return {
     issues: stored.cache.issues,
     advisories: stored.cache.advisories ?? [],
@@ -225,14 +255,14 @@ export async function readRecordedKnowledgeLifecycle(input: {
 
 export async function writeTerminalKnowledgeLifecycleCache(input: {
   root: string;
-  repositoryRevision: string;
+  moment: InspectedMoment;
   supplementalSources: RepositorySupplementalSource[];
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
 }): Promise<void> {
   const advisories = input.advisories ?? [];
   if (
-    !HASH.test(input.repositoryRevision) ||
+    !HASH.test(input.moment.repositoryRevision) ||
     input.issues.length > 128 ||
     !input.issues.every(validIssue) ||
     advisories.length > 32 ||

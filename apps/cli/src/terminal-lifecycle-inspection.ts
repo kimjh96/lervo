@@ -73,7 +73,7 @@ async function inspectLifecycleKnowledge(
     knowledgeEvidence === "as_recorded"
       ? await readRecordedTerminalRepositoryKnowledge({
           root: coordinates.root,
-          repositoryRevision: coordinates.repository.revision,
+          repository: coordinates.repository,
           materialization: coordinates.materialization,
           repositoryRoot,
         })

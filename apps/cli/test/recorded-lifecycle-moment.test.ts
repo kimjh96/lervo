@@ -1,0 +1,144 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, expect, it } from "vitest";
+
+import { inspectedMoment } from "../src/inspected-moment.js";
+import {
+  readRecordedKnowledgeLifecycle,
+  readTerminalKnowledgeLifecycleCacheEntry,
+} from "../src/terminal-knowledge-lifecycle-cache.js";
+import { recordRepositoryKnowledgeLifecycle } from "../src/terminal-knowledge-lifecycle-inspection.js";
+import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const ENTRY = ".lervo/state/terminal-integration/knowledge-lifecycle-cache.json";
+/** A capture leaves this folder out, and a scan reads it. */
+const OUTSIDE = ".vercel";
+
+function git(root: string, ...args: string[]): string {
+  const identity = ["-c", "user.name=Developer", "-c", "user.email=author@example.com"];
+  return execFileSync("git", [...identity, ...args], { cwd: root, encoding: "utf8" }).trim();
+}
+
+/** A committed repository with a second commit of the same files. */
+async function repository(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-moment-"));
+  roots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_lifecycle_moment" }));
+  await writeFile(resolve(root, "guide.md"), "# Guide\n");
+  await mkdir(resolve(root, OUTSIDE, "one"), { recursive: true });
+  await writeFile(resolve(root, OUTSIDE, "notes.md"), "# Notes\n");
+  await writeFile(resolve(root, OUTSIDE, "one/notes.md"), "# One\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "docs: start");
+  git(root, "commit", "-q", "--allow-empty", "-m", "docs: again");
+  return root;
+}
+
+async function record(root: string): Promise<void> {
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
+    "recorded",
+  );
+}
+
+/** Whether a report, and the exact read of a command, still take the entry for the present. */
+async function takenForPresent(root: string) {
+  const captured = await captureTerminalRepositorySnapshot(root);
+  const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured });
+  const exact = await readTerminalKnowledgeLifecycleCacheEntry({
+    root,
+    moment: await inspectedMoment(root, captured),
+    supplementalSources: [],
+  });
+  return { revision: captured.revision, reported: reported?.current, exact: exact !== null };
+}
+
+it.each<[string, (root: string) => Promise<unknown>]>([
+  ["HEAD moved to a commit of the same files", async (root) => git(root, "reset", "-q", "HEAD~1")],
+  [
+    "a file outside the revision was edited",
+    (root) => writeFile(resolve(root, OUTSIDE, "notes.md"), "# Notes\n\n[gone](gone.md)\n"),
+  ],
+  [
+    "a file outside the revision came",
+    (root) => writeFile(resolve(root, OUTSIDE, "more.md"), "# More\n"),
+  ],
+  ["a file outside the revision went", (root) => rm(resolve(root, OUTSIDE, "notes.md"))],
+  [
+    "a folder in a folder outside the revision moved with its files",
+    (root) => rename(resolve(root, OUTSIDE, "one"), resolve(root, OUTSIDE, "two")),
+  ],
+  ["a folder outside the revision went", (root) => rm(resolve(root, OUTSIDE), { recursive: true })],
+  [
+    "a folder outside the revision came",
+    async (root) => {
+      await mkdir(resolve(root, "docs", OUTSIDE), { recursive: true });
+      await writeFile(resolve(root, "docs", OUTSIDE, "notes.md"), "# Notes\n");
+    },
+  ],
+])("does not take a recorded lifecycle for the present after %s", async (_name, change) => {
+  const root = await repository();
+  await record(root);
+  const before = await takenForPresent(root);
+  expect(before).toMatchObject({ reported: true, exact: true });
+  await change(root);
+  // The revision alone does not tell the two apart.
+  expect(await takenForPresent(root)).toEqual({
+    revision: before.revision,
+    reported: false,
+    exact: false,
+  });
+  await record(root);
+  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+});
+
+it("keeps a recorded lifecycle while only a folder no scan reads changes", async () => {
+  const root = await repository();
+  await record(root);
+  await mkdir(resolve(root, "node_modules/one"), { recursive: true });
+  await writeFile(resolve(root, "node_modules/one/README.md"), "# One\n");
+  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
+});
+
+it("shows an entry of an earlier release, which names no moment, as earlier", async () => {
+  const root = await repository();
+  await record(root);
+  const {
+    head: _head,
+    unrevisedInputsDigest: _digest,
+    ...earlier
+  } = JSON.parse(await readFile(resolve(root, ENTRY), "utf8")) as Record<string, unknown>;
+  await writeFile(resolve(root, ENTRY), JSON.stringify(earlier));
+  expect(await takenForPresent(root)).toMatchObject({ reported: false, exact: false });
+});
+
+it("judges an entry of another checkout by what the checkout asked about holds", async () => {
+  const root = await repository();
+  await rm(resolve(root, OUTSIDE), { recursive: true });
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "docs: no folder outside");
+  await record(root);
+  const clone = `${root}-clone`;
+  roots.push(clone);
+  git(root, "clone", "-q", root, clone);
+  const read = async () =>
+    readRecordedKnowledgeLifecycle({
+      root,
+      checkoutRoot: clone,
+      repository: await captureTerminalRepositorySnapshot(clone),
+    });
+  expect(await read()).toMatchObject({ current: true });
+  await mkdir(resolve(clone, OUTSIDE));
+  await writeFile(resolve(clone, OUTSIDE, "notes.md"), "# Notes\n");
+  expect(await read()).toMatchObject({ current: false });
+});

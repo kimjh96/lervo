@@ -113,7 +113,7 @@ function sameSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean
 }
 
 /** Whether Git ignores `path`, as a file or a directory, or a directory that holds it. */
-function ignoredWithin(ignored: ReadonlySet<string>, path: string): boolean {
+export function ignoredWithin(ignored: ReadonlySet<string>, path: string): boolean {
   return ignored.has(`${path}/`) || ignoredBy(ignored, path);
 }
 

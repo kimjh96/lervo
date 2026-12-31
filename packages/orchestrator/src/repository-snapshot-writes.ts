@@ -12,6 +12,11 @@ export interface CapturedRepositorySnapshot extends RepositorySnapshot {
   writes: string;
   /** The commit HEAD named; null without one. */
   head: string | null;
+  /**
+   * Folders and files the policy left out of the revision, though Git ignores none of them. A
+   * reader that leaves out less, as a knowledge scan can, has to look at these itself.
+   */
+  leftOut: readonly string[];
 }
 
 /** A path without an identity is no file or link, and has no bytes to write. */

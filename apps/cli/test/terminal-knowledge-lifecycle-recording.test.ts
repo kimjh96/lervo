@@ -27,22 +27,22 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-recording-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_lifecycle_recording" }));
-  const { revision: before } = await captureTerminalRepositorySnapshot(root);
+  const before = await captureTerminalRepositorySnapshot(root);
   await writeFile(resolve(root, "changed.md"), "# Changed\n\nWhile the inspection ran.\n");
 
   // The revision the refresh captured is no longer the repository's: nothing is kept.
-  expect(await recordRepositoryKnowledgeLifecycle(root, before, () => undefined)).toBe(
+  expect(await recordRepositoryKnowledgeLifecycle(root, before.revision, () => undefined)).toBe(
     "repository_changed",
   );
-  expect(await readRecordedKnowledgeLifecycle({ root, repositoryRevision: before })).toBeNull();
+  expect(await readRecordedKnowledgeLifecycle({ root, repository: before })).toBeNull();
 
-  const { revision } = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
+  const after = await captureTerminalRepositorySnapshot(root);
+  expect(await recordRepositoryKnowledgeLifecycle(root, after.revision, () => undefined)).toBe(
     "recorded",
   );
-  expect(
-    await readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
-  ).toMatchObject({ current: true });
+  expect(await readRecordedKnowledgeLifecycle({ root, repository: after })).toMatchObject({
+    current: true,
+  });
 });
 
 const LAYOUT = ".lervo/knowledge/document-layout.yaml";
@@ -69,7 +69,7 @@ it.each<[string, (root: string) => () => void]>([
   const root = await inspectedRepository();
   const repository = await captureTerminalRepositorySnapshot(root);
   const { revision } = repository;
-  const recorded = () => readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision });
+  const recorded = () => readRecordedKnowledgeLifecycle({ root, repository });
 
   // The first readings are kept once the scan ended and before the steps run.
   let putBack: (() => void) | null = change(root);
@@ -84,18 +84,24 @@ it.each<[string, (root: string) => () => void]>([
   expect(await recorded()).toBeNull();
 });
 
-it("tells the resident that a file was written during its recording, put back or not", async () => {
-  const root = await inspectedRepository();
-  const { revision } = await captureTerminalRepositorySnapshot(root);
-  let first = true;
-  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
-    if (first) rewritten(root, LAYOUT, (text) => `${text}# Another\n`)();
-    first = false;
-  });
-  // Not "not_recorded", after which the resident waits an hour before it tries again.
-  expect(outcome).toBe("repository_changed");
-  expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
-});
+it.each([
+  ["the revision holds", LAYOUT],
+  ["the revision leaves out", ".vercel/notes.md"],
+])(
+  "tells the resident that a file %s was written after the scan and put back",
+  async (_name, path) => {
+    const root = await inspectedRepository();
+    const { revision } = await captureTerminalRepositorySnapshot(root);
+    let first = true;
+    const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+      if (first) rewritten(root, path, (text) => `${text}# Another\n`)();
+      first = false;
+    });
+    // Not "not_recorded", after which the resident waits an hour before it tries again.
+    expect(outcome).toBe("repository_changed");
+    expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
+  },
+);
 
 it("records an inspection that read a file the revision leaves out", async () => {
   const root = await inspectedRepository();
@@ -104,9 +110,9 @@ it("records an inspection that read a file the revision leaves out", async () =>
   const { scan } = await inspectionScan({ root, supplementalSources: [] });
   expect(scan.sources.map(({ path }) => path)).toContain(".vercel/notes.md");
   await inspectTerminalRepositoryKnowledge({ root, repository, supplementalSources: [] });
-  expect(
-    await readRecordedKnowledgeLifecycle({ root, repositoryRevision: repository.revision }),
-  ).toMatchObject({ current: true });
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
+    current: true,
+  });
 });
 
 it("does not call a file changed that it could not look at", async () => {
