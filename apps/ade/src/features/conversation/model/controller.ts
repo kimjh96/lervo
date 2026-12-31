@@ -102,6 +102,7 @@ export class ConversationController implements ConversationSource {
       loadingLater: false,
       latestFailure: null,
       arrived: new Set(),
+      paged: new Set(),
       grownAt: {},
       error: null,
     });
@@ -318,7 +319,8 @@ export class ConversationController implements ConversationSource {
     const { added = [], ...landed } = landing;
     this.live = true;
     this.shown = "live";
-    this.hold.set({ sessionId: this.sessionId, ...landed, error: null });
+    const paged = new Set(added);
+    this.hold.set({ sessionId: this.sessionId, ...landed, paged, error: null });
     this.hold.forget(added);
   }
 

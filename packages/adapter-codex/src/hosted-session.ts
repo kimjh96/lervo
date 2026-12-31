@@ -21,6 +21,7 @@ export const codexHostedCapabilities: HostedSessionCapabilities = {
   mcp: false,
   systemPromptFile: false,
   resume: false,
+  continuesContext: false,
   readAccess: false,
   questions: false,
 };

@@ -22,6 +22,8 @@ interface ConversationStore {
   readonly latestFailure: LatestFailure | null;
   /** Items that arrived while the user watched; only these animate (ADE motion). */
   readonly arrived: ReadonlySet<string>;
+  /** Those of them the last live page brought: history the saved rows lacked, not new lines. */
+  readonly paged: ReadonlySet<string>;
   /**
    * When the text the last frame added to each streaming item reached the page, by item. The
    * pacer counts its time from then rather than from the frame that rendered it.
@@ -45,6 +47,7 @@ export const useConversationStore = create<ConversationStore>(() => ({
   loadingLater: false,
   latestFailure: null,
   arrived: new Set(),
+  paged: new Set(),
   grownAt: {},
   error: null,
   holder: null,

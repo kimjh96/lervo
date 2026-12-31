@@ -40,15 +40,21 @@ export interface LineCheckFinding {
 /**
  * The record with the stretch claimed, and the claim; null when there is nothing new to read or a
  * younger claim is in flight. A transcript that is not the one read before, or shorter than where
- * the last check stopped, is read from its start.
+ * the last check stopped, is read from `ownStart`, where the session's own lines start in it.
  */
 export function claimedLineStretch(
   record: RuleSendBackRecord | null,
-  call: { provider: SendBackSession["provider"]; path: string; size: number; now: Date },
+  call: {
+    provider: SendBackSession["provider"];
+    path: string;
+    size: number;
+    ownStart: number;
+    now: Date;
+  },
 ): { record: RuleSendBackRecord; claim: LineCheckClaim } | null {
   const base = record ?? emptySendBackRecord(call.provider, call.now);
   const continued = base.transcriptPath === call.path && base.checkedTo <= call.size;
-  const start = continued ? base.checkedTo : 0;
+  const start = continued ? base.checkedTo : Math.min(call.ownStart, call.size);
   if (start === call.size) return null;
   if (
     continued &&
@@ -115,7 +121,7 @@ export function finishedLineStretch(
 export function claimLineCheck(
   root: string,
   session: SendBackSession,
-  call: { path: string; size: number; now: Date },
+  call: { path: string; size: number; ownStart: number; now: Date },
   options: { waitMs: number },
 ): Promise<LineCheckClaim | null> {
   return updateSendBackRecord(

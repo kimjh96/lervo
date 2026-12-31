@@ -3,6 +3,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import type { OutgoingReply } from "./outgoing-reply";
 import type { RoomView } from "./room";
+import { rowOf } from "./row-names";
 
 /** How far before the press a reply's copy may be stamped, by the core's clock. */
 const SKEW_MS = 1_000;
@@ -39,16 +40,29 @@ export function arrivedCopies(
 }
 
 /**
- * The rows sent replies stand in, by the item each shows now. A turn several agents have shows its
- * earliest copy, so one that arrives later but is stamped earlier takes the row over (`copies`).
+ * The rows sent replies stand in (`rows`, by row name), by the item each shows now. An index that
+ * moved gives a copy's item ID to another message, while its row keeps its name. A turn several
+ * agents have shows its earliest copy, so one that arrives later but is stamped earlier takes the
+ * row over (`copies`).
  */
 export function standingRows(
+  items: readonly ConversationItem[],
   rows: ReadonlyMap<string, string>,
   copies: RoomView["copies"],
 ): ReadonlyMap<string, string> {
-  if (![...rows.keys()].some((itemId) => copies.has(itemId))) return rows;
-  return new Map([...rows].map(([itemId, key]) => [copies.get(itemId) ?? itemId, key]));
+  if (rows.size === 0) return NO_ROWS;
+  const shown = new Map(
+    items.flatMap((item) => (rows.has(rowOf(item)) ? [[rowOf(item), item.itemId] as const] : [])),
+  );
+  return new Map(
+    [...rows].flatMap(([row, key]) => {
+      const itemId = shown.get(row);
+      return itemId === undefined ? [] : [[copies.get(itemId) ?? itemId, key] as const];
+    }),
+  );
 }
+
+const NO_ROWS: ReadonlyMap<string, string> = new Map();
 
 /** The replies whose copy has not arrived, as the messages the conversation ends with. */
 export function outgoingRows(

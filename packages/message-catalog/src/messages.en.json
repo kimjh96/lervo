@@ -583,6 +583,10 @@
     "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
     "description": "In the Stop hook's error output. failure is the system's own message."
   },
+  "session.earlierContextNotCarried": {
+    "defaultMessage": "session {session} takes over from an earlier one and starts without its context; its start tells the agent, and the agent''s work records still hold its work",
+    "description": "Written on the core's log after the fixed code that says why. session: the new provider session's ID."
+  },
   "turn.heldUnread": {
     "defaultMessage": "held_turn_unread: Lervo could not read whether this prompt came inside a turn that a Stop hook held ({failure}). Work that turn did before this prompt does not count for its end.",
     "description": "In the prompt hook's error output. failure is the system's own message."
@@ -590,6 +594,10 @@
   "turn.heldUnrecorded": {
     "defaultMessage": "held_turn_not_recorded: Lervo could not record that it held this turn ({failure}). If a notification comes before the turn ends, work done before it may not count.",
     "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "turn.ownStartUnread": {
+    "defaultMessage": "Lervo could not read where this session''s own lines start in its transcript, so where its turn began is unknown to what reads the turn",
+    "description": "Written on a hook's error output after its fixed code, before the read's own error. A session that takes over from another begins with a copy of that one's lines."
   },
   "turn.stoppedUnread": {
     "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",
@@ -742,5 +750,13 @@
   "workApproved.verdict": {
     "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
     "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
+  },
+  "writtenCheck.answersStopped": {
+    "defaultMessage": "Lervo could not review the answers given for breaks of owner rules in a checkout''s commits. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the review of what agents answered for breaks in commits could not go on. The failure's own message follows after a colon, so it has no full stop."
+  },
+  "writtenCheck.commitsStopped": {
+    "defaultMessage": "Lervo could not check what the new commits of a checkout wrote against the owner rules. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the check of committed text could not go on. The failure's own message follows after a colon, so it has no full stop."
   }
 }

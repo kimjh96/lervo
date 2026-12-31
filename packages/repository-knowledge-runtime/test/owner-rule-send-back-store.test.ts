@@ -129,12 +129,17 @@ describe("the send-back store (ADR-0854)", () => {
     const claim = await claimLineCheck(
       at,
       session,
-      { path: PATH, size: 500, now },
+      { path: PATH, size: 500, ownStart: 0, now },
       { waitMs: 200 },
     );
     expect(claim).toMatchObject({ start: 0, end: 500 });
     expect(
-      await claimLineCheck(at, session, { path: PATH, size: 600, now }, { waitMs: 200 }),
+      await claimLineCheck(
+        at,
+        session,
+        { path: PATH, size: 600, ownStart: 0, now },
+        { waitMs: 200 },
+      ),
     ).toBeNull();
     const finding = {
       end: 480,

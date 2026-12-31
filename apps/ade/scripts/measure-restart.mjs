@@ -36,7 +36,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { requireOwnStorage } from "./opened-shell.mjs";
 import { restartReport } from "./restart-report.mjs";
+import { environment } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
@@ -55,13 +57,6 @@ const FIRST_REPORT_WAIT_MS = 120_000;
 const SECOND_REPORT_WAIT_MS = 90_000;
 
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
-
-function environment() {
-  // An enclosing agent session's markers would reach the scripted core's providers.
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !/^(CLAUDE|CLAUDECODE|OTEL_)/u.test(name)),
-  );
-}
 
 /** Waits until `ready()` answers something other than `undefined`, and returns it. */
 async function waitFor(ready, limitMs) {
@@ -108,7 +103,10 @@ async function measure(theme, missing, complete) {
   const out = join(run, "report.json");
   const app = join(run, `${PREVIEW_NAME}.app`);
   const program = join(app, "Contents/MacOS", PREVIEW_NAME);
-  const core = spawn(scriptedCore, ["serve", state], { env: environment(), stdio: "ignore" });
+  const core = spawn(scriptedCore, ["serve", state], {
+    env: environment({}, scriptedCore),
+    stdio: "ignore",
+  });
   const result = { scenario, theme };
   try {
     const served = await waitFor(
@@ -122,6 +120,11 @@ async function measure(theme, missing, complete) {
     mkdirSync(dirname(program), { recursive: true });
     copyFileSync(missing, program);
     copyFileSync(complete, join(run, "next"));
+    const launched = {
+      LERVO_SESSION_HOST_DIR: state,
+      LERVO_ADE_MEASURE: scenario,
+      LERVO_ADE_MEASURE_OUT: out,
+    };
     writeFileSync(
       join(app, "Contents/Info.plist"),
       propertyList(
@@ -133,9 +136,10 @@ async function measure(theme, missing, complete) {
           CFBundleShortVersionString: "0.0.0",
           CFBundleVersion: "0",
         },
-        { LERVO_SESSION_HOST_DIR: state, LERVO_ADE_MEASURE: scenario, LERVO_ADE_MEASURE_OUT: out },
+        launched,
       ),
     );
+    requireOwnStorage(program, launched);
     // `-g` leaves focus with the app in front, as the measured launch itself does.
     execFileSync("/usr/bin/open", ["-g", "-n", app]);
     const first = await waitFor(() => restartReport(out), FIRST_REPORT_WAIT_MS);

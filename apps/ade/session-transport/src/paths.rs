@@ -30,6 +30,10 @@ pub struct Layout {
     /// The shell writes it, and holds the lock while it does, for the same reasons.
     pub scrolls: PathBuf,
     pub scrolls_lock: PathBuf,
+    /// The lines that came late into a conversation, with one rotated file beside it. The shell
+    /// writes it, and holds the lock while it does, for the same reasons.
+    pub late_lines: PathBuf,
+    pub late_lines_lock: PathBuf,
     /// The turns the core may not have heard about, and the sessions the owner stopped.
     pub turns: PathBuf,
     /// Where the session host claims each provider session it runs, so a second session host
@@ -62,6 +66,8 @@ impl Layout {
             view_moves_lock: root.join("view-moves.lock"),
             scrolls: root.join("scrolls.log"),
             scrolls_lock: root.join("scrolls.lock"),
+            late_lines: root.join("late-lines.log"),
+            late_lines_lock: root.join("late-lines.lock"),
             turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
             without_login_path: root.join("session-host.no-login-path"),

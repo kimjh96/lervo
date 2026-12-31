@@ -84,6 +84,7 @@ export function evaluateHostedSessionContract(
     );
     if (!shown) violations.push(`${adapter.provider}: the decoder does not show the user's text`);
   }
+  violations.push(...continueViolations(adapter, workingDirectory, sessionId, instruction));
   violations.push(...readAccessViolations(adapter, workingDirectory, sessionId, instruction));
   for (const [mode, unsupported] of [
     ["native", !adapter.capabilities.nativeConversation],
@@ -101,6 +102,44 @@ export function evaluateHostedSessionContract(
     } catch (error) {
       if (!(error instanceof HostedLaunchError))
         violations.push(`${adapter.provider}: an undeclared ${mode} launch failed without a code`);
+    }
+  }
+  return violations;
+}
+
+/**
+ * A session that starts with another's context names that session, keeps its own ID, and delivers
+ * its instruction once, as a new one does (ADR-1168). An adapter that does not declare
+ * `continuesContext`, and the terminal conversation of one that does, refuse the start by its code.
+ */
+function continueViolations(
+  adapter: HostedSessionAdapter,
+  workingDirectory: string,
+  sessionId: string,
+  instruction: string,
+): string[] {
+  const from = "7a1e4c2b-3d5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const start = { kind: "continue", from, instruction } as const;
+  const violations: string[] = [];
+  for (const mode of ["native", "cli"] as const) {
+    const where = `${adapter.provider} ${mode} continue`;
+    if (adapter.capabilities.continuesContext && mode === "native") {
+      const launch = adapter.prepareLaunch({ sessionId, mode, workingDirectory, start });
+      if (!launch.arguments.includes(from) || !launch.arguments.includes(sessionId))
+        violations.push(`${where}: the launch does not name both sessions`);
+      if ((launch.initialInput === instruction) === launch.arguments.includes(instruction))
+        violations.push(`${where}: the launch does not deliver the instruction once`);
+      continue;
+    }
+    try {
+      adapter.prepareLaunch({ sessionId, mode, workingDirectory, start });
+      violations.push(`${where}: an undeclared launch did not fail`);
+    } catch (error) {
+      if (
+        !(error instanceof HostedLaunchError) ||
+        !["continue_unsupported", "conversation_mode_unsupported"].includes(error.code)
+      )
+        violations.push(`${where}: an undeclared launch failed without its code`);
     }
   }
   return violations;

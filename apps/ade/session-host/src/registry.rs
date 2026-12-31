@@ -11,18 +11,22 @@ use tokio::sync::Notify;
 
 use crate::session::{Command, MAX_RETAINED_ENDED, SessionHandle};
 
-/// What comes for a session while its provider starts again and none of it runs.
+/// What comes for a session while its provider starts again, until the next run was handed all that
+/// came before.
 pub(crate) struct BetweenRuns {
     session: Identifier,
-    /// What the owner wrote, oldest first.
-    pub(crate) words: Vec<Command>,
+    /// The run that makes way, which takes what comes for as long as it runs.
+    leaving: u32,
+    /// The turns that came since, oldest first.
+    pub(crate) turns: Vec<Command>,
 }
 
 impl BetweenRuns {
-    pub(crate) fn new(session: Identifier) -> Self {
+    pub(crate) fn new(session: Identifier, leaving: &SessionHandle) -> Self {
         Self {
             session,
-            words: Vec::new(),
+            leaving: leaving.channel,
+            turns: Vec::new(),
         }
     }
 }
@@ -33,8 +37,8 @@ pub(crate) struct Registry {
     pub(crate) channels: HashMap<u32, Identifier>,
     /// The latest session of each workspace.
     pub(crate) workspaces: HashMap<Identifier, Identifier>,
-    /// The session whose provider makes way for its next run, until that run is there. The lifecycle
-    /// starts one provider again at a time.
+    /// The session whose provider makes way for its next run, until that run has what was kept for
+    /// it. The lifecycle starts one provider again at a time.
     pub(crate) renewing: Option<BetweenRuns>,
     /// Told of each session that joins, for whoever waits while none works.
     pub(crate) joined: Arc<Notify>,
@@ -94,21 +98,36 @@ impl Registry {
         )
     }
 
-    /// Keeps what the owner wrote for the session's next run while no provider of it runs. Answers
-    /// the words when a run can take them, or none will come.
-    pub(crate) fn keep_for_next(
-        &mut self,
-        session: &Identifier,
-        words: Command,
-    ) -> Option<Command> {
-        let (running, renews) = self.native(session);
+    /// Keeps a turn for the session's next run: while no provider of it runs, and also once that run
+    /// is there, until it was handed what was kept before (`kept_for_next`), or the turn would pass
+    /// those. Answers the turn when a run can take it, or none will come.
+    pub(crate) fn keep_for_next(&mut self, session: &Identifier, turn: Command) -> Option<Command> {
+        let (running, _) = self.native(session);
         match &mut self.renewing {
-            Some(between) if renews && running.is_none() => {
-                between.words.push(words);
+            Some(between)
+                if between.session == *session
+                    && running.is_none_or(|handle| handle.channel != between.leaving) =>
+            {
+                between.turns.push(turn);
                 None
             }
-            _ => Some(words),
+            _ => Some(turn),
         }
+    }
+
+    /// The turns kept for the next run since the last call. Once there are none and the caller has
+    /// `handed` over all it had, the run takes what comes from here on: both are seen at one moment,
+    /// so no turn is kept that nobody hands over.
+    pub(crate) fn kept_for_next(&mut self, handed: bool) -> Vec<Command> {
+        let kept = self
+            .renewing
+            .as_mut()
+            .map(|between| std::mem::take(&mut between.turns))
+            .unwrap_or_default();
+        if handed && kept.is_empty() {
+            self.renewing = None;
+        }
+        kept
     }
 
     /// A session of an agent that joined its workspace's conversation. It never becomes the
@@ -133,3 +152,6 @@ impl Registry {
         self.joined.notify_one();
     }
 }
+
+#[cfg(test)]
+mod tests;

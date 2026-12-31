@@ -7,7 +7,7 @@ import { beforeFailedRead } from "./failed-read";
 import type { ReadPage } from "./history-reads";
 import type { ReadLanePage } from "./lane-pages";
 import type { MemberLanes } from "./member-lanes";
-import { withMovedPage } from "./moved-index";
+import { withMovedPage, withPageAnew } from "./moved-index";
 import { holds, landingGoingOn, type PageLanding } from "./pages-between";
 import { sessionsRead } from "./sessions-read";
 import { shownFrom } from "./timeline-span";
@@ -79,10 +79,14 @@ export class LaneLanding {
   ): ConversationWindow {
     const known = start !== undefined || this.paged.has(sessionId);
     if (page.items.length > 0) this.paged.add(sessionId);
-    if (!known) return applyReaderAtLiveEnd(applyPage(emptyWindow, page, "latest"), live);
+    if (!known) return applyReaderAtLiveEnd(withPageAnew(window, page), live);
     const held = startingWith(beforeFailedRead(window), start);
     const landed =
-      again === undefined ? followLatest(held, page) : withMovedPage(held, again, page);
+      again === undefined
+        ? followLatest(held, page)
+        : again.items.length === 0
+          ? withPageAnew(held, page)
+          : withMovedPage(held, again, page);
     return applyReaderAtLiveEnd(landed, live);
   }
 
