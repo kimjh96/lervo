@@ -11,7 +11,7 @@ Rule 2 sends work that does not move one step up. For sending back, only a new c
 
 Work that changes no code has no commit: an investigation, a text, a design, and most reviews. Its second send-back therefore always went up, even when the worker had answered the first one with a new finding. On 2026-12-23 Noel gave a new finding on pli_1d64b399, and Yuna's send-back at 05:42:36Z went to the owner's list. The owner got work that only its worker could do.
 
-We read every work record change in the `lervo` project's event store on 2026-12-23, reading only:
+A read-only pass over every work record change in the `lervo` project's event store on 2026-12-23 found:
 
 | What                                                                                         | Count |
 | -------------------------------------------------------------------------------------------- | ----- |
