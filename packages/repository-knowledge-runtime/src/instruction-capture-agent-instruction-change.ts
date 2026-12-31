@@ -127,7 +127,7 @@ export function tellKeptBefore(
 }
 
 /** Refusals that pass by themselves: the words wait and are judged again. */
-const PASSING = new Set(["agent_state_conflict", "workforce_busy"]);
+const PASSING = new Set(["agent_event_unknown", "agent_state_conflict", "workforce_busy"]);
 
 async function add(input: AgreedOwnerInstruction): Promise<KeptOwnerInstruction | null> {
   const { root, captureId, agent, kind, text, source, now } = input;

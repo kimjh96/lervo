@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -18,6 +18,7 @@ import {
   readEffectNotices,
   recordEffectNotice,
 } from "@lervo/project";
+import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 import {
   derivedMap,
   MESSAGE_SHAPE,
@@ -308,6 +309,22 @@ describe("words that change an instruction the agent holds (pli_7853680a)", () =
     check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
     expect(await f.route([NEW])).toEqual({ deferred: "workforce_busy" });
     expect((await f.instructions()).map(({ text }) => text)).toEqual([OLD, FOCUS]);
+  });
+
+  // ADR-1189: such a refusal comes once, so the owner's words must be tried again and not become a
+  // rule for every agent, or be dropped.
+  it.each([
+    ["replaces", [NEW, FOCUS]],
+    ["adds", [OLD, FOCUS, NEW]],
+  ])("waits when what an earlier change owed is not known (%s)", async (effect, held) => {
+    const f = await holding();
+    const { workforce } = await resolveRepositoryCoordinationHome(f.root);
+    await writeFile(resolve(workforce, "agents.owed-event.json"), "{", { mode: 0o600 });
+    check("agree", effect, effect === "replaces" ? f.old.instructionId : null);
+    expect(await f.route([NEW])).toEqual({ deferred: "agent_event_unknown" });
+    expect((await f.instructions()).map(({ text }) => text)).toEqual([OLD, FOCUS]);
+    expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+    expect((await f.instructions()).map(({ text }) => text)).toEqual(held);
   });
 
   it("names the list in the undo when the old words are too long for a command", async () => {

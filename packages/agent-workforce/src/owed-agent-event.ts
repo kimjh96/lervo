@@ -16,7 +16,7 @@ const MESSAGES = {
   unknown: (event: WorkforceEvent | null) =>
     `An earlier change to the agents ended midway, and Lervo cannot tell whether it was made${event === null ? "" : `: ${event.type} at ${event.occurredAt}`}. No event records it. This change was not made; run it again.`,
   unrecorded: (event: WorkforceEvent) =>
-    `The ${event.type} event of an earlier change that ended midway could not be recorded, so nothing was changed.`,
+    `The ${event.type} event of an earlier change that ended midway could not be recorded, so nothing was changed. It stays in ${OWED_EVENT_FILE} beside the agents until a change can record it.`,
 } as const;
 const EVENT_IDENTITY = /^[a-f0-9]{32}$/u;
 
