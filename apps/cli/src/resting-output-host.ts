@@ -1,9 +1,7 @@
 // This host's places, processes, and directories for the bound on resting output (ADR-0888).
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { hostAgentPlaces, type AgentPlace } from "./agent-places.js";
 import {
@@ -13,25 +11,24 @@ import {
   lookAtClosedPlace,
   type ClosedPlace,
 } from "./closed-worktree-places.js";
-import { processDirectories, worksIn } from "./process-directories.js";
+import { outputContents } from "./output-contents.js";
+import { directoriesInUse } from "./process-directories.js";
 import {
   boundRestingOutput,
-  type PlaceLook,
   type RestingOutputLimits,
   type RestingOutputOutcome,
   type RestingOutputPort,
 } from "./resting-output.js";
-import { clearedOutputIn, lookAtWorktree } from "./worktree-use.js";
-
-const execute = promisify(execFile);
+import { clearedOutputIn, lookAgain, lookAtLinks, lookAtOutput } from "./worktree-use.js";
 
 type HostPlace = AgentPlace | ClosedPlace;
 
 /** The places agents rest in, and those of the worktrees that closed (ADR-1122). */
-async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
+async function hostPlaces() {
   const [standing, closed] = await Promise.all([hostAgentPlaces(), closedWorktreePlaces()]);
   return {
-    places: [...standing.places, ...closed.places],
+    places: [...standing.places, ...closed.places] satisfies HostPlace[],
+    beside: standing.beside,
     unread: standing.unread + closed.unread,
   };
 }
@@ -39,25 +36,22 @@ async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
 function restingOutputPort(): RestingOutputPort<HostPlace> {
   return {
     places: hostPlaces,
-    async processes() {
-      const directories = await processDirectories();
-      return (worktree) => worksIn(directories, worktree);
+    processes: directoriesInUse,
+    async look(place, worktree) {
+      if (!("closedHead" in place))
+        // What prepared or recorded the place is a use of the place itself, not of those inside it.
+        return lookAtOutput(worktree, worktree === place.worktree ? place.usedAt : 0);
+      // Nobody works there, so no link of it is anyone's.
+      const use = { directory: worktree, at: place.usedAt };
+      return { outputs: await lookAtClosedPlace(place), use, leadsTo: [] };
     },
-    async look(place) {
-      if ("closedHead" in place) return lookAtClosedPlace(place);
-      const looks: PlaceLook[] = [];
-      for (const worktree of place.worktrees) looks.push(await lookAtWorktree(worktree));
-      return {
-        usedAt: Math.max(0, ...looks.map(({ usedAt }) => usedAt)),
-        marked: looks.flatMap(({ marked }) => marked),
-      };
+    lookAtLinks,
+    async lookAgain(place, output) {
+      if (!("closedHead" in place)) return lookAgain(output);
+      const found = await lookAtClosedPlace(place);
+      return found.some(({ path }) => path === output.path) ? output.uses : null;
     },
-    async measure({ worktree, path }) {
-      const { stdout } = await execute("du", ["-sk", "--", resolve(worktree, path)]);
-      const kibibytes = Number.parseInt(stdout, 10);
-      if (!Number.isFinite(kibibytes)) throw new Error("The directory could not be measured.");
-      return kibibytes * 1024;
-    },
+    contents: ({ worktree, path }) => outputContents(resolve(worktree, path)),
     async clear({ worktree, path }) {
       const cleared = isClosedPlace(worktree)
         ? clearedCarriedOutput()
