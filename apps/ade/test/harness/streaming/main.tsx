@@ -313,6 +313,7 @@ const nothing = () => undefined;
 const ADAPTERS = {
   viewMoves: { record: nothing, jumpShown: nothing },
   pageScrolls: noPageScrolls,
+  lateLines: { record: nothing },
 } satisfies Partial<Adapters> as unknown as Adapters;
 
 startMotionsOnTheirFrame(document);

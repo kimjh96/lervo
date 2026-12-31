@@ -50,6 +50,7 @@ import {
   check,
   commit,
   listsOf,
+  neverStopped,
   now,
   openAsk,
   recordsLockOf,
@@ -218,7 +219,7 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
     const head = git(other, "rev-parse", "HEAD").trim();
     const checkout = await realpath(other);
     const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
-    expect(await startWrittenCheck(roots, session, openAsk)).toBe("finished");
+    expect(await startWrittenCheck(roots, session, openAsk, neverStopped)).toBe("finished");
     const kept = (await readWrittenRecord(root, checkout))!;
     expect(kept.commits.map(({ hash }) => hash)).toEqual([head]);
   });
@@ -270,7 +271,7 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
     const head = git(other, "rev-parse", "HEAD").trim();
     const checkout = await realpath(other);
     const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
-    expect(await startWrittenCheck(roots, passer, openAsk)).toBe("finished");
+    expect(await startWrittenCheck(roots, passer, openAsk, neverStopped)).toBe("finished");
     expect((await readWrittenRecord(root, checkout))!.commits).toMatchObject([
       { hash: head, state: "done" },
     ]);
@@ -422,7 +423,7 @@ describe("a break found while a turn's end looks (ADR-1123)", () => {
       },
     });
     const roots = Promise.resolve({ evidenceRoot: root, executionRoot: root });
-    expect(await startWrittenCheck(roots, session, slowAsk)).toBe("finished");
+    expect(await startWrittenCheck(roots, session, slowAsk, neverStopped)).toBe("finished");
     await end;
     expect(await states(root)).toEqual(["undelivered"]);
     expect(await noted()).toBe(true);

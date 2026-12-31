@@ -50,8 +50,8 @@ export async function waitingChecks({ api, repository, enough = MAXIMUM_WAITING_
 }
 
 const WAITED = /, waited (\d+) min$/u;
-export const runTitle = (request, waitedMs) =>
-  `Repeat tests ${request}, waited ${Math.round(waitedMs / 60_000)} min`;
+export const runTitle = (request, waitedMs, kind = "Repeat tests") =>
+  `${kind} ${request}, waited ${Math.round(waitedMs / 60_000)} min`;
 /** Minutes the newest requests waited before they started, from the titles of their runs. */
 export const recentWaits = (runs, count = RECENT_REQUESTS) =>
   runs
@@ -62,7 +62,7 @@ export const recentWaits = (runs, count = RECENT_REQUESTS) =>
 
 /**
  * Whether a request may start: `ready`, or the `reason` it waits for. The calls the login has left
- * are read first, which costs none, and then the other repetitions, which takes one. A budget that
+ * are read first, which costs none, and then the other requests, which takes one. A budget that
  * cannot be read holds nothing back.
  */
 export async function readTurn({ api, repository }) {

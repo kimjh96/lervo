@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
-Related: [pull request contract](../../foundation/pull-request-contract.md); [repository script architecture](../../architecture/repository-scripts.md); `pli_c28157077bbbea4706aeb2f3`, `pli_d7b31e581d5509b99a513c6d`
+Related: [pull request contract](../../foundation/pull-request-contract.md); [repository script architecture](../../architecture/repository-scripts.md); `pli_c28157077bbbea4706aeb2f3`, `pli_d7b31e581d5509b99a513c6d`, `pli_c829a422ccf612fee5fcb9c3`; [ADR-1142](../operations/services/test-reuse/1142-repeat-tests-on-ci-only-while-few-checks-wait.md)
 
 ## Context
 
@@ -17,13 +17,14 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 ## Decision
 
 1. **`node scripts/quality/untried-parts.mjs` lists what an author would otherwise have to think of.** It takes the lines the branch changed since `--base` (default `origin/main`), finds every part of them that can be taken out alone, takes each out, and runs the tests of that file. It prints the parts no test noticed.
-2. **It judges nothing.** It always exits 0 when it ran, and no hook or CI job runs it. A part may be left for a good reason, such as a line that only saves time. The author reads the list and adds a test, removes the part, or gives the reason.
+2. **It judges nothing.** It always exits 0 when it ran, and no hook or check of a pull request runs it. A part may be left for a good reason, such as a line that only saves time. The author reads the list and adds a test, removes the part, or gives the reason.
 3. **The parts come from the syntax tree, by kind of edit.** A statement, a call, an argument, one side of a condition, one arm of a choice, or an element is left out. There is no list of files, names, or known mistakes.
 4. **It runs on a copy, and the system keeps it there.** Code with a part missing may do anything: without its `cwd`, one test's `git clean -fdx` ran in the author's checkout. So the program first copies the checkout, uncommitted changes included, and starts the tests under macOS's `sandbox-exec`. The system then lets them write in one temporary folder, signal only processes started there, and connect only to this computer. The copy itself cannot be written either, so every part meets the same files, and edits the author makes meanwhile change nothing. One kept Vitest process loads the changed text in place of the file's. Where a trial write shows that the system does not confine, the program runs no test and exits with `untried_parts_not_confined`.
 5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed. Each test file first runs with nothing taken out; one that fails so, or never loads the file, cannot tell a missing part and is set aside by name. A part without which the file is no program counts as unknown, since every test would fail. When a file's parts are done, each test that noticed one runs once more with nothing taken out; if it now fails, what it noticed counts as unknown.
 6. **It is bounded.** It starts no new part after 20 minutes, or after `--minutes`; the last one and the runs that confirm it can take it past that (6.8 minutes for a limit of 6), runs one test file at a time at a low priority, and shares the time among the files by their parts. For each part the fastest test file runs first, and the others run only while none noticed. A run that takes five times as long as the unchanged one, and at least a minute, is ended. The tests run in a process group of their own, which ends with the process that asked, also when that one is killed: before, three tests that looped ran on after a killed trial (`pli_96b33a1125238fef8f46160b`).
 7. **The pull request says what came of it.** Verification gives the parts tried, left, and not tried, and the reason for each part left.
 8. **A claim is checked by looking for the case that breaks it.** For each changed sentence that states without an exception what happens, what does not happen, or what stays the same, or that gives a number, Verification names the case that would make it false and how the author looked for it. The meaning of the sentence decides, not its words: "an entry with the same two values was not written, replaced or moved" is such a claim, although it holds no "never" or "every". Its author had tested that very sentence and missed the replaced parent folder. This is a question to the author. No program can list these cases.
+9. **It runs on CI unless `--here` is given.** The command sends the checkout to the workflow of [ADR-1142](../operations/services/test-reuse/1142-repeat-tests-on-ci-only-while-few-checks-wait.md) and waits for its turn there; the runner starts the same program with `--here`, so the parts, the tests, and the limits are the same. The asking checkout finds the commit its change starts from and names it with `--since`; the runner has the branch as it was pushed, so one it looked for itself could be older than a merge that is not pushed, and `main`'s files would count as the branch's. On this Mac it ran 96 times and about 368 minutes in the day to 2026-12-31 12:50 KST, and its two folders came in more rounds of the file event service than any other test folder in an hour that was sampled. A guide alone did not move work: in the first day of the command that repeats tests, CI was asked 3 times. When no turn comes within 60 minutes, or `--within`, it ends as `untried_parts_not_started`, says that nothing was tried, and names `--here`. It never falls back by itself, so the author knows where it ran.
 
 ## What it does not see
 
@@ -44,7 +45,7 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 - A program killed with `SIGKILL`, or stopped while it still copies, can leave its copy in the temporary directory until the next test run or trial on this computer starts, which removes the folders of runs that have ended.
 - The priority of the user's other programs, which it can lower.
 
-Only macOS has `sandbox-exec`, so the program runs nowhere else. Apple marks it as deprecated; if it goes, the trial write fails and the program refuses.
+Only macOS has `sandbox-exec`, so the program runs nowhere else, and its CI runner is a Mac, too. Apple marks it as deprecated; if it goes, the trial write fails and the program refuses.
 
 ## Rejected alternatives
 
@@ -82,6 +83,7 @@ Whether this lowers the share of repeated mistakes is unknown. The same judge me
 
 ## Consequences
 
-- An author spends minutes of machine time before a review instead of a round of review after it.
+- An author spends minutes of machine time before a review instead of a round of review after it. On CI those minutes come after a wait for the turn, which ADR-1142 bounds.
+- How many parts a runner tries in 20 minutes beside this Mac is not measured yet. The work record `pli_c829a422ccf612fee5fcb9c3` holds that and the runs left on this Mac.
 - A pull request states a count that a reviewer can repeat with one command.
 - The tests of a changed file run once for every part, so a file with slow tests gets fewer parts tried in the same time.
