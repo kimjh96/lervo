@@ -1,5 +1,7 @@
-import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname } from "node:path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+import { onWatchGap, watchDirectory } from "@lervo/project-storage";
 
 /**
  * The directory's identity, or null when it is gone. A directory removed and created again under
@@ -15,8 +17,31 @@ function directoryIdentity(directory: string): string | null {
   }
 }
 
-/** One look after an ancestor watch is armed, once its event stream is surely running. */
-const WATCH_START_RECHECK_MILLISECONDS = 2_000;
+/** What a path is now, so that two readings tell whether it changed in between. */
+function pathMark(path: string): string {
+  try {
+    const stats = statSync(path, { bigint: true });
+    return `${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code ?? "unreadable";
+  }
+}
+
+/** What `names` in a directory are now, or, for a tree, every path below it. */
+function directoryMark(directory: string, names: ReadonlySet<string> | null): string {
+  try {
+    const watched =
+      names ?? readdirSync(directory, { recursive: true, encoding: "utf8" }).toSorted();
+    return [...watched].map((name) => `${name}\0${pathMark(join(directory, name))}`).join("\n");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code ?? "unreadable";
+  }
+}
+
+/** An open watch: `end` closes it once, and answers whether the whole watch still runs. */
+interface OpenWatch {
+  end(): boolean;
+}
 
 /**
  * ADR-0602: notifies when any of `paths` is written, renamed into place or removed, through one
@@ -25,6 +50,9 @@ const WATCH_START_RECHECK_MILLISECONDS = 2_000;
  * the way appears, and notifies once the target directory is watched, since its files may have
  * arrived with it. It returns the directories no ancestor could cover, so the caller can report
  * them; a watch that fails later notifies once and closes.
+ *
+ * ADR-1166: a change that a gap of the process's event stream swallowed is found after the gap, by
+ * comparing what the paths are with what they were at the last notice.
  */
 export function watchFiles(
   paths: readonly string[],
@@ -43,36 +71,42 @@ export function watchFiles(
     names.add(basename(path));
     byDirectory.set(dirname(path), names);
   }
-  const watchers = new Set<FSWatcher>();
-  const rechecks = new Set<NodeJS.Timeout>();
+  const watches = new Set<OpenWatch>();
   let closed = false;
   const open = (
     directory: string,
     listener: (name: string | null) => void,
+    /** Looks, after a gap, for a change the watch did not deliver. */
+    look: () => void,
     recursive = false,
     /** Re-arms after the watched directory itself was removed or its watch failed. */
     rearm?: () => void,
-  ): FSWatcher | "missing" | "failed" => {
+  ): OpenWatch | "missing" | "failed" => {
     try {
       const identity = rearm === undefined ? null : directoryIdentity(directory);
       let ended = false;
       const end = () => {
         if (ended) return false;
         ended = true;
+        stopLooking();
         watcher.close();
-        watchers.delete(watcher);
+        watches.delete(opened);
         return !closed;
       };
-      const watcher = watch(directory, { persistent: false, recursive }, (_event, name) => {
-        if (closed || ended) return;
-        // ADR-0602: a removed directory ends its watch silently; re-arm toward it instead. One
-        // created again before this event arrived is another directory, so it re-arms too.
-        if (rearm !== undefined && directoryIdentity(directory) !== identity) {
-          if (end()) rearm();
-          return;
-        }
-        listener(name === null ? null : name.toString());
+      // ADR-0602: a removed directory ends its watch silently; re-arm toward it instead. One
+      // created again before this was seen is another directory, so it re-arms too.
+      const replaced = () => {
+        if (rearm === undefined || directoryIdentity(directory) === identity) return false;
+        if (end()) rearm();
+        return true;
+      };
+      const watcher = watchDirectory(directory, { recursive }, (_event, name) => {
+        if (!closed && !ended && !replaced()) listener(name);
       });
+      const stopLooking = onWatchGap(() => {
+        if (!closed && !ended && !replaced()) look();
+      });
+      const opened: OpenWatch = { end };
       watcher.on("error", (error) => {
         if (!end()) return;
         onFailure(error);
@@ -80,8 +114,8 @@ export function watchFiles(
         // One fresh watch; a failure to open it is reported by `open` itself.
         rearm?.();
       });
-      watchers.add(watcher);
-      return watcher;
+      watches.add(opened);
+      return opened;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
       onFailure(error);
@@ -90,10 +124,20 @@ export function watchFiles(
   };
   // Watches `directory`, or the nearest ancestor that exists for the next directory on the way.
   const arm = (directory: string, names: Set<string> | null, appeared: boolean): boolean => {
+    // Read before the watch opens, so a change while it opens is found after the gap.
+    let known = directoryMark(directory, names);
     const target = open(
       directory,
       (name) => {
-        if (names === null || name === null || names.has(name)) notify();
+        if (names !== null && name !== null && !names.has(name)) return;
+        known = directoryMark(directory, names);
+        notify();
+      },
+      () => {
+        const now = directoryMark(directory, names);
+        if (now === known) return;
+        known = now;
+        notify();
       },
       recursiveDirectories.has(directory),
       () => {
@@ -113,30 +157,23 @@ export function watchFiles(
       const next = child;
       // Replaced once the watch exists; an event before that cannot arrive synchronously.
       let descend = () => undefined as void;
-      const watcher = open(ancestor, (name) => {
-        if (name === null || name === step) descend();
-      });
-      if (watcher === "failed") return false;
-      if (watcher !== "missing") {
-        let descended = false;
+      const watching = open(
+        ancestor,
+        (name) => {
+          if (name === null || name === step) descend();
+        },
+        () => {
+          if (existsSync(next)) descend();
+        },
+      );
+      if (watching === "failed") return false;
+      if (watching !== "missing") {
         descend = () => {
-          if (descended || closed) return;
-          descended = true;
-          watcher.close();
-          watchers.delete(watcher);
-          arm(directory, names, true);
+          if (watching.end()) arm(directory, names, true);
         };
-        // The next directory may have appeared between the miss and this watch, or, on macOS,
-        // before the watch's event stream started (it starts on another thread); one look now
-        // and one once the stream is surely running cover both. Armed only while it is missing.
+        // The next directory may have appeared between the miss and this watch. One that appears
+        // while the watch opens is seen after the gap its opening makes.
         if (existsSync(next)) descend();
-        else {
-          const recheck = setTimeout(() => {
-            if (existsSync(next)) descend();
-          }, WATCH_START_RECHECK_MILLISECONDS);
-          recheck.unref();
-          rechecks.add(recheck);
-        }
         return true;
       }
       child = ancestor;
@@ -149,10 +186,7 @@ export function watchFiles(
   return {
     stop: () => {
       closed = true;
-      for (const watcher of watchers) watcher.close();
-      watchers.clear();
-      for (const recheck of rechecks) clearTimeout(recheck);
-      rechecks.clear();
+      for (const watching of [...watches]) watching.end();
     },
     unwatched,
   };
