@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5634160b1272a80403a81143"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Changing to a conversation whose messages are still being read no longer empties the window for a moment: the one you leave stays until the next is ready. After 0.3 seconds, the window says that it is opening the conversation."
