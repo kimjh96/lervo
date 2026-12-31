@@ -40,12 +40,15 @@ describe("the call that starts a process that answers hooks", () => {
   });
 });
 
-/** A runtime that says what it was started with, starts a child of its own, and waits. */
+/**
+ * A runtime that says what it was started with, starts a child of its own, and waits. It speaks
+ * last: a signal sent on its word must find the handler there.
+ */
 const RUNTIME = `
 import { spawn } from "node:child_process";
 const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "ignore" });
-process.send({ pid: process.pid, child: child.pid, args: process.argv.slice(2), cwd: process.cwd(), mark: process.env.MARK });
 process.on("SIGTERM", () => { child.kill(); process.exit(75); });
+process.send({ pid: process.pid, child: child.pid, args: process.argv.slice(2), cwd: process.cwd(), mark: process.env.MARK });
 `;
 
 const priorityOf = (pid: number) =>
