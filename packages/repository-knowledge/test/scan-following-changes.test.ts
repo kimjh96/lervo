@@ -69,6 +69,10 @@ const files: Record<string, string> = {
   ".agents/skills/check/assets/logo.bin": "logo",
   "assets/image.png": "not really an image",
   "notes/ignored.txt": "Ignored only once a rule says so.\n",
+  // Czech orders "ch" after "h", and the other two of these before it.
+  "docs/ch.md": "# Ch\n",
+  "docs/cz.md": "# Cz\n",
+  "docs/h.md": "# H\n",
   "settings.json": '{ "value": 1, "other": { "deep": true } }\n',
   "src/main.ts": "export const answer = 42;\nexport function ask() {}\n",
   ...Object.fromEntries(
@@ -168,6 +172,31 @@ describe("a scan that follows the one an earlier command kept", () => {
       expect({ full, groups }).toEqual({ full: false, groups: groupsOf(...paths) });
       expect(read).toEqual(expect.arrayContaining(paths));
       expect(read.filter((path) => path.startsWith("src/part-"))).toEqual([]);
+    }
+  });
+
+  it("says the same in a process of another locale, which follows it too", async () => {
+    const root = await repository();
+    const { scan } = await inspected(root);
+    const { Collator } = Intl;
+    const czech = new Collator("cs");
+    expect(["docs/h.md", "docs/ch.md"].sort(czech.compare)).toEqual(["docs/h.md", "docs/ch.md"]);
+    const compared = vi.spyOn(String.prototype, "localeCompare");
+    compared.mockImplementation(function (this: string, other) {
+      return czech.compare(String(this), other);
+    });
+    const collated = vi.spyOn(Intl, "Collator");
+    collated.mockImplementation(function (locales, options) {
+      return new Collator(locales ?? "cs", options);
+    });
+    try {
+      const there = await inspected(root);
+      expect(there.full).toBe(false);
+      expect(said(there.scan)).toBe(said(scan));
+      expect((await snapshotConfiguredKeepingFiles(root)).snapshotId).toBe(scan.snapshotId);
+    } finally {
+      compared.mockRestore();
+      collated.mockRestore();
     }
   });
 

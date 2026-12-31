@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import { assertMovedSourceBindings } from "./moved-source-bindings.js";
+import { inOneOrder } from "./one-order.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
 import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
 import { repositoryScanSignal } from "./scan-abandonment.js";
@@ -111,7 +112,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
     generatedPathsLeftOut,
   } = await readRepositoryKnowledgeSources(input, observations, fingerprint);
   input.signal?.throwIfAborted();
-  sources.sort((left, right) => left.path.localeCompare(right.path));
+  sources.sort((left, right) => inOneOrder(left.path, right.path));
   if (new Set(sources.map((source) => source.sourceId)).size !== sources.length) {
     throw new RepositoryKnowledgeError(
       "knowledge_source_unsafe",

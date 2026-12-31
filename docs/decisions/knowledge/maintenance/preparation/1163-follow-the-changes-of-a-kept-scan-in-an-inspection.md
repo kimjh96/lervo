@@ -76,12 +76,20 @@ These are builds in a checkout. The time in an installed release is unknown.
 - Adding, removing, or renaming a file costs a full scan. This is a known defect, not an accepted cost: `pli_d99e4f7a4d195a079b521df5` holds the work that makes such a change followed too.
 - `file-reads` and `source-units` are not updated by a followed scan, so the next full scan reads the files again that were edited since the last one.
 - A full scan of a file written less than two seconds before is not kept.
+- After edits of many files the followed scan saves less: in Nari's runs in a clone of 12,561 files, 300 edited files took 1,361 instead of 2,613 ms of CPU time, and 3,000 took 4,293 instead of 4,638. The full scan after that, for an added file, took 3,033 instead of 1,913 ms, and 4,812 instead of 1,886 (one run each, load 35 to 50).
+- Other names are still put in order by the locale of the process, also in generated documents. `pli_649055575244135db4b9fd89` holds the work that ends that.
 - After going back to a release before this one, a record that one of the two caches could not be stored may show as `stopped_preparation_unread`, since that release does not know the name.
 
 ## Alternatives
 
 - **Keep the finished answers instead of the scan.** The plans and the lint read more than the scan, so each would need a check of its own inputs.
 - **Reuse the query's index.** See above.
+
+## One order of names
+
+A scan put its sources and units in the order of the process's locale, and a snapshot ID is made from that order. A terminal in one language and the resident, which has none set, gave the same files two IDs. A kept scan holds the order of the process that kept it, so a followed scan then differed from a full one for good. Nari reproduced it with Korean file names, and with ASCII ones in Czech and Danish.
+
+`packages/repository-knowledge/src/one-order.ts` now gives one order to the scan, its units, and the keys of every hashed object, whatever the locale. It is the English collation, which a process without a locale used before, so IDs already recorded there stay. In a repository whose names another locale orders differently, the IDs that a process of that locale made change once.
 
 ## Verification
 
