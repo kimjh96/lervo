@@ -122,9 +122,11 @@ describe("the storage of a shell the harness opens (pli_c340e86b)", () => {
 const LEAVES_WITHIN_MS = 5_000;
 /** How long the scene's core runs when nothing ends it. */
 const LEFT_RUNNING_S = 30;
+/** The most the whole scene may take: the script's start on a busy Mac, then the wait above. */
+const SCENE_MS = 20_000;
 
 describe("the scripted core of a script that fails", () => {
-  it("ends with the script, and its state directory goes", { timeout: 20_000 }, async () => {
+  it("ends with the script, and its state directory goes", { timeout: SCENE_MS }, async () => {
     const folder = mkdtempSync(join(tmpdir(), "lervo-failing-"));
     try {
       const core = join(folder, "core");
