@@ -6,10 +6,19 @@ import { useEffect, useState } from "react";
 
 import type { ReadPage } from "../../../src/features/conversation/model/history-reads";
 import { appendLive, growLive } from "../../../src/features/conversation/model/live-append";
-import { useConversationStore } from "../../../src/features/conversation/model/store";
+import {
+  holdConversationStore,
+  useConversationStore,
+} from "../../../src/features/conversation/model/store";
 import { PAGE_ITEMS } from "../../../src/features/conversation/model/window";
 
 import { ran, read, words } from "./conversation-items";
+
+/**
+ * The page's own hold of the store, through which its newest page is read and its arrivals are
+ * forgotten once they have entered.
+ */
+export const held = holdConversationStore();
 
 /** Every item of the conversation shown, as the session host's index keeps them. */
 let index: readonly ConversationItem[] = [];
@@ -39,6 +48,9 @@ const nothing = () => undefined;
 let countSend: () => void = nothing;
 /** What comes right after the conversation asked to go to its end, before it has gone there. */
 let sentLands: () => void = nothing;
+
+/** Counts a message sent through the outbox. */
+export const countSent = (): void => countSend();
 
 /** How many messages the person sent, for the conversation the calling workspace shows. */
 export function useSends(): number {
@@ -80,6 +92,7 @@ function arrive(kind: Arrival, at: number): void {
   const { window, arrived } = useConversationStore.getState();
   const next = appendLive(window, arrived, [item]);
   useConversationStore.setState({ window: next.window, arrived: next.arrived });
+  held.forget(next.added);
 }
 
 /**
@@ -114,6 +127,7 @@ function grow(at: number, text = words(at)): void {
   const itemId = liveItemId(at);
   useConversationStore.setState(({ window, arrived, grownAt }) => {
     const next = growLive(window, arrived, new Map([[itemId, text]]), true);
+    held.forget(next.added);
     return {
       window: next.window,
       arrived: next.arrived,

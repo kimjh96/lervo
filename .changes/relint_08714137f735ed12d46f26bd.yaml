@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_08714137f735ed12d46f26bd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a knowledge cache that could not be stored in lervo application attention until a later try stores it, also after a query, lint, status or declare that names it ends or is killed."

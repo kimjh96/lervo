@@ -11,10 +11,7 @@ import {
   readInstructionApplyFailures,
   writeInstructionApplyFailures,
 } from "../src/instruction-apply-failures.js";
-import {
-  normalizationMayRewrite,
-  practiceMaterializationCommit,
-} from "../src/normalization-protected-paths.js";
+import { normalizationMayRewrite } from "../src/normalization-protected-paths.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -54,7 +51,7 @@ it("records the last apply failure per candidate and drops it once applied", asy
   expect(instructionApplyFailureCode({ code: "Not A Code/../" })).toBe("instruction_apply_failed");
 });
 
-it("keeps rule and skill files out of normalization and admits them only from practice", () => {
+it("keeps rule and skill files out of normalization", () => {
   for (const path of [
     ".agents/skills/deploy/SKILL.md",
     ".claude/skills/deploy",
@@ -71,8 +68,4 @@ it("keeps rule and skill files out of normalization and admits them only from pr
     "docs/instructions/generated-rules.md",
   ])
     expect(normalizationMayRewrite(path)).toBe(true);
-  expect(practiceMaterializationCommit({ body: "x\n\nLervo-Practice-Candidate: kprac_1" })).toBe(
-    true,
-  );
-  expect(practiceMaterializationCommit({ body: "Lervo convergence kco_1 settled." })).toBe(false);
 });

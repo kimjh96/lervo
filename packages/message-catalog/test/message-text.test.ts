@@ -25,6 +25,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "agentMemory.lessonFiles.reason": { marked: 2, kept: 1, version: 7 },
   "agentMemory.lessonFiles.reviewer": {},
   "agentMemory.lessonFiles.undo": { version: 7 },
+  "attention.agentMemoryUnattributed.recoveredNext": { deliveries: 2 },
+  "attention.agentMemoryUnattributed.unreadableNext": {},
   "attention.canonicalReview.next": {},
   "attention.hookDelivery.actor": {},
   "attention.hookDelivery.instruction": { count: 2, countedFrom: "t", causes: "c", untold: 1 },
@@ -96,6 +98,16 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.pathHistory.state": { status: "reading", waiting: 2, code: "", detail: "" },
   "freshness.status.listed": { count: 2 },
   "freshness.status.narrowed": { count: 2 },
+  "freshness.status.viewRecoveries": {
+    settled: 2,
+    reset: 1,
+    at: "2026-12-30T09:00:00.000Z",
+    reason: "knowledge_recovery_invalid",
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    code: "knowledge_store_view_recoveries_unreadable",
+    path: "/repo/.lervo/state/knowledge/store-view/recoveries.json",
+  },
   "health.refresh": {
     state: "failed",
     code: "git_ignored_paths_unavailable",
@@ -269,11 +281,14 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
+  "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },
+  "session.earlierContextNotCarried": { session: "s" },
   "turn.heldUnread": { failure: "e" },
   "turn.heldUnrecorded": { failure: "e" },
+  "turn.ownStartUnread": {},
   "turn.stoppedUnread": { failure: "e" },
   "turn.stoppedUnrecorded": { failure: "e" },
   "turnLines.governance": {},
@@ -312,6 +327,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     verdict: "passed",
     seconds: 3,
   },
+  "work.wentUp": { state: "it stopped" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },
@@ -324,6 +340,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     named: "yes",
     commit: "c",
   },
+  "writtenCheck.answersStopped": {},
+  "writtenCheck.commitsStopped": {},
 };
 
 describe("messageText", () => {

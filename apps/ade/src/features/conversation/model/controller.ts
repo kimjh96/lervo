@@ -1,7 +1,6 @@
 import type { ConversationPageMessage, HostMessage, SentImage } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
-import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { sendAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import {
@@ -12,8 +11,9 @@ import {
   readLatest,
 } from "./history-reads";
 import { appendLive, growLive } from "./live-append";
-import { withLivePage } from "./live-page";
+import { withLivePage, withSavedPage } from "./live-page";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
+import { landingPage } from "./moved-index";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
@@ -30,7 +30,6 @@ import {
   applyAttachFailed,
   applyAttaching,
   applyReaderAtLiveEnd,
-  applyPage,
   applyRevisitFailed,
   emptyWindow,
 } from "./window";
@@ -78,7 +77,7 @@ export class ConversationController implements ConversationSource {
       const shown = useConversationStore.getState();
       const { added, ...grown } = growLive(shown.window, shown.arrived, deltas, this.watched);
       this.hold.set({ ...grown, grownAt: Object.fromEntries(arrived) });
-      this.forget(added);
+      this.hold.forget(added);
     }, nextFrame);
     this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
@@ -102,6 +101,7 @@ export class ConversationController implements ConversationSource {
       loadingLater: false,
       latestFailure: null,
       arrived: new Set(),
+      paged: new Set(),
       grownAt: {},
       error: null,
     });
@@ -291,22 +291,31 @@ export class ConversationController implements ConversationSource {
     });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.readNewest().finally(attach.letGo);
+    const newest = await this.readNewest().finally(attach.letGo);
     performance.mark("lervo:conversation-page");
     // A session that does not run answers from the index it left: that shows, and it opens. One
     // that started after its attach was refused answers live, and is attached by opening it too.
-    if (page.stored === true || attach.refused()) {
-      this.showStored(page);
+    if (newest.stored === true || attach.refused()) {
+      this.showStored(newest);
       throw new RequestFailure("session_not_found");
     }
-    const state = useConversationStore.getState();
-    // Only rows of this session stay: the open can have answered with another one.
-    const shown = state.sessionId === this.sessionId ? this.shown : "nothing";
-    const { added = [], ...landed } = withLivePage(state.window, page, shown, !stillOpens());
+    const { page, again } =
+      this.showsThis === "live"
+        ? await landingPage(this.read, useConversationStore.getState().window, newest)
+        : { page: newest };
+    const { window } = useConversationStore.getState();
+    const landing = withLivePage(window, page, this.showsThis, !stillOpens(), again);
+    const { added = [], ...landed } = landing;
     this.live = true;
     this.shown = "live";
-    this.hold.set({ sessionId: this.sessionId, ...landed, error: null });
-    this.forget(added);
+    const paged = new Set(added);
+    this.hold.set({ sessionId: this.sessionId, ...landed, paged, error: null });
+    this.hold.forget(added);
+  }
+
+  /** What shows of this session: the open can have answered with another one. */
+  private get showsThis(): Shown {
+    return useConversationStore.getState().sessionId === this.sessionId ? this.shown : "nothing";
   }
 
   /**
@@ -322,7 +331,7 @@ export class ConversationController implements ConversationSource {
     // The index can answer after the open failed: the failure then names the saved rows.
     this.hold.set(({ error }) => ({
       sessionId: this.sessionId,
-      window: applyPage(emptyWindow, page, "latest"),
+      window: withSavedPage(page),
       ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
     }));
   }
@@ -369,13 +378,6 @@ export class ConversationController implements ConversationSource {
     }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
-    this.forget(added);
-  }
-
-  /** Counts `itemIds` as arriving only until their rows have entered. */
-  private forget(itemIds: readonly string[]): void {
-    forgetArrivals(itemIds, (done) =>
-      this.hold.set((current) => ({ arrived: withoutArrivals(current.arrived, done) })),
-    );
+    this.hold.forget(added);
   }
 }

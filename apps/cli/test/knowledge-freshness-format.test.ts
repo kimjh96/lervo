@@ -285,3 +285,45 @@ describe("ADR-1070 documents that are not judged for their names", () => {
     expect(text([])).not.toContain("documents not judged for their names");
   });
 });
+
+describe("cut-off background writes in freshness status", () => {
+  const line = (viewRecoveries: DocumentFreshnessStatusReport["viewRecoveries"]) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      ...(viewRecoveries && { viewRecoveries }),
+    })
+      .split("\n")
+      .find((text) => text.includes("store view"));
+
+  it("counts what was settled and what was reset, and stays quiet when none stopped", () => {
+    const said = line({
+      status: "read",
+      recoveries: {
+        schemaVersion: 1,
+        settled: 2,
+        reset: 1,
+        last: {
+          at: "2026-12-30T14:00:00.000Z",
+          outcome: "reset",
+          reason: "knowledge_recovery_invalid",
+        },
+      },
+    });
+    expect(said).toContain("2");
+    expect(said).toContain("knowledge_recovery_invalid");
+    expect(line({ status: "none" })).toBeUndefined();
+    expect(line(undefined)).toBeUndefined();
+  });
+
+  it("says unknown, code first, when the count does not read", () => {
+    expect(
+      line({
+        status: "unreadable",
+        code: "knowledge_store_view_recoveries_unreadable",
+        path: "/repo/recoveries.json",
+      }),
+    ).toMatch(
+      /^knowledge_store_view_recoveries_unreadable: Lervo could not .*unknown.*\/repo\/recoveries\.json/u,
+    );
+  });
+});

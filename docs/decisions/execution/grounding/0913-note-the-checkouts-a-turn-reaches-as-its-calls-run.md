@@ -18,6 +18,7 @@ Nothing left at the turn's end tells which other checkouts to look at. Looking a
 The knowledge hook that runs before each tool call already reads what the call does. When it lets a call run, it notes every checkout of this repository that the call may change, with the time. It notes before the call runs, so whatever the call changes comes after the note.
 
 - A file tool's write reaches the checkout its path is in, and the note names the path.
+- A call that is to commit is noted as such for the checkout it runs in, so a session that committed there is told from one that only passed ([ADR-1156](../../knowledge/store/delivery-evidence/1156-judge-a-commit-where-the-turn-made-it-and-count-the-ones-no-check-looked-at.md)).
 - A shell statement that may write reaches the checkout it runs in and the ones its words name. It names no written path, because its words do not bound what it wrote.
 - A plain read reaches nothing.
 - A checkout of another repository is left out. It keeps its own evidence.
@@ -32,6 +33,8 @@ Stop, the declaration, and the settlement of a turn without a Stop add the noted
 - **Every changed path was named by the turn's file tools:** the change is the turn's. It is counted and its documents are checked.
 - **Anything else changed:** the reason is `turn_authorship_unknown`. Another session may work in that checkout, and Git does not say which of them wrote a path. A shell command's change is in this case too.
 - **The notes exist and cannot be read, or one line of them is not a note:** the reason is `store_unavailable`. It is never read as no checkout.
+
+A prompt can rename a session's notes while they are read. The running turn's file is read first and the ended one after it, so notes renamed meanwhile are found under the second name ([ADR-1156](../../knowledge/store/delivery-evidence/1156-judge-a-commit-where-the-turn-made-it-and-count-the-ones-no-check-looked-at.md)).
 
 A settled turn is judged after the next one started, so a noted checkout that changed gets `next_turn_started`, as the checkout a turn moved to already does.
 
@@ -66,7 +69,7 @@ A settled turn is judged after the next one started, so a noted checkout that ch
 
 ## Verification
 
-- `apps/cli/test/terminal-turn-reached-checkouts.test.ts` covers what is noted, another repository left out, a full file, the next prompt, a damaged line, a line without its end, and notes that cannot be read.
+- `apps/cli/test/terminal-turn-reached-checkouts.test.ts` covers what is noted, another repository left out, a full file, the next prompt, a damaged line, a line without its end, and notes that cannot be read. `apps/cli/test/terminal-turn-reached-renames.test.ts` covers notes renamed while they are read.
 - `apps/cli/test/terminal-moved-turn.test.ts` covers whole turns through the real hooks that edit another checkout and come back, one that only reads there, one whose change is of unknown authorship, one without a Stop, and unreadable notes.
 - `apps/cli/test/terminal-freshness-turn-end.test.ts` covers the freshness check in a reached checkout and its unchecked record.
 - `packages/adapter-contract/test/shell-statement-calls.test.ts` covers the directory a shell statement runs in.

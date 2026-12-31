@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b50a0df7a7517ccda033f9bd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Archive the assignments of closed conversations each knowledge cycle, so a write claim no longer lists every conversation that ever ran while it holds the workforce lock."

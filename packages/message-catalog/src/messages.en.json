@@ -39,6 +39,14 @@
     "defaultMessage": "none needed for any text: each item''s content before store version {version} is its previous version, and differs only by its files",
     "description": "How to undo that store version."
   },
+  "attention.agentMemoryUnattributed.recoveredNext": {
+    "defaultMessage": "Say in the turn report that {deliveries, plural, one {1 hook answer} other {{deliveries} hook answers}} carried no memory; it is not recovered",
+    "description": "Next step of the item that tells how many answers of Lervo's hooks reached an agent without its memory, once the launch records read again."
+  },
+  "attention.agentMemoryUnattributed.unreadableNext": {
+    "defaultMessage": "Make the hosted launch records readable again",
+    "description": "Next step for the owner while the records that say which agent a session belongs to cannot be read."
+  },
   "attention.canonicalReview.next": {
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
@@ -258,6 +266,14 @@
   "freshness.status.narrowed": {
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
     "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
+  },
+  "freshness.status.viewRecoveries": {
+    "defaultMessage": "writes that stopped part-way in the store view: {settled} settled · {reset} put back to the view''s base{reason, select, none {} other { (last reason {reason})}} · last {at}",
+    "description": "Line of `lervo knowledge freshness status`: how often a background write was cut off in the knowledge store view, and how it was put right. `reason` is a code, or none."
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    "defaultMessage": "{code}: Lervo could not read how often a write stopped part-way in the store view, so that is unknown. Delete {path} to count again from now on.",
+    "description": "Line of `lervo knowledge freshness status` when the count of cut-off background writes cannot be read. `path` is the file that holds the count."
   },
   "health.brokenLinks": {
     "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
@@ -551,6 +567,10 @@
     "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
     "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
   },
+  "residentJudgment.slow": {
+    "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",
+    "description": "Log line of the resident when the process that judges lessons and decision records has left a request without an answer for long. Nothing failed yet. repository is a path."
+  },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
@@ -563,6 +583,10 @@
     "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
     "description": "In the Stop hook's error output. failure is the system's own message."
   },
+  "session.earlierContextNotCarried": {
+    "defaultMessage": "session {session} takes over from an earlier one and starts without its context; its start tells the agent, and the agent''s work records still hold its work",
+    "description": "Written on the core's log after the fixed code that says why. session: the new provider session's ID."
+  },
   "turn.heldUnread": {
     "defaultMessage": "held_turn_unread: Lervo could not read whether this prompt came inside a turn that a Stop hook held ({failure}). Work that turn did before this prompt does not count for its end.",
     "description": "In the prompt hook's error output. failure is the system's own message."
@@ -570,6 +594,10 @@
   "turn.heldUnrecorded": {
     "defaultMessage": "held_turn_not_recorded: Lervo could not record that it held this turn ({failure}). If a notification comes before the turn ends, work done before it may not count.",
     "description": "In the Stop hook's error output. failure is the system's own message."
+  },
+  "turn.ownStartUnread": {
+    "defaultMessage": "Lervo could not read where this session''s own lines start in its transcript, so where its turn began is unknown to what reads the turn",
+    "description": "Written on a hook's error output after its fixed code, before the read's own error. A session that takes over from another begins with a copy of that one's lines."
   },
   "turn.stoppedUnread": {
     "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",
@@ -699,6 +727,10 @@
     "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
     "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
+  "work.wentUp": {
+    "defaultMessage": "{state}; if you finished it, `lervo work done` still gives its result",
+    "description": "In an agent's list of its own work, on work that went one step up because the agent's turns ended without a result. state says who has it now. The command stays as it is."
+  },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
     "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."
@@ -718,5 +750,13 @@
   "workApproved.verdict": {
     "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
     "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
+  },
+  "writtenCheck.answersStopped": {
+    "defaultMessage": "Lervo could not review the answers given for breaks of owner rules in a checkout''s commits. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the review of what agents answered for breaks in commits could not go on. The failure's own message follows after a colon, so it has no full stop."
+  },
+  "writtenCheck.commitsStopped": {
+    "defaultMessage": "Lervo could not check what the new commits of a checkout wrote against the owner rules. A later call there, or a later turn''s end, looks again",
+    "description": "Said on a hook's error output, and by code alone in the host's log, when the check of committed text could not go on. The failure's own message follows after a colon, so it has no full stop."
   }
 }

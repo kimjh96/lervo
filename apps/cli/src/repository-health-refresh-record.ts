@@ -14,7 +14,7 @@ import {
 
 import type { RefreshProjections } from "./resident-projection-process.js";
 import { SLOW_REFRESH_CODE } from "./slow-projection-line.js";
-import { SLOW_PROJECTION_MILLISECONDS } from "./slow-projection-watch.js";
+import { SLOW_REQUEST_MILLISECONDS } from "./slow-request-watch.js";
 
 const REFRESH_RECORD_PATH = ".lervo/state/repository-health-refresh.json";
 /** Five times and a code; anything longer is not this record. */
@@ -104,7 +104,7 @@ function recordedCause(record: RefreshRecord, now: Date): RepositoryHealthRefres
     since: askedAt,
     tookMilliseconds: null,
   } as const;
-  if (endedAt === null && span(askedAt, now.toISOString()) >= SLOW_PROJECTION_MILLISECONDS)
+  if (endedAt === null && span(askedAt, now.toISOString()) >= SLOW_REQUEST_MILLISECONDS)
     return unfinished;
   if (failure !== null)
     return { state: "failed", code: failure.code, since: failure.at, tookMilliseconds: null };
@@ -113,7 +113,7 @@ function recordedCause(record: RefreshRecord, now: Date): RepositoryHealthRefres
   const took = succeeded === null ? 0 : span(succeeded.askedAt, succeeded.endedAt);
   if (
     succeeded !== null &&
-    took >= SLOW_PROJECTION_MILLISECONDS &&
+    took >= SLOW_REQUEST_MILLISECONDS &&
     span(succeeded.endedAt, now.toISOString()) < RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS
   )
     return {

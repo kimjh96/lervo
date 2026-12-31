@@ -1,6 +1,6 @@
 {
   "name": "@lervo/ade",
-  "version": "0.27.35",
+  "version": "0.27.36",
   "engines": {
     "lervo": ">=0.105.2"
   },
@@ -23,6 +23,7 @@
     "test:layout": "node scripts/run-checks.mjs check-layout.mjs check-views.mjs check-image-viewer.mjs check-popovers.mjs check-built-app.mjs",
     "test:questions": "node scripts/run-checks.mjs check-questions.mjs",
     "test:conversation": "node scripts/run-checks.mjs check-main-area.mjs",
+    "test:live-end": "node scripts/run-checks.mjs check-live-end.mjs",
     "test:reading": "node scripts/run-checks.mjs check-reading.mjs",
     "test:motion": "node scripts/run-checks.mjs check-status-line.mjs check-motion-rules.mjs check-fade-clocks.mjs",
     "check:real-app": "node scripts/check-real-app.mjs",

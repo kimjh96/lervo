@@ -3,7 +3,7 @@ import { sep } from "node:path";
 import { fileStamp } from "./file-stamp.js";
 import type { KeptScanIndex, ReplacedScanSource } from "./kept-scan-index.js";
 import { assertMovedSourceBindings } from "./moved-source-bindings.js";
-import type { ChangedKeptCorpus } from "./prepared-corpus.js";
+import type { RepositoryScanChanges } from "./scan-fingerprint.js";
 import { gitRevisionSource, type RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import {
   readRepositoryFile,
@@ -22,10 +22,35 @@ import { walkedFileSource } from "./walked-file-source.js";
 
 export interface EditedSourcesInput {
   scan: RepositoryKnowledgeScanInput;
-  kept: ChangedKeptCorpus;
-  /** What stopped patches finished; the caller keeps them when this one is stopped too. */
-  readings: StoppedPatchReadings;
+  changes: RepositoryScanChanges;
+  /**
+   * What stopped patches finished; the caller keeps them when this one is stopped too. Absent for a
+   * patch that no deadline stops.
+   */
+  readings?: StoppedPatchReadings;
   signal?: AbortSignal;
+}
+
+/**
+ * What a patch makes, or null when it failed to read or judge an input: the full scan that follows
+ * reads the same inputs, meets the same failure, and reports it.
+ */
+export async function patchOrScan<T>(
+  signal: AbortSignal | undefined,
+  patch: () => Promise<T | null>,
+): Promise<T | null> {
+  try {
+    return await patch();
+  } catch (error) {
+    if (signal?.aborted === true) throw signal.reason;
+    if (codedFailure(error)) return null;
+    throw error;
+  }
+}
+
+/** A failure this package or the filesystem names; anything else is a defect of the patch. */
+function codedFailure(error: unknown): boolean {
+  return error instanceof Error && "code" in error;
 }
 
 /** Text a scan includes and extracts as it is, not a resource or a file it only lists. */
@@ -47,7 +72,7 @@ interface EditedFile {
  * decided by its path or size. A patch asks this first, so it declines before it paid for a read.
  */
 function readableEdits(
-  { scan, kept: { changes } }: EditedSourcesInput,
+  { scan, changes }: EditedSourcesInput,
   index: KeptScanIndex,
 ): EditedFile[] | null {
   const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
@@ -77,8 +102,7 @@ export async function replacedSources(
   input: EditedSourcesInput,
   index: KeptScanIndex,
 ): Promise<ReplacedScanSource[] | null> {
-  const { scan, readings, signal } = input;
-  const { changes } = input.kept;
+  const { scan, changes, readings, signal } = input;
   const extract = memoizedScanUnits.begin(scan);
   const extracted = (source: RepositorySource): ReplacedScanSource | null =>
     unitSource(source) && source.content !== undefined
@@ -97,7 +121,7 @@ export async function replacedSources(
   const replacements: ReplacedScanSource[] = [];
   for (const { path, absolute, stamp, unread } of edits) {
     signal?.throwIfAborted();
-    const finished = readings.finished(unread, stamp);
+    const finished = readings?.finished(unread, stamp) ?? null;
     if (finished !== null) {
       const { units, ...verdict } = finished;
       replacements.push({
@@ -120,7 +144,7 @@ export async function replacedSources(
     if (replacement === null) return null;
     // A racy stamp may hide a later edit of the same size, so it vouches for no reading.
     if (changes.fingerprint.files.get(path)?.racy === false)
-      readings.record({ ...source, contentHash: reading.contentHash }, stamp, replacement.units);
+      readings?.record({ ...source, contentHash: reading.contentHash }, stamp, replacement.units);
     replacements.push(replacement);
   }
   replacements.push(...revision);

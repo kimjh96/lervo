@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5984c1c77d8f2275c5d7fe23"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Correct the internal note on how Node 22 writes empty bytes back to SQLite. Nothing changes for users."

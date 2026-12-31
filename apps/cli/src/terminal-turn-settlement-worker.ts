@@ -191,7 +191,7 @@ async function settleTurn(
     return true;
   });
   if (!recorded) return false;
-  // The practice-usage projection needs a skill assessment for every observed turn.
+  // Skill use is assessed for every observed turn, also one that used no skill.
   await enqueueTerminalSkillTurn(root, {
     provider: request.provider,
     providerSessionDigest: request.providerSessionDigest,

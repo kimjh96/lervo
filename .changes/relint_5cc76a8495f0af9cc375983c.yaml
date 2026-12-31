@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5cc76a8495f0af9cc375983c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A terminal status, a declaration, and the background knowledge inspection no longer read the text of documents that did not change, so they take less CPU time in a large repository."

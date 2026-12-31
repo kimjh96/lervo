@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_daabd47570014299a8d996c6"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Reading a little above the end of a conversation, you keep your place when messages above you grow, instead of being taken down to the end"

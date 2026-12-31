@@ -50,6 +50,7 @@ import {
   check,
   commit,
   listsOf,
+  neverStopped,
   now,
   openAsk,
   recordsLockOf,
@@ -165,19 +166,27 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
     return { root, other: (await movedTo(root)).executionRoot };
   }
   /** What the pre-tool hook notes of a command that commits in `directory`, from `from`. */
-  const noteCommitIn = (directory: string, from: string) =>
+  const noteCommitIn = (directory: string, from: string, by = session) =>
     noteReachedCheckouts({
-      provider: "claude",
-      providerSessionId: session.providerSessionId,
+      ...by,
       workingDirectory: from,
       calls: [{ kind: "action", action: "commit", directory }],
       now: new Date(),
     });
-  const endTurnIn = async (cwd: string, looked = true) => {
+  /** What it notes of a program that `by` runs from `from` and that names a file of `directory`. */
+  const notePassing = (directory: string, from: string, by: typeof session) =>
+    noteReachedCheckouts({
+      ...by,
+      workingDirectory: from,
+      calls: [{ kind: "write", paths: [resolve(directory, "src/a.ts")], possible: true }],
+      now: new Date(),
+    });
+  const passer = { ...session, providerSessionId: "session-2" };
+  const endTurnIn = async (cwd: string, looked = true, by = session) => {
     const said: string[] = [];
     const stderr = (line: string) => void said.push(line);
     const io = { cwd, answer: () => undefined, stderr };
-    await writtenTextAtStop(io, "claude", session.providerSessionId, openAsk, false);
+    await writtenTextAtStop(io, by.provider, by.providerSessionId, openAsk, false);
     // The check goes on after the answer; the test's folder is removed only once it has written.
     if (looked)
       await expect.poll(() => readWrittenRecord(cwd, cwd), { timeout: 5_000 }).not.toBeNull();
@@ -210,9 +219,62 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
     const head = git(other, "rev-parse", "HEAD").trim();
     const checkout = await realpath(other);
     const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
-    expect(await startWrittenCheck(roots, session, openAsk)).toBe("finished");
+    expect(await startWrittenCheck(roots, session, openAsk, neverStopped)).toBe("finished");
     const kept = (await readWrittenRecord(root, checkout))!;
     expect(kept.commits.map(({ hash }) => hash)).toEqual([head]);
+  });
+
+  /** `passer` ends its turn first after `session` committed a break in `other`. */
+  async function foundByPasser() {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, other);
+    await notePassing(other, root, passer);
+    await commit(other, "wait(500);");
+    expect(await endTurnIn(root, true, passer)).toBe("");
+    const checkout = await realpath(other);
+    const found = async () => (await readWrittenRecord(root, checkout))?.commits[0]?.state;
+    await expect.poll(found, { timeout: 5_000 }).toBe("done");
+    await updateWrittenRecord(root, checkout, () => ({ record: null, result: null }), {
+      waitMs: 2_000,
+    });
+    return { root, checkout };
+  }
+
+  it("asks a break of who committed, not of a session that passed there and ended first", async () => {
+    const { root, checkout } = await foundByPasser();
+    await endTurnIn(root, true, passer); // the break stands untold when it ends its next turn
+    expect(await writtenCheckoutsOf(root, passer)).toEqual([]);
+    const elsewhere = { evidenceRoot: root, executionRoot: root };
+    expect(await unansweredBreaksAtStop(elsewhere, passer, now)).toBeNull();
+    const there = { evidenceRoot: root, executionRoot: checkout };
+    expect(
+      await toldBy(writtenSendBackWithinHook(there, session, now, ROOM, () => true)),
+    ).not.toBeNull();
+  });
+
+  it("has who committed there and left follow a break another session's check found", async () => {
+    const { root, checkout } = await foundByPasser();
+    await endTurnIn(root);
+    expect(await writtenCheckoutsOf(root, session)).toEqual([checkout]);
+    const held = await unansweredBreaksAtStop(
+      { evidenceRoot: root, executionRoot: root },
+      session,
+      now,
+    );
+    expect(held).toContain(`In the checkout ${checkout}, which this turn has left`);
+  });
+
+  it("keeps a commit new when a session without notes looks there first", async () => {
+    const { root, other } = await twoCheckouts();
+    await noteCommitIn(other, root);
+    await commit(other, "wait(500);");
+    const head = git(other, "rev-parse", "HEAD").trim();
+    const checkout = await realpath(other);
+    const roots = Promise.resolve({ evidenceRoot: root, executionRoot: checkout });
+    expect(await startWrittenCheck(roots, passer, openAsk, neverStopped)).toBe("finished");
+    expect((await readWrittenRecord(root, checkout))!.commits).toMatchObject([
+      { hash: head, state: "done" },
+    ]);
   });
 
   it("ends the turn, and says so, when the notes of its checkouts cannot be read", async () => {
@@ -361,7 +423,7 @@ describe("a break found while a turn's end looks (ADR-1123)", () => {
       },
     });
     const roots = Promise.resolve({ evidenceRoot: root, executionRoot: root });
-    expect(await startWrittenCheck(roots, session, slowAsk)).toBe("finished");
+    expect(await startWrittenCheck(roots, session, slowAsk, neverStopped)).toBe("finished");
     await end;
     expect(await states(root)).toEqual(["undelivered"]);
     expect(await noted()).toBe(true);

@@ -22,6 +22,8 @@ In 15 minutes of the installed 0.111.7, at a load average of 28 to 40, the gap w
 5. **A stop gives the pass up and waits for it, for five seconds at most.** The pass ends its call and gives the gap back. When the resident is killed, the channel closes, and the process gives up every pass in the same way and ends. The host then ends the process with `SIGKILL`.
 6. **A process that ended is reported and replaced.** Every pass waiting on it fails with `resident_judgment_process_ended` and its exit code or signal, and is tried again after the wait that any failed pass has. `resident_judgment_process_unstarted` and `resident_judgment_entry_unknown` mean what their counterparts mean in ADR-1110. `resident_judgment_stopped` is the resident's own stop and writes no line. A row in the admission table whose process is gone is dropped by the next caller, as before.
 
+7. **A process that leaves a pass without an answer for 10 minutes is named in the log, and not ended.** The line starts with `resident_judgment_slow` and names the repository of the pass asked for longest ago, how long ago that was, and how many more wait. It comes again each time that wait has doubled. A pass starts no call after 5 minutes, and its last answer and the rest after it take 4 at most, so a pass that works ends before the line. A failure that did not end the pass is no answer to it. The checks go on when the process answers, and a restart of the resident starts another process. `apps/cli/src/slow-request-watch.ts` follows the requests, as it does for ADR-1110.
+
 `packages/repository-knowledge-runtime/src/resident-judgments.ts` holds one pass of each judgment, `apps/cli/src/resident-judgment-worker.ts` the process, `apps/cli/src/resident-judgment-process.ts` the resident's side, and `apps/cli/src/resident-process.ts` what this process and that of ADR-1110 share: the start, the requests, the end, and the replacement.
 
 ## Rejected alternatives
@@ -31,6 +33,7 @@ In 15 minutes of the installed 0.111.7, at a load average of 28 to 40, the gap w
 - **Two calls at a time.** It would double the provider processes beside the owner's work to hide time in which nothing runs.
 - **Ask about fewer entries, or about several in one call.** Machine-made lessons are held as often as others (116 of 1,722 in one repository), and several new entries in one call missed contradictions (ADR-0925).
 - **Keep judging on the loop when the process cannot start.** A second path would hide that the first one is broken.
+- **End a process that has not answered for long.** On a busy Mac, or after it slept, a process that is only slow would lose its answers, and what made it stand still would come back with the next one. Whether it happens at all is not known: the line is what would show it.
 
 ## Consequences
 
@@ -55,7 +58,9 @@ With the bundled CLI on a scratch repository, the process started 33 and 53 seco
 
 ## Verification
 
-- `apps/cli/test/resident-judgment-process.test.ts`: a pass goes on while the resident's loop is held; one process for every repository and judgment, and another after it ended; a failure that did not end a pass; a process that cannot start; a stop.
+- `apps/cli/test/resident-judgment-process.test.ts`: a pass goes on while the resident's loop is held; one process for every repository and judgment, and another after it ended; a failure that did not end a pass; a process that cannot start; a stop; a process that stands still is named after 10 minutes, goes on when it is let go, and is not named once it is gone.
+- `apps/cli/test/slow-request-watch.test.ts`: when a line is due, and the words of both lines.
+- `apps/cli/test/fixtures/judgment-worker.mjs` is the process those tests start in place of the CLI.
 - `apps/cli/test/resident-judgment-worker.test.ts`: passes beside each other, one given up, and the end of the resident.
 - `packages/repository-knowledge-runtime/test/resident-judgments.test.ts`: one pass of each judgment: its provider, its store opened and closed, a store that takes no write, a failure kept as its step's, and a stop that is none.
 - `apps/cli/test/knowledge-host-residents.test.ts`: every resident of a host is given the host's one process that judges.

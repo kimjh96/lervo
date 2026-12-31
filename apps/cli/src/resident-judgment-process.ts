@@ -16,6 +16,7 @@ import {
 import { residentProcess, residentWorkerProgram } from "./resident-process.js";
 import { ResidentProcessError } from "./resident-process-error.js";
 import { receivedFailure } from "./resident-process-failure.js";
+import { slowRequestWatch, type SlowRequest } from "./slow-request-watch.js";
 
 export interface ResidentJudgmentProcess {
   judge: RunResidentJudgment;
@@ -31,9 +32,16 @@ function startJudgmentWorker(): ChildProcess {
   return spawn(program.command, program.args, { stdio: ["ignore", "ignore", "inherit", "ipc"] });
 }
 
+/** Starts the judging process of one resident, which hears of a pass left long without an answer. */
+export type StartResidentJudgments = (
+  onSlow: (slow: SlowRequest) => void,
+) => ResidentJudgmentProcess;
+
 export function residentJudgmentProcess(
+  onSlow: (slow: SlowRequest) => void,
   start: () => ChildProcess = startJudgmentWorker,
 ): ResidentJudgmentProcess {
+  const slow = slowRequestWatch(onSlow);
   const worker = residentProcess<JudgmentMessage>({
     start,
     abandonedMilliseconds: ABANDONED_JUDGMENT_MILLISECONDS,
@@ -51,6 +59,11 @@ export function residentJudgmentProcess(
           TEXT.judgmentProcessEnded(code, signal),
         ),
     },
+    // A failure that did not end the pass is no answer to it.
+    message(message) {
+      if (!("reported" in message)) slow.answered(message.id);
+    },
+    lost: () => slow.cleared(),
   });
   return {
     judge: <Kind extends ResidentJudgmentKind>(
@@ -61,6 +74,7 @@ export function residentJudgmentProcess(
       worker.ask<ResidentJudgmentResults[Kind]>({
         request: { kind, call },
         signal,
+        asked: (id) => slow.asked(id, call.repositoryRoot),
         heard(message) {
           if ("reported" in message) {
             onFailure(receivedFailure(message.reported));

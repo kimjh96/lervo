@@ -50,7 +50,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   unsubscribe();
   vi.useRealTimers();
-  useRoomStore.setState({ members: {}, grownAt: {} });
+  useRoomStore.setState({ members: {}, grownAt: {}, arrived: new Set() });
 });
 
 describe("the joined agents' lanes as a conversation opens", () => {
@@ -97,6 +97,34 @@ describe("the joined agents' lanes as a conversation opens", () => {
     expect(shown().ses_arin).toBe("Hello");
     lanes.grow(new Map([["ses_bora:itm_1", "llo"]]), new Map([["ses_bora:itm_1", 1]]));
     expect(shown().ses_bora).toBe("Hello");
+  });
+
+  it("shows what a lane heard only once its page is read, however long that takes", () => {
+    const { lanes, land } = opening();
+    say(lanes, "ses_arin", "Answer");
+    lanes.arrive("ses_arin", ["itm_1"]);
+    land("ses_bora");
+    vi.advanceTimersByTime(1000);
+    expect(shown()).toEqual({ ses_bora: "He" });
+    expect(useRoomStore.getState().arrived.size).toBe(0);
+    land("ses_arin");
+    land("ses_cole");
+    expect(shown()).toEqual({ ses_arin: "He", ses_bora: "He", ses_cole: "He" });
+    expect([...useRoomStore.getState().arrived]).toEqual(["ses_arin:itm_1"]);
+  });
+
+  it("keeps a lane that shows no line as it is while its page is read", () => {
+    const { lanes } = opening();
+    for (const sessionId of SESSIONS) lanes.read(sessionId);
+    lanes.update({ agentId: "agt_ses_arin", sessionId: "ses_arin" }, (lane) => lane);
+    lanes.expect("ses_arin");
+    say(lanes, "ses_arin", "An");
+    lanes.grow(new Map([["ses_arin:itm_1", "swer"]]), new Map([["ses_arin:itm_1", 1]]));
+    vi.runAllTimers();
+    expect(shown()).toEqual({ ses_arin: undefined });
+    lanes.read("ses_arin");
+    say(lanes, "ses_arin", "Answer");
+    expect(shown()).toEqual({ ses_arin: "Answer" });
   });
 
   it("shows nothing after the conversation closed", () => {

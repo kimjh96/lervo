@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
-import { nextUtcDayAt } from "../src/practice-schedule.js";
+import { nextUtcDayAt } from "../src/resident-local-wake.js";
 import { RETENTION_START_DELAY_MILLISECONDS } from "../src/resident-retention.js";
 import { residentCycleSkippable } from "../src/resident-cycle.js";
 import { writeResidentCycleState } from "../src/resident-cycle-state.js";

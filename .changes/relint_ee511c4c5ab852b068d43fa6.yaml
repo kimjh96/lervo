@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ee511c4c5ab852b068d43fa6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Judge build output and installed packages by the last use of each directory, so that what lies unused inside an agent's busy place, or after a git gc, comes under the 10 GiB bound too"
