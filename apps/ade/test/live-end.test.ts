@@ -283,6 +283,48 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
   });
 
+  it("keeps a reader above the end whom corrections take to where the list would have had the view", () => {
+    const { element, correct, hear, wentUp, place } = atEnd();
+    element.scrollTop -= 34;
+    hear();
+    element.scrollHeight += 200;
+    correct(34);
+    correct(34);
+    expect(place()).toBe(END + 34);
+    expect(wentUp()).toBe(true);
+  });
+
+  it("keeps no place from before a reader scrolled up for where corrections take them", () => {
+    const { element, follow, correct, hear, wentUp } = atEnd();
+    follow(34);
+    element.scrollTop -= 68;
+    hear();
+    element.scrollHeight += 200;
+    correct(34);
+    expect(element.scrollTop).toBe(END);
+    expect(wentUp()).toBe(true);
+  });
+
+  it("keeps a reader above the end whom a correction takes to it before the list is laid out longer", () => {
+    // Cut off twice, reached whole and then cut off, cut off by 2 px, and 2 px short of the end.
+    for (const up of [10, 34, 66, 70]) {
+      const { element, correct, hear, wentUp, rests, lay } = atEnd();
+      lay();
+      element.scrollTop -= up;
+      hear();
+      // Two rows above became 34 px taller.
+      correct(34);
+      correct(34);
+      element.scrollHeight += 68;
+      expect(wentUp()).toBe(true);
+      expect(rests()).toBe(false);
+      lay();
+      nextFrame();
+      expect(rests()).toBe(false);
+      expect(wentUp()).toBe(true);
+    }
+  });
+
   it("counts a scroll up right after a write as the reader's, from the first pixel", () => {
     const { element, follow, wentUp, place } = atEnd();
     follow(34);
@@ -586,6 +628,18 @@ describe("readersScroll", () => {
       lay();
       scrollUp(NAMED + 2);
       correctAhead(NAMED);
+      expect(rests()).toBe(false);
+    });
+
+    // Rows that grew by themselves had made the element longer before the list was laid out anew.
+    it("keeps one that a correction takes past the end last laid out above the end", () => {
+      const { element, correct, lay, rests, scrollUp } = atEnd();
+      lay();
+      scrollUp(40);
+      element.scrollHeight += 200;
+      correct(NAMED);
+      correct(NAMED);
+      expect(element.scrollTop).toBe(END - 40 + 2 * NAMED);
       expect(rests()).toBe(false);
     });
 

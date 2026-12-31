@@ -184,8 +184,8 @@ describe("a row reads something else", () => {
 
   it("when an earlier item names its speaker instead", () => {
     const read = conversation();
-    const items = [says("m1"), says("m2")];
     const member = [says("r1")];
+    const items = [says("m1"), says("m2")];
     const before = read(items, member);
     expect(drawnAgain(before, read(items.slice(1), member))).toEqual(["m1", "m2"]);
   });

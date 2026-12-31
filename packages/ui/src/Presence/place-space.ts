@@ -121,6 +121,8 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       // While old content still lays out, the place would take the larger size, so it holds the
       // new size until the old content is gone; a closing place holds until it unmounts.
       hold: shown === undefined || old.length > 0,
+      // Content that grows or shrinks while its place opens takes the opening on to its new size.
+      grows: step === "open",
       keeps,
     });
   }, [structure, axis]);
