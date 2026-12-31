@@ -54,9 +54,11 @@ Invalid evidence or ambiguous ownership fails before advancement. A crash before
 
 ## Consequences
 
-Installed agents can react to bounded repository signals and run explicit cross-provider deliberation without bypassing Lervo retrieval, evidence, budgets, or authority. Transport, signal production, queue control, process execution, and managed provider work have independent failure boundaries and tests.
-
-First enablement intentionally ignores historical events. The installed worker performs bounded authoritative inspection of uncertain deliberations, never reruns unproven execution, and publishes a managed completion or attention signal. Discord application provisioning and real two-bot acceptance remain external platform work.
+- Installed agents can react to bounded repository signals and run explicit cross-provider deliberation without bypassing Lervo retrieval, evidence, budgets, or authority.
+- Transport, signal production, queue control, process execution, and managed provider work have independent failure boundaries and tests.
+- First enablement intentionally ignores historical events.
+- The installed worker performs bounded authoritative inspection of uncertain deliberations, never reruns unproven execution, and publishes a managed completion or attention signal.
+- Discord application provisioning and real two-bot acceptance remain external platform work.
 
 ## References
 

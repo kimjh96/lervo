@@ -136,7 +136,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
 # sha256:4ef4bb0654c35e6ce8c46061f0f3b7094742cf001a9bd9682ea781969c2b6478
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
-# sha256:01034f44bb8191ba5b52129f542ecfaccc8d78efb36dcf7cc1354ce804718489
+# sha256:0fb52bafb26e1f1e8443a6ed0ef9f8cfa7942b013f7e86199eb4e014f0f35603
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
 # sha256:7861634ce15bcb827c74527665b1e11ce9b547d64b28d877527fcfb8508bc12e
 /docs/decisions/coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md
