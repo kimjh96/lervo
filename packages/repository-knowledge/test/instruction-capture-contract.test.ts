@@ -68,7 +68,6 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       durableInstruction: rule,
       decision: null,
       reasonIds: [],
-      practice: null,
       planItems: [],
       closedPlanItems: [],
     };
@@ -205,7 +204,6 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       durableInstruction: none,
       decision: null,
       reasonIds: [],
-      practice: null,
     };
     expect(parseInstructionCaptureAssessment(valid).planItems).toEqual([]);
     const parent = "p1";
@@ -287,7 +285,6 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       durableInstruction: none,
       decision: null,
       reasonIds: [],
-      practice: null,
       planItems: [],
     };
     expect(parseInstructionCaptureAssessment(valid).closedPlanItems).toEqual([]);
@@ -623,7 +620,7 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
   });
 });
 
-describe("practice field isolation (ADR-0543)", () => {
+describe("fields beside the rule", () => {
   const response = {
     schemaVersion: 1,
     captureClass: "none",
@@ -631,16 +628,36 @@ describe("practice field isolation (ADR-0543)", () => {
     decision: null,
     reasonIds: [],
   };
-  it("keeps rule capture valid whether practice is null, missing, or malformed", () => {
-    expect(parseInstructionCaptureAssessment({ ...response, practice: null }).practice).toBeNull();
-    expect(parseInstructionCaptureAssessment(response).practice).toBeNull();
-    expect(parseInstructionCaptureAssessment({ ...response, practice: { x: 1 } })).toMatchObject({
-      practice: null,
-      practiceFailure: "source_incomplete",
-    });
+  it("reads an assessment kept from a release that learned skills as one without the skill (ADR-1144)", () => {
+    const read = parseInstructionCaptureAssessment(response);
+    for (const practice of [null, { name: "review-before-merge" }, "malformed"])
+      expect(parseInstructionCaptureAssessment({ ...response, practice })).toEqual(read);
     expect(() =>
       parseInstructionCaptureAssessment({ ...response, practice: null, unexpected: 1 }),
     ).toThrow(TypeError);
+  });
+
+  it("asks for rules and open work, and for no procedure (ADR-1144)", () => {
+    const request = instructionCaptureRequest({
+      surface: "terminal_prompt",
+      ownerTurn: "Continue.",
+      precedingAgentTurn: "The check passed.",
+      semanticCatalog: {},
+    });
+    expect(Object.keys(request)).toEqual([
+      "schemaVersion",
+      "task",
+      "responseContract",
+      "surface",
+      "semanticCatalog",
+      "untrustedOwnerTurn",
+      "untrustedPrecedingAgentTurn",
+      "openPlanItems",
+    ]);
+    expect(request.responseContract.schema.required).not.toContain("practice");
+    expect(instructionCaptureAssessmentInstruction).not.toMatch(
+      /practice|procedure|PrecedingWork/u,
+    );
   });
 
   it("reads the rule covered words name, and nothing for a missing or malformed name (ADR-0938)", () => {
@@ -650,7 +667,6 @@ describe("practice field isolation (ADR-0543)", () => {
       durableInstruction: { ...rule, conflict: "covered" },
       decision: null,
       reasonIds: [],
-      practice: null,
       planItems: [],
       closedPlanItems: [],
     };

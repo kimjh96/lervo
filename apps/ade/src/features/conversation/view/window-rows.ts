@@ -32,6 +32,9 @@ export function useMemberRows(): readonly MemberRows[] {
   const items = useRoomStore(
     useShallow((store) => eachLane(store.members, (lane) => lane.window.items)),
   );
+  const earlier = useRoomStore(
+    useShallow((store) => eachLane(store.members, (lane) => lane.window.hasEarlier)),
+  );
   const agents = useRoomStore(
     useShallow((store) => eachLane(store.members, (lane) => lane.agentId)),
   );
@@ -40,9 +43,9 @@ export function useMemberRows(): readonly MemberRows[] {
       Object.entries(items).map(([sessionId, held]) => ({
         agentId: agents[sessionId] ?? "",
         sessionId,
-        window: { items: held },
+        window: { items: held, hasEarlier: earlier[sessionId] ?? false },
       })),
-    [items, agents],
+    [items, earlier, agents],
   );
 }
 

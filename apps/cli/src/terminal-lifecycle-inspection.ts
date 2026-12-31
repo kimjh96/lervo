@@ -22,6 +22,7 @@ import type {
   TerminalLifecycleInspection,
 } from "./terminal-hook-contract.js";
 import {
+  inspectDeclaredTurnKnowledgeGates,
   inspectTerminalRepositoryKnowledge,
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
@@ -59,7 +60,8 @@ interface LifecycleInspectionReads {
 /**
  * The checkout's knowledge lifecycle. `as_recorded` takes the last one recorded, for this revision
  * or an earlier one, and inspects completely only when none was ever recorded (ADR-0923): an
- * inspection reads the whole repository and the whole event log.
+ * inspection reads the whole repository and the whole event log. The end of a turn asks only for
+ * the gates of what it declared, and gets no advisories.
  */
 async function inspectLifecycleKnowledge(
   coordinates: Omit<
@@ -67,13 +69,13 @@ async function inspectLifecycleKnowledge(
     "supplementalSources"
   >,
   repositoryRoot: string,
-  knowledgeEvidence: KnowledgeEvidence,
+  knowledgeEvidence: KnowledgeEvidence | "declared_turn_gates",
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
       ? await readRecordedTerminalRepositoryKnowledge({
           root: coordinates.root,
-          repositoryRevision: coordinates.repository.revision,
+          repository: coordinates.repository,
           materialization: coordinates.materialization,
           repositoryRoot,
         })
@@ -82,10 +84,15 @@ async function inspectLifecycleKnowledge(
     const { issues, advisories, current, recordedAt } = recorded;
     return { issues, advisories, recorded: { current, at: recordedAt } };
   }
-  const inspected = await inspectTerminalRepositoryKnowledge({
+  const input = {
     ...coordinates,
     supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
-  });
+  };
+  if (knowledgeEvidence === "declared_turn_gates") {
+    const issues = await inspectDeclaredTurnKnowledgeGates(input);
+    return { issues, advisories: undefined, recorded: null };
+  }
+  const inspected = await inspectTerminalRepositoryKnowledge(input);
   return { ...inspected, recorded: null };
 }
 
@@ -255,7 +262,7 @@ export async function inspectTerminalLifecycle(
             keepReadings,
           },
           root,
-          knowledgeEvidence,
+          expected === undefined ? knowledgeEvidence : "declared_turn_gates",
         )
       : null;
   issues.push(...(knowledge?.issues ?? []));
@@ -266,7 +273,11 @@ export async function inspectTerminalLifecycle(
     status: issues.length === 0 ? "current" : "action_required",
     repositoryRoot: root,
     issues,
-    knowledgeAdvisories: knowledge?.advisories ?? [],
+    ...(knowledge === null
+      ? { knowledgeAdvisories: [] }
+      : knowledge.advisories === undefined
+        ? {}
+        : { knowledgeAdvisories: knowledge.advisories }),
     ...(knowledge == null || knowledge.recorded === null
       ? {}
       : { knowledgeRecorded: knowledge.recorded }),

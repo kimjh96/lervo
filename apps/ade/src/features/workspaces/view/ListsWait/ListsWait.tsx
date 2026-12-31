@@ -1,22 +1,19 @@
 import { useIntl } from "react-intl";
 import { Presence, Waiting } from "@lervo/ui";
 
-import { awaitsFirstLists } from "../../model/decisions";
-import { useWorkspaceStore } from "../../model/store";
 import styles from "./ListsWait.module.css";
 
 /**
- * The wait for the first lists, where they and their failure appear: until the core answers, or
- * the lists kept from the last launch stand in, the sidebar names what it waits for instead of
- * showing nothing (ADE design patterns, "Waiting"). A core busy with other work can take this
- * long.
+ * The wait for the first lists, where they and their failure appear: while the sidebar holds its
+ * rows back, it names what it waits for instead of showing nothing (ADE design patterns,
+ * "Waiting"). A core busy with other work can take this long. The line lies over the place, so the
+ * rows appear where they rest as it fades out.
  */
-export function ListsWait(props: { connected: boolean }) {
+export function ListsWait(props: { waiting: boolean }) {
   const intl = useIntl();
-  const waiting = useWorkspaceStore((store) => awaitsFirstLists(store, props.connected));
   return (
-    <Presence dwell={false} className={styles.wait}>
-      {waiting ? <Waiting label={intl.formatMessage({ id: "workspaces.opening" })} /> : null}
+    <Presence held dwell={false} className={styles.wait}>
+      {props.waiting ? <Waiting label={intl.formatMessage({ id: "workspaces.opening" })} /> : null}
     </Presence>
   );
 }

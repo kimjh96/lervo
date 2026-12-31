@@ -1,7 +1,6 @@
 import type { ConversationPageMessage, HostMessage, SentImage } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
-import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { sendAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import {
@@ -78,7 +77,7 @@ export class ConversationController implements ConversationSource {
       const shown = useConversationStore.getState();
       const { added, ...grown } = growLive(shown.window, shown.arrived, deltas, this.watched);
       this.hold.set({ ...grown, grownAt: Object.fromEntries(arrived) });
-      this.forget(added);
+      this.hold.forget(added);
     }, nextFrame);
     this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
@@ -102,6 +101,7 @@ export class ConversationController implements ConversationSource {
       loadingLater: false,
       latestFailure: null,
       arrived: new Set(),
+      paged: new Set(),
       grownAt: {},
       error: null,
     });
@@ -308,8 +308,9 @@ export class ConversationController implements ConversationSource {
     const { added = [], ...landed } = landing;
     this.live = true;
     this.shown = "live";
-    this.hold.set({ sessionId: this.sessionId, ...landed, error: null });
-    this.forget(added);
+    const paged = new Set(added);
+    this.hold.set({ sessionId: this.sessionId, ...landed, paged, error: null });
+    this.hold.forget(added);
   }
 
   /** What shows of this session: the open can have answered with another one. */
@@ -377,13 +378,6 @@ export class ConversationController implements ConversationSource {
     }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
-    this.forget(added);
-  }
-
-  /** Counts `itemIds` as arriving only until their rows have entered. */
-  private forget(itemIds: readonly string[]): void {
-    forgetArrivals(itemIds, (done) =>
-      this.hold.set((current) => ({ arrived: withoutArrivals(current.arrived, done) })),
-    );
+    this.hold.forget(added);
   }
 }

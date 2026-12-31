@@ -3,13 +3,16 @@
    mode a conversation lies on the same fill, so a divider keeps the two apart until they take fills
    of their own (pli_e42ba69c). */
 .sidebar {
+  --sidebar-open-width: var(--layout-sidebar-width);
+  --sidebar-divider: 1px;
+
   display: flex;
   flex-direction: column;
-  width: var(--layout-sidebar-width);
+  width: var(--sidebar-open-width);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-inline-end: 1px solid var(--color-border-subtle);
+  border-inline-end: var(--sidebar-divider) solid var(--color-border-subtle);
   background: var(--color-surface-sidebar);
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
@@ -18,12 +21,30 @@
    disappears and the window controls keep the list's strip. */
 @media (width < 760px) {
   .sidebar {
-    width: var(--layout-sidebar-min-width);
+    --sidebar-open-width: var(--layout-sidebar-min-width);
   }
+}
+
+/* What the sidebar holds keeps the open width and its place, so only the edge moves over it as the
+   sidebar folds or opens, and no line wraps or slides (pli_1ac20978). */
+.inside {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: calc(var(--sidebar-open-width) - var(--sidebar-divider));
+  min-height: 0;
 }
 
 /* With no project yet, the sidebar folds away and the first run takes the whole window. */
 .sidebar[data-folded] {
   width: 0;
   border-inline-end-color: transparent;
+}
+
+/* It closes over the main area, which already has the whole window. */
+.sidebar[data-over] {
+  position: absolute;
+  z-index: var(--stack-dock);
+  inset-block: 0;
+  inset-inline-start: 0;
 }

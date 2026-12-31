@@ -8,10 +8,11 @@ import {
 export interface GitIgnoredPaths {
   ignores(path: string, isDirectory: boolean): boolean;
   /**
-   * ADR-0582: equal for two observations that ignore exactly the same `relevant` paths. Absent,
-   * an observation is never proven equal to another, so a scan that used it is not reused.
+   * ADR-0582: the ignored `relevant` paths in code-unit order, a directory's with a `/` at its end,
+   * so two observations with the same names ignore the same paths. Absent, an observation is never
+   * proven equal to another, so a scan that used it is not reused.
    */
-  identity?(relevant: (path: string) => boolean): string;
+  names?(relevant: (path: string) => boolean): string[];
 }
 
 export type ObserveGitIgnoredPaths = (repositoryRoot: string) => Promise<GitIgnoredPaths>;

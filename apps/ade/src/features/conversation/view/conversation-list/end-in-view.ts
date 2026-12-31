@@ -127,6 +127,7 @@ export function useEndInView(input: {
       if (listens) judge();
     };
     const wheeled = (event: WheelEvent) => {
+      keyed.wheeled();
       reader.turns(element, event, () => taker.isLists(event, element), turnOver);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };

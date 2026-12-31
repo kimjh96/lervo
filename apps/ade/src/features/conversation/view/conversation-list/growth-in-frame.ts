@@ -3,7 +3,7 @@ import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { isNewHeight } from "./first-height";
+import { isNewHeight, judgeChange } from "./first-height";
 import { drawnFor, type DrawnRows, OVERSCAN_ROWS } from "./rows-to-mount";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -19,10 +19,15 @@ const LAYOUT_PARTS = 64;
 export const laidOutHeight = (element: Element) =>
   Math.round(element.getBoundingClientRect().height * LAYOUT_PARTS) / LAYOUT_PARTS;
 
-/** Measures the mounted row of `index` now, also while the reader scrolls. */
-export function measureNow(list: List, index: number): void {
+/**
+ * Measures the mounted row of `index` now, also while the reader scrolls. `overWords` says whether
+ * the row changed only over its words (`judgeChange`).
+ */
+export function measureNow(list: List, index: number, overWords: boolean): void {
   const element = list.elementsCache.get(list.options.getItemKey(index));
-  if (element !== undefined) list.resizeItem(index, laidOutHeight(element));
+  if (element === undefined) return;
+  judgeChange(list, overWords);
+  list.resizeItem(index, laidOutHeight(element));
 }
 
 /**
@@ -30,10 +35,14 @@ export function measureNow(list: List, index: number): void {
  * the reader scrolls, or within 150 ms of any scroll, to the browser's word of its height. A row that
  * opens its space stands at nothing by then, and its estimate is of its whole height: the list went
  * that far down and came back (pli_8a5ecaca). So one is measured with the commit that mounts it.
+ *
+ * So is a row that has just `arrived` and takes its space at once: a line that waited goes in above the
+ * view as a reader scrolls to the live end, and for one frame its estimate stood for its height, so
+ * the last row was 23.6 px off (pli_21bb560d). A row that a scroll brings stays with the browser, which measures many in one layout.
  */
-export function measureMounted(list: List, node: HTMLDivElement | null): void {
+export function measureMounted(list: List, node: HTMLDivElement | null, arrived: boolean): void {
   list.measureElement(node);
-  if (node === null || !movesItsSpace(node)) return;
+  if (node === null || !(arrived || movesItsSpace(node))) return;
   list.resizeItem(list.indexFromElement(node), list.options.measureElement(node, undefined, list));
 }
 
