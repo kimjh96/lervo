@@ -1,0 +1,67 @@
+name: Test trial
+
+# A measuring branch only (never merged): one shard of the suite under different runner settings.
+on:
+  push:
+    branches: [haru/test-trial]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: test-trial
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.name }} (${{ matrix.round }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        round: [1, 2]
+        name: [base-w2, w3, w4, tmpfs-w2, tmpfs-w4, noledger-w2, tmpfs-w4-noledger]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - run: |
+          git config --global user.name "Lervo CI"
+          git config --global user.email "ci@lervo.invalid"
+          git config --global init.defaultBranch main
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: workspace-build
+          run-id: "52969588078"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lervo-ci-build
+      - run: tar -xf "${RUNNER_TEMP}/lervo-ci-build/workspace-build.tar"
+      - name: Run tests
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/out"
+          nproc; free -m; df -h /tmp
+          case "$NAME" in *w4*) W=4;; *w3*) W=3;; *) W=2;; esac
+          case "$NAME" in tmpfs*) sudo mkdir -p /mnt/t; sudo mount -t tmpfs -o size=12G,mode=1777 tmpfs /mnt/t; export TMPDIR=/mnt/t;; esac
+          case "$NAME" in *noledger*) export LERVO_CI_TEST_LEDGER=off; R="--reporter=default --reporter=json --outputFile.json=${RUNNER_TEMP}/out/results.json";; *) export LERVO_CI_TEST_LEDGER_DIRECTORY="${RUNNER_TEMP}/out"; R="";; esac
+          (while sleep 5; do echo "$(date +%s) $(head -1 /proc/stat) mem $(free -m | awk 'NR==2{print $3,$7}') tmp $(df -m --output=used "${TMPDIR:-/tmp}" | tail -1)"; done) > "${RUNNER_TEMP}/out/usage.txt" &
+          S=$(date +%s); set +e
+          pnpm exec vitest run --maxWorkers=$W --config=scripts/quality/ci-vitest.config.mjs --shard=2/6 $R 2>&1 | tee "${RUNNER_TEMP}/out/log.txt" | tail -60
+          echo "TOOK $NAME $(( $(date +%s)-S ))" | tee "${RUNNER_TEMP}/out/took.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-${{ matrix.name }}-${{ matrix.round }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
