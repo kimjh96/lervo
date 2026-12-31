@@ -17,7 +17,7 @@ Nothing waits for the owner. The owner changes any decision by saying so; that s
 
 ### Evidence a decision needs
 
-- **No list alone.** A classifier's list of rules a statement replaces never decides anything; issue #830 deleted three unrelated rules that way. Superseding, merging, and retiring for a reason other than a missing scope each need the conflict check.
+- **No list alone.** A classifier's list of rules a statement replaces never decides anything; issue #830 deleted three unrelated rules that way. Superseding and merging each need the conflict check. Retiring needs the owner's words or the rule review's ending check ([ADR-1068](../../../decisions/knowledge/documents/capture/1068-review-the-rules-in-force-and-end-what-is-over.md)).
 - **The conflict check.** It runs independently for each pair of rules, with the two rules' full text, and returns whether they share a scope and whether they contradict, repeat, or are unrelated, with the sentences that show it, and which sentences of the older rule are left to follow. Its verdict and the digests of those sentences are the transition's evidence. It runs for every pair a decision would change, a rule kept in the owner's own words included.
 - **The later statement.** A newer owner statement supersedes an older rule only when capture sorted it as a standing rule and the conflict check found the two share a scope and contradict. A passing remark, a task instruction, or a decision never supersedes a rule. Owner words never carry a rule ID, so the rules the classifier lists as replaced and the newer rule does not name or amend (`heldReplacementPaths`) are each checked against the newer rule before the statement is stored ([ADR-0782](../../../decisions/knowledge/store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md)):
   - The check sees the two texts as `older` and `newer`, without frontmatter, so no rule ID reaches the model. Each cited sentence must be in the text of the rule it names, compared after whitespace is normalized, and both rules must be cited.
@@ -61,7 +61,7 @@ A rule starts as `normal`, or `required` when the owner's statement itself makes
 - A `required` rule that Lervo raised returns to `normal` after 30 days without a violation (reason `violations_stopped`), naming the raise as its evidence. The resident cycle of ADR-0744 makes both changes on the host that applies owner rules. A rule the owner weighted otherwise is not raised, and one the owner restated is not returned; the cycle's result names each rule it left and why. A `required` rule holds an agent only at the acknowledgement gate, which is a backstop under AGENTS.md invariant 10, not an admission gate. A raise that holds work by mistake is therefore bounded and undone.
 - Lowering a weight because a rule is not used waits for the use measurement (see [Measurement](#measurement)).
 
-Scope names paths, roles, phases (`design`, `implementation`, `review`), and actions (`edit`, `commit`, `push`, `merge`, `claim`, `pull_request`, `review`, `release`, `assign`). Delivery selects by scope, so an action receives the rules for that action only. A rule with no narrower scope applies to every action and is delivered once per session. Derivation also places some of those rules in `every_reply`; those end each prompt and tool answer ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)).
+Scope names paths, roles, phases (`design`, `implementation`, `review`), and actions (`edit`, `commit`, `push`, `merge`, `claim`, `pull_request`, `review`, `release`, `assign`). Delivery selects by scope, so an action receives the rules for that action only. A rule with no narrower scope applies to every action and is delivered once per context. Derivation also places some of those rules in `every_reply`; those end each prompt and tool answer ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)).
 
 ### Deriving scope
 
@@ -124,7 +124,7 @@ A statement checks the rules held when it is made. Nothing in that step sees a r
 - **Who answers:** `packages/repository-knowledge-runtime/src/background-provider-invocation.ts` turns the tier into a model, and `packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` carries it.
 - **Which sentences hold:** `packages/repository-knowledge/src/knowledge-rule-ended-parts.ts`, `packages/repository-knowledge/src/knowledge-rule-replaced-parts.ts`, `packages/repository-knowledge/src/knowledge-rule-told-parts.ts`, and `packages/repository-knowledge-runtime/src/knowledge-rule-holds-now.ts`.
 - **The refusals:** `packages/repository-knowledge/src/knowledge-rule-enforcement.ts` holds `decidedOn`. `packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-cycle.ts`, `packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-place.ts`, and `packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-write.ts` decide again.
-- **The catalog:** `packages/repository-knowledge/src/durable-instruction-catalog.ts`, which `packages/repository-knowledge/src/durable-instruction.ts` reads.
+- **The catalog:** `packages/repository-knowledge/src/durable-instruction-catalog.ts`.
 - **The notice:** `apps/cli/src/learned-notice-rule-profile.ts` and `apps/cli/src/learned-notice-store.ts`.
 - **IDs of store requests:** `packages/repository-knowledge/src/knowledge-request-identity.ts`.
 - **The step's tests:** `packages/repository-knowledge-runtime/test/knowledge-rule-review-cycle.test.ts` for what each answer changes, `packages/repository-knowledge-runtime/test/knowledge-rule-review-changes.test.ts` for a rule that changes while it is checked, and `packages/repository-knowledge-runtime/test/knowledge-rule-review-evidence.test.ts` for when a rule was stated and which commits and work a question gets.
@@ -165,7 +165,7 @@ Each evidence reference counts once. A raise to `required` names three distinct 
 
 While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason. A restore to the repository writes each rule's current state, weight, and dormancy reason into its frontmatter, so it is delivered as the store delivered it ([migration](migration.md), "Rollback").
 
-The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the only schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
+The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the first schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
 
 The acknowledgement gate compares a delivery-set digest instead: the digest of the owner rules and their profiles. A rule going dormant, being retired, or changing weight then asks a session to acknowledge again. The rule-set digest keeps its meaning, the hash of the owner rules' text, because released readers read it. Product owner decision, 2026-12-01, on Orin's review.
 
@@ -179,7 +179,7 @@ Each rule records, per session and in total:
 
 These counts stay separate, as invariant 3 requires, and none is inferred from another. The used share is `used` over `loaded`, reported per rule, per repository, and per adapter; `used` counts only named evidence. A low share means delivery selects badly, and the next change fixes selection rather than adding rules.
 
-Agents follow many rules without naming them, such as "answer in Korean", so a kept rule can count zero uses. Dormancy and lowered weight for an unused rule therefore stay off until Lervo measures how often a followed rule is also cited, per adapter, and the citation rate makes zero uses meaningful. Until then a rule goes dormant only when its scope stops matching.
+Agents follow many rules without naming them, such as "answer in Korean", so a kept rule can count zero uses. Dormancy and lowered weight for an unused rule therefore stay off until Lervo measures how often a followed rule is also cited, per adapter, and the citation rate makes zero uses meaningful. Until then a rule goes dormant only when it is imported.
 
 ## Consolidation
 
@@ -197,10 +197,10 @@ A repository that is created from, or moved from, another one imports the other 
 
 An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context. [Agent memory](agent-memory.md) sets its directions, and [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed) sets how entries are written, delivered, measured, and raised to the team.
 
-- It keeps results, decisions, feedback, and commitments, each once, keyed by subject. A repeat merges into the existing entry.
+- It keeps results, decisions, and feedback, each once, keyed by subject. A repeat merges into the existing entry.
 - The per-turn conversation notes of ADR-0648 are removed. An agent writes an entry itself when it changes a work record, and no AI reads its turn for one.
-- It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
-- Its dormancy, superseding, restore, and retirement follow this page's decisions. Dormancy for an unused entry waits for the same citation measurement as for rules.
+- It is delivered before a read or action its scope matches, once per context, within a budget of its own (ADR-1074).
+- Its dormancy, superseding, restore, and retirement follow this page's decisions. Unlike a rule, an entry whose text reached 10 sessions and was never named as applied goes dormant (ADR-0726).
 
 ## The 2026-11-30 knowledge review
 

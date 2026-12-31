@@ -85,7 +85,9 @@ refresh inside it ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-obs
 launchd runs the resident as background work, which a busy Mac gives next to no
 core. On macOS the refresh process runs at utility priority, one band above that and below
 what the owner runs, as `apps/cli/src/resident-projection-launch.ts` says; the resident and
-its cycles stay ([ADR-1126](../../../decisions/knowledge/maintenance/cycle-observation/1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md)).
+its cycles stay ([ADR-1126](../../../decisions/knowledge/maintenance/cycle-observation/1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md)),
+except that a verification suite that failed or timed out there runs once more outside that
+band ([ADR-1151](../../../decisions/knowledge/maintenance/cycle-observation/1151-judge-a-suite-that-failed-in-the-background-band-once-more-outside-it.md)).
 
 The resident records each refresh in `.lervo/state/repository-health-refresh.json`
 (`apps/cli/src/repository-health-refresh-record.ts`): `schemaVersion: 1`, `askedAt`,
@@ -193,8 +195,10 @@ checked); see lervo knowledge convergence status.`
 - **Lervo debt:** every change Lervo holds as its own debt ([ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)).
   Attention items in state `lervo_debt` supply held freshness candidates and
   findings, held capture, canonicalization candidates the reviewer deferred
-  twice, continuity, unverifiable or contended convergence ownership, publication
-  failures and held superseded commits, replica divergence, held foreground
+  twice, continuity, unverifiable or contended convergence ownership, held superseded
+  commits, a base branch that is held or was moved, document proposals that are
+  old or could not be checked, owner rules that differ from a section they cite,
+  replica divergence, held foreground
   effects, and approvals that stored workstream snapshots still record. The
   maintenance observation supplies `knowledge_sources_parked`. The Node health
   snapshot supplies supervision and workstream replication components in status
@@ -256,12 +260,12 @@ waiting age. Unrecorded or future waiting times have unknown age. Stale items
 retain their re-verification `instruction` for existing consumers. Attribution
 proves neither a running worker nor permission for an effect.
 
-Under ADR-0561 no attention item requires the owner except a missing credential
-Lervo cannot create: `hub_unauthorized`, `token_file_unreadable`, and
-`hub_forbidden` convergence ownership failures, and a `gh` login a knowledge
-publication needs. Those items have state `credentials_missing`, actor `owner`,
-and consequence `credentials`; they are notices that never block the stages that
-do not need them. A held review, settled decision, provider failure,
+Under ADR-0561 an attention item requires the owner only for what Lervo must not
+or cannot do itself, such as changing the owner's own file or restarting the
+owner's process. A convergence ownership item requires the owner only for a
+hand-written owner file that still names the retired Hub, with consequence
+`owner_host_file`. These items are notices that never block the stages that do
+not need them. A held review, settled decision, provider failure,
 classification task, recorded workstream approval, or ownership contention
 belongs to its named resident, reviewer, proxy, publisher, coordinator, or
 working agent. Workstream blockers remain blocking without making the owner

@@ -149,6 +149,7 @@ A look reads only the repositories where something may have moved ([ADR-0980](..
 
 - Its work events moved, or a time its records name came, such as the deadline of a wait.
 - It waits for something its records do not say, and the look asks about that: a busy session, a commit that is to land, a runner, the owner's delegate, or a wait that could not be ended. A look asks when anything but the records asked for it, such as a turn that ended, or when 30 seconds passed since a look last asked. A look that skips such a repository sets the one timer for that time. The look that asks sets none, so nothing looks on a cadence.
+- The end of a program an agent handed Lervo was found unwritten in its record, or could not be written ([ADR-1049](../../../decisions/coordination/work-records/looks/1049-look-again-when-a-handed-programs-end-was-left-unwritten.md)).
 
 A repository whose records or work events do not read, or whose cut-off turns are not settled, or with a turn that waits for the computer's memory, does not rest. A look that could not list the repositories, read records, or settle cut-off turns, or whose part failed, sets the one timer for 30 seconds later, and each try is logged. After a list that failed, the next look asks about what the records do not say, whatever asked for it.
 
