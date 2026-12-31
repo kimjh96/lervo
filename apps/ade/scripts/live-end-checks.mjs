@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import { arrivalChecks, DOWN_TOLERANCE, FOLLOWED_MS, ROWS } from "./live-end-arrivals.mjs";
 import { fullWindowChecks } from "./live-end-full-window.mjs";
+import { lateLineChecks } from "./late-line-checks.mjs";
 import { rowOpeningChecks } from "./live-end-row-openings.mjs";
 import { sendChecks } from "./live-end-sends.mjs";
 
@@ -267,6 +268,7 @@ const READING_BACK = 900;
 export const liveEndChecks = (theme, count, open) => [
   ...arrivalChecks(theme, open),
   ...rowOpeningChecks(theme, open),
+  ...lateLineChecks(theme, open),
   [
     `another agent's reply that joins before the newest row leaves the end in view, in ${theme}`,
     async (page) => {

@@ -146,6 +146,7 @@ export function Conversation(props: {
                   if (item === undefined) return null;
                   const at = lies(row.index);
                   const arrived = arrives(item.itemId);
+                  const before = window.items[row.index + behind - 1];
                   const leads = row.index === 0 && startsConversation;
                   return (
                     <ConversationRow
@@ -158,6 +159,9 @@ export function Conversation(props: {
                       marks={marks(row.index)}
                       arrived={arrived}
                       opens={arrived && opens(row.index)}
+                      lineOpens={
+                        before !== undefined && arrives(before.itemId) && opens(row.index - 1)
+                      }
                       reads={rowReads(item, room, over, held, questions)}
                       history={history}
                       queued={queued.has(item.itemId)}

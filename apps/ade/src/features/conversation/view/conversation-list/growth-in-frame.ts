@@ -3,7 +3,7 @@ import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { isNewHeight } from "./first-height";
+import { isNewHeight, judgeChange } from "./first-height";
 import { drawnFor, type DrawnRows, OVERSCAN_ROWS } from "./rows-to-mount";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -19,10 +19,15 @@ const LAYOUT_PARTS = 64;
 export const laidOutHeight = (element: Element) =>
   Math.round(element.getBoundingClientRect().height * LAYOUT_PARTS) / LAYOUT_PARTS;
 
-/** Measures the mounted row of `index` now, also while the reader scrolls. */
-export function measureNow(list: List, index: number): void {
+/**
+ * Measures the mounted row of `index` now, also while the reader scrolls. `overWords` says whether
+ * the row changed only over its words (`judgeChange`).
+ */
+export function measureNow(list: List, index: number, overWords: boolean): void {
   const element = list.elementsCache.get(list.options.getItemKey(index));
-  if (element !== undefined) list.resizeItem(index, laidOutHeight(element));
+  if (element === undefined) return;
+  judgeChange(list, overWords);
+  list.resizeItem(index, laidOutHeight(element));
 }
 
 /**

@@ -60,6 +60,20 @@ function roomOf(marks: RowMarks | undefined, speaks: boolean): number {
 }
 
 /**
+ * Whether what a row shows changed only in what stands over its words: its speaker line, or the room
+ * it keeps under the row before it. `was` and `now` are what it showed (`RowRooms.shows`).
+ */
+export function changedOverWords(was: number, now: number): boolean {
+  return was !== now && withoutTop(was) === withoutTop(now);
+}
+
+/** What a row shows without the kind it follows and its speaker line, as `roomOf` counts them. */
+function withoutTop(shows: number): number {
+  const follows = Math.floor(shows / KIND_PLACES) % KIND_PLACES;
+  return shows - follows * KIND_PLACES - (shows % 2);
+}
+
+/**
  * What the row of `items[index]` takes from what lies around it: its marks, and whether it names its
  * speaker (`changes`, `roomView`). The same item is as tall as before only while this is the same.
  */

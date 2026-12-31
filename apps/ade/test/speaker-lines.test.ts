@@ -1,7 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { NamesBegin } from "../src/features/conversation/model/names-begin";
+import { DrawnLines } from "../src/features/conversation/model/drawn-lines";
 import { recordedSender, roomView } from "../src/features/conversation/model/room";
 
 const said = (at: number, text = "Done."): ConversationItem => ({
@@ -25,10 +25,10 @@ const ben = (items: ConversationItem[], hasEarlier = false) => ({
 
 /** One open conversation, which `lines` gives the speaker lines of as its sessions stand. */
 function conversation() {
-  const begin = new NamesBegin();
+  const drawn = new DrawnLines();
   return (lead: ReturnType<typeof lane>, ...members: ReturnType<typeof ben>[]) => {
     const lines = () => [
-      ...roomView(lead, "agt_ada", members, recordedSender, new WeakMap(), begin).changes,
+      ...roomView(lead, "agt_ada", members, recordedSender, new WeakMap(), drawn).changes,
     ];
     const first = lines();
     // A view may be worked out twice for the same rows.
@@ -99,5 +99,25 @@ describe("where a conversation begins to name its speakers", () => {
     const lines = conversation();
     lines(lane([said(2), said(6)]), ben([said(5)]));
     expect(lines(lane([said(2), said(6)]))).toEqual(["i6"]);
+  });
+
+  it("names only the row after a line that lands late, and those that come later", () => {
+    const lines = conversation();
+    const lead = [said(2), said(4), asked(5), said(6), asked(7), said(8)];
+    lines(lane(lead));
+    expect(lines(lane(lead), ben([said(3)]))).toEqual(["b:i3", "i4"]);
+    expect(lines(lane([...lead, asked(9), said(10)]), ben([said(3)]))).toEqual([
+      "b:i3",
+      "i4",
+      "i10",
+    ]);
+    // Opened again, each of the lead's turns is named.
+    expect(conversation()(lane(lead), ben([said(3)]))).toEqual(["b:i3", "i4", "i6", "i8"]);
+  });
+
+  it("keeps a row's line when its own agent's words land right before it", () => {
+    const lines = conversation();
+    expect(lines(lane([said(2), said(8)]), ben([said(5)]))).toEqual(["b:i5", "i8"]);
+    expect(lines(lane([said(2), said(6), said(8)]), ben([said(5)]))).toEqual(["b:i5", "i6", "i8"]);
   });
 });

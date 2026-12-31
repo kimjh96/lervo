@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isNewHeight,
+  judgeChange,
   judgeHeight,
 } from "../src/features/conversation/view/conversation-list/first-height";
 
@@ -69,6 +70,22 @@ describe("a row's first height", () => {
     judgeHeight(list, row, false);
     list.itemSizeCache.set("row", 40);
     judgeHeight(list, row, false);
+    expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
+  });
+});
+
+describe("the height of a row that a commit changed", () => {
+  it("counts from the view's own top when the change stands over the row's words", () => {
+    const list = listAt(1000, ["row"]);
+    judgeChange(list, true);
+    expect(movesReader(list, 999)).toBe(true);
+    expect(movesReader(list, 1000)).toBe(false);
+  });
+
+  it("keeps the virtualizer's own rule for any other change", () => {
+    const list = listAt(1000, ["row"]);
+    judgeHeight(list, row, true);
+    judgeChange(list, false);
     expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
   });
 });

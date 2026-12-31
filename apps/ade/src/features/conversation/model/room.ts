@@ -1,7 +1,7 @@
 // One conversation from its agents' sessions (Lervo ADE rooms, "The ADE").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { NamesBegin } from "./names-begin";
+import { DrawnLines } from "./drawn-lines";
 import { hasRow, withRows } from "./row-begins";
 import type { ConversationWindow } from "./window";
 
@@ -81,7 +81,7 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * joined. A member's items older than the lead's window wait until that window reaches them, so
  * earlier pages stay in order. A reply without words has no row in it, and names no speaker, until
  * it has one (`hasRow`).
- * Whoever works the timeline out again as items arrive gives the same `named` and `begin` each time.
+ * Whoever works the timeline out again as items arrive gives the same `named` and `drawn` each time.
  */
 export function roomView(
   lead: ConversationWindow,
@@ -89,7 +89,7 @@ export function roomView(
   members: readonly MemberRows[],
   senderOf: SenderOf = recordedSender,
   named: LaneItems = new WeakMap(),
-  begin: NamesBegin = new NamesBegin(),
+  drawn: DrawnLines = new DrawnLines(),
 ): RoomView {
   if (members.length === 0) {
     const items = withRows(lead.items);
@@ -97,12 +97,15 @@ export function roomView(
       items.map((item) => ({ item, agentId: leadAgentId })),
       leadAgentId,
       senderOf,
-      { begin, earlier: false },
+      false,
     );
     return {
       window: items === lead.items ? lead : { ...lead, items },
       speakers,
-      changes,
+      changes: drawn.draw(
+        items.map(({ itemId }) => itemId),
+        changes,
+      ),
       lanes: lead.items,
       copies: new Map(),
     };
@@ -168,11 +171,14 @@ export function roomView(
     });
     return true;
   });
-  const { speakers, changes } = speakersOf(kept, leadAgentId, senderOf, { begin, earlier });
+  const { speakers, changes } = speakersOf(kept, leadAgentId, senderOf, earlier);
   return {
     window: { ...lead, items: kept.map(({ item }) => item) },
     speakers,
-    changes,
+    changes: drawn.draw(
+      kept.map(({ item }) => item.itemId),
+      changes,
+    ),
     lanes: sorted.map(({ item }) => item),
     copies,
   };
@@ -207,20 +213,20 @@ export function namedChanges(
  * item never reads as part of it; after one from this conversation, the same agent continues. The
  * owner's message names its own sender too, so the agent's next item names its speaker again: a
  * message landing among an agent's tools read as that agent's (owner, 2026-12-05; pli_2d319229).
- * The lead stays unnamed until names begin (`NamesBegin`), with the first row of another agent; an
- * agent that joined and said nothing begins none, nor does a message from another conversation.
+ * The lead stays unnamed until the first row of another agent, or from the start when `begun` says
+ * that one spoke before these rows, or may have. An agent that joined and said nothing begins no
+ * names, nor does a message from another conversation.
  */
 function speakersOf(
   items: readonly { item: ConversationItem; agentId: string | null }[],
   lead: string | null,
   senderOf: SenderOf,
-  { begin, earlier }: { begin: NamesBegin; earlier: boolean },
+  begun: boolean,
 ): { speakers: Map<string, string>; changes: Set<string> } {
   const speakers = new Map<string, string>();
   const changes = new Set<string>();
-  let begunAtMs: number | undefined;
-  let aloneUntilMs: number | undefined;
-  let previous = lead;
+  let first = begun ? null : lead;
+  let previous = first;
   for (const { item, agentId } of items) {
     const speaker =
       item.kind === "peer_message"
@@ -228,16 +234,10 @@ function speakersOf(
         : spokenByAgent(item)
           ? (agentId ?? undefined)
           : undefined;
-    if (begunAtMs === undefined) {
-      const another = spokenByAgent(item) && agentId !== lead;
-      if (another || begin.begun(item.createdAtMs, earlier)) {
-        begunAtMs = item.createdAtMs;
-        previous = null;
-      } else aloneUntilMs = item.createdAtMs;
-    }
+    if (spokenByAgent(item) && agentId !== lead) first = null;
     // After the owner's message, the agent is named again, unless the lead still speaks alone.
     if (item.kind === "user_message") {
-      previous = begunAtMs === undefined ? lead : null;
+      previous = first;
       continue;
     }
     if (item.kind === "peer_message") {
@@ -251,6 +251,5 @@ function speakersOf(
     if (speaker !== previous) changes.add(item.itemId);
     previous = speaker;
   }
-  begin.drew(aloneUntilMs, begunAtMs);
   return { speakers, changes };
 }

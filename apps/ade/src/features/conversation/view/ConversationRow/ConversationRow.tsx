@@ -23,6 +23,8 @@ interface RowProps {
   arrived: boolean;
   /** Whether it opens its space as it arrives. */
   opens: boolean;
+  /** Whether a speaker line it takes now opens its space (`SpeakerPlace`). */
+  lineOpens: boolean;
   reads: RowReads;
   history: string;
   queued: boolean;
@@ -63,7 +65,12 @@ export const ConversationRow = memo(function ConversationRow(props: RowProps) {
       arrived={props.arrived}
       opens={props.opens}
     >
-      <RowItem item={props.item} reads={props.reads} history={props.history} />
+      <RowItem
+        item={props.item}
+        reads={props.reads}
+        history={props.history}
+        lineOpens={props.lineOpens}
+      />
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>
