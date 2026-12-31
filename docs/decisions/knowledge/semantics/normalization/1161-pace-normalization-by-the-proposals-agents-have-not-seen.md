@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0958](0958-take-turns-between-canonical-assessment-and-normalization.md) (normalization no longer runs batch after batch to the last document, and documents that change often come first), [ADR-0992](0992-let-the-next-obligation-review-a-finished-batch.md) (a handed-over batch waits too)
-Related: [ADR-1154](../../store/delivery-evidence/1154-hand-aged-document-proposals-to-one-agent-at-a-time.md), [ADR-0920](../0920-let-normalization-pass-a-batch-it-cannot-apply.md)
+Amends: [ADR-0958](0958-take-turns-between-canonical-assessment-and-normalization.md) (normalization no longer runs batch after batch to the last document, and documents that change often come first), [ADR-0992](0992-let-the-next-obligation-review-a-finished-batch.md) (a handed-over batch waits too), [ADR-0920](../0920-let-normalization-pass-a-batch-it-cannot-apply.md) (the cursor only orders documents that equally many recent commits changed, and puts its own document last)
+Related: [ADR-1154](../../store/delivery-evidence/1154-hand-aged-document-proposals-to-one-agent-at-a-time.md)
 
 ## Context
 
