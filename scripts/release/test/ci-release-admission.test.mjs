@@ -272,7 +272,7 @@ describe("release effect CI admission", () => {
     const dispatched = blockedPreparationNotice({
       result: blocked,
       revision,
-      eventName: "workflow_dispatch",
+      asked: true,
     });
     expect(dispatched.failed).toBe(true);
     expect(dispatched.annotation).toMatch(
@@ -287,7 +287,7 @@ describe("release effect CI admission", () => {
     const superseded = blockedPreparationNotice({
       result: { status: "blocked", reason: "release_tests_cancelled" },
       revision,
-      eventName: "workflow_dispatch",
+      asked: true,
     });
     expect(superseded.annotation).toContain(
       "Close a stale lervo/release-cli or lervo/release-ade candidate",
@@ -296,14 +296,14 @@ describe("release effect CI admission", () => {
     const offMain = blockedPreparationNotice({
       result: { status: "blocked", reason: "release_revision_not_on_main" },
       revision,
-      eventName: "workflow_dispatch",
+      asked: true,
     });
     expect(offMain.failed).toBe(true);
     expect(offMain.annotation).not.toContain("candidate");
     const afterMain = blockedPreparationNotice({
       result: blocked,
       revision,
-      eventName: "workflow_run",
+      asked: false,
     });
     expect(afterMain.failed).toBe(false);
     expect(afterMain.annotation).toMatch(/^::warning title=Release preparation blocked::/u);
@@ -312,7 +312,7 @@ describe("release effect CI admission", () => {
       blockedPreparationNotice({
         result: { status: "ready", reason: "exact_main_ci_passed" },
         revision,
-        eventName: "workflow_dispatch",
+        asked: true,
       }),
     ).toEqual({ annotation: "", failed: false });
   });
@@ -325,24 +325,24 @@ describe("release effect CI admission", () => {
       await writeFile(git, '#!/bin/sh\n[ "$1" = merge-base ] && exit 1\nexit 0\n');
       await chmod(git, 0o755);
       const command = resolve(import.meta.dirname, "../commands/check-release-ci.mjs");
-      for (const [eventName, status, level] of [
-        ["workflow_dispatch", 1, "error"],
-        ["workflow_run", 0, "warning"],
+      for (const [followedRun, status, level] of [
+        ["", 1, "error"],
+        ["7", 0, "warning"],
       ]) {
-        const output = join(scratch, `${eventName}.out`);
+        const output = join(scratch, `plan${followedRun}.out`);
         await writeFile(output, "");
         const result = spawnSync(process.execPath, [command, "--plan"], {
           encoding: "utf8",
           env: {
             PATH: scratch,
             GITHUB_REPOSITORY: repository,
-            GITHUB_EVENT_NAME: eventName,
+            RELEASE_CI_RUN_ID: followedRun,
             GITHUB_OUTPUT: output,
             RELEASE_SOURCE_SHA: revision,
             GH_TOKEN: "",
           },
         });
-        expect(result.status, `${eventName}: ${result.stderr}`).toBe(status);
+        expect(result.status, `${followedRun}: ${result.stderr}`).toBe(status);
         expect(result.stdout).toContain(
           `::${level} title=Release preparation blocked::release_revision_not_on_main for ${revision};`,
         );

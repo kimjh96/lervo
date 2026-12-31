@@ -1,5 +1,5 @@
 name: ADE release
-run-name: "ADE release${{ inputs.pull_request && format(' pinned to PR #{0}', inputs.pull_request) || '' }}"
+run-name: "ADE release${{ inputs.pull_request && format(' pinned to PR #{0}', inputs.pull_request) || ' of main' }}"
 
 # Tags a prepared ADE release at its preparation commit as `ade-v<version>` (ADR-0615, ADR-0712)
 # and publishes its notes as a GitHub Release that is never marked "Latest" (ADR-0630). It has its
@@ -14,16 +14,18 @@ on:
     branches: [main]
     paths:
       - ".changes/ade/current-release.md"
+  # Without inputs it tags the release that `main` holds, as the push that merged it would. The
+  # landing step dispatches that for its own merge, which starts no push run (ADR-1192).
   workflow_dispatch:
     inputs:
       pull_request:
         description: Open same-repository pull request whose approved head is the ADE preparation
         type: string
-        required: true
+        required: false
       head:
         description: Full SHA of the head the release review approved
         type: string
-        required: true
+        required: false
 
 permissions:
   contents: write

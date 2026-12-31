@@ -1,4 +1,6 @@
 name: Code quality after main moves
+# A sweep runs on the same commit, so the landing step knows a hold by its name (ADR-1192).
+run-name: "${{ (github.event.before || inputs.before) && format('Hold what a newer main can break, moved from {0}', github.event.before || inputs.before) || 'Code quality after main moves' }}"
 
 # `main` is not strict (ADR-0725), so a pull request merges with a pass from an older `main`. On
 # 2026-12-08 #1391 passed with ADR-0742 at 16,372 bytes, e6831f286 then added 126 bytes to the same
@@ -25,6 +27,11 @@ on:
         description: Ignored; every dispatch sweeps every open pull request head
         required: false
         type: string
+      # The landing step dispatches the hold for its own merge, which starts no push run (ADR-1192).
+      before:
+        description: Commit of main before a merge whose affected heads to hold; empty to sweep
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -40,7 +47,7 @@ jobs:
   hold:
     name: Hold pull requests the new main can turn red
     # Every push runs on its own: each holds the heads its own change touches.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.before != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -65,7 +72,7 @@ jobs:
       - name: Hold and verify the affected pull requests again
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || inputs.before }}
           AFTER: ${{ github.sha }}
         run: node scripts/quality/ci-main-moved.mjs hold
 
@@ -74,7 +81,7 @@ jobs:
     # Holds no runner while a run goes on: each hold names the run that settles it, and a sweep
     # reruns that run once it ended with the hold open (ADR-0802). The push job sweeps too, so
     # this job covers the schedule and a verification job's request.
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && inputs.before == ''
     # One sweep at a time; a request while one runs queues one more, and GitHub drops older
     # queued ones, which the queued one covers.
     concurrency:

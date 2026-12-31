@@ -1,4 +1,5 @@
 name: ADE release preparation
+run-name: "ADE release preparation${{ (github.event.workflow_run.id || inputs.run_id) && format(' after run {0} attempt {1}', github.event.workflow_run.id || inputs.run_id, github.event.workflow_run.run_attempt || inputs.run_attempt) || '' }}"
 
 # After main's push Code quality passes, opens or refreshes one bot ADE release pull request from the
 # ADE intents pending on that commit (ADR-0803), as release-preparation.yml does for the CLI
@@ -13,6 +14,17 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      # The landing step dispatches this for a check of `main` that it had to dispatch itself, because
+      # the end of such a run starts no `workflow_run` (ADR-1192).
+      run_id:
+        description: Ended Code quality run on main that this run follows
+        required: false
+        default: ""
+      run_attempt:
+        description: Attempt of that run
+        required: false
+        default: ""
 
 permissions:
   actions: write
@@ -29,7 +41,7 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
   RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-  RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
+  RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -40,13 +52,33 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.event == 'push' &&
+       ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Before anything of the named commit runs: only an ended check of this repository's `main` may
+      # name the source (ADR-0781, ADR-1192).
+      - name: Read the main check this run follows
+        id: follows
+        if: inputs.run_id != ''
+        shell: bash
+        env:
+          FOLLOWED: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "${FOLLOWED}" =~ ^[1-9][0-9]*$ ]] || { echo '::error title=Release preparation blocked::release_followed_run_invalid: run_id names no run.'; exit 1; }
+          read -r source conclusion < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${FOLLOWED}" --jq 'select(
+            .path == ".github/workflows/code-quality.yml" and .head_branch == "main" and
+            .head_repository.full_name == .repository.full_name and
+            (.event == "push" or .event == "workflow_dispatch") and
+            .status == "completed" and .conclusion != "cancelled") | "\(.head_sha) \(.conclusion)"') ||
+            { echo "::error title=Release preparation blocked::release_followed_run_invalid: run ${FOLLOWED} is no ended check of main."; exit 1; }
+          [ "${conclusion}" = success ] ||
+            { echo "::error title=Release preparation blocked::release_followed_run_invalid: run ${FOLLOWED} did not pass."; exit 1; }
+          echo "RELEASE_SOURCE_SHA=${source}" >>"${GITHUB_ENV}"
       - name: Check out exact main revision
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

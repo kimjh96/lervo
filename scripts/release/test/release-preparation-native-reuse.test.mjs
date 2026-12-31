@@ -217,8 +217,9 @@ describe("release preparation darwin native reuse", () => {
       `\${{ needs.route.outputs.runner || '${darwinToolchainPin.runner}' }}`,
     );
     // Without `!cancelled()`, a failed route job would skip the reconcile entirely.
-    assert.ok(reconcile.if.startsWith("!cancelled() && "));
-    assert.equal(reconcile.if.slice("!cancelled() && ".length), preparation.jobs.route.if);
+    const ownPart = "!cancelled() && (inputs.run_id == '' || needs.route.outputs.source != '') && ";
+    assert.ok(reconcile.if.startsWith(ownPart));
+    assert.equal(reconcile.if.slice(ownPart.length), preparation.jobs.route.if);
   });
 
   it("creates a tag on Linux without looking for native files", async () => {

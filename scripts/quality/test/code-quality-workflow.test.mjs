@@ -49,13 +49,17 @@ describe("code-quality workflow", () => {
     // The default queue holds one waiting run and drops it for a newer one.
     assert.deepEqual(rest, {});
     const expression = /^code-quality-(\$\{\{.*\}\})$/u.exec(group)[1];
-    const groupOf = (event_name, run_attempt = "1") =>
-      evaluateWorkflowValue(expression, { github: { event_name, run_attempt, run_id: "42" } });
-    assert.equal(groupOf("push"), "main");
-    // No later push may drop a rerun that someone asked for.
-    assert.equal(groupOf("push", "2"), "42");
-    for (const event of ["pull_request", "workflow_dispatch"]) assert.equal(groupOf(event), "42");
-    assert.equal(groupOf("schedule"), "schedule");
+    const groupOf = (event_name, ref, run_attempt = "1") =>
+      evaluateWorkflowValue(expression, { github: { event_name, ref, run_attempt, run_id: "42" } });
+    // The landing step dispatches the check of its own merge, which counts as a push (ADR-1192).
+    for (const event of ["push", "workflow_dispatch"]) {
+      assert.equal(groupOf(event, "refs/heads/main"), "main");
+      // No later push may drop a rerun that someone asked for.
+      assert.equal(groupOf(event, "refs/heads/main", "2"), "42");
+    }
+    assert.equal(groupOf("pull_request", "refs/pull/7/merge"), "42");
+    assert.equal(groupOf("workflow_dispatch", "refs/heads/lervo/release-cli"), "42");
+    assert.equal(groupOf("schedule", "refs/heads/main"), "schedule");
     // A main run in progress goes on to its verdict; only the daily run replaces the one before it.
     const cancelsIn = (event_name) => evaluateWorkflowValue(cancels, { github: { event_name } });
     assert.equal(cancelsIn("schedule"), true);
@@ -70,10 +74,11 @@ describe("code-quality workflow", () => {
     assert.equal(steps[at - 1].name, "Set up Node");
     assert.equal(steps[at + 1].id, "merge");
     // A push to main keeps its check, so it neither cancels nor is cancelled here.
-    assert.equal(
-      steps[at].if,
-      "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'",
-    );
+    const runs = (event_name, ref) => holds(steps[at].if, { github: { event_name, ref } });
+    assert.equal(runs("pull_request", "refs/pull/7/merge"), true);
+    assert.equal(runs("workflow_dispatch", "refs/heads/lervo/release-cli"), true);
+    for (const event of ["push", "workflow_dispatch", "schedule"])
+      assert.equal(runs(event, "refs/heads/main"), false, event);
     assert.equal(steps[at]["continue-on-error"], true);
     assert.ok(steps[at]["timeout-minutes"] < workflow.jobs.plan["timeout-minutes"]);
     assert.equal(steps[at].env.BRANCH, "${{ github.head_ref || github.ref_name }}");
@@ -200,12 +205,12 @@ describe("code-quality workflow", () => {
       );
       assert.equal(
         workflow.concurrency.group,
-        `${prefix}\${{ github.event_name == 'push' && github.sha || github.ref }}`,
+        `${prefix}\${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}`,
         file,
       );
       assert.equal(
         workflow.concurrency["cancel-in-progress"],
-        "${{ github.event_name != 'push' }}",
+        "${{ github.ref != 'refs/heads/main' }}",
       );
     }
   });
@@ -225,9 +230,8 @@ describe("code-quality workflow", () => {
     assert.match(pullRequest.run, /release:completion:check --base/u);
     assert.equal(pullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
     assert.match(pullRequest.run, /--base "\$BASE_SHA"/u);
-    assert.equal(directMain.if, "github.event_name == 'push'");
-    assert.match(directMain.run, /release:completion:check --base/u);
-    assert.match(directMain.run, /github\.event\.before/u);
+    assert.equal(directMain.if, "env.MAIN_BEFORE != ''");
+    assert.equal(directMain.run, 'pnpm release:completion:check --base "$MAIN_BEFORE"');
     // ADR-0615 (pli_62a6bf82): an ADE behavior change without an ADE intent fails both runs.
     const adePullRequest = steps.find(
       ({ name }) => name === "Check pull-request ADE release intent",
@@ -236,11 +240,8 @@ describe("code-quality workflow", () => {
     assert.equal(adePullRequest.if, "github.event_name == 'pull_request'");
     assert.equal(adePullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
     assert.equal(adePullRequest.run, 'pnpm release:ade:intent:check --base "$BASE_SHA"');
-    assert.equal(adeDirectMain.if, "github.event_name == 'push'");
-    assert.equal(
-      adeDirectMain.run,
-      'pnpm release:ade:intent:check --base "${{ github.event.before }}"',
-    );
+    assert.equal(adeDirectMain.if, "env.MAIN_BEFORE != ''");
+    assert.equal(adeDirectMain.run, 'pnpm release:ade:intent:check --base "$MAIN_BEFORE"');
     // ADR-0615 (pli_d7d28797): a pull request run fails between a release merge and its tag.
     const gap = steps.find(
       ({ name }) => name === "Hold merges until the prepared release is tagged",
@@ -1104,7 +1105,6 @@ it("places shards by the times recent main runs measured, never changing what ru
   for (const condition of [
     "!cancelled()",
     "github.ref == 'refs/heads/main'",
-    "(github.event_name == 'push' || github.event_name == 'schedule')",
     "needs.plan.outputs.coverage == 'full'",
     "needs.plan.outputs.testSelection == 'full'",
     "needs.plan.outputs.reuseTests == ''",
@@ -1446,22 +1446,44 @@ it("gives every main push its own commit and release intent checks (ADR-1044)", 
   for (const check of ["release:completion:check", "release:ade:intent:check"]) {
     const step = steps.find(({ run }) => run?.includes(check));
     assert.equal(step.run, `pnpm ${check} --base "$BASE_SHA"`);
-    assert.equal(step.env.BASE_SHA, "${{ github.event.before }}");
-    assert.equal(holds(step.if, { github: { event_name: "push" } }), true);
+    // The landing step dispatches these for its own merge (ADR-1192).
+    assert.equal(step.env.BASE_SHA, "${{ github.event.before || inputs.before }}");
+    for (const event_name of ["push", "workflow_dispatch"])
+      assert.equal(holds(step.if, { github: { event_name } }), true);
     assert.equal(holds(step.if, { github: { event_name: "pull_request" } }), false);
     // It reports even when the commit message check before it failed.
     assert.match(step.if, /!cancelled\(\)/u);
   }
   // The plan reaches back to the last pass, but lint reads only the push's own messages.
   const { jobs } = parse(await readFile(workflowPath, "utf8"));
-  const lint = jobs.quality.steps.find(({ name }) => name === "Check introduced commits");
-  const base = (event_name) =>
-    evaluateWorkflowValue(lint.env.BASE_SHA, {
-      github: { event_name, event: { before: "before" } },
+  const named = (name) => jobs.quality.steps.find((step) => step.name === name);
+  const read = ({ ref = "refs/heads/main", before, base_sha }) => {
+    const context = {
+      github: { ref, event: { before } },
+      inputs: { base_sha },
       needs: { plan: { outputs: { base: "last-pass" } } },
-    });
-  assert.equal(base("push"), "before");
-  assert.equal(base("pull_request"), "last-pass");
+    };
+    const env = { MAIN_BEFORE: evaluateWorkflowValue(jobs.quality.env.MAIN_BEFORE, context) };
+    return {
+      base: evaluateWorkflowValue(named("Check introduced commits").env.BASE_SHA, {
+        ...context,
+        env,
+      }),
+      ownIntent: holds(named("Check direct-main release completion").if, { env }),
+    };
+  };
+  const ownChange = { base: "before", ownIntent: true };
+  const sinceLastPass = { base: "last-pass", ownIntent: false };
+  assert.deepEqual(read({ before: "before" }), ownChange);
+  // The landing step names what `main` was before its merge (ADR-1192).
+  assert.deepEqual(read({ base_sha: "before" }), ownChange);
+  assert.deepEqual(read({}), sinceLastPass);
+  // A pull request's push also names a commit before it, and a candidate's dispatch its base.
+  assert.deepEqual(read({ ref: "refs/pull/7/merge", before: "before" }), sinceLastPass);
+  assert.deepEqual(
+    read({ ref: "refs/heads/lervo/release-cli", base_sha: "before" }),
+    sinceLastPass,
+  );
 });
 
 it("compares a pull request with its base as it is now, never the commit its event keeps (ADR-0828)", async () => {

@@ -1,0 +1,166 @@
+// Starts what GitHub does not start after a merge made with the Actions token (ADR-1192): the
+// workflows of a push to `main`, and those that follow the end of its check. This is the one list of
+// both. Nothing here remembers a call: each one reads which runs exist and starts only the missing
+// ones, so a run that was cut off is continued by the next.
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { isMainCheck } from "./ci-main-check.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
+import { CANCELLED_RUN } from "./landing-verdict.mjs";
+
+/** The login of the token that a workflow run acts with. */
+export const ACTIONS_LOGIN = "github-actions[bot]";
+/** How the hold's run is named; the sweeps of the same workflow run on the same commit. */
+export const HOLD_TITLE = "Hold what a newer main can break, moved from ";
+/** How the run is named that tags the release `main` holds, unlike one pinned to a pull request. */
+export const MERGED_ADE_RELEASE_TITLE = "ADE release of main";
+
+/**
+ * What a push to `main` starts. `paths` repeats the workflow's own path filter, which a dispatch does
+ * not apply, and `title` tells its run from others of the workflow on the same commit.
+ */
+export const AFTER_MERGE = [
+  { workflow: CODE_QUALITY_WORKFLOW, inputs: (before) => ({ base_sha: before }) },
+  { workflow: "commit-convention.yml", inputs: (before) => ({ before }) },
+  {
+    workflow: "code-quality-main-moved.yml",
+    inputs: (before) => ({ before }),
+    title: HOLD_TITLE,
+  },
+  {
+    workflow: "event-channel-windows.yml",
+    inputs: () => ({}),
+    paths: ["packages/event-store-sqlite/**", ".github/workflows/event-channel-windows.yml"],
+  },
+  {
+    workflow: "ade-release.yml",
+    inputs: () => ({}),
+    paths: [".changes/ade/current-release.md"],
+    title: MERGED_ADE_RELEASE_TITLE,
+  },
+];
+
+/** What the end of a check of `main` starts, and for which conclusions it has something to do. */
+export const AFTER_CHECK = [
+  { workflow: "main-guard.yml", follows: () => true },
+  { workflow: "release-preparation.yml", follows: (conclusion) => conclusion !== CANCELLED_RUN },
+  { workflow: "ade-release-preparation.yml", follows: (conclusion) => conclusion === "success" },
+];
+
+/** How the name of a run ends that follows `attempt` of the check `id`. */
+export const followsTitle = ({ id, run_attempt: attempt }) => ` after run ${id} attempt ${attempt}`;
+
+/** How many of the newest checks are looked at; one ends every few minutes at most. */
+const CHECKS_READ = 10;
+/** A run appears in GitHub's list some seconds after its dispatch. */
+const LISTING_PAUSE_MS = 3_000;
+const LISTING_READS_LIMIT = 20;
+const FOLDER_GLOB = "/**";
+const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+const touches = (paths, changed) =>
+  paths.some((pattern) =>
+    pattern.endsWith(FOLDER_GLOB)
+      ? changed.some((path) => path.startsWith(pattern.slice(0, -FOLDER_GLOB.length + 1)))
+      : changed.includes(pattern),
+  );
+
+/**
+ * Starts what is missing after the newest merge of `main` and after its newest ended checks. Returns
+ * the names of the workflows it started. `changedPaths(before, after)` reads Git.
+ */
+export async function startMainFollowUps({
+  api,
+  repository,
+  changedPaths,
+  log,
+  sleep = defaultSleep,
+}) {
+  const runsOf = async (workflow, query) =>
+    (
+      await api(
+        `repos/${repository}/actions/workflows/${workflow}/runs?${query}&per_page=${PAGE_SIZE}`,
+      )
+    ).workflow_runs;
+
+  /**
+   * Starts `workflow` unless `isIt` knows one of its `runs`, which `query` lists, and waits until
+   * the new one is listed too.
+   */
+  async function startMissing({ workflow, inputs, query, runs, isIt }) {
+    if (runs.some(isIt)) return [];
+    const listed = async () => (await runsOf(workflow, query)).some(isIt);
+    await api(`repos/${repository}/actions/workflows/${workflow}/dispatches`, {
+      method: "POST",
+      body: { ref: MAIN_BRANCH, inputs },
+    });
+    log(`main_follow_up_started ${workflow} ${JSON.stringify(inputs)}`);
+    // The next step reads the same list, and would start the run a second time.
+    for (let reads = 1; !(await listed()); reads += 1) {
+      if (reads >= LISTING_READS_LIMIT) throw new Error(`main_follow_up_unlisted: ${workflow}`);
+      await sleep(LISTING_PAUSE_MS);
+    }
+    return [workflow];
+  }
+
+  /** Whether the Actions token merged `commit`; GitHub starts the push runs of every other merge. */
+  async function mergedByActions(commit) {
+    const pulls = await api(`repos/${repository}/commits/${commit}/pulls`);
+    const merged = pulls.find(({ merge_commit_sha: sha }) => sha === commit);
+    if (!merged) return false;
+    const { merged_by: by } = await api(`repos/${repository}/pulls/${merged.number}`);
+    return by?.login === ACTIONS_LOGIN;
+  }
+
+  async function afterMerge() {
+    const { sha: head, parents } = await api(`repos/${repository}/commits/${MAIN_BRANCH}`);
+    if (!(await mergedByActions(head))) return [];
+    const before = parents[0].sha;
+    const changed = changedPaths(before, head);
+    const started = [];
+    for (const { workflow, inputs, paths, title = "" } of AFTER_MERGE) {
+      if (paths && !touches(paths, changed)) continue;
+      const query = `head_sha=${head}`;
+      started.push(
+        ...(await startMissing({
+          workflow,
+          inputs: inputs(before),
+          query,
+          runs: await runsOf(workflow, query),
+          isIt: (run) => isMainCheck(run) && run.display_title.startsWith(title),
+        })),
+      );
+    }
+    return started;
+  }
+
+  async function afterChecks() {
+    const checks = await runsOf(
+      CODE_QUALITY_WORKFLOW,
+      `branch=${MAIN_BRANCH}&event=workflow_dispatch&status=completed`,
+    );
+    // The end of a check that a person started starts these by itself.
+    const own = checks.filter(({ actor }) => actor?.login === ACTIONS_LOGIN).slice(0, CHECKS_READ);
+    const started = [];
+    for (const { workflow, follows } of AFTER_CHECK) {
+      const followed = own.filter(({ conclusion }) => follows(conclusion));
+      if (followed.length === 0) continue;
+      const query = `branch=${MAIN_BRANCH}`;
+      // One read answers for every check, because each step spends calls the releases need (ADR-0718).
+      const runs = await runsOf(workflow, query);
+      for (const check of followed.toReversed())
+        started.push(
+          ...(await startMissing({
+            workflow,
+            inputs: { run_id: String(check.id), run_attempt: String(check.run_attempt) },
+            query,
+            runs,
+            isIt: ({ display_title: title }) => title.endsWith(followsTitle(check)),
+          })),
+        );
+    }
+    return started;
+  }
+
+  return [...(await afterMerge()), ...(await afterChecks())];
+}

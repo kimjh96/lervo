@@ -185,7 +185,7 @@ describe("ADE release preparation workflow", () => {
   });
 
   for (const [reason, overrides] of [
-    ["a dispatch", { GITHUB_EVENT_NAME: "workflow_dispatch" }],
+    ["a dispatch", { RELEASE_CI_RUN_ID: "" }],
     ["a conflict", { FIXTURE_MERGEABLE: "CONFLICTING" }],
     ["a failed verification", { FIXTURE_CQ_FAILED: "failure" }],
     ["a timed-out verification", { FIXTURE_CQ_FAILED: "timed_out" }],
@@ -255,7 +255,7 @@ describe("ADE release preparation workflow", () => {
     assert.equal(repo.run().status, 0);
     const prepared = repo.candidate();
     await writeFile(repo.trace, "");
-    const replay = repo.run({ FIXTURE_OPEN_PR: "9", GITHUB_EVENT_NAME: "workflow_dispatch" });
+    const replay = repo.run({ FIXTURE_OPEN_PR: "9", RELEASE_CI_RUN_ID: "" });
     assert.equal(replay.status, 0, replay.stderr);
     assert.match(await readFile(repo.output, "utf8"), /^disposition=release_pr$/mu);
     assert.equal(repo.candidate(), prepared);
@@ -274,7 +274,7 @@ describe("ADE release preparation workflow", () => {
   it("replaces a commit on its branch that is not the bot's preparation", async () => {
     const repo = await fixture();
     const foreign = repo.pushForeignCandidate();
-    const result = repo.run({ FIXTURE_OPEN_PR: "9", GITHUB_EVENT_NAME: "workflow_dispatch" });
+    const result = repo.run({ FIXTURE_OPEN_PR: "9", RELEASE_CI_RUN_ID: "" });
     assert.equal(result.status, 0, result.stderr);
     const prepared = repo.candidate();
     assert.notEqual(prepared, foreign);
@@ -311,7 +311,7 @@ describe("ADE release preparation workflow", () => {
     await writeFile(repo.trace, "");
     const result = repo.run({
       FIXTURE_OPEN_PR: "9",
-      GITHUB_EVENT_NAME: "workflow_dispatch",
+      RELEASE_CI_RUN_ID: "",
       FIXTURE_BODY: "edited by hand",
     });
     assert.notEqual(result.status, 0);
@@ -540,7 +540,7 @@ esac
           FIXTURE_TRACE: trace,
           GITHUB_REPOSITORY: "owner/lervo",
           GITHUB_OUTPUT: output,
-          GITHUB_EVENT_NAME: "workflow_run",
+          RELEASE_CI_RUN_ID: "7",
           GITHUB_RUN_ID: "42",
           RUNNER_TEMP: runnerTemp,
           RELEASE_SOURCE_SHA: this.sourceSha,
