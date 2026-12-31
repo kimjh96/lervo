@@ -34,6 +34,9 @@ function hasStart(animation: Animation): boolean {
   );
 }
 
+/** The motions held here for their first frame. */
+const forFrame = new WeakSet<Animation>();
+
 /**
  * Holds a motion at its own time until the next frame, which is the first that shows it, and runs
  * it from that time on that frame. A motion that ended, turned, or started again by then is left
@@ -43,13 +46,24 @@ export function startOnItsFrame(animation: Animation): void {
   const view = (animation.effect as KeyframeEffect | null)?.target?.ownerDocument.defaultView;
   if (view === null || view === undefined || !hasStart(animation)) return;
   animation.startTime = null;
+  forFrame.add(animation);
   view.requestAnimationFrame(() => {
+    if (!forFrame.delete(animation)) return;
     const now = animation.timeline?.currentTime;
     const at = animation.currentTime;
     const held = animation.playState === "paused" && animation.startTime === null;
     if (!held || animation.pending || typeof now !== "number" || typeof at !== "number") return;
     animation.startTime = now - at / animation.playbackRate;
   });
+}
+
+/**
+ * Stops a motion where it is until `startOnItsFrame` starts it again. A motion paused as it still
+ * waited for its first frame would run on from that frame, which takes it for one it held itself.
+ */
+export function holdStill(animation: Animation): void {
+  forFrame.delete(animation);
+  animation.pause();
 }
 
 /** The two motions of the light over words, or over an image, in progress (`motion.css`). */

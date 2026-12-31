@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { Arriving } from "@lervo/ui";
+import { Arriving, ownArrival, useViewBegun, useViewWait } from "@lervo/ui";
 
 import styles from "./Conversation.module.css";
 import { Questions } from "../questions-context";
@@ -80,6 +80,7 @@ export function Conversation(props: {
   const earlierHeight = useBoxHeight(earlier);
   const { over, held, silent } = useFoldedRows(window.items);
   const { writes, rowsShown, judged, jump: jumpDrawn } = useViewMoves(scroller, flow);
+  const begun = useViewBegun();
   const list = useConversationList({
     scroller,
     window,
@@ -90,7 +91,7 @@ export function Conversation(props: {
     failureHeight: earlierHeight,
     dock,
     continues: props.continues === true,
-    arriving: useContext(Arriving),
+    arriving: useContext(Arriving) && !begun,
     writes,
     judged,
     stands: room.stands,
@@ -111,6 +112,8 @@ export function Conversation(props: {
     placed,
     follow,
   } = list;
+  // Until its rows show, the view it opens in waits and the one before it stands on.
+  useViewWait(placed === null && (opening || window.items.length > 0));
   const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = useEarlierPages(shown);
@@ -126,6 +129,7 @@ export function Conversation(props: {
         <div
           ref={scroller}
           className={styles.scroller}
+          {...(begun && placed !== "now" ? ownArrival : {})}
           data-live={live ? "true" : undefined}
           role="log"
           aria-live="polite"

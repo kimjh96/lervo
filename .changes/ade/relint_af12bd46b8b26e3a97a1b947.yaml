@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_af12bd46b8b26e3a97a1b947"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Changing to a conversation whose messages are still being read no longer empties the window for a moment: the one you leave stays until the next is ready, for at most 0.3 seconds, and then the two cross."
