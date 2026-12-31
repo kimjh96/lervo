@@ -13,25 +13,34 @@ const EVERY_LOOK_MS = 5_000;
 /** The listener of each open watch, for the test to call as the kernel would. */
 const kernel = vi.hoisted(() => ({
   open: new Map<string, (event: string, name: string) => void>(),
+  /** How many paths were read. */
+  reads: 0,
 }));
 
 // The kernel says nothing by itself here, as macOS does around the opening of another watch.
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof import("node:fs")>()),
-  watch: (
-    directory: string,
-    _options: unknown,
-    listener: (event: string, name: string) => void,
-  ) => {
-    kernel.open.set(directory, listener);
-    return Object.assign(new EventEmitter(), {
-      close(this: EventEmitter) {
-        kernel.open.delete(directory);
-        this.emit("close");
-      },
-    });
-  },
-}));
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  return {
+    ...real,
+    statSync: (...input: Parameters<typeof real.statSync>) => {
+      kernel.reads += 1;
+      return real.statSync(...input);
+    },
+    watch: (
+      directory: string,
+      _options: unknown,
+      listener: (event: string, name: string) => void,
+    ) => {
+      kernel.open.set(directory, listener);
+      return Object.assign(new EventEmitter(), {
+        close(this: EventEmitter) {
+          kernel.open.delete(directory);
+          this.emit("close");
+        },
+      });
+    },
+  };
+});
 
 function scene() {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -105,6 +114,26 @@ it("says nothing of a neighbouring file, nor again of a change the watch deliver
   expect(notify).toHaveBeenCalledTimes(1);
   gap();
   expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it("reads only the named path for a change in a tree, and keeps it known after the gap", () => {
+  const { root, notify, watching, gap } = scene();
+  mkdirSync(join(root, "tree"));
+  for (let index = 0; index < 50; index += 1) writeFileSync(join(root, `tree/${index}`), "0");
+  watching([], [join(root, "tree")]);
+  gap();
+
+  // Written, made, and removed: each told by the watch, so the gap after them has nothing to add.
+  writeFileSync(join(root, "tree/7"), "1");
+  writeFileSync(join(root, "tree/new"), "0");
+  rmSync(join(root, "tree/8"));
+  kernel.reads = 0;
+  for (const name of ["7", "new", "8"]) kernel.open.get(join(root, "tree"))!("change", name);
+  // The path itself, and the tree's own identity.
+  expect(kernel.reads).toBe(6);
+  expect(notify).toHaveBeenCalledTimes(3);
+  gap();
+  expect(notify).toHaveBeenCalledTimes(3);
 });
 
 it("follows a directory that appeared, or was replaced, inside a gap", () => {

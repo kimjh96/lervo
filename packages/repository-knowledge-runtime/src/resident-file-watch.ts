@@ -17,24 +17,71 @@ function directoryIdentity(directory: string): string | null {
   }
 }
 
-/** What a path is now, so that two readings tell whether it changed in between. */
+/**
+ * What a path is now, so that two readings tell whether it changed in between. A directory is only
+ * its identity: its times move with each entry, and the entries are read themselves.
+ */
 function pathMark(path: string): string {
   try {
     const stats = statSync(path, { bigint: true });
+    if (stats.isDirectory()) return `${stats.ino}`;
     return `${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code ?? "unreadable";
   }
 }
 
-/** What `names` in a directory are now, or, for a tree, every path below it. */
-function directoryMark(directory: string, names: ReadonlySet<string> | null): string {
-  try {
-    const watched =
-      names ?? readdirSync(directory, { recursive: true, encoding: "utf8" }).toSorted();
-    return [...watched].map((name) => `${name}\0${pathMark(join(directory, name))}`).join("\n");
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code ?? "unreadable";
+const ABSENT = "ENOENT";
+
+/** What the watched paths of one directory were at the last notice. */
+class KnownPaths {
+  private marks: Map<string, string>;
+
+  constructor(
+    private readonly directory: string,
+    /** The names watched in it, or null for every path below it. */
+    private readonly names: ReadonlySet<string> | null,
+  ) {
+    this.marks = this.read();
+  }
+
+  /** Takes in one change the watch delivered. It reads that path alone, however large the tree. */
+  delivered(name: string | null): void {
+    if (name === null) {
+      this.marks = this.read();
+      return;
+    }
+    const mark = pathMark(join(this.directory, name));
+    if (mark === ABSENT) this.marks.delete(name);
+    else this.marks.set(name, mark);
+  }
+
+  /** Whether anything differs. It reads every path, because a gap does not say what it hid. */
+  changed(): boolean {
+    const before = this.marks;
+    this.marks = this.read();
+    return (
+      before.size !== this.marks.size ||
+      [...this.marks].some(([name, mark]) => before.get(name) !== mark)
+    );
+  }
+
+  private read(): Map<string, string> {
+    const marks = new Map<string, string>();
+    for (const name of this.names ?? this.below()) {
+      const mark = pathMark(join(this.directory, name));
+      if (mark !== ABSENT) marks.set(name, mark);
+    }
+    return marks;
+  }
+
+  private below(): string[] {
+    try {
+      return readdirSync(this.directory, { recursive: true, encoding: "utf8" });
+    } catch {
+      // Gone or closed: every path it had is missing now, which `changed` tells.
+      return [];
+    }
   }
 }
 
@@ -125,19 +172,16 @@ export function watchFiles(
   // Watches `directory`, or the nearest ancestor that exists for the next directory on the way.
   const arm = (directory: string, names: Set<string> | null, appeared: boolean): boolean => {
     // Read before the watch opens, so a change while it opens is found after the gap.
-    let known = directoryMark(directory, names);
+    const known = new KnownPaths(directory, names);
     const target = open(
       directory,
       (name) => {
         if (names !== null && name !== null && !names.has(name)) return;
-        known = directoryMark(directory, names);
+        known.delivered(name);
         notify();
       },
       () => {
-        const now = directoryMark(directory, names);
-        if (now === known) return;
-        known = now;
-        notify();
+        if (known.changed()) notify();
       },
       recursiveDirectories.has(directory),
       () => {
