@@ -24,7 +24,8 @@ const UNWRITTEN: &str = "late_lines_unwritten";
 /// A call brought more lines than one call may.
 const TOO_MANY: &str = "late_lines_too_many";
 
-/// Where a late line's place was as it went in, or that it left the list before that.
+/// Where a late line's place was as it went in, that a row beside it left and let it in, or that it
+/// left the list before that.
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Went {
@@ -33,6 +34,7 @@ enum Went {
     End,
     Jump,
     Unseen,
+    Parted,
     Gone,
 }
 

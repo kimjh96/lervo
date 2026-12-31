@@ -54,6 +54,15 @@ fn writes_what_is_missing_then_each_late_line_then_the_count() -> Result<(), Str
 }
 
 #[test]
+fn takes_every_way_in_the_interface_tells() {
+    for went in ["above", "below", "end", "jump", "unseen", "parted", "gone"] {
+        let mut line = late();
+        line["went"] = json!(went);
+        assert!(read_line(line).is_ok(), "{went}");
+    }
+}
+
+#[test]
 fn refuses_words_and_any_way_in_it_does_not_know() {
     for (field, value) in [("text", json!("hello")), ("went", json!("hello"))] {
         let mut line = late();

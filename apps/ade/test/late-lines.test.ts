@@ -87,6 +87,18 @@ describe("the record of late lines", () => {
     });
   });
 
+  it("records a line that waited as parted when a row beside it leaves the list", () => {
+    // The row before it, the row after it, every row after it, and every row before it.
+    for (const left of [["b"], ["c"], ["c", "d"], ["a", "b"]]) {
+      const { waiting, lines, at, take } = opened();
+      waiting.stands(new Set(["b", "c"]));
+      take(1, "a", "b", "x", "c", "d");
+      const rows = ["a", "b", "x", "c", "d"].filter((row) => !left.includes(row));
+      expect(take(5, ...rows).late).toMatchObject([{ waitedMs: 4, went: "parted" }]);
+      expect(lines.end(at(9)).late).toEqual([]);
+    }
+  });
+
   it("counts anew after each hundred lines", () => {
     const { lines, at, take } = opened();
     const more = Array.from({ length: 100 }, (_, index) => `n${String(index)}`);

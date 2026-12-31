@@ -1,5 +1,5 @@
 import type { LateLine, LinesCounted } from "../../../ports";
-import type { LineStep, WentIn } from "./waiting-lines";
+import type { LineStep } from "./waiting-lines";
 
 /** How many lines come before their count is recorded, so an app that is killed loses fewer. */
 const COUNTED_AT = 100;
@@ -48,6 +48,7 @@ export class LateLines {
     for (const { row, went } of steps) {
       const waited = this.waiting.get(row);
       if (waited !== undefined) {
+        if (went === "last" || went === "waits") continue; // It is not in yet.
         this.waiting.delete(row);
         late.push(entry(waited, went, now));
         continue;
@@ -79,7 +80,6 @@ export class LateLines {
   }
 }
 
-function entry({ since, ...came }: Waiting, went: WentIn, now: number): LateLine {
-  if (went === "last" || went === "waits") throw new Error("a line in the list went in once");
+function entry({ since, ...came }: Waiting, went: LateLine["went"], now: number): LateLine {
   return { ...came, waitedMs: Math.round(now - since), went };
 }

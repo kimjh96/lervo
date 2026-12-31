@@ -13,8 +13,11 @@ export interface LateLine {
   readonly own: boolean;
   /** How long it waited for its place to leave the view; 0 for one that went in at once. */
   readonly waitedMs: number;
-  /** Where its place was as it went in, or that it left the list before that. */
-  readonly went: "above" | "below" | "end" | "jump" | "unseen" | "gone";
+  /**
+   * Where its place was as it went in; that a row it waited beside left the list, which let it in;
+   * or that it left the list itself before that.
+   */
+  readonly went: "above" | "below" | "end" | "jump" | "unseen" | "parted" | "gone";
 }
 
 /** How many lines came into open conversations since the last count, the late ones included. */

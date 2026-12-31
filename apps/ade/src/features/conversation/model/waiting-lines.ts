@@ -13,10 +13,12 @@ const NONE: ReadonlySet<string> = new Set();
  * How a line went into a list that already stood: `last`, after every other line. Any other came
  * late, between two lines. Then it `waits`, or it went in where its place was above or below the
  * view, as the reader stood at the end, or by a jump there. `unseen` is a place that cannot be told
- * from the view, since no row's edge is in it. A line that waited can also leave the list first
+ * from the view, since no row's edge is in it. A line that waited goes in as `parted` when a row it
+ * waited beside leaves the list, wherever the reader stands. It can also leave the list first
  * (`gone`), as when the conversation is read anew.
  */
-export type WentIn = "last" | "waits" | "above" | "below" | "end" | "jump" | "unseen" | "gone";
+export type WentIn = "last" | "waits" | WentInLate;
+type WentInLate = "above" | "below" | "end" | "jump" | "unseen" | "parted" | "gone";
 
 /** One such step of a line, by its row's name. */
 export interface LineStep {
@@ -65,6 +67,8 @@ export class WaitingLines {
   } {
     const stood = new Map(this.listed.map((row, at) => [row, at]));
     const waiting = new Map<string, readonly string[]>();
+    /** How each line that waited goes in now, where the rows on both sides of it still stand. */
+    const ways = new Map<string, WentIn>();
     let before: number | undefined;
     let fresh: string[] = [];
     for (const row of rows) {
@@ -80,18 +84,21 @@ export class WaitingLines {
         if (read) for (const line of fresh) waiting.set(line, opens);
         const went = read ? "waits" : this.wayIn(at);
         for (const line of fresh)
-          if (!read || !this.waiting.has(line)) this.done.push({ row: line, went });
+          if (this.waiting.has(line)) ways.set(line, went);
+          else this.done.push({ row: line, went });
       }
       before = at;
       fresh = [];
     }
-    if (before !== undefined) for (const row of fresh) this.done.push({ row, went: "last" });
+    if (before !== undefined)
+      for (const row of fresh) if (!this.waiting.has(row)) this.done.push({ row, went: "last" });
     if (this.waiting.size > 0) {
       const here = new Set(rows);
       for (const row of this.waiting.keys())
         if (!here.has(row)) this.done.push({ row, went: "gone" });
     }
     const wentIn = rows.filter((row) => this.waiting.has(row) && !waiting.has(row));
+    for (const row of wentIn) this.done.push({ row, went: ways.get(row) ?? "parted" });
     if (wentIn.length > 0)
       this.entered = this.place === "end" && !this.jumps ? new Set(wentIn) : NONE;
     this.waiting = waiting;
