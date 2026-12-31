@@ -327,6 +327,8 @@ Git's answer is now kept in the checkout's Git directory, for exactly the inputs
 | `work list`           | 370 / 536 ms  | 310 / 421 ms  | 339 / 365 ms | 308 / 338 ms |
 | `knowledge rules`     | 306 / 474 ms  | 254 / 439 ms  | 341 / 375 ms | 282 / 305 ms |
 
+A shorter run a few minutes later, 16 rounds at a load average of 34 to 47, was slower with both releases: for 0.111.9 the median was 603 ms for `recall`, 451 ms for `show`, 1,077 ms for `work list`, and 1,146 ms for `knowledge rules`, and the slowest run of all but `show` took longer than 1 s. So these commands do not always meet the target of 1 s; `pli_efc6ae6be28311d7396763f8` measures them over a day.
+
 The releases differ in other changes too, so the table alone does not say how much each one saved. Two builds of the change's first commit and the revision before it, which differed in nothing else, ran the same way earlier that day. The median CPU time fell by 35 ms for `recall`, 38 ms for `show`, 27 ms for `work list`, and 11 ms for `knowledge rules`. A change of the repository's shared `config`, such as a new branch that tracks another, makes each checkout ask Git once more; that file changed twice in 25 minutes of work by several agents.
 
 Two other costs were tried on copies of 0.111.8 and stay:
@@ -428,15 +430,20 @@ The first recall of an agent opens its texts once to learn their words. On the c
 
 The median CPU time was 375 to 411 ms with 0.111.7 and 224 to 246 ms with 0.111.8, on the clone and on the live store alike. Both releases gave equal answers in all 132 rounds. `recall` met the target of 1 s in the first set and missed it in the other two.
 
-Release 0.111.9 also keeps [Git's answer for the next process](#gits-answer-for-the-next-process). Later the same day it ran in turns with 0.111.8 in the same way, again 44 rounds a set:
+Release 0.111.9 also keeps [Git's answer for the next process](#gits-answer-for-the-next-process). Later the same day it ran in turns with 0.111.8 in the same way, again 44 rounds a set. The first three sets were taken within two minutes, and an independent review took the other three 3 to 9 minutes later:
 
-| Load average | 0.111.8, clone | 0.111.9, clone | 0.111.9, live store |
-| ------------ | -------------- | -------------- | ------------------- |
-| 39 to 50     | 230 / 336 ms   | 194 / 288 ms   | 191 / 224 ms        |
-| 35 to 39     | 262 / 401 ms   | 204 / 312 ms   | 198 / 317 ms        |
-| 32 to 36     | 234 / 333 ms   | 194 / 246 ms   | 194 / 260 ms        |
+| Started | Load average | 0.111.8, clone | 0.111.9, clone | 0.111.9, live store |
+| ------- | ------------ | -------------- | -------------- | ------------------- |
+| 20:19   | 39 to 50     | 230 / 336 ms   | 194 / 288 ms   | 191 / 224 ms        |
+| 20:20   | 35 to 39     | 262 / 401 ms   | 204 / 312 ms   | 198 / 317 ms        |
+| 20:20   | 32 to 36     | 234 / 333 ms   | 194 / 246 ms   | 194 / 260 ms        |
+| 20:24   | 23 to 31     | 618 / 958 ms   | 567 / 915 ms   | 553 / 998 ms        |
+| 20:28   | 31 to 36     | 507 / 811 ms   | 411 / 799 ms   | 378 / 723 ms        |
+| 20:30   | 29 to 32     | 393 / 663 ms   | 345 / 623 ms   | 303 / 590 ms        |
 
-The median CPU time was 220 to 228 ms with 0.111.8 and 189 to 197 ms with 0.111.9. The answers were equal in all 132 rounds. The p95 of 0.111.9 was at most 317 ms, and its slowest run took 527 ms, so `recall` meets the target of 1 s at these loads. 0.111.8 met it in these sets too, although it had missed it in two of the three sets above, one of them at a load average of 41 to 54. So the new release takes less time in the same rounds, but these sets do not show that it is what brought the p95 under 1 s, and the load average alone does not predict the wall time. Whether 0.111.9 meets the target when the host is as slow as in the earlier sets, or at a load average above 50, is unknown.
+The median CPU time was 220 to 242 ms with 0.111.8 and 189 to 210 ms with 0.111.9. The answers were equal in all 264 rounds. On the live store the p95 of 0.111.9 was 224 to 998 ms, so each of the six sets is within the target of 1 s, one of them by 2 ms. Three of its 264 runs there took longer than 1 s, the slowest 1,326 ms. At a similar load average the p95 differed up to threefold, and the slowest set had the lowest load average, so the load average does not predict the wall time. What made the host slower in the later sets is unknown.
+
+The p95 of 0.111.8 was within the target in these sets too, although it had missed it in two of the three sets above. So the new release takes less time in the same rounds, but these sets do not show that it is what brought the p95 under 1 s. They cover 11 minutes of one evening. Whether the p95 stays within the target over a day of work, and at a load average above 50, is unknown; `pli_efc6ae6be28311d7396763f8` measures the installed commands over a day.
 
 The first recall after the rows were removed from the clone took 7.8 to 9.6 s in all and 2.3 to 2.5 s of CPU time, over 5 runs. It makes the rows of the whole store and learns the asking agent's words. The load average was 81 just after. The recall after it gave the same answer each time.
 
