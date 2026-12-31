@@ -4,7 +4,11 @@ Status: `accepted`
 Decision date: 2026-12-19
 Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a lint reads the window apart too, and only when it is asked)
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
-Related: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md), [ADR-0778](../../../execution/verification/execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md), [ADR-0544](../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md)
+Amends: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (the witness schema is 3, not 2)
+Amends: [ADR-0544](../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md) (a query's scan holds no execution evidence, so that evidence takes no share of its budget)
+Amends: [ADR-0176](../../../execution/verification/0176-bounded-verification-result-sources.md) (a query checks verification results apart from its scan, and its snapshot ID leaves them out)
+Amends: [ADR-0177](../../../execution/orchestration/0177-bounded-execution-event-sources.md) (a query's snapshot ID leaves execution events out)
+Related: [ADR-0778](../../../execution/verification/execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md)
 
 ## Context
 

@@ -9,6 +9,9 @@ Amends: [ADR-0356](../../../../operations/trace/0356-reuse-exact-terminal-knowle
 Amends: [ADR-0923](../../../../operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (a gate takes what the resident recorded)
 Amends: [ADR-1165](../../../../operations/trace/1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (the end of a declared turn no longer compares sources)
 Amends: [ADR-0776](../../../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what the first inspection of an attention report reads)
+Amends: [ADR-0544](../../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md) (the same for a lint and an inspection)
+Amends: [ADR-0176](../../../../execution/verification/0176-bounded-verification-result-sources.md) (the same for a lint and an inspection)
+Amends: [ADR-0177](../../../../execution/orchestration/0177-bounded-execution-event-sources.md) (the same for a lint and an inspection)
 Related: [ADR-0934](../0934-plan-structural-knowledge-from-the-repository-alone.md)
 Work record: `pli_27c6736b718fa04f50780eeb`
 
