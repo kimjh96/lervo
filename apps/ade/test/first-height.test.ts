@@ -1,10 +1,15 @@
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   isNewHeight,
+  judgeChange,
   judgeHeight,
 } from "../src/features/conversation/view/conversation-list/first-height";
+
+/** The rows that open their space now. */
+const opening = vi.hoisted(() => new Set<Element>());
+vi.mock("@lervo/ui", () => ({ movesItsSpace: (element: Element) => opening.has(element) }));
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
@@ -57,11 +62,35 @@ describe("a row's first height", () => {
     expect(movesReader(list, 1000 + ROOM)).toBe(false);
   });
 
+  it("never counts from the room for a row that opens its space where the reader sees it", () => {
+    const list = listAt(1000);
+    opening.add(row);
+    judgeHeight(list, row);
+    opening.clear();
+    expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
+  });
+
   it("leaves a later height to the virtualizer's own rule", () => {
     const list = listAt(1000);
     judgeHeight(list, row);
     list.itemSizeCache.set("row", 40);
     judgeHeight(list, row);
+    expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
+  });
+});
+
+describe("the height of a row that a commit changed", () => {
+  it("counts from the view's own top when the change stands over the row's words", () => {
+    const list = listAt(1000, ["row"]);
+    judgeChange(list, true);
+    expect(movesReader(list, 999)).toBe(true);
+    expect(movesReader(list, 1000)).toBe(false);
+  });
+
+  it("keeps the virtualizer's own rule for any other change", () => {
+    const list = listAt(1000, ["row"]);
+    judgeChange(list, true);
+    judgeChange(list, false);
     expect(list.shouldAdjustScrollPositionOnItemSizeChange).toBeUndefined();
   });
 });

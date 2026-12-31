@@ -18,6 +18,7 @@ import { residentLogConditions } from "./resident-log-conditions.js";
 import { recordedRefresh } from "./repository-health-refresh-record.js";
 import { residentProjectionProcess } from "./resident-projection-process.js";
 import { residentJudgmentProcess } from "./resident-judgment-process.js";
+import { slowJudgmentLine } from "./slow-judgment-line.js";
 import { slowProjectionLine } from "./slow-projection-line.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
 import {
@@ -99,7 +100,9 @@ export async function runHostKnowledgeResidentsCommand(
   const projections = residentProjectionProcess((slow) =>
     io.stderr(slowProjectionLine(slow, stamp(), conditions())),
   );
-  const judgments = residentJudgmentProcess();
+  const judgments = residentJudgmentProcess((slow) =>
+    io.stderr(slowJudgmentLine(slow, stamp(), conditions())),
+  );
   const onFailure = (root: string, error: unknown, subject: HostResidentFailureSubject) =>
     io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
   const stop = startHostKnowledgeResidents({

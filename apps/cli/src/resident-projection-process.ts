@@ -9,7 +9,7 @@ import { ResidentProcessError } from "./resident-process-error.js";
 import { receivedFailure } from "./resident-process-failure.js";
 import { projectionWorkerCall } from "./resident-projection-launch.js";
 import { PROJECTION_WORKER_FLAG, type ProjectionAnswer } from "./resident-projection-worker.js";
-import { slowProjectionWatch, type SlowProjection } from "./slow-projection-watch.js";
+import { slowRequestWatch, type SlowRequest } from "./slow-request-watch.js";
 
 /** Refreshes one repository's projections; `signal` ends the wait, not a refresh under way. */
 export type RefreshProjections = (
@@ -38,7 +38,7 @@ function startProjectionWorker(): ChildProcess {
 
 /** Starts the projection process of one resident, which hears of a refresh that holds it long. */
 export type StartResidentProjections = (
-  onSlow: (slow: SlowProjection) => void,
+  onSlow: (slow: SlowRequest) => void,
 ) => ResidentProjectionProcess;
 
 /**
@@ -46,10 +46,10 @@ export type StartResidentProjections = (
  * next one after it ended. It serves the refreshes in the order they were asked for.
  */
 export function residentProjectionProcess(
-  onSlow: (slow: SlowProjection) => void,
+  onSlow: (slow: SlowRequest) => void,
   start: () => ChildProcess = startProjectionWorker,
 ): ResidentProjectionProcess {
-  const slow = slowProjectionWatch(onSlow);
+  const slow = slowRequestWatch(onSlow);
   const worker = residentProcess<ProjectionAnswer>({
     start,
     // A refresh is not cut short, so nothing is gained by waiting for one nobody reads.

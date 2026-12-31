@@ -302,7 +302,7 @@ export async function runDocumentFreshnessCycle(input: {
     ...observationHealth(observation),
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
-    ...activePageAnswers(state.pageAnswers, ordered),
+    ...activePageAnswers(state.pageAnswers, asked),
     ...(state.turns === undefined ? {} : { turns: state.turns }),
   };
   const payload = {

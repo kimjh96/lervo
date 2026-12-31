@@ -61,6 +61,14 @@ export function repositoryKnowledgePublicationSnapshotId(
   return snapshotId;
 }
 
+/** Names the publication snapshot of a scan whose maker already knows it from kept digests. */
+export function nameRepositoryKnowledgePublication(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  snapshotId: string,
+): void {
+  namedScans.set(scan, snapshotId);
+}
+
 function publicationSnapshotId(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): string {

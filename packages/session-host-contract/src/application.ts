@@ -1,5 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts";
 
+import { RANGE_INVALID } from "./conversation.js";
 import { IMAGE_NOT_FOUND } from "./image.js";
 import { codeSchema, identifierSchema, parametersSchema } from "./primitives.js";
 
@@ -44,7 +45,7 @@ export const requestFailedMessageSchema = {
         "session_ended",
         "provider_cli_unavailable",
         "provider_login_unavailable",
-        "range_invalid",
+        RANGE_INVALID,
         "conversation_mode_unsupported",
         "conversation_index_corrupt",
         "workspace_not_found",

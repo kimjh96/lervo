@@ -172,6 +172,8 @@ export {
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
+export { transactionRoot as knowledgeMaterializationTransactionRoot } from "./materialization-journal.js";
+export { discardInterruptedKnowledgeMaterialization } from "./materialization-discard.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
@@ -372,7 +374,10 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
-export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
+export {
+  freshnessQuestionParts,
+  type GivenUpFreshnessQuestion,
+} from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -491,7 +496,6 @@ export * from "./knowledge-stage-lint.js";
 export { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 export { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
-export { readObservedSourceText } from "./scanner-file-source.js";
 export {
   hostTerminalRuntimeDeclares,
   terminalHookRuntimeStorePath,
@@ -502,7 +506,6 @@ export {
   hostTerminalRuntimeNeedsMaterialization,
   inspectHostTerminalRuntime,
 } from "./terminal-runtime-store-health.js";
-export * from "./practice-contract.js";
 export * from "./knowledge-acknowledgement-gate.js";
 export * from "./knowledge-change-delivery.js";
 export * from "./knowledge-memory-change.js";
@@ -609,6 +612,7 @@ export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
 export * from "./work-record-lift.js";
+export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
@@ -632,7 +636,7 @@ export {
   landedRangeKey,
 } from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
-export * from "./practice-privacy.js";
+export * from "./private-text.js";
 export * from "./document-governing-index.js";
 export * from "./document-record-roots.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";

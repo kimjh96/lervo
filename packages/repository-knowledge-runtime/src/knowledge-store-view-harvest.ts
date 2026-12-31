@@ -29,7 +29,8 @@ import {
   knowledgeStoreViewGroups,
   type KnowledgeStoreViewSkipReason,
 } from "./knowledge-store-view-classify.js";
-import { committedFiles, viewChangedPaths } from "./knowledge-store-view-git.js";
+import { viewChangedPaths } from "./knowledge-store-view-files.js";
+import { committedFiles } from "./knowledge-store-view-git.js";
 import { emptyPlan, planHarvestGroup, type Planned } from "./knowledge-store-view-harvest-plan.js";
 import {
   readKnowledgeStoreViewRegistration,

@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-10-08
-Amended by: [ADR-0522](0522-reuse-ci-verification-for-identical-content.md) (verification reuse for identical content), [ADR-0564](0564-prepare-the-release-inside-the-feature-pull-request.md) (one verification covers a prepared feature pull request), [ADR-0572](../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the build job checks or generates release metadata, and the shared build carries it), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (six test shards)
-Amends: [ADR-0470](0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (CI), [ADR-0221](../../release/packaging/0221-reviewed-cli-release-preparation.md) (release workflow)
+Amended by: [ADR-0522](0522-reuse-ci-verification-for-identical-content.md) (verification reuse for identical content), [ADR-0564](0564-prepare-the-release-inside-the-feature-pull-request.md) (one verification covers a prepared feature pull request), [ADR-0572](../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the build job checks or generates release metadata, and the shared build carries it), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (six test shards), [ADR-1162](merge-admission/1162-verify-the-distribution-before-a-release-candidate-exists.md) (every run whose pass reaches `main` checks the distribution, pending intent or not)
+Amends: [ADR-0470](0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (CI), [ADR-0221](../../release/packaging/0221-reviewed-cli-release-preparation.md) (release workflow), [ADR-0085](../../distribution/0085-installed-cli-smoke-boundary.md) (`smoke:built-cli` uses the shared build instead of building the workspace), [ADR-0223](../../release/packaging/0223-base-bound-cli-release-completion.md) (release preparation keeps the completion inspection and drops the nested `pnpm check`)
 
 ## Context and authority
 
@@ -21,7 +21,7 @@ Explicit dispatch and daily audit force full coverage: minimum-Node typechecking
 
 The `CI verification (lervo-ci-v1)` job runs after all required results are available, including after failure. Its version-1 receipt names the contract `lervo-ci-v1`, exact revision, workflow-run ID, coverage, aggregate disposition, and job results. `passed` requires the plan, quality, and every required job to succeed. `failed`, cancelled jobs, missing coverage, and unknown results block consequential release effects. Documentation-only success never claims a full test run.
 
-Distribution smoke checks use the shared build on dispatch, daily audit, and full main pushes and pull requests without pending release intent. They retain attestation, built CLI/Hub/Node, standalone distributions, packed-consumer, isolated-registry, and knowledge-lint checks. Code changes with pending intent receive full tests and metadata checks; the prepared feature pull request, or the fallback candidate, then receives the full distribution suite.
+Distribution smoke checks use the shared build on dispatch, daily audit, and every full run whose pass reaches `main` (ADR-1162). They retain attestation, built CLI/Hub/Node, standalone distributions, packed-consumer, isolated-registry, and knowledge-lint checks. A pull request that a landing verifies again leaves them to the landing. The prepared feature pull request, or the fallback candidate, receives them for its prepared bytes.
 
 ### Exact build transfer
 

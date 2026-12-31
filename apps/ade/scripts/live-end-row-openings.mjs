@@ -1,19 +1,23 @@
-// How one row opens at the live end of the main area harness: a tool line, a reply, a message, and a
-// reply that began without words, each held at set moments of its entrance, and a reply whose row
+// How one row opens at the live end of the main area harness: a tool line, a reply, a message, a
+// reply that began without words, and one that a starting session brings, each held at set moments of its entrance, and a reply whose row
 // grows taller while it opens. The rows before it rise by its height at each moment, so its space
-// opens with it. What a run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
+// opens with it. A row that arrives under a reader who stands above the end opens its space the same
+// way, and their rows stay; one that joins among the rows in view is `late-line-checks.mjs`'s. What a
+// run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { DOWN_TOLERANCE, ROWS } from "./live-end-arrivals.mjs";
 import { settle } from "./page-settle.mjs";
 
+const LOG = '[role="log"]';
 /** Where in its entrance an arriving row is held, as parts of the entrance's time. */
 const HELD_AT = [0, 0.25, 0.5, 1];
 
 /**
  * What brings each row, by what arrives: a provider opens a reply before its first words, and the
- * reply arrives with them (pli_e47fb490).
+ * reply arrives with them (pli_e47fb490). The first words of a session that starts land with the
+ * page its attach reads: one took its whole 422 px in one frame (pli_a08152fd).
  */
 const ARRIVES = {
   tool: [["arrive", "tool", 10_000]],
@@ -23,6 +27,7 @@ const ARRIVES = {
     ["arrive", "wordless", 10_000],
     ["grow", 10_000],
   ],
+  "reply that comes as its agent's session starts": [["startSession", 10_000]],
 };
 
 /**
@@ -94,6 +99,34 @@ export function openedTheirSpace(name, { early, moves, held }) {
       Math.abs(rose - height) <= DOWN_TOLERANCE,
       `${told}: the rows rose by another height than the row's`,
     );
+}
+
+/** How far above the end a reader stands and still has the newest rows in view, in px. */
+const JUST_ABOVE_PX = [5, 24, 60];
+/** How far above it they stand further up, in px. */
+const READS_ABOVE_PX = 150;
+
+/** Takes the reader up from the end by the wheel. */
+async function readAbove(page) {
+  const log = await page.locator(LOG).boundingBox();
+  await page.mouse.move(log.x + log.width / 2, log.y + log.height / 3);
+  await page.mouse.wheel(0, -READS_ABOVE_PX);
+  await settle(page);
+}
+
+/** Asserts of what `holdArrival` answered that the row opened its space under rows that stayed. */
+function openedBelow(name, { moves, held }) {
+  const told = `${name}: ${JSON.stringify(held)}`;
+  assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+  const [start, , half, end] = held;
+  assert.ok(end.height > 20, `${told}: the row is too low to judge`);
+  assert.ok(start.height <= DOWN_TOLERANCE, `${told}: the row took its space at once`);
+  assert.ok(
+    half.height > DOWN_TOLERANCE && half.height < end.height - DOWN_TOLERANCE,
+    `${told}: the row was not on its way halfway through`,
+  );
+  for (const { rose } of held)
+    assert.ok(Math.abs(rose) <= DOWN_TOLERANCE, `${told}: the rows being read moved`);
 }
 
 /**
@@ -195,6 +228,35 @@ export const rowOpeningChecks = (theme, open) => [
     async (page) => {
       await open(page);
       openedTheirSpace(`${theme}, ${kind}`, await holdArrival(page, calls));
+    },
+  ]),
+  ...["tool", "reply"].map((kind) => [
+    `a ${kind} that arrives under a reader above the live end opens its space and moves no row, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await readAbove(page);
+      openedBelow(`${theme}, ${kind}`, await holdArrival(page, ARRIVES[kind]));
+    },
+  ]),
+  [
+    `a second agent's first words under a reader above the live end open their space and move no row, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate(() => globalThis.__mainArea.nameAgents());
+      await settle(page);
+      await readAbove(page);
+      // Every row said before took its speaker's name as they came, and the rows being read went
+      // 102 to 136 px down (Orin, pli_5dccd96e).
+      openedBelow(theme, await holdArrival(page, [["join", 10_000, true]]));
+    },
+  ],
+  ...JUST_ABOVE_PX.map((up) => [
+    `a reply that arrives ${up} px below what is read opens its space and moves nothing, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.locator(LOG).evaluate((log, px) => log.scrollBy(0, -px), up);
+      await settle(page);
+      openedBelow(`${theme}, ${up} px`, await holdArrival(page, ARRIVES.reply));
     },
   ]),
   ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [

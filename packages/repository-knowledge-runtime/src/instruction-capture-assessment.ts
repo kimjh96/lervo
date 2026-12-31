@@ -10,8 +10,6 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   instructionCaptureAssessmentInstruction,
   instructionCaptureRequest,
-  canonicalJson,
-  sanitizePracticeText,
   type InstructionCaptureRequestInput,
 } from "@lervo/repository-knowledge";
 import {
@@ -335,7 +333,6 @@ export interface InstructionCaptureAssessmentInputs {
   request: InstructionCaptureRequestInput;
   catalogEntries: CatalogEntries;
   sourceRevision: string;
-  validatePrecedingWork?(): Promise<boolean>;
 }
 
 /**
@@ -363,17 +360,7 @@ export async function assessInstructionCapture(input: {
         catalogEntries: prepared.catalogEntries,
         sourceRevision: prepared.sourceRevision,
         async request() {
-          const captureInput = { ...prepared.request };
-          if (
-            prepared.validatePrecedingWork &&
-            !(await prepared.validatePrecedingWork().catch(() => false))
-          )
-            delete captureInput.precedingWork;
-          if (captureInput.precedingWork !== undefined) {
-            const serialized = canonicalJson(captureInput.precedingWork);
-            if (sanitizePracticeText(serialized) !== serialized) delete captureInput.precedingWork;
-          }
-          return instructionCaptureRequest(captureInput);
+          return instructionCaptureRequest(prepared.request);
         },
       };
     },

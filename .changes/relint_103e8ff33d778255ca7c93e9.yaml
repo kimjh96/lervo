@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_103e8ff33d778255ca7c93e9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The bounds of 4,096 kept document answers and 256 files cited by one answer have named constants; what the reader and the writer do is unchanged."

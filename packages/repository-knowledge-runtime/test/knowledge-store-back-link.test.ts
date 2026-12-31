@@ -1,6 +1,6 @@
 // The back-link step against a real knowledge store: the view it writes in is a worktree of its
 // own under the checkout, so what belongs to the checkout and what belongs to the view differ.
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -26,12 +26,14 @@ import {
   retireKnowledgeStoreView,
   syncedKnowledgeStoreView,
 } from "../src/knowledge-store-view-convergence.js";
+import { knowledgeStoreViewLocation } from "../src/knowledge-store-view-location.js";
 import { isolateKnowledgeStoreState, storeRepository } from "./knowledge-store-checkout-fixture.js";
 import { FakeForge, git, write } from "./knowledge-store-migration-fixture.js";
 
 vi.mock("../src/instruction-capture-assessment.js", async (original) =>
   (await import("./decision-comparison-model.js")).scriptedAssessment(original),
 );
+import { breakWriteRecord, stopAWrite } from "./knowledge-store-view-fixture.js";
 
 isolateKnowledgeStoreState();
 
@@ -173,18 +175,28 @@ describe("back links written in the view of a real knowledge store (ADR-0852 sec
     },
   );
 
+  /** Leaves the record of a stopped write that nothing can read, so the view's files go back. */
+  const breakAWrite = async (root: string) => {
+    const { viewRoot } = knowledgeStoreViewLocation(await realpath(root));
+    await stopAWrite(viewRoot, null);
+    await breakWriteRecord(viewRoot);
+  };
+
   it.each([
-    { kind: "declared", header: "Amends: [ADR-0001](0001-wait.md)\n" },
-    { kind: "compared", header: "" },
+    { kind: "declared", header: "Amends: [ADR-0001](0001-wait.md)\n", lost: "was removed" },
+    { kind: "compared", header: "", lost: "was removed" },
+    { kind: "declared", header: "Amends: [ADR-0001](0001-wait.md)\n", lost: "went back" },
+    { kind: "compared", header: "", lost: "went back" },
   ])(
-    "writes a $kind line again when the view was removed before its harvest",
+    "writes a $kind line again when the view $lost before its harvest",
     { timeout: 120_000 },
-    async ({ kind, header }) => {
+    async ({ kind, header, lost }) => {
       const r = await movedRepository(header);
       try {
         if (kind === "compared") await r.compare();
         expect(await r.step()).toEqual(APPLIED);
-        await retireKnowledgeStoreView(r.root);
+        if (lost === "was removed") await retireKnowledgeStoreView(r.root);
+        else await breakAWrite(r.root);
 
         expect(await r.step()).toEqual(APPLIED);
         expect(await r.olderInView()).toContain(LINE);

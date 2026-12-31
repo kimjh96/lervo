@@ -8,11 +8,13 @@ import {
   type HandedWaitKind,
   sameParty,
   waitingFor,
+  wentUp,
   workOf,
   type WorkAgent,
   type WorkLedger,
   type WorkRecord,
 } from "@lervo/repository-knowledge";
+import { messageText } from "@lervo/message-catalog";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
 import { problemStandingText, type ProblemStanding } from "./work-problem-reason.js";
@@ -145,6 +147,13 @@ export function waitHint(
   if (record.with.kind === "agent" && !sameParty(record.with, agent))
     return `with ${record.with.agentId}`;
   return record.result === null ? "waits for work under it" : "its result is under review";
+}
+
+/** The hint for the agent's own work that went one step up: its worker may still finish it (ADR-1160). */
+export function wentUpHint(record: WorkRecord, agent: WorkAgent, state: string): string {
+  return wentUp(record) && sameParty(record.worker, agent)
+    ? messageText("work.wentUp", { state })
+    : state;
 }
 
 /** Why a record waits for the owner, with what it asks when `questions` holds it. */

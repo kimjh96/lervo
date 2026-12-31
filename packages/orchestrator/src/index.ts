@@ -17,6 +17,10 @@ export * from "./repository-snapshot.js";
 export * from "./repository-snapshot-cache.js";
 export * from "./repository-snapshot-file-cache.js";
 export {
+  sameRepositoryMoment,
+  type CapturedRepositorySnapshot,
+} from "./repository-snapshot-writes.js";
+export {
   gitCheckedOutBranchFromFiles,
   gitHeadFromFiles,
   gitMergeHeadsFromFiles,

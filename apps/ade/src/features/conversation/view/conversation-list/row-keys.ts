@@ -1,5 +1,7 @@
 import { useCallback } from "react";
 
+import { rowOf, type WindowItem } from "../../model/row-names";
+
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
 
@@ -10,15 +12,15 @@ const FIRST_ROW = "first-row";
  * way.
  */
 export function useRowKeys(
-  shown: readonly { readonly itemId: string }[],
+  shown: readonly WindowItem[],
   startsConversation: boolean,
   sentRows: ReadonlyMap<string, string>,
 ): (index: number) => string | number {
   return useCallback(
     (index: number) => {
       if (index === 0 && startsConversation) return FIRST_ROW;
-      const itemId = shown[index]?.itemId;
-      return itemId === undefined ? index : (sentRows.get(itemId) ?? itemId);
+      const item = shown[index];
+      return item === undefined ? index : (sentRows.get(item.itemId) ?? rowOf(item));
     },
     [shown, startsConversation, sentRows],
   );

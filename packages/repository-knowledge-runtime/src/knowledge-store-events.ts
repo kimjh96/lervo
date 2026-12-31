@@ -95,34 +95,6 @@ export function recordKnowledgeStoreEvent(
 }
 
 /**
- * Records that a derived write was refused before it reached the writer, such as a learned skill
- * whose name a user-owned repository skill already takes (`skill_name_taken`). The request ID
- * names the attempt, so recording it again is the same event.
- */
-export function recordKnowledgeWriteFailure(
-  storage: KnowledgeStoreStorage,
-  input: {
-    requestId: string;
-    origin: "owner" | "lervo";
-    failureCode: "skill_name_taken" | "content_invalid";
-    retryable: boolean;
-  },
-  now: Date = new Date(),
-): string {
-  requireWritable(storage);
-  return appendKnowledgeStoreEvent(
-    storage,
-    "knowledge.write.failed",
-    {
-      projectId: storage.manifest.projectId,
-      ...input,
-      occurredAt: now.toISOString(),
-    },
-    { requestId: input.requestId, failureCode: input.failureCode },
-  );
-}
-
-/**
  * Records an event a published version should have carried and does not, such as one a write
  * before versions carried their events left out. A version publishes its events with it now.
  */

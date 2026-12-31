@@ -98,9 +98,10 @@ export function speakers(root: Root, intl: IntlShape): { row: string; speaks: bo
                 measure={unmeasured}
                 marks={rowMarks(items, index, NONE)}
                 arrived={false}
-                live={false}
+                opens={false}
+                lineOpens={false}
                 reads={rowReads(item, TIMELINE, NONE, NONE_HELD, ASKS_NOTHING)}
-                history=""
+                history={0}
                 queued={false}
                 leads={false}
                 lead={undefined}

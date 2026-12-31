@@ -25,15 +25,26 @@ import {
 } from "./freshness-generation.js";
 import { freshnessPagedExplanation } from "./freshness-request-pages.js";
 import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
+import { freshnessQuestionRequests } from "./freshness-turns.js";
 
 /**
  * ADR-0751: a request no call is made for. `freshness_request_over_budget`: the request, with its
  * document windowed and its evidence shrunk, is still estimated over the candidate's budget.
  * `freshness_evidence_truncated`: the evidence was cut to fit, and the finding has no missing
  * reference, so the call could answer `no_change_needed`, which truncated evidence never settles.
+ * ADR-1164: `freshness_question_over_turns`: the question needs more requests than its document's
+ * turns pay (`freshnessQuestionRequests`); one over fewer parts is asked in its place.
  */
-export type FreshnessRequestDeferral =
-  "freshness_request_over_budget" | "freshness_evidence_truncated";
+const FRESHNESS_REQUEST_DEFERRALS = [
+  "freshness_request_over_budget",
+  "freshness_evidence_truncated",
+  "freshness_question_over_turns",
+] as const;
+export type FreshnessRequestDeferral = (typeof FRESHNESS_REQUEST_DEFERRALS)[number];
+
+/** Whether `reason` says that whole evidence was read and its request was not sent. */
+export const isFreshnessRequestDeferral = (reason: string): reason is FreshnessRequestDeferral =>
+  FRESHNESS_REQUEST_DEFERRALS.some((deferral) => deferral === reason);
 
 export type FreshnessFindingOutcome =
   /**
@@ -87,15 +98,25 @@ function askedHash(bundle: FreshnessEvidenceBundleV1): string {
   return sha256(freshnessBundleBytes(asked));
 }
 
+interface FreshnessRequestSize {
+  /** The estimate of the largest request. */
+  estimatedTokens: number;
+  /** How many requests the question is asked over. */
+  requests: number;
+  /** How many parts it can be asked in (`freshnessQuestionParts`). */
+  parts: number;
+}
+
 /** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
 function freshnessRequestDeferral(
   bundle: FreshnessEvidenceBundleV1,
-  estimatedTokens: number,
-  maximumTokens: number,
+  { estimatedTokens, requests, parts }: FreshnessRequestSize,
+  policy: DocumentFreshnessPolicy,
 ): FreshnessRequestDeferral | null {
-  if (estimatedTokens > maximumTokens) return "freshness_request_over_budget";
+  if (estimatedTokens > policy.maximumTokensPerCandidate) return "freshness_request_over_budget";
   if (bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0)
     return "freshness_evidence_truncated";
+  if (requests > freshnessQuestionRequests(policy, parts)) return "freshness_question_over_turns";
   return null;
 }
 
@@ -105,15 +126,16 @@ function freshnessRequestDeferral(
  * no answer to it could settle. A finding today's budget cannot pay one request for is skipped
  * until a later cycle; pages beyond what it pays wait for a later day (ADR-0791).
  */
-export async function admitRequest(input: {
-  root: string;
-  bundle: FreshnessEvidenceBundleV1;
-  dependencies: FreshnessDependencyCapture;
-  receiptHash: string;
-  estimatedTokens: number;
-  policy: DocumentFreshnessPolicy;
-  tokensAvailable: number;
-}): Promise<
+export async function admitRequest(
+  input: {
+    root: string;
+    bundle: FreshnessEvidenceBundleV1;
+    dependencies: FreshnessDependencyCapture;
+    receiptHash: string;
+    policy: DocumentFreshnessPolicy;
+    tokensAvailable: number;
+  } & FreshnessRequestSize,
+): Promise<
   { withheld: FreshnessFindingOutcome } | { dependencyWitness: DocumentFreshnessDependencyWitness }
 > {
   const { bundle, dependencies, receiptHash, policy } = input;
@@ -149,11 +171,7 @@ export async function admitRequest(input: {
     return withheld("freshness_evidence_unavailable", null, [dependencies.gap]);
   const drift = await freshnessDependencyDrift(input.root, dependencies.witness);
   if (drift.length > 0) return withheld("freshness_evidence_unavailable", null, drift);
-  const unsent = freshnessRequestDeferral(
-    bundle,
-    input.estimatedTokens,
-    policy.maximumTokensPerCandidate,
-  );
+  const unsent = freshnessRequestDeferral(bundle, input, policy);
   if (unsent !== null) return withheld(unsent);
   // ADR-0791: pages today cannot pay wait for a later day, so one page is all a call needs today.
   if (policy.maximumTokensPerCandidate > input.tokensAvailable)

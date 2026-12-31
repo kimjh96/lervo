@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (which checkouts are looked at, what a first look judges, and what the report counts), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
-Related: [ADR-0913](../../../execution/grounding/0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (the notes this reads), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), [ADR-1123](1123-follow-a-break-of-committed-text-where-its-agent-went.md), pli_1448c8b201e713e183b3ea38, pli_660604cbffeebdba0fcff110
+Related: [ADR-0913](../../../execution/grounding/0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (the notes this reads, which now say where a call was to commit), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), [ADR-1123](1123-follow-a-break-of-committed-text-where-its-agent-went.md), pli_1448c8b201e713e183b3ea38, pli_660604cbffeebdba0fcff110
 
 ## Context
 
@@ -24,13 +24,14 @@ Commits of checkouts that were removed are not in the table: Git still names 7 a
 ## Decision
 
 - **A turn's end also looks where the turn's calls reached.** Before each call runs, ADR-0913 already notes every checkout the call may change, such as the one a `cd` or a `git -C` names. After the answer of a `Stop`, the check of new commits runs in each of those, beside the session's own checkout and those with breaks to follow (`apps/cli/src/written-text-stop.ts`, `apps/cli/src/written-reached-checkouts.ts`). The notes of the turn before are read as well, for a command that committed after its turn had ended.
-- **A first look judges what was committed since the session reached the checkout.** The note's time comes before the command that commits. What the checkout held before it stays old, and a checkout no note names is looked at as before.
+- **A break is asked of who committed, not of who passed.** The note says whether a call was to commit in the checkout. A turn that only named a file there, or ran a program on it, still has the commits judged, but its session is not asked about their breaks. They wait for the next call that runs there, and a session that did commit there follows them from its own turn's end, whichever session's check found them. An agent writes only in its own worktree, so asking the other one would have it correct text it may not touch, and the author would never hear.
+- **A first look judges what was committed since any session reached the checkout.** The time is the earliest in the kept notes of all sessions, not only of the one that looks, so a session without a note that looks first does not make another's commits old. The note's time comes before the command that commits. What the checkout held before it stays old, and a checkout no note names is looked at as before.
 - **The report counts what no record holds.** It compares Git's log of `HEAD` in each checkout with the records, and prints the number of commits, the number of checkouts, and how many could not be read (`apps/cli/src/written-unjudged-commits.ts`, `apps/cli/src/written-break-report.ts`). It counts commits of anyone, a person's included, since Git does not say who made one. Commits a full record dropped stay in that record's own count.
 - No tool call waits longer, and nothing new is kept.
 
 ## Failure meaning
 
-- Notes that cannot be read add no checkout to a turn's end, and the hook's error output says `written_breaks_unsettled`. A first look that needs them ends without a record, so no commit is taken for old. Commits missed that way are in the report's count.
+- Notes that cannot be read add no checkout to a turn's end, and the hook's error output says `written_breaks_unsettled`; so it does when the breaks another check found cannot be followed. A first look that finds any session's notes unreadable, since those may name the checkout, ends without a record, so no commit is taken for old. Commits missed that way are in the report's count.
 - When Git cannot list the commits at a first look, no record is written, so the next look is again a first one.
 - When Git cannot list the checkouts, the report says that the number is unknown, with the code `written_checkouts_unlisted`. A checkout whose log cannot be read is counted as not read, never as having none.
 
@@ -48,13 +49,16 @@ A commit found this way costs the same model calls as any other judged commit. A
 
 ## Side effects and limits
 
-- A commit another agent made in a checkout this turn reached is judged for this session, and this session is asked about its breaks. ADR-0968 already has this for a shared checkout; it can now happen in more of them. How often is not known.
+- In a checkout where two sessions both stand, or both committed, either may be asked about the other's commit. ADR-0968 already has this for a shared checkout, since Git does not say which session made a commit.
+- A session that commits elsewhere through a script no call names as a commit is not asked about its breaks there. They are told to the next call that runs there; where none does, the report lists them as `undelivered`.
 - A commit made by a script in a checkout no call named, or in a directory only the shell knows, as in `cd "$X"`, is still not judged. The report counts it.
+- Notes keep the running turn and the one before, for a day. A commit older than every kept note is still old at a first look.
 - A commit made in the same second as the note may have come before it, since Git's log keeps whole seconds.
 
 ## Verification
 
-- `apps/cli/test/written-session-checkouts.test.ts`: a command commits in another worktree and no call runs there, and the turn's end judges it; a first call that comes after the commit judges that commit and not the older one; damaged notes are said.
+- `apps/cli/test/written-session-checkouts.test.ts`: a command commits in another worktree and no call runs there, and the turn's end judges it; a first call that comes after the commit judges that commit and not the older one; damaged notes are said. A session that passed and ended first is asked nothing, and the one that committed is told by its next call there, or follows the break after it left; a look by a session without notes keeps the commit new.
+- `apps/cli/test/terminal-turn-reached-checkouts.test.ts`: a commit noted apart from other calls, and the earliest note of any session.
 - `apps/cli/test/written-check.test.ts`: the first look with a note, with a Git that gives no answer, and with notes that cannot be read.
 - `apps/cli/test/written-unjudged-commits.test.ts` and `apps/cli/test/written-break-report.test.ts`: the count, a full record, a checkout at rest whose log was written anew, one that cannot be read, and the words.
 - The count from source gave 61 and 3 commits for the second and the first project from 2026-12-29T00:00Z on, the same as a separate script that read the logs.

@@ -6,7 +6,7 @@ import {
   openPlanItems,
   parseCapturedPlanItems,
   resolvePlanItemReference,
-  sanitizePracticeText,
+  withoutPrivateText,
   type OpenPlanItemContext,
   type PlanItem,
 } from "@lervo/repository-knowledge";
@@ -37,12 +37,12 @@ const PRIVATE_TITLE = "[redacted:title]";
  * never leaves the ledger without a sign.
  */
 function publicTitle(title: string): string {
-  if (sanitizePracticeText(title) === title) return title;
+  if (withoutPrivateText(title) === title) return title;
   const shown = redactDiagnosticText(title, MAXIMUM_PLAN_TITLE_LENGTH)
     .replace(HOME_FOLDER, HOME_MARK)
     .slice(0, MAXIMUM_PLAN_TITLE_LENGTH);
   const rest = shown.replace(REDACTED, "");
-  return sanitizePracticeText(rest) === rest ? shown : PRIVATE_TITLE;
+  return withoutPrivateText(rest) === rest ? shown : PRIVATE_TITLE;
 }
 
 function key(parentId: string | null, title: string): string {

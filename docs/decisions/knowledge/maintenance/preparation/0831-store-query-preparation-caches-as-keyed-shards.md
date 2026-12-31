@@ -9,6 +9,7 @@ Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-side
 Amended by: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (the stored corpus holds each publication's search text)
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (a stopped patch of the kept corpus keeps none of its readings)
 Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (one more keyed cache, `concept-files`)
+Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (two more, `kept-scan` and `kept-scan-witness`)
 
 ## Context
 

@@ -12,6 +12,7 @@ import {
 import { acquireInitializationLock } from "./coordination-initialization-lock.js";
 import {
   COORDINATION_DIRECTORY_MODE,
+  COORDINATION_HOME_DIRECTORY,
   coordinationMarkerFor,
   readCoordinationMarker,
   type CoordinationMarker,
@@ -64,7 +65,7 @@ async function coordinationRoot(repositoryRoot: string): Promise<{
     invalid("The project manifest root must equal the Git worktree root.");
   await inspectRealDirectory(commonDirectory, "Git common directory");
   return {
-    root: resolve(commonDirectory, "lervo-coordination-v1"),
+    root: resolve(commonDirectory, COORDINATION_HOME_DIRECTORY),
     storageKind: "git_common_directory",
   };
 }
