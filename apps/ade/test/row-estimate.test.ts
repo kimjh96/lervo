@@ -53,7 +53,11 @@ describe("estimatedRowHeight", () => {
 
   it("counts the words after a held answer as their closed line (ADR-0985)", () => {
     const words = { ...reply("a".repeat(2_000)), itemId: "w1" };
-    const held = { lines: new Map([["w1", 1]]), lineOf: new Map([["w1", "w1"]]) };
+    const held = {
+      lines: new Map([["w1", 1]]),
+      lineOf: new Map([["w1", "w1"]]),
+      rows: new Map([["w1", "w1"]]),
+    };
     expect(estimatedRowHeight(words, none, held)).toBe(42);
   });
 });

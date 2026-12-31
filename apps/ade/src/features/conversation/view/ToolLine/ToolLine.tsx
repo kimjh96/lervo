@@ -2,6 +2,7 @@ import type { ToolDetail } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 import { Disclosure, DisclosureCaret, Presence } from "@lervo/ui";
 
+import { rowOf } from "../../model/row-names";
 import { commandSummary } from "./command-summary";
 import { toolMessages } from "../messages";
 import shared from "../tool-lines.module.css";
@@ -30,7 +31,7 @@ function shortCommand(subject: ToolDetail["subject"]): string | undefined {
  * others. `ToolLinesProvider` keeps which lines are open.
  */
 export function ToolLine({ item }: { item: ToolItem }) {
-  const [opened, toggle] = useToolLine(item.itemId);
+  const [opened, toggle] = useToolLine(rowOf(item));
   const { tool } = item;
   const detail = tool.detail;
   const lervo = detail?.lervo;

@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useIntl } from "react-intl";
 import { FloatingCard, Presence } from "@lervo/ui";
 
+import { rowOf } from "../../model/row-names";
 import styles from "./QuestionCard.module.css";
 import { useAskedFocus } from "../question-card-focus";
 import { type QuestionCardProps, QuestionCardBody } from "../QuestionCardBody";
@@ -32,7 +33,7 @@ export function QuestionCard(props: QuestionCardProps) {
       }
     >
       {/* motion: Changing in place */}
-      <Presence contentKey={props.question.itemId} enterOnMount={false}>
+      <Presence contentKey={rowOf(props.question)} enterOnMount={false}>
         <QuestionCardBody {...props} />
       </Presence>
     </FloatingCard>
