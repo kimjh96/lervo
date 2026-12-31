@@ -461,6 +461,8 @@ export type PreparationCacheName =
   | "source-units"
   | "ranker"
   | "scan-index"
+  | "kept-scan"
+  | "kept-scan-witness"
   | "corpus"
   | "corpus-witness"
   | "patch-readings"

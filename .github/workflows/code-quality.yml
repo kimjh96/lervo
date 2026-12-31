@@ -62,7 +62,7 @@ jobs:
       testedBase: ${{ steps.merge.outputs.testedBase }}
       base: ${{ steps.plan.outputs.baseRevision }}
       commitHead: ${{ steps.plan.outputs.commitHead }}
-      distribution: ${{ steps.distribution.outputs.required }}
+      distribution: ${{ steps.plan.outputs.distribution }}
       # ADR-0800: whether the ADE jobs run inside this required check.
       ade: ${{ steps.plan.outputs.ade }}
       tree: ${{ steps.reuse.outputs.tree }}
@@ -132,23 +132,11 @@ jobs:
           # and a push to main the newest earlier main commit that passed (ADR-1044).
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-plan.mjs
-      - name: Plan distribution verification
-        id: distribution
-        shell: bash
-        run: |
-          required=false
-          if [ '${{ steps.plan.outputs.coverage }}' = full ]; then
-            # Without pending intent, a pull request is what main will reuse, so it verifies distribution too.
-            if [ '${{ github.event_name }}' = workflow_dispatch ] || [ '${{ github.event_name }}' = schedule ] || { { [ '${{ github.event_name }}' = push ] || [ '${{ github.event_name }}' = pull_request ]; } && ! compgen -G '.changes/*.yaml' > /dev/null; }; then
-              required=true
-            fi
-          fi
-          echo "required=${required}" >>"${GITHUB_OUTPUT}"
       - name: Plan reuse of identical verified content
         id: reuse
         env:
           COVERAGE: ${{ steps.plan.outputs.coverage }}
-          DISTRIBUTION_REQUIRED: ${{ steps.distribution.outputs.required }}
+          DISTRIBUTION_REQUIRED: ${{ steps.plan.outputs.distribution }}
           ADE_REQUIRED: ${{ steps.plan.outputs.ade }}
           RELEASE_METADATA: ${{ steps.plan.outputs.releaseMetadata }}
           GH_TOKEN: ${{ github.token }}

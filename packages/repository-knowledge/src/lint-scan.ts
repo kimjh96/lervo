@@ -2,7 +2,7 @@ import { documentReferenceReader, type DocumentDerivations } from "./document-de
 import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
-import { scanKeepingFileCaches } from "./scan-kept-files.js";
+import { scanFollowingChanges } from "./scan-following-changes.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { scanRepositoryKnowledge } from "./scanner.js";
@@ -41,12 +41,12 @@ export async function scanForLint(
       unstoredPreparationCaches: [],
     };
   const kept = new StoredDocumentFacts(await store.read("document-facts"));
-  const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
+  const { scan, unstoredScanCaches } = await scanFollowingChanges({
     input,
     store,
-    new RepositoryScanObservations(Date.now),
-    (path, contentHash) => kept.needsText(path, contentHash),
-  );
+    observations: new RepositoryScanObservations(Date.now),
+    needsText: (path, contentHash) => kept.needsText(path, contentHash),
+  });
   const { factsOf, snapshot } = kept.settle(scan.sources);
   const unstoredFacts = await store.write([["document-facts", snapshot]]);
   return {

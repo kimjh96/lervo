@@ -6,8 +6,8 @@ import type { FreshnessFixture } from "./freshness-fixture.js";
 import { lines, pagedFinding as openPagedFinding } from "./freshness-paged-finding.js";
 
 const fixtures: FreshnessFixture[] = [];
-const pagedFinding = (maximumTokensPerDay: number) =>
-  openPagedFinding(maximumTokensPerDay, (fixture) => void fixtures.push(fixture));
+const pagedFinding = (left: number) =>
+  openPagedFinding(left, (fixture) => void fixtures.push(fixture));
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
@@ -49,7 +49,7 @@ describe("ADR-0791 carried page answers", () => {
     "charges every earlier day's pages when a finding is carried more than once",
     { timeout: 240_000 },
     async () => {
-      // A day of 35,000 pays one page of 9,300 before the next page's 30,000 is over what is left.
+      // 35,000 tokens left pay one page of 9,300 before the next page's 30,000 is over the rest.
       const { f, firstDay, nextDay, pages, carried } = await pagedFinding(35_000);
       const days: number[] = [];
       await firstDay();

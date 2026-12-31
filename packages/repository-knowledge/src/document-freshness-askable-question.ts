@@ -1,5 +1,5 @@
 import type { DocumentFreshnessFindingV1 } from "./document-freshness-contract.js";
-import { suspicionPaths } from "./document-freshness-queued-findings.js";
+import { freshnessReasonEvidence, suspicionPaths } from "./document-freshness-queued-findings.js";
 import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 
 /**
@@ -16,22 +16,38 @@ export type GivenUpFreshnessQuestion = (
   finding: DocumentFreshnessFindingV1,
 ) => readonly string[] | null;
 
-/** The most given-up questions of one document an observation goes past. */
-const MAXIMUM_GIVEN_UP_QUESTIONS = 16;
-
 type Open = readonly QueuedDocumentFreshnessSuspicion[];
 
 /**
- * ADR-1134: `open` as one suspicion for each reason, in the same order. One change can raise many
- * reasons at once, and one of them that cannot be asked holds back no other.
+ * ADR-1134: `open` as one suspicion for each evidence its reasons bring, in the same order. One
+ * change can raise many reasons at once, and one of them that cannot be asked holds back no other.
+ * Reasons over the same evidence stay together (ADR-1164): apart, each would be asked with all of
+ * it, and one answer closes every line that names the same target. A reason that asks nothing is
+ * in no part: an answer to any other closes it, and the documents it names take room.
  */
-const byReason = (open: Open): Open =>
-  open.flatMap((item) =>
-    item.document.reasons.map((reason) => ({
+const byEvidence = (open: Open): Open =>
+  open.flatMap((item) => {
+    const parts = new Map<string, typeof item.document.reasons>();
+    for (const reason of item.document.reasons) {
+      const evidence = freshnessReasonEvidence(reason);
+      if (evidence !== null) parts.set(evidence, [...(parts.get(evidence) ?? []), reason]);
+    }
+    return [...parts.values()].map((reasons) => ({
       ...item,
-      document: { ...item.document, reasons: [reason] },
-    })),
-  );
+      document: { ...item.document, reasons },
+    }));
+  });
+
+/**
+ * ADR-1164: in how many parts a finding's question divides, by what its reasons bring. Those that
+ * ask nothing count as one, because the question can be asked without them. A question of one part,
+ * or without a suspicion, has no smaller one in its place.
+ */
+export function freshnessQuestionParts(
+  finding: Pick<DocumentFreshnessFindingV1, "suspicions">,
+): number {
+  return Math.max(1, new Set((finding.suspicions ?? []).map(freshnessReasonEvidence)).size);
+}
 
 /** The reasons left once those that name one of `paths`, or a folder above it, are out. */
 function withoutPaths(open: Open, paths: readonly string[]): Open {
@@ -44,37 +60,69 @@ function withoutPaths(open: Open, paths: readonly string[]): Open {
   );
 }
 
-/**
- * The finding over all of `open` (newest first), or over the part of it that can be asked. Of a
- * question that was given up, the reasons that name the paths it was given up for are left out;
- * when that leaves none, or no path is known, the newer half is tried. A reason that cannot be
- * asked alone is left out, with those that name the same paths, and the rest starts over. What is
- * left out stays open. When nothing can be asked, it is the finding over all of `open`.
- */
-export async function askableFinding(input: {
-  open: Open;
+interface Asking {
   findingOf(open: Open): Promise<DocumentFreshnessFindingV1>;
   givenUp: GivenUpFreshnessQuestion;
-}): Promise<DocumentFreshnessFindingV1> {
-  const whole = await input.findingOf(input.open);
-  let left = byReason(input.open);
-  let tried = left;
-  let finding = whole;
-  for (let count = 0; count < MAXIMUM_GIVEN_UP_QUESTIONS; count += 1) {
-    const paths = input.givenUp(finding);
+}
+
+/**
+ * The finding over the largest part of `open` (newest first) that was not given up: without the
+ * reasons that name the paths it was given up for, or, when that leaves none or no path is known,
+ * over the newer half. Null when one part alone was given up. "in_every_part" when a path that no
+ * reason names, such as a broken link's, keeps every part from being asked. `whole` is the finding
+ * over all of `open`, when it was read already.
+ */
+async function firstAskable(
+  open: Open,
+  { findingOf, givenUp }: Asking,
+  whole?: DocumentFreshnessFindingV1,
+): Promise<DocumentFreshnessFindingV1 | "in_every_part" | null> {
+  let tried = open;
+  let finding = whole ?? (await findingOf(tried));
+  for (;;) {
+    const paths = givenUp(finding);
     if (paths === null) return finding;
     const others = withoutPaths(tried, paths);
-    // What no reason names, such as a broken link, stands in every smaller question too.
-    if (paths.length > 0 && others.length === tried.length) return whole;
+    if (paths.length > 0 && others.length === tried.length) return "in_every_part";
     if (others.length > 0 && others.length < tried.length) tried = others;
     else if (tried.length > 1) tried = tried.slice(0, Math.ceil(tried.length / 2));
-    else {
-      const [alone] = tried;
-      left = withoutPaths(left, paths).filter((item) => item !== alone);
-      tried = left;
-    }
-    if (tried.length === 0) return whole;
-    finding = await input.findingOf(tried);
+    else return null;
+    finding = await findingOf(tried);
   }
-  return whole;
+}
+
+/** The parts not given up alone, without older ones that name the paths one was given up for. */
+async function askableAlone(open: Open, { findingOf, givenUp }: Asking): Promise<Open> {
+  const askable: Array<Open[number]> = [];
+  let left = open;
+  while (left.length > 0) {
+    const [part, ...others] = left as [Open[number], ...Open];
+    const paths = givenUp(await findingOf([part]));
+    if (paths === null) askable.push(part);
+    left = paths === null ? others : withoutPaths(others, paths);
+  }
+  return askable;
+}
+
+/**
+ * The finding over all of `open` (newest first), or over the part of it that can be asked. Once a
+ * part was given up alone, every part given up alone is left out before the rest is divided
+ * (ADR-1164), so no number of them keeps the others from being asked. What is left out stays open.
+ * When nothing can be asked, it is the finding over all of `open`.
+ */
+export async function askableFinding(
+  input: { open: Open } & Asking,
+): Promise<DocumentFreshnessFindingV1> {
+  const whole = await input.findingOf(input.open);
+  if (input.givenUp(whole) === null) return whole;
+  const parts = byEvidence(input.open);
+  if (parts.length === 0) return whole;
+  const reasons = (of: Open) => of.reduce((sum, item) => sum + item.document.reasons.length, 0);
+  const complete = reasons(parts) === reasons(input.open);
+  let found = await firstAskable(parts, input, complete ? whole : undefined);
+  if (found === null) {
+    const askable = await askableAlone(parts, input);
+    if (askable.length > 0) found = await firstAskable(askable, input);
+  }
+  return found === null || found === "in_every_part" ? whole : found;
 }

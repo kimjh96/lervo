@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (what the plans of an inspection do after an edit)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (one more keyed cache, `concept-files`)
+Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (what the scan of an inspection costs after an edit)
 Related: [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md), [ADR-0713](../../repository/layout/0713-hold-only-the-registry-file-lervo-cannot-read.md), [ADR-0583](../../repository/layout/0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md)
 Work record: `pli_a5403572`
 
@@ -75,7 +76,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 ## Limits
 
 - Known defect, not accepted: the work is not strictly constant. Each document is still put in its group and given its line of a page, each page's first line is read, and each recorded path is matched with the names of its place. The medians differ by 7 to 16 ms for 2,320 documents.
-- Known defect, not accepted: the scan looks at every file (ADR-1107), so its cost still follows the repository. `pli_60cdaa13866bfbabaf4ad207` holds the work that removes both.
+- Known defect, not accepted: the scan looks at every file ([ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md)), so its cost still follows the repository. `pli_60cdaa13866bfbabaf4ad207` holds the work that removes both.
 - With nothing edited since the last write, the answer can be "current" only after comparing every file, so the whole plan is made: 665 ms at 2,318 documents against 745 ms before (five runs each). The recorded lifecycle (ADR-0356) answers a second question about the same revision.
 - A repository whose README.md or AGENTS.md Lervo generated always makes the whole plan.
 - After going back to a release before this one, a record that `concept-files` could not be stored may show as `stopped_preparation_unread`, since that release does not know the name.

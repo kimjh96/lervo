@@ -213,6 +213,10 @@ routes:
     path: coordination/work-records/repeated-calls
     priority: 86
     description: "When an agent is called again on work it was called for: what is new to it, and what a wait it handed Lervo stands against."
+  - id: coordination.work-records.went-up
+    path: coordination/work-records/went-up
+    priority: 86
+    description: "Work that rule 2 sent one step up because its worker's turns brought nothing: who may still move or finish it."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85
