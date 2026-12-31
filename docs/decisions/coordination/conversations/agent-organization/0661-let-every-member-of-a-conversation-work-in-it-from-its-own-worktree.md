@@ -5,6 +5,7 @@ Decision date: 2026-11-28
 Amended by: [ADR-0664](0664-keep-a-working-conversation-working.md) (sessions from before this decision join again as members)
 Amended by: [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (a member gets work by record, not mention)
 Amends: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) (a joined agent reads only), [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (work inside a topic goes to a new conversation), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Participants and their sessions", [Lervo ADE coordination](../../../../specifications/execution/product-surfaces/ade-coordination.md) "Read-access participants", now "Members of a conversation"
+Amended by: [ADR-0884](../../work-records/workspace-folders/0884-look-at-every-folder-before-an-owners-removal-takes-the-first.md), [ADR-0869](../../work-records/0869-close-the-places-agents-left.md)
 Related: [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md), [ADR-0644](0644-keep-agent-coordination-in-conversations.md), [ADR-0646](team-staffing/0646-lead-conversations-with-a-product-owner.md)
 
 ## Context
