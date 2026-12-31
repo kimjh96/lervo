@@ -60,7 +60,7 @@ What each of the 361 merges since 2026-12-28 has to run, in seconds of file time
 
 ## What would have been caught
 
-**Two weeks of failures.** 5,510 Code quality runs from 2026-12-17 to 12-31, 231 with a failed test: 131 repaired by a later change, 72 that passed again unchanged, 16 of another cause, and 12 unknown. They hold 329 pairs of a run and a failed file that still exists. The script called a failure repaired only when the repair touched a file the failed test had read. So the 26 pairs left over were read one by one as well, and two of them are real and moved to the first row.
+**Two weeks of failures.** 5,510 Code quality runs from 2026-12-17 to 12-31, 231 with a failed test: 131 repaired by a later change, 72 that passed again unchanged, 16 of another cause, and 12 unknown. They hold 329 pairs of a run and a failed file that still exists. The script called a failure repaired only when the repair touched a file the failed test had read. So the 26 pairs left over were read one by one as well, and two of them are real and moved to the first row. The raw list holds 343 pairs. Left out are 8 that got no verdict and 6 whose file no longer exists, 5 of them repaired.
 
 | Verdict of the failure     | Pairs | Rerun by files read | Rerun by functions |
 | -------------------------- | ----- | ------------------- | ------------------ |
@@ -85,6 +85,10 @@ Of the 24 pairs of another or unknown cause, 16 would not rerun:
 - 5 were seen once and stay unknown: `resident-wake-fence` twice (a clock ten seconds off, a timeout), `workspace-room-running` (`EEXIST`), `source-fingerprint` (a timeout), and `checkout-kept-index` (a file rewritten within one second). None of those changes edited a function the test runs today.
 
 The 203 come from 112 runs, so they are not independent. Counted by runs, 2 of 114 missed, which allows a true rate up to 5.4% (95%).
+
+**An unsteady test can hide a real failure.** 41 test files passed again unchanged at least once in the two weeks. 54 of the 226 repaired pairs that the script named (24%) come from those same files, though some of the 54 may be unsteady failures too. So a list of files that may fail would cover a quarter of the repaired failures. By calculation, a new defect that fails half the time is caught 50 times in 100 when one failure counts, 25 when one pass after it is enough, and 49 when five more passes are asked. For one that fails three times in ten it is 30, 9, and 26.
+
+**Compared with the push before.** The replay chose by the whole change of a pull request, while a proof may come from its last push. Orin chose again for the 65 repaired pairs whose test passed on an earlier push. Seven rerun by the whole change and not by the narrow one: 2 are documentation links, 2 are `loop-health`, which the rule for unseen input reruns, and 3 show no link to the changed files. None is a confirmed new miss. What `main` changed between the pushes is not in this count.
 
 **Failures beside the tests.** Of 348 failed jobs, 155 are merge conflicts with `main`, about 42 documentation checks, 28 lint, convention, and length checks, 65 ADE browser suites, 32 ADE checks, 12 release attestations, and 10 builds. The new flow runs the same checks. Failures that only a joined tree showed were one test (a count of validators, rerun by files read) and checks of the whole tree: a duplicate decision number, a back link, a document over its bound, a folder of 25 files, function length, conventions, a missing release intent, and one type error. Six landings failed on a test, and all six tests passed on the same heads later.
 
@@ -179,6 +183,8 @@ Minutes, median and p90, TypeScript 7 in the build:
 - **What the record of step 3 costs.** Tests chosen by files read stand for today's units here. On 20 runners, both together take 40.6 minutes without the record at a rate of 2.0, and 39.3 when only the whole runs record; at 1.83 it is 49.0 and 45.0. So recording in the whole runs costs nothing this replay can show. If every run recorded, at 1.65, it would be 63.1.
 
 - **Why a six-hour record cannot judge a failure.** Over 14 windows of `main`, something a test runs may have changed for a median of 33% of the test files one hour after a record, 60% after three hours, and 66% after six (69%, 92%, and 94% of the test time). These are upper bounds. A function first called since then would look like a miss, and one no longer called would hide a miss. So step 3 records the failed file again on the tree where it last passed.
+- **Landings that were cut off.** Of 143 Code quality runs on landing branches in the two weeks, 28 were cancelled and 1 failed. Why was not read. A landing step must therefore bear being stopped anywhere. In Orin's model of the first text, 7 of 84 orders of a request and a last job lost the request, and 4 started two landings.
+- **What a workflow may write.** On 2026-12-31 the repository's default token could write, and no ruleset stood on `main` beside branch protection with its two required checks.
 - **How many failures step 3 can count.** The 228 repaired pairs are 16 a day, in 9 runs a day. In 23 of the 202 pairs that functions marked, the change had edited the failed test file itself. Those rerun without any record and prove nothing about it, which leaves about 13 a day, so 100 take about eight days.
 
 ## The new flow, run whole
@@ -204,4 +210,4 @@ Minutes, median and p90, TypeScript 7 in the build:
 - The function record saw only the test's own process. Child processes that run product code count as gaps.
 - The replay holds two days. It knows today's reach of each test, not the reach on the day of the change. That is why it misses two real failures.
 - The verdicts "passed again unchanged" come from reruns of the same tree or from the same failure on branches without a common change.
-- The recordings, scripts, and raw answers are in `~/.lervo/audits/haru/pli_15362293/` on the owner's Mac. Bora counted the times, the failures, and the replay again in `~/.lervo/audits/bora/flow-fa3d/`.
+- The recordings, scripts, and raw answers are in `~/.lervo/audits/haru/pli_15362293/` on the owner's Mac. Bora counted the times, the failures, and the replay again in `~/.lervo/audits/bora/flow-fa3d/`, and Orin the times and the failures in `~/.lervo/audits/orin/merge-flow-d2f16a3ee0/`.
