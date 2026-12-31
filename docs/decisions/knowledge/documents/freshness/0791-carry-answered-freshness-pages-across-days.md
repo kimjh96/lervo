@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-09
 Amended by: [ADR-1070](1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a paged finding leaves two requests of the day to waiting documents)
 Amended by: [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (answers given before a deferred call are carried too, and answers are reused while the bundle asks the same)
+Amended by: [ADR-1164](answers/1164-begin-only-a-document-question-that-its-turns-can-finish.md) (a question that needs more requests than its document's turns pay is not begun)
 Amends: [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md) (a paged finding whose cost is over `maximumTokensPerDay` is deferred, and its review starts only when today's budget holds every page), [ADR-0780](0780-page-a-freshness-request-by-the-documents-sections.md) (a finding whose section pages cost more than a day is deferred)
 Related: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-0790](0790-page-one-changed-paths-diff-by-its-hunks.md), [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 
