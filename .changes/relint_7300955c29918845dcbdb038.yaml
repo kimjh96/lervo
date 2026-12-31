@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7300955c29918845dcbdb038"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent that takes a result in a turn already running is no longer started again for that same result. A call that brings anything else still starts it."
