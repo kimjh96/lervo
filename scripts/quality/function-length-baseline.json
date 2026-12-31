@@ -80,7 +80,7 @@
     "packages/repository-knowledge-runtime/src/delegation-continuity.ts:continueConvergenceDelegation": 155,
     "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 161,
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 168,
-    "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 248,
+    "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 205,
     "packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle": 259,
     "packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker": 229,
     "packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch": 166,

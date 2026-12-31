@@ -37,6 +37,7 @@ import {
 import { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 import { lintRepositoryKnowledge } from "./lint-query.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { relationWebSuccessors } from "./relation-web-supersession.js";
 import type { KnowledgeLintResult } from "./types.js";
@@ -177,9 +178,17 @@ export async function observeDocumentFreshnessFindings(input: {
   }
   let lint = input.lint;
   if (lint === undefined) {
-    lint = await lintRepositoryKnowledge(root, { documentStaleness: "evaluate_and_record" });
+    // ADR-1173: an observation cut by its turn's bound leaves what it read to the next one.
+    lint = await withProcessCostScope("lint", () =>
+      lintRepositoryKnowledge(root, {
+        documentStaleness: "evaluate_and_record",
+        preparationCache: "reuse",
+      }),
+    );
     // ADR-0562 shadow: the lifecycle records beside the reading; it never changes the findings.
-    await recordDocumentLifecycle({ root, now: input.now }).catch(() => undefined);
+    await withProcessCostScope("lifecycle", () =>
+      recordDocumentLifecycle({ root, now: input.now }),
+    ).catch(() => undefined);
   }
   const policy = await loadRepositoryKnowledgePolicy(root);
   const { recordRoots } = documentFreshnessPolicy(policy);
@@ -189,30 +198,34 @@ export async function observeDocumentFreshnessFindings(input: {
     if (!documentFreshnessRecord(path, recordRoots))
       sources.set(path, (sources.get(path) ?? new Set()).add(source));
   };
-  const reading = await queuedLivingSuspicions({
-    root,
-    head,
-    now: input.now,
-    recordRoots,
-    assembledCommit: input.assembledCommit ?? null,
-    agentCheckout: input.agentCheckout ?? null,
-  });
+  const reading = await withProcessCostScope("suspicions", () =>
+    queuedLivingSuspicions({
+      root,
+      head,
+      now: input.now,
+      recordRoots,
+      assembledCommit: input.assembledCommit ?? null,
+      agentCheckout: input.agentCheckout ?? null,
+    }),
+  );
   const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
   for (const issue of lint.issues) {
     const source = findingCodes.get(issue.code);
     if (source !== undefined) add(issue.path, source);
   }
-  const codeNames = await observeRemovedCodeNames({
-    ...{ root, policy, recordRoots },
-    commit: head,
-    assembledCommit: input.assembledCommit ?? null,
-  });
+  const codeNames = await withProcessCostScope("code_names", () =>
+    observeRemovedCodeNames({
+      ...{ root, policy, recordRoots },
+      commit: head,
+      assembledCommit: input.assembledCommit ?? null,
+    }),
+  );
   for (const path of codeNames.removed.keys()) add(path, "code_name_missing");
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
   const rolePaths = new Set((taxonomy?.documentPolicy.roles ?? []).map((role) => role.path));
-  const successors = await supersededDocuments(root);
+  const successors = await withProcessCostScope("supersession", () => supersededDocuments(root));
   // ADR-0473: a repository tool owns these bytes, so no refresh is ever proposed for them.
   const toolGenerated = await observeToolGeneratedDocuments({
     repositoryRoot: root,
@@ -232,16 +245,18 @@ export async function observeDocumentFreshnessFindings(input: {
     assessments,
   });
   // ADR-0558: one history lookup for every absent target in this observation that may need it.
-  const history = await referenceTargetHistory({
-    root,
-    head,
-    assembledCommit: input.assembledCommit ?? null,
-    targets: documents.flatMap((document) =>
-      document.references
-        .filter(freshnessReferenceMayBeNeverTracked)
-        .flatMap(freshnessReferenceHistoryTargets),
-    ),
-  });
+  const history = await withProcessCostScope("path_history", () =>
+    referenceTargetHistory({
+      root,
+      head,
+      assembledCommit: input.assembledCommit ?? null,
+      targets: documents.flatMap((document) =>
+        document.references
+          .filter(freshnessReferenceMayBeNeverTracked)
+          .flatMap(freshnessReferenceHistoryTargets),
+      ),
+    }),
+  );
   const revisions = await raisedRevisions(root, [...queued.values()].flat());
   const findings: DocumentFreshnessFindingV1[] = [];
   let waitingDocuments = 0;
@@ -254,11 +269,13 @@ export async function observeDocumentFreshnessFindings(input: {
       detectedAt: input.now.toISOString(),
       givenUp,
     });
-  for (const document of documents) {
-    const finding = await questionOf(document, input.givenUp ?? (() => null));
-    if (finding === "waits_for_history") waitingDocuments += 1;
-    else if (finding !== null) findings.push(finding);
-  }
+  await withProcessCostScope("questions", async () => {
+    for (const document of documents) {
+      const finding = await questionOf(document, input.givenUp ?? (() => null));
+      if (finding === "waits_for_history") waitingDocuments += 1;
+      else if (finding !== null) findings.push(finding);
+    }
+  });
   return {
     status: "observed",
     currentRevision: head,
