@@ -131,7 +131,7 @@ Measured on this Mac over the first full UTC day after a release that carries st
 - **Knowledge use.** Every query run of the day has an outcome. Each turn shows `selected`, `loaded` (or `unknown`), `referenced`, and `missed` or `no_query`. The day's turns with an edit and a missed governing source are counted.
 - **Find.** On the fixture and the day's turns, the share whose governing canon was returned, with denominators.
 - **Canonical upkeep.** At least one obligation passes `canonical_review`, normalization stage events appear, and normalization debt is lower at the end of the day than at its start. Missing back links and unlinked documents are at most 98 and 140 and do not rise. Memory canon checks settle at least one lesson as consistent.
-- **A rule before its decision.** 0 unfixed late breaks. Unmet: [ADR-0908](call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md).
+- **A rule before its decision.** 0 unfixed late breaks. Met 2026-12-31: [ADR-0908](call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md).
 - **Tests.**
   - A resident drain with an unreadable first target judges the second.
   - A profile without a point for a scope action is refused.
