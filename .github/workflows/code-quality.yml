@@ -336,8 +336,9 @@ jobs:
   # to the live end runs on a sixth: those scenes took 419 s of the conversation's, which the 15
   # minutes cut off (PR #3219).
   # Each job runs two of its suite's checks, or the two halves of one, beside each other: one
-  # scene leaves part of the runner's four processors idle. That took the jobs from about 7 to 11
-  # minutes to 5 or 6 (run 53013596033), where more jobs would only wait for a runner (ADR-1183).
+  # scene leaves part of the runner's four processors idle. The 30 jobs of a trial took 278 to 410 s
+  # so (run 53023532191); the suites' medians of the day before were 396 to 576 s. More jobs would
+  # only wait for a runner (ADR-1183).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
