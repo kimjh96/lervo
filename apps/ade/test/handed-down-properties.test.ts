@@ -23,11 +23,14 @@ describe("the check of handed-down custom properties", () => {
     expect(refused(".row { --shared: 4px; }")).toEqual(["--shared"]);
     // One of the two holds elements.
     expect(refused(".row, .row::before { --room: 4px; }")).toEqual(["--room"]);
+    expect(refused(".row:is(.a, .b) { --room: 4px; }")).toEqual(["--room"]);
   });
 
   it("lets a property stay on its own element", () => {
     expect(refused(".row [data-row-room] { --own: 4px; }")).toEqual([]);
     expect(refused(".row::before, .row::after { --room: 4px; }")).toEqual([]);
+    expect(refused(".row:is(.a, .b)::before { --room: 4px; }")).toEqual([]);
+    expect(refused(".row:before, .row::after:hover { --room: 4px; }")).toEqual([]);
     // Named as handed down on purpose.
     expect(refused(".card { --glass-corner: 4px; }")).toEqual([]);
   });
@@ -36,6 +39,9 @@ describe("the check of handed-down custom properties", () => {
     const own = ownProperties([REGISTERED]);
     expect(handedDownInScript('style={{ "--marks": marks }}', "x.tsx", own)).toHaveLength(1);
     expect(handedDownInScript('style.setProperty("--marks", 1)', "x.tsx", own)).toHaveLength(1);
+    expect(handedDownInScript("style={{ [`--marks`]: marks }}", "x.tsx", own)).toHaveLength(1);
+    const cast = 'style={{ ["--marks" as string]: marks }}';
+    expect(handedDownInScript(cast, "x.tsx", own)).toHaveLength(1);
     expect(handedDownInScript('style={{ "--own": marks }}', "x.tsx", own)).toEqual([]);
   });
 
