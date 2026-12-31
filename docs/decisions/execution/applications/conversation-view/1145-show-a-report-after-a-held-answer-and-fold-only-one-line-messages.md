@@ -24,6 +24,7 @@ Of the 406 turns ended by 2026-12-30T05:40Z, 11 had a message over 260 character
 - **The quiet line counts only what folds**, and messages after a report fold behind a new line below it.
 - **An exact repeat of the held answer folds**, however many lines it has, so the answer shows once.
 - **A line still being written has no row.** Whether it folds is not known until it ends or a second line begins, so a row or a count before that could be taken back. A message that shows never folds again.
+- **A message that so far says only what a held answer begins with has no row either** (amended 2026-12-31, pli_161f699e). It may turn out to be that answer again, which folds. It gets its row at the first letter that differs, or when it ends as something else. Before this, a repeat of several lines showed from its second line on and stayed, because a message that shows never folds, so the answer stood twice.
 - **What a hold asks for stays.** It still asks for one short line and nothing the owner must read. This decision covers what an agent writes anyway.
 
 ## Alternatives
@@ -35,7 +36,8 @@ Of the 406 turns ended by 2026-12-30T05:40Z, 11 had a message over 260 character
 ## Limits
 
 - A message of one line that says something new still folds. The quiet line opens it.
-- When an earlier page brings the hold's mark while such a line is being written, the line gives up its row until it ends or a second line begins.
+- When an earlier page brings the hold's mark while such a message is being written, the message gives up its row until it ends or says something else.
+- A long report that begins word for word as the held answer shows only from where the two differ, with all it says by then. None of the 16 messages of several lines after a held answer in 613 stored conversations repeats the answer (read 2026-12-31), so how often this happens is not known beyond that.
 
 ## Verification
 

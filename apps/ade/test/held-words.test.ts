@@ -196,6 +196,55 @@ describe("a line still being written after a held answer", () => {
     });
   });
 
+  /**
+   * What the message does, each time that changes, while it is written by letters. As in the view, a
+   * message that showed never folds (`useHeldWords`).
+   */
+  const seenWriting = (window: ConversationWindow, text: string, whole = text): string[] => {
+    const seen: string[] = [];
+    let plain = NONE;
+    const note = (now: ConversationWindow) => {
+      const { items } = roomView(settled(now), "agt_lead", []).window;
+      const words = heldWords(items, plain);
+      plain = shownPlain(items, words);
+      const { lineOf } = words;
+      const own = items.some((item) => item.itemId === "w1");
+      const state = own ? (lineOf.has("w1") ? "folded" : "shown") : "no row";
+      if (seen.at(-1) !== state) seen.push(state);
+    };
+    let now = appendLive(window, NONE, [writing("w1", "")]).window;
+    for (const letter of text) {
+      now = growLive(now, NONE, new Map([["w1", letter]]), true).window;
+      note(now);
+    }
+    note(appendLive(now, NONE, [says("w1", whole)]).window);
+    return seen;
+  };
+  const ANSWER = "Done.\n\n- 40 of 40 passed.\n- It is closed.";
+
+  it("shows a held answer of several lines once when it is written again", () => {
+    const start = windowOf(user("u1"), says("answer", ANSWER), held("h1"));
+    expect(seenWriting(start, ANSWER)).toEqual(["no row", "folded"]);
+    expect(seenWriting(start, `\n${ANSWER}\n\n`)).toEqual(["no row", "folded"]);
+    const report = "One more.\n\n- It ended.";
+    const again = windowOf(...start.items, says("r1", report), held("h2"), says("w0"));
+    for (const text of [ANSWER, report])
+      expect(seenWriting(again, text)).toEqual(["no row", "folded"]);
+    // The mark stands after the owner's message, and the answer before it.
+    const late = windowOf(says("answer", ANSWER), user("u1"), held("h1"));
+    expect(seenWriting(late, ANSWER)).toEqual(["no row", "folded"]);
+  });
+
+  it("shows a message that begins as the held answer once it says something else", () => {
+    const start = windowOf(user("u1"), says("answer", ANSWER), held("h1"));
+    expect(seenWriting(start, `${ANSWER}\n- One more.`)).toEqual(["no row", "shown"]);
+    expect(seenWriting(start, "Done.\n\n- 41 of 41 passed.")).toEqual(["no row", "shown"]);
+    // One that was cut short says less than the answer did, so it is no repeat of it.
+    expect(seenWriting(start, "Done.\n\n- 40 of")).toEqual(["no row", "shown"]);
+    const next = windowOf(...start.items, ended("e1"));
+    expect(seenWriting(next, ANSWER)).toEqual(["shown"]);
+  });
+
   it("joins the line once it ends as one", () => {
     const start = windowOf(says("answer"), held("h1"), writing("w1", ""));
     const { window } = write(start, "w1", "The record", " is closed.");
