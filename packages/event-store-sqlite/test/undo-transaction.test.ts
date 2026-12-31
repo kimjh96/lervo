@@ -77,8 +77,8 @@ it.each(["independent", "nested"] as const)(
       migrateDatabase(database, kind);
       if (kind === "nested") database.exec("COMMIT;");
     };
-    // No trigger runs on a change of the schema, and a file that may not grow fails with the
-    // transaction still open. So the test ends the transaction itself, partway through.
+    // SQLite undoes a migration by itself for some writes that fail. No trigger runs on a change of
+    // the schema, and max_page_count fails the statement alone, so the test ends the transaction.
     const run = database.exec.bind(database);
     const exec = vi.spyOn(database, "exec").mockImplementation((sql) => {
       if (!sql.includes("CREATE TABLE outbox")) return run(sql);
