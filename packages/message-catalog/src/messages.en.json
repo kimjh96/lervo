@@ -727,6 +727,10 @@
     "defaultMessage": "verification_judged_again: The suite {suite} failed in the background ({code}, result {first}). Lervo ran it once more with an application's share of the Mac: {verdict} after {seconds} s",
     "description": "Log line of the background service. first is the content hash of the failed result; verdict is passed, failed, cancelled, or unfinished."
   },
+  "verification.pathIncomplete": {
+    "defaultMessage": "verification_path_incomplete: Lervo could not get the PATH of the interactive login shell ({reason}). This verification uses the PATH of {source, select, login {the plain login shell} other {the background service}}, so a program that only the interactive startup file adds is missing.",
+    "description": "Log line of the background service. reason is a fixed code: login_shell_timed_out or login_shell_failed. source is login or service."
+  },
   "work.wentUp": {
     "defaultMessage": "{state}; if you finished it, `lervo work done` still gives its result",
     "description": "In an agent's list of its own work, on work that went one step up because the agent's turns ended without a result. state says who has it now. The command stays as it is."

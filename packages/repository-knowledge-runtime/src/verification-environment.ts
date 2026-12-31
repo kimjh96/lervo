@@ -3,6 +3,7 @@ import { chmod, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 
+import { messageText } from "@lervo/message-catalog";
 import {
   hostInProcessCheckSlotPorts,
   type InProcessCheckSlotPorts,
@@ -24,13 +25,22 @@ import { abandonUnpaidWorkOnUpgrade, type UpgradePreemptionSource } from "./upgr
  * service manager's minimal PATH a suite's own tools, such as `pnpm` for the isolated workspace,
  * were missing and every canonical integration failed. A suite's `lervo` is the CLI this process
  * runs (ADR-0655), never whichever `lervo` comes first on that PATH, such as a stale link a version
- * manager's directory holds.
+ * manager's directory holds. A PATH the interactive login shell did not give may lack a suite's
+ * tool, which then fails as if the environment were wrong, so that is reported (ADR-1182).
  */
 export async function verificationEnvironment(
   detect?: ToolEnvironmentDetection,
   cliEntry: string | undefined = process.env.LERVO_CLI_ENTRY,
+  report: InProcessCheckSlotPorts["report"] = hostInProcessCheckSlotPorts().report,
 ): Promise<NodeJS.ProcessEnv> {
-  const environment = (await toolEnvironment(detect)).environment;
+  const { environment, detected, incomplete } = await toolEnvironment(detect);
+  if (incomplete !== null)
+    report(
+      messageText("verification.pathIncomplete", {
+        reason: incomplete,
+        source: detected ? "login" : "service",
+      }),
+    );
   const shim = await runningCliDirectory(cliEntry);
   if (shim === null) return environment;
   return {

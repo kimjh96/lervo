@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0536](0536-admit-provider-clis-by-contract.md) (the login-shell lookup)
+Amended by: [ADR-1182](1182-ask-the-login-shell-for-the-tool-path-outside-the-background-band.md) (both shells run outside the background band, and a missing interactive answer is reported)
 
 ## Context
 
