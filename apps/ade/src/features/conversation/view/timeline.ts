@@ -48,8 +48,8 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
   const [places] = useState(() => new KeptPlaces());
   const { replies, rows } = useStore(outbox?.store ?? NOTHING_SENT);
   const passed = useMemo(
-    () => passedReplies(replies, leadAgentId, lead, members),
-    [replies, leadAgentId, lead, members],
+    () => passedReplies(replies, [{ window: lead }, ...members]),
+    [replies, lead, members],
   );
   useEffect(() => outbox?.pass(passed), [outbox, passed]);
   // Those that passed leave in the commit that finds them, before the outbox hears of it.
@@ -62,7 +62,7 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
     places.takes({
       replies: inReach,
       rows,
-      shows: !opening && !lead.hasLater,
+      shows: !opening,
       cameLive,
     });
     const view = roomView(

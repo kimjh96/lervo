@@ -171,8 +171,9 @@ describe("a reply to several agents", () => {
     outbox.post(reply("@all ship it"));
     await settled();
     const passed = () =>
-      passedReplies(outbox.store.getState().replies, LEAD, windowOf([]), [
-        { agentId: REMI, window: { items: [said("itm_9", "later", 20_000)], hasEarlier: true } },
+      passedReplies(outbox.store.getState().replies, [
+        { window: windowOf([]) },
+        { window: { ...windowOf([said("itm_9", "later", 20_000)]), hasEarlier: true } },
       ]);
     expect(passed()).toHaveLength(1);
     outbox.pass(passed());

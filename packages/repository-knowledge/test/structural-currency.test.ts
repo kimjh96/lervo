@@ -80,12 +80,17 @@ async function inspected(
   supplementalSources: RepositorySupplementalSource[] = [],
   afterScan: () => Promise<void> = async () => undefined,
 ): Promise<{ answer: unknown; planned: boolean }> {
-  const { scan, documentFacts, preparedConcepts, generations } = await scanConfiguredKeepingFiles(
-    root,
-    {
-      supplementalSources,
-    },
-  );
+  const {
+    scan: followed,
+    documentFacts,
+    preparedConcepts,
+    generations,
+  } = await scanConfiguredKeepingFiles(root);
+  // A command that writes scans the evidence with the repository.
+  const scan =
+    supplementalSources.length === 0
+      ? followed
+      : (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan;
   await afterScan();
   const input = { repositoryRoot: root, preparedScan: scan, documentFacts };
   const whole = await outcome(

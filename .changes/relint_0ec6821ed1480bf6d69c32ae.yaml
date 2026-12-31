@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0ec6821ed1480bf6d69c32ae"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start a session that takes over past the transcript bound with the context of the one it continues, and say with a code why when it cannot."

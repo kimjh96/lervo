@@ -8,8 +8,11 @@ publication:
   language: en
   maxNavigationEntries: 24
   maxNavigationBytes: 8192
+conversation:
+  language: ko
 normalization:
-  exclude: []
+  exclude:
+    - .github/PULL_REQUEST_TEMPLATE.md
 limits:
   maxFiles: 131072
   maxFileBytes: 1048576

@@ -229,13 +229,14 @@ async function editedFreshness(input: {
   const { entries, judged, moved, next } = input;
   const cites = (concept: StoredConcept, versions: ReadonlySet<string>) =>
     concept.sourceUnitVersionIds.some((id) => versions.has(id));
-  const restored = next.heldVersions(
-    new Set(
+  const { versionIds: restored } = next.held({
+    versionIds: new Set(
       entries
         .filter(({ concept, stored }) => stored !== "current" && cites(concept, moved.joined))
         .flatMap(({ concept }) => concept.sourceUnitVersionIds),
     ),
-  );
+    unitIds: new Set(),
+  });
   // Only a generated index cites no unit; it is as current as the publication it was compiled from.
   const compared = entries.some(({ concept }) => comparedWithPublication(concept));
   const bundles = compared

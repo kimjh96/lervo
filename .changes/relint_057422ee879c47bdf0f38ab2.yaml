@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_057422ee879c47bdf0f38ab2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record the knowledge lifecycle again in a repository whose generation manifest is larger than 512 KiB."

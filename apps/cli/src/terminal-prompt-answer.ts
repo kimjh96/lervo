@@ -318,14 +318,17 @@ export async function terminalPromptAnswer(
   };
 }
 
-/** The answer of a prompt whose context failed: what is left of it, then the rules, as above. */
-export function failedPromptAnswer(
+/**
+ * The answer of a prompt that has no prepared context of its own, because its hook failed or the
+ * context server could not take it: `base` in its place, then the rules, as above.
+ */
+export function fallbackPromptAnswer(
   provider: TerminalIntegrationProvider,
-  degraded: string,
+  base: string,
   ending: LoadedEveryReplyEnding | null,
 ): string {
   const none = { knowledge: null, memory: null, waiting: [], bootstrapNotice: null };
-  return fitPromptAnswer({ ...none, base: degraded, ending }, answerLimitOf(provider)).text;
+  return fitPromptAnswer({ ...none, base, ending }, answerLimitOf(provider)).text;
 }
 
 /** How a prompt's hook hands its context to the provider. */

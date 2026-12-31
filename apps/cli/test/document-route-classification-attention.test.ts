@@ -72,7 +72,6 @@ it("raises a broken classifier answer as named route attention (ADR-0604)", asyn
   const knowledge = await inspectTerminalRepositoryKnowledge({
     root,
     repository: await captureTerminalRepositorySnapshot(root),
-    supplementalSources: [],
   });
   expect(knowledge.advisories.map((item) => item.code)).toEqual(
     expect.arrayContaining([

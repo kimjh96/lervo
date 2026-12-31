@@ -2,43 +2,34 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import type { OutgoingReply } from "./outgoing-reply";
-import type { MemberRows, RoomView } from "./room";
+import type { RoomView } from "./room";
 import { rowOf } from "./row-names";
+import { type SessionRead, timelineSpan } from "./timeline-span";
 
 /** How far before the press a reply's copy may be stamped, by the core's clock. */
 const SKEW_MS = 1_000;
 
 type UserMessage = Extract<ConversationItem, { kind: "user_message" }>;
 
-/** What is read of an agent's session. */
-type ReadLane = Pick<MemberRows, "agentId" | "window">;
-
 /**
  * The replies that are history before their copy was seen, as when the person left the conversation
- * as they sent one and came back much later. An agent that has a reply holds its copy, so where its
- * session, or the lead's, which the timeline starts with, is read only from after it had the reply,
- * the copy stands above what is read. The press says less: a reply can reach its agent long after. No row at the end stands for such a reply, and its copy keeps the
- * place of its time when a page brings it.
+ * as they sent one and came back much later. An agent that has a reply holds its copy, so where the
+ * time the conversation shows (`timelineSpan`) starts after the agent had it, the copy stands above
+ * that. The press says less: a reply can reach its agent long after. No row at the end stands for
+ * such a reply, and its copy keeps the place of its time when a page brings it.
  */
 export function passedReplies(
   replies: readonly OutgoingReply[],
-  leadAgentId: string | null,
-  lead: ReadLane["window"],
-  members: readonly ReadLane[],
+  sessions: readonly SessionRead[],
 ): readonly OutgoingReply[] {
-  const startsAfter = ({ items, hasEarlier }: ReadLane["window"], reachedAtMs: number) =>
-    hasEarlier && items[0] !== undefined && items[0].createdAtMs > reachedAtMs;
-  const liesAbove = ({ landed, stage, reachedAtMs, to }: OutgoingReply) =>
-    !landed &&
-    reachedAtMs !== null &&
-    (stage === "sent" || stage === "partly") &&
-    (startsAfter(lead, reachedAtMs) ||
-      members.some(
-        ({ agentId, window }) =>
-          (to.length === 0 ? agentId === leadAgentId : to.includes(agentId)) &&
-          startsAfter(window, reachedAtMs),
-      ));
-  return replies.filter(liesAbove);
+  const { from } = timelineSpan(sessions);
+  return replies.filter(
+    ({ landed, stage, reachedAtMs }) =>
+      !landed &&
+      reachedAtMs !== null &&
+      (stage === "sent" || stage === "partly") &&
+      from > reachedAtMs,
+  );
 }
 
 /**

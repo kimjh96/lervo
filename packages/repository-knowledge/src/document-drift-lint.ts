@@ -6,9 +6,9 @@ import {
   MAXIMUM_REFERENCE_FINDINGS_PER_CODE,
   ignoredReferenceTargets,
   repositoryPathOracle,
+  type RepositoryPathOracle,
 } from "./document-reference-lint.js";
 import type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
-import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
@@ -16,6 +16,8 @@ import {
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { canonicalJson, sha256 } from "./integrity.js";
+import type { JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { lintUnconnectedDocuments, type LintRelationWeb } from "./document-unconnected-lint.js";
 import { scanRetentionDigest } from "./scan-retention.js";
 import type {
@@ -83,6 +85,25 @@ export function documentStalenessLintIssues(
 }
 
 /**
+ * Names what decides which references connect a document: everything `ignoredReferenceTargets` and
+ * the oracle's `topLevel` answer from.
+ */
+function connectionsDigest(
+  { policy, generatedPaths }: Parameters<typeof ignoredReferenceTargets>[0],
+  { topLevelNames }: Pick<RepositoryPathOracle, "topLevelNames">,
+): string {
+  const { publicationRoot, exclude } = policy;
+  return sha256(
+    canonicalJson({
+      publicationRoot,
+      exclude,
+      generatedPaths: [...generatedPaths].sort(),
+      topLevel: [...topLevelNames].sort(),
+    }),
+  );
+}
+
+/**
  * Document drift findings for `lervo knowledge lint`: references, role targets, unconnected
  * living documents, and staleness.
  */
@@ -94,7 +115,7 @@ export async function lintDocumentDrift(input: {
   taxonomy: DecisionTaxonomy | null;
   normalizationRecords: ReadonlyArray<{ path: string; outputPaths: readonly string[] }>;
   staleness: DocumentStalenessLintMode;
-  stalenessGit: DocumentStalenessGitPort;
+  stalenessGit: JudgedStalenessGit;
   now?: Date;
   factsOf: DocumentTextFactsReader;
   relationWeb: LintRelationWeb;
@@ -104,7 +125,8 @@ export async function lintDocumentDrift(input: {
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
   const documents = currentMarkdownDocuments(input.scan, input.taxonomy, input.factsOf);
-  const issues = await lintDocumentReferences({ ...input, documents });
+  const oracle = repositoryPathOracle(input.root, input.scan);
+  const issues = await lintDocumentReferences({ ...input, documents, oracle });
   if (input.staleness === "skip")
     return { issues, documentStaleness: undefined, unstoredPreparationCaches: [] };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
@@ -113,7 +135,6 @@ export async function lintDocumentDrift(input: {
   issues.push(...unconnected.issues);
   const { recordRoots } = documentFreshnessPolicy(input.policy);
   const record = (path: string) => documentFreshnessRecord(path, recordRoots);
-  const oracle = repositoryPathOracle(input.root, input.scan);
   const report = await observeRepositoryDocumentStaleness({
     root: input.root,
     coverage: input.scan.coverage,
@@ -123,6 +144,7 @@ export async function lintDocumentDrift(input: {
     normalizationRecords: input.normalizationRecords,
     ignored: ignoredReferenceTargets(input),
     topLevel: oracle.topLevel,
+    connections: connectionsDigest(input, oracle),
     git: input.stalenessGit,
     now,
   });

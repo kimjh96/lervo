@@ -107,7 +107,7 @@ async function readLifecycleAttention(
     if (input.cachedSourcesOnly) {
       const recorded = await readRecordedKnowledgeLifecycle({
         root: input.repositoryRoot,
-        repositoryRevision: (await repositoryCapture).revision,
+        repository: await repositoryCapture,
       });
       if (recorded === null) return { coverage: "unavailable", issues: [] };
       return {

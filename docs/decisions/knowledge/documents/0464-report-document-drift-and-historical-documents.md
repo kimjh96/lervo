@@ -5,6 +5,7 @@ Decision date: 2026-10-05
 Amends: [ADR-0023](0023-evidence-based-document-staleness.md), [ADR-0192](../repository/0192-repository-scoped-decision-taxonomy.md)
 Amends: [ADR-0356](../../operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (the cached inspection also holds the drift advisories)
 Amended by: [ADR-0716](freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md)
+Amended by: [ADR-1175](../maintenance/preparation/following/1175-judge-only-the-documents-that-changed-for-staleness.md) (a lint that keeps its Git histories takes kept judgments of each document, not the recorded projection)
 
 ## Context
 

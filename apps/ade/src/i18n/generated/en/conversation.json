@@ -2392,24 +2392,6 @@
       "value": "Sent back"
     }
   ],
-  "conversation.work.status.answered": [
-    {
-      "type": 0,
-      "value": "Answered"
-    }
-  ],
-  "conversation.work.status.approved": [
-    {
-      "type": 0,
-      "value": "Approved"
-    }
-  ],
-  "conversation.work.status.done": [
-    {
-      "type": 0,
-      "value": "Done"
-    }
-  ],
   "conversation.work.status.dropped": [
     {
       "type": 0,
@@ -2436,12 +2418,6 @@
     {
       "type": 0,
       "value": "Sent back"
-    }
-  ],
-  "conversation.work.status.taken": [
-    {
-      "type": 0,
-      "value": "Taken"
     }
   ],
   "conversation.work.status.waits": [

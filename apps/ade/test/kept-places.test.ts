@@ -60,10 +60,12 @@ function conversation() {
   let reaches = true;
   /** The sessions whose history before the lines given here is not read yet. */
   const unread = new Set<string>();
+  /** The agents whose sessions have more to read after what their lanes hold. */
+  const behind = new Set<string>();
   const windowOf = (agentId: string) => ({
     items: [...(lanes[agentId] ?? [])],
     hasEarlier: unread.has(agentId),
-    hasLater: false,
+    hasLater: behind.has(agentId),
   });
   const draw = () => {
     const { replies: sent, rows } = outbox.store.getState();
@@ -71,7 +73,7 @@ function conversation() {
     const members = Object.keys(lanes)
       .filter((agentId) => agentId !== LEAD)
       .map((agentId) => ({ agentId, sessionId: agentId, window: windowOf(agentId) }));
-    const passed = passedReplies(sent, LEAD, lead, members);
+    const passed = passedReplies(sent, [{ window: lead }, ...members]);
     const replies = sent.filter((reply) => !passed.includes(reply));
     places.takes({
       replies,
@@ -81,9 +83,9 @@ function conversation() {
     });
     const view = roomView(lead, LEAD, members, recordedSender, named, drawn, waiting, places);
     const keyed = view.sentRows;
-    const pending = (reaches ? outgoingRows(replies, view.landed) : []).filter(
-      ({ itemId }) => !view.standing.has(itemId),
-    );
+    const pending = (
+      reaches && !view.window.hasLater ? outgoingRows(replies, view.landed) : []
+    ).filter(({ itemId }) => !view.standing.has(itemId));
     const items = [...view.window.items, ...pending];
     outbox.pass(passed);
     outbox.land(view.landed);
@@ -108,6 +110,8 @@ function conversation() {
       read.add(item.itemId);
       this.says(agentId, item);
     },
+    /** Another agent's lane fell behind its session, which has more to read. */
+    fallsBehind: (agentId: string) => void behind.add(agentId),
     /** Whether the list reaches the live end; otherwise it shows history. */
     reaches: (end: boolean) => void (reaches = end),
     /** Keeps the messages sent from now on their way, until the answer gives them at a time. */
@@ -160,6 +164,8 @@ function conversation() {
     lapse: () => waits.splice(0).forEach((run) => run()),
     /** The conversation is opened anew: what the list knew of its rows is gone. */
     reopen: () => {
+      // Pages bring what it holds by then.
+      for (const { itemId } of Object.values(lanes).flat()) read.add(itemId);
       waiting = new WaitingLines();
       places = new KeptPlaces();
     },
@@ -180,6 +186,20 @@ describe("the person's own message", () => {
     expect(came.rows).toEqual(["l1", "b1", "b2", "u1"]);
     expect(came.keys.at(-1)).toBe("sending_go");
     expect(room.draw()).toEqual(came);
+  });
+
+  it("leaves the list while it is on its way and another agent's session has more to read", async () => {
+    const room = conversation();
+    room.says("ben", says("b1", 2_000));
+    room.draw();
+    await room.sends("first");
+    await room.sends("second");
+    room.draw();
+    room.says(LEAD, own("u2", "second", 10_100));
+    expect(room.draw().rows).toEqual(["b1", "[first]", "u2"]);
+    room.says("ben", says("b2", 10_500));
+    room.fallsBehind("ben");
+    expect(room.draw().rows).toEqual(["b1", "u2", "b2"]);
   });
 
   it("stands by its time again once the conversation is opened anew", async () => {
@@ -357,13 +377,16 @@ describe("the person's own message", () => {
     expect(room.draw().rows).toEqual(["l9", "u1"]);
   });
 
-  it("stands at the end while a session it did not go to is read only from after it", async () => {
+  it("is history while a session it did not go to is read only from after it, and its copy too", async () => {
     const room = conversation();
     room.says(LEAD, says("l1", 1_000));
+    await room.sends("go");
+    expect(room.draw().rows).toEqual(["l1", "[go]"]);
     room.hasEarlier("ben", true);
     room.says("ben", says("b1", 90_000));
-    await room.sends("go");
-    expect(room.draw().rows).toEqual(["l1", "b1", "[go]"]);
+    expect(room.draw().rows).toEqual(["b1"]);
+    room.says(LEAD, own("u1", "go", 10_100));
+    expect(room.draw().rows).toEqual(["b1"]);
   });
 });
 

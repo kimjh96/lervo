@@ -21,7 +21,11 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
-import { ownerTurnWork, runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
+import {
+  ownerTurnWork,
+  runOwnerTurnCaptureWork,
+  type OwnerTurnCaptureWorkResult,
+} from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { isUpgradePreemption, upgradePreemptionOf } from "./upgrade-preemption.js";
@@ -71,10 +75,9 @@ export async function runAutonomousKnowledgeWorker(
       runKnowledgeWorkerCycle(input, kept),
     );
     if (outcome.status === "busy") return { ...outcome, ...kept };
-    // A whole result of the owner-turn work carries these within it.
-    const { ownerTurnsUnkept, ...findings } = kept;
-    const carried = !("ownerTurns" in outcome) && ownerTurnsUnkept !== undefined;
-    return { ...outcome, ...findings, ...(carried ? { ownerTurnsUnkept } : {}) };
+    // A whole result of the owner-turn work carries these two within it.
+    const { ownerTurnsUnkept: _, ownerTurnsDeferred: __, ...findings } = kept;
+    return { ...outcome, ...("ownerTurns" in outcome ? findings : kept) };
   } catch (error) {
     if (isUpgradePreemption(error)) return { ...yielded(input), ...kept };
     throw error;
@@ -232,6 +235,8 @@ async function runKnowledgeWorkerCycle(
     ...contexts.callContext,
     onUnkept: (step: string, why: string) =>
       void Object.assign((kept.ownerTurnsUnkept ??= {}), { [step]: why }),
+    onDeferredCalls: (deferredCalls: OwnerTurnCaptureWorkResult["deferredCalls"]) =>
+      void (kept.ownerTurnsDeferred = deferredCalls),
   };
   const retainArtifacts = () =>
     fullCycleRetentionSlice(

@@ -3,6 +3,7 @@
 // session's hook takes it once; the turn's end records what was taken as called, and judges those
 // records with the turn's own. What a turn never took stays undelivered and is called after it.
 import { MESSAGE_RECORD_LINK } from "./work-ledger-kept.js";
+import { shownResults } from "./work-record-shown.js";
 import { sameParty, type WorkAgent, type WorkLedger, type WorkLedgerEvent } from "./work-record.js";
 
 /** A call a running turn took at a tool call, as the turn's end reads it. */
@@ -30,8 +31,24 @@ export function stillToTell(
 }
 
 /**
+ * Whether the record's call shows a result that came after its last delivered call, its own or one
+ * that rides on it, so the turn that call started was not shown it. The turn's own line tells what
+ * others did to the record, never such a result, so its call is offered to the turn like that of any
+ * other record (pli_7c7f2b7e).
+ */
+export function bringsNewResult(ledger: WorkLedger, itemId: string): boolean {
+  const record = ledger.records.get(itemId);
+  if (record === undefined) return false;
+  const told = ledger.calledPlace.get(itemId)?.place ?? 0;
+  return [record, ...shownResults(ledger, record)].some(
+    ({ itemId: resultId, result }) =>
+      result !== null && (ledger.changedOrder.get(resultId) ?? 0) > told,
+  );
+}
+
+/**
  * The `plan.work.called` events for the calls a turn took, each once, written before its end is
- * judged. None names the session: its turn was for another record, and stays so.
+ * judged. None names the session: its turn stays for the record and the call that started it.
  */
 export function toldCallEvents(
   ledger: WorkLedger,

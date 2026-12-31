@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0791](../0791-carry-answered-freshness-pages-across-days.md) (decision 1: a paged finding is admitted whatever its page count), [ADR-1134](1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 9: a question is divided by its reasons; decision 10: what gives the slot to a smaller question), [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (decision 8: at most 16 given-up questions)
+Amends: [ADR-0791](../0791-carry-answered-freshness-pages-across-days.md) (decision 1: a paged finding is admitted whatever its page count), [ADR-1134](1134-ask-about-a-large-folder-by-the-list-of-its-changes.md) (decision 9: a question is divided by its reasons; decision 10: what gives the slot to a smaller question), [ADR-1125](1125-ask-every-waiting-suspicion-of-a-document-in-one-question.md) (decision 8: at most 16 given-up questions), [ADR-0780](../0780-page-a-freshness-request-by-the-documents-sections.md) (a finding of any page count is asked over several days)
 Related: [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md), [ADR-0791](../0791-carry-answered-freshness-pages-across-days.md), [ADR-0756](../0756-estimate-a-freshness-review-call-by-its-measured-cost.md)
 
 ## Context
