@@ -24,7 +24,7 @@ import {
   writeFreshnessCycleState,
 } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { startDay } from "./freshness-paged-finding.js";
+import { startDay, TOKENS_PER_DAY } from "./freshness-paged-finding.js";
 import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
@@ -651,8 +651,11 @@ describe("freshness request bound", () => {
       // Four pages cost 120,000 tokens; other documents leave 45,000 of each day, which pays two
       // pages of 9,300 tokens before a third page's 30,000 budget is over what is left.
       const left = 45_000;
-      const spentByOthers = 150_000 - left;
-      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 150_000 });
+      const spentByOthers = TOKENS_PER_DAY - left;
+      await setBudget(f, {
+        maximumTokensPerCandidate: 30_000,
+        maximumTokensPerDay: TOKENS_PER_DAY,
+      });
       await f.plan({
         "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
       });

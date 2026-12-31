@@ -492,6 +492,8 @@ describe("a request no judgment could be bound to (ADR-1070)", () => {
         dependencies: { witness: null, gap },
         receiptHash: "receipt",
         estimatedTokens: 1,
+        requests: 1,
+        reasons: 1,
         policy: defaultDocumentFreshnessPolicy,
         tokensAvailable: defaultDocumentFreshnessPolicy.maximumTokensPerDay,
       }),

@@ -13,7 +13,7 @@ export const lines = (prefix: string, value: number) =>
     "\n",
   );
 
-const TOKENS_PER_DAY = 150_000;
+export const TOKENS_PER_DAY = 150_000;
 
 /** A later day: the observation is read again, and other documents spent all but `left` of it. */
 export async function startDay(f: FreshnessFixture, left = TOKENS_PER_DAY) {
