@@ -116,6 +116,13 @@ describe("what agents handed Lervo, in the conversation list", () => {
     expect(told).toBe(2);
   });
 
+  it("says a project is unread whose folder moved after the look, before it was read", () => {
+    const waits = new HandedWaits();
+    waits.among(["/old", "/b"]);
+    const [moved] = waits.shownIn([room], [{ projectId: "prj_a", repositoryRoot: "/new" }]);
+    expect(moved?.sessions?.map(({ waitsUnread }) => waitsUnread)).toEqual([true, true]);
+  });
+
   it("goes with a folder that moved, and comes back with it (pli_e9b56a26)", () => {
     const waits = new HandedWaits();
     let told = 0;

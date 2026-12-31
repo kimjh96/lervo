@@ -14,7 +14,7 @@ import { agentState, agentWait } from "../../model/decisions";
 import { openProfile, useAgentStore } from "../../model/store";
 import styles from "./AgentRow.module.css";
 
-export function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
+export function AgentRow(props: { agent: AgentSummary; arrived: boolean; leaving: boolean }) {
   const intl = useIntl();
   const { agent } = props;
   const state = useWorkspaceStore((store) => agentState(agent.agentId, store.workspaces, store));
@@ -31,11 +31,10 @@ export function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
           { id: "agents.wait.label" },
           { name: agent.displayName, role: agent.roleName, wait: waitSentence(intl, wait, now) },
         );
-  const arrived = useAgentStore((store) => store.arrived.has(agent.agentId));
   const open = useAgentStore((store) => store.profile === agent.agentId);
   // An agent hired while the person watches arrives with the space it takes, and one that leaves
   // the team fades out where it was and gives its space back (ADE motion, 11 and 12).
-  const space = useItemSpace<HTMLDivElement>(arrived, props.leaving);
+  const space = useItemSpace<HTMLDivElement>(props.arrived, props.leaving);
   return (
     <div
       ref={space}
@@ -59,7 +58,10 @@ export function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
         tooltip={whole}
         label={
           <span className={styles.label}>
-            <span>{agent.displayName}</span>
+            {/* A name changed since the last launch gives way to the new one in its place. */}
+            <Presence as="span" enterOnMount={false} contentKey={agent.displayName}>
+              {agent.displayName}
+            </Presence>
             <span className={styles.beside}>
               {/* The role gives way to what the agent waits for, and returns, in one place. */}
               <Presence as="span" fill enterOnMount={false} contentKey={beside}>

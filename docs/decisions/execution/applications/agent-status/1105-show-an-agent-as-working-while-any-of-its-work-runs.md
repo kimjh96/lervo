@@ -37,7 +37,7 @@ What the records of this Mac say, from app 0.27.32's install on 2026-12-28 at 18
 ## Failure meaning and privacy
 
 - `waits` holds an item ID, the record's title, the kind, and two times. It goes to the app over the core link and is written nowhere else. The app leaves it out of the list it keeps for the next launch.
-- No `waits` field means that nothing is waited for, or that the core is from before the field. The app then shows the agent at rest. A core that has not read a project's records yet says so with `waitsUnread` on each of its sessions, and the app keeps showing the waits it knew. Until pli_93691775 that case read as no wait too.
+- No `waits` field means that nothing is waited for, or that the core is from before the field. The app then shows the agent at rest. A core that has not read a project's records yet says so with `waitsUnread` on each of its sessions, and the app keeps showing the waits it knew. It shows each until its `until` at the latest, because nobody says meanwhile that a wait ended: one that ends sooner stays until the core has read the records or that time passes. Until pli_93691775 that case read as no wait too.
 - A wait still open a minute after its time reads as due. The app never says that it is still to come.
 - Work whose end was lost shows as working until the next report, and the list says "May have ended".
 - A monitor that a subagent started, or that ran before the decoder opened, is named a command. It still shows as work.

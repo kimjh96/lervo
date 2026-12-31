@@ -82,15 +82,17 @@ export class HandedWaits {
     }));
   }
 
-  /** The projects whose records no look has read: all of them before the first look. */
+  /**
+   * The projects whose records no look has read: all of them before the first look, and one whose
+   * folder moved after it, which the next look lists.
+   */
   private unreadProjects(
     repositories: readonly Pick<RepositoryRegistration, "projectId" | "repositoryRoot">[],
   ): ReadonlySet<string> | "all" {
-    const { served } = this;
-    if (served === null) return "all";
+    if (this.served === null) return "all";
     return new Set(
       repositories.flatMap(({ projectId, repositoryRoot }) =>
-        served.has(repositoryRoot) && !this.held.has(repositoryRoot) ? [projectId] : [],
+        this.held.has(repositoryRoot) ? [] : [projectId],
       ),
     );
   }

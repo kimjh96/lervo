@@ -21,6 +21,7 @@ import {
   sessionsOf,
   visibleStatus,
 } from "./decisions";
+import { endKnownWaits, withKnownWaits } from "./known-waits";
 import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
@@ -47,6 +48,11 @@ export function restoreWorkspaces(cache: ListCache): void {
   });
 }
 
+/** Tells that the list is on screen, so what a later load changes moves (`arrivals`). */
+export function notePainted(): void {
+  useWorkspaceStore.setState({ painted: true });
+}
+
 /**
  * Reloads the workspace and repository lists from the core and keeps them for the next launch.
  * A failure keeps the last lists and records its code, so an unreachable core never looks like an
@@ -71,8 +77,7 @@ export async function reloadWorkspaces(
   }
   const store = useWorkspaceStore.getState();
   const next = withKnownWaits(workspaces.workspaces, store.workspaces);
-  // Workspaces new since the kept lists appeared while the app was closed, so none arrives.
-  const arrived = arrivals(store.loaded ? store.workspaces : null, next);
+  const arrived = arrivals(store.painted ? store.workspaces : null, next);
   cache?.save({ workspaces: next.map(withoutWaits), repositories: repositories.repositories });
   useWorkspaceStore.setState({
     workspaces: next,
@@ -108,25 +113,6 @@ const withoutWaits = (workspace: Workspace): Workspace =>
       };
 
 /**
- * The conversations as the core lists them, with the waits the app `knew` for the sessions whose
- * records the core has not read yet: a core that just started does not know them, and its answer
- * would show agents whose commands run at rest until it does. It says when it has read them.
- */
-function withKnownWaits(listed: readonly Workspace[], knew: readonly Workspace[]): Workspace[] {
-  return listed.map((workspace) => {
-    if (!workspace.sessions?.some(({ waitsUnread }) => waitsUnread)) return workspace;
-    const known = knew.find(({ workspaceId }) => workspaceId === workspace.workspaceId)?.sessions;
-    return {
-      ...workspace,
-      sessions: workspace.sessions.map((session) => {
-        const waits = known?.find(({ agentId }) => agentId === session.agentId)?.waits;
-        return session.waitsUnread && waits !== undefined ? { ...session, waits } : session;
-      }),
-    };
-  });
-}
-
-/**
  * Keeps the workspace store current. On each connection it loads the lists and watches every
  * session's status. It loads the lists again when the session host says they changed outside the
  * app, as when the CLI retires a conversation or the core answers again after a failed load, and
@@ -158,7 +144,9 @@ export function bindWorkspaces(input: {
     if (listsChangedIn(message, "workspaces")) reload();
     status(message, { ...input, reload });
   });
+  const stopEnding = endKnownWaits();
   return () => {
+    stopEnding();
     unsubscribeState();
     unsubscribeMessages();
   };

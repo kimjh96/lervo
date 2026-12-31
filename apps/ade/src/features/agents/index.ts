@@ -4,6 +4,7 @@ export { AgentList } from "./view/AgentList";
 export { preloadHireMenu } from "./view/HireMenu";
 export { ParticipantMarks } from "./view/ParticipantMarks";
 export { ParticipantsChip } from "./view/ParticipantsChip";
+export { preloadParticipantsMenu } from "./view/ParticipantsMenu";
 export { AgentProfile, preloadAgentProfile } from "./view/AgentProfile";
 export { AgentMark } from "./view/AgentMark";
 export { MarkStack } from "./view/MarkStack";
