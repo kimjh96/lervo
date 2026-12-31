@@ -13,7 +13,12 @@ import styles from "./UnsentMention.module.css";
  * and why, which describes the name to assistive technology; Escape, a press outside, leaving
  * it, or scrolling closes it, and focus goes back to the name.
  */
-export function UnsentMention(props: { name: string; to: string; from: string | null }) {
+export function UnsentMention(props: {
+  name: string;
+  to: string;
+  from: string | null;
+  quiet: boolean;
+}) {
   const intl = useIntl();
   const agents = useAgentStore((store) => store.agents);
   const nameOf = (agentId: string | null) =>
@@ -50,6 +55,7 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
       <Mention
         ref={pill}
         tone="unsent"
+        quiet={props.quiet}
         expanded={open}
         label={intl.formatMessage({ id: "conversation.mention.notSentLabel" }, { to })}
         describedBy={open ? why : undefined}

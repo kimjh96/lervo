@@ -46,3 +46,28 @@ describe("a work card's person party, which the core's work.read answers as null
     expect(card).toContain("Question");
   });
 });
+
+describe("how the work stands now, at the card's end", () => {
+  const foot = (status: BackedWork["status"]) =>
+    inIntl(createElement(WorkCard, { work: work({ status, statusCommit: "0123456789ab" }) }))
+      .split("<p")
+      .at(-1)
+      ?.replace(/<[^>]*>|^[^>]*>/gu, "");
+
+  it.each(["done", "approved", "taken", "answered"] as const)(
+    "says nothing of finished work but its number (%s)",
+    (status) => {
+      expect(foot(status)).toBe("pli_90acbe9c");
+    },
+  );
+
+  it.each([
+    ["open", "Open · with"],
+    ["waits", "Waits for"],
+    ["sent_back", "Sent back"],
+    ["dropped", "Dropped"],
+  ] as const)("says what still waits or stopped (%s)", (status, words) => {
+    expect(foot(status)).toContain(words);
+    expect(foot(status)).toContain("pli_90acbe9c");
+  });
+});
