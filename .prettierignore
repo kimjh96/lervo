@@ -1981,8 +1981,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/execution-stages-observed.md
 # sha256:791f6aa059cefc17a7eda5e83471e12b2ed9210853d72691a5446e7d1ccbacbc
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/repository-work-completed.md
-# sha256:c961723e191f284f6e8c9ba282c9f154212e7452f4e1ec9fe213c4eb697c21f9
-/docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/resource-usage-recorded.md
 # sha256:d7d7f540c0f5dc8e2d707383b72cf38c72335e20c218dcb0141fff8e005fe4bb
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/work-causality-recorded.md
 # sha256:09e3ef969ebfa89f2a227c786b2903400b3c398def610161d802e6c04684d53c

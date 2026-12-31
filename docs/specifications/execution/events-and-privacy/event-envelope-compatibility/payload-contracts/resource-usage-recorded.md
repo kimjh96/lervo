@@ -22,6 +22,16 @@ Governed resource accounting and work reports also read the exact historical ver
 
 Discord repository-work turns, removed by ADR-0673, recorded `channel: conversation` and `stage: repository_work_turn` under the turn's conversation run, with provider counters normalized by the repository-work adapter. Knowledge workers record `channel: knowledge_worker`, the stage task as `stage`, and usage already retained in the stage observation artifact.
 
+A normalization batch asks its provider through its compiler, not through the shared review call, so `packages/repository-knowledge-runtime/src/normalization-call-usage.ts` records each of those calls with `stage: normalization_generation`:
+
+- One record per admitted call, under an identity derived from that call's admission. A batch that asks again one document at a time leaves one record per call.
+- A call that failed, or whose provider reported no counters, records `status: unavailable` with `reasonCode: knowledge_usage_unavailable`, never zero.
+- The record is written even when the source has moved and the answer is discarded, because the tokens are spent.
+- Its context receipt names no documents. The batch's own receipt names the documents it rewrites.
+- When the record cannot be stored, the batch fails with `measurement_unavailable` and is not split into further calls.
+
+A sum of `knowledge_worker` usage by `stage` therefore includes this stage. It counts `unavailable` records as calls of unknown cost.
+
 Both channels record a context receipt in the same run: one `context.selected` event with `origin: managed_turn` and one `document.loaded` event per document Lervo selected and read. They claim no `context.injected` or `context.referenced` state because no adapter receipt proves injection or use.
 
 A provider reporting no counters still produces a record with `status: unavailable` and `reasonCode: provider_usage_unreported`. Failed repository-work retrieval yields an empty receipt and a turn without document pointers; retrieval quality is not a measurement failure.
