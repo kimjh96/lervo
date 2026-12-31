@@ -152,7 +152,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
 # sha256:eed90cb1479c94dbfba29327346f986d3bd8a02c6b60590598519965a5d5ffb7
 /docs/decisions/coordination/conversations/agent-organization/0420-bound-agent-conversation-and-deliberation-routes.md
-# sha256:2c4911a600441bfe31db7b3f53879e46b51eac2b1281ee560dfa3d9f99fbb2d9
+# sha256:005c44559f2b8e40f10c94ddf1c9535fdb3d6de1367a7c51625160f58278691d
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
 # sha256:dc83140eef29e42aeaeea0bfe3e101d8670bff8520b4daf786222cc31ecc67c6
 /docs/decisions/coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md
