@@ -27,7 +27,7 @@ export interface ViewFrame {
   readonly atMs: number;
   /** The time of day, which a move is recorded under. */
   readonly clockMs: number;
-  /** Since the frame before it. */
+  /** The wait before it: since the frame before it began or was read, whichever is longer. */
   readonly gapMs: number;
   /** How far a row that both frames show moved on screen; null when they share none. */
   readonly shift: number | null;
@@ -87,6 +87,8 @@ export class ViewMoves {
   private open: OpenMove | null = null;
   private recent: Came[] = [];
   private unread = 0;
+  /** When the last frame taken was read. */
+  private seenAt = 0;
 
   /** Takes a frame, and returns the move it ended, if any. */
   take(frame: ViewFrame): ViewMove | null {
@@ -94,7 +96,8 @@ export class ViewMoves {
       this.recent.shift();
     if (frame.rowsBefore || frame.rowsAfter || frame.listChange || frame.viewChange)
       this.recent.push(frame);
-    const ended = this.isOver(frame) ? this.end() : null;
+    const ended = this.isOver() ? this.end() : null;
+    this.seenAt = frame.atMs;
     if (frame.shift === null) {
       this.unread += 1;
       this.stand(frame);
@@ -146,15 +149,16 @@ export class ViewMoves {
   }
 
   /**
-   * Whether the move under way ended before `frame`. Only the frames already seen tell: the time a
-   * late frame took shows no view standing still, and counting it would part two frames in a row.
+   * Whether the move under way ended before the frame now taken. Only the frames already seen tell:
+   * the time a late frame took shows no view standing still, and counting it would part two frames
+   * in a row.
    */
-  private isOver(frame: ViewFrame): boolean {
+  private isOver(): boolean {
     if (this.open === null) return false;
-    const seenUntil = frame.atMs - frame.gapMs;
     const { first, stoodAt } = this.open;
     return (
-      seenUntil - first.atMs > LONGEST_MS || (stoodAt !== null && seenUntil - stoodAt > APART_MS)
+      this.seenAt - first.atMs > LONGEST_MS ||
+      (stoodAt !== null && this.seenAt - stoodAt > APART_MS)
     );
   }
 
