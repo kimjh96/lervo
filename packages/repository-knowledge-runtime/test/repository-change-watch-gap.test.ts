@@ -2,13 +2,14 @@
 // opening and closing of another watch (ADR-1166).
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { watchDirectory } from "@lervo/project-storage";
 import { expect, it, onTestFinished, vi } from "vitest";
 
+import { REPOSITORY_REQUEST_NAMES } from "../src/repository-change-classification.js";
 import { watchRepositoryChanges } from "../src/repository-change-watch.js";
 import { convergenceRepositoryDigest } from "../src/source-fingerprint.js";
 
@@ -87,6 +88,35 @@ it("finds each edit and commit another watch swallowed, and makes no gap itself"
   await looked();
   expect(digest.mock.calls.length).toBeLessThanOrEqual(4);
   expect(kernel.opened).toEqual([other]);
+  expect(notify).not.toHaveBeenCalled();
+}, 60_000);
+
+it("finds a request file another watch swallowed, though the repository's digest stays", async () => {
+  const { root, gap } = scene();
+  const state = join(root, ".lervo/state");
+  mkdirSync(state, { recursive: true });
+  // Replaced as the callers do it, with the same bytes each time.
+  const ask = (name: string) => {
+    writeFileSync(join(state, "asking.tmp"), "{}");
+    renameSync(join(state, "asking.tmp"), join(state, name));
+  };
+  const notify = vi.fn();
+  const digest = vi.fn(() => Promise.resolve("the same"));
+  const stop = await watchRepositoryChanges(root, notify, notify, { digest });
+  onTestFinished(stop);
+  await looked();
+
+  expect(REPOSITORY_REQUEST_NAMES).toHaveLength(2);
+  for (const name of [...REPOSITORY_REQUEST_NAMES, ...REPOSITORY_REQUEST_NAMES]) {
+    notify.mockClear();
+    ask(name);
+    gap();
+    await looked();
+    expect(notify, name).toHaveBeenCalled();
+  }
+  notify.mockClear();
+  gap();
+  await looked();
   expect(notify).not.toHaveBeenCalled();
 }, 60_000);
 

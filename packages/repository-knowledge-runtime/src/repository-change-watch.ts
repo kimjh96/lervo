@@ -13,6 +13,7 @@ import {
 import { listRepositoryChangeDirectories } from "./repository-change-directories.js";
 import { repositoryChangeGit } from "./repository-change-git.js";
 import { lookAtRepositoryAfterGaps } from "./repository-gap-look.js";
+import { repositoryRequestMarks } from "./repository-request-marks.js";
 import { repositoryWatchHandles } from "./repository-watch-handles.js";
 import { repositoryWatchReporter } from "./repository-watch-state.js";
 import {
@@ -21,6 +22,15 @@ import {
   type RepositoryChangeWatchMode,
 } from "./repository-change-platform.js";
 import { convergenceRepositoryDigest } from "./source-fingerprint.js";
+
+/** What the look after a gap compares: the repository's digest and its request files. */
+async function repositoryReading(
+  root: string,
+  state: string,
+  digest: (root: string) => Promise<string> = convergenceRepositoryDigest,
+): Promise<string> {
+  return (await Promise.all([digest(root), repositoryRequestMarks(state)])).join(" ");
+}
 
 /**
  * Watches source directories and Git coordinates, ignoring caches and Git object storage.
@@ -34,8 +44,9 @@ import { convergenceRepositoryDigest } from "./source-fingerprint.js";
  * caller re-reads at once and restarts the watch.
  *
  * ADR-1166: a change that a gap of the process's event stream swallowed is found after the gap, by
- * comparing the repository's digest with the one before it. The digest is the resident's own fence,
- * so what it calls unchanged would also have given the resident nothing to do.
+ * comparing the repository's digest and its request files with the ones before it. The digest is the
+ * resident's own fence. A request can change when the resident wakes next while the digest stays, so
+ * it is compared beside it.
  */
 export async function watchRepositoryChanges(
   root: string,
@@ -43,7 +54,7 @@ export async function watchRepositoryChanges(
   failed: () => void = notify,
   options: {
     watchMode?: RepositoryChangeWatchMode;
-    /** What the repository is, read after a gap. */
+    /** What the repository is, read after a gap beside its request files. */
     digest?: (root: string) => Promise<string>;
   } = {},
 ): Promise<() => void> {
@@ -165,9 +176,8 @@ export async function watchRepositoryChanges(
   };
   try {
     await refresh();
-    const digest = options.digest ?? convergenceRepositoryDigest;
     stopLooking = await lookAtRepositoryAfterGaps({
-      read: () => digest(root),
+      read: () => repositoryReading(root, state, options.digest),
       // A directory that arrived in the gap is not watched yet, so what to watch is read again too.
       changed: () => {
         notify();
