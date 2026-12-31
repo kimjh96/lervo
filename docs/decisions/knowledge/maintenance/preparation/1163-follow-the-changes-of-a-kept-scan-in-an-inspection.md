@@ -9,6 +9,7 @@ Amends: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (two more caches, `kept-scan` and `kept-scan-witness`)
 Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (names are ordered by the English collation, not by the locale of the process)
 Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (files that came and went are followed too)
+Amended by: [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) (the normalization check and the lint make no unit)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
 
@@ -70,7 +71,7 @@ These are builds in a checkout. The time in an installed release is unknown.
 
 - The listing of every folder and the stat of every file. In a profile of the larger clone they were the largest part of what is left. ADR-1043 gives the reason for the look. `pli_c72fbe3de88bed5af6e30aac` holds the work that removes it.
 - The kept sources are read whole, and each document's kept facts are looked up.
-- The normalization inspection and the lint ask for every unit after the scan. Reading them took 0.22 s of CPU time in the smaller clone (one run). `pli_30ef44ee8023d90b1ca36469` holds that.
+- The normalization inspection and the lint asked for every unit after the scan, which took 0.22 s of CPU time in the smaller clone (one run). [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) ended that.
 - An inspection of a checkout with execution events scans in full. `pli_27c6736b718fa04f50780eeb` holds that. A linked worktree of this repository had none, and its registered checkout had 65,740.
 
 ## Limits

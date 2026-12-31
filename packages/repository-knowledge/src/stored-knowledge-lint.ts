@@ -1,6 +1,7 @@
 import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { lintConceptPublication } from "./concept-publication-lint.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { heldScanUnits } from "./scan-unit-lookup.js";
 import {
   loadStoredClaims,
   loadStoredConcepts,
@@ -25,6 +26,7 @@ type SubjectImpacts = ReadonlyMap<
 async function lintConcepts(input: {
   root: string;
   concepts: ReadonlyArray<StoredValue<StoredConcept>>;
+  /** Of the unit versions the concepts name, those the scan holds. */
   currentUnitVersions: ReadonlySet<string>;
   materialized: boolean;
   issues: KnowledgeLintIssue[];
@@ -169,8 +171,11 @@ export async function lintStoredKnowledge(input: {
   preparedConcepts: ConceptRegistryReading | undefined;
 }): Promise<number> {
   const { root, scan, materialized, issues } = input;
-  const currentUnitVersions = new Set(scan.units.map((unit) => unit.unitVersionId));
   const concepts = input.preparedConcepts?.concepts ?? (await loadStoredConcepts(root));
+  const { versionIds: currentUnitVersions } = heldScanUnits(scan, {
+    versionIds: new Set(concepts.flatMap(({ value }) => value?.sourceUnitVersionIds ?? [])),
+    unitIds: new Set(),
+  });
   const claims = await loadStoredClaims(root);
   const relations = await loadStoredRelations(root);
   const impact =

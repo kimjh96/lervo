@@ -5,6 +5,7 @@ import { nameRepositoryKnowledgePublication } from "./publication-snapshot.js";
 import type { RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import { scanInventoryCoverage } from "./scan-inventory.js";
 import { sourceWithoutText } from "./scan-snapshot-ids.js";
+import { nameScanUnitLookup } from "./scan-unit-lookup.js";
 import { snapshotGroupOf } from "./snapshot-groups.js";
 import {
   restoredRepositoryScanFingerprint,
@@ -209,5 +210,7 @@ export function repositoryScanOfKept(
     generatedPathsLeftOut: fields.generatedPathsLeftOut,
   };
   nameRepositoryKnowledgePublication(scan, index.publicationSnapshotId());
+  // A scan makes a unit at least of the whole of each text it holds, and of nothing else.
+  nameScanUnitLookup(scan, { held: (asked) => index.held(asked), hasUnitOf: keptText });
   return scan;
 }

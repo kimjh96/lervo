@@ -1,4 +1,6 @@
 import {
+  addHeldIds,
+  askedIds,
   keptGroupSources,
   keptGroupUnits,
   keptScanGroup,
@@ -8,6 +10,7 @@ import {
 } from "./kept-scan-group.js";
 import { inOneOrder } from "./one-order.js";
 import { observedOnlySource } from "./scan-retention.js";
+import type { CitedUnits } from "./scan-unit-lookup.js";
 import { snapshotGroupOf, snapshotIdOfGroups } from "./snapshot-groups.js";
 import type {
   KeyedPreparationProjection,
@@ -159,12 +162,15 @@ export class KeptScanIndex {
     return versions;
   }
 
-  /** Of the asked unit versions, those the scan holds. */
-  heldVersions(asked: ReadonlySet<string>): Set<string> {
-    const held = new Set<string>();
-    if (asked.size === 0) return held;
-    for (const { unitVersionId } of this.units())
-      if (asked.has(unitVersionId)) held.add(unitVersionId);
+  /** Of what is asked, the unit versions and units the scan holds; no unit is made for it. */
+  held(asked: CitedUnits): CitedUnits {
+    const held: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
+    const versionIds = askedIds(asked.versionIds);
+    const unitIds = askedIds(asked.unitIds);
+    for (const group of this.groups.values()) {
+      addHeldIds(group.unitVersionIds, versionIds, held.versionIds);
+      addHeldIds(group.unitIds, unitIds, held.unitIds);
+    }
     return held;
   }
 
