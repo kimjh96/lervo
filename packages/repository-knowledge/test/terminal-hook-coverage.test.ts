@@ -65,7 +65,7 @@ describe("which terminal events Lervo's hooks already cover", () => {
         [hooked("SessionStart", launcherCommand, "startup")],
         true,
       )[0],
-    ).toEqual({ name: "SessionStart", matcher: "resume|clear|compact" });
+    ).toEqual({ name: "SessionStart", matcher: "resume|clear|compact|fork" });
   });
 
   it("counts nothing from a file the provider cannot parse", () => {
@@ -82,7 +82,7 @@ describe("which terminal events Lervo's hooks already cover", () => {
       ).filter((event) => event.name === "SessionStart");
     expect(sessionStart(".*")).toEqual([]);
     expect(sessionStart("^startup$")).toEqual([
-      { name: "SessionStart", matcher: "resume|clear|compact" },
+      { name: "SessionStart", matcher: "resume|clear|compact|fork" },
     ]);
     // A matcher that is no valid expression counts as covering everything, so Lervo never runs twice.
     expect(sessionStart("(")).toEqual([]);

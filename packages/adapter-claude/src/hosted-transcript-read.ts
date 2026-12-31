@@ -37,14 +37,20 @@ interface ClaudeSession {
  * ({@link HostedTranscriptItem.resumeAfter}); a read from a time marks nothing, since the calls made
  * before its start are unknown to it. Lines copied from the session this one continues are left out:
  * the conversation already holds them from there (ADR-1168). A transcript that cannot say where its
- * own lines start is read whole.
+ * own lines start is read whole. Rejects when Claude Code kept one that cannot be opened.
  */
 export async function* readClaudeTranscript(
   session: ClaudeSession & { readonly sinceMs?: number },
   environment: NodeJS.ProcessEnv = process.env,
 ): AsyncGenerator<HostedTranscriptItem> {
   const path = claudeTranscriptPath(session, environment);
-  const own = (await claudeOwnLinesStart(path)) ?? 0;
+  let own: number;
+  try {
+    own = (await claudeOwnLinesStart(path)) ?? 0;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
   const start =
     session.sinceMs === undefined
       ? own
