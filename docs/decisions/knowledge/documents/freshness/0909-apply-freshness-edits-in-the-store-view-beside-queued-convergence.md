@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
+Amended by: [ADR-1184](answers/1184-settle-stale-documents-one-after-another-while-a-turn-has-calls.md) (a reserved turn settles findings one after another)
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (when a verified edit may apply), [ADR-0493](../../maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (what the reserved preparation may do), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (user-owned edits in a store view)
 Related: [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (an apply in the view is a proposal), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (back links apply beside queued work), [ADR-0465](../0465-commit-settled-knowledge-documents-at-batch-boundaries.md) (batch boundaries)
 

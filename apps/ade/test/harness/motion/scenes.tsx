@@ -26,6 +26,7 @@ import { StatusLine } from "../../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../../src/features/workspaces";
 import { WorkspaceRow } from "../../../src/features/workspaces/view/WorkspaceRow";
 import { HELD_SCENES } from "./held-scenes";
+import { SIDEBAR_SCENES } from "./sidebar-scenes";
 import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
@@ -190,6 +191,7 @@ export const SCENES: Record<string, Scene> = {
   },
   ...RING_SCENES,
   ...HELD_SCENES,
+  ...SIDEBAR_SCENES,
   "sidebar-marks": {
     width: 240,
     states: [signs, signs],

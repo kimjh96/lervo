@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
 
 // Which of an agent's open records a judgment of a turn or a check of it reads. An agent can hold
@@ -17,7 +19,7 @@ const namedIn =
 
 /** The record changed last comes first. */
 export function newestFirst(records: OpenWork): OpenWork {
-  return records.toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
+  return records.toSorted((a, b) => inOneOrder(b.changedAt ?? "", a.changedAt ?? ""));
 }
 
 /** Of `records`, those changed last, newest first, then the older ones that `words` name. */

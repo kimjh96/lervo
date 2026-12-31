@@ -5,6 +5,7 @@ import {
   type DocumentLayoutCapacityFinding,
   type DocumentLayoutSnapshotEntry,
 } from "@lervo/documents";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { DecisionTaxonomy } from "@lervo/project";
 
 import { withGeneratedInstructionCapacity } from "./generated-instruction-capacity.js";
@@ -58,7 +59,7 @@ function uniqueFindings(
   }
   return [...unique.values()].sort(
     (left, right) =>
-      left.directory.localeCompare(right.directory) || left.code.localeCompare(right.code),
+      inOneOrder(left.directory, right.directory) || inOneOrder(left.code, right.code),
   );
 }
 

@@ -17,6 +17,7 @@
   "dependencies": {
     "@lervo/application-contract": "workspace:*",
     "@lervo/execution-contract": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/schemas": "workspace:*"
   }
 }

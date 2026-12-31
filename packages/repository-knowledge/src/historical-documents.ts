@@ -96,7 +96,7 @@ export function queryTargetsHistory(query: string): boolean {
   return (
     query
       .normalize("NFKC")
-      .toLocaleLowerCase()
+      .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu) ?? []
   ).some((term) => historyQueryTerms.has(term));
 }

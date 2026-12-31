@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@lervo/filesystem-durability": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/workspace-host": "workspace:*"
   }
 }

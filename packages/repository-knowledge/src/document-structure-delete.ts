@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
 
@@ -152,7 +153,7 @@ export async function createKnowledgeDocumentDeletionPlan(input: {
     conceptIds: related.map((item) => item.value!.conceptId).sort(),
   });
   const sidecarOperations: KnowledgeFileOperation[] = [];
-  for (const item of related.sort((left, right) => left.file.localeCompare(right.file))) {
+  for (const item of related.sort((left, right) => inOneOrder(left.file, right.file))) {
     const loaded = registrySidecars.get(item.file)!;
     const next = {
       ...loaded.value,

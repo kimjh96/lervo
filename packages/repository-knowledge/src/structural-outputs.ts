@@ -3,6 +3,8 @@
 // the plan in `compiler.ts`.
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { conceptOutput, structuralConcepts, structuralRecordYaml } from "./structural-concepts.js";
 import { entrypointDispositions, entrypointOutputs } from "./structural-entrypoints.js";
@@ -180,7 +182,7 @@ function structuralOverview(input: {
     }),
     "",
     ...[...counts.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([kind, count]) => `- ${kind}: ${count}`),
   ];
   lines.push("", `## ${input.messages.knowledgeMap}`, "");

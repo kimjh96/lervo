@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   freshnessEvidenceFileAllowed,
@@ -243,7 +244,7 @@ export async function expandFreshnessPathChanges(input: {
           : child.renamedTo !== null
             ? 1
             : 2;
-      children.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
+      children.sort((a, b) => rank(a) - rank(b) || inOneOrder(a.path, b.path));
       const binding = sha256(canonicalJson([change.path, before?.id ?? null, after?.id ?? null]));
       const prefix = `${binding}:`;
       const offset = input.cursor?.startsWith(prefix)

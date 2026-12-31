@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { queryTargetsHistory } from "./historical-documents.js";
 import { documentsNamedIn } from "./named-documents.js";
 import { rankWithTaskCanon, type TaskCanon } from "./task-canon.js";
@@ -18,7 +20,7 @@ function terms(value: string): string[] {
     ...new Set(
       value
         .normalize("NFKC")
-        .toLocaleLowerCase()
+        .toLowerCase()
         .match(/[\p{L}\p{N}]{2,}/gu) ?? [],
     ),
   ];
@@ -187,7 +189,7 @@ export function evaluateKnowledgeQuery(
   const selectedHits =
     data.ranker === undefined
       ? rankedHits
-          .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path))
+          .sort((left, right) => right.score - left.score || inOneOrder(left.path, right.path))
           .filter((hit) => hit.score >= Math.max(1, Math.ceil((rankedHits[0]?.score ?? 0) / 10)))
           .slice(0, rankedLimit)
       : rankedHits;

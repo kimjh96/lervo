@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { DecisionTaxonomy } from "@lervo/project";
 
 import {
@@ -246,9 +247,9 @@ export async function classifyRepositoryLayoutCandidates(input: {
     });
   }
   deferred.push(...repairs.deferred);
-  candidates.sort((left, right) => left.source.path.localeCompare(right.source.path));
-  deferred.sort((left, right) => left.path.localeCompare(right.path));
-  retained.sort((left, right) => left.path.localeCompare(right.path));
+  candidates.sort((left, right) => inOneOrder(left.source.path, right.source.path));
+  deferred.sort((left, right) => inOneOrder(left.path, right.path));
+  retained.sort((left, right) => inOneOrder(left.path, right.path));
   const liveClassificationIds = new Set([
     ...deferred.map((item) => item.classificationId),
     ...candidates.flatMap((item) => item.semanticClassification?.classificationId ?? []),

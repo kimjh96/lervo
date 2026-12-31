@@ -1,5 +1,6 @@
 import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { parse } from "yaml";
 
 import { EnvironmentError } from "./errors.js";
@@ -166,7 +167,7 @@ export async function loadEnvironmentObservations(
     throw error;
   }
   const observations: EnvironmentObservation[] = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of entries.sort((a, b) => inOneOrder(a.name, b.name))) {
     if (!entry.isFile() || !/^src_[a-z0-9][a-z0-9_-]{7,63}\.observation\.json$/.test(entry.name))
       continue;
     const path = resolve(directory, entry.name);

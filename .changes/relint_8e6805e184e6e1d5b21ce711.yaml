@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8e6805e184e6e1d5b21ce711"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Generated knowledge files, hashes, and stored records no longer depend on the language of the terminal or process that made them."

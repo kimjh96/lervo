@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { validateGroundingSuite } from "./grounding-contract.mjs";
 const dimensions = [
   "intent",
@@ -15,7 +16,7 @@ function canonical(value) {
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(
     Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => [key, canonical(item)]),
   );
 }

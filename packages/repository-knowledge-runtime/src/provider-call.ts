@@ -226,7 +226,7 @@ export async function reviewKnowledgeJson(input: {
         agentId: input.authority.agent.agentId,
         task: input.task,
         snapshotHash: input.state.snapshotHash,
-        observationArtifactHash: proof.contentHash,
+        callHash: proof.contentHash,
         admissionObservationHash,
         usage: result.usage,
         contextDocuments: input.contextDocuments,

@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   validateSchema,
   type TerminalBudgetPolicy,
@@ -164,23 +165,22 @@ export function createTerminalBudgetReport(input: {
       };
     })
     .sort((left, right) =>
-      [
-        left.provider,
-        left.hookEvent,
-        left.environmentProfileDigest,
-        left.repositoryProfile,
-        left.coldState,
-      ]
-        .join("\0")
-        .localeCompare(
-          [
-            right.provider,
-            right.hookEvent,
-            right.environmentProfileDigest,
-            right.repositoryProfile,
-            right.coldState,
-          ].join("\0"),
-        ),
+      inOneOrder(
+        [
+          left.provider,
+          left.hookEvent,
+          left.environmentProfileDigest,
+          left.repositoryProfile,
+          left.coldState,
+        ].join("\0"),
+        [
+          right.provider,
+          right.hookEvent,
+          right.environmentProfileDigest,
+          right.repositoryProfile,
+          right.coldState,
+        ].join("\0"),
+      ),
     );
 
   const queryProjections: TerminalBudgetReport["queryProjections"] = input.coverage.reports.map(

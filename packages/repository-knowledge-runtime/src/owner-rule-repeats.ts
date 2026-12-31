@@ -2,6 +2,7 @@
 // over a rolling day, at most one per turn. The count's step decides what follows a breach: the
 // point's own action at the first, the agent's prompt context at the second, and at the third the
 // store's violation events, a `required` raise, and an `owner_rule_repeated` item for the owner.
+import { inOneOrder } from "@lervo/name-order-contract";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
 import type {
@@ -102,13 +103,13 @@ export function ownerRuleRepeats(
   return [...groups.values()]
     .map((group) => {
       const turns = [...group.turns].sort(
-        (left, right) => left.at.localeCompare(right.at) || (left.turnKey < right.turnKey ? -1 : 1),
+        (left, right) => inOneOrder(left.at, right.at) || (left.turnKey < right.turnKey ? -1 : 1),
       );
       return { ...group, turns, count: turns.length, step: ownerRuleRepeatStep(turns.length) };
     })
     .sort(
       (left, right) =>
-        left.agentId.localeCompare(right.agentId) || left.ruleId.localeCompare(right.ruleId),
+        inOneOrder(left.agentId, right.agentId) || inOneOrder(left.ruleId, right.ruleId),
     );
 }
 
@@ -147,6 +148,6 @@ export function ownerRuleEscalations(
     }
   return [...reached.values()].sort(
     (left, right) =>
-      left.agentId.localeCompare(right.agentId) || left.ruleId.localeCompare(right.ruleId),
+      inOneOrder(left.agentId, right.agentId) || inOneOrder(left.ruleId, right.ruleId),
   );
 }

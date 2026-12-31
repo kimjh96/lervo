@@ -1,6 +1,8 @@
 // Whether one commit is approved, whatever record that was said on (pli_ecc4bea1). What lands a
 // commit asks this before any result names it; whether a result closes is decided in
 // work-record-approval.ts, by the same standing approvals.
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { WorkAgent, WorkLedger } from "./work-record.js";
 import { partyGone, reviewsOf } from "./work-record-links.js";
 import { ofOwnWork, type Said, saidOf, saidOn, standingApprovals } from "./work-record-verdicts.js";
@@ -41,7 +43,7 @@ const shown = ({ review, verdict: { by, at, commit } }: Said): CommitVerdict => 
   commit,
 });
 
-const oldestFirst = (left: Said, right: Said) => left.verdict.at.localeCompare(right.verdict.at);
+const oldestFirst = (left: Said, right: Said) => inOneOrder(left.verdict.at, right.verdict.at);
 
 /** What the records say brought the commit: the works, and the agents that made it. */
 interface Origin {

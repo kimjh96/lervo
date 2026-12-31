@@ -1,5 +1,6 @@
 // `workspace.list` and `repository.list`: what the ADE's start screen and workspace list show.
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { readProjectProfile } from "@lervo/project";
 import {
   defaultRepositoryRegistryPath,
@@ -110,7 +111,7 @@ export async function listRepositories(): Promise<{ repositories: RepositorySumm
   );
   return {
     repositories: repositories.sort((left, right) =>
-      left.displayName.localeCompare(right.displayName),
+      inOneOrder(left.displayName, right.displayName),
     ),
   };
 }
@@ -139,7 +140,7 @@ async function latestRecords(): Promise<ListedWorkspace[]> {
       conversationAncestors(lead.workspaceId, lead.parent, (id) => leads.get(id)?.parent);
     listed.set(conversation, { lead, agents, activeAt, ancestors });
   }
-  return [...listed.values()].sort((left, right) => right.activeAt.localeCompare(left.activeAt));
+  return [...listed.values()].sort((left, right) => inOneOrder(right.activeAt, left.activeAt));
 }
 
 /** The conversation's agents and their sessions: the lead first, then those who joined. */
