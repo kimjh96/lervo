@@ -17,7 +17,7 @@ import {
   within,
 } from "./work-default-branch.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
-import { allBrought, type BroughtHead, heldBefore } from "./work-landed-before.js";
+import { allBrought, type HeldBefore, heldBefore } from "./work-landed-before.js";
 import {
   answered,
   type CallsAnswered,
@@ -38,8 +38,15 @@ export interface ResultAsked {
   readonly otherWork?: OtherWork;
 }
 
-/** What the records say of commits that landed beside an approved one (`approvedAsOtherWork`). */
-export type OtherWork = (approved: string, commits: readonly string[]) => boolean;
+/**
+ * What the records say of commits that landed beside an approved one, and of all that landed
+ * between it and them (`approvedAsOtherWork`).
+ */
+export type OtherWork = (
+  approved: string,
+  commits: readonly string[],
+  between: readonly string[],
+) => boolean;
 
 export interface LandedReading {
   /** Of each merge commit among the results, the commits it lands unchanged. */
@@ -55,7 +62,7 @@ interface LandedOne {
 }
 
 /** How an approved commit relates to a result commit, as {@link landedBy} judges the pair. */
-type LandedPair = "rebased_copy" | "holds_result" | "none" | { readonly heldBefore: BroughtHead };
+type LandedPair = "rebased_copy" | "holds_result" | "none" | { readonly heldBefore: HeldBefore };
 
 /** Judgments kept while the repository's history stays (pli_552afa3b). */
 export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
@@ -150,8 +157,8 @@ async function landedPair(
   if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
     return "rebased_copy";
   if (answered(await within(root, commit, approved), judged) === true) return "holds_result";
-  const brought = await heldBefore(root, commit, approved, judged);
-  return brought === null ? "none" : { heldBefore: brought };
+  const held = await heldBefore(root, commit, approved, judged);
+  return held === null ? "none" : { heldBefore: held };
 }
 
 /** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
@@ -262,8 +269,9 @@ export async function landedBy(
     const related = (as: LandedPair) => others.filter((one) => pairs.get(one) === as);
     const landedBefore = others.filter((one) => {
       const pair = pairs.get(one);
-      const isOther = (commits: readonly string[]) => candidates.get(one)!(one, commits);
-      return typeof pair === "object" && allBrought(pair.heldBefore, isOther);
+      if (typeof pair !== "object") return false;
+      const { brought, between } = pair.heldBefore;
+      return allBrought(brought, (commits) => candidates.get(one)!(one, commits, between));
     });
     const merged = [
       ...read.merged,
@@ -304,8 +312,8 @@ export function resultsAsked(ledger: WorkLedger, itemIds: readonly string[]): Re
 /** What these records say of commits that landed beside an approved one. */
 export const otherWorkIn =
   (ledger: WorkLedger): OtherWork =>
-  (approved, commits) =>
-    approvedAsOtherWork(ledger, approved, commits);
+  (approved, commits, between) =>
+    approvedAsOtherWork(ledger, approved, commits, between);
 
 const REASONS: Readonly<Record<LandedMissCode, string>> = {
   merge_resolved_by_hand:

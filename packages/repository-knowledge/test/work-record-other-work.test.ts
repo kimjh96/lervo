@@ -16,9 +16,22 @@ function twoWorks() {
   expect(room.done(orin, room.review(juno, orin, work, work), approved, "approve").ok).toBe(true);
   const other = room.given(yuna, haru, root);
   const review = room.review(haru, orin, other, other);
-  const says = () => approvedAsOtherWork(room.ledger, approved, [head]);
+  const says = (between: readonly string[] = []) =>
+    approvedAsOtherWork(room.ledger, approved, [head], between);
   return { room, root, work, other, review, says };
 }
+
+/** The ledger once a push made for the work named the commit. */
+const pushedFor = (room: Room, itemId: string, commit: string) =>
+  foldWorkLedger(
+    [
+      {
+        type: "plan.work.pushed",
+        payload: { itemId, commit, ref: "refs/heads/second", landedRevision: null },
+      },
+    ],
+    room.ledger,
+  );
 
 describe("commits approved as other work (pli_a4486fed)", () => {
   it("are those another work's review approves", () => {
@@ -53,27 +66,42 @@ describe("commits approved as other work (pli_a4486fed)", () => {
     const inPart = "d".repeat(40);
     room.done(orin, room.review(haru, orin, part, part), inPart, "approve");
     room.done(orin, room.review(juno, orin, work, work), head, "approve");
-    expect(approvedAsOtherWork(room.ledger, inPart, [head])).toBe(false);
+    expect(approvedAsOtherWork(room.ledger, inPart, [head], [])).toBe(false);
   });
 
   it("are not those pushed for the approved work", () => {
     const { room, work, review, says } = twoWorks();
     room.done(orin, review, head, "approve");
-    room.ledger = foldWorkLedger(
-      [
-        {
-          type: "plan.work.pushed",
-          payload: { itemId: work, commit: head, ref: "refs/heads/second", landedRevision: null },
-        },
-      ],
-      room.ledger,
-    );
+    room.ledger = pushedFor(room, work, head);
     expect(says()).toBe(false);
+  });
+
+  it.each(["result", "problem", "push"] as const)(
+    "are not enough when a %s names more of the approved work landed in between",
+    (by) => {
+      const { room, work, review, says } = twoWorks();
+      room.done(orin, review, head, "approve");
+      const more = "e".repeat(40);
+      expect(says([more])).toBe(true);
+      if (by === "result") room.done(haru, room.given(juno, haru, work), more);
+      else if (by === "problem") room.done(bora, room.review(juno, bora, work, work), more, by);
+      else room.ledger = pushedFor(room, work, more);
+      expect(says([more])).toBe(false);
+      expect(says([])).toBe(true);
+    },
+  );
+
+  it("are enough when what landed in between is named by other work alone", () => {
+    const { room, root, review, says } = twoWorks();
+    room.done(orin, review, head, "approve");
+    const third = "e".repeat(40);
+    room.done(haru, room.given(yuna, haru, root), third);
+    expect(says([third])).toBe(true);
   });
 
   it("are none when no review names the approved commit", () => {
     const { room, review } = twoWorks();
     room.done(orin, review, head, "approve");
-    expect(approvedAsOtherWork(room.ledger, "c".repeat(40), [head])).toBe(false);
+    expect(approvedAsOtherWork(room.ledger, "c".repeat(40), [head], [])).toBe(false);
   });
 });

@@ -18,6 +18,13 @@ export interface BroughtHead {
   readonly joined: readonly BroughtHead[];
 }
 
+/** What a merge brought to a default branch that already held the approved commit. */
+export interface HeldBefore {
+  readonly brought: BroughtHead;
+  /** What landed since the approved commit, up to the merge, that its approval does not cover. */
+  readonly between: readonly string[];
+}
+
 /** The commits from an approved one up to a merge, each with its parents. */
 async function parentsSince(
   root: string,
@@ -47,7 +54,8 @@ function mainline(since: ReadonlyMap<string, readonly string[]>, merge: string):
 }
 
 /**
- * Whether the approved commit landed by a merge of Git's own with nothing of its branch on top. A
+ * The commits its approval covers when the approved commit landed by a merge of Git's own with
+ * nothing of its branch on top: its branch's merges and the landing merge; null when it did not. A
  * branch that took the default branch on top of the approved commit, by Git's own merge, carries it
  * unchanged; one that went on with any other commit does not, and neither does an approved commit
  * the default branch took without a merge.
@@ -56,26 +64,27 @@ async function landedAsApproved(
   root: string,
   approved: string,
   merge: string,
+  since: ReadonlyMap<string, readonly string[]>,
   judged: CallsAnswered,
-): Promise<boolean> {
-  const since = answered(await parentsSince(root, approved, merge), judged);
-  if (since === null) return false;
+): Promise<ReadonlySet<string> | null> {
   const main = mainline(since, merge);
   const ownMerge = async (commit: string) =>
     (since.get(commit)?.length ?? 0) === 2 && (await remergeMiss(root, commit, judged)) === null;
+  const covered = new Set<string>();
   let tip = approved;
   for (let merges = 0; merges < MAXIMUM_MERGES; merges += 1) {
     const next = [...since].filter(([, parents]) => parents[0] === tip);
     if (next.length === 0) {
       for (const [commit, parents] of since)
-        if (parents.slice(1).includes(tip) && (await ownMerge(commit))) return true;
-      return false;
+        if (parents.slice(1).includes(tip) && (await ownMerge(commit))) return covered.add(commit);
+      return null;
     }
     const [[commit, parents]] = next as [[string, readonly string[]]];
-    if (next.length > 1 || !main.has(parents[1] ?? "") || !(await ownMerge(commit))) return false;
+    if (next.length > 1 || !main.has(parents[1] ?? "") || !(await ownMerge(commit))) return null;
+    covered.add(commit);
     tip = commit;
   }
-  return false;
+  return null;
 }
 
 /**
@@ -122,15 +131,22 @@ export async function heldBefore(
   merge: string,
   approved: string,
   judged: CallsAnswered,
-): Promise<BroughtHead | null> {
+): Promise<HeldBefore | null> {
   const parents = answered(await parentsOf(root, merge), judged);
   if (parents?.length !== 2) return null;
   const [target, head] = parents as [string, string];
   // The cheap question first: most results name the merge that brought their own work.
   if (answered(await within(root, approved, target), judged) !== true) return null;
   if ((await remergeMiss(root, merge, judged)) !== null) return null;
-  if (!(await landedAsApproved(root, approved, merge, judged))) return null;
-  return broughtBy(root, head, target, judged, { heads: MAXIMUM_MERGES });
+  const since = answered(await parentsSince(root, approved, merge), judged);
+  if (since === null) return null;
+  const covered = await landedAsApproved(root, approved, merge, since, judged);
+  if (covered === null) return null;
+  const brought = await broughtBy(root, head, target, judged, { heads: MAXIMUM_MERGES });
+  if (brought === null) return null;
+  // The merge itself is what the result names, so it says nothing of what landed before it.
+  const between = [...since.keys()].filter((commit) => commit !== merge && !covered.has(commit));
+  return { brought, between };
 }
 
 /** Whether everything the head brings is what `accepts` says of the commits that carry it. */

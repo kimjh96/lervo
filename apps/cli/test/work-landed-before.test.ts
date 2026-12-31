@@ -90,12 +90,20 @@ describe("a result that names a later merge of main (pli_a4486fed)", () => {
 
   it("is covered when the approved branch took main on top before it landed", async () => {
     const approved = await commitOn("own", "own");
-    await commitOn("first", "first");
-    await mergeInto("main", "first");
+    const first = await commitOn("first", "first");
+    const firstLanded = await mergeInto("main", "first");
     await mergeInto("own", "main");
     await mergeInto("main", "own");
-    await commitOn("other", "other");
-    expect(await covers(await mergeInto("main", "other"), approved, () => true)).toBe(true);
+    const other = await commitOn("other", "other");
+    const later = await mergeInto("main", "other");
+    let landedBetween: readonly string[] = [];
+    const otherWork: OtherWork = (_approved, _commits, between) => {
+      landedBetween = between;
+      return true;
+    };
+    expect(await covers(later, approved, otherWork)).toBe(true);
+    // Neither the branch's own merge of main nor its landing: the approval covers those.
+    expect(new Set(landedBetween)).toEqual(new Set([first, firstLanded, other]));
   });
 
   it("is not covered when the branch went on past the approval and landed too", async () => {
@@ -174,7 +182,8 @@ describe("a look at such a result (pli_a4486fed)", () => {
     WorkAgent,
   ];
   const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
-  const [message, work, workReview, other, otherReview] = [1, 2, 3, 4, 5].map(id) as [
+  const [message, work, workReview, other, otherReview, under] = [1, 2, 3, 4, 5, 6].map(id) as [
+    string,
     string,
     string,
     string,
@@ -182,21 +191,38 @@ describe("a look at such a result (pli_a4486fed)", () => {
     string,
   ];
 
-  /** Remi's approved work landed, then Juno's; Remi's result names the merge of Juno's. */
-  async function look(of: "other work" | "the same work" | "unreviewed work") {
+  /**
+   * Remi's approved work landed, then Juno's; Remi's result names the merge of Juno's. With `more`,
+   * Remi's branch took main as it stood and landed one more commit in between, which that names.
+   */
+  async function look(
+    of: "other work" | "the same work" | "unreviewed work",
+    more?: "a push" | "a result under it" | "another reviewer's problem" | "no record",
+  ) {
     let ledger: WorkLedger = EMPTY_WORK_LEDGER;
     const apply = (move: WorkMove) => {
       if (!move.ok) throw new Error(move.code);
       ledger = foldWorkLedger(move.events, ledger);
     };
-    const assign = (itemId: string, by: WorkAgent, to: WorkAgent, reviews?: string) =>
+    const assign = (
+      itemId: string,
+      by: WorkAgent,
+      to: WorkAgent,
+      reviews?: string,
+      parentId = message,
+    ) =>
       apply(
         assignWork(ledger, {
-          ...{ itemId, by, to, parentId: message, title: itemId, doneWhen: "done", after: [] },
+          ...{ itemId, by, to, parentId, title: itemId, doneWhen: "done", after: [] },
           ...{ now: at, ...(reviews === undefined ? {} : { reviews }) },
         }),
       );
-    const done = (by: WorkAgent, itemId: string, commit: string, verdict: "approve" | null) =>
+    const done = (
+      by: WorkAgent,
+      itemId: string,
+      commit: string,
+      verdict: "approve" | "problem" | null,
+    ) =>
       apply(
         finishWork(ledger, {
           ...{ itemId, by, turnItemId: itemId, now: at },
@@ -206,6 +232,13 @@ describe("a look at such a result (pli_a4486fed)", () => {
 
     const approved = await commitOn("own", "own");
     await mergeInto("main", "own");
+    let second = "";
+    if (more !== undefined) {
+      await git("checkout", "-q", "own");
+      await git("merge", "-q", "--ff-only", "main");
+      second = await commitOn("own", "second");
+      await mergeInto("main", "own");
+    }
     const head = await commitOn("other", "other");
     const later = await mergeInto("main", "other");
     apply(
@@ -218,6 +251,24 @@ describe("a look at such a result (pli_a4486fed)", () => {
     if (of !== "unreviewed work") {
       assign(otherReview, yuna, party("orin"), of === "other work" ? other : work);
       done(party("orin"), otherReview, head, "approve");
+    }
+    if (more === "a push")
+      ledger = foldWorkLedger(
+        [
+          {
+            type: "plan.work.pushed",
+            payload: { itemId: work, commit: second, ref: "refs/heads/own", landedRevision: null },
+          },
+        ],
+        ledger,
+      );
+    if (more === "a result under it") {
+      assign(under, remi, party("haru"), undefined, work);
+      done(party("haru"), under, second, null);
+    }
+    if (more === "another reviewer's problem") {
+      assign(under, yuna, party("nari"), work);
+      done(party("nari"), under, second, "problem");
     }
     done(remi, work, later, null);
     const before = new Set(ledger.records.keys());
@@ -252,4 +303,18 @@ describe("a look at such a result (pli_a4486fed)", () => {
       expect(started[0]!.title).toContain("past your approval");
     },
   );
+
+  // Orin, pli_c4034e52: the branch went on from the merge that landed it, so Git's history shows
+  // nothing on top of the approved commit; only the records name what landed there.
+  it.each(["a push", "a result under it", "another reviewer's problem"] as const)(
+    "calls the reviewer as before when %s names more of the work landed in between",
+    async (more) => {
+      const started = await look("other work", more);
+      expect(started).toContainEqual(expect.objectContaining({ reviews: work, worker: bora }));
+    },
+  );
+
+  it("does not see more of the work landed in between when no record names it", async () => {
+    expect(await look("other work", "no record")).toEqual([]);
+  });
 });
