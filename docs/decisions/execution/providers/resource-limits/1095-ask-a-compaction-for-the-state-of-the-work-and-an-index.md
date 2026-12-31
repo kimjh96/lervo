@@ -39,16 +39,16 @@ Six recorded conversations were compacted again by Claude Code 2.1.358, step aft
 | State and index, with Lervo's names                | 20,775         | 177     | 93.4%      | -2.8% (-4.6% to -1.0%) |
 | **The same, and the latest names after the start** | 20,775 + 725   | 177     | 95.7%      | -0.4% (-1.7% to +0.7%) |
 
-- **Growth.** Each conversation was carried on for 7 to 11 compactions, 55 in all. From the first to the last, the mean summary went from 20,575 to 22,218 tokens and the mean time from 175 to 179 seconds. The real ones were at 29,942 tokens and 239 seconds at the end. The facts untouched for more than 15 compactions did not pile up: 199 for each summary at first, 192 at the end. What still grows is the state of open work. One conversation went from 16,098 to 20,102 tokens in 11 compactions, mostly in the notes on the files it was changing. The slope of the replayed summaries is +202 tokens for each compaction (95% -42 to +408), against -2 (-234 to +260) for the real ones over the same stretch, and three of the six grew by about 400 to 500. What happens after hundreds of compactions is unknown.
+- **Growth.** Each conversation was carried on for 7 to 11 compactions, 55 in all. From the first to the last, the mean summary went from 20,575 to 22,218 tokens and the mean time from 175 to 179 seconds. The real ones were at 29,942 tokens and 239 seconds at the end. The facts untouched for more than 15 compactions did not pile up: 199 for each summary at first, 192 at the end. What still grows is the state of open work. One conversation went from 16,098 to 20,102 tokens in 11 compactions, mostly in the notes on the files it was changing. The slope of the replayed summaries is +202 tokens for each compaction (95% -42 to +408), against -2 (-234 to +260) for the real ones over the same stretch, and three of the six grew by about 400 to 500.
 - **What binds.** At the start of the replay the six summaries held 360 binding items: 69 of the user's words, 134 promises and waits, and 157 prohibitions. A blind reading of the last replayed summary and the real one found none that only the replayed one had lost.
 - **Blind comparison.** On the last pair of each conversation, the replayed summary lacked 7 major and 60 minor items that the real one held. The real one lacked 9 major and 43 minor.
-- **Finding again.** After 46 of those compactions, 1,992 facts had left a summary. 1,915 of them (96%) stand word for word in the session's transcript. The rest that were looked at are figures and paths of the replay itself.
+- **Finding again.** After 46 of those compactions, 1,992 facts had left a summary. 1,915 of them (96%) stand word for word in the session's transcript.
 
-- **Room at the start.** The names take the place of the last guide sections where a start is already full. In 307 starts of the 10 sessions that get the guide there, the section on giving work to a teammate fits in 19 instead of 253. The start then names the section and where to read it. The 22 sessions that got the guide at launch lose nothing.
+- **Room at the start.** The names take the place of the last guide sections where a start is already full. In 307 starts of the 10 sessions that get the guide there, the section on giving work to a teammate fits in 19 instead of 253.
 
 Limits:
 
-- A secret without `scheme://` before it can stay in a name when it has the form of a file: `user:password@host/x.git`, `token@host/x.git`, `host:password/x.txt`, or encoded text with a slash and a dot. The names are a private file on this host and come from the session's own transcript, which holds the same text. No list of such forms is kept, because it would never be whole.
+- A secret without `scheme://` before it can stay in a name when it has the form of a file: `user:password@host/x.git`, `token@host/x.git`, `host:password/x.txt`, or encoded text with a slash and a dot. The names are a private file on this host and come from the session's own transcript, which holds the same text.
 - In text without spaces, a path whose first folder is not in ASCII cannot be told from the words before it, so a phrase such as `읽기/쓰기.Then` counts as a file, and a first folder that mixes scripts loses the part before its ASCII letters.
 - One run for each text, on one provider version.
 - The replay ends each stretch where the real session ended it. It does not show what an agent would do with the shorter summary.
@@ -66,13 +66,12 @@ Limits:
 | Median context when a compaction began, tokens  | 169,433           | 368,256           |
 | Median summary, tokens                          | 23,260            | 17,998            |
 | Mean time of a compaction, seconds              | 177               | 152               |
-| Slope for each compaction, tokens (95%)         | -104 (-294 to 58) | +641 (529 to 775) |
+| Slope for each compaction, mean, tokens (95%)   | -104 (-294 to 58) | +641 (529 to 775) |
 | Share of the day's cost that the summaries take | 23.7%             | 11.5%             |
 
-- **Summaries still grow.** The slope covers sessions with at least three compactions, 16 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. So growth slows and does not end. Without the user's messages it is still +593.
-- **Which part grows is known, and why is not.** The index grew by 452 tokens for each compaction in the first third, by 46 in the second, and by 58 in the last. The rest, without the user's messages, grew by 368, 386, and 222. Sorted by line, lines that name an open work record grew by 163 tokens for each compaction, lines that name only ended ones by 28, and lines without a record's number by 281. What those last lines are about was not read.
-- **It costs little.** What the summaries took beyond each session's first of the day is 3.95% of the day's cost.
-- **Limits.** Lervo stopped setting a compaction window of 200,000 tokens in CLI 0.108.1, installed on 2026-12-28 ([ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md)), and sessions that kept the old window compacted under it until 2026-12-29T03:20Z. Of the 942 compactions of the day before, 810 began below 200,000 tokens, and none of the 513 after. So the rarer compactions come from that change first, and the other rows compare sessions of two windows, as the table of what binds may. How much of the fall in cost comes from this decision cannot be told. The work of the two days differs too.
+- **Summaries still grow.** The slope is the mean over conversations. It covers sessions with at least three compactions, 16 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. Growth slows and does not end. Without the user's messages it is still +593.
+- **Which part grows is known, and why is not.** The index grew by 452 tokens for each compaction in the first third, by 46 in the second, and by 58 in the last. The rest, without the user's messages, grew by 368, 386, and 222. Sorted by line, lines that name an open work record grew by 163 tokens for each compaction, lines that name only ended ones by 28, and lines without a record's number by 281.
+- **Limits.** Lervo stopped setting a compaction window of 200,000 tokens in CLI 0.108.1, installed on 2026-12-28 ([ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md)), and sessions that kept the old window compacted under it until 2026-12-29T03:20Z. Of the 942 compactions of the day before, 810 began below 200,000 tokens, and none of the 513 after. So the rarer compactions come from that change first, and the other rows compare sessions of two windows, as the table of what binds may. How much of the fall in cost comes from this decision is unknown.
 
 **What binds is lost less often, so the decision stays.** In 12 sessions, the items that bound the agent in one summary were looked for in the third summary after it, for the last four summaries before the installation and the last four of the installed day. A model listed and judged them, once each.
 
@@ -82,13 +81,33 @@ Limits:
 | Promises and waits                                            | 14 of 166 | 5 of 191 |
 | Prohibitions and limits                                       | 6 of 198  | 0 of 193 |
 
-The one missing sentence after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions.
+The one missing after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions.
 
 **No loss of the facts used later is seen.** Past 250,000 tokens the summaries of this day held 64.4% of them (58.6 to 68.6, 479 compactions), against 62.1% (57.3 to 65.8, 88) with ADR-1073's text: +2.3 points (-4.5 to +8.7), and +2.8 (+0.4 to +6.4) in the 17 conversations that had both. Beside 12-28 as a whole it is 8.8 points fewer (-15.6 to -1.3), because nearly all compactions of that day were of the smaller size, which holds more. [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the table by size and its limits. What the start gave back adds 0.3 points here, counted where the transcripts were still whole.
 
-**In the same conversations the summaries became longer.** Past 250,000 tokens, those 17 conversations had summaries 5,427 tokens longer (+3,961 to +6,600) with this text than with ADR-1073's. This text came later in each conversation, and summaries still grow with each compaction, so whether the text is the cause is not known. `pli_a2d17da6c189613cf1173ace` looks at it with the growth.
+**In the same conversations the summaries became longer.** Past 250,000 tokens, those 17 conversations had summaries 5,427 tokens longer (+3,961 to +6,600) with this text than with ADR-1073's. This text came later in each conversation, so whether it is the cause is not known (below).
 
-No further structure is built on this day's numbers. The second installed day is measured the same way under `pli_a2d17da6c189613cf1173ace`, also by how much work lies between two compactions. A fix starts again when the last third still grows in sessions with at least 20 compactions and the growth takes more than 5% of the day.
+A fix was to start again if, on the second day, the last third still grew in sessions with at least 20 compactions and growth took over 5% of the day.
+
+## The second installed day
+
+The 24 hours from 2026-12-30T04:46:39Z had 485 compactions in 42 conversations. More are missing: three transcripts were removed (ADR-0821) after their last count (`pli_a2d17da6c189613cf1173ace`).
+
+| Measure (95%)                                       | First day         | Second day           |
+| --------------------------------------------------- | ----------------- | -------------------- |
+| Median summary, tokens                              | 17,998            | 17,737               |
+| Slope for each compaction, mean over conversations  | +641 (530 to 775) | +441 (329 to 568)    |
+| Slope for each compaction, pooled                   | +456 (390 to 527) | +307 (210 to 442)    |
+| Slope for 100,000 tokens of work, mean              | +223 (183 to 272) | +151 (112 to 193)    |
+| Last third, at least 20 compactions, mean           | +200 (74 to 313)  | +382 (273 to 493)    |
+| Growth beyond the day's first summary, share of day | 3.95%             | 1.84%                |
+| The same, beyond the first since the installation   | 3.95%             | 5.73% (4.20 to 7.16) |
+
+- **The condition is met.** It did not name the summary that growth is counted from, and on the first day both readings gave 3.95%. The day's first summary sets growth back to zero each day, so the first since the installation counts. The interval includes 5%. The shares leave out 39 compactions of the removed transcripts. The fix starts again in `pli_a2d17da6`, first by counting what a replaced conversation loses.
+- **Summaries grow until the conversation is replaced.** 32 of 34 grew. ADR-0821 then starts a new one, whose first summary had a median of 5,029 tokens (8 conversations). The overall median stayed level: 22,145 in the 30 conversations of both days, 9,962 in the 12 new ones.
+- **More work between compactions does not explain the slope.** The day before the installation had -27 (-103 to 42) for 100,000 tokens of work.
+- **Summaries lengthen without a change of text.** In 24 conversations the second day's median was 6,719 tokens above the first's (5,397 to 8,155).
+- **Not counted on this day:** what binds, and the facts used later.
 
 ## Rejected alternatives
 
@@ -103,4 +122,4 @@ No further structure is built on this day's numbers. The second installed day is
 - `apps/cli/test/session-names.test.ts` covers which words are names, their order and bounds, reading on from the last whole line, a shorter or damaged file, retention, and the detached command. `packages/adapter-claude/test/transcript-own-words.test.ts` covers which lines are the agent's own.
 - `apps/cli/test/compaction-instruction.test.ts` covers the decision, the names within the provider's limit, and the empty answers. `apps/cli/test/session-resume.test.ts` covers the names after a compaction and their absence at any other start.
 - **After install**, over the first whole UTC day of the release that holds this, beside the last whole day before it: summary tokens and `durationMs` by how many compactions the session already had, the slope of the tokens by that number, the share of facts used that the summary and the start held together, and the user's words that still bind and stood in the earlier summary but not in the new one, each with its count.
-- **When it is taken back.** If the 95% interval of the difference in that share, within one size of context or within the same conversations, lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.
+- **When it is taken back.** If the 95% interval of the difference in that share, within the same conversations, lies wholly below zero (within one size of context when too few conversations have both), or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.

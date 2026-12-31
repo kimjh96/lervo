@@ -12,6 +12,8 @@ import type { RepositorySource, RepositorySourceUnitIdentity, SourceUnitKind } f
 /** JSON without spaces escapes every line break, so one can stand between two sources. */
 const SOURCE_SEPARATOR = "\n";
 const ID_BYTES = STABLE_ID_DIGITS / 2;
+/** The bytes of an unsigned 32-bit number. */
+const HEAD_BYTES = 4;
 
 /** Ids with one prefix, their digits as bytes. */
 interface IdColumn {
@@ -108,6 +110,34 @@ export function* keptGroupUnits(group: KeptScanGroup): Generator<KeptUnit> {
       source: group.unitSources[row]!,
       unitKind: group.unitKinds.names[group.unitKinds.codes[row]!]!,
     };
+  }
+}
+
+/** Ids to look for in a column: whole, and by their first digits, which a row is told apart by. */
+export interface AskedIds {
+  ids: ReadonlySet<string>;
+  heads: ReadonlySet<number>;
+}
+
+export function askedIds(ids: ReadonlySet<string>): AskedIds {
+  const heads = new Set<number>();
+  for (const id of ids) {
+    const digits = id.slice(-STABLE_ID_DIGITS);
+    heads.add(Number.parseInt(digits.slice(0, HEAD_BYTES * 2), 16));
+  }
+  return { ids, heads };
+}
+
+/** Adds the asked ids a column holds to `held`. Only a row whose first digits fit becomes text. */
+export function addHeldIds(column: IdColumn, { ids, heads }: AskedIds, held: Set<string>): void {
+  if (ids.size === 0) return;
+  const { buffer, byteOffset, byteLength } = column.digits;
+  const digits = new DataView(buffer, byteOffset, byteLength);
+  const idOf = idReader(column);
+  for (let at = 0; at < byteLength; at += ID_BYTES) {
+    if (!heads.has(digits.getUint32(at))) continue;
+    const id = idOf(at / ID_BYTES);
+    if (ids.has(id)) held.add(id);
   }
 }
 

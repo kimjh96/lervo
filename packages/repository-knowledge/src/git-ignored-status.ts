@@ -3,13 +3,12 @@ import { promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 
 import type { GitIgnoredPaths } from "./git-ignored-paths.js";
-import { sha256 } from "./integrity.js";
 
 const executeFile = promisify(execFile);
 
 export const nothingIgnored: GitIgnoredPaths = {
   ignores: () => false,
-  identity: () => "nothing",
+  names: () => [],
 };
 
 /** One read-only Git observation with the environment every ignore probe shares. */
@@ -60,12 +59,9 @@ export async function ignoredPathsBelowPrefix(
   }
   return {
     ignores: (path, isDirectory) => (isDirectory ? directories : files).has(path),
-    identity: (relevant) =>
-      sha256(
-        [...[...directories].map((path) => `${path}/`), ...files]
-          .filter((path) => relevant(path.replace(/\/$/u, "")))
-          .sort()
-          .join("\0"),
-      ),
+    names: (relevant) =>
+      [...[...directories].map((path) => `${path}/`), ...files]
+        .filter((path) => relevant(path.replace(/\/$/u, "")))
+        .sort(),
   };
 }

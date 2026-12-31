@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ec2dfc081f1a253f7eaaa25e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A lint and a knowledge inspection after an edit ask the kept scan only for the units that stored knowledge cites, instead of making every unit of the repository."

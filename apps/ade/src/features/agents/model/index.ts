@@ -3,7 +3,8 @@
  * the feature's index.ts, which also loads its views (ADE convention, "Features in the UI").
  */
 export { refreshProjectAgents, showProjectAgents } from "./listing";
-export { bindProfile, closeProfile, listSettled, openProfile } from "./store";
+export { bindTeam, restoreTeams } from "./kept-teams";
+export { bindProfile, closeProfile, listSettled, openProfile, teamShown } from "./store";
 export { bindTeamChanges } from "./team-changes";
 export {
   HIRE_PRODUCT_OWNER,

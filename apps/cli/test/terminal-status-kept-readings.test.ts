@@ -143,7 +143,7 @@ it("records in the background from kept readings what a whole inspection finds",
     ).toBe("recorded");
     const { issues, advisories } = (await readRecordedKnowledgeLifecycle({
       root,
-      repositoryRevision: revision,
+      repository: captured,
     }))!;
     expect({ issues, advisories }).toEqual(whole);
   }
