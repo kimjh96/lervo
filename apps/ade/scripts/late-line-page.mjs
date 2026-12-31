@@ -105,13 +105,18 @@ export const allBy = (moved, px) => moved.every((by) => Math.abs(by - px) <= DOW
 
 /**
  * Has the page follow the last row in each frame it paints with the late line in the list, and keep
- * the furthest it moves as `__lastMoved`, which is not a number until such a frame.
+ * the furthest it moves as `__lastMoved`, which is not a number until such a frame. A line goes in
+ * once the list takes the reader to be at the end (`data-live`), a few px early. What they had yet
+ * to scroll in that frame is their own scroll and no move of the row: a runner that drew a frame there
+ * took it for one of 2.3 px (run 53013596033).
  */
 export const followLast = (page) =>
   page.evaluate(
     ([rows, name]) => {
       globalThis.__lastMoved = Number.NaN;
       const stood = [];
+      const log = document.querySelector('[role="log"]');
+      let yetToScroll = null;
       const painted = new MessageChannel();
       painted.port1.onmessage = () => {
         const mounted = [...document.querySelectorAll(rows)];
@@ -119,7 +124,9 @@ export const followLast = (page) =>
         const last = mounted.reduce((one, other) =>
           Number(one.dataset.index) > Number(other.dataset.index) ? one : other,
         );
-        stood.push(last.getBoundingClientRect().bottom);
+        const left = log.scrollHeight - log.clientHeight - log.scrollTop;
+        yetToScroll ??= log.dataset.live === "true" ? left : 0;
+        stood.push(last.getBoundingClientRect().bottom - Math.min(left, yetToScroll));
         globalThis.__lastMoved = Math.max(...stood) - Math.min(...stood);
       };
       const follow = () => {

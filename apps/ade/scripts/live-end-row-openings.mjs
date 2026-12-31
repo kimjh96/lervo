@@ -7,6 +7,7 @@
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { holdOpenings } from "./held-openings.mjs";
 import { DOWN_TOLERANCE, ROWS } from "./live-end-arrivals.mjs";
 import { settle } from "./page-settle.mjs";
 
@@ -36,38 +37,37 @@ const ARRIVES = {
  * before the last call, and for each part how far the newest row there before has risen and how tall
  * the arriving rows stand together.
  */
-export const holdArrival = (page, calls) =>
-  page.evaluate(
-    async ([arriving, rows, parts]) => {
-      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      const newest = () =>
+export async function holdArrival(page, calls) {
+  const early = await page.evaluate(
+    async ([rows, earlier]) => {
+      globalThis.__newestRow = () =>
         [...document.querySelectorAll(rows)].reduce((last, row) =>
           Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
         );
-      const before = newest();
-      const rested = before.getBoundingClientRect().top;
-      const [last, ...earlier] = arriving.toReversed();
-      for (const [call, ...given] of earlier.toReversed()) {
+      const before = globalThis.__newestRow();
+      globalThis.__rowBefore = { row: before, rested: before.getBoundingClientRect().top };
+      for (const [call, ...given] of earlier) {
         globalThis.__mainArea[call](...given);
-        for (let count = 0; count < 3; count += 1) await frame();
+        for (let count = 0; count < 3; count += 1)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
       }
-      const early = newest() !== before;
-      const [call, ...given] = last;
+      return globalThis.__newestRow() !== before;
+    },
+    [ROWS, calls.slice(0, -1)],
+  );
+  await holdOpenings(page);
+  const seen = await page.evaluate(
+    async ([[call, ...given], rows, parts]) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { row: before, rested } = globalThis.__rowBefore;
       globalThis.__mainArea[call](...given);
-      await globalThis.__until(() => newest() !== before, "the arriving row");
+      await globalThis.__until(() => globalThis.__newestRow() !== before, "the arriving row");
       const arrived = [...document.querySelectorAll(rows)].filter(
         (row) => Number(row.dataset.index) > Number(before.dataset.index),
       );
-      const moves = arrived.flatMap((row) => row.getAnimations());
-      // A motion waits paused for the frame that first shows it, and one paused before is let run.
-      await globalThis.__until(
-        () => moves.every(({ startTime }) => startTime !== null),
-        "the start of the row's entrance",
-      );
-      for (const move of moves) move.pause();
       const held = [];
       for (const part of parts) {
-        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
+        globalThis.__openings.at(part);
         // The list follows a height in the frame that lays it out; the next one has painted it.
         await frame();
         await frame();
@@ -77,10 +77,12 @@ export const holdArrival = (page, calls) =>
           height: arrived.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
         });
       }
-      return { early, moves: moves.length, held };
+      return { moves: globalThis.__openings.of(arrived), held };
     },
-    [calls, ROWS, HELD_AT],
+    [calls.at(-1), ROWS, HELD_AT],
   );
+  return { early, ...seen };
+}
 
 /** Asserts of what `holdArrival` answered that the arriving rows opened their space as they came. */
 export function openedTheirSpace(name, { early, moves, held }) {
@@ -175,15 +177,8 @@ const tallerWhileOpening = (page, calls) =>
       arrive("growing", 10_000);
       await globalThis.__until(() => newest() !== last, "the arriving row");
       const row = newest();
-      const moves = row.getAnimations();
-      await globalThis.__until(
-        () => moves.every(({ startTime }) => startTime !== null),
-        "the start of the row's entrance",
-      );
-      for (const move of moves) move.pause();
-      const at = (part) => {
-        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
-      };
+      globalThis.__openings.keep();
+      const moves = row.getAnimations().filter((move) => !("animationName" in move));
       const height = () => row.getBoundingClientRect().height;
       // What the reply shows is over once its content keeps one height for this many frames.
       const settled = async () => {
@@ -193,7 +188,7 @@ const tallerWhileOpening = (page, calls) =>
           still = tall() === was ? still + 1 : 0;
         }
       };
-      at(0.5);
+      globalThis.__openings.at(0.5);
       await settled();
       const before = height();
       const times = () => moves.map(({ currentTime }) => currentTime);
@@ -267,6 +262,7 @@ export const rowOpeningChecks = (theme, open) => [
         for (const [call, ...given] of named) globalThis.__mainArea[call](...given);
       }, first);
       await settle(page);
+      await holdOpenings(page);
       const { moves, onTime, before, grown, heights, after } = await tallerWhileOpening(
         page,
         calls,

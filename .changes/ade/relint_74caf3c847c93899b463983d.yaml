@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_74caf3c847c93899b463983d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo's checks of its screens run beside each other and wait for the screen itself, so a release waits less for them. Nothing you see or do in the app changes."

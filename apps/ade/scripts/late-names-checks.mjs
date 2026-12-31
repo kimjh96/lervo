@@ -6,8 +6,11 @@
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-import { AGENTS, lane, LANDED_MS, SCROLLED_MS } from "./opening-still-checks.mjs";
+import { holdOpenings } from "./held-openings.mjs";
+import { AGENTS, lane } from "./opening-still-checks.mjs";
+import { scrollDrawn, settle } from "./page-settle.mjs";
 
+const LOG = '[role="log"]';
 const ROWS = 40;
 /** Where the reader stands as the names come, in px above the end. */
 const STANDS = [0, 120, 600];
@@ -24,53 +27,55 @@ const LEAST_ROWS = 4;
 const LEAST_LINES = 2;
 
 /**
- * Opens a room whose list of agents failed, stands the reader `up` px above the end, and names the
- * speakers. Answers, for each part of the opening, how far the edges of the rows in view stand from
- * where they were, the most and the least, and how much taller those rows are together, and how many
- * of them gained a speaker line.
+ * Opens a room whose list of agents failed and stands the reader `up` px above the end. The list and
+ * the reader's scroll come to rest first: while it scrolls, the list puts off making up for what
+ * grows above the view, and a loaded runner still scrolled after a fixed wait (run 53013596033).
  */
-const nameLate = (page, theme, up) =>
-  page.evaluate(
-    async ([mode, lanes, above, limits]) => {
+async function standAbove(page, theme, up) {
+  await page.evaluate(
+    ([mode, lanes]) => {
       const driver = globalThis.__mainArea;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      const log = () => document.querySelector('[role="log"]');
-      const fromEnd = () => log().scrollHeight - log().clientHeight - log().scrollTop;
       driver.open(mode);
       driver.awaitNames();
       driver.bringLanes(lanes);
       driver.failNames();
-      await pause(limits.landed);
-      const end = fromEnd();
-      if (above > 0) {
-        log().scrollBy(0, -above);
-        await pause(limits.scrolled);
-      }
-      if (Math.abs(fromEnd() - end - above) > limits.placed)
-        throw new Error(`the reader stands ${fromEnd() - end} px above the end`);
+    },
+    [theme, Array.from({ length: AGENTS }, (_, agent) => lane(agent, ROWS))],
+  );
+  await settle(page);
+  if (up === 0) return;
+  const fromEnd = () =>
+    page.locator(LOG).evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  const end = await fromEnd();
+  await page.locator(LOG).evaluate((log, by) => log.scrollBy(0, -by), up);
+  await scrollDrawn(page, LOG, 0);
+  await settle(page);
+  const stands = (await fromEnd()) - end;
+  assert.ok(Math.abs(stands - up) <= PLACED_PX, `the reader stands ${stands} px above the end`);
+}
+
+/**
+ * Names the speakers of the room `standAbove` opened, whose openings are held. Answers, for each part of the opening, how far the edges of the rows in view stand from where they were, the
+ * most and the least, and how much taller those rows are together, and how many of them gained a
+ * speaker line.
+ */
+const nameLate = (page) =>
+  page.evaluate(
+    async ([lanes, limits]) => {
+      const driver = globalThis.__mainArea;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const log = () => document.querySelector('[role="log"]');
       const view = log().getBoundingClientRect();
       const seen = [...log().querySelectorAll("[data-index]")].flatMap((row) => {
         const { top, bottom, height } = row.getBoundingClientRect();
         const names = row.textContent.split("Agent ").length;
         return bottom > view.top && top < view.bottom ? [{ row, top, bottom, height, names }] : [];
       });
-      driver.nameLanes(lanes.length);
-      const moves = new Set();
-      const holdAt = (part) => {
-        for (const move of log().getAnimations({ subtree: true })) moves.add(move);
-        for (const move of moves) {
-          move.pause();
-          move.currentTime = move.effect.getComputedTiming().endTime * part;
-        }
-      };
-      for (let count = 0; count < limits.frames; count += 1) {
-        await frame();
-        holdAt(0);
-      }
+      driver.nameLanes(lanes);
+      for (let count = 0; count < limits.frames; count += 1) await frame();
       const held = [];
       for (const part of limits.parts) {
-        holdAt(part);
+        globalThis.__openings.at(part);
         await frame();
         await frame();
         const now = seen.map(({ row }) => row.getBoundingClientRect());
@@ -90,25 +95,16 @@ const nameLate = (page, theme, up) =>
       ).length;
       return { rows: seen.length, stayed: seen.every(({ row }) => row.isConnected), named, held };
     },
-    [
-      theme,
-      Array.from({ length: AGENTS }, (_, agent) => lane(agent, ROWS)),
-      up,
-      {
-        landed: LANDED_MS,
-        scrolled: SCROLLED_MS,
-        placed: PLACED_PX,
-        frames: MOUNT_FRAMES,
-        parts: HELD_AT,
-      },
-    ],
+    [AGENTS, { frames: MOUNT_FRAMES, parts: HELD_AT }],
   );
 
 export const lateNamesChecks = (theme) =>
   STANDS.map((up) => [
     `names that come after their list failed open their lines, ${up} px above the end, in ${theme}`,
     async (page) => {
-      const { rows, stayed, named, held } = await nameLate(page, theme, up);
+      await standAbove(page, theme, up);
+      await holdOpenings(page);
+      const { rows, stayed, named, held } = await nameLate(page);
       const told = `${theme}: ${JSON.stringify({ rows, stayed, named, held })}`;
       assert.ok(rows >= LEAST_ROWS && stayed, `${told}: too few rows in view to judge`);
       assert.ok(named >= LEAST_LINES, `${told}: too few speaker lines came`);
