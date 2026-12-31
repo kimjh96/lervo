@@ -39,10 +39,7 @@ import {
   normalizationDocumentLimit,
   normalizationGenerationBatchId,
 } from "./normalization-generation-budget.js";
-import {
-  measuredNormalizationCall,
-  normalizationCallUnmeasured,
-} from "./normalization-call-usage.js";
+import { measuredKnowledgeCall, knowledgeCallUnmeasured } from "./knowledge-call-usage.js";
 import {
   normalizationCostKey,
   normalizationLearnedLimit,
@@ -55,6 +52,9 @@ import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { normalizationTurn } from "./normalization-failed-turn.js";
 import { settleRefusedAnswer } from "./normalization-answer-settlement.js";
 
+/** The stage name of a generation call in its usage record. */
+const NORMALIZATION_GENERATION = "normalization_generation";
+
 export interface NormalizationBatch {
   candidateId: string;
   batchId: string;
@@ -64,6 +64,15 @@ export interface NormalizationBatch {
   costKey?: string;
   /** ADR-0992: how many obligations in a row took this batch over; absent on a new one. */
   carriedTurns?: number;
+}
+
+/**
+ * ADR-0752: a call refused before the provider, such as one past the turn's quantum, is not a
+ * rejected answer, so the compiler does not split its shard into calls outside the quantum. Neither
+ * is a call whose usage could not be recorded: more calls would go unrecorded too.
+ */
+function mayAskAgainInParts(reachedProvider: boolean, error: unknown): boolean {
+  return reachedProvider && !knowledgeCallUnmeasured(error);
 }
 
 /** The reasons a review gave for each of `paths` that is made again. */
@@ -292,11 +301,14 @@ async function generate(
         authority,
         run: (admissionObservationHash, currentSignal) => {
           reachedProvider = true;
-          return measuredNormalizationCall({
+          return measuredKnowledgeCall({
             context,
             state,
             authority,
+            task: NORMALIZATION_GENERATION,
             admissionObservationHash,
+            // The call reads only the documents it rewrites, which the batch's receipt names.
+            contextDocuments: [],
             call: () =>
               compiler.normalizeObserved!(envelope, AbortSignal.any([signal, currentSignal])),
           });
@@ -304,11 +316,7 @@ async function generate(
       });
     } catch (error) {
       if (isUpgradePreemption(error)) preemption.abort(error);
-      // ADR-0752: a call refused before the provider, such as one past the turn's quantum, is not
-      // a rejected answer, so the compiler does not split its shard into calls outside the quantum.
-      // Neither is a call whose usage could not be recorded: more calls would go unrecorded too.
-      if (!reachedProvider || normalizationCallUnmeasured(error))
-        markDocumentNormalizationCallRefused(error);
+      if (!mayAskAgainInParts(reachedProvider, error)) markDocumentNormalizationCallRefused(error);
       throw error;
     }
   };
