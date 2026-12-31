@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import {
   appendFile,
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
@@ -13,7 +15,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { documentRouteClassificationStatePath } from "@lervo/repository-knowledge";
+import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
+  documentRouteClassificationStatePath,
+} from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
 import { inspectedMoment } from "../src/inspected-moment.js";
@@ -55,6 +61,27 @@ async function repository(): Promise<string> {
   git(root, "commit", "-qm", "docs: start");
   git(root, "commit", "-q", "--allow-empty", "-m", "docs: again");
   return root;
+}
+
+const GENERATED = ".lervo/state/knowledge/current";
+
+/** The same, with its knowledge generated. */
+async function repositoryWithKnowledge(): Promise<string> {
+  const root = await repository();
+  const plan = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
+  await applyKnowledgeMigrationPlan(plan, new Date(), () => undefined);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "--allow-empty", "-m", "docs: generate");
+  return root;
+}
+
+/** The first file that a shard of the generated concepts holds. */
+async function aConcept(root: string): Promise<string> {
+  const concepts = resolve(root, GENERATED, "structural/concepts");
+  const files = await readdir(concepts, { recursive: true, withFileTypes: true });
+  const concept = files.find((entry) => entry.isFile() && entry.parentPath !== concepts);
+  if (concept === undefined) throw new Error("No concept was generated.");
+  return resolve(concept.parentPath, concept.name);
 }
 
 async function record(root: string): Promise<void> {
@@ -133,6 +160,70 @@ it.each<[string, (root: string) => Promise<unknown>, sameFiles?: true]>([
     expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true });
   },
 );
+
+it.each<[string, (root: string) => Promise<unknown>]>([
+  ["the inventory went", (root) => rm(resolve(root, GENERATED, "inventory.json"))],
+  ["the inventory changed", (root) => appendFile(resolve(root, GENERATED, "inventory.json"), "\n")],
+  ["the impacts went", (root) => rm(resolve(root, GENERATED, "impact.json"))],
+  ["the impacts changed", (root) => appendFile(resolve(root, GENERATED, "impact.json"), "\n")],
+  ["the source units went", (root) => rm(resolve(root, GENERATED, "source-units.json"))],
+  [
+    "the manifest changed",
+    (root) => appendFile(resolve(root, GENERATED, "structural/manifests/current.json"), "\n"),
+  ],
+  [
+    "the bundles went",
+    (root) => rm(resolve(root, GENERATED, "structural/bundles"), { recursive: true }),
+  ],
+  ["a concept went", async (root) => rm(await aConcept(root))],
+  [
+    "a concept was replaced",
+    async (root) => {
+      const concept = await aConcept(root);
+      await writeFile(`${concept}.next`, "{}\n");
+      await rename(`${concept}.next`, concept);
+    },
+  ],
+])(
+  "does not take it for the present after %s in the generated knowledge",
+  async (_name, change) => {
+    const root = await repositoryWithKnowledge();
+    await record(root);
+    const before = await takenForPresent(root);
+    expect(before).toMatchObject({ reported: true, exact: true, gates: true });
+    await change(root);
+    expect(await takenForPresent(root)).toEqual({
+      revision: before.revision,
+      reported: false,
+      exact: false,
+      gates: false,
+    });
+  },
+);
+
+it("records nothing when the generated knowledge was written during the inspection", async () => {
+  const root = await repositoryWithKnowledge();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  let first = true;
+  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+    if (first) appendFileSync(resolve(root, GENERATED, "inventory.json"), "\n");
+    first = false;
+  });
+  expect(first).toBe(false);
+  expect(outcome).toBe("repository_changed");
+});
+
+it("does not record for generated knowledge that cannot be looked at", async () => {
+  const root = await repositoryWithKnowledge();
+  await record(root);
+  const structural = resolve(root, GENERATED, "structural");
+  await chmod(structural, 0o000);
+  try {
+    expect(await takenForPresent(root)).toMatchObject({ reported: false, exact: false });
+  } finally {
+    await chmod(structural, 0o700);
+  }
+});
 
 it("keeps a recorded lifecycle while only a folder no scan reads changes", async () => {
   const root = await repository();
