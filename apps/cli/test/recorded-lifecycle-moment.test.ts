@@ -75,13 +75,13 @@ async function repositoryWithKnowledge(): Promise<string> {
   return root;
 }
 
-/** The first file that a shard of the generated concepts holds. */
-async function aConcept(root: string): Promise<string> {
-  const concepts = resolve(root, GENERATED, "structural/concepts");
-  const files = await readdir(concepts, { recursive: true, withFileTypes: true });
-  const concept = files.find((entry) => entry.isFile() && entry.parentPath !== concepts);
-  if (concept === undefined) throw new Error("No concept was generated.");
-  return resolve(concept.parentPath, concept.name);
+/** The first file in a shard of one kind of generated structural knowledge. */
+async function firstShardFile(root: string, kind: "bundles" | "concepts"): Promise<string> {
+  const folder = resolve(root, GENERATED, "structural", kind);
+  const files = await readdir(folder, { recursive: true, withFileTypes: true });
+  const first = files.find((entry) => entry.isFile() && entry.parentPath !== folder);
+  if (first === undefined) throw new Error(`No file of the ${kind} was generated.`);
+  return resolve(first.parentPath, first.name);
 }
 
 async function record(root: string): Promise<void> {
@@ -175,11 +175,15 @@ it.each<[string, (root: string) => Promise<unknown>]>([
     "the bundles went",
     (root) => rm(resolve(root, GENERATED, "structural/bundles"), { recursive: true }),
   ],
-  ["a concept went", async (root) => rm(await aConcept(root))],
+  [
+    "the bundle was written in place",
+    async (root) => appendFile(await firstShardFile(root, "bundles"), "\n"),
+  ],
+  ["a concept went", async (root) => rm(await firstShardFile(root, "concepts"))],
   [
     "a concept was replaced",
     async (root) => {
-      const concept = await aConcept(root);
+      const concept = await firstShardFile(root, "concepts");
       await writeFile(`${concept}.next`, "{}\n");
       await rename(`${concept}.next`, concept);
     },

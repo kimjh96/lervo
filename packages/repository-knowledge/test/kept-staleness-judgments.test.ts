@@ -37,8 +37,11 @@ afterEach(async () => {
 });
 
 function git(root: string, ...args: string[]): string {
+  return gitAt("2026-12-01T00:00:00Z", root, ...args);
+}
+
+function gitAt(at: string, root: string, ...args: string[]): string {
   const identity = ["-c", "user.name=Developer", "-c", "user.email=author@example.com"];
-  const at = "2026-12-01T00:00:00Z";
   return execFileSync("git", [...identity, ...args], {
     cwd: root,
     encoding: "utf8",
@@ -206,6 +209,19 @@ describe("kept staleness judgments", () => {
     expect(still.documents).toEqual([]);
     const clockSetBack = await evaluated(root, due.snapshot);
     expect(clockSetBack.documents).toEqual(CONNECTED);
+  });
+
+  it("name the earliest of the reviews that are still ahead", async () => {
+    const root = await repository();
+    // The commits a week later verify one of the connected documents.
+    const texts = { ...TEXTS, "docs/current.md": `${TEXTS["docs/current.md"]}More.\n` };
+    await writeFile(resolve(root, "docs/current.md"), texts["docs/current.md"]!);
+    gitAt("2026-12-08T00:00:00Z", root, "commit", "-qam", "docs: change one");
+    const dueAfter = async (now: string) =>
+      (await evaluated(root, null, { texts, now: new Date(now) })).report.nextReviewDueAt;
+    expect(await dueAfter("2026-12-31T00:00:00Z")).toBe("2027-12-01T00:00:00.000Z");
+    expect(await dueAfter("2027-12-01T00:00:00Z")).toBe("2027-12-08T00:00:00.000Z");
+    expect(await dueAfter("2027-12-08T00:00:00Z")).toBeNull();
   });
 
   it("never hold what a review answered, which stands on more than the commits", async () => {

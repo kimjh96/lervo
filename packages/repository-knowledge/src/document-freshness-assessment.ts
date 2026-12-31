@@ -244,7 +244,6 @@ export function documentFreshnessCandidateNeedsRegeneration(
   );
 }
 
-/** Exact semantic settlement never suppresses a missing reference or incomplete dependency set. */
 /** How long a review answers for a document whose files stay as they were. */
 const ASSESSMENT_LIFETIME_MILLISECONDS = 365 * 86_400_000;
 
@@ -255,6 +254,7 @@ export function documentFreshnessAssessmentEndsAt({
   return new Date(Date.parse(assessedAt) + ASSESSMENT_LIFETIME_MILLISECONDS);
 }
 
+/** Exact semantic settlement never suppresses a missing reference or incomplete dependency set. */
 export function documentFreshnessAssessmentMatches(input: {
   assessment: DocumentFreshnessAssessmentV1;
   documentHash: string;

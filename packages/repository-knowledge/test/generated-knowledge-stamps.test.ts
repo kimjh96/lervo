@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
@@ -32,7 +32,17 @@ it("answers the same until the generated knowledge changes, also where there is 
   expect(await generatedKnowledgeDigest(root)).toBe(one);
 });
 
-it("lists no shard, so the files a shard holds cost nothing", async () => {
+it("differs after a bundle was written in place, which no folder's stamp shows", async () => {
+  const root = await checkout();
+  const bundle = resolve(root, ".lervo/state/knowledge/current/structural/bundles/45/one.yaml");
+  await mkdir(dirname(bundle), { recursive: true });
+  await writeFile(bundle, "one: 1\n");
+  const before = await generatedKnowledgeDigest(root);
+  await writeFile(bundle, "one: 1\ntwo: 2\n");
+  expect(await generatedKnowledgeDigest(root)).not.toBe(before);
+});
+
+it("lists no concept shard, so the concepts it holds cost nothing", async () => {
   const root = await checkout();
   await mkdir(resolve(root, SHARD), { recursive: true });
   await chmod(resolve(root, SHARD), 0o000);

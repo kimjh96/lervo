@@ -19,7 +19,7 @@ The two files were also hashed when the entry was written, after the inspection.
 
 ## Decision
 
-1. `packages/repository-knowledge/src/generated-knowledge-stamps.ts` makes one digest of the stat stamps under `.lervo/state/knowledge/current`, three levels deep: the files at its top, the bundles and manifests, and the shard folders of the concepts. The stamp of a folder changes when a file in it comes, goes, or is replaced, and Lervo replaces a file it writes.
+1. `packages/repository-knowledge/src/generated-knowledge-stamps.ts` makes one digest of the stat stamps of everything under `.lervo/state/knowledge/current`, except that a shard of the concepts gives the stamp of its folder alone. The stamp of a folder changes when a file in it comes, goes, or is replaced, and Lervo replaces a file it writes.
 2. `apps/cli/src/inspected-moment.ts` joins that digest to those of the files outside the revision and of the recorded judgments. The moment is taken before the inspection and compared after it, so a knowledge write during a recording discards it. The two hashed files are no longer compared on their own.
 3. A lint names the next date on which time alone changes what it says of a document (`nextReviewDueAt`): the review date of a document, or the end of the year for which a review answered. The entry keeps that date as `holdsUntil`, and from then on it is `earlier`.
 4. The end of a declared turn does not compare the date. It takes only the gates, and a review date changes only advisories.
@@ -32,17 +32,20 @@ CPU time in ms of one look at the generated knowledge in a source bundle, median
 
 | Generated knowledge                 | Two files hashed (before) | Stamps (after) | Load     |
 | ----------------------------------- | ------------------------: | -------------: | -------- |
-| the registered checkout             |                       0.6 |            6.1 | 35       |
-| a copy of it                        |                  0.6, 0.6 |       5.8, 4.9 | about 35 |
-| a copy with twice the concept files |                  0.6, 0.6 |       5.5, 5.0 | about 35 |
+| the registered checkout             |                  0.6, 0.6 |       5.2, 5.3 | about 37 |
+| a copy of it                        |                  0.6, 0.6 |       5.1, 5.2 | about 37 |
+| a copy with twice the concept files |                  1.0, 1.0 |       5.2, 5.4 | about 37 |
 
-The first look of a process took 6 to 11 ms. An inspection looks twice and a reader once. The number of concept files does not count, because a shard is named by two hexadecimal digits. What this costs in an installed release is unknown.
+The first look of a process took 12 to 23 ms in these six runs. Nari's review measured medians of 6.7, 3.4 and 1.6 ms in three repositories at load 30 to 40, and first looks of 3 to 102 ms. An inspection looks twice and a reader once. The number of concept files does not count, because a shard is named by two hexadecimal digits. Each of the nine repositories on this Mac holds one bundle file. What this costs in an installed release is unknown.
 
 ## Limits
 
 - A concept file that somebody edits in place is not seen: its folder keeps its stamp. Lervo never writes one so, and a new inspection reads it. Seeing it would take a stat of every concept file at every look, which grows with the documents.
 - Stamps only err toward `earlier`. A generated file that is written again with the same bytes ends the entry. Lervo writes only those whose bytes differ.
+- A stamp holds the device number. If a restart of the Mac changes that number, every repository's entry ends once and its resident records again. Nobody has compared a digest across a restart, so whether it does is unknown.
 - After a date passed, attention shows the entry as `earlier` until the resident records again after a refresh (ADR-0923). How long that takes in an idle repository was not measured.
+
+- A date ends the entry of a whole repository, and each commit that last verified a document brings one. If no document changed again, this repository would have 468 such dates from 2027-08-24 to the end of that year, up to 35 in a day, and argo 203, up to 53 in a day. Those counts take every Markdown file, so they are upper bounds. The resident records at most once an hour for them, which is 366 hours here and 100 in argo.
 
 ## Failure and privacy
 
@@ -52,11 +55,11 @@ No event or failure code is added. A folder that cannot be looked at makes the m
 
 - **Hash the inventory and the impacts too.** It would read 3.5 MB here at every look, more with every document, and miss a lost concept.
 - **Compare against the outputs that the manifest lists.** It proves every file and reads all of them, which is what an inspection does.
-- **End every entry after a day.** It would need no date, and inspect every idle repository daily for a change that comes once a year.
+- **End every entry after a day.** It would need no date, and inspect every idle repository on days when nothing is due.
 
 ## Verification
 
-- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry answers neither a report, an exact read, nor the end of a declared turn after the inventory, the impacts, the source units, or the manifest went or changed, after the bundles or a concept went, and after a concept was replaced. A knowledge write during a recording discards it. A closed folder matches no entry. After a review date only the gates are still taken.
-- `packages/repository-knowledge/test/generated-knowledge-stamps.test.ts`: the digest holds while nothing changes, also without generated knowledge, and a shard is not listed.
-- `packages/repository-knowledge/test/kept-staleness-judgments.test.ts`: the next date is the earliest review, or the end of what a review answered, and none once all have passed. It is the same from kept judgments as from judging every document.
-- Nine faults planted one at a time, among them a digest one level shallower or deeper, one taken from the asking checkout, and a date that is not stored or not compared, each failed one of these tests.
+- `apps/cli/test/recorded-lifecycle-moment.test.ts`: with an unchanged revision, an entry answers neither a report, an exact read, nor the end of a declared turn after the inventory, the impacts, the source units, or the manifest went or changed, after the bundles went or were written in place, after a concept went, and after a concept was replaced. A knowledge write during a recording discards it. A closed folder matches no entry. After a review date only the gates are still taken.
+- `packages/repository-knowledge/test/generated-knowledge-stamps.test.ts`: the digest holds while nothing changes, also without generated knowledge, a bundle written in place changes it, and a concept shard is not listed.
+- `packages/repository-knowledge/test/kept-staleness-judgments.test.ts`: the next date is the earliest review still ahead among documents verified on two dates, or the end of what a review answered, and none once all have passed. It is the same from kept judgments as from judging every document.
+- Faults planted one at a time, among them a digest that skips the bundles or lists the concept shards, one taken from the asking checkout, a date that is not stored or not compared, and the latest date in place of the earliest, each failed one of these tests.
