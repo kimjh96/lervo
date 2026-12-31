@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ed1ab940eb7180f8885cda73"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message Lervo is unsure about now opens to its whole text in one motion, because the text is read before you press."
