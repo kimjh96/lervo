@@ -173,11 +173,12 @@ it.each<[string, (root: string) => Promise<unknown>]>([
   ["the source units went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeSourceUnits))],
   [
     "the manifest changed",
-    (root) =>
-      appendFile(
-        resolve(root, lervoRelativePaths.knowledgeStructuralManifests, "current.json"),
-        "\n",
-      ),
+    async (root) => {
+      const manifests = resolve(root, lervoRelativePaths.knowledgeStructuralManifests);
+      const names = await readdir(manifests);
+      expect(names).toHaveLength(1);
+      await appendFile(resolve(manifests, names[0]!), "\n");
+    },
   ],
   [
     "the bundles went",
