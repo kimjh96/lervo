@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_94b8dfd468e236e989359bec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write nothing for a tool call that follows no words: the line check leaves a short quiet stretch unrecorded, and a batch renews its mark once an hour"
