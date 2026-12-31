@@ -13,6 +13,7 @@ import {
 import type { HoldingWord } from "./work-record-approval.js";
 import { oneStepUp, waitingFor, openRecords } from "./work-record-links.js";
 import { openReviews, shownResults, shownWithParent } from "./work-record-shown.js";
+import { bringsOnlyOwnEnds } from "./work-record-taken.js";
 
 /**
  * ADR-0700: how one move is put together. Every change of it is decided on the ledger as the
@@ -135,6 +136,14 @@ export class WorkDraft {
     return record;
   }
 
+  /** Takes back the record's call that was still to come: its worker knows all that it brings. */
+  withdrawCall(itemId: string): void {
+    const before = this.current.records.get(itemId)!;
+    const callRevision = this.current.called.get(itemId) ?? 0;
+    const record = { ...before, revision: before.revision + 1, callRevision, urgent: false };
+    this.add({ type: "plan.work.changed", payload: { record, cause: "ready", by: this.by } });
+  }
+
   move(itemId: string): WorkMove {
     return { ok: true, itemId, events: this.events };
   }
@@ -210,7 +219,8 @@ function tookUnderOwnWait(draft: WorkDraft, record: WorkRecord): boolean {
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
  * them, or at once for a problem. A result from somebody else is written as a call in any case;
  * `agentCallBlock` lets it out once nobody but the worker owes anything there (ADR-1127). The
- * record whose own turn is running is not called.
+ * record whose own turn is running is not called. A call still to come that the worker's own end
+ * leaves with nothing to tell is withdrawn.
  */
 export function callWaiting(
   draft: WorkDraft,
@@ -218,9 +228,8 @@ export function callWaiting(
   turn: { readonly itemId: string | null; readonly agent: WorkAgent },
   news: WorkEndNews = "ended",
 ): void {
-  const problem = news === "problem";
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
-  if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
+  if (reviewed !== undefined) callReviewed(draft, reviewed, news === "problem");
   const waiting = openRecords(draft.ledger).filter(
     (item) =>
       item.result === null &&
@@ -229,21 +238,43 @@ export function callWaiting(
         item.after.includes(ended.itemId)),
   );
   for (const item of waiting) {
-    const isParent = item.itemId === ended.parentId;
     if (!sameParty(item.with, item.worker)) continue;
-    if (news === "taken" && tookUnderOwnWait(draft, item)) continue;
-    // A result from below, by somebody else, is new: a question after it is not a repeat.
-    const brought = isParent && ended.result !== null && !sameParty(ended.worker, item.worker);
-    const fresh = brought ? { again: false, askedOf: [], handedBy: [] } : {};
-    const own = item.itemId === turn.itemId && sameParty(item.with, turn.agent);
-    if (problem && isParent && !own)
-      draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
-    else if (!own && waitingFor(draft.ledger, item).length === 0)
-      draft.change(item.itemId, "ready", { ...fresh, again: false }, !awaitsOwnWatch(draft, item));
-    else if (!own && brought && news === "ended") draft.change(item.itemId, "ready", fresh, true);
-    else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
-      draft.change(item.itemId, "ready", fresh);
+    if (news !== "taken" || !tookUnderOwnWait(draft, item))
+      tellWaiting(draft, item, { ended, turn, news });
+    const now = draft.ledger.records.get(item.itemId)!;
+    const called = now.callRevision > item.callRevision;
+    const over = ended.state !== "open";
+    if (over && !called && bringsOnlyOwnEnds(draft.ledger, now)) draft.withdrawCall(item.itemId);
   }
+}
+
+/** Writes what an end is to one record that waited for it, and whether it calls its worker. */
+function tellWaiting(
+  draft: WorkDraft,
+  item: WorkRecord,
+  {
+    ended,
+    turn,
+    news,
+  }: {
+    readonly ended: WorkRecord;
+    readonly turn: { readonly itemId: string | null; readonly agent: WorkAgent };
+    readonly news: WorkEndNews;
+  },
+): void {
+  const problem = news === "problem";
+  const isParent = item.itemId === ended.parentId;
+  // A result from below, by somebody else, is new: a question after it is not a repeat.
+  const brought = isParent && ended.result !== null && !sameParty(ended.worker, item.worker);
+  const fresh = brought ? { again: false, askedOf: [], handedBy: [] } : {};
+  const own = item.itemId === turn.itemId && sameParty(item.with, turn.agent);
+  if (problem && isParent && !own)
+    draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
+  else if (!own && waitingFor(draft.ledger, item).length === 0)
+    draft.change(item.itemId, "ready", { ...fresh, again: false }, !awaitsOwnWatch(draft, item));
+  else if (!own && brought && news === "ended") draft.change(item.itemId, "ready", fresh, true);
+  else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
+    draft.change(item.itemId, "ready", fresh);
 }
 
 /** The open record, or why it cannot be changed. */
