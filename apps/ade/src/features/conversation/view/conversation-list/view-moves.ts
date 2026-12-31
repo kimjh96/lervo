@@ -111,8 +111,8 @@ class ViewWatch {
   private written = 0;
   private rowsBefore = 0;
   private rowsAfter = 0;
-  /** When React last began to draw the conversation, and what its draws took since the last read. */
-  private drawBeganAt = 0;
+  /** When the draw under way began, and what the draws took since the last read. */
+  private drawBeganAt: number | null = null;
   private drawMs = 0;
   private items: readonly ConversationItem[] = [];
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
@@ -132,14 +132,21 @@ class ViewWatch {
       if (element instanceof Element) this.written += element.scrollTop - before;
     };
 
-  /** Notes that React begins to draw the conversation; one it drops is begun again. */
+  /**
+   * Notes that React renders the conversation. A render that sets its own state is called again in
+   * the same draw, which began with the first. React draws the conversation from its render to its
+   * commit without a pause, so a draw it dropped is over before the next microtask.
+   */
   begins(): void {
+    if (this.drawBeganAt !== null) return;
     this.drawBeganAt = performance.now();
+    queueMicrotask(() => (this.drawBeganAt = null));
   }
 
   /** Notes, as the last of a commit's layout effects, that the draw is in the page. */
   readonly drawn = (): void => {
-    this.drawMs += performance.now() - this.drawBeganAt;
+    if (this.drawBeganAt !== null) this.drawMs += performance.now() - this.drawBeganAt;
+    this.drawBeganAt = null;
   };
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */

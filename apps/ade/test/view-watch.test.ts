@@ -1,4 +1,4 @@
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { afterEach, expect, it, vi } from "vitest";
@@ -77,17 +77,25 @@ async function watchedList() {
     scroller: { current: list as unknown as HTMLElement },
     flow: { current: flow as unknown as HTMLElement },
   };
-  const Watched = () => {
+  const Watched = ({ draws }: { draws: number }) => {
     watch = useViewMoves(refs.scroller, refs.flow);
     now += DRAW_MS;
+    // As the conversation does for rows it finds in its render, so React calls it again at once.
+    const [found, setFound] = useState(draws);
+    if (found !== draws) setFound(draws);
     useDrawRecorded(watch, NO_ITEMS);
     return null;
   };
   const root = createRoot(page);
-  const redraw = () =>
-    act(async () =>
-      root.render(createElement(AdaptersProvider, { value: adapters }, createElement(Watched))),
+  /** Draws the conversation, in two renders when its props are `new`. */
+  let draws = 0;
+  const redraw = (props: "same" | "new" = "same") => {
+    if (props === "new") draws += 1;
+    const watched = createElement(Watched, { draws });
+    return act(async () =>
+      root.render(createElement(AdaptersProvider, { value: adapters }, watched)),
     );
+  };
   await redraw();
   if (watch === undefined) throw new Error("The list was not drawn.");
   const { judged, jump } = watch;
@@ -165,4 +173,15 @@ it("tells what drawing the conversation took in each frame of a scroll, and noth
   frames(FEW);
   const drawn = scrolls.map(({ frames }) => frames.map(({ drawMs }) => drawMs));
   expect(drawn).toEqual([[0, 2 * DRAW_MS, 0]]);
+});
+
+it("counts each render of a draw that React calls again for a state set in it", async () => {
+  const { scrolls, redraw, frames, turnDown } = await watchedList();
+  turnDown();
+  frames(1);
+  await redraw("new");
+  frames(FEW);
+  expect(scrolls.flatMap(({ frames }) => frames.map(({ drawMs }) => drawMs))).toContain(
+    2 * DRAW_MS,
+  );
 });
