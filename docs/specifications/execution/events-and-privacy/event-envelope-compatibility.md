@@ -22,7 +22,7 @@ Schema 7 adds `terminal.skill.observed` and `terminal.skill.turn_assessed`. Sche
 
 ## Repository activation
 
-Schema 8 adds the practice-learning observation, candidate, usage and retirement events. Schemas 1 through 7 reject these types. Automatic activation requires support from every configured reader. An older configured reader keeps the writer at its current version. The resident retains bounded local practice state while activation waits. See [practice learning](../../knowledge/practice-learning.md) for payloads and privacy.
+Schema 8 adds the practice-learning observation, candidate, usage and retirement events. Schemas 1 through 7 reject these types. Automatic activation requires support from every configured reader. An older configured reader keeps the writer at its current version. No release writes them since [ADR-1144](../../../decisions/knowledge/repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md); every release still reads them. See [practice learning](../../knowledge/practice-learning.md) for payloads and privacy.
 
 Schema 9 adds the plan ledger events of [ADR-0563](../../../decisions/foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md): `plan.item.captured`, `plan.item.updated`, `plan.item.closed`, `plan.summary.gap`, `plan.turn.blocked` and `plan.item.missed`. Schemas 1 through 8 reject these types. The ledger is the fold of its events, so until the writer selects schema 9 a ledger write fails with `plan_ledger_inactive` and nothing is kept elsewhere. See [the plan ledger](../../knowledge/plan-ledger.md) for payloads and privacy.
 

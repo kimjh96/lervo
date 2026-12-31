@@ -53,6 +53,9 @@ enum Prepares {
     WhileTheDiskHolds,
     /// This session, whose next run starts once the file `go` is there. `starting` tells of the wait.
     StartsLate,
+    /// The same wait, and a next run that takes one turn, says so with the file `taking`, and goes on
+    /// once the file `take` is there.
+    TakesLate,
     /// The same wait before a program that is not there.
     FailsLate,
     /// This session, whose first run is over only once the file `go` is there, however long that is.
@@ -126,6 +129,7 @@ while :; do
     later) (while [ ! -e "$FILES/preparing" ]; do sleep 0.05; done; echo holds) & ;;
     lingers) touch "$FILES/lingers" ;;
   esac
+  echo "run$RUN:$line" >> "$FILES/given"
   echo "run$RUN:$line"
 done
 "#;
@@ -134,6 +138,8 @@ struct Lines {
     outdated: bool,
     /// The file the end of its run waits for.
     ends_after: Option<PathBuf>,
+    /// Where its run says that it takes its first turn, and looks for the word to go on.
+    takes_late: Option<PathBuf>,
     /// Whether a request opened it, whose answer is what tells of the settings.
     opened: bool,
     busy: Arc<AtomicBool>,
@@ -158,6 +164,13 @@ impl StreamDecoder for Lines {
 
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
         self.opened = true;
+        if let Some(files) = self.takes_late.take() {
+            std::fs::write(files.join("taking"), "").unwrap();
+            let deadline = tokio::time::Instant::now() + STEP;
+            while !files.join("take").exists() && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
         let bytes = format!("{text}\n").into_bytes();
         (bytes, vec![Decoded::Status(SessionEvent::TurnStarted)])
     }
@@ -202,7 +215,12 @@ impl Core for Upgraded {
         if !first && self.prepares == Prepares::WhileTheDiskHolds {
             self.holds_the_disk();
         }
-        if !first && matches!(self.prepares, Prepares::StartsLate | Prepares::FailsLate) {
+        if !first
+            && matches!(
+                self.prepares,
+                Prepares::StartsLate | Prepares::TakesLate | Prepares::FailsLate
+            )
+        {
             std::fs::write(self.files.join("starting"), "").unwrap();
             // The host asks for a decoder as it starts a run, which nothing else in it waits for.
             let deadline = std::time::Instant::now() + STEP;
@@ -216,6 +234,8 @@ impl Core for Upgraded {
             outdated: first,
             ends_after: (first && self.prepares == Prepares::EndsLate)
                 .then(|| self.files.join("go")),
+            takes_late: (!first && self.prepares == Prepares::TakesLate)
+                .then(|| self.files.clone()),
             opened: false,
             busy: Arc::clone(&self.busy),
             partial: Vec::new(),
@@ -955,6 +975,55 @@ async fn says_in_the_next_run_that_a_stop_between_the_two_was_not_saved() {
         assert!(tokio::time::Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    served.end().await;
+}
+
+/// More than a session's queue holds, so the next run still takes them when more comes.
+const KEPT: usize = 80;
+
+/// Turns that come while the next run takes what was kept go behind it: a run that is there already
+/// was given them first (pli_f66a2b1c).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_what_was_kept_between_the_two_runs_before_what_comes_as_the_next_takes_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = directory.path();
+    let (served, mut client) = between_runs(files, Prepares::TakesLate, StopHeard::Saved).await;
+    let words: Vec<String> = (0..KEPT).map(|word| format!("word{word:02}")).collect();
+    for word in &words {
+        client.says(word).await;
+    }
+    // Answered after the host has the words.
+    client.said().await;
+    std::fs::write(files.join("go"), "").unwrap();
+    until("the next run takes a turn", async || {
+        files.join("taking").exists()
+    })
+    .await;
+    client.says("last").await;
+    served.deliver("three", Some(SESSION));
+    // Nothing tells of a turn that came too early, so this leaves it the time.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::write(files.join("take"), "").unwrap();
+    let given = || std::fs::read_to_string(files.join("given")).unwrap_or_default();
+    until("all of it is given", async || {
+        given()
+            .lines()
+            .filter(|line| line.starts_with("run2:"))
+            .count()
+            == KEPT + 3
+    })
+    .await;
+    let given = given();
+    let of = |ours: fn(&str) -> bool| -> Vec<&str> {
+        let next = given.lines().filter_map(|line| line.strip_prefix("run2:"));
+        next.filter(|words| ours(words)).collect()
+    };
+    assert_eq!(
+        of(|words| matches!(words, "two" | "three")),
+        ["two", "three"]
+    );
+    let owners: Vec<&str> = words.iter().map(String::as_str).chain(["last"]).collect();
+    assert_eq!(of(|words| !matches!(words, "two" | "three")), owners);
     served.end().await;
 }
 

@@ -18,11 +18,13 @@ interface RowProps {
   lies: RowLies;
   /** How far a row that lies apart stands from where the flow of those in view starts. */
   fromFlow: number | undefined;
-  measure: (node: HTMLDivElement | null) => void;
+  measure: (node: HTMLDivElement | null, arrived: boolean) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
   /** Whether the row, which arrived, opens its space as it mounts. */
   opens: boolean;
+  /** Whether a speaker line it takes now opens its space (`SpeakerPlace`). */
+  lineOpens: boolean;
   reads: RowReads;
   history: number;
   queued: boolean;
@@ -63,7 +65,12 @@ export const ConversationRow = memo(function ConversationRow(props: RowProps) {
       arrived={props.arrived}
       opens={props.opens}
     >
-      <RowItem item={props.item} reads={props.reads} history={props.history} />
+      <RowItem
+        item={props.item}
+        reads={props.reads}
+        history={props.history}
+        lineOpens={props.lineOpens}
+      />
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>

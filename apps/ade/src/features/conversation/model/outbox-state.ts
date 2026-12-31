@@ -7,7 +7,7 @@ import type { OutgoingReply, ReturnedReplies } from "./outgoing-reply";
 
 export interface OutboxState {
   readonly replies: readonly OutgoingReply[];
-  /** The session's copies that stand in a sent reply's row, by item ID, to that row's key. */
+  /** The session's copies that stand in a sent reply's row, by the row's name, to that row's key. */
   readonly rows: ReadonlyMap<string, string>;
   readonly returned: ReturnedReplies | null;
   /** Why the card gives up what the app before this one left in it. */

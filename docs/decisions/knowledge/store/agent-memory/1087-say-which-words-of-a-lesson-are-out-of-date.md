@@ -61,7 +61,7 @@ The shipped question, answer check, and two-answer rule ran on 2026-12-29 over t
 
 - `packages/repository-knowledge/test/agent-memory-ground.test.ts`: which words count, what two answers agree on, and what is asked about marks.
 - `packages/repository-knowledge-runtime/test/agent-memory-ground.test.ts`: marking, a second part beside the first, a mark that comes off after its change was taken back, one that stays when eight later commits push out what showed it, no second version for the same words, and an entry held and released that is still compared with when it was written.
-- `packages/repository-knowledge/test/agent-memory-delivery.test.ts` and `packages/repository-knowledge-runtime/test/agent-memory-effects.test.ts`: the note, a text kept beside another, the order of judged lessons, and feedback on a marked lesson.
+- `packages/repository-knowledge/test/agent-memory-delivery.test.ts`: the note, a text kept beside another, and the order of judged lessons.
 - `packages/repository-knowledge-runtime/test/agent-memory-remarked.test.ts`: `writtenAt` over any number of marks, no new question against owner rules, and no rise to the team. The tests for the check against canon, retirement, and reverts each cover their own mark.
 - 34 planted defects each failed one of these.
 - On the installed build, not measured yet: how many entries are marked, unmarked, and rested in a day, how many marks are wrong when read, and the share out of date without a mark in a new sample drawn the same way.

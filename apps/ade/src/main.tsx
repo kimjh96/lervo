@@ -16,6 +16,7 @@ import { tauriNotifier } from "./platform/notifications";
 import { SessionHostClient, SessionHostCommands, tauriTransport } from "./platform/session-host";
 import { shellPageScrolls } from "./platform/page-scrolls";
 import { localDrafts, localLists, localProjects } from "./platform/storage";
+import { shellLateLines } from "./platform/late-lines";
 import { shellViewMoves } from "./platform/view-moves";
 import { bindVisibility } from "./platform/visibility";
 // `index.html` links the document's styles (`app/global.css`, which imports `@lervo/ui/base.css`
@@ -50,6 +51,7 @@ const adapters = {
   menus: shellMenus(),
   projects: localProjects(),
   viewMoves: shellViewMoves(),
+  lateLines: shellLateLines(),
   pageScrolls: shellPageScrolls(),
 };
 host.start();

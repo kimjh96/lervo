@@ -28,7 +28,8 @@ class List extends EventTarget {
  * Presses `key` in a list at its live end, and tells whether it counted as the reader's scroll up.
  * The key goes the way of the page: past the list, then the handlers React runs at the root, which
  * may take it, then the window. A row then joins before any scroll shows, and `goesToEnd` tells
- * whether the list went to its end for it.
+ * whether the list went to its end for it, and `runs` whether the key's scroll ran on before and
+ * after a wheel then turned.
  */
 async function press(key: string, taken = false) {
   const page = emptyPage();
@@ -59,11 +60,12 @@ async function press(key: string, taken = false) {
     scrollToEnd,
     cancelScroll,
   } as unknown as Virtualizer<HTMLDivElement, Element>;
+  const keyed = keyScroll(() => undefined);
   const input = {
     scroller: { current: element },
     virtualizer,
     reader,
-    keyed: keyScroll(() => undefined),
+    keyed,
     reachesEnd: true,
     whole: true,
     endRoom: 0,
@@ -89,17 +91,36 @@ async function press(key: string, taken = false) {
   length += ROW_PX;
   await act(async () => root.render(createElement(Log, { rows: ["joined"] })));
   const goesToEnd = scrollToEnd.mock.calls.length > 0;
+  const runs = [keyed.runs()];
+  list.dispatchEvent(Object.assign(new Event("wheel"), { deltaX: 0, deltaY: -1 }));
+  runs.push(keyed.runs());
   await act(async () => root.unmount());
+  const { length: cancels } = cancelScroll.mock.calls;
   send();
-  expect(cancelScroll).toHaveBeenCalledTimes(told.cancels);
-  return { ...told, goesToEnd };
+  expect(cancelScroll).toHaveBeenCalledTimes(cancels);
+  return { ...told, goesToEnd, runs };
 }
 
 it("counts a key that scrolls the list up as the reader's scroll, and ends the list's own", async () => {
-  expect(await press("PageUp")).toEqual({ wentUp: true, cancels: 1, goesToEnd: false });
-  expect(await press("PageDown")).toEqual({ wentUp: false, cancels: 0, goesToEnd: true });
+  expect(await press("PageUp")).toEqual({
+    wentUp: true,
+    cancels: 1,
+    goesToEnd: false,
+    runs: [true, false],
+  });
+  expect(await press("PageDown")).toEqual({
+    wentUp: false,
+    cancels: 0,
+    goesToEnd: true,
+    runs: [false, false],
+  });
 });
 
 it("counts no key that something in the list took, though the list hears it first", async () => {
-  expect(await press("PageUp", true)).toEqual({ wentUp: false, cancels: 0, goesToEnd: true });
+  expect(await press("PageUp", true)).toEqual({
+    wentUp: false,
+    cancels: 0,
+    goesToEnd: true,
+    runs: [false, false],
+  });
 });

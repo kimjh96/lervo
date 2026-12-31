@@ -1,4 +1,5 @@
-// One request to repeat tests on CI, from its turn to its result (ADR-1142).
+// One request to CI, to repeat tests or to try removable parts, from its turn to its result
+// (ADR-1142).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -75,48 +76,37 @@ export async function orNoResult(ask) {
 }
 
 /**
- * Asks for `request` and answers the text and exit code to end with. `download` puts an artifact of a
- * run in a folder and answers that folder.
+ * Asks the workflow for one run and answers the text and exit code to end with. `inputs` are the
+ * workflow's without its title, which starts with `kind`. `download` puts an artifact of a run in a
+ * folder and answers that folder, and `read` answers the text and exit code of the result in it.
  */
-export async function askRepetition({
+export async function askRun({
   api,
   repository,
-  request,
+  id,
+  kind,
+  inputs,
+  asked,
+  notStarted = notStartedText,
+  read,
   withinMs,
   download,
   log,
   now = Date.now,
   sleep = defaultSleep,
 }) {
-  const { id, base, patch, files, times, build } = request;
-  if (patch.length > MAXIMUM_PATCH_CHARACTERS)
-    return {
-      exitCode: 2,
-      text: changeTooLargeText(patch.length, MAXIMUM_PATCH_CHARACTERS),
-    };
+  const { length } = inputs.patch;
+  if (length > MAXIMUM_PATCH_CHARACTERS)
+    return { exitCode: 2, text: changeTooLargeText(length, MAXIMUM_PATCH_CHARACTERS) };
   const clock = { log, now, sleep };
   const waited = await waitForTurn({ api, repository, withinMs, ...clock });
-  if (waited === null)
-    return {
-      exitCode: 2,
-      text: notStartedText(minutes(withinMs)),
-    };
-  const title = runTitle(id, waited);
+  if (waited === null) return { exitCode: 2, text: notStarted(minutes(withinMs)) };
+  const title = runTitle(id, waited, kind);
   await api(`repos/${repository}/actions/workflows/${REPEAT_WORKFLOW}/dispatches`, {
     method: "POST",
-    body: {
-      ref: MAIN,
-      inputs: {
-        title,
-        base,
-        patch,
-        files: JSON.stringify(files),
-        times: String(times),
-        build: String(build),
-      },
-    },
+    body: { ref: MAIN, inputs: { title, ...inputs } },
   });
-  log(askedText(times, files.length, minutes(waited)));
+  log(asked(minutes(waited)));
   const run = await completedRun({ api, repository, title, ...clock });
   if (run === null) return { exitCode: 2, text: runNotSeenText };
   let result;
@@ -132,5 +122,24 @@ export async function askRepetition({
       }),
     };
   }
-  return { exitCode: exitCodeOf(result), text: describeResult(result) };
+  return read(result);
+}
+
+/** Asks for the repetitions of `request`. */
+export function askRepetition({ request, ...asking }) {
+  const { id, base, patch, files, times, build } = request;
+  return askRun({
+    ...asking,
+    id,
+    inputs: {
+      base,
+      patch,
+      files: JSON.stringify(files),
+      times: String(times),
+      build: String(build),
+      trial: "",
+    },
+    asked: (waited) => askedText(times, files.length, waited),
+    read: (result) => ({ exitCode: exitCodeOf(result), text: describeResult(result) }),
+  });
 }
