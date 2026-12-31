@@ -5,6 +5,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import { singleOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import { parseTerminalHookInput } from "../src/terminal-hook-input.js";
+import { carriedLines, ownLine } from "./carried-transcript-fixture.js";
 import { fixture, now, body, keptByLervo, skillLine } from "./terminal-native-skill-fixture.js";
 
 it("the Stop keeps no transcript content; the resident records one installed Claude invocation with path and hash", async () => {
@@ -159,6 +160,17 @@ it("reads a first turn from the start of a transcript the provider created after
   expect(
     events.find((e) => e.type === "terminal.skill.turn_assessed")!.payload.skillTelemetry,
   ).toBe("observed");
+});
+
+it("counts no skill use that a first turn's transcript copied from the session it continues (ADR-1168)", async () => {
+  const f = await fixture(false, "claude", true, false);
+  const said = JSON.stringify({ type: "assistant", message: { content: [] } });
+  await writeFile(f.transcriptPath, carriedLines([skillLine("eli5")]) + ownLine(said));
+  await f.stop();
+  const events = await f.resident();
+  expect(events.some((e) => e.type === "terminal.skill.observed")).toBe(false);
+  // The turn itself was read.
+  expect(events.some((e) => e.type === "terminal.skill.turn_assessed")).toBe(true);
 });
 
 it("keeps an absent-at-prompt transcript unavailable when Stop names a different transcript", async () => {

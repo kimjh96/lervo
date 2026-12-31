@@ -19,6 +19,7 @@ import {
 } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
+import { carriedLines, ownLine } from "./carried-transcript-fixture.js";
 import {
   assistant,
   englishJudge,
@@ -282,22 +283,13 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
   });
 
   it("judges no words a session copied from the one it continues (ADR-1168)", async () => {
-    const earlier = [prompt("p1"), assistant("m1", "Now the diffs.")];
-    const { root, path } = await transcript([
-      JSON.stringify({ type: "derived-from", sessions: [{ id: "earlier", via: "fork" }] }),
-      JSON.stringify({ type: "queue-operation", timestamp: "2026-12-31T05:18:29.156Z" }),
-      ...earlier.map((line) =>
-        JSON.stringify({ uuid: "a", timestamp: "2026-12-31T05:17:39.419Z", ...JSON.parse(line) }),
-      ),
-    ]);
+    const { root, path } = await transcript([]);
+    await writeFile(path, carriedLines([prompt("p1"), assistant("m1", "Now the diffs.")]));
     const { ports: asked, opened } = ports();
     expect(await checkRuleLine(input(root, path), asked)).toBe("not_claimed");
 
     // Its own words are read from where they start, and the copied ones count as no miss.
-    await appendFile(
-      path,
-      `${JSON.stringify({ uuid: "b", timestamp: "2026-12-31T05:18:30.000Z", ...JSON.parse(assistant("m2", "Now mine.")) })}\n`,
-    );
+    await appendFile(path, ownLine(assistant("m2", "Now mine.")));
     expect(await checkRuleLine(input(root, path), asked)).toBe("finished");
     expect(opened).toHaveLength(1);
     expect(await readSendBackRecord(root, session)).toMatchObject({

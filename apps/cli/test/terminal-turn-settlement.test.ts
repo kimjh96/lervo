@@ -48,6 +48,7 @@ import {
   terminalHook as hook,
   terminalHookRepository as repository,
 } from "./terminal-hook-repository-fixture.js";
+import { carriedLines, ownLine } from "./carried-transcript-fixture.js";
 import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 /** Where Stop and the settlement worker queue a turn for its skill assessment. */
@@ -254,6 +255,25 @@ describe("turns that end without a Stop hook", () => {
     expect(second.transcript?.offset).toBe(5000);
     expect(second.judgeFrom).toMatchObject({ path: transcript, offset: 0, prefixBytes: 0 });
     expect(openTurnJudgmentOffset(second, transcript, null)).toBe(0);
+  }, 60_000);
+
+  it("judges such a first turn from its own words when its transcript began as a copy (ADR-1168)", async () => {
+    const root = await repository(12);
+    const claude = resolve(dirname(root), "claude");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
+    const transcript = resolve(claude, "projects/p/session.jsonl");
+    await mkdir(dirname(transcript), { recursive: true });
+    const session = { session_id: "carried-session", transcript_path: transcript };
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Raise it." });
+    const copied = carriedLines(['{"type":"user"}']);
+    await writeFile(transcript, copied + ownLine('{"type":"user"}'));
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Also this." });
+    const directory = resolve(root, ".lervo/state/terminal-integration/open-turns");
+    const [name] = await readdir(directory);
+    const second = JSON.parse(
+      await readFile(resolve(directory, name!), "utf8"),
+    ) as OpenTerminalTurn;
+    expect(second.judgeFrom?.offset).toBe(Buffer.byteLength(copied));
   }, 60_000);
 
   it("leaves an interrupted turn open past a cached-base prompt for the next prepared one", async () => {
