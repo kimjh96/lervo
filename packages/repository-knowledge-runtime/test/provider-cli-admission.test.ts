@@ -1082,3 +1082,16 @@ it("records a quota pause as no admitted provider, and a foreground yield as not
   expect(paused.selected).toBeNull();
   expect(await readProviderCliProjection(f.home)).toMatchObject({ waiting: true });
 });
+
+it("resolves a provider once another process that was resolving one lets the cache go", async () => {
+  const f = await fixture();
+  await mkdir(f.input.directory, { recursive: true, mode: 0o700 });
+  const release = await acquireSqliteFileLock(resolve(f.input.directory, "cache-lock.sqlite"));
+  const resolving = resolveAdmittedProviderCli(f.input);
+  const settled = vi.fn();
+  void resolving.then(settled, settled);
+  await new Promise((done) => setTimeout(done, 100));
+  release();
+  expect((await resolving).selected).toMatchObject({ provider: "claude" });
+  expect(settled).toHaveBeenCalledTimes(1);
+});

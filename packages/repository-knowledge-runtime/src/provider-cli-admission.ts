@@ -57,6 +57,12 @@ export interface ResolveProviderCliInput {
   now?: Date;
 }
 
+/**
+ * How long a caller waits while another process resolves a provider. ADR-1171 holds the measured
+ * holds it was chosen from.
+ */
+export const PROVIDER_CLI_RESOLUTION_WAIT_MS = 30_000;
+
 /** Cached observers cannot enter the writer's lock or probe path. */
 export async function resolveAdmittedProviderCli(
   input: ResolveProviderCliInput,
@@ -65,7 +71,9 @@ export async function resolveAdmittedProviderCli(
   const directory =
     input.directory ??
     providerCliCacheDirectory((input.ports ?? defaultProviderCliDetectionPorts()).home);
-  return withProviderCliCacheLock(directory, () => admitProviderCli({ ...input, directory }));
+  return withProviderCliCacheLock(directory, () => admitProviderCli({ ...input, directory }), {
+    waitMs: PROVIDER_CLI_RESOLUTION_WAIT_MS,
+  });
 }
 
 /**
