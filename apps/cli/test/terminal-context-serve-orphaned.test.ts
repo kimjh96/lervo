@@ -33,6 +33,7 @@ vi.mock("../src/terminal-context-warmth.js", () => ({
   terminalContextWarmth: () => ({ start: async () => undefined, stop: () => undefined }),
 }));
 
+const { startTerminalContextServer } = await import("../src/terminal-context-server.js");
 const { serveTerminalContext, serveTerminalContextLaneProcess } =
   await import("../src/terminal-context-serve.js");
 
@@ -40,6 +41,7 @@ const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
   finish.mockClear();
+  vi.mocked(startTerminalContextServer).mockClear();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -109,3 +111,17 @@ it.each(starts)("keeps a %s whose parent lives until it goes", async (_name, sta
   await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
   expect(finish).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["gone", false],
+  ["alive", true],
+] as const)(
+  "tells the server that its parent is %s before it takes the name",
+  async (_n, alive) => {
+    const at = await entry();
+    processWithParent(alive);
+    void serveTerminalContext(at);
+    await vi.waitFor(() => expect(startTerminalContextServer).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(startTerminalContextServer).mock.calls[0]?.[0].orphaned?.()).toBe(!alive);
+  },
+);

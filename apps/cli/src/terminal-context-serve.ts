@@ -136,6 +136,14 @@ function exitAfterOverrun(
 }
 
 /**
+ * Whether the process that started this one is gone, as its channel tells. A process started without
+ * a channel, as by hand, has no parent to follow.
+ */
+function orphaned(): boolean {
+  return process.send !== undefined && !process.connected;
+}
+
+/**
  * Stops at the first SIGTERM, SIGINT, or disconnect of the process's parent. A service manager
  * signals a whole process group and the follower signals again, so every later signal must leave
  * the first one's finish running, never cut the hook short.
@@ -151,9 +159,8 @@ function onStopRequest(stop: () => void): void {
   process.on("SIGINT", once);
   // A server whose parent died must not outlive it and serve beside the next one. The parent can
   // die before this listens, and `disconnect` is told only once.
-  if (process.send === undefined) return;
   process.once("disconnect", once);
-  if (!process.connected) once();
+  if (orphaned()) once();
 }
 
 /**
@@ -232,6 +239,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
+    orphaned,
     runtimeHash: hash,
     environment: process.env,
     lanes,
