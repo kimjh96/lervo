@@ -12,6 +12,7 @@ import {
   type ContextDocumentCandidate,
   MAX_CONTEXT_SOURCE_BYTES,
 } from "@lervo/context";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { queryRepositoryKnowledge } from "@lervo/repository-knowledge";
 import type { KnowledgeQueryResult } from "@lervo/repository-knowledge";
 import {
@@ -264,7 +265,7 @@ export async function prepareManagedSearchContext(input: {
     attempts: [attempt, knowledgeAttempt],
     recommendationBatches: [recommendationBatch, knowledgeRecommendationBatch],
     additionalCandidates: additionalCandidates.sort((left, right) =>
-      left.path.localeCompare(right.path),
+      inOneOrder(left.path, right.path),
     ),
     knowledgeAttempt,
   };

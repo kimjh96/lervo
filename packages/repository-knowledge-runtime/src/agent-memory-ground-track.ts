@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   AGENT_MEMORY_WORK_REFERENCE_CHARACTERS,
   agentMemoryGroundLines,
@@ -94,7 +95,7 @@ async function readLines(
   // Entries about one file are read together, so few files are read twice.
   const paths = ({ entry }: StoredAgentMemory) => agentMemoryGroundPaths(entry);
   const inOrder = [...look].sort((left, right) =>
-    (paths(left)[0] ?? "").localeCompare(paths(right)[0] ?? ""),
+    inOneOrder(paths(left)[0] ?? "", paths(right)[0] ?? ""),
   );
   for (let start = 0; start < inOrder.length; start += READ_AT_ONCE) {
     const part = inOrder.slice(start, start + READ_AT_ONCE).map((stored) => {

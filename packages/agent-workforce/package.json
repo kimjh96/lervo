@@ -22,6 +22,7 @@
     "@lervo/storage-contract": "workspace:*",
     "@lervo/work-controller": "workspace:*",
     "@lervo/capabilities": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",
     "@lervo/roles": "workspace:*",

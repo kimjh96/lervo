@@ -351,7 +351,7 @@ function validateLegacyTitleTerms(route: Mapping, pointer: string, issues: Issue
       );
       return;
     }
-    const normalized = term.toLocaleLowerCase();
+    const normalized = term.toLowerCase();
     if (terms.has(normalized))
       issues.add(`${pointer}/titleTerms/${index}`, "unique", "duplicates an earlier title term");
     terms.add(normalized);

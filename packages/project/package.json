@@ -17,6 +17,7 @@
   "dependencies": {
     "@lervo/event-contract": "workspace:*",
     "@lervo/filesystem-durability": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "yaml": "^2.9.0"
   }

@@ -12,16 +12,15 @@ import type {
   WorkforceEventRecorder,
 } from "./types.js";
 import {
-  AGENT_ID,
   agentInstructionBytes,
-  fail,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
   MAXIMUM_ENDED_INSTRUCTION_CAPTURES,
   validAgentInstructionCapture,
   validAgentInstructionSource,
   validAgentInstructionText,
-} from "./workforce-state-validation.js";
+} from "./agent-instruction-validation.js";
+import { AGENT_ID, fail } from "./workforce-state-validation.js";
 import { transition } from "./workforce-state-io.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");

@@ -3,6 +3,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { brokenRewrites } from "./document-size-split-link-check.js";
 import {
   byteOffset,
@@ -325,7 +327,7 @@ export async function planSplits(input: {
       return {
         ...result,
         deferred,
-        failed: failed.sort((left, right) => left.path.localeCompare(right.path)),
+        failed: failed.sort((left, right) => inOneOrder(left.path, right.path)),
       };
     for (const failure of result.failures)
       failed.push({ path: failure.path, reason: `document_split_failed: ${failure.reason}` });

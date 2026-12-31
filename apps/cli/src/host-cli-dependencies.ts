@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { ReleaseDependencyClosure } from "./host-release-verification.js";
 
 /**
@@ -31,7 +33,7 @@ export function closureOverrides(closure: ReleaseDependencyClosure): Record<stri
   for (const { name, version } of closure.portable.map(parseCoordinate))
     versions.set(name, [...(versions.get(name) ?? []), version]);
   const overrides: Record<string, string> = {};
-  for (const [name, list] of [...versions].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, list] of [...versions].sort(([a], [b]) => inOneOrder(a, b))) {
     if (list.length === 1) {
       overrides[name] = list[0] as string;
       continue;

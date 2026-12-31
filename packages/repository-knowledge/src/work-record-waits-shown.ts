@@ -1,4 +1,6 @@
 // The waits agents handed Lervo that hold, as a surface shows them (ADR-0730, ADR-1105).
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { HELD_WAITS } from "./work-ledger-kept.js";
 import type { HandedWaitKind, WorkAgent, WorkLedger } from "./work-record.js";
 import { heldWait } from "./work-record-waits.js";
@@ -23,5 +25,5 @@ export function heldHandedWaits(ledger: WorkLedger): HeldHandedWait[] {
       const { agent, on, since, until } = wait;
       return [{ itemId, title: ledger.records.get(itemId)!.title, agent, on, since, until }];
     })
-    .toSorted((left, right) => left.until.localeCompare(right.until));
+    .toSorted((left, right) => inOneOrder(left.until, right.until));
 }

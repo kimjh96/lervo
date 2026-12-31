@@ -5,6 +5,7 @@ import type {
   RepositoryHealthLervoDebtSourceV1,
   RepositoryHealthProjectionV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import type { HealthProjectionSources } from "./repository-health-projection.js";
 
@@ -142,7 +143,7 @@ function debtMeasure(
     .sort(
       (left, right) =>
         Date.parse(left.oldestSince ?? "9999") - Date.parse(right.oldestSince ?? "9999") ||
-        left.source.localeCompare(right.source),
+        inOneOrder(left.source, right.source),
     )
     .slice(0, MAXIMUM_SOURCES);
   const oldest = oldestSince(entries);

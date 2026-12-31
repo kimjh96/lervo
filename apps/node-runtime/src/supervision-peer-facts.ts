@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ArtifactStore, EventStore } from "@lervo/storage-contract";
 import {
   assertScopedHandoffRequest,
@@ -30,7 +31,7 @@ export async function readSupervisionPeerFacts(
     throw new Error("Recorded peer routes require retained-history compaction.");
   return Promise.all(
     [...latest.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => inOneOrder(a, b))
       .map(async ([peerProjectId, event]) => {
         const view = (await readSupervisionJsonArtifact(
           artifacts,

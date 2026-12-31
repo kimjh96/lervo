@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, readdir, rename, rm, utimes } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RepositorySnapshot } from "@lervo/orchestrator";
 
 export interface PreparedRepositorySnapshot extends RepositorySnapshot {
@@ -217,7 +218,7 @@ async function retainPreparedSnapshots(
     (left, right) =>
       Number(left.name === currentName) - Number(right.name === currentName) ||
       left.modifiedAt - right.modifiedAt ||
-      left.name.localeCompare(right.name),
+      inOneOrder(left.name, right.name),
   );
   const excess = Math.max(0, entries.length - MAXIMUM_SNAPSHOTS);
   for (const entry of entries.slice(0, excess))

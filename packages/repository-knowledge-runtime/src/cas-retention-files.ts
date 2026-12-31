@@ -1,4 +1,5 @@
 import { sqliteReferenceChunk, type SqliteReferenceCursor } from "./cas-retention-sqlite.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import {
   CasRetentionBoundError,
@@ -175,7 +176,7 @@ export async function casReferenceFiles(storage: ProjectStorage): Promise<CasRef
         throw new CasRetentionReferenceError("unsupported_reference", child);
     }
   }
-  return files.sort((left, right) => left.key.localeCompare(right.key));
+  return files.sort((left, right) => inOneOrder(left.key, right.key));
 }
 
 export interface ReferenceScan {

@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@lervo/filesystem-durability": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "mdast-util-from-markdown": "^2.0.3",

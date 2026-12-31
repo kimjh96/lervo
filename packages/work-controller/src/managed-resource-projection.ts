@@ -4,6 +4,7 @@ import {
   type WorkCausalityRecord,
 } from "@lervo/execution-contract";
 import type { ResourceGroupObservationV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { type EventEnvelope, type ResourceUsageRecordedEventPayload } from "@lervo/schemas";
 
 function resourceCompleteness(
@@ -33,6 +34,12 @@ export const PRE_START_FAILURES: readonly string[] = [
   "repository_snapshot_failed",
   "provider_start_failed",
 ];
+
+function resourceGroupKey(
+  group: Pick<ResourceGroupObservationV1, "provider" | "scope" | "accountingDescriptorHash">,
+): string {
+  return `${group.provider}\0${group.scope}\0${group.accountingDescriptorHash}`;
+}
 
 export function projectManagedResourceGroups(input: {
   events: readonly EventEnvelope[];
@@ -211,9 +218,5 @@ export function projectManagedResourceGroups(input: {
         ].sort(),
       };
     })
-    .sort((left, right) =>
-      `${left.provider}\0${left.scope}\0${left.accountingDescriptorHash}`.localeCompare(
-        `${right.provider}\0${right.scope}\0${right.accountingDescriptorHash}`,
-      ),
-    );
+    .sort((left, right) => inOneOrder(resourceGroupKey(left), resourceGroupKey(right)));
 }

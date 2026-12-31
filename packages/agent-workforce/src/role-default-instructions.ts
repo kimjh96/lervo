@@ -12,7 +12,7 @@ import {
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   MAXIMUM_AGENT_INSTRUCTIONS,
   validAgentInstructionText,
-} from "./workforce-state-validation.js";
+} from "./agent-instruction-validation.js";
 
 /** The repository's default instructions for every team agent, beside its roles. */
 export const AGENT_DEFAULTS_PATH = ".lervo/agent-defaults.json";

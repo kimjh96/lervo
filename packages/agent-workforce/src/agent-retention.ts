@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { registry } from "./agent-registry.js";
 import { listAssignments } from "./assignment-state.js";
 import { listWorkspaces } from "./workspace-store.js";
@@ -25,8 +27,7 @@ export async function pruneRetiredLervoAgents(input: {
       .filter((agent) => agent.origin === "lervo" && agent.status === "retired")
       .toSorted(
         (left, right) =>
-          right.updatedAt.localeCompare(left.updatedAt) ||
-          left.agentId.localeCompare(right.agentId),
+          inOneOrder(right.updatedAt, left.updatedAt) || inOneOrder(left.agentId, right.agentId),
       );
     if (retired.length <= keep) return { prunedAgentIds: [] };
     const named = new Set<string>();

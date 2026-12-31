@@ -1,3 +1,5 @@
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
+
 const semanticVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
 
 export class PnpmProductionGraphError extends Error {
@@ -111,6 +113,6 @@ export function createPnpmProductionGraph(lockfile, importerId = "apps/cli") {
         ...node,
         dependencies: [...node.dependencies].sort(),
       }))
-      .sort((left, right) => left.coordinate.localeCompare(right.coordinate)),
+      .sort((left, right) => inOneOrder(left.coordinate, right.coordinate)),
   };
 }

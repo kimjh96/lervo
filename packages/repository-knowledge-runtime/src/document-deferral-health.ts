@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { sha256, type RepositoryLayoutMigrationPlan } from "@lervo/repository-knowledge";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
@@ -37,7 +38,7 @@ export async function observeDocumentDeferrals(input: {
   // Retain the oldest observations first if the scan exceeds the host-private bound.
   documents.sort(
     (a, b) =>
-      a.firstObservedAt.localeCompare(b.firstObservedAt) || a.pathHash.localeCompare(b.pathHash),
+      inOneOrder(a.firstObservedAt, b.firstObservedAt) || inOneOrder(a.pathHash, b.pathHash),
   );
   const historyTruncated =
     documents.length > MAXIMUM_DEFERRALS ||

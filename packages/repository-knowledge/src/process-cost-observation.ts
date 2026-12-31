@@ -3,6 +3,8 @@ import type { ChildProcess } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { performance } from "node:perf_hooks";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { gitSubcommand, isGit } from "./process-cost-git-command.js";
 import {
   createTally,
@@ -235,7 +237,7 @@ export function openProcessCostScopes(
     for (const run of runs) oldest = Math.min(oldest, run.startedAt);
     return { scope, count: runs.size, ageMilliseconds: Math.round(now - oldest) };
   });
-  all.sort((a, b) => b.ageMilliseconds - a.ageMilliseconds || a.scope.localeCompare(b.scope));
+  all.sort((a, b) => b.ageMilliseconds - a.ageMilliseconds || inOneOrder(a.scope, b.scope));
   return { scopes: all.slice(0, limit), omitted: Math.max(0, all.length - limit) };
 }
 

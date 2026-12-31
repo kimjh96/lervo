@@ -4,6 +4,7 @@ import {
   validateWorkCausalityHistory,
   type ReadResourceUsagePayload,
 } from "@lervo/execution-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   type ExecutionStagesObservedEventPayload,
   type EventEnvelope,
@@ -108,7 +109,7 @@ export function projectWorkExecutionReport(input: {
         lastOccurredAt: events.at(-1)?.occurredAt ?? "1970-01-01T00:00:00.000Z",
       };
     })
-    .sort((left, right) => left.firstOccurredAt.localeCompare(right.firstOccurredAt));
+    .sort((left, right) => inOneOrder(left.firstOccurredAt, right.firstOccurredAt));
 
   const observationById = new Map<
     string,
@@ -205,16 +206,15 @@ export function projectWorkExecutionReport(input: {
             usage: item.payload.usage,
             reasonCode: item.payload.reasonCode,
           }))
-          .sort((left, right) => left.runId.localeCompare(right.runId)),
+          .sort((left, right) => inOneOrder(left.runId, right.runId)),
         totalUsage: observedUsage.length === 0 ? null : usageTotal(observedUsage),
       };
     })
     .sort((left, right) =>
-      [left.provider, left.scope, left.accountingDescriptorHash]
-        .join("\u0000")
-        .localeCompare(
-          [right.provider, right.scope, right.accountingDescriptorHash].join("\u0000"),
-        ),
+      inOneOrder(
+        [left.provider, left.scope, left.accountingDescriptorHash].join("\u0000"),
+        [right.provider, right.scope, right.accountingDescriptorHash].join("\u0000"),
+      ),
     );
   const resourceReasons = uniqueSorted([
     ...missingResourceRuns,
@@ -273,7 +273,7 @@ export function projectWorkExecutionReport(input: {
       repositoryProfile: observation.payload.repositoryProfile,
       stages: observation.payload.stages,
     }))
-    .sort((left, right) => left.runId.localeCompare(right.runId));
+    .sort((left, right) => inOneOrder(left.runId, right.runId));
   const missingStageRunCount = runs.filter((run) => !stageObservationIdByRun.has(run.runId)).length;
   const stageReasons = uniqueSorted([
     ...(invalidStage ? ["stage_observation_invalid"] : []),

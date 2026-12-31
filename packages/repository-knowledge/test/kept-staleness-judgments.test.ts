@@ -37,8 +37,11 @@ afterEach(async () => {
 });
 
 function git(root: string, ...args: string[]): string {
+  return gitAt("2026-12-01T00:00:00Z", root, ...args);
+}
+
+function gitAt(at: string, root: string, ...args: string[]): string {
   const identity = ["-c", "user.name=Developer", "-c", "user.email=author@example.com"];
-  const at = "2026-12-01T00:00:00Z";
   return execFileSync("git", [...identity, ...args], {
     cwd: root,
     encoding: "utf8",
@@ -194,8 +197,11 @@ describe("kept staleness judgments", () => {
 
   it("hold until a review is due, and again once it is", async () => {
     const root = await repository();
-    const { snapshot } = await evaluated(root, null);
+    const { snapshot, report: first } = await evaluated(root, null);
     const due = await evaluated(root, snapshot, { now: PAST_EVERY_REVIEW });
+    // Each document is due a year after the commit that verified it, and then never again.
+    expect(first.nextReviewDueAt).toBe("2027-12-01T00:00:00.000Z");
+    expect(due.report.nextReviewDueAt).toBeNull();
     // Nothing connected to a document means no review of it.
     expect(due.documents).toEqual(CONNECTED);
     expect(due.report.counts).toMatchObject({ current: 0, stale: 3, unevaluated: 1 });
@@ -203,6 +209,19 @@ describe("kept staleness judgments", () => {
     expect(still.documents).toEqual([]);
     const clockSetBack = await evaluated(root, due.snapshot);
     expect(clockSetBack.documents).toEqual(CONNECTED);
+  });
+
+  it("name the earliest of the reviews that are still ahead", async () => {
+    const root = await repository();
+    // The commits a week later verify one of the connected documents.
+    const texts = { ...TEXTS, "docs/current.md": `${TEXTS["docs/current.md"]}More.\n` };
+    await writeFile(resolve(root, "docs/current.md"), texts["docs/current.md"]!);
+    gitAt("2026-12-08T00:00:00Z", root, "commit", "-qam", "docs: change one");
+    const dueAfter = async (now: string) =>
+      (await evaluated(root, null, { texts, now: new Date(now) })).report.nextReviewDueAt;
+    expect(await dueAfter("2026-12-31T00:00:00Z")).toBe("2027-12-01T00:00:00.000Z");
+    expect(await dueAfter("2027-12-01T00:00:00Z")).toBe("2027-12-08T00:00:00.000Z");
+    expect(await dueAfter("2027-12-08T00:00:00Z")).toBeNull();
   });
 
   it("never hold what a review answered, which stands on more than the commits", async () => {
@@ -239,6 +258,11 @@ describe("kept staleness judgments", () => {
     const review = { assessments: [assessment], assessmentPolicyHash: "policy" };
     const answered = await evaluated(root, null, review);
     expect(answered.report.stale.map((finding) => finding.path)).toEqual(["docs/recorded.md"]);
+    // Past the review date of every document, the answer still ends a year after it was given.
+    const later = { ...review, now: new Date("2027-12-10T00:00:00Z") };
+    const { report } = await evaluated(root, null, later);
+    expect(report.counts).toMatchObject({ current: 1, stale: 2 });
+    expect(report.nextReviewDueAt).toBe("2027-12-30T00:00:00.000Z");
     const withdrawn = await evaluated(root, answered.snapshot);
     expect(withdrawn.report.stale.map((finding) => finding.path)).toContain(path);
     const reviewedLater = await evaluated(root, withdrawn.snapshot, review);

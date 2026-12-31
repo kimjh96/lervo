@@ -8,6 +8,7 @@ import {
   type ManagedExecutionStageV1,
   type ManagedStageGroupObservationV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   validateSchema,
   type EventEnvelope,
@@ -134,13 +135,14 @@ export function projectManagedStageGroups(input: {
         scope,
         stageId,
         completeness: missing ? "partial" : "complete",
-        observations: observations.sort((left, right) => left.runId.localeCompare(right.runId)),
+        observations: observations.sort((left, right) => inOneOrder(left.runId, right.runId)),
         runCount: observations.length,
         reasonCodes: missing ? ["stage_observation_missing"] : [],
       };
     })
     .sort((left, right) =>
-      `${left.provider}\0${left.scope}\0${left.stageId}`.localeCompare(
+      inOneOrder(
+        `${left.provider}\0${left.scope}\0${left.stageId}`,
         `${right.provider}\0${right.scope}\0${right.stageId}`,
       ),
     );

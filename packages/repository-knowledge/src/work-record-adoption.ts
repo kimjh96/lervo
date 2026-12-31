@@ -1,6 +1,8 @@
 // What the old records become (ADR-0700, "Moving old records"): commitments an agent recorded or an
 // AI guessed, and answers agents owed. Every new ID comes from the old record's ID, so moving twice
 // is the same. Nothing here calls an agent: a moved record is shown, and waits.
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { AgentMemoryEntry } from "./agent-memory-entry.js";
 import type { AgentMemoryWait } from "./agent-memory-wait.js";
 import { canonicalJson, sha256 } from "./integrity.js";
@@ -267,8 +269,8 @@ function handOvers(
   const kept = new Map<string, readonly string[]>();
   const ordered = [...commitments].sort(
     (left, right) =>
-      right.entry.recordedAt.localeCompare(left.entry.recordedAt) ||
-      right.itemId.localeCompare(left.itemId),
+      inOneOrder(right.entry.recordedAt, left.entry.recordedAt) ||
+      inOneOrder(right.itemId, left.itemId),
   );
   const taken = new Set<string>();
   for (const commitment of ordered) {

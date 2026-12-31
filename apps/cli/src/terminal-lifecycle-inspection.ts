@@ -177,7 +177,6 @@ export async function inspectTerminalLifecycle(
     keepReadings,
   }: LifecycleInspectionReads = {},
 ): Promise<TerminalLifecycleInspection> {
-  // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
   const currentRepository = await (repositoryCapture ??
     captureTerminalRepositorySnapshot(checkoutRoot));
   onRepositoryCaptured?.();

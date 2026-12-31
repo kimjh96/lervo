@@ -6,8 +6,8 @@ export interface ConversationPlace {
   readonly activeAt?: string | undefined;
 }
 
-const later = (left: string | undefined, right: string | undefined) =>
-  (right ?? "").localeCompare(left ?? "");
+/** Orders the later time first: ISO times in UTC order as their characters do. */
+const later = (left = "", right = "") => (left > right ? -1 : left < right ? 1 : 0);
 
 /**
  * The conversation list's order (Lervo ADE sessions, "Renaming and pinning"): the pinned

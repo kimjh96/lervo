@@ -4,6 +4,8 @@ import { dirname, relative, resolve, sep } from "node:path";
 
 import ts from "typescript";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
+
 const scriptDomains = new Set([
   "distribution",
   "evaluation",
@@ -38,7 +40,7 @@ async function filesBelow(directory) {
     if (error?.code === "ENOENT") return files;
     throw error;
   }
-  for (const entry of entries.toSorted((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of entries.toSorted((left, right) => inOneOrder(left.name, right.name))) {
     if (entry.isSymbolicLink()) continue;
     const path = resolve(directory, entry.name);
     if (entry.isDirectory()) files.push(...(await filesBelow(path)));

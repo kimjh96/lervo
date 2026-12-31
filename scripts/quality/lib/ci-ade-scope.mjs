@@ -20,10 +20,11 @@ export const ADE_INPUT_DIRECTORIES = Object.freeze([
 
 /**
  * The ADE release checker the "ADE checks" job runs, with every release module, since it imports
- * five of them and a broken export fails it on import (ADR-0615), and the version files it checks. The pre-push check reads this too.
+ * five of them and a broken export fails it on import (ADR-0615), the order they put names in
+ * (ADR-1178), and the version files it checks. The pre-push check reads this too.
  */
 export const ADE_RELEASE_CHECKER =
-  /^scripts\/(?:release\/(?:lib\/[^/]+|commands\/check-ade-release)|shared\/ade-version-files)\.mjs$/u;
+  /^(?:scripts\/(?:release\/(?:lib\/[^/]+|commands\/check-ade-release)|shared\/ade-version-files)|packages\/name-order-contract\/src\/[^/]+)\.mjs$/u;
 
 /** The script the ADE build runs after `vite build` to mark its output. */
 const ADE_BUILD_MARKER = "scripts/distribution/mark-build-output.mjs";

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   comparedReverseHeaders,
   documentFreshnessOwnershipResolver,
@@ -235,7 +236,7 @@ export async function applyReverseHeaderEdits(input: {
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const oracle = filesystemDocumentFreshnessOracle(root);
   for (const document of [...web.documents.values()].sort((left, right) =>
-    left.path.localeCompare(right.path),
+    inOneOrder(left.path, right.path),
   )) {
     if (!pathWithinConvergenceRoots(document.path, roots)) continue;
     const declared = reverseHeaderDeclarations(web, document).filter(

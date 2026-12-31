@@ -1,4 +1,6 @@
 // The changed files below a folder, counted by subfolder (ADR-1134).
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { FreshnessChangedFile } from "./freshness-document-file-names.js";
 
 /** The most bytes a list takes: every page of a split request repeats it. */
@@ -123,7 +125,7 @@ export function freshnessDirectoryListing(input: {
     if (bytes(next) <= MAXIMUM_LISTING_BYTES) lines = next;
     else whole.add(largest.folder);
   }
-  lines.sort((left, right) => left.folder.path.localeCompare(right.folder.path));
+  lines.sort((left, right) => inOneOrder(left.folder.path, right.folder.path));
   // Only a folder with very many subfolders is over the bound here: the largest changes stay.
   const size = ({ folder, split }: Line) => total(split ? folder.direct : folder.counts);
   const left = new Set<Line>();
