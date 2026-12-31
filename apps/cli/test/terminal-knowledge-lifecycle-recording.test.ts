@@ -273,9 +273,9 @@ it("leaves for attention what it could not store, until a later try stores it (A
   execFileSync("git", [...identity, "commit", "-qm", "docs: start"], { cwd: root });
 
   let edits = 0;
-  /** Edits a file, so that the inspection has something new to store, and runs it. */
+  /** Edits a document, so that an inspection has something new to store, and runs it. */
   const inspectAfterEdit = async (by: "resident" | "command") => {
-    await writeFile(resolve(root, "main.ts"), `export const value = ${(edits += 1)};\n`);
+    await writeFile(resolve(root, "guide.md"), `# Guide\n\nEdit ${(edits += 1)}.\n`);
     const repository = await captureTerminalRepositorySnapshot(root);
     const told: string[] = [];
     const keepReadings = (unstored: readonly { cache: string }[]) =>
