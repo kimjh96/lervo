@@ -41,6 +41,8 @@ import {
   normalizationCostKey,
   normalizationLearnedLimit,
 } from "./normalization-cost-controller.js";
+import { paceNormalization } from "./normalization-pacing.js";
+import { recentlyChangedDocuments } from "./recently-changed-documents.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import { isUpgradePreemption } from "./upgrade-preemption.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
@@ -148,6 +150,15 @@ export async function generateNormalizationBatch(
       },
     });
   }
+  // ADR-1161: before any call, so a full backlog costs none.
+  const paced = await paceNormalization({
+    context,
+    state,
+    waitingDocuments: admission.fresh.length + admission.regenerate.size,
+    parkedSources: admission.parked,
+    skipTurn,
+  });
+  if (paced !== null) return paced;
   const delegation = await assertConvergenceDelegation({
     repositoryRoot: root,
     projectId: state.baseline.projectId,
@@ -158,6 +169,7 @@ export async function generateNormalizationBatch(
     repositoryRoot: root,
     state,
     normalizationRoots: delegation.normalizationRoots,
+    recentChanges: await recentlyChangedDocuments(root, new Date()),
     ...admission,
   });
   if (!work.paths.length)
@@ -239,6 +251,7 @@ export async function generateNormalizationBatch(
             held: work.held,
             costKey,
             carriedTurns: work.carriedTurns,
+            recentChangesRead: work.recentChangesRead,
           }),
       }),
   });
@@ -256,6 +269,7 @@ async function generate(
     held: AssignmentPathRefusal[];
     costKey: string;
     carriedTurns: number;
+    recentChangesRead: boolean;
   },
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
@@ -375,6 +389,7 @@ async function generate(
     proof: {
       batch,
       regenerationAttempts: attempts,
+      recentChangesRead: regeneration.recentChangesRead,
       ...(regeneration.held.length ? { heldPaths: heldPathProof(regeneration.held) } : {}),
       resourceObservation: compilation.resourceObservation,
       generatorAgentId: authority.agent.agentId,

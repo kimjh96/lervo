@@ -47,6 +47,7 @@ import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
+import { withNormalizationBacklog } from "./normalization-backlog.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
 import { observeTerminalSkillsUnlessUpgradeWaits } from "./terminal-skill-observation.js";
 import { runTurnSteps, type TurnEnd } from "./turn-steps.js";
@@ -130,7 +131,10 @@ async function recordConvergence(
   await recordMaintenanceObservation({
     root: storage.paths.repositoryRoot,
     projectId: storage.manifest.projectId,
-    status: await withStopCauseStatus(storage, convergence),
+    status: await withNormalizationBacklog(
+      storage,
+      await withStopCauseStatus(storage, convergence),
+    ),
     owner,
     source: "worker",
   });
