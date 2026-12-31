@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { Presence, Waiting } from "@lervo/ui";
+import { Presence, useViewSeen, Waiting } from "@lervo/ui";
 
 import { useDrafts } from "../../../../ports";
 import type { LineAgent } from "../../model/working-line";
@@ -70,6 +70,7 @@ export function ConversationPane(props: {
   const { source } = props;
   const error = useConversationStore((store) => store.error);
   const opening = useStillOpens();
+  const seen = useViewSeen();
   // The view keeps state by item id, so it shows each session's items from nothing.
   const conversation = useShownSession(opening);
   // Opening before paint replaces the previous conversation's window before it can show.
@@ -114,10 +115,11 @@ export function ConversationPane(props: {
           same place, so the words leave as it arrives instead of dwelling over its messages. The
           pane holds that space (`held`): nothing stands beside the wait to slide, and a place that
           closed had WebKit draw the whole window again in each frame (conversation-scroll.md,
-          "What an opening conversation draws"). */}
+          "What an opening conversation draws"). A change of view names the wait itself, over both
+          views (`WaitingView`), so this one is for a conversation the window opens with. */}
       <div className={styles.opening}>
         <Presence dwell={false} held>
-          {opening ? (
+          {opening && seen ? (
             <Waiting label={intl.formatMessage({ id: "conversation.opening" })} held />
           ) : null}
         </Presence>

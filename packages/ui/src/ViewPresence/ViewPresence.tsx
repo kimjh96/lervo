@@ -19,6 +19,11 @@ interface Props {
    * Without it the first view is there at once, or fades with the content around it.
    */
   firstArrives?: boolean;
+  /**
+   * What shows in place of both views once a new one has waited for `motion.waitMs`, such as a line
+   * that names the wait. Without it the new view shows then, as it is.
+   */
+  waiting?: ReactNode;
   children: ReactNode;
 }
 
@@ -26,10 +31,13 @@ interface Props {
 type Arrival = "first" | "changed";
 
 /**
- * Where the view shown last stands: `mounts` until its first commit, `waits` unseen under the old
- * view while a place in it has nothing to show (`useViewWait`), and `shows` from its arrival on.
+ * Where the view shown last stands: `mounts` until the first view's first commit, `changes` until a
+ * later one's, which is never painted, `waits` unseen while a place in it has nothing to show
+ * (`useViewWait`), and `shows` from its arrival on.
  */
-type Stage = "mounts" | "waits" | "shows";
+type Stage = "mounts" | "changes" | "waits" | "shows";
+
+const unseen = (stage: Stage) => stage === "changes" || stage === "waits";
 
 interface State {
   readonly view: string;
@@ -39,11 +47,17 @@ interface State {
    * so the rules that find the view's glass stop matching while it streams.
    */
   readonly arriving: Arrival | null;
+  /** Whether what names the wait shows, in place of both views (`Props.waiting`). */
+  readonly names: boolean;
   readonly ghosts: readonly Ghost[];
 }
 
-/** What a change of view leaves: the old view's copy, or none of a view that never showed. */
+/**
+ * What a commit takes off the screen: a view that another replaced, with its copy, or none of one
+ * that never showed; or what named the wait, as the view it stood for arrives.
+ */
 interface Left {
+  readonly kind: "view" | "wait";
   readonly ghost: Ghost | null;
 }
 
@@ -52,10 +66,11 @@ interface Left {
  * over `motion.duration.leave` as a still copy of how it last looked, from the opacity on screen,
  * while the new view fades in over `motion.duration.enter`: the two cross on one clock, so their
  * opacities add up to 1 and the place is never empty (rule 3). A new view whose content is still
- * read waits unseen while the copy stands whole, and the two cross once it has something to show, or
- * after `motion.waitMs`, when the view says what it waits for (`useViewWait`). A view that had not
- * shown yet leaves no copy, so it never shows (rule 1), and the one before it stands on. Neither view
- * fades as a whole, since WebKit draws no backdrop blur inside a fading layer: what holds no glass
+ * read (`useViewWait`) waits unseen while the copy stands whole, and the two cross once it has
+ * something to show. After `motion.waitMs` the copy leaves as `waiting`, which names the wait, comes
+ * in its place, and the new view arrives as that leaves: one screen shows at a time, each settled
+ * before it does. A view that had not shown yet leaves no copy, so it never shows (rule 1), what
+ * stood before it stands on, and the wait counts from the first change. Neither view fades as a whole, since WebKit draws no backdrop blur inside a fading layer: what holds no glass
  * fades, glass in one view arrives and leaves as a floating surface, and glass both views show in one
  * place stays while only its content changes. The copy is inert
  * markup, not React: the old view unmounts at once, so its sessions close as before, and data it
@@ -74,24 +89,31 @@ export class ViewPresence extends Component<Props, State> {
     view: this.props.view,
     stage: "mounts",
     arriving: this.props.firstArrives === true ? "first" : null,
+    names: false,
     ghosts: [],
   };
   private readonly current = createRef<HTMLDivElement>();
+  private readonly named = createRef<HTMLDivElement>();
   private mounted = false;
   /** The places in the view that have nothing to show yet. */
   private readonly waiting = new Set<object>();
   private limit: ReturnType<typeof setTimeout> | undefined;
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
-    return props.view === state.view ? null : { view: props.view, stage: "waits", arriving: null };
+    return props.view === state.view
+      ? null
+      : { view: props.view, stage: "changes", arriving: null };
   }
 
-  override getSnapshotBeforeUpdate(previous: Props, state: State): Left | null {
-    const layer = this.current.current;
-    if (previous.view === this.props.view || layer === null) return null;
-    if (state.stage === "waits") return { ghost: null };
+  override getSnapshotBeforeUpdate(previous: Props, before: State): Left | null {
+    const replaced = previous.view !== this.props.view;
+    const ended = before.names && !this.state.names;
+    if (!replaced && !ended) return null;
+    if (!ended && unseen(before.stage)) return { kind: "view", ghost: null };
+    const layer = ended ? this.named.current : this.current.current;
+    if (layer === null) return null;
     holdViews(layer.parentElement);
-    return { ghost: copyOf(layer) };
+    return { kind: replaced ? "view" : "wait", ghost: copyOf(layer) };
   }
 
   override componentDidMount(): void {
@@ -101,29 +123,63 @@ export class ViewPresence extends Component<Props, State> {
   }
 
   override componentDidUpdate(_previous: Props, before: State, left: Left | null): void {
-    if (left !== null) this.changed(left.ghost);
+    const { stage } = this.state;
+    if (left?.kind === "view") this.changed(left.ghost);
     // Asked in a commit after the change's own: by then the new view has begun to open what it
     // shows, so a place that waits has said so.
-    else if (this.state.stage === "waits" && this.waiting.size === 0) this.cross();
-    else if (this.state.stage === "shows" && before.stage === "waits") this.endArrival();
+    else if (unseen(stage) && this.waiting.size === 0) this.cross();
+    else if (stage === "changes") this.setState({ stage: "waits" });
+    else if (stage === "shows" && unseen(before.stage)) this.endArrival();
+    if (left?.kind === "wait") this.waited(left.ghost);
   }
 
-  /** Puts the old view's copy over the new view, and gives the wait its limit. */
+  /**
+   * Puts the old view's copy over the new view, and gives the wait its limit. A view passed over
+   * unseen has no copy and leaves the limit of the change before it: the two are one wait.
+   */
   private changed(ghost: Ghost | null): void {
+    if (ghost !== null) {
+      clearTimeout(this.limit);
+      this.limit = setTimeout(this.name, motion.waitMs);
+    }
+    this.stands(ghost);
+  }
+
+  /** Ends the old view's stand: it leaves as what names the wait comes, on the same clock. */
+  private readonly name = (): void => {
+    if (!this.mounted || !unseen(this.state.stage)) return;
+    if (this.props.waiting === undefined) {
+      this.cross();
+      return;
+    }
+    this.restart();
+    this.setState({ names: true });
+  };
+
+  /** Starts the crossing: what stands leaves as the new view arrives, on the same clock. */
+  private readonly cross = (): void => {
     clearTimeout(this.limit);
-    this.limit = setTimeout(this.cross, motion.waitMs);
+    if (!this.mounted || !unseen(this.state.stage)) return;
+    // Behind what names the wait, the copies still leave: they start again once it is held too.
+    if (!this.state.names) this.restart();
+    this.setState({ stage: "shows", arriving: "changed", names: false });
+  };
+
+  /** What named the wait leaves as a copy, with the copies that still left as it came. */
+  private waited(ghost: Ghost | null): void {
+    this.restart();
+    this.stands(ghost);
+  }
+
+  private stands(ghost: Ghost | null): void {
     this.setState((state) => ({
       ghosts: ghost === null ? state.ghosts : [...state.ghosts, ghost],
     }));
   }
 
-  /** Starts the crossing: the copies leave as the new view arrives, on the same clock. */
-  private readonly cross = (): void => {
-    clearTimeout(this.limit);
-    if (!this.mounted || this.state.stage !== "waits") return;
+  private restart(): void {
     restartLeavingOf(this.current.current?.parentElement ?? null);
-    this.setState({ stage: "shows", arriving: "changed" });
-  };
+  }
 
   private readonly wait = (): (() => void) => {
     const place = {};
@@ -131,14 +187,15 @@ export class ViewPresence extends Component<Props, State> {
     return () => {
       this.waiting.delete(place);
       // Looked at after this commit, in which another place may begin to wait in its stead.
-      if (this.mounted && this.state.stage === "waits") this.forceUpdate();
+      if (this.mounted && unseen(this.state.stage)) this.forceUpdate();
     };
   };
 
   /** What the places of the view are given; one of each, so a place hears only a change. */
-  private readonly stand: Readonly<Record<"waits" | "shows", ViewStand>> = {
-    waits: { wait: this.wait, begun: false },
-    shows: { wait: this.wait, begun: true },
+  private readonly stand: Readonly<Record<"unseen" | "arrives" | "shows", ViewStand>> = {
+    unseen: { wait: this.wait, begun: false, seen: false },
+    arrives: { wait: this.wait, begun: false, seen: true },
+    shows: { wait: this.wait, begun: true, seen: true },
   };
 
   /** Takes the view's mark off once its arrival has ended. */
@@ -164,18 +221,24 @@ export class ViewPresence extends Component<Props, State> {
     clearTimeout(this.limit);
   }
 
-  /** The copy's layer: it stands whole while the new view waits, and leaves as that one arrives. */
+  /** The copy's layer: it stands whole while the new view waits, and leaves as what follows comes. */
   private readonly ghostLayer = (ghost: Ghost) => (layer: HTMLDivElement | null) => {
     if (layer === null) return;
     place(layer, ghost);
-    if (this.state.stage === "shows")
-      leave(layer, ghost, this.current.current, () => this.gone(ghost));
+    const { names, stage } = this.state;
+    if (stage !== "shows" && !names) return;
+    // Glass goes on as the arriving view's; what names a wait has none to go on as.
+    leave(layer, ghost, names ? null : this.current.current, () => this.gone(ghost));
   };
 
-  override render(): ReactNode {
-    const { arriving, ghosts, stage, view } = this.state;
+  private get standing(): "unseen" | "arrives" | "shows" {
+    if (unseen(this.state.stage)) return "unseen";
     // Content that arrives with a holder around the views fades with that one alone.
-    const begun = stage === "shows" && !this.context;
+    return this.state.stage === "shows" && !this.context ? "shows" : "arrives";
+  }
+
+  override render(): ReactNode {
+    const { arriving, ghosts, names, stage, view } = this.state;
     return (
       <div className={styles.views} data-views="">
         <div
@@ -186,12 +249,16 @@ export class ViewPresence extends Component<Props, State> {
           data-waits={stage === "waits" ? "" : undefined}
         >
           {/* A place that mounts with the arriving view fades on the view's clock alone. */}
-          <Arriving.Provider value={this.context || stage === "waits" || arriving !== null}>
-            <Stand.Provider value={this.stand[begun ? "shows" : "waits"]}>
-              {this.props.children}
-            </Stand.Provider>
+          <Arriving.Provider value={this.context || unseen(stage) || arriving !== null}>
+            <Stand.Provider value={this.stand[this.standing]}>{this.props.children}</Stand.Provider>
           </Arriving.Provider>
         </div>
+        {/* motion: Changing views */}
+        {names ? (
+          <div ref={this.named} className={styles.view} data-enter="first" data-names-wait="">
+            {this.props.waiting}
+          </div>
+        ) : null}
         {ghosts.map((ghost) => (
           <div
             key={ghost.id}

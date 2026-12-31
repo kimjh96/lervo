@@ -112,7 +112,7 @@ export function Conversation(props: {
     placed,
     follow,
   } = list;
-  // Until its rows show, the view it opens in waits and the one before it stands on.
+  // Until its rows show, the view it opens in waits unseen.
   useViewWait(placed === null && (opening || window.items.length > 0));
   const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;

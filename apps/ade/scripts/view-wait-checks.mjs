@@ -21,8 +21,12 @@ const CHANGED_AT = [0.6, 0.3, 0.08];
 /** Changes in a row, each as the one before it still crosses. */
 const OFTEN = 8;
 const OFTEN_MS = 150;
-/** The most of itself a conversation may show in its first frame when it comes on its own. */
-const FIRST_FRAME = 0.15;
+/** When they come past the wait: as the old one still leaves, and once the words stand alone. */
+const LATE_MS = [350, 450, 800];
+/** The words come at 300 ms from the first press; counted from the last of three they would at 500. */
+const NAMED_BY_MS = 480;
+/** How far the header and the reply card may stand from the rows as all of them come. */
+const APART = 0.02;
 /** Read past the rows' coming for the crossing and what follows it. */
 const FOLLOWED_MS = 500;
 /** A change no rows ever follow, before the one that stays. */
@@ -39,7 +43,7 @@ const followChanges = (page, theme, steps) =>
     ([mode, steps, count, follows]) =>
       new Promise((done) => {
         const chain = (element) => {
-          let opacity = 1;
+          let opacity = getComputedStyle(element).visibility === "hidden" ? 0 : 1;
           for (let box = element; box !== null; box = box.parentElement)
             opacity *= Number(getComputedStyle(box).opacity);
           return opacity;
@@ -56,7 +60,17 @@ const followChanges = (page, theme, steps) =>
               .filter((view) => view.hasAttribute("inert") === inert)
               .flatMap((view) => [...view.querySelectorAll('[role="log"]')])
               .reduce((sum, log) => sum + shows(log), 0);
-          return { old: of(true), now: of(false) };
+          const words = views
+            .flatMap((view) => [...view.querySelectorAll('p[role="status"]')])
+            .reduce((sum, line) => sum + chain(line), 0);
+          const view = views.find(
+            (one) => !one.hasAttribute("inert") && one.querySelector("header"),
+          );
+          const parts = ["header", '[data-glass="card"] textarea'].map((part) => {
+            const element = view?.querySelector(part) ?? null;
+            return element === null ? 0 : chain(element);
+          });
+          return { old: of(true), now: of(false), words, parts };
         };
         const start = performance.now();
         const frames = [];
@@ -64,7 +78,8 @@ const followChanges = (page, theme, steps) =>
         let ready = false;
         let ended = null;
         const bring = () => {
-          globalThis.__mainArea.deliver(count + step);
+          if (steps[step].fails === true) globalThis.__mainArea.failChange();
+          else globalThis.__mainArea.deliver(count + step);
           ready = true;
           if (step === steps.length - 1) ended = performance.now();
         };
@@ -109,6 +124,23 @@ function assertAddsUpToOne(frames, scene) {
   );
 }
 
+function assertWhole(sum, scene) {
+  assert.ok(
+    sum >= LEAST && sum <= MOST,
+    `${scene} the main area shows ${sum.toFixed(2)} of a view`,
+  );
+}
+
+/** Every frame shows one whole screen: a conversation, the words, or those that cross. */
+function assertOneScreen(frames, scene) {
+  for (const { at, old, words, now } of frames)
+    assertWhole(
+      old + words + now,
+      `${scene}: at ${at} ms, with the old one at ${old.toFixed(2)}, the words at ${words.toFixed(2)}, and the new one at ${now.toFixed(2)},`,
+    );
+  assert.ok(frames.at(-1).now > 0.99, `${scene}: the new one ends at ${frames.at(-1).now}`);
+}
+
 /** The checks of a conversation changed to before its rows are read, in `theme`. */
 export const viewWaitChecks = (theme) => [
   [
@@ -151,7 +183,7 @@ export const viewWaitChecks = (theme) => [
     },
   ],
   [
-    `a click during the wait reaches neither conversation, and the keyboard is the next one's, in ${theme}`,
+    `no control of a conversation that waits is reached by a click, a key, or Tab, in ${theme}`,
     async (page) => {
       await show(page, ENDED, theme);
       const places = await page.evaluate(() =>
@@ -160,46 +192,117 @@ export const viewWaitChecks = (theme) => [
           return { part, x: box.x + box.width / 2, y: box.y + box.height / 2 };
         }),
       );
-      const read = await page.evaluate(
-        ([mode, places]) => {
-          globalThis.__mainArea.change("next", mode);
+      await page.evaluate((mode) => globalThis.__mainArea.change("next", mode), theme);
+      const reached = () =>
+        page.evaluate((places) => {
           const view = (element) => element?.closest("[data-views] > *") ?? null;
           const waits = document.querySelector("[data-waits]");
-          waits?.querySelector("textarea").focus();
+          const field = waits?.querySelector("textarea");
+          field?.focus();
           return {
             waits: waits !== null,
-            reached: places
-              .filter(({ x, y }) => view(document.elementFromPoint(x, y)) !== null)
+            clicked: places
+              .filter(({ x, y }) => view(document.elementFromPoint(x, y))?.matches("[data-waits]"))
               .map(({ part }) => part),
-            keyboard: waits !== null && view(document.activeElement) === waits,
+            focused: waits !== null && waits.contains(document.activeElement),
           };
-        },
-        [theme, places],
-      );
-      assert.ok(read.waits, `${theme}: the next conversation did not wait`);
-      assert.deepEqual(read.reached, [], `${theme}: a click reaches a view during the wait`);
-      assert.ok(read.keyboard, `${theme}: the next conversation's field takes no typing`);
+        }, places);
+      const during = await reached();
+      assert.ok(during.waits, `${theme}: the next conversation did not wait`);
+      assert.deepEqual(during.clicked, [], `${theme}: a click reaches the view that waits`);
+      assert.ok(!during.focused, `${theme}: a control nobody sees takes the keyboard`);
+      for (let press = 0; press < 6; press += 1) {
+        await page.keyboard.press("Alt+Tab");
+        const inside = await page.evaluate(
+          () => document.querySelector("[data-waits]")?.contains(document.activeElement) ?? null,
+        );
+        assert.equal(inside, false, `${theme}: Tab ${press + 1} reaches a control nobody sees`);
+      }
     },
   ],
   [
-    `a conversation read past the wait comes in on its own from nothing, in ${theme}`,
+    `past the wait the words alone show, and the whole conversation comes as they leave, in ${theme}`,
+    async (page) => {
+      for (const readyMs of LATE_MS) {
+        await show(page, ENDED, theme);
+        const frames = await followChanges(page, theme, [{ readyMs }]);
+        assertOneScreen(frames, `${theme}, rows after ${readyMs} ms`);
+        assert.ok(
+          frames.some(({ words }) => words > 0.1),
+          `${theme}, rows after ${readyMs} ms: the wait was never named`,
+        );
+        for (const { at, now, parts } of frames)
+          for (const part of parts)
+            assert.ok(
+              Math.abs(part - now) <= APART,
+              `${theme}, rows after ${readyMs} ms: at ${at} ms the header and the card show ${parts.map((value) => value.toFixed(2)).join(" and ")}, the rows ${now.toFixed(2)}`,
+            );
+      }
+    },
+  ],
+  [
+    `a conversation picked during the wait goes on with it, in ${theme}`,
     async (page) => {
       await show(page, ENDED, theme);
-      const frames = await followChanges(page, theme, [{ readyBelow: 0.7 }]);
-      const waited = frames.filter(({ ready }) => !ready);
+      // Picked before the words show, the wait still counts from the first press.
+      const quick = await followChanges(page, theme, [
+        { nextMs: 100 },
+        { nextMs: 100 },
+        { readyMs: 500 },
+      ]);
+      assertOneScreen(quick, `${theme}, picked before the words`);
+      const named = quick.find(({ words }) => words > 0);
       assert.ok(
-        waited[0].old > 0.99 && waited.at(-1).old < 0.7,
-        `${theme}: the old conversation did not leave once the wait was over`,
+        named !== undefined && named.step === 2 && !named.ready && named.at < NAMED_BY_MS,
+        `${theme}: the wait was named at ${named?.at} ms, counted from a later pick`,
       );
-      const first = frames.find(({ now }) => now > 0);
-      assert.ok(first !== undefined, `${theme}: the new conversation never showed`);
+      await show(page, ENDED, theme);
+      const still = await followChanges(page, theme, [{ nextMs: 700 }, { readyMs: 200 }]);
+      assertOneScreen(still, `${theme}, picked under the words`);
+      const under = still.filter(({ step, ready }) => step === 1 && !ready);
       assert.ok(
-        first.now <= FIRST_FRAME,
-        `${theme}: the new conversation shows ${first.now.toFixed(2)} of itself in its first frame`,
+        under.length > 0 && under.every(({ words }) => words > 0.99),
+        `${theme}: the words moved as another conversation was picked under them`,
       );
+    },
+  ],
+  [
+    `an open that fails ends the wait before and after it is named, in ${theme}`,
+    async (page) => {
+      for (const readyMs of [100, 800]) {
+        await show(page, ENDED, theme);
+        const frames = await followChanges(page, theme, [{ readyMs, fails: true }]);
+        const last = frames.at(-1);
+        const scene = `${theme}, failed after ${readyMs} ms`;
+        assert.ok(last.old === 0 && last.words === 0, `${scene}: what stood before stays`);
+        assert.ok(
+          last.parts.every((part) => part > 0.99),
+          `${scene}: the header and the card end at ${last.parts.join(" and ")}`,
+        );
+        for (const { at, old, words, parts } of frames)
+          assertWhole(old + words + parts[0], `${scene}: at ${at} ms`);
+        const failure = await page.evaluate(
+          () => document.querySelector("main [data-glass]:not([inert] *)")?.textContent ?? "",
+        );
+        assert.match(failure, /request_timeout/u, `${scene}: the failure does not show`);
+      }
+    },
+  ],
+  [
+    `with Reduce Motion each of the three screens replaces the one before in a frame, in ${theme}`,
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await show(page, ENDED, theme);
+      const frames = await followChanges(page, theme, [{ readyMs: 800 }]);
+      for (const { at, old, words, now } of frames)
+        assert.deepEqual(
+          [old, words, now].filter((part) => part !== 0),
+          [1],
+          `${theme}: at ${at} ms the three screens show ${old}, ${words}, and ${now}`,
+        );
       assert.ok(
-        frames.at(-1).now > 0.99,
-        `${theme}: the new conversation ends at ${frames.at(-1).now}`,
+        frames.some(({ words }) => words === 1),
+        `${theme}: the wait was never named`,
       );
     },
   ],

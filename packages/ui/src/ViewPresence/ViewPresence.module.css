@@ -14,16 +14,11 @@
   min-height: 0;
 }
 
-/* A view with nothing to show yet is laid out unseen under the old view's copy, which stands whole
-   until the two cross. It takes the keyboard, and no click meant for what is still on screen. */
+/* A view with nothing to show yet is laid out unseen. Being hidden, it takes no click, no key, and
+   no Tab: each would reach a control nobody sees. */
 .view[data-waits] {
   opacity: 0;
-}
-
-/* Every part, since one that floats over what it lets clicks through takes its own back. */
-.view[data-waits],
-.view[data-waits] * {
-  pointer-events: none;
+  visibility: hidden;
 }
 
 /* Neither view fades as a whole: WebKit draws no backdrop blur inside a fading layer, so a view
