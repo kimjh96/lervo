@@ -162,6 +162,9 @@ export function landingGitHubDouble({
     },
     async deleteBranch(branch) {
       branches.delete(branch);
+      // GitHub closes a pull request whose branch is gone.
+      for (const entry of open())
+        if (entry.branch === branch) mark(entry.number, { state: "closed" });
     },
     async join(branch, head) {
       const holds = branches.get(branch);
