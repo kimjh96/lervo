@@ -28,8 +28,8 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/repository-knowledge")>();
   return {
     ...actual,
-    scanCompleteConfiguredRepositoryKnowledge: async (
-      ...args: Parameters<typeof actual.scanCompleteConfiguredRepositoryKnowledge>
+    scanConfiguredKeepingFiles: async (
+      ...args: Parameters<typeof actual.scanConfiguredKeepingFiles>
     ) => {
       scan.calls += 1;
       const { meanwhile } = scan;
@@ -49,7 +49,7 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
           "The repository revision changed during the scan.",
         );
       }
-      return actual.scanCompleteConfiguredRepositoryKnowledge(...args);
+      return actual.scanConfiguredKeepingFiles(...args);
     },
     inspectConfiguredDocumentNormalization: async (
       ...args: Parameters<typeof actual.inspectConfiguredDocumentNormalization>

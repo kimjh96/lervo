@@ -2,7 +2,7 @@ import {
   compileRepositoryPathPatterns,
   canonicalJson,
   sha256,
-  scanCompleteConfiguredRepositoryKnowledge,
+  scanConfiguredKeepingFiles,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
   canonicalizationCandidateHeld,
@@ -58,9 +58,11 @@ async function observeConvergenceRepository(
   // A caller's fence, observed right before this call, is that same opening. A change that lands
   // while the fence itself is read differs from the closing fence, so it is captured again.
   const fence = openingFence ?? (await repositoryFence(root));
-  const { manifest, policy, scan } = await scanCompleteConfiguredRepositoryKnowledge(root, {
-    signal,
-  });
+  // ADR-1188: what each unchanged file came to is taken from the last scan and kept for the next.
+  const { manifest, policy, ...keptReadings } = await withProcessCostScope("scan", () =>
+    scanConfiguredKeepingFiles(root, { signal }),
+  );
+  const { scan, documentFacts } = keptReadings;
   signal.throwIfAborted();
   const delegation = await loadConvergenceDelegation(root);
   const policyHash = sha256(
@@ -72,14 +74,18 @@ async function observeConvergenceRepository(
   signal.throwIfAborted();
   // Currency reads the same normalization inspection, so it waits for the one made here.
   const inspected = withProcessCostScope("normalization", () =>
-    inspectConfiguredDocumentNormalization({ repositoryRoot: root, preparedScan: scan }),
+    inspectConfiguredDocumentNormalization({
+      repositoryRoot: root,
+      preparedScan: scan,
+      documentFacts,
+    }),
   );
   const [normalization, currency, candidates] = await Promise.all([
     inspected,
     inspected.then((preparedNormalization) =>
       withProcessCostScope("currency", () =>
         inspectRepositoryKnowledgeCurrency(root, {
-          preparedScan: scan,
+          keptReadings,
           preparedNormalization,
           ...(derivations === undefined ? {} : { derivations }),
         }),

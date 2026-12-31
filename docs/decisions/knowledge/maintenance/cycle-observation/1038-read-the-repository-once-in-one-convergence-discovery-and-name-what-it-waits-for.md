@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amended by: [ADR-1058](../preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (when the layout check scans for itself)
+Amended by: [ADR-1188](1188-follow-only-what-changed-in-the-residents-discovery.md) (the first and the closing scan follow a kept one)
 Related: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (reuse of one scan in a command), [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the observation kept between cycles), [ADR-0577](../../../distribution/0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md) and [ADR-0792](../../../distribution/0792-run-the-host-follower-at-interactive-priority.md) (the host's background priority), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (how long a cycle may hold the slot), `pli_4e4d8b4e`
 
 ## Context

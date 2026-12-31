@@ -23,6 +23,7 @@ import {
   repositoryScanFingerprintRacy,
   type RepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
+import { repositoryScanSignal } from "./scan-abandonment.js";
 import { repositoryScanPathChanges, type FollowedScanChanges } from "./scan-path-changes.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
@@ -59,7 +60,10 @@ interface FollowingInput {
  */
 export async function scanFollowingChanges(asked: FollowingInput): Promise<KeptFilesScan> {
   const { store, observations, needsText } = asked;
-  const { supplementalSources = [], ...input } = asked.input;
+  // ADR-0832: a followed scan listens to the run that abandons its scans, as a full one does.
+  const signal = repositoryScanSignal(asked.input.signal);
+  const { supplementalSources = [], ...own } = asked.input;
+  const input = signal === undefined ? own : { ...own, signal };
   if (supplementalSources.length > 0)
     return scanKeepingFileCaches(asked.input, store, observations, needsText);
   const key = { build: await queryPreparationBuild(), inputs: repositoryScanInputsDigest(input) };

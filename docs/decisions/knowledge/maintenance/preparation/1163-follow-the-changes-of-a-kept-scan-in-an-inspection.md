@@ -12,6 +12,7 @@ Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-
 Amended by: [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) (the normalization check and the lint make no unit)
 Amended by: [ADR-1174](following/1174-keep-a-full-scan-that-read-files-just-written.md) (a scan just after an edit is kept, and one with many changed files is made in full)
 Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a scan of a checkout with execution events is followed too)
+Amended by: [ADR-1188](../cycle-observation/1188-follow-only-what-changed-in-the-residents-discovery.md) (the resident follows a kept scan too, and its run can abandon it)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md), [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md)
 Work record: `pli_f2e5cb7a066c174fef950237`
 

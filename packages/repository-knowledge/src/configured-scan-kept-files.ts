@@ -49,7 +49,7 @@ function readByPlans(taxonomy: DecisionTaxonomy | null): (path: string) => boole
     placedByText(path);
 }
 
-async function configuredScanInput(root: string) {
+async function configuredScanInput(root: string, signal?: AbortSignal) {
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
   const [manifest, policy, generations] = await Promise.all([
     loadProjectManifest(root),
@@ -61,30 +61,42 @@ async function configuredScanInput(root: string) {
     projectId: manifest.projectId,
     policy,
     generatedPaths: generations.paths,
+    ...(signal === undefined ? {} : { signal }),
   };
-  return { input, generations };
+  return { input, manifest, generations };
 }
 
-/**
- * The configured scan of a repository for one command that inspects it and plans without applying.
- * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
- * own there, so one edit costs the reading and the parse of one file (ADR-1058). What the plans and
- * the lint ask of an unchanged document comes from its kept facts (ADR-1081), so they are given
- * `documentFacts` with the scan. It holds the repository alone: whoever judges citations is given
- * the evidence apart (ADR-1177).
- */
-export async function scanConfiguredKeepingFiles(repositoryRoot: string): Promise<{
+/** A configured scan with what an inspection's plans and lint ask of its unchanged documents. */
+export interface KeptRepositoryReadings {
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   documentFacts: DocumentTextFactsReader;
   /** Absent when the registry cannot be read as a whole; each plan then reads it and says why. */
   preparedConcepts: ConceptRegistryReading | undefined;
   /** What Lervo's generations record; the scan leaves their paths out. */
   generations: RecordedGenerations;
-  unstoredPreparationCaches: UnstoredPreparationCache[];
-}> {
+}
+
+/**
+ * The configured scan of a repository for one inspection that plans without applying.
+ * It takes an unchanged file's units from the caches that a query and a lint keep, and stores its
+ * own there, so one edit costs the reading and the parse of one file (ADR-1058). What the plans and
+ * the lint ask of an unchanged document comes from its kept facts (ADR-1081), so they are given
+ * `documentFacts` with the scan. It holds the repository alone: whoever judges citations is given
+ * the evidence apart (ADR-1177).
+ */
+export async function scanConfiguredKeepingFiles(
+  repositoryRoot: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<
+  KeptRepositoryReadings & {
+    manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
+    policy: RepositoryKnowledgePolicy;
+    unstoredPreparationCaches: UnstoredPreparationCache[];
+  }
+> {
   const root = resolve(repositoryRoot);
-  const [{ input, generations }, { taxonomy }] = await Promise.all([
-    configuredScanInput(root),
+  const [{ input, manifest, generations }, { taxonomy }] = await Promise.all([
+    configuredScanInput(root, signal),
     loadDocumentLayoutContract(root),
   ]);
   const store = new PreparationCacheStore(root, Date.now);
@@ -105,6 +117,8 @@ export async function scanConfiguredKeepingFiles(repositoryRoot: string): Promis
       ["concept-files", preparedConcepts === undefined ? undefined : conceptFiles.snapshot()],
     ]);
     return {
+      manifest,
+      policy: input.policy,
       scan,
       documentFacts: factsOf,
       preparedConcepts,
