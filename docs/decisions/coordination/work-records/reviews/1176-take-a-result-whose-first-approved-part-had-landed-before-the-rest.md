@@ -22,6 +22,8 @@ An approval of an earlier commit holds a result no longer when Git says that com
 - **The same rule everywhere.** The closing gate, the turn end, and the look that starts reviews of landed work read the same `WorkLanded`, which now tells `covering` commits from `before` ones. A look starts no review for the earlier part's reviewer.
 - **It is shown.** The requester's call says "Orin approved <commit>, which had landed before it".
 
+`apps/cli/src/work-landed-before.ts` asks Git what landed before, and `apps/cli/src/work-own-merge.ts` whether Git makes a merge by itself, also for `apps/cli/src/work-landed.ts`. `apps/cli/test/work-landed-before.test.ts` holds the scenes.
+
 No event or stored field is new. The answer is kept per tip of the default branch, as the branch's other answers are.
 
 ## Consequences
@@ -35,4 +37,5 @@ One look at lervo's 5 open results took 1,859 ms with nothing kept, beside anoth
 - A branch that landed once and went on without taking `main` is not recognized by its head, because it was not built on that landing. Its landing merge is.
 - A commit pushed straight to the default branch is not recognized: no merge says what landed together with it. So is every commit of a branch that lands by fast-forward or squash.
 - A fix that landed by a merge of its own between the approved part and the result is not seen: Git cannot tell it from anyone else's work on the default branch. The same holds for a branch that one landing brought beside the approved commit. Only their own records say whether they were approved.
+- A commit that landed and was reverted later still counts as landed before. The approval was of the commit, and the revert is work of its own on the default branch.
 - A default branch moved forward onto a branch that merged its own side branches reads those merges as landings.
