@@ -104,7 +104,7 @@ apps/ade/src/i18n/generated/
 /docs/architecture/system/project-and-storage/workforce-and-workspaces.md
 # sha256:f69e647148e91c273db9868062a1b1989c4465ba8d223f833745151130f46870
 /docs/decisions/coordination/conversations/0046-platform-neutral-conversation-participation.md
-# sha256:76e6059a247bcd49ef1a493dd188d721f04df666d91022d24f8e60e8fc592770
+# sha256:0d2b35b00679d180cc6f39b0a999f15158f8fa6f6df3259226fb9e67193b0fc4
 /docs/decisions/coordination/conversations/0048-authenticated-platform-conversation-adapters.md
 # sha256:f5ec95141a50c78aed66490615d9657bfd27abb5d0914fce745c6eb5289773fc
 /docs/decisions/coordination/conversations/0049-durable-conversation-deployment.md
