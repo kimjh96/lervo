@@ -43,6 +43,22 @@ async function repositoryWith(files: Record<string, string>): Promise<string> {
 
 const heading = (path: string) => ({ path, name: null, description: null });
 
+/** Files that all fall in one name group. */
+const filesOfOneGroup = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `data/samples/rec-${String(index).padStart(6, "0")}.json`,
+  );
+
+/** The processor time grouping `paths` takes: other processes that hold the machine add none. */
+function timeToGroup(paths: readonly string[]): number {
+  const started = process.cpuUsage();
+  const [area] = knowledgeRuleScopeAreaFiles([heading("data/")], paths, 120_000);
+  const { user, system } = process.cpuUsage(started);
+  expect(area?.files).toEqual(["samples/rec-*"]);
+  return user + system;
+}
+
 describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)", () => {
   // The cause behind 9 owner rules left unsure on 0.88.0: no manifest described its package, so
   // the map showed only directory names and every path for a rule about a mechanism was a guess.
@@ -172,16 +188,22 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
 
   // Bora's review of #1290: a group gathered its members by copying its list for each file, so
   // 60k files in one group took 3.5s, and the resident reads the map again on each head change.
-  it("groups 200k files of one directory in linear time", () => {
-    const paths = Array.from(
-      { length: 200_000 },
-      (_, index) => `data/samples/rec-${String(index).padStart(6, "0")}.json`,
-    );
-    const started = performance.now();
-    const [area] = knowledgeRuleScopeAreaFiles([heading("data/")], paths, 120_000);
-    expect(performance.now() - started).toBeLessThan(1_000);
-    expect(area?.files).toEqual(["samples/rec-*"]);
-  });
+  // A limit in milliseconds failed on busy machines. This asks how the work grows with the files.
+  it(
+    "groups the files of one directory in time that grows with their number",
+    {
+      timeout: 60_000,
+    },
+    () => {
+      const growth = 8;
+      const few = filesOfOneGroup(5_000);
+      const many = filesOfOneGroup(5_000 * growth);
+      const ratios = Array.from({ length: 3 }, () => timeToGroup(many) / timeToGroup(few));
+      const [, median] = ratios.sort((left, right) => left - right);
+      // On a Mac at load 45 to 66, ratios were 3 to 20 here, and 53 to 95 with the copied lists.
+      expect(median).toBeLessThan(growth * 4);
+    },
+  );
 
   it("lists every file when they fit", () => {
     const [area] = knowledgeRuleScopeAreaFiles(
