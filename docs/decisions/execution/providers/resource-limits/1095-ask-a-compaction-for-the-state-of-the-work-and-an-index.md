@@ -69,7 +69,7 @@ Limits:
 | Slope for each compaction, mean, tokens (95%)   | -104 (-294 to 58) | +641 (529 to 775) |
 | Share of the day's cost that the summaries take | 23.7%             | 11.5%             |
 
-- **Summaries still grow.** The slope is the mean over conversations; pooled over all compactions it is +456 (390 to 527). It covers sessions with at least three compactions, 16 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. Growth slows and does not end. Without the user's messages it is still +593.
+- **Summaries still grow.** The slope is the mean over conversations. It covers sessions with at least three compactions, 16 before and 29 after. In the 19 sessions with at least nine, the first, second, and last third grew by 851, 448, and 342 tokens for each compaction. Growth slows and does not end. Without the user's messages it is still +593.
 - **Which part grows is known, and why is not.** The index grew by 452 tokens for each compaction in the first third, by 46 in the second, and by 58 in the last. The rest, without the user's messages, grew by 368, 386, and 222. Sorted by line, lines that name an open work record grew by 163 tokens for each compaction, lines that name only ended ones by 28, and lines without a record's number by 281.
 - **Limits.** Lervo stopped setting a compaction window of 200,000 tokens in CLI 0.108.1, installed on 2026-12-28 ([ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md)), and sessions that kept the old window compacted under it until 2026-12-29T03:20Z. Of the 942 compactions of the day before, 810 began below 200,000 tokens, and none of the 513 after. So the rarer compactions come from that change first, and the other rows compare sessions of two windows, as the table of what binds may. How much of the fall in cost comes from this decision is unknown.
 
@@ -81,7 +81,7 @@ Limits:
 | Promises and waits                                            | 14 of 166 | 5 of 191 |
 | Prohibitions and limits                                       | 6 of 198  | 0 of 193 |
 
-The one missing after it is a colleague's about the order of three pull requests.
+The one missing after it is a colleague's about the order of three pull requests. 18 of the 29 missing before are in two sessions.
 
 **No loss of the facts used later is seen.** Past 250,000 tokens the summaries of this day held 64.4% of them (58.6 to 68.6, 479 compactions), against 62.1% (57.3 to 65.8, 88) with ADR-1073's text: +2.3 points (-4.5 to +8.7), and +2.8 (+0.4 to +6.4) in the 17 conversations that had both. Beside 12-28 as a whole it is 8.8 points fewer (-15.6 to -1.3), because nearly all compactions of that day were of the smaller size, which holds more. [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) has the table by size and its limits. What the start gave back adds 0.3 points here, counted where the transcripts were still whole.
 
@@ -103,7 +103,7 @@ The 24 hours from 2026-12-30T04:46:39Z had 485 compactions in 42 conversations. 
 | Growth beyond the day's first summary, share of day | 3.95%             | 1.84%                |
 | The same, beyond the first since the installation   | 3.95%             | 5.73% (4.20 to 7.16) |
 
-- **The condition is met.** It did not name the summary that growth is counted from, and on the first day both readings gave 3.95%. The day's first summary sets growth back to zero each day, so the first since the installation counts. The interval includes 5%. The shares leave out 39 compactions of the removed transcripts. The fix starts again there, first by counting what a replaced conversation loses.
+- **The condition is met.** It did not name the summary that growth is counted from, and on the first day both readings gave 3.95%. The day's first summary sets growth back to zero each day, so the first since the installation counts. The interval includes 5%. The shares leave out 39 compactions of the removed transcripts. The fix starts again in `pli_a2d17da6`, first by counting what a replaced conversation loses.
 - **Summaries grow until the conversation is replaced.** 32 of 34 grew. ADR-0821 then starts a new one, whose first summary had a median of 5,029 tokens (8 conversations). The overall median stayed level: 22,145 in the 30 conversations of both days, 9,962 in the 12 new ones.
 - **More work between compactions does not explain the slope.** The day before the installation had -27 (-103 to 42) for 100,000 tokens of work.
 - **Summaries lengthen without a change of text.** In 24 conversations the second day's median was 6,719 tokens above the first's (5,397 to 8,155).
