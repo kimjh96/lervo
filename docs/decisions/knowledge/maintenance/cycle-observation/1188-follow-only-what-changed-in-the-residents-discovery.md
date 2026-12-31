@@ -61,6 +61,7 @@ Unknown: the time in an installed release, and the time in the background band.
 ## Consequences
 
 - The kept caches of a view are written by the resident too. In the copy they grew from 67 to 83 MB. They replace themselves and do not grow with time.
+- **A discovery writes them between an edit and the next source fence,** `concept-files` among them. The [write census](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/source-fences.md#durable-write-census) names them as exempt: each entry names the bytes it was read from, the repository alone rebuilds them, and no fence reads one.
 - The first discovery of a new release reads everything, because the build is part of a cache's key.
 
 ## Alternatives
@@ -74,6 +75,7 @@ Unknown: the time in an installed release, and the time in the background band.
 - `packages/repository-knowledge/test/knowledge-currency-kept.test.ts`: whole answers equal those of a full reading after an edited source, an edited, added, renamed, and removed document, and while `AGENTS.md` is missing. No full scan runs and no unchanged source is opened. A change made during the inspection is named. An abandoned followed scan reads no further file.
 - `packages/repository-knowledge/test/structural-currency.test.ts`: the entrypoints the answer names are those a plan creates, by the short way and by the plan.
 - `packages/repository-knowledge-runtime/test/baseline-discovery.test.ts` and `scan-budget-currency.test.ts`: retries, reuse, the upgrade that waits, and the refusal of a partial scan.
+- `packages/repository-knowledge-runtime/test/effect-fence-sweep-harness.test.ts`: after edits that change no size, one of a concept file among them, the concepts and the currency that come from the caches equal those of a reading of every file. The two fence sweeps found the write of `concept-files` in the first CI run of this change.
 - Eight faults planted one at a time each failed a test. The first run missed two: the entrypoints named by the plan, and a closing look that reads everything. A scene and a count were added for them.
 
 After one installed day the host log is read again: CPU, busy, and wall time of `discover` and of whole cycles, with the load, beside the numbers above.

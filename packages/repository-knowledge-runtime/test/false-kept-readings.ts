@@ -1,5 +1,8 @@
 import {
+  inspectRepositoryKnowledgeCurrency,
   lintRepositoryKnowledge,
+  loadStoredConcepts,
+  scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
   snapshotConfiguredKeepingFiles,
   type KnowledgeLintResult,
@@ -11,16 +14,21 @@ function said({ unstoredPreparationCaches: _stored, ...result }: KnowledgeLintRe
 }
 
 /**
- * The write census exempts the readings a document check keeps because none stands in for bytes that
- * are no longer there. This asks for the proof: what goes on from them has to name the snapshot and
- * the findings that reading every file gives. Names the parts that differ.
+ * The write census exempts the readings that a document check and the discovery keep because none stands in for bytes that
+ * are no longer there. This asks for the proof: what goes on from them has to name the snapshot,
+ * the findings, the concepts, and the currency that reading every file gives. Names the parts that differ.
  */
 export async function falseKeptReadings(root: string): Promise<string[]> {
+  const keptReadings = await scanConfiguredKeepingFiles(root);
   const kept = {
+    concepts: keptReadings.preparedConcepts?.concepts,
+    currency: await inspectRepositoryKnowledgeCurrency(root, { keptReadings }),
     snapshotId: (await snapshotConfiguredKeepingFiles(root)).snapshotId,
     ...said(await lintRepositoryKnowledge(root, { preparationCache: "reuse" })),
   };
   const whole = {
+    concepts: await loadStoredConcepts(root),
+    currency: await inspectRepositoryKnowledgeCurrency(root),
     snapshotId: (await scanConfiguredRepositoryKnowledge(root)).scan.snapshotId,
     ...said(await lintRepositoryKnowledge(root)),
   };
