@@ -231,7 +231,7 @@ function fileLimitExceeded(): RepositoryKnowledgeError {
 }
 
 /** The stamp the walk read for a file, or the failure that ends the scan when it read none. */
-function observedStat(
+export function observedStat(
   path: string,
   stat: ScanWalkFileStat,
 ): Extract<ScanWalkFileStat, { kind: "observed" }> {
