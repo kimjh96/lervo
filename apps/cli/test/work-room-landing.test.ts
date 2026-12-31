@@ -208,20 +208,23 @@ describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
 
 // pli_e8dcd090: the contract of ADR-1026, "approved on the record and under it".
 describe("what a record's result is asked with (pli_e8dcd090)", () => {
+  /** Each asks what the records say of other work (pli_a4486fed). */
+  const otherWork: unknown = expect.any(Function);
+
   it("names the commits approved on it and under it, and none approved for other work", async () => {
     const { work, result, approved, past, juno, other, own, run, ledger } =
       await approvedChild("after the approved");
     const beside = await other(ROOT, past);
-    expect(resultsAsked(await ledger(), [ROOT, work.itemId, beside.itemId])).toMatchObject([
-      { commit: past, approved: [approved] },
-      { commit: past, approved: [past] },
+    expect(resultsAsked(await ledger(), [ROOT, work.itemId, beside.itemId])).toEqual([
+      { commit: past, approved: [approved], otherWork },
+      { commit: past, approved: [past], otherWork },
     ]);
     const above = await own(ROOT);
     await other(above.itemId, result);
     await run(juno, "done", above.itemId, "--commit", past);
-    expect(resultsAsked(await ledger(), [above.itemId, beside.itemId])).toMatchObject([
-      { commit: past, approved: [result] },
-      { commit: past, approved: [past] },
+    expect(resultsAsked(await ledger(), [above.itemId, beside.itemId])).toEqual([
+      { commit: past, approved: [result], otherWork },
+      { commit: past, approved: [past], otherWork },
     ]);
   });
 
