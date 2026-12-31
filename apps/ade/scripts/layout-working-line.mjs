@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 
 import { cutSentenceChecks } from "./layout-cut-sentence.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { goneOnceSettled, settle as settled } from "./page-settle.mjs";
 
 /** The page's window: every check starts at this size. */
 export const HEIGHT = 900;
@@ -125,13 +126,16 @@ const lightThrough = (page, scene) =>
 
 const opened = (page) => page.locator(OPENED).count();
 
-/** Waits for the list to finish opening or closing. */
-const listBecomes = (page, open) =>
-  page.waitForFunction(
-    ([selector, wanted]) => document.querySelectorAll(selector).length > 0 === wanted,
-    [OPENED, open],
-    { timeout: 5000 },
-  );
+/**
+ * Checks that the list has opened or closed once the page has settled. The list leaves the page in
+ * the frame that ends its closing, and a cold browser on a loaded runner drew none for seconds at a
+ * time, so a limit in real time failed a list that closed as it should (pli_de47eb9f).
+ */
+const listBecomes = async (page, open) => {
+  if (!open) return goneOnceSettled(page, OPENED, "it closed");
+  await settled(page);
+  assert.ok((await opened(page)) > 0, "the list opens");
+};
 
 const lineChecks = {
   "the line shortens in a narrow window and lengthens again when the window widens": async (
