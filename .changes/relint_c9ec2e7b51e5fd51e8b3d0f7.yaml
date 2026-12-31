@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c9ec2e7b51e5fd51e8b3d0f7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Ask the owner's login shell for the tool PATH outside the background band, so a busy Mac no longer makes verification miss installed programs"
