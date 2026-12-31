@@ -6,6 +6,7 @@ import { useWorkspaceStore } from "../../workspaces/model";
 import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
+import { LaneArrivals } from "./lane-arrivals";
 import { LaneLanding } from "./lane-landing";
 import { LanePages, type ReadLanePage } from "./lane-pages";
 import { rowsBegun } from "./live-append";
@@ -40,17 +41,15 @@ export class RoomMembers {
   private readonly lanes = new MemberLanes();
   /** The sessions whose live items the lanes receive, attached while they ran. */
   private readonly attaches = new MemberAttaches();
-  /**
-   * The sessions whose lane showed what it opened with. Until then an item is part of what opens,
-   * such as the growing reply an attach repeats, and shows with the page instead of arriving.
-   */
-  private readonly shown = new Set<string>();
   /** The sessions being attached or read now. */
   private readonly loading = new Set<string>();
   /** The sessions among them whose attach ended meanwhile, so each is attached once more after. */
   private readonly again = new Set<string>();
   /** Where the words of each session that starts while the conversation shows go on from. */
   private readonly starts = new StartPoints();
+  private readonly arrivals = new LaneArrivals(this.lanes, this.starts, (sessionId) =>
+    this.loading.has(sessionId),
+  );
   private readonly reader: PageReader;
   private readonly landing: LaneLanding;
   /** Whether the person stands at the live end, which decides what a full lane drops. */
@@ -77,7 +76,7 @@ export class RoomMembers {
   ) {
     this.deltas = new DeltaBuffer((deltas, arrived) => {
       for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
-        this.arrive(sessionId, itemIds);
+        this.arrivals.arrive(sessionId, itemIds);
     }, nextFrame);
     this.reader = new PageReader(client, pagesNameSequence, () => this.deltas.release());
     const read: ReadLanePage = (sessionId, side, anchor) =>
@@ -170,7 +169,7 @@ export class RoomMembers {
     for (const known of stale) {
       this.members.delete(known.sessionId);
       this.attaches.drop(known.sessionId);
-      this.shown.delete(known.sessionId);
+      this.arrivals.forget(known.sessionId);
       this.landing.forget(known.sessionId);
       this.starts.forget(known.sessionId);
       this.waitOnlyFor((sessionId) => sessionId !== known.sessionId);
@@ -250,7 +249,7 @@ export class RoomMembers {
       next = this.due(sessionId);
     }
     this.loading.delete(sessionId);
-    this.shown.add(sessionId);
+    this.arrivals.open(sessionId);
     this.waitOnlyFor((other) => other !== sessionId);
   }
 
@@ -367,36 +366,7 @@ export class RoomMembers {
       const window = applyAppended(before, message.items);
       this.lane(member, (lane) => ({ ...lane, window }));
       const itemIds = message.items.map((item) => item.itemId);
-      this.arrive(sessionId, rowsBegun(before, window, itemIds));
+      this.arrivals.arrive(sessionId, rowsBegun(before, window, itemIds));
     }
-  }
-
-  /**
-   * Whether the person watches the session's lane, so its new rows arrive. What was said before the
-   * lane shows opens with it, as its history does, and so does what is heard while the page is
-   * read, unless the session just started (`arrive`).
-   */
-  private watches(sessionId: string): boolean {
-    return (
-      this.lanes.shows(sessionId) &&
-      this.shown.has(sessionId) &&
-      !this.loading.has(sessionId) &&
-      !stillOpens()
-    );
-  }
-
-  /**
-   * Marks a joined agent's new rows as arriving. While its lane is read, only what a session that
-   * started in the open conversation said since does: heard before its page, its first words are in
-   * the lane already as the page lands, and they took their space in one frame (pli_334a290e).
-   */
-  private arrive(sessionId: string, itemIds: readonly string[]): void {
-    if (this.closed || itemIds.length === 0 || stillOpens()) return;
-    const window = this.lanes.windowOf(sessionId) ?? emptyWindow;
-    const said = this.watches(sessionId) ? itemIds : this.starts.since(sessionId, window);
-    this.lanes.arrive(
-      sessionId,
-      itemIds.filter((itemId) => said.includes(itemId)),
-    );
   }
 }
