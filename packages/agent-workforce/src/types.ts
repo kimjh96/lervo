@@ -86,6 +86,12 @@ export interface WorkforceAgent {
    */
   instructions?: AgentInstruction[];
   /**
+   * The owner-turn captures whose instruction the agent held and holds no more, newest last and
+   * bounded, so a capture tried again does not bring back what was taken away since. Absent until
+   * one leaves.
+   */
+  endedInstructionCaptures?: string[];
+  /**
    * Present only on an agent `listAgents` returns whose role does not resolve in the reading
    * checkout (ADR-0674). It is a read-time projection: the registry never stores it.
    */

@@ -56,7 +56,7 @@ function notice(
 
 /** The words change what the agent holds, but nothing was written: the owner is told why. */
 function leaveUnchanged(
-  input: AgreedOwnerInstruction,
+  input: Pick<AgreedOwnerInstruction, "root" | "captureId" | "agent" | "now">,
   reason: string,
   instructionIds: string[] = [],
 ): Promise<KeptOwnerInstruction> {
@@ -111,13 +111,19 @@ function tellKept(
 
 /**
  * Tells what this same capture already wrote on the agent, when an earlier try ended before the
- * owner was told. Null when it wrote nothing there.
+ * owner was told. What was taken off the agent since stays off it, and the owner is told that.
+ * Null when it wrote nothing there.
  */
 export function tellKeptBefore(
   input: Pick<AgreedOwnerInstruction, "root" | "captureId" | "agent" | "now">,
 ): Promise<KeptOwnerInstruction> | null {
   const kept = input.agent.instructions?.find(({ captureId }) => captureId === input.captureId);
-  return kept === undefined ? null : tellKept(input, input.agent, kept);
+  if (kept !== undefined) return tellKept(input, input.agent, kept);
+  if (!input.agent.endedInstructionCaptures?.includes(input.captureId)) return null;
+  return leaveUnchanged(
+    input,
+    messageText("agentInstruction.notChanged.takenAway", { agent: input.agent.displayName }),
+  );
 }
 
 /** Refusals that pass by themselves: the words wait and are judged again. */
