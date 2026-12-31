@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { requireOwnStorage } from "../scripts/opened-shell.mjs";
+import { PRIVATE_STORE } from "../scripts/opened-shell.mjs";
 import { environment } from "../scripts/scripted-core.mjs";
 
 describe("the environment of a shell the harness opens", () => {
@@ -57,51 +57,64 @@ describe("the storage of a shell the harness opens (pli_c340e86b)", () => {
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
   /** An app's bundle in the folder, and the path of its program. */
-  function bundle(name: string, list: string) {
-    const contents = join(folder, `${name}.app`, "Contents");
+  function bundle(folderName: string, list: string, bytes = PRIVATE_STORE) {
+    const contents = join(folder, folderName, "Contents");
     mkdirSync(join(contents, "MacOS"), { recursive: true });
     writeFileSync(join(contents, "Info.plist"), list);
     const program = join(contents, "MacOS", "Lervo");
-    writeFileSync(program, "");
+    writeFileSync(program, bytes);
     return program;
   }
-  const naming = (id: string) =>
-    `<plist><dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>${id}</string>\n</dict></plist>`;
+  const line = (id: string) => `<key>CFBundleIdentifier</key>\n\t<string>${id}</string>`;
+  const listing = (...lines: string[]) => `<plist><dict>\n\t${lines.join("\n\t")}\n</dict></plist>`;
 
-  it("is refused for a copy that carries the installed app's identifier, measured or not", () => {
-    const copy = bundle("Copy", naming(identifier));
+  it("is refused for whatever carries the installed app's identifier, by any folder's name", () => {
+    // The second is the name an install gives the app it replaced (`install-steps.mjs`).
+    for (const name of ["Copy.app", "replaced-Lervo.app-2026-12-31T07-00-00", "Lervo-kept"]) {
+      const copy = bundle(name, listing(line(identifier)));
+      expect(() => environment({}, copy), name).toThrow("ade_shell_shares_storage");
+      expect(() => environment({}, copy)).toThrow("Open a copy with an identifier of its own");
+    }
+    const capitals = bundle("Capitals.app", listing(line(identifier.toUpperCase())));
+    expect(() => environment({}, capitals)).toThrow("ade_shell_shares_storage");
     const link = join(folder, "link");
-    symlinkSync(copy, link);
-
-    expect(() => environment({}, copy)).toThrow("ade_shell_shares_identifier");
-    expect(() => environment(measured, copy)).toThrow("ade_shell_shares_identifier");
-    expect(() => environment({}, link)).toThrow("ade_shell_shares_identifier");
-    expect(() => environment({}, copy)).toThrow("Give the copy an identifier of its own");
+    symlinkSync(join(folder, "Copy.app/Contents/MacOS/Lervo"), link);
+    expect(() => environment({}, link)).toThrow("ade_shell_shares_storage");
   });
 
-  it("is given to a copy with an identifier of its own and to a program outside a bundle", () => {
-    const copy = bundle("Own", naming(`${identifier}.kept`));
+  it("is in memory for a measured window, unless the shell is older than that", () => {
+    const shell = bundle("Lervo.app", listing(line(identifier)));
+    const older = bundle("Older.app", listing(line(identifier)), "a shell from before");
+
+    expect(environment(measured, shell)).toMatchObject(measured);
+    expect(() => environment(measured, older)).toThrow("ade_shell_shares_storage");
+  });
+
+  it("is its own for a copy with another identifier and for a program outside a bundle", () => {
+    const copy = bundle("Own.app", listing(line(`${identifier}.kept`)));
     const bare = join(folder, "Lervo");
     writeFileSync(bare, "");
 
-    expect(environment(measured, copy)).toMatchObject(measured);
-    expect(environment(measured, bare)).toMatchObject(measured);
-  });
-
-  it("lets the installed app open for a measured window only", () => {
-    const installed = bundle("Installed", naming(identifier));
-
-    expect(() => requireOwnStorage(installed, measured, installed)).not.toThrow();
-    expect(() => requireOwnStorage(installed, {}, installed)).toThrow(
-      "ade_shell_installed_unmeasured",
+    expect(environment({ LERVO_SESSION_HOST_DIR: folder }, copy).LERVO_SESSION_HOST_DIR).toBe(
+      folder,
+    );
+    expect(environment({ LERVO_SESSION_HOST_DIR: folder }, bare).LERVO_SESSION_HOST_DIR).toBe(
+      folder,
     );
   });
 
-  it("is refused while the identifier cannot be read or no program is named", () => {
-    const unread = bundle("Binary", "bplist00");
-
-    expect(() => environment(measured, unread)).toThrow("ade_shell_identifier_unread");
-    expect(() => environment(measured, undefined as never)).toThrow("ade_shell_unnamed");
+  it("is refused while the identifier cannot be read for sure or no program is named", () => {
+    const other = line("dev.other");
+    for (const [name, list] of [
+      ["binary", "bplist00"],
+      ["a line left in a comment", listing(`<!-- ${other} -->`, line(identifier))],
+      ["an inner list first", listing(`<key>Inner</key><dict>${other}</dict>`, line(identifier))],
+      ["a letter by its number", listing(line(identifier.replace(".", "&#46;")))],
+    ] as const) {
+      const unread = bundle(`${name}.app`, list);
+      expect(() => environment({}, unread), name).toThrow("ade_shell_identifier_unread");
+    }
+    expect(() => environment({}, undefined as never)).toThrow("ade_shell_unnamed");
   });
 });
 
