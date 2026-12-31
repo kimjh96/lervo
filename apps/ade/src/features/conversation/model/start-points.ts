@@ -1,0 +1,54 @@
+// Where a joined agent's words go on from when its session starts in an open conversation.
+import { rowsBegun } from "./live-append";
+import { useRoomStore } from "./room-store";
+import { useConversationStore } from "./store";
+import type { ConversationWindow } from "./window";
+
+/** When the newest item of `windows` was said, or undefined when they hold none. */
+function newestAt(windows: readonly ConversationWindow[]): number | undefined {
+  const times = windows.flatMap(({ items }) => items.map(({ createdAtMs }) => createdAtMs));
+  return times.length === 0 ? undefined : times.reduce((newest, at) => Math.max(newest, at));
+}
+
+/**
+ * Keeps, for each joined session about to start, when the newest item before its start was said.
+ * The words that begin a start land with the page its attach reads, not as live items, so they
+ * showed without an arrival: one took 422 px in one frame (pli_a08152fd). Time tells them from
+ * history and not their IDs, since a start may give a later item's ID to an earlier one.
+ */
+export class StartPoints {
+  private readonly points = new Map<string, number>();
+
+  /** Takes what the conversation shows now as what `sessionIds`, which join it, go on from. */
+  join(sessionIds: readonly string[]): void {
+    const { members } = useRoomStore.getState();
+    const lanes = Object.values(members).map(({ window }) => window);
+    const point = newestAt([useConversationStore.getState().window, ...lanes]);
+    if (point !== undefined) for (const sessionId of sessionIds) this.points.set(sessionId, point);
+  }
+
+  /** Takes `window`, the lane of a session that does not run, as what its next start goes on from. */
+  rest(sessionId: string, window: ConversationWindow | undefined): void {
+    const point = window && newestAt([window]);
+    if (point !== undefined) this.points.set(sessionId, point);
+  }
+
+  /** Forgets the session's point, or every one once the connection changed: a new one restores. */
+  forget(sessionId?: string): void {
+    if (sessionId === undefined) this.points.clear();
+    else this.points.delete(sessionId);
+  }
+
+  /** The rows a page brought to the session's lane that were said since its point, which it ends. */
+  take(sessionId: string, before: ConversationWindow, after: ConversationWindow): string[] {
+    const point = this.points.get(sessionId);
+    this.points.delete(sessionId);
+    if (point === undefined) return [];
+    const since = after.items.filter(({ createdAtMs }) => createdAtMs > point);
+    return rowsBegun(
+      before,
+      after,
+      since.map(({ itemId }) => itemId),
+    );
+  }
+}

@@ -1,5 +1,5 @@
-// How one row opens at the live end of the main area harness: a tool line, a reply, a message, and a
-// reply that began without words, each held at set moments of its entrance, and a reply whose row
+// How one row opens at the live end of the main area harness: a tool line, a reply, a message, a
+// reply that began without words, and one that a starting session brings, each held at set moments of its entrance, and a reply whose row
 // grows taller while it opens. The rows before it rise by its height at each moment, so its space
 // opens with it. Under a reader who stands above the end a row opens the same way, at the end and
 // among the rows in view, and no row above it moves. What a run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
@@ -14,7 +14,8 @@ const HELD_AT = [0, 0.25, 0.5, 1];
 
 /**
  * What brings each row, by what arrives: a provider opens a reply before its first words, and the
- * reply arrives with them (pli_e47fb490).
+ * reply arrives with them (pli_e47fb490). The first words of a session that starts land with the
+ * page its attach reads: one took its whole 422 px in one frame (pli_a08152fd).
  */
 const ARRIVES = {
   tool: [["arrive", "tool", 10_000]],
@@ -24,6 +25,7 @@ const ARRIVES = {
     ["arrive", "wordless", 10_000],
     ["grow", 10_000],
   ],
+  "reply that comes as its agent's session starts": [["startSession", 10_000]],
 };
 
 /**

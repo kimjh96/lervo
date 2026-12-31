@@ -70,6 +70,7 @@ import { lateParts } from "./late-parts";
 import { held, indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
+import { startedSession } from "./started-session";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
   followRoomAnew,
@@ -385,6 +386,7 @@ const page = {
   repeatGrowing,
   ...liveArrivals,
   ...joinedAgents,
+  ...startedSession,
   joinReplying,
   growJoined,
   rowsTaken,

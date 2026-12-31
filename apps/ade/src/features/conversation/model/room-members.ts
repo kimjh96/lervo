@@ -12,8 +12,15 @@ import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { arriveInRoom, useRoomStore } from "./room-store";
+import { StartPoints } from "./start-points";
 import { useConversationStore } from "./store";
-import { applyAppended, applyAttaching, applyPage, emptyWindow } from "./window";
+import {
+  applyAppended,
+  applyAttaching,
+  applyPage,
+  type ConversationWindow,
+  emptyWindow,
+} from "./window";
 
 /** Whether the session host reports the session running: known, and not ended. */
 function running(sessionId: string): boolean {
@@ -48,6 +55,8 @@ export class RoomMembers {
   private readonly loading = new Set<string>();
   /** The sessions among them whose attach ended meanwhile, so each is attached once more after. */
   private readonly again = new Set<string>();
+  /** Where the words of each session that starts while the conversation shows go on from. */
+  private readonly starts = new StartPoints();
   private readonly pages: PageReader;
   /** Every lane's streamed text, by room ID (`<session>:<item>`), so one frame updates them once. */
   private readonly deltas: DeltaBuffer;
@@ -77,6 +86,7 @@ export class RoomMembers {
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
         this.attached.clear();
+        this.starts.forget();
         if (state === "connected") for (const member of this.members.values()) this.attach(member);
       }),
       useWorkspaceStore.subscribe(() => this.started()),
@@ -101,6 +111,8 @@ export class RoomMembers {
       useRoomStore.setState(({ opening }) => ({
         opening: new Set([...opening, ...joined.map((member) => member.sessionId)]),
       }));
+    if (joined.length > 0 && !stillOpens())
+      this.starts.join(joined.map((member) => member.sessionId));
     for (const member of joined) {
       this.track(member);
       this.attach(member);
@@ -138,6 +150,7 @@ export class RoomMembers {
       this.members.delete(known.sessionId);
       this.attached.delete(known.sessionId);
       this.shown.delete(known.sessionId);
+      this.starts.forget(known.sessionId);
       this.waitOnlyFor((sessionId) => sessionId !== known.sessionId);
       void this.client
         .send({ kind: "session.detach", sessionId: known.sessionId })
@@ -165,9 +178,16 @@ export class RoomMembers {
   /** Attaches every followed session that runs now and whose items the lane does not receive. */
   private started(): void {
     for (const member of this.members.values()) {
-      if (!running(member.sessionId)) this.attached.delete(member.sessionId);
+      if (!running(member.sessionId)) this.ended(member.sessionId);
       else if (this.attached.get(member.sessionId) !== "read") void this.load(member);
     }
+  }
+
+  /** Takes the session's attach as ended with it: what its lane heard is all it said until now. */
+  private ended(sessionId: string): void {
+    if (this.attached.get(sessionId) === "read")
+      this.starts.rest(sessionId, this.lanes.windowOf(sessionId));
+    this.attached.delete(sessionId);
   }
 
   /**
@@ -235,7 +255,7 @@ export class RoomMembers {
       // A stored page comes from the index of a session that does not run.
       if (page.stored === true) this.attached.delete(sessionId);
       else if (this.attached.has(sessionId)) this.attached.set(sessionId, "read");
-      this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
+      this.land(member, applyPage(emptyWindow, page, "latest"), page.stored === true);
       // A live page after a refused attach: the session started between the two.
       if (attach?.refused() === true && page.stored !== true) this.again.add(sessionId);
     } catch (failure) {
@@ -251,6 +271,19 @@ export class RoomMembers {
     } finally {
       if (attach !== undefined) this.settle(sessionId, attach, ran);
     }
+  }
+
+  /**
+   * Shows `window`, the member's newest page. What a session that started in the open conversation
+   * said since arrives; its history, and what a new connection or a resync brings back, does not.
+   */
+  private land(member: RoomMember, window: ConversationWindow, stored: boolean): void {
+    if (this.closed || this.members.get(member.sessionId) !== member) return;
+    const { sessionId } = member;
+    const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+    const said = this.starts.take(sessionId, before, window);
+    this.lanes.update(member, (lane) => ({ ...lane, window }), stillOpens() ? [] : said);
+    if (stored) this.starts.rest(sessionId, window);
   }
 
   /**
