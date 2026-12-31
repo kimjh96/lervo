@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   lstat,
@@ -104,7 +105,7 @@ describe.skipIf(process.platform === "win32")("Git's answer kept for the next pr
     expect((await lstat(keptFile(linked.gitDirectory))).mode & 0o777).toBe(0o600);
   });
 
-  it("asks Git again once the shared configuration changes, and keeps the new answer", async () => {
+  it("asks Git again once the shared configuration changes, and keeps no other work tree", async () => {
     const { main, worktree, linked, plain } = await repository();
     await inNewProcess(worktree);
     await inNewProcess(main);
@@ -113,7 +114,7 @@ describe.skipIf(process.platform === "win32")("Git's answer kept for the next pr
     await asksGit(worktree);
     await asksGit(main);
     await expect(inNewProcess(main)).resolves.toEqual({ ...plain, topLevel: elsewhere });
-    await expect(withoutGit(main)).resolves.toEqual({ ...plain, topLevel: elsewhere });
+    await asksGit(main);
     await inNewProcess(worktree);
     await expect(withoutGit(worktree)).resolves.toMatchObject({
       gitDirectory: linked.gitDirectory,
@@ -132,8 +133,6 @@ describe.skipIf(process.platform === "win32")("Git's answer kept for the next pr
       kept.slice(0, -4),
       JSON.stringify({ ...value, schemaVersion: 2 }),
       JSON.stringify({ ...value, inputs: "other" }),
-      JSON.stringify({ ...value, topLevel: "relative" }),
-      JSON.stringify({ ...value, topLevel: undefined }),
       kept + " ".repeat(5_000),
     ]) {
       await writeFile(file, changed);
@@ -148,6 +147,41 @@ describe.skipIf(process.platform === "win32")("Git's answer kept for the next pr
     await expect(inNewProcess(worktree)).resolves.toEqual(linked);
     expect((await lstat(file)).isFile()).toBe(true);
     await expect(readFile(file, "utf8")).resolves.toBe(kept);
+  });
+
+  it("asks Git again once the file a linked configuration leads to changes", async () => {
+    const { main, worktree, linked, plain } = await repository();
+    const config = resolve(main, ".git/config");
+    const target = resolve(await temporaryDirectory(), "config");
+    const text = await readFile(config, "utf8");
+    await writeFile(target, text);
+    await rm(config);
+    await symlink(target, config);
+    await inNewProcess(main);
+    await inNewProcess(worktree);
+    await expect(withoutGit(main)).resolves.toEqual(plain);
+    await expect(withoutGit(worktree)).resolves.toEqual(linked);
+
+    const elsewhere = await temporaryDirectory();
+    await writeFile(target, `${text}[core]\n\tworktree = ${elsewhere}\n`);
+    await asksGit(worktree);
+    await expect(inNewProcess(main)).resolves.toEqual({ ...plain, topLevel: elsewhere });
+    await writeFile(target, `${text}[core]\n\tbare = true\n`);
+    await expect(inNewProcess(main)).rejects.toMatchObject({ code: "coordination_git_unanswered" });
+  });
+
+  it("removes what a process that ended while it wrote an answer left, and nothing else", async () => {
+    const { worktree, linked } = await repository();
+    const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+    const staged = (pid: number) =>
+      resolve(linked.gitDirectory, `.lervo-git-answer.json.${pid}.${randomUUID()}.tmp`);
+    const [left, writing] = [staged(ended), staged(process.pid)];
+    await writeFile(left, "");
+    await writeFile(writing, "");
+    await inNewProcess(worktree);
+    await expect(lstat(left)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await lstat(writing)).isFile()).toBe(true);
+    await expect(withoutGit(worktree)).resolves.toEqual(linked);
   });
 
   it("keeps nothing in a repository without a coordination home", async () => {

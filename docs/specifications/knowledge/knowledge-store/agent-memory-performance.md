@@ -327,7 +327,7 @@ Git's answer is now kept in the checkout's Git directory, for exactly the inputs
 | `work list`           | 525 / 1,036 ms | 526 / 995 ms | 331 / 352 ms | 304 / 332 ms |
 | `knowledge rules`     | 520 / 881 ms   | 508 / 905 ms | 318 / 344 ms | 307 / 332 ms |
 
-The CPU time fell for each command. The wall times moved with the host's load, and those of the last two commands show no gain. A change of the repository's shared `config`, such as a new branch that tracks another, makes each checkout ask Git once more; that file changed twice in 20 minutes of work by several agents.
+The CPU time fell for each command. The wall times moved with the host's load, and those of the last two commands show no gain. A change of the repository's shared `config`, such as a new branch that tracks another, makes each checkout ask Git once more; that file changed twice in 25 minutes of work by several agents.
 
 Two other costs were tried on copies of 0.111.8 and stay:
 

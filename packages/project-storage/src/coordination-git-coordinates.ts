@@ -11,7 +11,7 @@ import {
   type CheckoutInputs,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
-import { keepTopLevel, keptTopLevel } from "./coordination-git-kept-answer.js";
+import { gitAcceptedBefore, keepGitAccepted } from "./coordination-git-kept-answer.js";
 import { repositoryMarker } from "./coordination-git-marker.js";
 import { gitAnswerLimitMs } from "./git-answer-limit.js";
 import { ProjectStorageError } from "./types.js";
@@ -293,10 +293,9 @@ export async function gitCoordinates(
       remembered.delete(remembered.keys().next().value!);
     remembered.set(name, { coordinates: { ...answer }, inputs: key });
   };
-  const topLevel = inputs === null ? null : await keptTopLevel(inputs);
-  if (inputs !== null && topLevel !== null) {
-    const { gitDirectory, commonDirectory } = inputs;
-    const kept = { topLevel, gitDirectory, commonDirectory };
+  if (inputs !== null && (await gitAcceptedBefore(inputs))) {
+    const { realRoot, gitDirectory, commonDirectory } = inputs;
+    const kept = { topLevel: realRoot, gitDirectory, commonDirectory };
     remember(kept, inputs.key);
     return kept;
   }
@@ -323,6 +322,7 @@ export async function gitCoordinates(
   )
     return coordinates;
   remember(coordinates, inputs.key);
-  await keepTopLevel(inputs, coordinates.topLevel);
+  // A `core.worktree` elsewhere stays Git's to resolve in each process.
+  if (coordinates.topLevel === inputs.realRoot) await keepGitAccepted(inputs);
   return coordinates;
 }

@@ -1,6 +1,7 @@
 // The files and variables that decide what Git answers for a checkout's coordinates. While they
 // are unchanged, Git's answer is unchanged, so a caller may reuse it instead of spawning Git.
-import { lstat, readFile, realpath } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /**
@@ -58,6 +59,8 @@ export function discoveryEnvironment(discovery: GitDiscovery): NodeJS.ProcessEnv
 /** The inputs Git's answer depends on, and the real directories that answer must name. */
 export interface CheckoutInputs {
   readonly key: string;
+  /** The checkout's own real path. */
+  readonly realRoot: string;
   readonly gitDirectory: string;
   readonly commonDirectory: string;
   /**
@@ -70,11 +73,18 @@ export interface CheckoutInputs {
 /** What stands for the identity of a configuration file that is not there. */
 const ABSENT = "absent";
 
-/** Exact identity of a configuration file Git may read; absence is a distinct valid state. */
+const fileIdentity = (info: BigIntStats) =>
+  [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+
+/**
+ * Exact identity of a configuration file Git may read; absence is a distinct valid state. Git
+ * follows a symbolic link, so a link counts with the file it leads to.
+ */
 async function configurationIdentity(path: string): Promise<string | null> {
   try {
     const info = await lstat(path, { bigint: true });
-    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+    if (!info.isSymbolicLink()) return fileIdentity(info);
+    return `${fileIdentity(info)}>${fileIdentity(await stat(path, { bigint: true }))}`;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? ABSENT : null;
   }
@@ -119,8 +129,7 @@ export async function ownedText(path: string, uid: number | undefined) {
   try {
     const info = await lstat(path, { bigint: true });
     if (!info.isFile() || Number(info.uid) !== uid || info.size > 4_096n) return null;
-    const identity = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
-    return { identity, text: await readFile(path, "utf8") };
+    return { identity: fileIdentity(info), text: await readFile(path, "utf8") };
   } catch {
     return null;
   }
@@ -159,6 +168,7 @@ async function plainCheckoutInputs(
     return null;
   return {
     key: JSON.stringify(["plain", realRoot, configuration]),
+    realRoot,
     gitDirectory,
     commonDirectory: gitDirectory,
     topLevel: null,
@@ -208,6 +218,7 @@ async function linkedWorktreeInputs(
       commonDirectory,
       configuration,
     ]),
+    realRoot,
     gitDirectory,
     commonDirectory,
     topLevel: configuration[1] === ABSENT ? realRoot : null,
