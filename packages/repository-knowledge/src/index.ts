@@ -172,6 +172,8 @@ export {
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
+export { transactionRoot as knowledgeMaterializationTransactionRoot } from "./materialization-journal.js";
+export { discardInterruptedKnowledgeMaterialization } from "./materialization-discard.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";

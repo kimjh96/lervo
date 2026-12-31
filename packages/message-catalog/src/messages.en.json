@@ -259,6 +259,14 @@
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
     "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
   },
+  "freshness.status.viewRecoveries": {
+    "defaultMessage": "writes that stopped part-way in the store view: {settled} settled · {reset} put back to the view''s base{reason, select, none {} other { (last reason {reason})}} · last {at}",
+    "description": "Line of `lervo knowledge freshness status`: how often a background write was cut off in the knowledge store view, and how it was put right. `reason` is a code, or none."
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    "defaultMessage": "{code}: Lervo could not read how often a write stopped part-way in the store view, so that is unknown. Delete {path} to count again from now on.",
+    "description": "Line of `lervo knowledge freshness status` when the count of cut-off background writes cannot be read. `path` is the file that holds the count."
+  },
   "health.brokenLinks": {
     "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
     "description": "One line of the health section: links in documents that lead nowhere, and amended decisions that do not name the amending one. broken and backlinks are counts."
@@ -550,6 +558,10 @@
   "records.none": {
     "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
     "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
+  },
+  "residentJudgment.slow": {
+    "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",
+    "description": "Log line of the resident when the process that judges lessons and decision records has left a request without an answer for long. Nothing failed yet. repository is a path."
   },
   "sentBackLesson.onFolders": {
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",

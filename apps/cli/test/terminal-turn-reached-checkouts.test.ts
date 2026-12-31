@@ -22,6 +22,7 @@ import { afterEach, expect, it } from "vitest";
 import { terminalProviderSessionDigest } from "../src/terminal-event-coordinates.js";
 import type { TerminalKnowledgeCall } from "../src/terminal-knowledge-trigger.js";
 import {
+  firstReachedAt,
   noteReachedCheckouts,
   reachedCheckouts,
   setReachedCheckoutsAside,
@@ -89,7 +90,7 @@ it("notes a file named in a folder not made yet, once, from the turn's first cal
   await note(2, write(join(side, "new/deep/a.ts")));
   await note(3, write(join(side, "new/deep/a.ts")));
   expect(await read({ from: 0 })).toEqual([
-    { root: side, since: at(1), written: new Set(["new/deep/a.ts"]) },
+    { root: side, since: at(1), written: new Set(["new/deep/a.ts"]), committed: false },
   ]);
   const [file] = await readdir(notes);
   // The working checkout, the one reached, and the file: the repeated call adds nothing.
@@ -102,7 +103,52 @@ it("notes where an action runs, and nothing for a read or another repository", a
   await note(1, write(join(other, "a.ts")));
   expect(await read({ from: 0 })).toEqual([]);
   await note(2, { kind: "action", action: "commit", directory: side });
-  expect(await read({ from: 0 })).toEqual([{ root: side, since: at(2), written: new Set() }]);
+  expect(await read({ from: 0 })).toEqual([
+    { root: side, since: at(2), written: new Set(), committed: true },
+  ]);
+});
+
+it("tells a checkout a call was to commit in from one it only passed", async () => {
+  const { main, side, note } = await repositories();
+  const committedIn = async () =>
+    (
+      await reachedCheckouts({
+        evidenceRoot: main,
+        providerSessionDigest: DIGEST,
+        turnStartedAt: at(0),
+        except: [],
+      })
+    ).map(({ root, since, committed }) => ({ root, since, committed }));
+  await note(1, { kind: "write", paths: [side], possible: true });
+  await note(2, { kind: "action", action: "push", directory: side });
+  expect(await committedIn()).toEqual([
+    { root: main, since: at(1), committed: false },
+    { root: side, since: at(1), committed: false },
+  ]);
+  await note(3, { kind: "action", action: "commit", directory: side });
+  expect(await committedIn()).toEqual([
+    { root: main, since: at(1), committed: false },
+    { root: side, since: at(1), committed: true },
+  ]);
+  await note(4, { kind: "action", action: "commit" });
+  expect((await committedIn())[0]).toEqual({ root: main, since: at(1), committed: true });
+});
+
+it("tells when any session first reached a checkout, and fails on notes it cannot read", async () => {
+  const { main, side, notes, note } = await repositories();
+  expect(await firstReachedAt(main, side)).toBeNull();
+  await note(3, write(join(side, "a.ts")));
+  await noteReachedCheckouts({
+    provider: "claude",
+    providerSessionId: "another",
+    workingDirectory: main,
+    calls: [write(join(side, "b.ts"))],
+    now: at(2),
+  });
+  expect(await firstReachedAt(main, side)).toEqual(at(2));
+  const another = terminalProviderSessionDigest("claude", "another").slice("sha256:".length);
+  await writeFile(join(notes, `ses_${another}.jsonl`), "{\n");
+  await expect(firstReachedAt(main, side)).rejects.toThrow("Damaged reached-checkout notes");
 });
 
 it("keeps the ended turn's notes apart from those of the next one", async () => {
@@ -112,10 +158,10 @@ it("keeps the ended turn's notes apart from those of the next one", async () => 
   // The same file again: the next turn's own call, not one already noted.
   await note(6, write(join(side, "a.ts"), join(side, "b.ts")));
   expect(await read({ from: 0, until: 5 })).toEqual([
-    { root: side, since: at(1), written: new Set(["a.ts"]) },
+    { root: side, since: at(1), written: new Set(["a.ts"]), committed: false },
   ]);
   expect(await read({ from: 5 })).toEqual([
-    { root: side, since: at(6), written: new Set(["a.ts", "b.ts"]) },
+    { root: side, since: at(6), written: new Set(["a.ts", "b.ts"]), committed: false },
   ]);
 });
 
@@ -126,7 +172,9 @@ it("still names the checkout when the notes are full, so its change is not read 
   const long = { at: at(1).toISOString(), checkout: main, written: "x".repeat(1024 * 1024) };
   await writeFile(join(notes, file!), `${JSON.stringify(long)}\n`);
   await note(2, write(join(side, "a.ts")));
-  expect(await read({ from: 0 })).toEqual([{ root: side, since: at(2), written: new Set() }]);
+  expect(await read({ from: 0 })).toEqual([
+    { root: side, since: at(2), written: new Set(), committed: false },
+  ]);
 });
 
 it.each([
@@ -161,7 +209,7 @@ it("starts a new line after one that only lacks its end, so both notes are read"
   await writeFile(file, (await readFile(file, "utf8")).trimEnd());
   await note(2, write(join(side, "b.ts")));
   expect(await read({ from: 0 })).toEqual([
-    { root: side, since: at(1), written: new Set(["a.ts", "b.ts"]) },
+    { root: side, since: at(1), written: new Set(["a.ts", "b.ts"]), committed: false },
   ]);
 });
 

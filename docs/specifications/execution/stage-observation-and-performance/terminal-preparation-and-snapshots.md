@@ -23,6 +23,8 @@ A capture that reaches its deadline still persists the stat-identity hashes it c
 
 A capture that finds every entry's identity and the ignored paths unchanged leaves the cache file as it is, and a long-lived process remembers the cache it read. Any difference, including a file whose times moved and whose bytes did not, replaces the file. On 2026-12-28, 30 alternating warm captures of this repository each way wrote the 2.9 MB cache 30 times before this rule and 0 times with it, with identical revisions. It saves the write, not time: the median went from 434 to 418 ms at a load average near 27, which is within the spread of the runs.
 
+A capture (`packages/orchestrator/src/repository-snapshot.ts`) also returns `writes`, a hash over the stat identity of each file of the revision (`packages/orchestrator/src/repository-snapshot-writes.ts`). The revision names bytes, so it is the same after a file was changed and put back; `writes` is not. The capture returns the commit HEAD names beside it. Both compare two captures of one checkout, are never stored, and are no part of the revision. The knowledge lifecycle uses it to record only what was read from one state ([ADR-0923](../../../decisions/operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md)).
+
 ### Open gap: a warm capture still visits every file
 
 A warm capture reads only changed files, but it takes the stat of every file. The product's rule is that a command costs what is shown or changed, so this visit is an open gap and not an accepted cost. It stays until a source of changed paths meets both conditions:

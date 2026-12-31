@@ -1,9 +1,9 @@
 // The checkouts a turn reached, noted by the pre-tool hook as each call is let run. A turn can work
 // in another checkout and end where it began, which neither its prompt's snapshot nor its Stop's
-// working directory shows. The notes say when the turn first reached a checkout and which files its
-// editing tools named there; whether anything changed is Git's to tell when the turn ends.
+// working directory shows. The notes say when the turn first reached a checkout, which files its
+// editing tools named there, and whether a call was to commit there; whether anything changed is Git's to tell when the turn ends.
 import { constants } from "node:fs";
-import { lstat, open, opendir, realpath, rename, rm } from "node:fs/promises";
+import { lstat, open, opendir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -23,11 +23,15 @@ const MAXIMUM_NOTES_BYTES = 1024 * 1024;
 const NOTES_RETENTION_MS = 24 * 60 * 60 * 1000;
 const NOTES = /^ses_[a-f0-9]{64}(?:\.ended)?\.jsonl$/u;
 
-/** One line: the turn reached `checkout` at `at`, to write `written` there when an editing tool names it. */
+/**
+ * One line: the turn reached `checkout` at `at`, to write `written` there when an editing tool names
+ * it, or to commit there.
+ */
 interface ReachedNote {
   at: string;
   checkout: string;
   written?: string;
+  committed?: true;
 }
 
 /** A checkout the turn reached. */
@@ -37,6 +41,8 @@ export interface ReachedCheckout {
   since: Date;
   /** Repository-relative paths the turn's editing tools named. */
   written: ReadonlySet<string>;
+  /** Whether one of the turn's calls was to commit there. */
+  committed: boolean;
 }
 
 const notesName = (providerSessionDigest: string) =>
@@ -50,18 +56,20 @@ const NOTES_FILES = [
 
 function isNote(value: unknown): value is ReachedNote {
   if (value === null || typeof value !== "object") return false;
-  const { at, checkout, written } = value as Record<string, unknown>;
+  const { at, checkout, written, committed } = value as Record<string, unknown>;
   return (
     typeof at === "string" &&
     Number.isFinite(Date.parse(at)) &&
     typeof checkout === "string" &&
     isAbsolute(checkout) &&
-    (written === undefined || typeof written === "string")
+    (written === undefined || typeof written === "string") &&
+    (committed === undefined || committed === true)
   );
 }
 
 /** What a note says apart from its time, by which a repeated one is recognized. */
-const noteKey = ({ checkout, written }: Omit<ReachedNote, "at">) => `${checkout}\0${written ?? ""}`;
+const noteKey = ({ checkout, written, committed }: Omit<ReachedNote, "at">) =>
+  `${checkout}\0${written ?? ""}\0${committed ?? false}`;
 
 /** One file of notes as it was read. */
 interface NotesFile {
@@ -110,20 +118,26 @@ function parsedNote(line: string): ReachedNote | null {
 /** The project at or above `path`, asked once for each directory of a call. */
 type RootOf = (path: string) => Promise<string | null>;
 
+/** What the calls are to do in one checkout. */
+interface CallsThere {
+  /** The files an editing tool names; none for a call that may write. */
+  written: Set<string>;
+  committed: boolean;
+}
+
 /**
- * What the calls reach, by checkout: the files an editing tool names, or none for a call that may
- * write. A plain read reaches nothing. A call runs in its working directory, whatever it names.
+ * What the calls reach, by checkout. A plain read reaches nothing. A call runs in its working directory, whatever it names.
  */
 async function reachedByCalls(
   calls: readonly TerminalKnowledgeCall[] | "unclassified",
   workingRoot: string,
   rootOf: RootOf,
-): Promise<Map<string, Set<string>>> {
-  const reached = new Map<string, Set<string>>();
+): Promise<Map<string, CallsThere>> {
+  const reached = new Map<string, CallsThere>();
   const at = (root: string) => {
-    const written = reached.get(root) ?? new Set<string>();
-    reached.set(root, written);
-    return written;
+    const there = reached.get(root) ?? { written: new Set<string>(), committed: false };
+    reached.set(root, there);
+    return there;
   };
   if (calls === "unclassified") {
     at(workingRoot);
@@ -135,13 +149,16 @@ async function reachedByCalls(
     if (call.kind === "action") {
       const root = call.directory === undefined ? null : await rootOf(call.directory);
       if (root !== null) at(root);
+      // A commit whose directory is in no project was made in none of this repository's checkouts.
+      const runsIn = call.directory === undefined ? workingRoot : root;
+      if (call.action === "commit" && runsIn !== null) at(runsIn).committed = true;
       continue;
     }
     for (const path of call.paths) {
       // A written file is in its directory's project; a path only named may be a checkout itself.
       const root = await rootOf(call.possible === true ? path : dirname(path));
       if (root === null) continue;
-      const written = at(root);
+      const { written } = at(root);
       if (call.possible !== true) written.add(relative(root, path).split(sep).join("/"));
     }
   }
@@ -175,7 +192,7 @@ export async function noteReachedCheckouts(input: {
     const known = new Set(file.notes.map(noteKey));
     const evidence = await realpath(roots.evidenceRoot);
     const notes: Omit<ReachedNote, "at">[] = [];
-    for (const [root, written] of reached) {
+    for (const [root, { written, committed }] of reached) {
       const checkout = await realpath(root);
       if (!known.has(noteKey({ checkout }))) {
         // A checkout of another repository keeps its own evidence, so its changes are not told here.
@@ -184,6 +201,7 @@ export async function noteReachedCheckouts(input: {
         notes.push({ checkout });
       }
       for (const path of written) notes.push({ checkout, written: path });
+      if (committed) notes.push({ checkout, committed });
     }
     await appendNotes(
       path,
@@ -221,6 +239,40 @@ async function appendNotes(
   }
 }
 
+/** Where the repository's notes are; null while no call was noted. */
+const notesDirectory = (evidenceRoot: string): Promise<string | null> =>
+  terminalIntegrationDirectory(evidenceRoot, "turn-reached", false).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    },
+  );
+
+/** The notes of `paths`; it throws when any of them cannot be read whole. */
+async function wholeNotes(paths: readonly string[]): Promise<ReachedNote[]> {
+  const files = await Promise.all(paths.map(readNotes));
+  if (files.some(({ damaged }) => damaged)) throw new Error("Damaged reached-checkout notes");
+  return files.flatMap(({ notes }) => notes);
+}
+
+/**
+ * When a kept turn of any session first reached the checkout; null when no note names it. It throws
+ * when a session's notes cannot be read, since they may name it.
+ */
+export async function firstReachedAt(
+  evidenceRoot: string,
+  executionRoot: string,
+): Promise<Date | null> {
+  const directory = await notesDirectory(evidenceRoot);
+  if (directory === null) return null;
+  const [root, names] = await Promise.all([realpath(executionRoot), readdir(directory)]);
+  const notes = await wholeNotes(
+    names.filter((name) => NOTES.test(name)).map((name) => resolve(directory, name)),
+  );
+  const times = notes.filter(({ checkout }) => checkout === root).map(({ at }) => Date.parse(at));
+  return times.length === 0 ? null : new Date(Math.min(...times));
+}
+
 /**
  * The checkouts the session's turn reached between its start and `until`, apart from `except`,
  * which the turn's snapshot already covers. None when nothing was noted; it throws when the notes
@@ -234,31 +286,28 @@ export async function reachedCheckouts(input: {
   until?: Date;
   except: readonly string[];
 }): Promise<ReachedCheckout[]> {
-  const directory = await terminalIntegrationDirectory(
-    input.evidenceRoot,
-    "turn-reached",
-    false,
-  ).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+  const directory = await notesDirectory(input.evidenceRoot);
   if (directory === null) return [];
   const except = new Set(
     await Promise.all(input.except.map((root) => realpath(root).catch(() => root))),
   );
-  const files = await Promise.all(
-    NOTES_FILES.map((name) => readNotes(resolve(directory, name(input.providerSessionDigest)))),
+  const notes = await wholeNotes(
+    NOTES_FILES.map((name) => resolve(directory, name(input.providerSessionDigest))),
   );
-  if (files.some(({ damaged }) => damaged)) throw new Error("Damaged reached-checkout notes");
-  const notes = files.flatMap((file) => file.notes);
-  const reached = new Map<string, { root: string; since: Date; written: Set<string> }>();
-  for (const { at, checkout, written } of notes) {
+  const reached = new Map<string, CallsThere & { root: string; since: Date }>();
+  for (const { at, checkout, written, committed } of notes) {
     const since = new Date(at);
     if (since < input.turnStartedAt || except.has(checkout)) continue;
     if (input.until !== undefined && since >= input.until) continue;
-    const known = reached.get(checkout) ?? { root: checkout, since, written: new Set() };
+    const known = reached.get(checkout) ?? {
+      root: checkout,
+      since,
+      written: new Set(),
+      committed: false,
+    };
     if (since < known.since) known.since = since;
     if (written !== undefined) known.written.add(written);
+    known.committed ||= committed === true;
     reached.set(checkout, known);
   }
   return [...reached.values()];

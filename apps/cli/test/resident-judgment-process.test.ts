@@ -13,6 +13,7 @@ import {
   type ResidentJudgmentProcess,
 } from "../src/resident-judgment-process.js";
 import { JUDGMENT_WORKER_FLAG } from "../src/resident-judgment-worker.js";
+import { SLOW_REQUEST_MILLISECONDS } from "../src/slow-request-watch.js";
 
 const WORKER = resolve(import.meta.dirname, "fixtures/judgment-worker.mjs");
 const started: ChildProcess[] = [];
@@ -24,12 +25,14 @@ const start = () => {
   return child;
 };
 const onFailure = vi.fn();
+const onSlow = vi.fn();
 let directory: string;
 let judgments: ResidentJudgmentProcess;
 beforeEach(async () => {
   onFailure.mockReset();
+  onSlow.mockReset();
   directory = await mkdtemp(join(tmpdir(), "lervo-judgments-"));
-  judgments = residentJudgmentProcess(start);
+  judgments = residentJudgmentProcess(onSlow, start);
 });
 afterEach(async () => {
   judgments.stop();
@@ -102,10 +105,12 @@ it("says which way a process could not start", async () => {
   const signal = new AbortController().signal;
   vi.stubEnv("LERVO_CLI_ENTRY", undefined);
   expect(
-    await failed(residentJudgmentProcess().judge("memory_canon", call("a"), { signal, onFailure })),
+    await failed(
+      residentJudgmentProcess(onSlow).judge("memory_canon", call("a"), { signal, onFailure }),
+    ),
   ).toMatchObject({ code: "resident_judgment_entry_unknown" });
   vi.unstubAllEnvs();
-  const missing = residentJudgmentProcess(() =>
+  const missing = residentJudgmentProcess(onSlow, () =>
     spawn(join(directory, "no-such-program"), [], { stdio: ["ignore", "ignore", "ignore", "ipc"] }),
   );
   expect(await failed(missing.judge("memory_canon", call("a"), { signal, onFailure }))).toEqual({
@@ -116,7 +121,7 @@ it("says which way a process could not start", async () => {
 
 it("starts this CLI's own worker with the flag it serves under", async () => {
   vi.stubEnv("LERVO_CLI_ENTRY", WORKER);
-  const own = residentJudgmentProcess();
+  const own = residentJudgmentProcess(onSlow);
   try {
     const { signal } = new AbortController();
     expect(await own.judge("memory_canon", call("arguments"), { signal, onFailure })).toEqual([
@@ -154,4 +159,51 @@ it("waits for a stopped repository's pass to give way, but not for one that stan
   await ended;
   expect(await failed(judge("after"))).toMatchObject({ code: "resident_judgment_stopped" });
   expect(started).toHaveLength(1);
+});
+
+it("says that a process standing still has not answered, and ends nothing (ADR-1147)", async () => {
+  await judge("first");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    started[0]!.kill("SIGSTOP");
+    const held = judge("held");
+    const behind = judge("behind");
+    vi.advanceTimersByTime(SLOW_REQUEST_MILLISECONDS - 1);
+    expect(onSlow).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onSlow.mock.calls).toEqual([
+      [
+        {
+          root: join(directory, "held"),
+          heldMilliseconds: SLOW_REQUEST_MILLISECONDS,
+          waiting: 1,
+          askedMilliseconds: SLOW_REQUEST_MILLISECONDS,
+        },
+      ],
+    ]);
+    // It goes on where it stood: both passes are answered by the same process, and nothing is slow.
+    started[0]!.kill("SIGCONT");
+    expect(await Promise.all([held, behind])).toHaveLength(2);
+    vi.advanceTimersByTime(10 * SLOW_REQUEST_MILLISECONDS);
+    expect(onSlow).toHaveBeenCalledTimes(1);
+    expect(started).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("counts a failure that did not end the pass as no answer, and forgets a lost process", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const stays = failed(judge("reports-and-stays"));
+    await vi.waitUntil(() => onFailure.mock.calls.length > 0, { timeout: 20_000 });
+    vi.advanceTimersByTime(SLOW_REQUEST_MILLISECONDS);
+    expect(onSlow).toHaveBeenCalledTimes(1);
+    started[0]!.kill("SIGKILL");
+    expect(await stays).toMatchObject({ code: "resident_judgment_process_ended" });
+    vi.advanceTimersByTime(10 * SLOW_REQUEST_MILLISECONDS);
+    expect(onSlow).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

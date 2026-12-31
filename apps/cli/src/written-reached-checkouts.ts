@@ -1,40 +1,26 @@
 // Where else than its working directory a session may have committed, for the check of what commits
 // wrote (ADR-0968). The pre-tool hook notes each checkout a call may change before the call runs
-// (ADR-0913), so the notes name the checkouts of a `cd` or a `git -C`, and since when they are the
-// session's to look at.
-import { realpath } from "node:fs/promises";
-
-import type { SendBackSession } from "@lervo/repository-knowledge-runtime";
+// (ADR-0913), so the notes name the checkouts of a `cd` or a `git -C`, and whether the call was to
+// commit there.
+import {
+  noteWrittenCheckout,
+  readWrittenRecord,
+  SEND_BACK_LOCK_WAIT_MS,
+  untoldWrittenBreaks,
+  type SendBackSession,
+} from "@lervo/repository-knowledge-runtime";
 
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
-import { reachedCheckouts, type ReachedCheckout } from "./terminal-turn-reached-checkouts.js";
+import { reachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import type { WrittenCheckout } from "./written-checkout.js";
 
 /** The notes of the running turn and of the one before, whose last command may have ended after it. */
 const EVERY_KEPT_TURN = new Date(0);
 
-const reachedBy = (
-  evidenceRoot: string,
-  { provider, providerSessionId }: SendBackSession,
-  except: readonly string[],
-): Promise<ReachedCheckout[]> =>
-  reachedCheckouts({
-    evidenceRoot,
-    providerSessionDigest: terminalProviderSessionDigest(provider, providerSessionId),
-    turnStartedAt: EVERY_KEPT_TURN,
-    except,
-  });
-
-/** When the session's kept turns first reached the checkout; null when no note names it. */
-export async function reachedSince(
-  { evidenceRoot, executionRoot }: WrittenCheckout,
-  session: SendBackSession,
-): Promise<Date | null> {
-  const [root, reached] = await Promise.all([
-    realpath(executionRoot),
-    reachedBy(evidenceRoot, session, []),
-  ]);
-  return reached.find((checkout) => checkout.root === root)?.since ?? null;
+/** A checkout the session's calls reached from another one. */
+export interface OtherReachedCheckout extends WrittenCheckout {
+  /** No call of the session was to commit there, so a commit found there is taken for another's. */
+  passing: boolean;
 }
 
 /**
@@ -43,8 +29,32 @@ export async function reachedSince(
  */
 export async function otherReachedCheckouts(
   { evidenceRoot, executionRoot }: WrittenCheckout,
+  { provider, providerSessionId }: SendBackSession,
+): Promise<OtherReachedCheckout[]> {
+  const reached = await reachedCheckouts({
+    evidenceRoot,
+    providerSessionDigest: terminalProviderSessionDigest(provider, providerSessionId),
+    turnStartedAt: EVERY_KEPT_TURN,
+    except: [executionRoot],
+  });
+  return reached.map(({ root, committed }) => ({
+    evidenceRoot,
+    executionRoot: root,
+    passing: !committed,
+  }));
+}
+
+/**
+ * Has the session follow the breaks of a checkout it committed in that no call was told yet: the
+ * check of another session, which only passed there, may have found them first.
+ */
+export async function followUntoldBreaks(
+  { evidenceRoot, executionRoot }: WrittenCheckout,
   session: SendBackSession,
-): Promise<WrittenCheckout[]> {
-  const reached = await reachedBy(evidenceRoot, session, [executionRoot]);
-  return reached.map(({ root }) => ({ evidenceRoot, executionRoot: root }));
+): Promise<void> {
+  const record = await readWrittenRecord(evidenceRoot, executionRoot);
+  if (record === null || untoldWrittenBreaks(record).length === 0) return;
+  await noteWrittenCheckout(evidenceRoot, session, executionRoot, {
+    waitMs: SEND_BACK_LOCK_WAIT_MS,
+  });
 }

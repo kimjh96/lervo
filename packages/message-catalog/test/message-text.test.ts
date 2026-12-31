@@ -96,6 +96,16 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "freshness.pathHistory.state": { status: "reading", waiting: 2, code: "", detail: "" },
   "freshness.status.listed": { count: 2 },
   "freshness.status.narrowed": { count: 2 },
+  "freshness.status.viewRecoveries": {
+    settled: 2,
+    reset: 1,
+    at: "2026-12-30T09:00:00.000Z",
+    reason: "knowledge_recovery_invalid",
+  },
+  "freshness.status.viewRecoveriesUnreadable": {
+    code: "knowledge_store_view_recoveries_unreadable",
+    path: "/repo/.lervo/state/knowledge/store-view/recoveries.json",
+  },
   "health.refresh": {
     state: "failed",
     code: "git_ignored_paths_unavailable",
@@ -269,6 +279,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
+  "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },
   "turn.heldUnended": { failure: "e" },
