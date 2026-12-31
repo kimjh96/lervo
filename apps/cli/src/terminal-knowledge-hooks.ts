@@ -84,7 +84,7 @@ export async function answerKnowledgeHook(
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
     // for its judgment, which the context server keeps parked. The check of what the checkout's new
     // commits wrote starts the same way (ADR-0968).
-    if (checks !== null) startChecks(checks, input, provider, io.cwd);
+    if (checks !== null) startChecks(checks, input, provider, io);
   }
   try {
     await shown();
@@ -125,11 +125,11 @@ function startChecks(
   { openAsk, words }: ChecksOfCall,
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
-  cwd: string,
+  { cwd, stderr }: Pick<CliIo, "cwd"> & Partial<Pick<CliIo, "stderr">>,
 ): void {
   const { providerSessionId } = input;
   const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
-  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
+  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk, (line) => stderr?.(line));
   if (words === undefined) return;
   const { reading, transcriptPath } = words;
   const ports = { openAsk, now: () => new Date(), clock: () => performance.now() };
@@ -275,17 +275,6 @@ async function knowledgeHookAnswer(
       now,
     }),
   );
-  // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
-  // that gate, so a refused call is never offered one.
-  const proposals = await withProcessCostScope("proposals", () =>
-    proposalContextBeforeTool({
-      workingDirectory,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls: classified ? calls : "unclassified",
-      now,
-    }),
-  );
   const [freshness, decisions, decisionStatus] = await documentContexts({
     workingDirectory,
     calls,
@@ -296,6 +285,23 @@ async function knowledgeHookAnswer(
   // An unfinished check delivers no knowledge, so what it could not record takes that place.
   const knowledge = answer?.decision === "context" ? [answer.text] : unrecorded;
   const endingText = (await ending)?.text ?? null;
+  // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
+  // that gate, so a refused call is never offered one, and within the room the answer has left.
+  const proposals = await withProcessCostScope("proposals", () =>
+    proposalContextBeforeTool({
+      workingDirectory,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: classified ? calls : "unclassified",
+      now,
+      room: contextRoom(
+        reading.contextCharacterLimit,
+        rewrite,
+        present([...knowledge, duties, freshness, decisions, decisionStatus]),
+        endingText,
+      ),
+    }),
+  );
   // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
   // never something the provider cut to a preview.
   const roomBeside = (outgrown: string | null) =>

@@ -24,6 +24,7 @@ import {
   writeFreshnessCycleState,
 } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import { startDay, TOKENS_PER_DAY } from "./freshness-paged-finding.js";
 import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
@@ -647,22 +648,23 @@ describe("freshness request bound", () => {
       // Schema 5 records the independent assessment.
       const f = await freshnessFixture(5);
       fixtures.push(f);
-      // Four pages cost 120,000 tokens; a day holds 45,000, which pays two pages of 9,300 tokens
-      // before a third page's 30,000 budget is over what is left.
-      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 45_000 });
+      // Four pages cost 120,000 tokens; other documents leave 45,000 of each day, which pays two
+      // pages of 9,300 tokens before a third page's 30,000 budget is over what is left.
+      const left = 45_000;
+      const spentByOthers = TOKENS_PER_DAY - left;
+      await setBudget(f, {
+        maximumTokensPerCandidate: 30_000,
+        maximumTokensPerDay: TOKENS_PER_DAY,
+      });
       await f.plan({
         "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
       });
       await pagedChanges(f);
+      await startDay(f, left);
       let at = testNow();
       // A new day's budget, written in place: the fixture's authority lease ends within a day.
       const nextDay = async () => {
-        const state = await readFreshnessCycleState(f.root);
-        await writeFreshnessCycleState(f.root, {
-          ...state,
-          observationKey: null,
-          budget: { ...state.budget, tokensUsed: 0, attempts: 0, verified: 0 },
-        });
+        await startDay(f, left);
         at += 60_000;
         await f.cycle(new Date(at));
       };
@@ -681,7 +683,7 @@ describe("freshness request bound", () => {
       expect(await listFreshnessCandidates(f.root)).toEqual([]);
       expect(await recoveries(f)).toEqual([]);
       const first = await readFreshnessCycleState(f.root);
-      expect(first.budget.tokensUsed).toBe(2 * 9_300);
+      expect(first.budget.tokensUsed).toBe(spentByOthers + 2 * 9_300);
       const [carried] = Object.values(first.pageAnswers ?? {});
       expect(carried).toMatchObject({ tokensObserved: 2 * 9_300 });
       expect(carried!.answers).toHaveLength(2);

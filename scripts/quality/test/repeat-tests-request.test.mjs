@@ -9,6 +9,7 @@ import { parse } from "yaml";
 import {
   LOGIN_CALLS_KEPT,
   MAXIMUM_PATCH_CHARACTERS,
+  MAXIMUM_TRIAL_MINUTES,
   REPEAT_LIMIT_MS,
   REPEAT_WORKFLOW,
   RESULT_ARTIFACT,
@@ -99,7 +100,7 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
 
   it("stays behind another repetition without reading the checks", async () => {
     const state = github({ repeats: [{ status: "in_progress", display_title: "Repeat tests x" }] });
-    assert.match((await readTurn({ api: state.api, repository })).reason, /1 other repetition/u);
+    assert.match((await readTurn({ api: state.api, repository })).reason, /1 other request/u);
     assert.equal(state.calls.length, 1);
   });
 
@@ -143,7 +144,7 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
       },
     });
     assert.equal(outcome.exitCode, 0);
-    assert.match(outcome.text, /2 asked, 2 ran: 2 passed, 0 failed/u);
+    assert.match(outcome.text, /2 asked, 2 ran on an unknown system: 2 passed, 0 failed/u);
     assert.match(
       outcome.said[0],
       /waiting for 0 min: more than 10 checks.*last 2 waited 12, 3 min/u,
@@ -197,7 +198,11 @@ describe("a request to repeat tests on CI (ADR-1142)", () => {
       "cancel-in-progress": false,
     });
     const { repeat } = workflow.jobs;
-    assert.ok(repeat["timeout-minutes"] * MINUTE > REPEAT_LIMIT_MS);
+    const [, trial, repetition] = /trial != '' && (\d+) \|\| (\d+)/u.exec(
+      repeat["timeout-minutes"],
+    );
+    assert.ok(Number(repetition) * MINUTE > REPEAT_LIMIT_MS);
+    assert.ok(Number(trial) > MAXIMUM_TRIAL_MINUTES);
     const upload = repeat.steps.find(({ uses }) => uses?.startsWith("actions/upload-artifact"));
     assert.equal(upload.with.name, RESULT_ARTIFACT);
     // A request's text reaches the shell only as an environment value.

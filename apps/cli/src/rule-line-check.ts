@@ -1,5 +1,6 @@
-// ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It claims the session's words
-// written since its last check, with the work records written meanwhile (ADR-0877), judges them
+// ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It reads the session's words
+// written since its last check, with the work records written meanwhile (ADR-0877), leaves a short
+// stretch with nothing to judge where it is, and otherwise claims the stretch, judges it
 // against every owner rule about the turn's words and the agent's own instructions, and records what it confirmed broken in the
 // session's send-back record, from which a later tool call is denied once with the rule and words. The hook never waits for it: its reads run in the
 // hook's slot, its judgment is parked, so the call runs while the check is made.
@@ -9,30 +10,40 @@ import type { KnowledgeDeliveryReading, KnowledgeTurnEntry } from "@lervo/adapte
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   agentInstructionSubjects,
+  claimedLineStretch,
   claimLineCheck,
   finishLineCheck,
   judgedWords,
   judgeOwnerRuleTurn,
+  readSendBackRecord,
   recordedJudgmentAsk,
   SEND_BACK_LOCK_WAIT_MS,
   turnJudgmentEvidence,
   type LineCheckClaim,
   type OwnerRuleTurnJudgment,
+  type SendBackSession,
   type TurnWrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
 
-import { lineWordsSince, type LineWords } from "./rule-line-words.js";
+import { LINE_CHECK_BYTES, lineWordsSince, type LineWords } from "./rule-line-words.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 import { turnWordsRules, type TurnJudgmentRule } from "./turn-judgment-rules.js";
+import { transcriptOwnStart } from "./transcript-own-start.js";
 import { sessionWrittenRecords } from "./turn-written-records.js";
 
 /** How long one check's judgment may take; past it its words are counted unchecked. */
 export const LINE_CHECK_JUDGMENT_MS = 60_000;
 /** How long a call waits to claim its stretch; past it the next call claims it. */
 const CLAIM_LOCK_WAIT_MS = 200;
+/**
+ * The longest stretch with nothing to judge that is left unrecorded: the next call reads it again
+ * from the record's place. Past it the place is moved, so that a call never reads much more than
+ * what is new and one read still holds the words that follow.
+ */
+export const QUIET_STRETCH_BYTES = LINE_CHECK_BYTES / 4;
 
 export interface RuleLineCheckInput {
   evidenceRoot: string;
@@ -66,6 +77,8 @@ export interface RuleLineCheckPorts {
 export type RuleLineCheckResult =
   /** The transcript is not a regular file, or the session has no new words, or a check runs. */
   | "not_claimed"
+  /** Nothing in the new words is judged; the record stays, and the next call reads them again. */
+  | "quiet"
   /** The claimed stretch could not be read; the next call claims it again. */
   | "released"
   /** The stretch was read and recorded, judged or counted unchecked. */
@@ -101,25 +114,57 @@ async function writtenIn(
   }
 }
 
-/** The words the stretch holds and how the judgment went, as the cursor records it. */
-async function judged(
+/** What a stretch holds for a judgment. */
+interface ReadStretch {
+  words: LineWords;
+  messages: readonly KnowledgeTurnEntry[];
+  /** Whether it holds a message in the agent's own words. */
+  spoke: boolean;
+  agent: SessionAgentLookup;
+  /** The records the agent wrote in it; null when they could not be read. */
+  records: TurnWrittenRecord[] | null;
+}
+
+/** Reads the transcript from `start` to `end`. Throws when the transcript cannot be read. */
+async function readStretch(
   input: RuleLineCheckInput,
   ports: RuleLineCheckPorts,
-  words: LineWords,
-  messages: readonly KnowledgeTurnEntry[],
-): Promise<{
-  unchecked: number;
-  judgment: OwnerRuleTurnJudgment | null;
-  rules: TurnJudgmentRule[];
-}> {
-  const read = words.end - words.start;
+  start: number,
+  end: number,
+): Promise<ReadStretch> {
+  const words = await lineWordsSince(input.transcriptPath, start, end, input.reading);
+  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
   const spoke = messages.some(
     (entry) => entry.kind === "text" && entry.retold !== true && entry.text.trim() !== "",
   );
   const agent = await ports
     .agent(input.provider, input.providerSessionId)
     .catch(() => ({ status: "unreadable" as const }));
-  const records = await writtenIn(input, ports, words, agent);
+  return { words, messages, spoke, agent, records: await writtenIn(input, ports, words, agent) };
+}
+
+/**
+ * Whether a stretch read from `start` was read whole, holds nothing to judge or count, and is
+ * short. A message the provider retold is counted, so a stretch with one is claimed: a prompt that
+ * came before the next check would leave it out of the count.
+ */
+const isQuiet = ({ words, messages, records }: ReadStretch, start: number): boolean =>
+  !messages.some((entry) => entry.kind === "text") &&
+  records?.length === 0 &&
+  words.skipped === 0 &&
+  words.end - start <= QUIET_STRETCH_BYTES;
+
+/** How the judgment of a stretch went, as the cursor records it. */
+async function judged(
+  input: RuleLineCheckInput,
+  ports: RuleLineCheckPorts,
+  { words, spoke, agent, records }: ReadStretch,
+): Promise<{
+  unchecked: number;
+  judgment: OwnerRuleTurnJudgment | null;
+  rules: TurnJudgmentRule[];
+}> {
+  const read = words.end - words.start;
   // A stretch with no message in the agent's own words and no record of the agent breaks no rule about its words: no call
   // is made. One whose records could not be read is not known to be such a stretch.
   if (!spoke && (records === null || records.length === 0))
@@ -184,12 +229,14 @@ async function judged(
 async function finishClaim(
   input: RuleLineCheckInput,
   ports: RuleLineCheckPorts,
+  session: SendBackSession,
   claim: LineCheckClaim,
+  /** The claimed stretch when it was read before the claim. */
+  readBefore: ReadStretch | null,
 ): Promise<RuleLineCheckResult> {
-  const session = { provider: input.provider, providerSessionId: input.providerSessionId };
-  let words: LineWords;
+  let stretch: ReadStretch;
   try {
-    words = await lineWordsSince(input.transcriptPath, claim.start, claim.end, input.reading);
+    stretch = readBefore ?? (await readStretch(input, ports, claim.start, claim.end));
   } catch {
     // Nothing was read: the claim is released where it started, for the next call to claim.
     await finishLineCheck(
@@ -201,8 +248,8 @@ async function finishClaim(
     );
     return "released";
   }
-  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  const found = await judged(input, ports, words, messages);
+  const { words, messages } = stretch;
+  const found = await judged(input, ports, stretch);
   const finding = {
     end: words.end,
     unchecked: found.unchecked,
@@ -230,8 +277,10 @@ async function finishClaim(
 }
 
 /**
- * Checks the session's new words: claims them, judges them, and records the finding. Throws when
- * the send-back record cannot be read or stays locked; the stretch then stays for a later call.
+ * Checks the session's new words: reads them, and unless they are quiet claims them, judges them,
+ * and records the finding. A quiet stretch takes no lock and writes nothing: most tool calls follow
+ * no words, and a write for each only told how far a check read. Throws when the send-back record
+ * cannot be read or stays locked; the stretch then stays for a later call.
  */
 export async function checkRuleLine(
   input: RuleLineCheckInput,
@@ -239,13 +288,38 @@ export async function checkRuleLine(
 ): Promise<RuleLineCheckResult> {
   const stats = await lstat(input.transcriptPath).catch(() => null);
   if (!stats?.isFile()) return "not_claimed";
-  const claim = await claimLineCheck(
-    input.evidenceRoot,
-    { provider: input.provider, providerSessionId: input.providerSessionId },
-    { path: input.transcriptPath, size: stats.size, now: ports.now() },
-    { waitMs: CLAIM_LOCK_WAIT_MS },
-  );
-  return claim === null ? "not_claimed" : finishClaim(input, ports, claim);
+  const session = { provider: input.provider, providerSessionId: input.providerSessionId };
+  const record = await readSendBackRecord(input.evidenceRoot, session);
+  const call = {
+    path: input.transcriptPath,
+    size: stats.size,
+    // Read only for a transcript no check has read; one that cannot say is read from its first line.
+    ownStart:
+      record?.transcriptPath === input.transcriptPath && (record.checkedTo ?? 0) > 0
+        ? 0
+        : ((await transcriptOwnStart(input.provider, input.transcriptPath)) ?? 0),
+    now: ports.now(),
+  };
+  const next = claimedLineStretch(record, {
+    ...call,
+    provider: input.provider,
+  });
+  if (next === null) return "not_claimed";
+  const { start, end } = next.claim;
+  // A stretch that cannot be read is claimed and released below, as one that fails after its claim.
+  const read = await readStretch(input, ports, start, end).catch(() => null);
+  // A place that starts over, as for a transcript that became shorter, is recorded at once: left as
+  // it was, a transcript that grew past the old place would be read on from there.
+  const continues =
+    record === null ||
+    (record.transcriptPath === input.transcriptPath && record.checkedTo === start);
+  if (read !== null && continues && isQuiet(read, start)) return "quiet";
+  const claim = await claimLineCheck(input.evidenceRoot, session, call, {
+    waitMs: CLAIM_LOCK_WAIT_MS,
+  });
+  if (claim === null) return "not_claimed";
+  // Another call may have moved the place since the read; the claim then names another stretch.
+  return finishClaim(input, ports, session, claim, claim.start === start ? read : null);
 }
 
 /** What a check reads of its checkout's store and of the session's agent. */

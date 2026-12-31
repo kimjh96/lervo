@@ -1,7 +1,9 @@
 // The text of a turn a work record starts (ADR-0700): what the other agent wrote, then the record
 // as it is now. The record comes from the ledger at the moment the turn is made, so a message that
 // waited never hides that the work has moved on since.
+import { messageText } from "@lervo/message-catalog";
 import {
+  type ApprovalBeside,
   approvalsBeside,
   calledByHandedWaitEnd,
   landedPushOf,
@@ -63,6 +65,24 @@ function briefResult(record: WorkRecord, nameOf: NameOf): string {
   return resultLine(record, cut, nameOf);
 }
 
+/** How an approval the result does not show by itself stands to it, as the message names it. */
+function relationOf(
+  { commit: approved, counts, before }: ApprovalBeside,
+  commit: string | null,
+): "lands" | "landedBefore" | "earlierResult" | "none" {
+  if (approved === null) return counts ? "none" : "earlierResult";
+  if (counts && approved !== commit) return "lands";
+  return before ? "landedBefore" : "none";
+}
+
+const approvalText = (beside: ApprovalBeside, commit: string | null, nameOf: NameOf): string =>
+  messageText("work.approvalBeside", {
+    by: nameOf(beside.by),
+    commit: beside.commit ?? "none",
+    on: beside.on ?? "none",
+    relation: relationOf(beside, commit),
+  });
+
 /**
  * One result, with each approval the result does not show by itself: whether it counts, the record
  * it was said on when that is another work's (ADR-1026), and what still holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
@@ -74,13 +94,9 @@ function result(
   nameOf: NameOf,
 ): string {
   const { commit } = record.result!;
-  const reviews = approvalsBeside(ledger, record, landed).map((beside) => {
-    const { by, commit: approved, counts, on } = beside;
-    if (approved === null)
-      return `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`;
-    const where = on === null ? "" : ` in ${on}`;
-    return `${nameOf(by)} approved ${approved}${where}${counts && approved !== commit ? ", which it lands" : ""}`;
-  });
+  const reviews = approvalsBeside(ledger, record, landed).map((beside) =>
+    approvalText(beside, commit, nameOf),
+  );
   // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
   const held = unapprovedWords(ledger, record, commit, landed);
   if (held.length > 0)

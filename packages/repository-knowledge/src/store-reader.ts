@@ -97,6 +97,17 @@ function validStoredConcept(file: string, decoded: unknown): StoredConcept {
   return value as StoredConcept;
 }
 
+/** What a caller of `loadStoredConcepts` knows of a concept file, and learns of one it did not. */
+export interface ConceptFileReads {
+  /**
+   * A concept file's value when the caller can vouch that the file's bytes are unchanged since that
+   * value was decoded from them; such a file is validated again but not read.
+   */
+  known(file: string): unknown;
+  /** Told of each file that was read and holds a valid concept. */
+  read?(file: string, concept: StoredConcept, bytes: Buffer): void;
+}
+
 /**
  * Every concept file in both concept directories. A file that is a link, over the bound, changing,
  * or no valid concept is returned with a null value and the reason it is held, so a reader can hold
@@ -106,11 +117,7 @@ export async function loadStoredConcepts(
   root: string,
   cache?: ConceptSidecarCache,
   signal?: AbortSignal,
-  /**
-   * A concept file's value when the caller can vouch that the file's bytes are unchanged since that
-   * value was decoded from them; such a file is validated again but not read.
-   */
-  known?: (file: string) => unknown,
+  reads?: ConceptFileReads,
 ): Promise<Array<StoredValue<StoredConcept>>> {
   const inventories = await Promise.all(
     [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
@@ -135,7 +142,7 @@ export async function loadStoredConcepts(
   const observations = await mapKnowledgeReads(
     files,
     async (file): Promise<StoredValue<StoredConcept>> => {
-      const vouched = known?.(file);
+      const vouched = reads?.known(file);
       if (vouched !== undefined) {
         try {
           return { file, value: validStoredConcept(file, vouched) };
@@ -144,10 +151,13 @@ export async function loadStoredConcepts(
         }
       }
       try {
-        const bytes = (await readConceptRegistryFile(resolve(root, file))).toString("utf8");
+        const bytes = await readConceptRegistryFile(resolve(root, file));
+        const text = bytes.toString("utf8");
         const parseAndValidate = (cached?: unknown): StoredConcept =>
-          validStoredConcept(file, cached === undefined ? parse(bytes) : cached);
-        return { file, value: cache?.decode(file, bytes, parseAndValidate) ?? parseAndValidate() };
+          validStoredConcept(file, cached === undefined ? parse(text) : cached);
+        const value = cache?.decode(file, text, parseAndValidate) ?? parseAndValidate();
+        reads?.read?.(file, value, bytes);
+        return { file, value };
       } catch (error) {
         return {
           file,

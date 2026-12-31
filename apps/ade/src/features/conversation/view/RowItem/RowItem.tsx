@@ -15,7 +15,9 @@ import { UnsentMention } from "../UnsentMention";
 interface RowItemProps {
   item: ConversationItem;
   reads: RowReads;
-  history: string;
+  history: number;
+  /** Whether a speaker line it takes now opens its space. */
+  lineOpens: boolean;
 }
 
 /** Whether what a row holds is given the same as before. What it reads is compared by value. */
@@ -35,7 +37,13 @@ export const RowItem = memo(function RowItem(props: RowItemProps) {
   const { speaks, agentId, judgment, over, held, question } = props.reads;
   return (
     <>
-      <SpeakerPlace item={item} history={props.history} speaks={speaks} agentId={agentId} />
+      <SpeakerPlace
+        item={item}
+        history={props.history}
+        speaks={speaks}
+        opens={props.lineOpens}
+        agentId={agentId}
+      />
       <NoticeOver value={over}>
         <MentionJudgmentProvider
           value={

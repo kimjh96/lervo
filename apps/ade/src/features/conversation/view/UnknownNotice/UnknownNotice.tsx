@@ -1,5 +1,4 @@
 import { FormattedMessage } from "react-intl";
-import { Presence } from "@lervo/ui";
 
 import { Notice } from "../Notice";
 import { unknownSeverity } from "../notice-sentences";
@@ -25,18 +24,12 @@ export function UnknownNotice(props: {
       severity={unknownSeverity}
       opens={{ opened, toggle }}
       details={
-        // The code opens its space and fades in, and closes it as it fades out; one open in loaded
-        // history shows at once (ADE motion, "Disclosure").
-        <Presence enterOnMount={false}>
-          {opened ? (
-            <p className={styles.detail}>
-              <FormattedMessage
-                id="notice.unknown.code"
-                values={{ code: <code className={styles.code}>{props.code}</code> }}
-              />
-            </p>
-          ) : null}
-        </Presence>
+        <p className={styles.detail}>
+          <FormattedMessage
+            id="notice.unknown.code"
+            values={{ code: <code className={styles.code}>{props.code}</code> }}
+          />
+        </p>
       }
     >
       {/* motion: Fixed parts */}

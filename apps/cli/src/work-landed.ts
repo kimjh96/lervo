@@ -16,8 +16,9 @@ import {
   heldByDefaultBranch,
   within,
 } from "./work-default-branch.js";
+import { allBrought, type HeldBefore, heldBefore } from "./work-held-before.js";
+import { landedBeforeResult } from "./work-landed-before.js";
 import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
-import { allBrought, type HeldBefore, heldBefore } from "./work-landed-before.js";
 import {
   answered,
   type CallsAnswered,
@@ -49,7 +50,7 @@ export type OtherWork = (
 ) => boolean;
 
 export interface LandedReading {
-  /** Of each merge commit among the results, the commits it lands unchanged. */
+  /** Of each result commit, the commits it lands and those that had landed before it. */
   readonly landed: WorkLanded;
   /** Of each result commit, the merges that stopped what it lands, with the reason. */
   readonly misses: ReadonlyMap<string, readonly LandedMiss[]>;
@@ -62,7 +63,12 @@ interface LandedOne {
 }
 
 /** How an approved commit relates to a result commit, as {@link landedBy} judges the pair. */
-type LandedPair = "rebased_copy" | "holds_result" | "none" | { readonly heldBefore: HeldBefore };
+/**
+ * `heldBefore` is given when the result has the approved commit in its history, with what later
+ * merges brought when that branch had held it as it was approved, and null otherwise.
+ */
+type LandedPair =
+  "rebased_copy" | "holds_result" | "none" | { readonly heldBefore: HeldBefore | null };
 
 /** Judgments kept while the repository's history stays (pli_552afa3b). */
 export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
@@ -157,8 +163,8 @@ async function landedPair(
   if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
     return "rebased_copy";
   if (answered(await within(root, commit, approved), judged) === true) return "holds_result";
-  const held = await heldBefore(root, commit, approved, judged);
-  return held === null ? "none" : { heldBefore: held };
+  if (answered(await within(root, approved, commit), judged) !== true) return "none";
+  return { heldBefore: await heldBefore(root, commit, approved, judged) };
 }
 
 /** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
@@ -239,13 +245,28 @@ function approvedByCommit(results: readonly ResultAsked[]): Map<string, Map<stri
   return asked;
 }
 
+/** Those of `earlier`, commits in the result's history, that had landed before it. */
+async function beforeOf(
+  root: string,
+  earlier: readonly string[],
+  result: string,
+  at: RefAnswersAt | null,
+): Promise<string[]> {
+  const before: string[] = [];
+  for (const commit of earlier)
+    if ((await landedBeforeResult(root, commit, result, at)) === true) before.push(commit);
+  return before;
+}
+
 /**
  * Of each result's commit, the commits whose approval covers it, and the merges that stopped them.
  * A merge commit lands what it merged in unchanged. Of the commits approved for that result, one the
  * merge lands as a rebased copy of the same change counts too, and so does a later commit the
  * default branch holds that carries the commit. So does one the default branch held before that
- * merge, when all the merge brought is other work, approved as such (pli_a4486fed). Each pair costs several Git calls, so a result is
- * never paired with what was approved for another one. A commit Git cannot read lands nothing, so the rules stay as
+ * merge, when all the merge brought is other work, approved as such (pli_a4486fed). Another one
+ * that an earlier merge had landed before the result was built on it covers nothing and is told
+ * apart (pli_66fd2b3d). Each pair costs several Git calls, so a result is never paired with what
+ * was approved for another one. A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
  * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
  * while the repository's history stays, also when the default branch moves (pli_e8dcd090).
@@ -255,7 +276,8 @@ export async function landedBy(
   results: readonly ResultAsked[],
   kept?: LandedKept,
 ): Promise<LandedReading> {
-  const landed = new Map<string, readonly string[]>();
+  const covering = new Map<string, readonly string[]>();
+  const before = new Map<string, readonly string[]>();
   const misses = new Map<string, readonly LandedMiss[]>();
   const asked = approvedByCommit(results);
   const at =
@@ -267,22 +289,26 @@ export async function landedBy(
     );
     const pairs = await judgedPairs(root, commit, others, at);
     const related = (as: LandedPair) => others.filter((one) => pairs.get(one) === as);
-    const landedBefore = others.filter((one) => {
+    const inResult = others.filter((one) => typeof pairs.get(one) === "object");
+    const besideOtherWork = inResult.filter((one) => {
       const pair = pairs.get(one);
-      if (typeof pair !== "object") return false;
+      if (typeof pair !== "object" || pair.heldBefore === null) return false;
       const { brought, between } = pair.heldBefore;
       return allBrought(brought, (commits) => candidates.get(one)!(one, commits, between));
     });
     const merged = [
       ...read.merged,
       ...related("rebased_copy"),
-      ...landedBefore,
+      ...besideOtherWork,
       ...(await carriersOf(root, related("holds_result"), at?.answers ?? null)),
     ];
-    if (merged.length > 0) landed.set(commit, merged);
+    if (merged.length > 0) covering.set(commit, merged);
+    const open = inResult.filter((one) => !besideOtherWork.includes(one));
+    const earlier = await beforeOf(root, open, commit, at?.answers ?? null);
+    if (earlier.length > 0) before.set(commit, earlier);
     if (read.misses.length > 0) misses.set(commit, read.misses);
   }
-  return { landed, misses };
+  return { landed: { covering, before }, misses };
 }
 
 /** The commits the reviews of these records approved by name, which a rebased copy may land. */

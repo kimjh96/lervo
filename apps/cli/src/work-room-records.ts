@@ -1,6 +1,11 @@
 // Reading the work records of every repository this host serves, for the room's turns: what their
 // results landed, who sent a delivered turn, whose session worked last, and when they move next.
-import { nextWaitEnd, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
+import {
+  nextWaitEnd,
+  NOTHING_LANDED,
+  type WorkLanded,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 
 import { deliveredTextDigest } from "./room-envelope.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
@@ -12,7 +17,7 @@ export async function landedOf(
   root: string,
   itemIds: readonly string[],
 ): Promise<WorkLanded> {
-  if (itemIds.length === 0) return new Map();
+  if (itemIds.length === 0) return NOTHING_LANDED;
   const ledger = await ports.ledger(root);
   return (await ports.landed(root, resultsAsked(ledger, itemIds))).landed;
 }

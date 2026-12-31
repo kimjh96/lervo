@@ -1,16 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { gitBlobNames } from "./git-blob-name.js";
 import { confirmedPaths } from "./document-freshness-answers.js";
 import {
   answeredQuestions,
   readSettledFreshnessAnswers,
 } from "./document-freshness-assessment-store.js";
-import {
-  gitBlobNames,
-  openSuspicions,
-  raisedRevisions,
-} from "./document-freshness-joined-suspicion.js";
+import { openSuspicions, raisedRevisions } from "./document-freshness-joined-suspicion.js";
 import {
   documentFreshnessCheckoutDigest,
   documentFreshnessRecord,

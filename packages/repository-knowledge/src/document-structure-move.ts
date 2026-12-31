@@ -7,7 +7,6 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  heldConceptFiles,
 } from "./concept-registry-holds.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { normalizationRecordMoveOperations } from "./document-normalization-record-move.js";
@@ -19,10 +18,7 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
-import {
-  createKnowledgeMigrationPlanForScan,
-  scanCompleteConfiguredRepositoryKnowledge,
-} from "./compiler.js";
+import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import {
   relocateRepositoryKnowledgeScanSource,
@@ -37,6 +33,7 @@ import {
   type KnowledgeFileOperation,
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
+import { recompileAfterDocumentChange } from "./structural-recompilation.js";
 
 export interface KnowledgeDocumentMovePlan {
   schemaVersion: 1;
@@ -252,21 +249,12 @@ export async function createKnowledgeDocumentMovePlan(input: {
     sourceUnitIds: sourceUnits.map((item) => item.unitId),
   });
   const virtualScan = relocateRepositoryKnowledgeScanSource({ scan, fromPath, toPath });
-  const structural = await createKnowledgeMigrationPlanForScan({
-    repositoryRoot: root,
-    scan: virtualScan,
-    mode: "refresh",
-    heldOutputPaths: heldConceptFiles(held),
+  const structural = await recompileAfterDocumentChange({
+    root,
+    virtualScan,
+    held,
+    change: "move",
   });
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  ) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the move.",
-    );
-  }
   const lineageOperation: KnowledgeFileOperation = {
     path: lineage.file,
     action: "create",

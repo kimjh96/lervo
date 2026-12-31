@@ -1,6 +1,12 @@
 import { create } from "zustand";
 
+import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
+import type { EarlierFailure } from "./earlier-failure";
+import type { LatestFailure } from "./latest-failure";
 import type { MemberLane } from "./room";
+
+/** A read of a joined agent's history that failed, and whose it was. */
+type OfSession<Failure> = Failure & { readonly sessionId: string };
 
 interface RoomStore {
   /** The agent whose session leads the open conversation, or null without agents. */
@@ -31,6 +37,10 @@ interface RoomStore {
   readonly opening: ReadonlySet<string>;
   /** Whether the conversation still waits for the names of who speaks in it (`openWithNames`). */
   readonly naming: boolean;
+  /** The page before a joined agent's lane that could not be read (`shownEarlierFailure`). */
+  readonly earlierFailure: OfSession<EarlierFailure> | null;
+  /** The newest page of a joined agent's session that a jump could not read. */
+  readonly latestFailure: OfSession<LatestFailure> | null;
 }
 
 /**
@@ -45,6 +55,8 @@ export const useRoomStore = create<RoomStore>(() => ({
   grownAt: {},
   opening: new Set(),
   naming: false,
+  earlierFailure: null,
+  latestFailure: null,
 }));
 
 /** Keeps the core's `code` for the workspace's last turn, or forgets it with null: it routed. */
@@ -54,4 +66,12 @@ export function noteRouting(workspaceId: string, code: string | null): void {
     if (code === null) return known === undefined ? {} : { unrouted: others };
     return { unrouted: { ...others, [workspaceId]: code } };
   });
+}
+
+/** Marks joined agents' rows, by room ID, as arriving, as the lead's are, until they have entered. */
+export function arriveInRoom(ids: readonly string[]): void {
+  useRoomStore.setState(({ arrived }) => ({ arrived: new Set([...arrived, ...ids]) }));
+  forgetArrivals(ids, (done) =>
+    useRoomStore.setState(({ arrived }) => ({ arrived: withoutArrivals(arrived, done) })),
+  );
 }

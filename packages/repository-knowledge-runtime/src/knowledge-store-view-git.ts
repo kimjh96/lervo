@@ -1,12 +1,8 @@
-// The Git boundary of a convergence view: building its base commit from plumbing, moving the
-// linked worktree to it, and listing what convergence changed there. Nothing here writes the
-// checkout's working tree, index, or branches; the view has its own worktree, index, and ref.
+// The Git boundary of a convergence view: running Git for it and reading what commits hold. Nothing
+// here writes the checkout's working tree, index, or branches; the view has its own worktree,
+// index, and ref.
 import { spawn } from "node:child_process";
-import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
 
-import { isLervoCheckoutLocal } from "@lervo/project";
 import { recordSynchronousGitProcess } from "@lervo/repository-knowledge";
 
 export class KnowledgeStoreViewGitError extends Error {
@@ -20,14 +16,6 @@ export class KnowledgeStoreViewGitError extends Error {
     this.name = "KnowledgeStoreViewGitError";
   }
 }
-
-/** A fixed identity and time, so the same tree on the same parent is the same commit everywhere. */
-const BASE_IDENTITY: NodeJS.ProcessEnv = {
-  GIT_AUTHOR_NAME: "Lervo",
-  GIT_AUTHOR_EMAIL: "lervo@lervo.invalid",
-  GIT_COMMITTER_NAME: "Lervo",
-  GIT_COMMITTER_EMAIL: "lervo@lervo.invalid",
-};
 
 export function viewGit(
   root: string,
@@ -81,80 +69,6 @@ export async function treeOf(root: string, commit: string): Promise<string> {
   return (await viewGit(root, ["rev-parse", `${commit}^{tree}`], "tree")).toString("utf8").trim();
 }
 
-/**
- * The commit whose parent is `head` and whose tree is `head`'s with `entries` applied: bytes for a
- * file, `null` to remove one. The checkout's index is untouched; a temporary index builds the tree.
- * It takes `head`'s date: the same base is then the same commit, and a reader that ages a document
- * by its last commit does not take what the base sets for years old.
- */
-export async function writeBaseCommit(
-  root: string,
-  head: string,
-  entries: ReadonlyMap<string, Uint8Array | null>,
-): Promise<string> {
-  const scratch = await mkdtemp(join(tmpdir(), "lervo-store-view-"));
-  try {
-    const env = { GIT_INDEX_FILE: join(scratch, "index") };
-    await viewGit(root, ["read-tree", head], "base", { env });
-    const written = [...entries].filter(
-      (entry): entry is [string, Uint8Array] => entry[1] !== null,
-    );
-    const files = await Promise.all(
-      written.map(async ([, bytes], index) => {
-        const file = join(scratch, `blob-${index}`);
-        await writeFile(file, bytes);
-        return file;
-      }),
-    );
-    const oids =
-      files.length === 0
-        ? []
-        : (
-            await viewGit(root, ["hash-object", "-w", "--no-filters", "--stdin-paths"], "base", {
-              input: `${files.join("\n")}\n`,
-            })
-          )
-            .toString("utf8")
-            .trim()
-            .split("\n");
-    const zero = "0".repeat(oids[0]?.length ?? 40);
-    // A file the commit already holds keeps its mode, so an executable stays executable.
-    const modes = await committedModes(
-      root,
-      head,
-      written.map(([path]) => path),
-    );
-    const lines = [
-      ...written.map(
-        ([path], index) =>
-          `${modes.get(path) === "100755" ? "100755" : "100644"} ${oids[index]}\t${path}`,
-      ),
-      ...[...entries].filter(([, bytes]) => bytes === null).map(([path]) => `0 ${zero}\t${path}`),
-    ];
-    if (lines.length > 0)
-      await viewGit(root, ["update-index", "--index-info"], "base", {
-        env,
-        input: `${lines.join("\n")}\n`,
-      });
-    const tree = (await viewGit(root, ["write-tree"], "base", { env })).toString("utf8").trim();
-    const date = (await viewGit(root, ["show", "--no-patch", "--format=%cI", head], "base"))
-      .toString("utf8")
-      .trim();
-    return (
-      await viewGit(
-        root,
-        ["commit-tree", tree, "-p", head, "-m", "Lervo knowledge store view base"],
-        "base",
-        { env: { ...BASE_IDENTITY, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } },
-      )
-    )
-      .toString("utf8")
-      .trim();
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
 /** The file paths `commit` holds under `roots`; a root ending in `/` is a directory. */
 export async function committedPaths(
   root: string,
@@ -172,24 +86,6 @@ export async function committedPaths(
     .toString("utf8")
     .split("\0")
     .filter((path) => path !== "");
-}
-
-/** The mode of each of `paths` that `commit` holds, such as `100755` for an executable. */
-async function committedModes(
-  root: string,
-  commit: string,
-  paths: readonly string[],
-): Promise<Map<string, string>> {
-  if (paths.length === 0) return new Map();
-  return new Map(
-    (await viewGit(root, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", ...paths], "tree"))
-      .toString("utf8")
-      .split("\0")
-      .flatMap((line) => {
-        const match = /^(\d{6}) blob [0-9a-f]{40,64}\t(.+)$/su.exec(line);
-        return match === null ? [] : [[match[2]!, match[1]!] as const];
-      }),
-  );
 }
 
 /** The bytes of each blob, in order. */
@@ -329,56 +225,3 @@ export const unmergedVersion = (
     wanted,
     () => false,
   );
-
-/**
- * The tree the view's working tree holds now, committed or not, untracked files Git does not ignore
- * included. A copy of the view's index keeps its stat cache and its times, so unchanged files are
- * not hashed again and recent ones still are; the view's own index is untouched.
- */
-export async function viewWorkingTree(viewRoot: string): Promise<string> {
-  const scratch = await mkdtemp(join(tmpdir(), "lervo-store-view-tree-"));
-  try {
-    const index = join(scratch, "index");
-    const own = (await viewGit(viewRoot, ["rev-parse", "--git-path", "index"], "tree"))
-      .toString("utf8")
-      .trim();
-    const source = isAbsolute(own) ? own : join(viewRoot, own);
-    const copied = await copyFile(source, index).then(
-      () => true,
-      () => false,
-    );
-    // Git trusts a cached stat only for entries older than the index file itself, and checks the
-    // rest by content. The copy keeps the original's times, or a file written in the same second
-    // as the view's index would read as unchanged.
-    if (copied) {
-      const times = await stat(source);
-      await utimes(index, times.atime, times.mtime);
-    }
-    const env = { GIT_INDEX_FILE: index };
-    await viewGit(viewRoot, ["add", "-A", "--", "."], "tree", { env });
-    return (await viewGit(viewRoot, ["write-tree"], "tree", { env })).toString("utf8").trim();
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
-/**
- * Paths whose bytes in the view's working tree differ from `base`, committed or not, untracked
- * files included. One checkout's own files, such as convergence's state and the delegation copied
- * into the view, are never a change, also where the repository's `.lervo/.gitignore` is older than
- * one of them or missing.
- */
-export async function viewChangedPaths(viewRoot: string, base: string): Promise<string[]> {
-  const tree = await viewWorkingTree(viewRoot);
-  return (
-    await viewGit(
-      viewRoot,
-      ["diff-tree", "-r", "--name-only", "-z", "--no-renames", base, tree],
-      "diff",
-    )
-  )
-    .toString("utf8")
-    .split("\0")
-    .filter((path) => path !== "" && !isLervoCheckoutLocal(path))
-    .sort();
-}

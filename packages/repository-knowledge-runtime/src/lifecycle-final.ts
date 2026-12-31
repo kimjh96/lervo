@@ -23,6 +23,11 @@ import {
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
 import { canonicalCoverageComplete, type CanonicalCoverage } from "./canonical-coverage.js";
 import { reopenRefusedDocuments } from "./normalization-readmission.js";
+import {
+  pacedDocuments,
+  resumePacedNormalization,
+  waitForNormalizationBacklog,
+} from "./normalization-pacing.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
 import {
   canonicalCursor,
@@ -84,6 +89,8 @@ export async function verifyConvergenceLifecycle(
     });
   const reopened = await reopenRefusedDocuments(context, state);
   if (reopened !== null) return reopened;
+  const resumed = await resumePacedNormalization(context, state);
+  if (resumed !== null) return resumed;
   const candidates = await resolveConvergenceCandidates(context, state, assertLease);
   if (candidates !== null) return candidates;
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
@@ -240,21 +247,15 @@ export async function verifyConvergenceLifecycle(
     currency.reasons,
   );
   const coverage = (state.stageData.canonicalCoverage as CanonicalCoverage[] | undefined) ?? [];
-  // Pending normalization that consists only of parked documents is reported as parked.
-  const parkedNormalization = new Set(
-    parked.filter((item) => item.stage === "normalization").map((item) => item.path),
-  );
-  const parkedLifecycle = parkedLifecycleCurrencyReasons(parked);
-  const parkedOnly =
-    parked.length > 0 &&
-    pendingNormalization.every((path) => parkedNormalization.has(path)) &&
-    currency.reasons.every(
-      (reason) =>
-        (reason === "normalization_pending" && parkedNormalization.size > 0) ||
-        parkedLifecycle.has(reason),
-    );
+  // Parked documents are reported as parked, and paced ones are waited for (ADR-1161).
+  const { paced, nothingElseLeft } = pacedDocuments({
+    state,
+    parked,
+    pendingNormalization,
+    currencyReasons: currency.reasons,
+  });
   if (
-    (!currency.current && !parkedOnly) ||
+    (!currency.current && !nothingElseLeft) ||
     lint.coverage !== "complete" ||
     !lint.valid ||
     offset !== expectedSources.length ||
@@ -274,6 +275,8 @@ export async function verifyConvergenceLifecycle(
         expectedSources: expectedSources.length,
       },
     });
+  // Before the parked ones: their attention holds until bytes change, and would hold these with it.
+  if (paced.length) return waitForNormalizationBacklog(context, state, paced.length);
   if (parked.length) return parkedSourcesAttention(context.storage.artifacts, state, parked);
   return withConvergenceAssignment({
     storage: context.storage,

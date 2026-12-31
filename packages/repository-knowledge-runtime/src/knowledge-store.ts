@@ -38,7 +38,6 @@ export {
 export {
   appendKnowledgeStoreEvent,
   recordKnowledgeStoreEvent,
-  recordKnowledgeWriteFailure,
   recordMissingKnowledgeVersionEvent,
   type KnowledgeStoreEventType,
   type KnowledgeVersionEvent,

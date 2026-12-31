@@ -36,7 +36,8 @@ export interface WordRow {
 }
 /**
  * The row an agent's chain of words begins with, and what its last word names. One zero byte stands
- * before the eight of any word. No bytes would too, but Node 22 gives SQLite those as NULL.
+ * before the eight of any word. No bytes would too, but Node 22 writes those back as NULL once it
+ * has read them from SQLite.
  */
 const NO_WORD = Buffer.of(0);
 

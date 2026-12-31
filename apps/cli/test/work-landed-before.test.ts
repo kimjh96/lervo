@@ -4,317 +4,259 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  assignWork,
-  EMPTY_WORK_LEDGER,
-  finishWork,
-  foldWorkLedger,
-  ownerWrote,
-  type WorkAgent,
-  type WorkLedger,
-  type WorkMove,
-} from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { landedBy, landedFollows, onDefaultBranch, type OtherWork } from "../src/work-landed.js";
-import { closeLanded } from "../src/work-room-landing.js";
+import { DefaultBranchAnswers } from "../src/work-default-branch-answers.js";
+import { LandedJudgments } from "../src/work-landed-judgments.js";
+import { landedBy, type LandedKept } from "../src/work-landed.js";
 
-/**
- * pli_a4486fed: Bora approved 1d87d01b8, which main took with #3134. Its worker closed the record on
- * dc9816332, a later merge of main that landed #3129 of another agent, and a look gave Bora a review
- * of "1d87d01b8..1dd921667, which landed past your approval".
- */
+/** What the code under test asked Git, and the calls that get no answer, as from a stopped Git. */
+const git = vi.hoisted(() => ({
+  asked: [] as string[][],
+  fails: null as ((args: readonly string[]) => boolean) | null,
+}));
+vi.mock("../src/workspace-base-git.js", async (original) => {
+  const real = await original<typeof import("../src/workspace-base-git.js")>();
+  return {
+    ...real,
+    runGit: (...call: Parameters<typeof real.runGit>) => {
+      git.asked.push([...call[1]]);
+      return git.fails?.(call[1]) === true
+        ? Promise.reject(new real.GitRunError(null, "git was stopped"))
+        : real.runGit(...call);
+    },
+  };
+});
+
 const execute = promisify(execFile);
+let base = "";
+/** The main checkout, where `main` lands work. */
 let root = "";
-/** Each commit is a minute later than the one before, so Git lists them in one order. */
-let minutes = 0;
-const git = async (...args: string[]) => {
+/** The worker's own worktree, on branch `own`. */
+let own = "";
+
+const gitIn = async (directory: string, ...args: string[]) => {
   const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
-  const GIT_COMMITTER_DATE = new Date(Date.UTC(2026, 11, 31, 0, (minutes += 1))).toISOString();
-  const env = { ...process.env, GIT_COMMITTER_DATE };
-  return (await execute("git", ["-C", root, ...who, ...args], { env })).stdout.trim();
+  return (await execute("git", ["-C", directory, ...who, ...args])).stdout.trim();
 };
 
-/** Commits `file` on `branch`, made from `from` when it is not there yet, and leaves main out. */
-async function commitOn(branch: string, file: string, from = "main"): Promise<string> {
-  const exists = await git("rev-parse", "-q", "--verify", branch).then(
-    () => true,
-    () => false,
-  );
-  await git("checkout", "-q", ...(exists ? [branch] : ["-b", branch, from]));
-  await writeFile(resolve(root, file), file);
-  await git("add", ".");
-  await git("commit", "-q", "-m", file);
-  return git("rev-parse", "HEAD");
+async function commitIn(directory: string, file: string): Promise<string> {
+  await writeFile(resolve(directory, file), file);
+  await gitIn(directory, "add", ".");
+  await gitIn(directory, "commit", "-q", "-m", file);
+  return gitIn(directory, "rev-parse", "HEAD");
 }
 
-/** Merges `head` into `branch` and returns the merge. */
-async function mergeInto(branch: string, head: string): Promise<string> {
-  await git("checkout", "-q", branch);
-  await git("merge", "-q", "--no-ff", "-m", `Merge ${head}`, head);
-  return git("rev-parse", "HEAD");
+async function land(): Promise<string> {
+  await gitIn(root, "merge", "-q", "--no-ff", "-m", "land", "own");
+  return gitIn(root, "rev-parse", "HEAD");
 }
+
+const mergeMain = () => gitIn(own, "merge", "-q", "--no-edit", "main");
+
+/** The commits among `approved` that Git says had landed before the result. */
+const before = async (
+  result: string,
+  approved: string[],
+  kept: LandedKept = new LandedJudgments(new DefaultBranchAnswers()),
+) => {
+  const read =
+    (await landedBy(root, [{ commit: result, approved }], kept)).landed.before.get(result) ?? [];
+  // `lervo work done` keeps no answers, and must say what a look says.
+  if (git.fails === null)
+    expect(
+      (await landedBy(root, [{ commit: result, approved }])).landed.before.get(result) ?? [],
+    ).toEqual(read);
+  return read;
+};
 
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-landed-before-")));
+  base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-work-landed-before-")));
+  root = resolve(base, "main");
+  own = resolve(base, "own");
   await execute("git", ["init", "-q", "-b", "main", root]);
-  await writeFile(resolve(root, "base"), "base");
-  await git("add", ".");
-  await git("commit", "-q", "-m", "base");
+  await commitIn(root, "start");
+  await gitIn(root, "worktree", "add", "-q", "-b", "own", own);
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
-
-/** Whether an approval of `approved` covers a result that names `merge`, by what records say. */
-const covers = async (merge: string, approved: string, otherWork?: OtherWork) =>
-  (
-    await landedBy(root, [
-      { commit: merge, approved: [approved], ...(otherWork === undefined ? {} : { otherWork }) },
-    ])
-  ).landed
-    .get(merge)
-    ?.includes(approved) ?? false;
-
-describe("a result that names a later merge of main (pli_a4486fed)", () => {
-  it("is covered by the approval main held before, when the merge brought only other work", async () => {
-    const approved = await commitOn("own", "own");
-    await mergeInto("main", "own");
-    const other = await commitOn("other", "other");
-    const later = await mergeInto("main", "other");
-    expect(await covers(later, approved, (_approved, commits) => commits.includes(other))).toBe(
-      true,
-    );
-    // No record says whose the other head is: its reviewer is called, as before.
-    expect(await covers(later, approved, () => false)).toBe(false);
-    expect(await covers(later, approved)).toBe(false);
-  });
-
-  it("is covered when the approved branch took main on top before it landed", async () => {
-    const approved = await commitOn("own", "own");
-    const first = await commitOn("first", "first");
-    const firstLanded = await mergeInto("main", "first");
-    await mergeInto("own", "main");
-    await mergeInto("main", "own");
-    const other = await commitOn("other", "other");
-    const later = await mergeInto("main", "other");
-    let landedBetween: readonly string[] = [];
-    const otherWork: OtherWork = (_approved, _commits, between) => {
-      landedBetween = between;
-      return true;
-    };
-    expect(await covers(later, approved, otherWork)).toBe(true);
-    // Neither the branch's own merge of main nor its landing: the approval covers those.
-    expect(new Set(landedBetween)).toEqual(new Set([first, firstLanded, other]));
-  });
-
-  it("is not covered when the branch went on past the approval and landed too", async () => {
-    const approved = await commitOn("own", "own");
-    await mergeInto("main", "own");
-    await commitOn("own", "past the approval");
-    const past = await mergeInto("main", "own");
-    expect(await covers(past, approved, () => true)).toBe(false);
-    await commitOn("other", "other");
-    expect(await covers(await mergeInto("main", "other"), approved, () => true)).toBe(false);
-  });
-
-  it("is not covered when the approved branch merged in work main did not hold", async () => {
-    const approved = await commitOn("own", "own");
-    await commitOn("unseen", "unseen");
-    await mergeInto("own", "unseen");
-    await mergeInto("main", "own");
-    await commitOn("other", "other");
-    expect(await covers(await mergeInto("main", "other"), approved, () => true)).toBe(false);
-  });
-
-  it("is not covered when another branch went on from the approved commit", async () => {
-    const approved = await commitOn("own", "own");
-    await commitOn("first", "first");
-    await mergeInto("main", "first");
-    await commitOn("further", "further", approved);
-    await mergeInto("own", "main");
-    await mergeInto("main", "own");
-    const further = await mergeInto("main", "further");
-    expect(await covers(further, approved, () => true)).toBe(false);
-  });
-
-  it("is not covered by a merge that a hand changed", async () => {
-    const approved = await commitOn("own", "own");
-    await mergeInto("main", "own");
-    await commitOn("other", "other");
-    await git("checkout", "-q", "main");
-    await git("merge", "-q", "--no-ff", "--no-commit", "other");
-    await writeFile(resolve(root, "by-hand"), "by hand");
-    await git("add", ".");
-    await git("commit", "-q", "-m", "Merge other, and more");
-    const changed = await git("rev-parse", "HEAD");
-    expect(await covers(changed, approved, () => true)).toBe(false);
-  });
-
-  it("asks of each head that a landing of several joined", async () => {
-    const approved = await commitOn("own", "own");
-    await mergeInto("main", "own");
-    const first = await commitOn("first", "first");
-    const second = await commitOn("second", "second");
-    await git("checkout", "-q", "-b", "landing", "main");
-    await mergeInto("landing", "first");
-    await mergeInto("landing", "second");
-    const merge = await mergeInto("main", "landing");
-    const known =
-      (...heads: string[]): OtherWork =>
-      (_approved, commits) =>
-        heads.some((head) => commits.includes(head));
-    expect(await covers(merge, approved, known(first, second))).toBe(true);
-    expect(await covers(merge, approved, known(first))).toBe(false);
-    expect(await covers(merge, approved, known(second))).toBe(false);
-  });
+afterEach(async () => {
+  git.fails = null;
+  await rm(base, { recursive: true, force: true });
 });
 
-describe("a look at such a result (pli_a4486fed)", () => {
-  const at = "2026-12-31T10:00:00.000Z";
-  const party = (name: string): WorkAgent => ({
-    kind: "agent",
-    agentId: `agt_${name}`,
-    workspaceId: "wsp_room",
-  });
-  const [yuna, remi, juno, bora] = ["yuna", "remi", "juno", "bora"].map(party) as [
-    WorkAgent,
-    WorkAgent,
-    WorkAgent,
-    WorkAgent,
-  ];
-  const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
-  const [message, work, workReview, other, otherReview, under] = [1, 2, 3, 4, 5, 6].map(id) as [
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-  ];
+/** One work that lands twice: `first`, then `second` made on the main that holds it. */
+async function twoSteps() {
+  const first = await commitIn(own, "first");
+  await land();
+  await commitIn(root, "elsewhere");
+  await mergeMain();
+  const second = await commitIn(own, "second");
+  return { first, second };
+}
 
-  /**
-   * Remi's approved work landed, then Juno's; Remi's result names the merge of Juno's. With `more`,
-   * Remi's branch took main as it stood and landed one more commit in between, which that names.
-   */
-  async function look(
-    of: "other work" | "the same work" | "unreviewed work",
-    more?: "a push" | "a result under it" | "another reviewer's problem" | "no record",
-  ) {
-    let ledger: WorkLedger = EMPTY_WORK_LEDGER;
-    const apply = (move: WorkMove) => {
-      if (!move.ok) throw new Error(move.code);
-      ledger = foldWorkLedger(move.events, ledger);
+describe("an approved commit that had landed before the result (pli_66fd2b3d)", () => {
+  it("is told for the second commit and for the merge that landed it, and covers neither", async () => {
+    const { first, second } = await twoSteps();
+    expect(await before(second, [first])).toEqual([first]);
+    const merge = await land();
+    await commitIn(root, "later");
+    for (const result of [second, merge]) {
+      const { landed } = await landedBy(root, [{ commit: result, approved: [first] }]);
+      expect(landed.before.get(result)).toEqual([first]);
+      expect(landed.covering.get(result) ?? []).not.toContain(first);
+    }
+  });
+
+  it("is not told for a fix that landed in the same merge", async () => {
+    const reviewed = await commitIn(own, "reviewed");
+    await commitIn(root, "elsewhere");
+    await mergeMain();
+    const fix = await commitIn(own, "fix");
+    expect(await before(fix, [reviewed])).toEqual([]);
+    const merge = await land();
+    expect(await before(fix, [reviewed])).toEqual([]);
+    expect(await before(merge, [reviewed])).toEqual([]);
+  });
+
+  // Orin on 2082b11257: each of these closed a result with a change nobody had approved.
+  it("is not told when a fix nobody approved landed in the same merge, whatever came later", async () => {
+    const reviewed = await commitIn(own, "reviewed");
+    await commitIn(own, "unseen fix");
+    await land();
+    await commitIn(root, "elsewhere");
+    await mergeMain();
+    const later = await commitIn(own, "later");
+    expect(await before(later, [reviewed])).toEqual([]);
+    expect(await before(await land(), [reviewed])).toEqual([]);
+  });
+
+  it("is not told when a conflict resolved by hand landed with it", async () => {
+    const write = async (directory: string, text: string) => {
+      await writeFile(resolve(directory, "same"), text);
+      await gitIn(directory, "add", ".");
+      await gitIn(directory, "commit", "-q", "-m", text);
+      return gitIn(directory, "rev-parse", "HEAD");
     };
-    const assign = (
-      itemId: string,
-      by: WorkAgent,
-      to: WorkAgent,
-      reviews?: string,
-      parentId = message,
-    ) =>
-      apply(
-        assignWork(ledger, {
-          ...{ itemId, by, to, parentId, title: itemId, doneWhen: "done", after: [] },
-          ...{ now: at, ...(reviews === undefined ? {} : { reviews }) },
-        }),
-      );
-    const done = (
-      by: WorkAgent,
-      itemId: string,
-      commit: string,
-      verdict: "approve" | "problem" | null,
-    ) =>
-      apply(
-        finishWork(ledger, {
-          ...{ itemId, by, turnItemId: itemId, now: at },
-          result: { commit, branch: null, verdict, messageDigest: null },
-        }),
-      );
-
-    const approved = await commitOn("own", "own");
-    await mergeInto("main", "own");
-    let second = "";
-    if (more !== undefined) {
-      await git("checkout", "-q", "own");
-      await git("merge", "-q", "--ff-only", "main");
-      second = await commitOn("own", "second");
-      await mergeInto("main", "own");
-    }
-    const head = await commitOn("other", "other");
-    const later = await mergeInto("main", "other");
-    apply(
-      ownerWrote(ledger, { agent: yuna, itemId: message, title: "m", startsTurn: true, now: at }),
-    );
-    assign(work, yuna, remi);
-    assign(workReview, yuna, bora, work);
-    done(bora, workReview, approved, "approve");
-    assign(other, yuna, juno);
-    if (of !== "unreviewed work") {
-      assign(otherReview, yuna, party("orin"), of === "other work" ? other : work);
-      done(party("orin"), otherReview, head, "approve");
-    }
-    if (more === "a push")
-      ledger = foldWorkLedger(
-        [
-          {
-            type: "plan.work.pushed",
-            payload: { itemId: work, commit: second, ref: "refs/heads/own", landedRevision: null },
-          },
-        ],
-        ledger,
-      );
-    if (more === "a result under it") {
-      assign(under, remi, party("haru"), undefined, work);
-      done(party("haru"), under, second, null);
-    }
-    if (more === "another reviewer's problem") {
-      assign(under, yuna, party("nari"), work);
-      done(party("nari"), under, second, "problem");
-    }
-    done(remi, work, later, null);
-    const before = new Set(ledger.records.keys());
-    await closeLanded(
-      {
-        ledger: () => Promise.resolve(ledger),
-        move: (_root, decide) => {
-          const move = decide(ledger);
-          if (move.ok) ledger = foldWorkLedger(move.events, ledger);
-          return Promise.resolve(move);
-        },
-        onMain: onDefaultBranch,
-        landed: landedBy,
-        landedFollows,
-        now: () => at,
-      },
-      root,
-      ledger,
-    );
-    return [...ledger.records.values()].filter(({ itemId }) => !before.has(itemId));
-  }
-
-  it("calls no reviewer when what the merge brought was approved as other work", async () => {
-    expect(await look("other work")).toEqual([]);
+    const reviewed = await write(own, "own");
+    await write(root, "main");
+    await mergeMain().catch(() => "");
+    await write(own, "by hand");
+    await land();
+    await mergeMain();
+    expect(await before(await commitIn(own, "later"), [reviewed])).toEqual([]);
   });
 
-  it.each(["the same work", "unreviewed work"] as const)(
-    "calls the reviewer as before when the merge brought %s",
-    async (of) => {
-      const started = await look(of);
-      expect(started).toMatchObject([{ reviews: work, worker: bora, state: "open" }]);
-      expect(started[0]!.title).toContain("past your approval");
+  it("is not told when its branch had merged a side branch that main did not hold", async () => {
+    const reviewed = await commitIn(own, "reviewed");
+    await commitIn(root, "elsewhere");
+    await mergeMain();
+    await gitIn(root, "branch", "side");
+    const side = resolve(base, "side");
+    await gitIn(root, "worktree", "add", "-q", side, "side");
+    await commitIn(side, "unseen");
+    await gitIn(own, "merge", "-q", "--no-edit", "side");
+    await land();
+    await mergeMain();
+    expect(await before(await commitIn(own, "later"), [reviewed])).toEqual([]);
+  });
+
+  it("is told when it took main before it landed, beside other pull requests in one landing", async () => {
+    const first = await commitIn(own, "first");
+    await commitIn(root, "elsewhere");
+    await mergeMain();
+    await gitIn(root, "branch", "landing");
+    await gitIn(root, "branch", "side");
+    const [landing, side] = [resolve(base, "landing"), resolve(base, "side")];
+    await gitIn(root, "worktree", "add", "-q", side, "side");
+    await commitIn(side, "another pull request");
+    await gitIn(root, "worktree", "add", "-q", landing, "landing");
+    await gitIn(landing, "merge", "-q", "--no-ff", "--no-edit", "own");
+    await gitIn(landing, "merge", "-q", "--no-ff", "--no-edit", "side");
+    await commitIn(root, "meanwhile");
+    await gitIn(root, "merge", "-q", "--no-ff", "-m", "land", "landing");
+    await mergeMain();
+    expect(await before(await commitIn(own, "second"), [first])).toEqual([first]);
+  });
+
+  it(
+    "is not told when more merges landed with it than are looked at",
+    { timeout: 60_000 },
+    async () => {
+      const reviewed = await commitIn(own, "reviewed");
+      const takeMain = async (times: number) => {
+        for (let time = 0; time < times; time++) {
+          await gitIn(root, "commit", "-q", "--allow-empty", "-m", "elsewhere");
+          await mergeMain();
+        }
+      };
+      // With the landing itself, 32 merges are looked at.
+      await takeMain(31);
+      const under = await gitIn(own, "rev-parse", "HEAD");
+      const main = await gitIn(root, "rev-parse", "HEAD");
+      await land();
+      await mergeMain();
+      expect(await before(await commitIn(own, "second"), [reviewed])).toEqual([reviewed]);
+      await gitIn(root, "reset", "-q", "--hard", main);
+      await gitIn(own, "reset", "-q", "--hard", under);
+      await takeMain(1);
+      await land();
+      await mergeMain();
+      expect(await before(await commitIn(own, "second"), [reviewed])).toEqual([]);
     },
   );
 
-  // Orin, pli_c4034e52: the branch went on from the merge that landed it, so Git's history shows
-  // nothing on top of the approved commit; only the records name what landed there.
-  it.each(["a push", "a result under it", "another reviewer's problem"] as const)(
-    "calls the reviewer as before when %s names more of the work landed in between",
-    async (more) => {
-      const started = await look("other work", more);
-      expect(started).toContainEqual(expect.objectContaining({ reviews: work, worker: bora }));
-    },
-  );
+  it("is not told while the first commit is not on main", async () => {
+    const first = await commitIn(own, "first");
+    expect(await before(await commitIn(own, "second"), [first])).toEqual([]);
+  });
 
-  it("does not see more of the work landed in between when no record names it", async () => {
-    expect(await look("other work", "no record")).toEqual([]);
+  it("is not told for a commit made straight on main, which no merge brought", async () => {
+    const direct = await commitIn(root, "direct");
+    await commitIn(own, "first");
+    await land();
+    await mergeMain();
+    expect(await before(await commitIn(own, "second"), [direct])).toEqual([]);
+    await commitIn(root, "elsewhere");
+    await mergeMain();
+    expect(await before(await commitIn(own, "third"), [direct])).toEqual([]);
+  });
+
+  it("is told for the landing merge alone when the branch never took main", async () => {
+    const first = await commitIn(own, "first");
+    await land();
+    const second = await commitIn(own, "second");
+    const merge = await land();
+    expect(await before(second, [first])).toEqual([]);
+    expect(await before(merge, [first])).toEqual([first]);
+  });
+
+  it("is not told when any Git call gives no answer, and is asked again at the next look", async () => {
+    const { first } = await twoSteps();
+    const merge = await land();
+    const calls: Record<string, (args: readonly string[]) => boolean> = {
+      "where the line enters the result": (args) => args.includes(`^${merge}`),
+      "the tip": (args) => args[0] === "rev-parse" && args[1] === "--verify",
+      "the merge's parent": (args) => args[0] === "rev-list" && args.includes("-n"),
+      "whether the first commit is in the result": (args) =>
+        args[0] === "merge-base" && args[2] === first && args[3] === merge,
+      "what landed after it": (args) => args.includes(`^${first}`),
+      "the landing merge made again": (args) => args.includes("--remerge-diff"),
+    };
+    for (const [name, fails] of Object.entries(calls)) {
+      const kept: LandedKept = new LandedJudgments(new DefaultBranchAnswers());
+      git.fails = fails;
+      expect(await before(merge, [first], kept), name).toEqual([]);
+      git.fails = null;
+      expect(await before(merge, [first], kept), name).toEqual([first]);
+    }
+  });
+
+  it("is asked once while main's tip stays", async () => {
+    const { first } = await twoSteps();
+    const merge = await land();
+    const kept: LandedKept = new LandedJudgments(new DefaultBranchAnswers());
+    expect(await before(merge, [first], kept)).toEqual([first]);
+    git.asked.length = 0;
+    await landedBy(root, [{ commit: merge, approved: [first] }], kept);
+    expect(git.asked.map(([name]) => name)).toEqual(["for-each-ref"]);
   });
 });

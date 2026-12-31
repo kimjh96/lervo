@@ -3,6 +3,7 @@ export * from "./Button";
 export * from "./Chip";
 export * from "./ChoiceCard";
 export * from "./ChooserField";
+export { Disclosure } from "./Disclosure";
 export * from "./DisclosureCaret";
 export * from "./FailedImage";
 export * from "./FailureLine";

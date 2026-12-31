@@ -3,7 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what attention does when no entry matches its revision)
-Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here), [ADR-1139](../../knowledge/maintenance/preparation/1139-rebuild-a-checkouts-generated-knowledge-where-its-health-is-refreshed.md) (a checkout's bundle is rebuilt first in the slot)
+Amended by: [ADR-1110](../../knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the slot is in the process that refreshes health), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a recording takes unchanged files from kept readings, so it costs less than stated here), [ADR-1139](../../knowledge/maintenance/preparation/1139-rebuild-a-checkouts-generated-knowledge-where-its-health-is-refreshed.md) (a checkout's bundle is rebuilt first in the slot), [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an entry is current only for the same HEAD and the same files outside the revision too)
+Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a gate takes the resident's entry too)
 Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`, `pli_acaa8509`
 
 ## Context
@@ -36,7 +37,13 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - An unreadable or invalid entry counts as none recorded.
 - Coordinates that cannot be read match no entry, so the entry is shown as `earlier`.
 - A failed background recording keeps the earlier entry and its time on display. The resident tries again after an hour.
-- A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
+- A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. That includes a file that was put back before the recording ended: the revision is then the same at both ends, but a step may have read the other bytes. The captures at both ends, which `packages/orchestrator/src/index.ts` exports with their comparison, therefore also compare `writes`, which differs after any write to a file of the revision, and the commit HEAD names, because some findings read the history. A file that the scan read and the revision leaves out must still hold the bytes the scan read. The same holds for the inspection of a command, which answers but records nothing. These changes stay unseen when they are undone before the recording ends:
+  - A folder that the scan could not enter for a moment, because it was moved away or held a `.git`. No file in it was written.
+  - A HEAD that moved away and back.
+  - Outside the files of the revision, a file that came and went that only a step read, and a file that was missing while the scan ran.
+
+  The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
+
 - A recorded time in the future tells no age, so the repository's entry counts as due. The attempt limits above still apply.
 - A materialization transaction in progress still makes the lifecycle `unavailable`.
 
@@ -56,7 +63,7 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: a file change after the first read gives `earlier` and collects no sources, and a linked worktree with its own change shows the repository's entry without inspecting.
 - `apps/cli/test/terminal-knowledge-lifecycle-cache.test.ts`: a report gets the entry with its time and whether it is current, and the exact read still refuses it.
 - `apps/cli/test/resident-projection-prefetch.test.ts`: the hour, one attempt an hour after a failure, ten minutes after a discarded recording, a recorded time in the future, and one scan at a time.
-- `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording whose revision the files moved past keeps nothing and says so, and one that matches is kept.
+- `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording whose revision the files moved past keeps nothing and says so, and one that matches is kept. Nothing is kept either when the layout or a document was put back, a file was written again as it was, or a document came and went.
 - `apps/cli/test/operating-attention-projection.test.ts` and `apps/cli/test/repository-health-lervo-debt.test.ts`: `earlier` is neither current nor complete.
 - Source bundles of both versions, alternated on `~/Lervo/lervo` on 2026-12-24 with an entry for another revision (load 9 to 12): before, 36.9 s and 27.7 s (34.2 s and 28.7 s of CPU). After, 6.5 s and 4.7 s (6.4 s and 5.5 s of CPU). Both reported 84 items. These times include folding the whole work ledger, because the bundles have no kept fold of their own; the installed command has one.
 - The installed 0.105.11 on the same day, measured without this change: 16.8 s with no matching entry, and 0.75 s and 0.77 s with one. The installed time after this change is measured once it is released.

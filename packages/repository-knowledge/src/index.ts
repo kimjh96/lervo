@@ -64,6 +64,7 @@ export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
+export { gitBlobName } from "./git-blob-name.js";
 export * from "./git-ignored-paths.js";
 export {
   followProcessCostScopes,
@@ -123,7 +124,11 @@ export {
   splitPartNames,
   type DocumentNormalizationSplit,
 } from "./document-normalization-split.js";
-export * from "./document-format-ownership.js";
+export {
+  isDocumentFormatOwnershipSource,
+  DOCUMENT_FORMAT_OWNERSHIP_ROOTS,
+  documentFormatOwnedPaths,
+} from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
 export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
@@ -171,6 +176,8 @@ export {
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
+export { transactionRoot as knowledgeMaterializationTransactionRoot } from "./materialization-journal.js";
+export { discardInterruptedKnowledgeMaterialization } from "./materialization-discard.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
@@ -201,6 +208,7 @@ export {
   RecentExecutionEventProjection,
 } from "./recent-execution-event-source.js";
 export * from "./git-revision-source.js";
+export { EvidenceWhenCited } from "./evidence-when-cited.js";
 export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";
@@ -229,6 +237,8 @@ export {
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
+export { recordedJudgmentsDigest } from "./recorded-judgments.js";
+export { unrevisedScanInputsDigest } from "./unrevised-scan-inputs.js";
 export type { LintPreparationCache } from "./lint-scan.js";
 export {
   scanConfiguredKeepingFiles,
@@ -245,10 +255,8 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
-export type {
-  DocumentStalenessFinding,
-  DocumentStalenessReport,
-} from "./document-staleness-evaluation.js";
+export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
+export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
   documentStalenessStatePath,
   readRecordedDocumentStalenessReport,
@@ -297,7 +305,6 @@ export {
   markNeverTrackedReferences,
   type DocumentFreshnessTreeOracle,
 } from "./document-freshness-references.js";
-export { neverTrackedReferenceTargets } from "./document-freshness-reference-history.js";
 export {
   activeDocumentFreshnessHold,
   admitDocumentFreshnessFindings,
@@ -372,7 +379,10 @@ export {
   type DocumentFreshnessCrossCheckInputV1,
 } from "./document-freshness-cross-check.js";
 export { buildDocumentFreshnessArchiveCrossCheckInput } from "./document-freshness-archive-cross-check.js";
-export type { GivenUpFreshnessQuestion } from "./document-freshness-askable-question.js";
+export {
+  freshnessQuestionParts,
+  type GivenUpFreshnessQuestion,
+} from "./document-freshness-askable-question.js";
 export {
   documentFreshnessOwnershipResolver,
   observeDocumentFreshnessFindings,
@@ -445,7 +455,14 @@ export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
+export type { RecordedGenerations } from "./recorded-generations.js";
+export type { ConceptRegistryReading } from "./concept-registry-reading.js";
+export {
+  inspectStructuralKnowledge,
+  type StructuralKnowledgeCurrency,
+} from "./structural-currency.js";
 export * from "./structural-projection.js";
+export { keptStructuralWriteFolders } from "./unfinished-structural-writes.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";
 export * from "./verification-source.js";
@@ -484,7 +501,6 @@ export * from "./knowledge-stage-lint.js";
 export { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 export { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
-export { readObservedSourceText } from "./scanner-file-source.js";
 export {
   hostTerminalRuntimeDeclares,
   terminalHookRuntimeStorePath,
@@ -495,7 +511,6 @@ export {
   hostTerminalRuntimeNeedsMaterialization,
   inspectHostTerminalRuntime,
 } from "./terminal-runtime-store-health.js";
-export * from "./practice-contract.js";
 export * from "./knowledge-acknowledgement-gate.js";
 export * from "./knowledge-change-delivery.js";
 export * from "./knowledge-memory-change.js";
@@ -602,6 +617,7 @@ export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
 export * from "./work-record-lift.js";
+export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
@@ -626,7 +642,7 @@ export {
   landedRangeKey,
 } from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
-export * from "./practice-privacy.js";
+export * from "./private-text.js";
 export * from "./document-governing-index.js";
 export * from "./document-record-roots.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";

@@ -21,7 +21,7 @@ import { noteFinishedConversations } from "./conversation-finished.js";
 import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { loadRoomContext } from "./room-context.js";
+import { loadRoomContext, type TeamOf } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
@@ -86,9 +86,9 @@ export function newWorkItemId(): string {
 }
 
 /** A conversation as any of its sessions knows it. */
-async function contextOf(workspaceId: string): Promise<RoomContext | null> {
+async function contextOf(workspaceId: string, teamOf?: TeamOf): Promise<RoomContext | null> {
   const [record] = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
-  return record === undefined ? null : loadRoomContext(record.sessionId);
+  return record === undefined ? null : loadRoomContext(record.sessionId, teamOf);
 }
 
 /**

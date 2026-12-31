@@ -8,12 +8,12 @@ import {
   partialSnapshotCaptureState,
   type CachedSnapshotEntry,
   type CaptureRepositorySnapshot,
-  type RepositorySnapshot,
   type RepositorySnapshotCacheTemperature,
   type RepositorySnapshotFileReader,
   type RepositorySnapshotPolicy,
   type SnapshotCaptureState,
 } from "./repository-snapshot.js";
+import type { CapturedRepositorySnapshot } from "./repository-snapshot-writes.js";
 
 /** Serializable stat-identity cache, so short-lived processes reuse unchanged file hashes. */
 export interface RepositorySnapshotCacheState {
@@ -53,7 +53,7 @@ export async function captureRepositorySnapshotIncrementally(input: {
   policy?: RepositorySnapshotPolicy;
   readFile?: RepositorySnapshotFileReader;
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
-}): Promise<{ snapshot: RepositorySnapshot; cache: RepositorySnapshotCacheState }> {
+}): Promise<{ snapshot: CapturedRepositorySnapshot; cache: RepositorySnapshotCacheState }> {
   const result = await captureRepositorySnapshotWithCache({
     ...(input.onCacheTemperature === undefined
       ? {}

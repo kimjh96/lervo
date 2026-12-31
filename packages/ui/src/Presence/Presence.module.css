@@ -21,6 +21,18 @@
   align-self: start;
 }
 
+/* Where the space around the place moves (`SpaceAround`), leaving content lies over the new and takes
+   no room, so the height that space moves to is the new content's from the first frame. */
+.presence[data-space-around] {
+  position: relative;
+}
+
+.presence[data-space-around] > .layer[inert] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
 /* An inline place's space moves along the line, so its layers never wrap: a leaving label would
    otherwise fold to the new label's narrower width, grow a line, and push the row while it fades. */
 /* An inline place that fills its line lays out as a block, so its text can shorten with an

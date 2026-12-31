@@ -28,9 +28,11 @@ const COMMAND_QUEUE: usize = 64;
 
 mod command;
 mod renewal;
+mod unheard;
 
 pub(crate) use command::{Command, Delivery, Range, Reply};
 pub(crate) use renewal::{Followers, Left, Renewal};
+pub(crate) use unheard::Unheard;
 
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;

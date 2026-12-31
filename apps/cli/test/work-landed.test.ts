@@ -89,7 +89,7 @@ describe("what a result's merge commit landed (pli_a5c467f2)", () => {
       { commit: "f".repeat(40) },
       { commit: "--all" },
     ]);
-    expect([...read.landed]).toEqual([[merge, [approved]]]);
+    expect([...read.landed.covering]).toEqual([[merge, [approved]]]);
     expect([...read.misses]).toEqual([]);
   });
 });
@@ -107,7 +107,7 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     await commitIn(root, "more", "more.txt");
     const merge = await land();
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.get(merge)).toEqual([second, first, approved]);
+    expect(read.landed.covering.get(merge)).toEqual([second, first, approved]);
     expect([...read.misses]).toEqual([]);
   });
 
@@ -120,8 +120,8 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     const resolved = await gitIn(own, "rev-parse", "HEAD");
     const merge = await land();
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.get(merge)).toEqual([resolved]);
-    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.landed.covering.get(merge)).toEqual([resolved]);
+    expect(read.landed.covering.get(merge)).not.toContain(approved);
     expect(read.misses.get(merge)).toEqual([{ merge: resolved, code: "merge_resolved_by_hand" }]);
   });
 
@@ -134,7 +134,7 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     await gitIn(own, "commit", "-q", "--no-edit");
     const merge = await land();
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.landed.covering.get(merge)).not.toContain(approved);
     expect(read.misses.get(merge)).toEqual([
       { merge: expect.any(String), code: "merge_resolved_by_hand" },
     ]);
@@ -149,7 +149,7 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     await gitIn(own, "merge", "-q", "--no-edit", "side");
     const merge = await land();
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.landed.covering.get(merge)).not.toContain(approved);
     expect(read.misses.get(merge)).toEqual([
       { merge: expect.any(String), code: "merge_brings_other_work" },
     ]);
@@ -163,7 +163,7 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     await gitIn(root, "commit", "-q", "-am", "land, resolved by hand");
     const merge = await gitIn(root, "rev-parse", "HEAD");
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.has(merge)).toBe(false);
+    expect(read.landed.covering.has(merge)).toBe(false);
     expect(read.misses.get(merge)).toEqual([{ merge, code: "merge_resolved_by_hand" }]);
   });
 
@@ -177,7 +177,7 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     const blob = await gitIn(root, "rev-parse", `${theirs}:file.txt`);
     await unlink(resolve(root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
     const read = await landedBy(root, [{ commit: merge }]);
-    expect(read.landed.get(merge) ?? []).not.toContain(approved);
+    expect(read.landed.covering.get(merge) ?? []).not.toContain(approved);
     expect(read.misses.get(merge)).toContainEqual(
       expect.objectContaining({ code: "merge_unreadable" }),
     );
@@ -206,9 +206,9 @@ describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)
     const { approved, copy, merge } = await rebasedLanding();
     expect(copy).not.toBe(approved);
     const read = await landedBy(root, [{ commit: merge, approved: [approved] }]);
-    expect(read.landed.get(merge)).toEqual([copy, approved]);
+    expect(read.landed.covering.get(merge)).toEqual([copy, approved]);
     // Without the approved commits to compare, nothing new counts.
-    expect((await landedBy(root, [{ commit: merge }])).landed.get(merge)).toEqual([copy]);
+    expect((await landedBy(root, [{ commit: merge }])).landed.covering.get(merge)).toEqual([copy]);
   });
 
   it.each([
@@ -221,7 +221,7 @@ describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)
   ])("does not count it when the copy changes %s", async (_name, alter) => {
     const { approved, copy, merge } = await rebasedLanding(alter);
     const read = await landedBy(root, [{ commit: merge, approved: [approved] }]);
-    expect(read.landed.get(merge)).toEqual([copy]);
+    expect(read.landed.covering.get(merge)).toEqual([copy]);
   });
 });
 
@@ -231,12 +231,12 @@ describe("an approved later commit that carries the result (pli_7b9dc1e7)", () =
     const result = await commitIn(own, "A\nb\nc\n");
     const child = await commitIn(own, "A\nB\nc\n");
     const elsewhere = await commitIn(root, "elsewhere", "other.txt");
-    expect((await landedBy(root, [{ commit: result, approved: [child] }])).landed.has(result)).toBe(
-      false,
-    );
+    expect(
+      (await landedBy(root, [{ commit: result, approved: [child] }])).landed.covering.has(result),
+    ).toBe(false);
     await land();
     const read = await landedBy(root, [{ commit: result, approved: [child, elsewhere] }]);
-    expect([...read.landed]).toEqual([[result, [child]]]);
+    expect([...read.landed.covering]).toEqual([[result, [child]]]);
     expect([...read.misses]).toEqual([]);
   });
 
@@ -244,9 +244,9 @@ describe("an approved later commit that carries the result (pli_7b9dc1e7)", () =
     const result = await commitIn(own, "A\nb\nc\n");
     await land();
     const child = await commitIn(own, "A\nB\nc\n");
-    expect((await landedBy(root, [{ commit: result, approved: [child] }])).landed.has(result)).toBe(
-      false,
-    );
+    expect(
+      (await landedBy(root, [{ commit: result, approved: [child] }])).landed.covering.has(result),
+    ).toBe(false);
   });
 
   // A result commit gone from this clone, such as an old head after a force push and gc, leaves
@@ -257,7 +257,7 @@ describe("an approved later commit that carries the result (pli_7b9dc1e7)", () =
     await land();
     const missing = "f".repeat(40);
     const read = await landedBy(root, [{ commit: missing, approved: [child] }]);
-    expect([...read.landed]).toEqual([]);
+    expect([...read.landed.covering]).toEqual([]);
   });
 });
 
@@ -508,7 +508,7 @@ describe("what is asked of each result (pli_e8dcd090)", () => {
       { commit: second, approved: [later] },
     ]);
     // `later` carries `first` too, and main holds it, but nobody approved it for that result.
-    expect([...read.landed]).toEqual([
+    expect([...read.landed.covering]).toEqual([
       [first, [second]],
       [second, [later]],
     ]);
@@ -527,7 +527,7 @@ describe("what is asked of each result (pli_e8dcd090)", () => {
       { commit: result, approved: [second] },
       { commit: result, approved: [later] },
     ]);
-    expect([...read.landed]).toEqual([[result, [second, later]]]);
+    expect([...read.landed.covering]).toEqual([[result, [second, later]]]);
   });
 });
 
@@ -546,7 +546,7 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
       { commit: merge, approved: [child, elsewhere] },
       { commit: result, approved: [child, elsewhere] },
     ]);
-    expect(fresh.landed.get(result)).toEqual([child]);
+    expect(fresh.landed.covering.get(result)).toEqual([child]);
     expect(
       await landedBy(
         root,
@@ -582,8 +582,11 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
         kept,
       ),
     ).toEqual(fresh);
-    // Whether main holds the one approved commit that carries the result.
-    expect(asked).toEqual(["for-each-ref", "merge-base"]);
+    // Whether `elsewhere`, which the merge has in its history, had landed before it by a merge: where
+    // main's line enters the merge, what it was built on, and what came after `elsewhere` up to that.
+    // Then whether main holds the one approved commit carrying the result.
+    const before = ["rev-list", "rev-list", "rev-list"];
+    expect(asked).toEqual(["for-each-ref", ...before, "merge-base"]);
   });
 
   it("counts an approved commit that carries the result from the look after main took it", async () => {
@@ -592,8 +595,9 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     const before = await gitIn(root, "rev-parse", "main");
     const kept = keptJudgments();
     const covering = async () =>
-      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.get(result) ??
-      [];
+      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.covering.get(
+        result,
+      ) ?? [];
     expect(await covering()).toEqual([]);
     await land();
     expect(await covering()).toEqual([later]);
@@ -621,7 +625,7 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     await writeFile(object, bytes);
     const read = await landedBy(root, [{ commit: merge }], kept);
     expect([...read.misses]).toEqual([]);
-    expect(read.landed.get(merge)).toContain(approved);
+    expect(read.landed.covering.get(merge)).toContain(approved);
   });
 
   it("keeps no pair one main ref failed on while the other said it does not hold it (Orin, pli_c42a909c)", async () => {
@@ -637,11 +641,13 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
       args[2] === later &&
       args[3] === tip;
     expect([
-      ...(await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed,
+      ...(await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.covering,
     ]).toEqual([]);
     expect(failOnce.next).toBeNull();
     expect(
-      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.get(result),
+      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.covering.get(
+        result,
+      ),
     ).toEqual([later]);
   });
 
@@ -651,14 +657,16 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     const tip = await land();
     const kept = keptJudgments();
     expect(
-      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.get(result),
+      (await landedBy(root, [{ commit: result, approved: [later] }], kept)).landed.covering.get(
+        result,
+      ),
     ).toEqual([later]);
     // The tip stays, but Git now reads it as a commit with no parents, so main holds no `later`.
     const tree = await gitIn(root, "rev-parse", `${tip}^{tree}`);
     await gitIn(root, "replace", tip, await gitIn(root, "commit-tree", tree, "-m", "no parents"));
     expect(await gitIn(root, "rev-parse", "refs/heads/main")).toBe(tip);
     const now = await landedBy(root, [{ commit: result, approved: [later] }]);
-    expect([...now.landed]).toEqual([]);
+    expect([...now.landed.covering]).toEqual([]);
     expect(await landedBy(root, [{ commit: result, approved: [later] }], kept)).toEqual(now);
   });
 
@@ -668,7 +676,9 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     const merge = await land();
     const kept = keptJudgments();
     const landed = async () =>
-      (await landedBy(root, [{ commit: merge, approved: [approved] }], kept)).landed.get(merge);
+      (await landedBy(root, [{ commit: merge, approved: [approved] }], kept)).landed.covering.get(
+        merge,
+      );
     expect(await landed()).toContain(approved);
     await gitIn(root, "replace", "--graft", merge, first);
     expect(await landed()).toBeUndefined();
@@ -682,11 +692,11 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     const kept = keptJudgments();
     const missing = "f".repeat(40);
     expect([
-      ...(await landedBy(root, [{ commit: result, approved: [missing] }], kept)).landed,
+      ...(await landedBy(root, [{ commit: result, approved: [missing] }], kept)).landed.covering,
     ]).toEqual([]);
     asked.length = 0;
     expect([
-      ...(await landedBy(root, [{ commit: result, approved: [missing] }], kept)).landed,
+      ...(await landedBy(root, [{ commit: result, approved: [missing] }], kept)).landed.covering,
     ]).toEqual([]);
     expect(asked).toContain("merge-base");
   });

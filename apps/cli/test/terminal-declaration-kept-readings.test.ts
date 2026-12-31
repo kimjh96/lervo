@@ -24,6 +24,7 @@ const caches = [
   "document-facts",
   "author-histories",
   "document-revisions",
+  "staleness-judgments",
 ];
 
 it("keeps its readings, and names on the error output each one it could not store", async () => {
@@ -80,5 +81,9 @@ it("keeps its readings, and names on the error output each one it could not stor
     expect(unstored.stderr.split(`the ${cache} preparation cache`).length - 1).toBe(1);
   expect(unstored.stderr).toContain("The next declaration prepares it again.");
   // A cache that was named is still not stored (ADR-0838).
-  expect(await readStoppedPreparationAttention([root])).toHaveLength(caches.length);
+  // The concept files are kept once they are two seconds old, so only a slow run has some to store.
+  const waiting = await readStoppedPreparationAttention([root]);
+  const named = waiting.map(({ detail }) => detail?.split(" · ")[0]);
+  expect(named.filter((cache) => cache !== "concept-files").sort()).toEqual([...caches].sort());
+  for (const cache of named) expect(unstored.stderr).toContain(`the ${cache} preparation cache`);
 }, 120_000);

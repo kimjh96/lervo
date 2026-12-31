@@ -211,14 +211,14 @@ export async function runKnowledgeMigration(input: {
       return await runRepositoryLayoutStage({ ...stage, layout });
     }
     io = migrationDeferralOutput(io, layout, values.json ?? false);
+    const scanned = { supplementalSources, preparedScan, documentFacts: undefined };
     const plan = await createKnowledgeMigrationPlan({
       repositoryRoot,
       mode: input.mode,
       repairMode: values.rebuild === true ? "replace_unrecorded_structural_records" : "none",
       reconciliationMode:
         values["integration-head"] === true ? "integration_head_incremental" : "full",
-      supplementalSources,
-      preparedScan,
+      ...scanned,
     });
     const structuralCurrent = plan.operations.every(
       (operation) => operation.action === "unchanged",
@@ -227,8 +227,7 @@ export async function runKnowledgeMigration(input: {
       const bridge = await createKnowledgeInstructionBridgePlan({
         repositoryRoot,
         provider: "claude",
-        supplementalSources,
-        preparedScan,
+        ...scanned,
       });
       if (bridge.status !== "current") return await runInstructionBridge(stage);
     }

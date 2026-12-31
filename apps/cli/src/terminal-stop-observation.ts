@@ -1,18 +1,14 @@
 import { resolve } from "node:path";
 
-import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { openProjectStorage } from "@lervo/project-storage";
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import {
-  AGENT_MEMORY_EVENT_SCHEMA_VERSION,
-  enqueueAgentMemoryTurn,
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
   terminalTranscriptPosition,
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
-import { sha256 } from "@lervo/repository-knowledge";
 import type { EventEnvelope } from "@lervo/schemas";
 
 import {
@@ -40,8 +36,8 @@ import {
   sessionOpenTerminalTurn,
   type OpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { createdTranscriptStart } from "./transcript-own-start.js";
 import { openTurnTranscriptStart } from "./terminal-turn-start.js";
-import { memorySessionAgent } from "./memory-session-agent.js";
 import { turnFileSteps, turnLoaded, type TurnFileSteps } from "./terminal-turn-reads.js";
 import { turnQueryRuns, type TurnQueryRuns } from "./knowledge-query-answered.js";
 import {
@@ -50,11 +46,6 @@ import {
   turnKnowledgeEvidence,
   type StoppedTerminalTurn,
 } from "./terminal-observed-turn-record.js";
-
-/** A git commit ID, or null for a revision that names none, such as a content digest. */
-function commitRevision(revision: string): string | null {
-  return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision) ? revision : null;
-}
 
 /** What `Stop` recorded of the closing turn, and what its later checks read from it. */
 export interface ObservedTerminalTurn {
@@ -193,7 +184,6 @@ export async function recordObservedTerminalTurn(
     if (!recorded) return null;
     await queueSettledTurn({
       input,
-      writer: writerEventSchemaVersion(storage.writableEventSchemaVersion),
       context: { eventId: context.eventId, occurredAt: context.occurredAt },
       turnEventId,
       repositoryRevision,
@@ -261,10 +251,7 @@ async function stopTurnSteps(
   sources: readonly string[],
   changes: Promise<TurnChanges>,
 ): Promise<TurnFileSteps> {
-  const start =
-    ownMarker === null
-      ? null
-      : openTurnTranscriptStart(ownMarker, end, input.hookInput.transcriptPath);
+  const start = ownMarker === null ? null : await ownTurnStart(input, ownMarker, end);
   return await turnFileSteps({
     provider: input.provider,
     start,
@@ -278,14 +265,19 @@ async function stopTurnSteps(
   });
 }
 
-/**
- * Queues a settled turn for the resident: its skill observation, and for an agent session once the
- * writer records memory, its ADR-0693 memory capture. Both read the same transcript range; a
- * session whose launch record names no agent, such as the owner's own terminal, queues no memory.
- */
+/** Where the closing turn starts in its transcript ({@link openTurnTranscriptStart}). */
+async function ownTurnStart(
+  { provider, hookInput: { transcriptPath } }: StoppedTerminalTurn,
+  marker: OpenTerminalTurn,
+  end: TranscriptPosition | null,
+): Promise<TranscriptPosition | null> {
+  const created = await createdTranscriptStart(provider, marker, transcriptPath);
+  return openTurnTranscriptStart(provider, marker, end, transcriptPath, created);
+}
+
+/** Queues a settled turn for the resident, which observes the skills it used. */
 async function queueSettledTurn(turn: {
   input: StoppedTerminalTurn;
-  writer: number;
   context: { eventId: string; occurredAt: string };
   turnEventId: string;
   repositoryRevision: string | null;
@@ -294,11 +286,8 @@ async function queueSettledTurn(turn: {
   end: TranscriptPosition | null;
 }): Promise<void> {
   const { input, ownMarker } = turn;
-  // The transcript range and the knowledge delivery read start at this turn's own prompt only.
-  const start =
-    ownMarker === null
-      ? null
-      : openTurnTranscriptStart(ownMarker, turn.end, input.hookInput.transcriptPath);
+  // The transcript range starts at this turn's own prompt only.
+  const start = ownMarker === null ? null : await ownTurnStart(input, ownMarker, turn.end);
   await enqueueTerminalSkillTurn(input.root, {
     provider: input.provider,
     providerSessionDigest: input.coordinates.providerSessionDigest,
@@ -309,30 +298,5 @@ async function queueSettledTurn(turn: {
     start,
     end: turn.end,
     enqueuedAt: input.occurredAt,
-  });
-  if (turn.writer < AGENT_MEMORY_EVENT_SCHEMA_VERSION) return;
-  const agent = await memorySessionAgent({
-    root: input.root,
-    provider: input.provider,
-    providerSessionId: input.hookInput.providerSessionId,
-    occasion: "capture",
-    occurredAt: input.occurredAt,
-    environment: input.environment,
-  });
-  if (agent === null) return;
-  await enqueueAgentMemoryTurn(input.root, {
-    agentId: agent.agentId,
-    workspaceId: agent.conversationId,
-    provider: input.provider,
-    providerSessionDigest: input.coordinates.providerSessionDigest,
-    knowledgeSessionDigest: sha256(input.hookInput.providerSessionId),
-    contextEventId: turn.context.eventId,
-    knowledgeSeqAtPrompt: ownMarker?.knowledgeSeqAtPrompt ?? null,
-    start,
-    end: turn.end,
-    startedAt: turn.context.occurredAt,
-    enqueuedAt: input.occurredAt,
-    revisionBefore: commitRevision(input.lifecycle.repositoryChange.beforeRevision),
-    revisionAfter: commitRevision(input.lifecycle.repositoryChange.afterRevision),
   });
 }

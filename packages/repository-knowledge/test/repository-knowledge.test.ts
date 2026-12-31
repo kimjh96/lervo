@@ -100,7 +100,11 @@ describe("repository knowledge migration", () => {
     const { scan } = await scanConfiguredRepositoryKnowledge(root);
 
     const direct = await createKnowledgeMigrationPlan({ repositoryRoot: root });
-    const reused = await createKnowledgeMigrationPlan({ repositoryRoot: root, preparedScan: scan });
+    const reused = await createKnowledgeMigrationPlan({
+      repositoryRoot: root,
+      preparedScan: scan,
+      documentFacts: undefined,
+    });
     expect(reused.planId).toBe(direct.planId);
     expect(reused.operations).toEqual(direct.operations);
 
@@ -108,6 +112,7 @@ describe("repository knowledge migration", () => {
       createKnowledgeMigrationPlan({
         repositoryRoot: root,
         preparedScan: { ...scan, policyId: "policy_foreign" },
+        documentFacts: undefined,
       }),
     ).rejects.toThrow(/prepared knowledge scan project or policy differs/u);
   });

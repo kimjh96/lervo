@@ -1,12 +1,11 @@
 // How Git reads the merges behind a landed commit: a commit's parents, whether a merge is Git's own
 // merge of them, and what a head carries unchanged through the merges of the target branch.
 import { within } from "./work-default-branch.js";
+import { isGitsOwnMerge } from "./work-own-merge.js";
 import { runGit } from "./workspace-base-git.js";
 
 /** The most merges of the target branch followed back from a landed head. */
 export const MAXIMUM_MERGES = 32;
-/** How long Git may take to merge one commit again before the merge counts as unreadable. */
-const REMERGE_TIMEOUT_MS = 20_000;
 
 /** Why a merge was not counted as carrying the commit before it. */
 export type LandedMissCode =
@@ -47,25 +46,15 @@ export async function parentsOf(root: string, commit: string): Promise<string[] 
   return named === commit ? parents : null;
 }
 
-/**
- * Why a two-parent merge is not Git's own merge of its parents; null when it is. `--remerge-diff`
- * (Git 2.36) merges the parents again and lists each file whose result differs.
- */
+/** Why a two-parent merge is not Git's own merge of its parents; null when it is. */
 export async function remergeMiss(
   root: string,
   merge: string,
   judged: CallsAnswered,
 ): Promise<LandedMissCode | null> {
-  const changed = answered(
-    await runGit(
-      root,
-      ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
-      { timeout: REMERGE_TIMEOUT_MS },
-    ).catch(() => null),
-    judged,
-  );
-  if (changed === null) return "merge_unreadable";
-  return changed.trim() === "" ? null : "merge_resolved_by_hand";
+  const own = answered(await isGitsOwnMerge(root, merge), judged);
+  if (own === null) return "merge_unreadable";
+  return own ? null : "merge_resolved_by_hand";
 }
 
 /** What a head carries unchanged, itself first, and the merge that stopped the walk behind it. */

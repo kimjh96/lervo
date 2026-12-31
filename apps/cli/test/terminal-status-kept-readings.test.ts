@@ -3,8 +3,10 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
+import type { CapturedRepositorySnapshot } from "@lervo/orchestrator";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
+  createRepositoryLayoutMigrationPlan,
   inspectConfiguredDocumentNormalization,
   lintRepositoryKnowledge,
   type UnstoredPreparationCache,
@@ -23,6 +25,7 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const original = await importOriginal<typeof import("@lervo/repository-knowledge")>();
   return {
     ...original,
+    createRepositoryLayoutMigrationPlan: vi.fn(original.createRepositoryLayoutMigrationPlan),
     inspectConfiguredDocumentNormalization: vi.fn(original.inspectConfiguredDocumentNormalization),
     lintRepositoryKnowledge: vi.fn(original.lintRepositoryKnowledge),
   };
@@ -64,11 +67,10 @@ it("inspects from kept readings what an inspection that keeps nothing finds", as
     keepReadings?: (unstored: readonly UnstoredPreparationCache[]) => void,
   ) => {
     await rm(resolve(root, lifecycle), { force: true });
-    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const repository = await captureTerminalRepositorySnapshot(root);
     return inspectTerminalRepositoryKnowledge({
       root,
-      repositoryRevision: revision,
-      supplementalSources: [],
+      repository,
       keepReadings,
     });
   };
@@ -99,11 +101,10 @@ it("asks Git who changed each document only while no history is kept", async () 
   const histories = async (content: string) => {
     await writeFile(resolve(root, "main.ts"), content);
     await writeFile(calls, "");
-    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const repository = await captureTerminalRepositorySnapshot(root);
     await inspectTerminalRepositoryKnowledge({
       root,
-      repositoryRevision: revision,
-      supplementalSources: [],
+      repository,
       keepReadings: () => undefined,
     });
     return (await readFile(calls, "utf8")).split("\n").filter((call) => /\blog\b/u.test(call));
@@ -114,12 +115,11 @@ it("asks Git who changed each document only while no history is kept", async () 
 
 it("records in the background from kept readings what a whole inspection finds", async () => {
   const root = await repository();
-  const inspectWhole = async (repositoryRevision: string) => {
+  const inspectWhole = async (repository: CapturedRepositorySnapshot) => {
     await rm(resolve(root, lifecycle), { force: true });
     return inspectTerminalRepositoryKnowledge({
       root,
-      repositoryRevision,
-      supplementalSources: [],
+      repository,
     });
   };
   const unstored: UnstoredPreparationCache[] = [];
@@ -129,8 +129,9 @@ it("records in the background from kept readings what a whole inspection finds",
     ["docs/guide.md", "# Guide\n\n[Gone](missing.md) and [too](absent.md)\n"],
   ] as const) {
     await writeFile(resolve(root, path), content);
-    const { revision } = await captureTerminalRepositorySnapshot(root);
-    const whole = await inspectWhole(revision);
+    const captured = await captureTerminalRepositorySnapshot(root);
+    const { revision } = captured;
+    const whole = await inspectWhole(captured);
     await rm(resolve(root, lifecycle));
     expect(
       await recordRepositoryKnowledgeLifecycle(root, revision, (caches) =>
@@ -139,7 +140,7 @@ it("records in the background from kept readings what a whole inspection finds",
     ).toBe("recorded");
     const { issues, advisories } = (await readRecordedKnowledgeLifecycle({
       root,
-      repositoryRevision: revision,
+      repository: captured,
     }))!;
     expect({ issues, advisories }).toEqual(whole);
   }
@@ -152,11 +153,10 @@ it("judges documents by their kept facts and the stored web, and tells when the 
   const inspect = async () => {
     const unstored: UnstoredPreparationCache[] = [];
     await rm(resolve(root, lifecycle), { force: true });
-    const { revision } = await captureTerminalRepositorySnapshot(root);
+    const repository = await captureTerminalRepositorySnapshot(root);
     const found = await inspectTerminalRepositoryKnowledge({
       root,
-      repositoryRevision: revision,
-      supplementalSources: [],
+      repository,
       keepReadings: (caches) => unstored.push(...caches),
     });
     return { found, unstored };
@@ -166,12 +166,21 @@ it("judges documents by their kept facts and the stored web, and tells when the 
   await access(resolve(root, relationWeb));
   // The same findings come from the texts, only later: what each step was handed tells them apart.
   const documentFacts = expect.any(Function) as never;
+  const preparedConcepts = { concepts: [], contentHashes: expect.any(Map) as never };
   expect(vi.mocked(lintRepositoryKnowledge)).toHaveBeenLastCalledWith(
     root,
-    expect.objectContaining({ documentFacts, relationWeb: "refresh" }),
+    expect.objectContaining({ documentFacts, preparedConcepts, relationWeb: "refresh" }),
   );
   expect(vi.mocked(inspectConfiguredDocumentNormalization)).toHaveBeenLastCalledWith(
     expect.objectContaining({ documentFacts }),
+  );
+  expect(vi.mocked(createRepositoryLayoutMigrationPlan)).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      documentFacts,
+      preparedConcepts,
+      generatedPaths: expect.any(Set) as never,
+      derivations: expect.anything() as never,
+    }),
   );
 
   await rm(resolve(root, relationWeb));

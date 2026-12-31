@@ -24,10 +24,8 @@ import {
   MAXIMUM_FAILED_NORMALIZATION_TURNS,
   normalizationTurn,
 } from "../src/normalization-failed-turn.js";
-import {
-  generateNormalizationBatch,
-  normalizationGenerationBatchId,
-} from "../src/normalization-generation.js";
+import { generateNormalizationBatch } from "../src/normalization-generation.js";
+import { normalizationGenerationBatchId } from "../src/normalization-generation-budget.js";
 import { admitPendingNormalization } from "../src/normalization-pending.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { casJson } from "./convergence-parking-fixture.js";

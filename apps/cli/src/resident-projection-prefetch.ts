@@ -1,7 +1,9 @@
 import { canonicalJson } from "@lervo/repository-knowledge";
 import { repositoryHeadIdentity } from "@lervo/repository-knowledge-runtime";
 
-import { refreshCheckoutBundle, type CheckoutBundleRefresh } from "./checkout-bundle-refresh.js";
+import type { CheckoutBundleNews } from "./checkout-bundle-line.js";
+import { leftByKilledWrites, refreshCheckoutBundle } from "./checkout-bundle-refresh.js";
+import type { CapturedMoment } from "./inspected-moment.js";
 import { prefetchRepositoryHealth } from "./repository-health-prefetch.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { recordRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
@@ -34,11 +36,8 @@ const LIFECYCLE_DISCARDED_RETRY_MILLISECONDS = 10 * 60_000;
 const bundleLooks = new Map<string, { at: number; settled: string | null }>();
 /** ADR-1139: the least time between two looks at one checkout's generated knowledge. */
 const BUNDLE_LOOK_INTERVAL_MILLISECONDS = 60 * 60_000;
-/** What a look tells the resident's log; one that found the bundle current tells nothing. */
-export type TellBundleRefresh = (
-  root: string,
-  refresh: Exclude<CheckoutBundleRefresh, { status: "current" }>,
-) => void;
+/** What a look tells the resident's log; a current bundle with nothing left tells nothing. */
+export type TellBundleRefresh = (root: string, news: CheckoutBundleNews) => void;
 
 /**
  * What a commit, checkout or reset moves: HEAD, the ref it names, and packed refs. The index is
@@ -82,9 +81,9 @@ export async function prefetchResidentProjections(
 ): Promise<void> {
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
-  const { revision, failure } = await prefetchRepositoryHealth(root, movedAt);
-  await prefetchKnowledgeSnapshot(root, commit, revision);
-  await refreshGeneratedKnowledge(root, revision, keepReadings, tellBundleRefresh);
+  const { repository, failure } = await prefetchRepositoryHealth(root, movedAt);
+  await prefetchKnowledgeSnapshot(root, commit, repository.revision);
+  await refreshGeneratedKnowledge(root, repository, keepReadings, tellBundleRefresh);
   // A health step that failed after publishing is the refresh's failure, reported after the
   // snapshot step, never in place of it.
   if (failure !== null) throw failure;
@@ -120,8 +119,12 @@ function waited(at: number, wait: number, now: number): boolean {
 }
 
 /** Whether the recorded lifecycle describes an earlier state and may be inspected again now. */
-async function lifecycleRecordDue(root: string, revision: string, now: number): Promise<boolean> {
-  const recorded = await readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision });
+async function lifecycleRecordDue(
+  root: string,
+  repository: CapturedMoment,
+  now: number,
+): Promise<boolean> {
+  const recorded = await readRecordedKnowledgeLifecycle({ root, repository });
   if (recorded?.current === true) return false;
   const attempt = lifecycleAttempts.get(root);
   if (attempt !== undefined && !waited(attempt.at, attempt.wait, now)) return false;
@@ -141,13 +144,14 @@ function bundleLookDue(root: string, revision: string, now: number): boolean {
 /** The bundle first, so that the lifecycle recorded after it describes the rebuilt one. */
 async function refreshGeneratedKnowledge(
   root: string,
-  revision: string,
+  repository: CapturedMoment,
   keepReadings: KeepReadings,
   tellBundleRefresh: TellBundleRefresh,
 ): Promise<void> {
   if (scanning) return;
   const now = Date.now();
-  const lifecycleDue = await lifecycleRecordDue(root, revision, now);
+  const { revision } = repository;
+  const lifecycleDue = await lifecycleRecordDue(root, repository, now);
   const bundleDue = bundleLookDue(root, revision, now);
   if (!(lifecycleDue || bundleDue) || scanning) return;
   scanning = true;
@@ -166,12 +170,16 @@ async function lookAtBundle(
   tell: TellBundleRefresh,
 ): Promise<void> {
   const refresh = await refreshCheckoutBundle(root);
+  // After the rebuild, which deletes what killed writes left of Lervo's own.
+  const left = await leftByKilledWrites(root);
   // A failure, and the end of the owner's hold, move no revision.
   const again =
     refresh.status === "failed" ||
+    left.status === "left_unread" ||
     (refresh.status === "held" && refresh.code === "repository_owner_hold");
   bundleLooks.set(root, { at: now, settled: again ? null : revision });
   if (refresh.status !== "current") tell(root, refresh);
+  if (left.status === "left_unread" || left.folders.length > 0) tell(root, left);
 }
 
 async function recordChangedLifecycle(

@@ -126,8 +126,11 @@ export interface KnowledgeTurnToolResult {
   readonly answeredAt: string | null;
 }
 
-/** How a provider session can lose what it was told earlier. */
-export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
+/**
+ * How a provider session can lose what it was told earlier. `fork` starts a new session with the
+ * context another one ended with (ADR-1168).
+ */
+export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact" | "fork";
 
 /** A provider's reading of its tool calls for knowledge delivery. */
 export interface KnowledgeDeliveryReading {
@@ -166,6 +169,12 @@ export interface KnowledgeDeliveryReading {
    * with the same inherited variables (ADR-1099). Absent for a provider that never tells.
    */
   sessionProcess?(environment: Readonly<Record<string, string | undefined>>): string | null;
+  /**
+   * The byte offset at which the transcript at `path` holds the session's own lines, after those
+   * the provider copied from the session it continues; 0 when it copied none, and null when the
+   * transcript cannot say. Absent for a provider that copies none.
+   */
+  ownLinesStart?(path: string): Promise<number | null>;
   /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).

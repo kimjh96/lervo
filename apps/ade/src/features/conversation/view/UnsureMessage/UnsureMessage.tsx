@@ -1,13 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
-import { useResizeSpace } from "@lervo/ui";
 
 import { Notice } from "../Notice";
 import { unsureSentence } from "../notice-sentences";
 import { useToolLine } from "../ToolLinesProvider";
 import { useReadMessage } from "../whole-messages";
 import styles from "../notice-details.module.css";
-import { WholeMessage } from "../WholeMessage";
+import { useWholeMessage, WholeMessage } from "../WholeMessage";
 
 /** The height of a folded text: two lines of `type.meta`, as `.folded[data-folded]` caps it. */
 export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue">): number {
@@ -61,8 +60,8 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
   const cut = props.text.trimEnd().endsWith("…");
   const readable = read !== undefined && props.message !== undefined && cut;
   const [opened, toggle] = useToolLine(props.line);
+  const whole = useWholeMessage(readable ? read : undefined, props.message, opened);
   const [overflows, folded] = useOverflows<HTMLParagraphElement>();
-  const space = useResizeSpace<HTMLDivElement>();
   const opens = readable || overflows;
   const start = (
     <p
@@ -75,16 +74,12 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
   );
   return (
     <Notice
-      ref={space}
+      folds
       severity={unsureSentence.severity}
       opens={opens ? { opened, toggle } : undefined}
       details={
         // motion: Fixed parts
-        readable && props.message !== undefined ? (
-          <WholeMessage read={read} message={props.message} opened={opened} start={start} />
-        ) : (
-          start
-        )
+        readable ? <WholeMessage whole={whole} start={start} /> : start
       }
     >
       <FormattedMessage {...unsureSentence.message} />

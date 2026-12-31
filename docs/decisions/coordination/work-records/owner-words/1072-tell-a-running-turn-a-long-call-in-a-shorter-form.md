@@ -22,7 +22,7 @@ Two more faults stood beside it. A turn that got several results from one messag
    - the call without any of the owner's words;
    - the call in brief: who sent it, the record, what it asks, and each result with its worker, verdict, and commit.
 2. In the place of the owner's words stands a line with their records, the message's number, and whether they do not fit or were shown before. Notes that Lervo does not know or could not read a message's words stay.
-3. `lervo work list <item-id>` shows the whole text of a call the caller's running turn was told in a shorter form or given notice of. It is kept until the turn ends, then refused as `work_call_not_kept`.
+3. `lervo work list <item-id>` shows the whole text of a call the caller's running turn was told in a shorter form or given notice of, or, since pli_7c7f2b7e, was offered and not told yet. It is kept until the turn ends, then refused as `work_call_not_kept`.
 4. The first two forms tell the call: they hold all that was written for the agent and every result. The brief form is a notice. The call is told once the session reads the whole with that command, and a turn that ends before is called again after it, with all of it. A call of which not even the brief form fits stays offered.
 5. Notice is not given at once when the call would fit an answer with nothing else in it. Such a call waits up to a minute for a tool call with room to tell it.
 6. Only offers the turn knows nothing of count toward the 32. An offer that finds no place is logged as `offer=full` and is offered again at the next look.

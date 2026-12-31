@@ -231,9 +231,8 @@ describe("what a record's result is asked with (pli_e8dcd090)", () => {
   it("is what a turn end asks Git, so the approved child counts there too", async () => {
     const { work, result, approved, ledger, root } = await approvedChild("child");
     const ports = { ledger, landed: landedBy };
-    expect(await landedOf(ports, root, [ROOT, work.itemId])).toEqual(
-      new Map([[result, [approved]]]),
-    );
+    const read = await landedOf(ports, root, [ROOT, work.itemId]);
+    expect(read.covering).toEqual(new Map([[result, [approved]]]));
   });
 
   it("covers the commit given to take a result that names none", async () => {

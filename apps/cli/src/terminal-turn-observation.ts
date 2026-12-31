@@ -30,10 +30,7 @@ import {
   writePreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
 import { openTerminalTurn, sessionOpenTerminalTurn } from "./terminal-open-turns.js";
-import { carriedTurnStart } from "./terminal-turn-start.js";
-import { heldTurnUnread, stoppedTurnUnread } from "./terminal-stopped-turn-notices.js";
-import { takeHeldTurn } from "./terminal-held-turns.js";
-import { turnHasStopped } from "./terminal-stopped-turns.js";
+import { promptTurnStart } from "./terminal-prompt-turn-start.js";
 import {
   requestOpenTerminalTurnSettlement,
   settledTerminalTurnEventId,
@@ -192,12 +189,7 @@ export async function recordPreparedTerminalContext(input: {
       input.coordinates.providerSessionDigest,
       new Date(input.occurredAt),
     ).catch(() => null);
-    const turnStart = carriedTurnStart(
-      previous,
-      input.transcript,
-      previous !== null && (await stoppedBefore(input, previous.contextEventId)),
-      await heldTurnOpenedAt(input),
-    );
+    const turnStart = await promptTurnStart(previous, input);
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
     // unless a cached-base prompt ended it first, which took no snapshot (ADR-0669).
@@ -232,37 +224,6 @@ export async function recordPreparedTerminalContext(input: {
   } finally {
     if (input.storage === undefined) await storage.close();
   }
-}
-
-/**
- * Whether the first `Stop` of the turn before this prompt came. When that cannot be read, the prompt
- * starts a turn of its own, as it did before this was recorded, and the error output says so.
- */
-function stoppedBefore(
-  input: Parameters<typeof recordPreparedTerminalContext>[0],
-  contextEventId: string,
-): Promise<boolean> {
-  return turnHasStopped(input.root, contextEventId).catch((error: unknown) => {
-    input.stderr?.(`${stoppedTurnUnread(error)}\n`);
-    return true;
-  });
-}
-
-/**
- * When the turn this prompt came inside of opened, if its first `Stop` held it and it has not ended.
- * When that cannot be read, the prompt starts a turn of its own, and the error output says so.
- */
-function heldTurnOpenedAt(
-  input: Parameters<typeof recordPreparedTerminalContext>[0],
-): Promise<string | null> {
-  return takeHeldTurn(
-    input.root,
-    input.coordinates.providerSessionDigest,
-    new Date(input.occurredAt),
-  ).catch((error: unknown) => {
-    input.stderr?.(`${heldTurnUnread(error)}\n`);
-    return null;
-  });
 }
 
 /** Whether a cached-base prompt of this session ended its open turn, now recorded (ADR-0669). */

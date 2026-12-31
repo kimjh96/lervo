@@ -7,13 +7,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  acknowledgeLocalBaseMove,
   alignAndRecordLocalBase,
   alignLocalBase,
-  LOCAL_BASE_RECORD_PATH,
   nextLocalBaseRecord,
-  readLocalBaseRecord,
 } from "../src/local-base-alignment.js";
+import {
+  acknowledgeLocalBaseMove,
+  LOCAL_BASE_RECORD_PATH,
+  readLocalBaseRecord,
+} from "../src/local-base-record.js";
 import {
   commit,
   git,

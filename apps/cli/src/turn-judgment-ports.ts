@@ -36,6 +36,7 @@ import {
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import { createdTranscriptStart } from "./transcript-own-start.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 import { turnJudgmentRules } from "./turn-judgment-rules.js";
@@ -62,6 +63,8 @@ export interface TurnJudgmentStopPorts {
     agent: { agentId: string; conversationId: string },
     since: string | null,
   ): Promise<{ records: TurnPromiseWorkItem[]; through: number | null } | null>;
+  /** Where a transcript created after the marker's prompt holds the session's own lines. */
+  createdStart: typeof createdTranscriptStart;
   /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
   writtenRecords: typeof sessionWrittenRecords;
   rules: typeof turnJudgmentRules;
@@ -176,6 +179,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   instructions: agentInstructionSubjects,
   standings: (root, ruleIds, withinMs) =>
     ownerRuleStandings(root, ruleIds, standingReadsWithin(withinMs)),
+  createdStart: createdTranscriptStart,
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
     const stats = await lstat(path).catch(() => null);

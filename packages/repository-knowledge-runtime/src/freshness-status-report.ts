@@ -18,10 +18,12 @@ import {
   readFreshnessCycleState,
   type FreshnessCycleState,
 } from "./freshness-state-store.js";
+import { knowledgeStoreViewInspection } from "./knowledge-store-view-inspection.js";
+import { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 import {
-  knowledgeStoreViewInspection,
-  knowledgeStoreViewInspectionRoot,
-} from "./knowledge-store-view-inspection.js";
+  readKnowledgeStoreViewRecoveries,
+  type KnowledgeStoreViewRecoveriesRead,
+} from "./knowledge-store-view-recovery.js";
 import { documentCheckStatus, type DocumentCheckStatus } from "./maintenance-steps-status.js";
 
 const MAXIMUM_LISTED = 64;
@@ -34,10 +36,17 @@ export interface DocumentFreshnessStatusReport {
   enabled: boolean;
   /** Additive: when a turn last checked the documents, and since when that check waits. */
   check?: DocumentCheckStatus;
+  /**
+   * Additive (ADR-0716): writes that stopped part-way in the knowledge store view. Absent when the
+   * stage runs in no view.
+   */
+  viewRecoveries?: KnowledgeStoreViewRecoveriesRead;
   /** Additive (ADR-0716): the suspicion queue's health from the last observed cycle. */
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
   codeNames?: FreshnessCycleState["codeNames"];
+  /** Additive (ADR-1152): what the last cycle could not learn from history of absent paths. */
+  pathHistory?: FreshnessCycleState["pathHistory"];
   /** Additive (ADR-1070): documents never judged for their names, or why they are unknown. */
   unjudgedNames?: DocumentsUnjudgedForTheirNames;
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
@@ -91,7 +100,7 @@ export async function inspectDocumentFreshnessStatus(
 ): Promise<DocumentFreshnessStatusReport> {
   const knowledgePolicy = await loadRepositoryKnowledgePolicy(root);
   const policy = documentFreshnessPolicy(knowledgePolicy);
-  const state = await knowledgeStoreViewInspectionRoot(root);
+  const { checkoutRoot, stateRoot: state } = await knowledgeStoreViewInspection(root);
   const [candidates, holds, cycle] = await Promise.all([
     listFreshnessCandidates(state),
     listFreshnessHolds(state),
@@ -109,9 +118,17 @@ export async function inspectDocumentFreshnessStatus(
     kind: "document_freshness.status",
     enabled: policy.enabled,
     // The resident keeps its turns in the main checkout, for every linked worktree too.
-    check: await documentCheckStatus((await knowledgeStoreViewInspection(root)).checkoutRoot),
+    check: await documentCheckStatus(checkoutRoot),
+    ...(state === checkoutRoot
+      ? {}
+      : {
+          viewRecoveries: await readKnowledgeStoreViewRecoveries(
+            knowledgeStoreViewLocation(checkoutRoot),
+          ),
+        }),
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
     ...(cycle.codeNames === undefined ? {} : { codeNames: cycle.codeNames }),
+    ...(cycle.pathHistory === undefined ? {} : { pathHistory: cycle.pathHistory }),
     unjudgedNames: await documentsUnjudgedForTheirNames(root, knowledgePolicy),
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {

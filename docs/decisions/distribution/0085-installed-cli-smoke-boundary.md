@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-20
+Amended by: [ADR-0496](../operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) (`smoke:built-cli` uses an existing build and does not build the workspace)
 
 Later ADR-0087 bundles internals; ADR-0090 adds package README and metadata checks.
 

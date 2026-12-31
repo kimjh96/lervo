@@ -268,7 +268,7 @@ export type WorkLedgerEvent =
         readonly textDigest?: string;
         /**
          * When a running turn of the called agent was told the call at a tool call, instead of a
-         * turn of its own (ADR-0700). Such a call names no session: the turn was for another record.
+         * turn of its own (ADR-0700). Such a call names no session: another call started the turn.
          */
         readonly toldAt?: string;
       };
@@ -415,6 +415,11 @@ export interface WorkLedger {
   readonly actedRevision: ReadonlyMap<string, number>;
   /** By record: the revision of its last ask, whose words an open question is read by. */
   readonly askedRevision: ReadonlyMap<string, number>;
+  /**
+   * By record: the revision of its last call of any cause but `ready`. Such a call brings more than
+   * an end below the record, so taking a result never withdraws it (ADR-1127).
+   */
+  readonly otherCallRevision: ReadonlyMap<string, number>;
   /** When each record last changed; `changedSince` reads the records changed after a time. */
   readonly changedAt: IndexedMap<string>;
   /** How many results each record was given: changes from no result to one, in order. */
@@ -597,6 +602,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   causes: LayeredMap.empty(plainShape<WorkCause>()),
   actedRevision: LayeredMap.empty(plainShape<number>()),
   askedRevision: LayeredMap.empty(plainShape<number>()),
+  otherCallRevision: LayeredMap.empty(plainShape<number>()),
   changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
   resultsGiven: LayeredMap.empty(plainShape<number>()),
   resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
@@ -731,6 +737,7 @@ export function foldWorkLedger(
   const causes = derivedMap(base.causes, plainShape());
   const actedRevision = derivedMap(base.actedRevision, plainShape());
   const askedRevision = derivedMap(base.askedRevision, plainShape());
+  const otherCallRevision = derivedMap(base.otherCallRevision, plainShape());
   const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
   const resultsGiven = derivedMap(base.resultsGiven, plainShape());
   const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
@@ -802,7 +809,7 @@ export function foldWorkLedger(
     }
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
     const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
-    const standing = { answered, problemsGiven, handedFrom };
+    const standing = { answered, problemsGiven, handedFrom, otherCallRevision };
     const judged = { resultsGiven, resultOfVerdict, verdictsNaming };
     const writes = { ...fold, ...said, ...standing, ...judged };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
@@ -824,6 +831,7 @@ export function foldWorkLedger(
     causes,
     actedRevision,
     askedRevision,
+    otherCallRevision,
     changedAt,
     resultsGiven,
     resultOfVerdict,
@@ -856,6 +864,7 @@ type RecordChangeFold = {
       | "causes"
       | "actedRevision"
       | "askedRevision"
+      | "otherCallRevision"
       | "changedAt"
       | "reached"
       | "resultsGiven"
@@ -915,6 +924,8 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     ledger.problemsGiven.set(record.itemId, [...given, problem].slice(-PROBLEMS_REMEMBERED));
   }
   if (change.cause === "asked") ledger.askedRevision.set(record.itemId, record.revision);
+  if (change.cause !== "ready" && record.callRevision === record.revision)
+    ledger.otherCallRevision.set(record.itemId, record.revision);
   const at = change.occurredAt ?? record.createdAt;
   changedAt.set(record.itemId, at);
   if (current !== undefined)

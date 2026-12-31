@@ -451,15 +451,16 @@ describe("the ways the check against canon stops", () => {
     // As the governed call answers when its signal ends the provider.
     atCall(3, async () => {
       resident.abort();
-      return { status: "failed" };
+      return { status: "deferred", reason: "knowledge_cancelled", attempted: true };
     });
     const aborted = { ...context(storage), signal: resident.signal };
     expect(await check(aborted, storage)).toMatchObject({
-      calls: 3,
+      calls: 2,
       checked: 1,
       failed: 0,
       due: 2,
-      ended: "stopped",
+      ended: "deferred",
+      deferral: "knowledge_cancelled",
     });
     expect(await kept(storage)).toEqual({ judged: 1, failed: 0 });
     // The next pass asks the cut call at once: no failure delays the entry.

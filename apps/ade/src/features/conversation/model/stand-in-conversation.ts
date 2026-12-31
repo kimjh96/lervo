@@ -30,6 +30,7 @@ export class StandInConversation implements ConversationSource {
       loadingLater: false,
       latestFailure: null,
       arrived: new Set(),
+      paged: new Set(),
       error: null,
     });
   }

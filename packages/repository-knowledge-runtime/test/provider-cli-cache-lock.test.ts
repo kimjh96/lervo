@@ -4,7 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { withProviderCliCacheLock } from "../src/provider-cli-cache-lock.js";
+import { acquireSqliteFileLock } from "@lervo/sqlite-connection";
+
+import {
+  isProviderCliCacheHeld,
+  withProviderCliCacheLock,
+} from "../src/provider-cli-cache-lock.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -41,6 +46,29 @@ it("runs nothing while another process holds the lock, and runs once that proces
   }
   await withProviderCliCacheLock(directory, run);
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("waits as long as it is told for a holder, and then names what refused it", async () => {
+  const directory = await cacheDirectory();
+  const lock = resolve(directory, "cache-lock.sqlite");
+  const run = vi.fn(async () => "resolved");
+  const release = await acquireSqliteFileLock(lock);
+  const waiting = withProviderCliCacheLock(directory, run, { waitMs: 30_000 });
+  await new Promise((done) => setTimeout(done, 60));
+  expect(run).not.toHaveBeenCalled();
+  release();
+  expect(await waiting).toBe("resolved");
+
+  const releaseAgain = await acquireSqliteFileLock(lock);
+  try {
+    const refused = await withProviderCliCacheLock(directory, run, { waitMs: 60 }).catch(
+      (error: unknown) => error,
+    );
+    expect(isProviderCliCacheHeld(refused)).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    releaseAgain();
+  }
 });
 
 it("gives callers of one process their turns, also after one that failed", async () => {

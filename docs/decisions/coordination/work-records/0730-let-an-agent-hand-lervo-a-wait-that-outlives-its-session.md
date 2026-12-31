@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-05
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) ([waits](../../../specifications/knowledge/work-records/waits.md), "No agent action"), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md) ("When a session rests")
 Amended by: [ADR-1085](repeated-calls/1085-call-an-agent-again-only-for-what-is-new-to-it.md)
+Amended by: [ADR-1127](repeated-calls/1127-call-an-agent-for-a-result-beside-its-own-later-steps.md)
 Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md)
 Amended by: [ADR-1049](looks/1049-look-again-when-a-handed-programs-end-was-left-unwritten.md) (the core looks for an end its runner left unwritten)
 Amended by: [ADR-0821](../../execution/providers/resource-limits/0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md)
