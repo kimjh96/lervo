@@ -51,6 +51,7 @@ import {
   type DocumentNormalizationWorksetBinding,
 } from "./document-normalization-workset.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
+import { scanHasUnitOf } from "./scan-unit-lookup.js";
 import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
 import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
@@ -524,7 +525,7 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
       const facts = factsOf(source);
       const profile = facts === null ? null : normalizationProfile(source, facts);
       if (facts === null || profile === null) return [];
-      if (!scanUnitsBySource(scan).has(source.sourceId)) return [];
+      if (!scanHasUnitOf(scan, source)) return [];
       return [
         {
           source: source as RepositorySource & { contentHash: string },

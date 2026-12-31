@@ -1,7 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { lintRepositoryKnowledge, type LintPreparationCache } from "@lervo/repository-knowledge";
+import {
+  EvidenceWhenCited,
+  lintRepositoryKnowledge,
+  type LintPreparationCache,
+} from "@lervo/repository-knowledge";
 import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -31,11 +35,12 @@ export async function runKnowledgeLint(
     });
     json = parsed.values.json === true;
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
-    const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
     // The suite that verifies an effect reads the repository as that open transaction left it.
     const enclosing = options.insideTransaction ? enclosingKnowledgeTransaction() : null;
     const linted = await lintRepositoryKnowledge(repositoryRoot, {
-      supplementalSources,
+      evidence: new EvidenceWhenCited(repositoryRoot, () =>
+        collectLocalKnowledgeSources(repositoryRoot),
+      ),
       // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
       ...(enclosing === null
         ? { preparationCache: options.preparationCache ?? "reuse" }

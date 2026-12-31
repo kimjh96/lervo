@@ -1,4 +1,6 @@
 import {
+  addHeldIds,
+  askedIds,
   keptGroupSources,
   keptGroupUnits,
   keptScanGroup,
@@ -6,7 +8,9 @@ import {
   type KeptScanGroup,
   type KeptUnit,
 } from "./kept-scan-group.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { observedOnlySource } from "./scan-retention.js";
+import type { CitedUnits } from "./scan-unit-lookup.js";
 import { snapshotGroupOf, snapshotIdOfGroups } from "./snapshot-groups.js";
 import type {
   KeyedPreparationProjection,
@@ -22,6 +26,12 @@ const KEY_SEPARATOR = "\0";
 export interface ReplacedScanSource {
   source: RepositorySource;
   units: readonly RepositorySourceUnitIdentity[];
+}
+
+/** The sources that came to a scan or were read again, and the paths of those it no longer has. */
+export interface ScanSourceChanges {
+  placed: readonly ReplacedScanSource[];
+  gone: readonly string[];
 }
 
 interface ScanGroup {
@@ -152,12 +162,15 @@ export class KeptScanIndex {
     return versions;
   }
 
-  /** Of the asked unit versions, those the scan holds. */
-  heldVersions(asked: ReadonlySet<string>): Set<string> {
-    const held = new Set<string>();
-    if (asked.size === 0) return held;
-    for (const { unitVersionId } of this.units())
-      if (asked.has(unitVersionId)) held.add(unitVersionId);
+  /** Of what is asked, the unit versions and units the scan holds; no unit is made for it. */
+  held(asked: CitedUnits): CitedUnits {
+    const held: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
+    const versionIds = askedIds(asked.versionIds);
+    const unitIds = askedIds(asked.unitIds);
+    for (const group of this.groups.values()) {
+      addHeldIds(group.unitVersionIds, versionIds, held.versionIds);
+      addHeldIds(group.unitIds, unitIds, held.unitIds);
+    }
     return held;
   }
 
@@ -191,10 +204,30 @@ export class KeptScanIndex {
    * the groups of the given sources are read and hashed.
    */
   replacing(replacements: readonly ReplacedScanSource[]): KeptScanIndex | null {
+    if (replacements.some(({ source }) => this.source(source.path) === null)) return null;
+    return this.changed({ placed: replacements, gone: [] });
+  }
+
+  /**
+   * The index of the scan that holds each placed source, whether or not this one has a source at its
+   * path, and none at the paths that are gone; null when an id is not one `stableId` makes. Only the
+   * groups of those paths are read and hashed.
+   */
+  changed({ placed, gone }: ScanSourceChanges): KeptScanIndex | null {
     const groups = new Map(this.groups);
-    for (const [name, replaced] of byGroup(replacements, ({ source }) => source.path)) {
-      const kept = groups.get(name);
-      const group = kept === undefined ? null : replacedGroup(kept, replaced);
+    const placedByGroup = byGroup(placed, ({ source }) => source.path);
+    const goneByGroup = byGroup(gone, (path) => path);
+    for (const name of new Set([...placedByGroup.keys(), ...goneByGroup.keys()])) {
+      const parts = changedGroup(groups.get(name), {
+        placed: placedByGroup.get(name) ?? [],
+        gone: goneByGroup.get(name) ?? [],
+      });
+      // A scan has no group without a source.
+      if (parts.sources.length === 0) {
+        groups.delete(name);
+        continue;
+      }
+      const group = keptScanGroup(parts.sources, parts.units);
       if (group === null) return null;
       groups.set(name, group);
     }
@@ -202,23 +235,27 @@ export class KeptScanIndex {
   }
 }
 
-function replacedGroup(
-  kept: KeptScanGroup,
-  replacements: readonly ReplacedScanSource[],
-): KeptScanGroup | null {
-  const sources = keptGroupSources(kept);
+/** The sources and units of a group after the changes in it, each in the scan's order. */
+function changedGroup(
+  kept: KeptScanGroup | undefined,
+  { placed, gone }: ScanSourceChanges,
+): { sources: RepositorySource[]; units: KeptUnit[] } {
+  const earlier = kept === undefined ? [] : keptGroupSources(kept);
+  const left = new Set([...gone, ...placed.map(({ source }) => source.path)]);
+  const sources = [
+    ...earlier.filter(({ path }) => !left.has(path)),
+    ...placed.map(({ source }) => source),
+  ].sort(bySourcePath);
   const positions = new Map(sources.map(({ path }, position) => [path, position]));
-  const replaced = new Set<number>();
-  const added: KeptUnit[] = [];
-  for (const { source, units } of replacements) {
-    const position = positions.get(source.path);
-    if (position === undefined) return null;
-    sources[position] = source;
-    replaced.add(position);
-    added.push(...units.map((unit) => keptUnit(unit, position)));
-  }
-  const units = [...keptGroupUnits(kept)].filter(({ source }) => !replaced.has(source));
-  return keptScanGroup(sources, [...units, ...added].sort(byUnit));
+  const units = placed.flatMap(({ source, units: own }) =>
+    own.map((unit) => keptUnit(unit, positions.get(source.path)!)),
+  );
+  if (kept !== undefined)
+    for (const unit of keptGroupUnits(kept)) {
+      const { path } = earlier[unit.source]!;
+      if (!left.has(path)) units.push({ ...unit, source: positions.get(path)! });
+    }
+  return { sources, units: units.sort(byUnit) };
 }
 
 function byGroup<T>(items: readonly T[], pathOf: (item: T) => string): Map<string, T[]> {
@@ -230,6 +267,14 @@ function byGroup<T>(items: readonly T[], pathOf: (item: T) => string): Map<strin
     else members.push(item);
   }
   return groups;
+}
+
+/** The order `scanRepositoryKnowledge` gives sources. */
+export function bySourcePath(
+  left: Pick<RepositorySource, "path">,
+  right: Pick<RepositorySource, "path">,
+): number {
+  return inOneOrder(left.path, right.path);
 }
 
 /** The order `scanRepositoryKnowledge` gives units. */

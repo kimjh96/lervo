@@ -16,7 +16,7 @@ The lint result's `documentStaleness` field reports observation status (`observe
 
 ## Staleness projection
 
-Repository knowledge currency, run by the background knowledge pass and lifecycle verification, uses `evaluate_and_record` to write the rebuildable projection `.lervo/state/knowledge/document-staleness.json`. Foreground lint evaluates staleness read-only and reuses matching projections. During transaction-plan validation, lint skips staleness because stage checks compare errors only.
+Repository knowledge currency, run by the background knowledge pass and lifecycle verification, uses `evaluate_and_record` to write the rebuildable projection `.lervo/state/knowledge/document-staleness.json`. Foreground lint never writes it. Where a commit's name decides its history, lint keeps its own judgment of each document and judges only the documents that changed ([ADR-1175](../../../decisions/knowledge/maintenance/preparation/following/1175-judge-only-the-documents-that-changed-for-staleness.md)); elsewhere it reuses a matching projection. During transaction-plan validation, lint skips staleness because stage checks compare errors only.
 
 The projection key covers evaluator version, scan coverage, HEAD, UTC day, document path and content-hash set, and normalization outputs. Partial observations never replace a recorded complete projection. Older projections without explicit complete coverage are rebuilt. The projection can be rebuilt from Git history.
 

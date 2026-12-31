@@ -16,6 +16,7 @@ export type ScanWalkStep =
   | { kind: "excluded"; path: string }
   | { kind: "symbolic_link"; path: string }
   | { kind: "nested_working_tree"; absolute: string }
+  | { kind: "directory_not_entered"; path: string }
   | { kind: "file"; path: string; absolute: string; stat: ScanWalkFileStat }
   | { kind: "failure"; error: unknown };
 
@@ -32,8 +33,12 @@ export interface ScanWalk {
 }
 
 export interface ScanWalkInput {
-  /** Absolute and resolved. */
+  /** The directory the walk begins in, absolute and resolved. */
   root: string;
+  /** The repository path of `root`; the repository itself when absent. */
+  prefix?: string;
+  /** Whether the walk goes into a directory it meets; into every one when absent. */
+  enters?: (absolute: string) => boolean;
   /**
    * Where the walk reads listings and stats: what an earlier reuse check of the same attempt
    * observed is not observed again (ADR-0837).
@@ -135,7 +140,9 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
       } catch (error) {
         return [failure(error)];
       }
-      return nested ? [{ kind: "nested_working_tree", absolute }] : visit(absolute, path);
+      if (nested) return [{ kind: "nested_working_tree", absolute }];
+      if (input.enters?.(absolute) === false) return [{ kind: "directory_not_entered", path }];
+      return visit(absolute, path);
     }
     if (!entry.isFile()) return [];
     walkedFiles += 1;
@@ -156,7 +163,7 @@ async function walkInMode(input: ScanWalkInput, mode: ScanWalkMode): Promise<Sca
     return [{ kind: "file", path, absolute, stat }];
   };
 
-  const steps = await visit(input.root, "");
+  const steps = await visit(input.root, input.prefix ?? "");
   return { steps, passedFileLimit: passedFileLimit() };
 }
 

@@ -292,8 +292,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0016-local-skill-resolution-and-lock.md
 # sha256:a83c45ed2ca9da8a114e287129a6269528a2a3d530e79b35b21725d605f71a59
 /docs/decisions/execution/orchestration/0051-evidence-bound-multi-discipline-roles.md
-# sha256:57d4ba6fcc02c631da87930850eaeb66eb198f0c7f99ce4680207cfdd3672abf
-/docs/decisions/execution/orchestration/0177-bounded-execution-event-sources.md
 # sha256:a1c03080ce3a4c3eb3e37d6e2a64b4df629a9a206e6db82599d93c196c601909
 /docs/decisions/execution/orchestration/0178-content-bound-project-skill-contract-units.md
 # sha256:9b10a35d11984d1baa356d0d88984e1095843b9050c1099627477c8ea611c78f
@@ -444,8 +442,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/verification/0043-signed-policy-and-command-bound-approval.md
 # sha256:13ca13f0a246e1bbdeba5062b5684eaca0a590617ed21efdc58b04645712e256
 /docs/decisions/execution/verification/0044-signed-approval-managed-write-permit.md
-# sha256:1d1a80e8a2e3f6f69419461d2d640494cff65a5c29de894aa8f490e5bf02a394
-/docs/decisions/execution/verification/0176-bounded-verification-result-sources.md
 # sha256:3e964537dc72be7fb28dcea067fc35ff83ff874c2c28f3e439deee0c29168372
 /docs/decisions/execution/verification/0350-version-default-repository-static-verification.md
 # sha256:6a75e04f55b2dec001d669559d4fd11213c4dbc9ff7cbc01bf1953c83823bed4
@@ -2562,8 +2558,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-compilation/structural-publication/policy/preservation-boundaries.md
 # sha256:0729b3c4c5c40ed1009b77771ca6355502d0d07dbbdea4877ab001c8d503c02e
 /docs/specs/repository-knowledge-compilation/structural-publication/sources.md
-# sha256:57131c7ff134b0dbf6bbf1a629ebeaa1f8b101fe1d4b758cc167ce17b407b1f8
-/docs/specs/repository-knowledge-compilation/structural-publication/sources/discovery-and-units.md
 # sha256:e42a18543dd9ff1d00cd4044515b596ffdbda492ec2d505a859adad7066abd21
 /docs/specs/repository-knowledge-compilation/structural-publication/sources/verification-results.md
 # sha256:3042d930afc367a80e02e1e217f3b0d3915099a3531af57fb123ad8774b95ffd

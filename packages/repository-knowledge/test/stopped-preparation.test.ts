@@ -34,11 +34,16 @@ import * as sourceUnits from "../src/repository-source-units.js";
 import * as fileSource from "../src/scanner-file-source.js";
 import { settlingStoppedPreparation } from "../src/stopped-preparation.js";
 import type { PreparationCacheName } from "../src/types.js";
+import { recordMove, write } from "./followed-scan-fixture.js";
 
 // ADR-0838 item 4: a stopped preparation has no result, so what it could not store is recorded.
 
 /** Beside the caches' own folder, `indexes`. */
 const STOPPED_PREPARATION_DIRECTORY = ".lervo/state/knowledge/stopped-preparation";
+
+const PROJECT = "prj_stoppedpreparation";
+/** A document that a move is recorded for: a scan that finds it new reads the whole repository. */
+const MOVED = "docs/moved.md";
 
 const roots: string[] = [];
 const refusing = new Set<string>();
@@ -53,7 +58,7 @@ afterEach(async () => {
 async function repository() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-stopped-preparation-"));
   roots.push(root);
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_stoppedpreparation" }));
+  await applyInitPlan(await createInitPlan({ root, projectId: PROJECT }));
   await mkdir(resolve(root, "src"));
   await writeFile(resolve(root, "README.md"), "# Repository\n\nUmberstop readiness.\n");
   for (const path of CODE) await writeFile(resolve(root, path), "export const umberstop = 1;\n");
@@ -355,9 +360,10 @@ describe("what a stopped preparation could not store", () => {
 
   it("stays when a scan stops before it learns whether what is stored is enough", async () => {
     const root = await repository();
+    await recordMove(root, PROJECT, "docs/before.md", MOVED);
     await scanConfiguredKeepingFiles(root);
-    // Only a full scan reads this cache, and an added file asks for one.
-    await writeFile(resolve(root, "src/added.ts"), "export const added = 1;\n");
+    // Only a full scan reads this cache.
+    await write(root, MOVED, "# Moved\n");
     vi.setSystemTime(Date.now() + 60_000);
     await refuse(resolve(root, preparationCachePath("file-reads").replace(/cache$/u, "shards")));
     await scanConfiguredKeepingFiles(root);
@@ -374,15 +380,15 @@ describe("what a stopped preparation could not store", () => {
 
   it("is forgotten by an inspection that follows a kept scan and adds nothing to the cache", async () => {
     const root = await repository();
+    await recordMove(root, PROJECT, "docs/before.md", MOVED);
     await scanConfiguredKeepingFiles(root);
-    const added = resolve(root, "src/added.ts");
-    await writeFile(added, "export const added = 1;\n");
+    await write(root, MOVED, "# Moved\n");
     vi.setSystemTime(Date.now() + 60_000);
     await refuse(resolve(root, preparationCachePath("file-reads").replace(/cache$/u, "shards")));
     await scanConfiguredKeepingFiles(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
     // Without the file, the repository is the one that the kept scan names.
-    await rm(added);
+    await rm(resolve(root, MOVED));
     const { unstoredPreparationCaches } = await scanConfiguredKeepingFiles(root);
     expect(unstoredPreparationCaches.map(({ cache }) => cache)).toEqual(["file-reads"]);
     await accept();

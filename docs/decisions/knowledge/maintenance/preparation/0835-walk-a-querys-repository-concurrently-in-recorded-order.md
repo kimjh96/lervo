@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
 Amended by: [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (the reuse check no longer uses the thread pool)
+Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (names are ordered by the English collation, not by the locale of the process)
 Amended by: [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) (names are compared with one named collation)
 Related: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 
