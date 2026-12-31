@@ -19,13 +19,23 @@ const REPLIES = 350;
 /** What the lead said before all of them. */
 const FIRST_MESSAGE = "Lead reply 0.";
 
-/** Whether the view stands at the conversation's first message, with all the agent said read. */
+/**
+ * Whether the view stands at the conversation's first message, with all the agent said read. The
+ * scroll place alone does not tell: rows above that turn out taller than their estimates can leave
+ * it at 0 with the first message still over the view's top, until the list takes their height in.
+ */
 const atFirstMessage = (page) =>
   page.evaluate(
-    ([rows, first]) =>
-      globalThis.__mainArea.busyAgentWhole() &&
-      document.querySelector('[role="log"]').scrollTop === 0 &&
-      document.querySelector(rows)?.textContent.includes(first) === true,
+    ([rows, text]) => {
+      const log = document.querySelector('[role="log"]');
+      const first = document.querySelector(rows);
+      return (
+        globalThis.__mainArea.busyAgentWhole() &&
+        log.scrollTop === 0 &&
+        first?.textContent.includes(text) === true &&
+        first.getBoundingClientRect().top >= log.getBoundingClientRect().top
+      );
+    },
     [ROWS, FIRST_MESSAGE],
   );
 
