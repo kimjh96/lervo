@@ -120,13 +120,13 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0382-node-hosted-discord-conversation-service.md
 # sha256:f009c13e40c8649478f2fec57418a1338f7dfb6c2fcb4d6aea2cc9f5958c62b4
 /docs/decisions/coordination/conversations/0383-durable-conversation-execution-result-return.md
-# sha256:b45f3ce9d9212d30a67322d20b28610f988a49622dea04691898fb8864bbf5f0
+# sha256:89aeab5077117e94322db650ab5634795e80fef7c53046903cc793783be0d972
 /docs/decisions/coordination/conversations/0384-explicit-discord-read-and-continuation-modes.md
 # sha256:7ef2288782590e6339978da079d104b03dfabc99e114937070bc5618c8e7650e
 /docs/decisions/coordination/conversations/0385-distinct-discord-agent-identities.md
-# sha256:54b4596e1abddf0025f898ba0a5a4b9a43631b205298e9fcd4ef638c1f061f42
+# sha256:da09a694029b861522ea463f29189173a5d153cd5198cd388472f83335d1ab82
 /docs/decisions/coordination/conversations/0386-organization-teams-and-agent-identities.md
-# sha256:79e850fde53166c1e1ea6d9898d923cb99a7044e645f93b124d0f309be509e22
+# sha256:0564de3d1b0515236b7a9d3c541d0f54a12664f91c96ea65bead20feefe1eae2
 /docs/decisions/coordination/conversations/0387-terminal-conversation-response-failures.md
 # sha256:4dd786418c3120224f7aabf990f58e017a359cd4c554c16fa8431df2a0b775f3
 /docs/decisions/coordination/conversations/0388-realtime-conversation-effects-and-lifecycle.md
@@ -262,8 +262,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0628-bounded-replica-transport-and-service-completion.md
 # sha256:cf15c3debf2e560dc3a6e92740b4d4e354856b500d1639dbaa339f1cfde4d340
 /docs/decisions/distribution/0058-deterministic-bm25f-search-candidate.md
-# sha256:5744c3cfe1086935016c4f3179c0d5a1c3eb327703020397d290ee86aa0f6335
-# sha256:e268bf2cd81ca69a1f314160e2be222cf4240eb3dffc5fd13922d9d9a1ff1fb4
 # sha256:d3541650b6db1f4f23f40231e7157b2f9302dbbb91e5c7720b804e3d89694b7c
 /docs/decisions/distribution/0169-user-local-repository-registration-and-resolution.md
 # sha256:c9703569a07254b8967fd6148160e871596acead1bfda6423015c91861eec9b5
@@ -762,7 +760,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/release/packaging/0215-supported-runtime-release-portability.md
 # sha256:94e1a9828b46a78b8b77f0d125f2fd63d7014e3eb7caa6e19f627ac74a39c803
 /docs/decisions/release/packaging/0221-reviewed-cli-release-preparation.md
-# sha256:59c34622286206e8b439ba6e8e41bd468d2e2c19faf3f305d78eedeaad2b230b
 # sha256:e318aacaa7072bf43179af9ae0cc25cc1d77f2274a74bcd63078ab76dcb7f119
 /docs/decisions/release/packaging/0330-release-bound-standalone-runtime-version.md
 # sha256:8f91b74f7dd06074cc94f7734ad4717331e89eb8335ad53d89c8ab427cca5b52
