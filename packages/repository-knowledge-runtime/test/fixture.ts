@@ -69,7 +69,11 @@ export async function writeVerificationSuite(
   suite: { suiteId: string },
 ): Promise<void> {
   const view = await knowledgeStoreViewOf(repositoryRoot);
-  for (const root of view === null ? [repositoryRoot] : [view.checkoutRoot, repositoryRoot]) {
+  await writeSuiteIn([view?.checkoutRoot ?? repositoryRoot, repositoryRoot], suite);
+}
+
+async function writeSuiteIn(roots: readonly string[], suite: { suiteId: string }): Promise<void> {
+  for (const root of new Set(roots)) {
     const directory = resolve(root, ".lervo/verifications");
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, `${suite.suiteId}.yaml`), JSON.stringify(suite));
@@ -171,13 +175,18 @@ async function prepareCheckout(
   // A view holds files only: what ran in it is recorded in its checkout, as in the product.
   if (checkout !== root)
     await applyInitPlan(await createInitPlan({ root: checkout, projectId: PROJECT_ID }));
-  if (options.authorized) await authorize(root, options);
+  if (options.authorized) await authorize(checkout, root, options);
   // One file to copy instead of one for each object.
   await execute("git", ["-C", root, "repack", "-a", "-d", "-q"]);
 }
 
-/** Hires the parent agent and writes the delegation its stages run under. */
+/**
+ * Hires the parent agent and writes the delegation its stages run under. Every test file of the run
+ * copies what the first one prepared, and a file may stand in for the look-up of a view: so the
+ * suites go to the two roots given here, not to where that look-up says the view's checkout is.
+ */
 async function authorize(
+  checkout: string,
   root: string,
   { multipleSuites, parentResponsibility }: PreparedOptions,
 ): Promise<void> {
@@ -215,9 +224,9 @@ async function authorize(
       },
     ],
   };
-  await writeVerificationSuite(root, suite);
+  await writeSuiteIn([checkout, root], suite);
   const additionalSuite = { ...suite, suiteId: "knowledge.alpha" };
-  if (multipleSuites) await writeVerificationSuite(root, additionalSuite);
+  if (multipleSuites) await writeSuiteIn([checkout, root], additionalSuite);
   const plan: Omit<ConvergenceDelegation, "review"> = {
     schemaVersion: 1,
     projectId: manifest.projectId,
