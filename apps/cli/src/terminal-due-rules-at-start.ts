@@ -94,6 +94,7 @@ export async function dueRulesAtStart(input: {
       session,
       rules: { rules },
       now: input.now,
+      occasion: input.providerSessionId,
     });
     const forFiles = written === null ? [] : rulesDueFor(rules, written, []);
     const forActions = actions.reduce<RepositoryRuleSetRule[]>(

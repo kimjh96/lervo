@@ -14,10 +14,9 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
+import { withDeliveryChanges, type DeliveryChanges } from "./terminal-delivery-changes.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-  withDeliveryChanges,
-  type DeliveryChanges,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session-state.js";
 import {
@@ -30,18 +29,20 @@ export {
   emptiedKnowledgeSession,
   MAXIMUM_GOVERNING_TOLD_PATHS,
   filesLastWritten,
-  withDeliveryChanges,
-  type DeliveryChanges,
   withWrittenPaths,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
   type TerminalKnowledgeSession,
   type UnprovenWrites,
 } from "./terminal-knowledge-session-state.js";
+export { withDeliveryChanges, type DeliveryChanges } from "./terminal-delivery-changes.js";
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
-/** Bytes the file has for each mark a context keeps: about 110 for the mark, the rest for the state's other lists. */
-const BYTES_PER_MARK = 256;
+/**
+ * Bytes the file has for each mark a context keeps: about 110 for the mark, twice that for the same
+ * rule in the sets held until the last two emptyings, and the rest for the state's other lists.
+ */
+const BYTES_PER_MARK = 512;
 /**
  * The most a state's file may hold. A larger one reads as empty, so all that its context was given
  * would come again: it grows with the marks a context keeps.

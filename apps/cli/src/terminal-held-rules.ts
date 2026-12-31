@@ -12,7 +12,7 @@ export interface HeldRules {
 
 /**
  * Emptied contexts remembered while a write is unproven. Every rule of a busy session takes about
- * 7 KB of its 64 KB state, and the first call after an emptying looks, so more than one is rare.
+ * 7 KB of its 512 KB state, and the first call after an emptying looks, so more than one is rare.
  * Beyond the bound the oldest goes; its files are then checked against the next one's rules.
  */
 const MAXIMUM_HELD_BEFORE = 2;

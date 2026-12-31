@@ -22,7 +22,7 @@ The daily report could not show either case. The resident read rule deliveries f
 
 When a context empties while a write is unproven, the session's state keeps the rules it held and the time. A look gives each file its time: the later of its write time and change time. A committed file takes the earlier of that and its commit's time, and a deleted one takes its commit's. The file is checked against the rules of the first context that ended at or after that time, else against the rules held now. A file committed and then changed again is checked for both writes.
 
-At most two emptied contexts are kept, about 7 KB each of the state's 64 KB. They go when the unproven writes are accounted for.
+At most two emptied contexts are kept, about 7 KB each. They go when the unproven writes are accounted for.
 
 ### An emptied context gets the turn's rules back at its first tool call
 

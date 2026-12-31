@@ -93,8 +93,11 @@ The second version was also tried on its own files, one run each. Of `changed-pa
 A reason can hold a fault and a claim. The 95% interval of the 71.7% is 63.0% to 79.0%. The judge left none unknown; 3 reasons before and none after had no text to judge. Judging the same reasons twice moves the share by about one point.
 
 - A line no test holds, which is what the program looks for, is repeated less than in the baseline. It was already so before the program was on main, so the fall is not shown to come from it.
-- Of the 120, 94 came to an author who had run the program in the 12 hours before, on this or another branch: 71 repeated (75.5%). Of the other 26, 15 did (57.7%). Who ran it was not chosen by chance, so this shows no harm, and no help either.
+- Of the 120, 94 came to an author who had run the program in the 12 hours before, on this or another branch: 71 repeated (75.5%). Of the other 26, 15 did (57.7%). Who ran it was not chosen by chance and the groups are small, so whether the program helps or harms is unknown.
+- Repeats with an untrue claim rose from 14.0% to 24.2%, near the baseline's 22.9%. Decision 8 was meant to lower them, and nothing here shows that it did.
 - In none of the 86 repeats did the earlier lesson name the act that would have prevented it. It was the same in 192 of the 193 of the baseline. The lessons say what was wrong, not what to do.
+
+The program stays: it holds nothing up, and in each of the three changes of the first table it found at least one line that had no test. It goes when a count of at least 100 reasons after a review finds that authors who ran it repeat a line no test holds as often as those who did not.
 
 ## Consequences
 

@@ -119,7 +119,7 @@ The whole UTC day in the `lervo` project, measured by `pli_9bdb9380`. The day ra
 - Not seen: ignored files, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit or once committed.
 - Not seen either: a commit whose committer date is set before the first unproven write, because the log is read by that date, and a commit `HEAD` never was at, such as one made with `git commit-tree` and put on another branch with `git update-ref`. No record names their files.
 - Lervo looked only at the session's own checkout. [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) looks at another checkout of the project when a commit runs there.
-- A file another process wrote in the same checkout counts as the session's. Parallel hooks of one session can lose `unprovenWrites`; the commit still looks.
+- A file another process wrote in the same checkout counts as the session's. A look by a hook that runs beside a command's own can still end `unprovenWrites` before that command has written ([ADR-1167](../delivery-evidence/1167-keep-a-contexts-delivery-marks-until-it-is-emptied.md)); the commit still looks.
 - A read that writes through its own expression (`awk '{print > "f"}'`, `find -delete`) sets no unproven write. The commit sees its files.
 - A rule counted held at `Stop` may have arrived after the write. The record cannot tell for a file written through the shell.
 
