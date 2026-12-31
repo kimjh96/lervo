@@ -147,13 +147,17 @@ export function withMovedPage(
 /**
  * The window `newest`, a session's newest page, opens in place of `window`, which held the page
  * before it. Once the index has moved, each message keeps the row it had, as in `withMovedPage`.
+ * When the two share no place, that is not known, and no row of the one stands for a row of the
+ * other: the page's rows get names of their own, since an ID may name a row shown before.
  */
 export function withPageAnew(
   window: ConversationWindow,
   newest: ConversationPageMessage,
 ): ConversationWindow {
-  const stands = window.moves === undefined && keptPlaces(window, newest) !== false;
-  return stands
+  const kept = keptPlaces(window, newest);
+  if (kept === undefined)
+    return applyPage({ ...emptyWindow, moves: (window.moves ?? 0) + 1 }, newest, "latest");
+  return kept && window.moves === undefined
     ? applyPage(emptyWindow, newest, "latest")
     : withMovedPage(window, emptyWindow, newest);
 }

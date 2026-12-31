@@ -247,6 +247,34 @@ describe("a joined agent's session in the open conversation", () => {
     members.close();
   });
 
+  it("names the rows of a page that shares no place with the lane anew (Nari, pli_78c7a1bd)", async () => {
+    let items = [{ ...said, itemId: "i5", createdAtMs: 5 }];
+    const client = host(
+      () => true,
+      async () => ({ ...page, items }),
+    );
+    const members = new RoomMembers(
+      client,
+      null,
+      () => false,
+      () => false,
+    );
+    members.follow([member]);
+    await settle();
+    const row = () =>
+      useRoomStore.getState().members[member.sessionId]?.window.items.map((item) => rowOf(item));
+    const first = row();
+    // More arrived than a page holds, and then the index came back shorter by more than that.
+    for (const itemId of ["i250", "i5"]) {
+      items = [{ ...said, itemId, createdAtMs: items[0]!.createdAtMs + 200 }];
+      client.tell({ kind: "session.resync_required", sessionId: member.sessionId });
+      await settle();
+    }
+    expect(row()).toHaveLength(1);
+    expect(row()).not.toEqual(first);
+    members.close();
+  });
+
   it("keeps one lane per agent when a turn joins the agent with a new session", async () => {
     const client = host(() => true);
     const room = new RoomMembers(
