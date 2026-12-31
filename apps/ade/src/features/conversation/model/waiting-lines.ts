@@ -10,6 +10,21 @@ export type ReadersPlace = "end" | "moving" | ReadonlySet<string>;
 const NONE: ReadonlySet<string> = new Set();
 
 /**
+ * How a line went into a list that already stood: `last`, after every other line. Any other came
+ * late, between two lines. Then it `waits`, or it went in where its place was above or below the
+ * view, as the reader stood at the end, or by a jump there. `unseen` is a place that cannot be told
+ * from the view, since no row's edge is in it. A line that waited can also leave the list first
+ * (`gone`), as when the conversation is read anew.
+ */
+export type WentIn = "last" | "waits" | "above" | "below" | "end" | "jump" | "unseen" | "gone";
+
+/** One such step of a line, by its row's name. */
+export interface LineStep {
+  readonly row: string;
+  readonly went: WentIn;
+}
+
+/**
  * Holds back a line whose place lies between two lines in view while the reader is above the live
  * end. Put in, it pushed the lines being read by 78.6 to 112.6 px (pli_f4815c69). It goes in once
  * its place has left the view and the scroll rests, or the reader comes to the end (`stands`), or
@@ -33,6 +48,8 @@ export class WaitingLines {
   /** Whether the reader comes to the end next by a jump that still reads the newest page. */
   private jumpsNext = false;
   private entered: ReadonlySet<string> = NONE;
+  /** What `admit` did since it was last asked (`steps`). */
+  private done: LineStep[] = [];
 
   /**
    * Which of `rows`, by their names in the timeline's order, wait, and which have just gone in at the
@@ -59,10 +76,20 @@ export class WaitingLines {
       if (fresh.length > 0 && before !== undefined && at === before + 1) {
         const named = names(row);
         const opens = named === undefined ? [row] : [row, named];
-        if (this.isRead(opens)) for (const line of fresh) waiting.set(line, opens);
+        const read = this.isRead(opens);
+        if (read) for (const line of fresh) waiting.set(line, opens);
+        const went = read ? "waits" : this.wayIn(at);
+        for (const line of fresh)
+          if (!read || !this.waiting.has(line)) this.done.push({ row: line, went });
       }
       before = at;
       fresh = [];
+    }
+    if (before !== undefined) for (const row of fresh) this.done.push({ row, went: "last" });
+    if (this.waiting.size > 0) {
+      const here = new Set(rows);
+      for (const row of this.waiting.keys())
+        if (!here.has(row)) this.done.push({ row, went: "gone" });
     }
     const wentIn = rows.filter((row) => this.waiting.has(row) && !waiting.has(row));
     if (wentIn.length > 0)
@@ -95,6 +122,22 @@ export class WaitingLines {
     this.place = "end";
     this.jumps = true;
     return true;
+  }
+
+  /** What lines did since this was last asked, for the record of late lines. */
+  steps(): readonly LineStep[] {
+    const { done } = this;
+    if (done.length > 0) this.done = [];
+    return done;
+  }
+
+  /** How a line goes in right before the row that stood at `at`, whose edge is not in view. */
+  private wayIn(at: number): WentIn {
+    const { place } = this;
+    if (typeof place === "string") return this.jumps ? "jump" : "end";
+    const inView = this.listed.findIndex((row) => place.has(row));
+    if (inView < 0) return "unseen";
+    return at < inView ? "above" : "below";
   }
 
   /** Whether the place right before any of `rows` may be one being read. */

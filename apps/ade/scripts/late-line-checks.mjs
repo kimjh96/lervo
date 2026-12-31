@@ -222,40 +222,52 @@ const followLast = (page) =>
     [ROWS, LATE_AGENT],
   );
 
-/** What lets a line in that waits, and what the reader sees of it then. */
+/**
+ * What lets a line in that waits, what the reader sees of it then, and the way in that the record of
+ * late lines names.
+ */
 const LETS_IN = {
-  "once its place has left the view, with no row moving": async (page, told, { leavesBy }) => {
-    const fromEnd = await page
-      .locator('[role="log"]')
-      .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
-    await page.mouse.wheel(0, leavesBy ?? fromEnd - READS_NEAR_END_PX);
-    const { moved, before, after } = await followRows(page);
-    assert.ok(!before, `${told}: it went in before the scroll came to rest`);
-    assert.ok(after, `${told}: it still waits, though its place left the view`);
-    assert.ok(moved <= DOWN_TOLERANCE, `${told}: a row in view moved by ${moved} px`);
+  "once its place has left the view, with no row moving": {
+    went: ({ leavesBy }) => (leavesBy === undefined ? "above" : "below"),
+    async lets(page, told, { leavesBy }) {
+      const fromEnd = await page
+        .locator('[role="log"]')
+        .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+      await page.mouse.wheel(0, leavesBy ?? fromEnd - READS_NEAR_END_PX);
+      const { moved, before, after } = await followRows(page);
+      assert.ok(!before, `${told}: it went in before the scroll came to rest`);
+      assert.ok(after, `${told}: it still waits, though its place left the view`);
+      assert.ok(moved <= DOWN_TOLERANCE, `${told}: a row in view moved by ${moved} px`);
+    },
   },
-  "as the reader scrolls to the end, opening its space": async (page, told) => {
-    await followLast(page);
-    await page.mouse.wheel(0, 2 * READS_ABOVE_PX);
-    const { fromEnd } = await followRows(page);
-    const lastMoved = await page.evaluate(() => globalThis.__lastMoved);
-    assert.ok(lastMoved <= DOWN_TOLERANCE, `${told}: the last row moved by ${lastMoved} px`);
-    assert.ok(fromEnd <= DOWN_TOLERANCE, `${told}: the view stands ${fromEnd} px from the end`);
+  "as the reader scrolls to the end, opening its space": {
+    went: () => "end",
+    async lets(page, told) {
+      await followLast(page);
+      await page.mouse.wheel(0, 2 * READS_ABOVE_PX);
+      const { fromEnd } = await followRows(page);
+      const lastMoved = await page.evaluate(() => globalThis.__lastMoved);
+      assert.ok(lastMoved <= DOWN_TOLERANCE, `${told}: the last row moved by ${lastMoved} px`);
+      assert.ok(fromEnd <= DOWN_TOLERANCE, `${told}: the view stands ${fromEnd} px from the end`);
+    },
   },
-  "with a jump to the end, moving nothing after it": async (page, told) => {
-    await page.locator('[role="log"]').focus();
-    await page.keyboard.press("End");
-    const { moved, before, fromEnd } = await followRows(page);
-    assert.ok(before, `${told}: it was not in the frame that showed the end`);
-    assert.ok(moved <= DOWN_TOLERANCE, `${told}: a row moved by ${moved} px after the jump`);
-    assert.ok(fromEnd <= DOWN_TOLERANCE, `${told}: the view stands ${fromEnd} px from the end`);
+  "with a jump to the end, moving nothing after it": {
+    went: () => "jump",
+    async lets(page, told) {
+      await page.locator('[role="log"]').focus();
+      await page.keyboard.press("End");
+      const { moved, before, fromEnd } = await followRows(page);
+      assert.ok(before, `${told}: it was not in the frame that showed the end`);
+      assert.ok(moved <= DOWN_TOLERANCE, `${told}: a row moved by ${moved} px after the jump`);
+      assert.ok(fromEnd <= DOWN_TOLERANCE, `${told}: the view stands ${fromEnd} px from the end`);
+    },
   },
 };
 
 /** The checks of a line that waits, by name. */
 const waitingLineChecks = (theme, open) =>
   Object.entries(WAITS_AT).flatMap(([where, lands]) =>
-    Object.entries(LETS_IN).map(([when, letsIn]) => [
+    Object.entries(LETS_IN).map(([when, { went, lets }]) => [
       `a second agent's late line ${where} waits, and goes in ${when}, in ${theme}`,
       async (page) => {
         await open(page);
@@ -267,7 +279,16 @@ const waitingLineChecks = (theme, open) =>
         const told = `${theme}, ${where}`;
         assert.ok(!after && motions === 0, `${told}: it went in while its place was in view`);
         assert.equal(moved, 0, `${told}: a row in view moved by ${moved} px`);
-        await letsIn(page, told, lands);
+        const recorded = () => page.evaluate(() => globalThis.__mainArea.takeLateLines());
+        assert.deepEqual(await recorded(), [], `${told}: it was recorded before it went in`);
+        await lets(page, told, lands);
+        const record = await recorded();
+        assert.deepEqual(
+          record.map((line) => line.went),
+          [went(lands)],
+          `${told}: the record is ${JSON.stringify(record)}`,
+        );
+        assert.ok(record[0].waitedMs >= WATCHED_MS, `${told}: ${JSON.stringify(record)}`);
       },
     ]),
   );

@@ -48,7 +48,13 @@ import type { LineAgent } from "../../../src/features/conversation/model/working
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider, type JumpShown, type ViewMove } from "../../../src/ports";
+import {
+  type Adapters,
+  AdaptersProvider,
+  type JumpShown,
+  type LateLine,
+  type ViewMove,
+} from "../../../src/ports";
 import { commandModifier } from "../../../src/platform/keyboard";
 
 import { noPageScrolls } from "../page-scrolls";
@@ -133,13 +139,15 @@ const quiet: unknown = new Proxy(() => "", {
 const moves: ViewMove[] = [];
 /** The times it recorded "Jump to latest" showing. */
 const jumps: JumpShown[] = [];
+/** The late lines it recorded, for a driver to read. */
+const lateLines: LateLine[] = [];
 /** Answers as `quiet` does, but gives each of `names`, which a view follows, a way to end it. */
 const followed = (...names: readonly string[]) =>
   new Proxy(Object.fromEntries(names.map((name) => [name, () => nothing])), {
     get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
   });
 
-/** Adapters that do nothing but keep those two, and keep no scroll. */
+/** Adapters that do nothing but keep those three, and keep no scroll. */
 const ADAPTERS = new Proxy(
   {
     viewMoves: {
@@ -147,6 +155,7 @@ const ADAPTERS = new Proxy(
       jumpShown: (shown) => void jumps.push(shown),
     },
     pageScrolls: noPageScrolls,
+    lateLines: { record: (late) => void lateLines.push(...late) },
     drafts: followed("watch") as unknown as Adapters["drafts"],
     files: followed("watchDrags") as unknown as Adapters["files"],
   } satisfies Partial<Adapters> as object,
@@ -356,6 +365,8 @@ const asked = () => earlierAsked;
 const takeMoves = (): ViewMove[] => moves.splice(0);
 /** The times "Jump to latest" showed since the last call. */
 const takeJumps = (): JumpShown[] => jumps.splice(0);
+/** The late lines recorded since the last call. */
+const takeLateLines = (): LateLine[] => lateLines.splice(0);
 
 const page = {
   ...lateParts,
@@ -395,6 +406,7 @@ const page = {
   hold,
   takeMoves,
   takeJumps,
+  takeLateLines,
   commandModifier,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

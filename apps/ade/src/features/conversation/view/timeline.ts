@@ -8,6 +8,7 @@ import { type LaneItems, namedChanges, recordedSender, roomView } from "../model
 import { useRoomStore } from "../model/room-store";
 import { type ReadersPlace, WaitingLines } from "../model/waiting-lines";
 import { emptyWindow } from "../model/window";
+import { useLateLineRecord } from "./late-line-record";
 import { useLeadRows, useMemberRows } from "./window-rows";
 
 /** The lanes of a conversation that shows none of its rows yet. */
@@ -39,6 +40,7 @@ export function useTimeline(opening: boolean) {
     // Worked out again for `admitted`: `waiting` then knows of another place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead, leadAgentId, members, named, drawn, waiting, admitted]);
+  useLateLineRecord(waiting, view.lanes);
   const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
   const stands = useCallback(
     (place: ReadersPlace) => {
