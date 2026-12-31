@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (which checkouts are looked at, what a first look judges, and what the report counts), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
-Related: [ADR-0913](../../../execution/grounding/0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (the notes this reads, which now say where a call was to commit), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), [ADR-1123](1123-follow-a-break-of-committed-text-where-its-agent-went.md), pli_1448c8b201e713e183b3ea38, pli_660604cbffeebdba0fcff110
+Amends: [ADR-0968](../turn-judgment/0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (which checkouts are looked at, what a first look judges, and what the report counts), [ADR-1123](1123-follow-a-break-of-committed-text-where-its-agent-went.md) (which session keeps a checkout where a check found a break), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Related: [ADR-0913](../../../execution/grounding/0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (the notes this reads, which now say where a call was to commit), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), pli_1448c8b201e713e183b3ea38, pli_660604cbffeebdba0fcff110
 
 ## Context
 
