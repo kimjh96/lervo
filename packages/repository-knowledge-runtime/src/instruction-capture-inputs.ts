@@ -1,7 +1,6 @@
-// What one owner-turn assessment sends (ADR-0467): the instruction catalog, the preceding work,
-// open plan items, and pending owner rules. Read only once the governed call is admitted, so a
-// cycle that yields to the foreground or waits for capacity reads neither the repository nor the
-// practice state (pli_97862789).
+// What one owner-turn assessment sends (ADR-0467): the instruction catalog, open plan
+// items, and pending owner rules. Read only once the governed call is admitted, so a cycle that
+// yields to the foreground or waits for capacity does not read the repository (pli_97862789).
 import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 
 import type {
@@ -15,7 +14,6 @@ import {
   type StoreAwareInstructionCatalog,
 } from "./instruction-store-planning.js";
 import { openPlanItemsForCapture } from "./plan-ledger-capture.js";
-import { preparePracticeCapture, type PracticeCaptureAttachment } from "./practice-capture.js";
 
 const MAXIMUM_PENDING_OWNER_RULES = 16;
 
@@ -53,7 +51,6 @@ export function cycleInstructionCatalog(root: string): CycleInstructionCatalog {
 /** One turn's inputs, kept for settling the turn after its assessment. */
 export interface CaptureAssessmentInputs {
   catalog: StoreAwareInstructionCatalog;
-  practice: PracticeCaptureAttachment | null;
   openPlanItems: ReturnType<typeof openPlanItemsForCapture>;
   assessment: InstructionCaptureAssessmentInputs;
 }
@@ -65,18 +62,12 @@ export async function readCaptureAssessmentInputs(
 ): Promise<CaptureAssessmentInputs> {
   const root = context.storage.paths.repositoryRoot;
   const catalog = await cycleCatalog.read();
-  const practice = await preparePracticeCapture(context, capture).catch(() => null);
   const openPlanItems = openPlanItemsForCapture(context.storage);
   return {
     catalog,
-    practice,
     openPlanItems,
     assessment: {
-      ...(practice?.validateDisclosure === undefined
-        ? {}
-        : { validatePrecedingWork: practice.validateDisclosure }),
       request: {
-        ...(practice === null ? {} : { precedingWork: practice.data }),
         ...(await captureTurnRequest(root, capture, context.now())),
         openPlanItems,
         semanticCatalog: {

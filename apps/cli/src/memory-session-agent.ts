@@ -9,7 +9,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 
 import { lookUpSessionAgent, type SessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
-/** One private record per checkout, next to the capture queue. */
+/** One private record per checkout. */
 export const AGENT_MEMORY_UNATTRIBUTED = ".lervo/state/knowledge/agent-memory/unattributed.json";
 /**
  * How long the record of a miss stays after its last failing hook, read again or not: a day, the
@@ -19,9 +19,6 @@ export const AGENT_MEMORY_UNATTRIBUTED = ".lervo/state/knowledge/agent-memory/un
 export const AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAXIMUM_BYTES = 4096;
 
-/** What a hook that could not tell the agent left undone: a turn's capture, or a delivery. */
-export type AgentMemoryOccasion = "capture" | "delivery";
-
 export interface AgentMemoryUnattributed {
   readonly reason: "launch_records_unreadable";
   /** The first and newest such hook. */
@@ -29,8 +26,9 @@ export interface AgentMemoryUnattributed {
   readonly lastAt: string;
   /** When a hook read the records again, or null while they still do not read. */
   readonly recoveredAt: string | null;
-  /** Turns whose memory was not captured, and hook answers that carried no memory. */
+  /** Turns an earlier release did not queue. No `Stop` queues a turn since ADR-1149. */
   readonly captures: number;
+  /** Hook answers that carried no memory. */
   readonly deliveries: number;
 }
 
@@ -94,11 +92,7 @@ function writeUnattributed(root: string, record: AgentMemoryUnattributed): Promi
  * Counts one hook that could not tell the agent. A miss within a day of the last one adds to the
  * same record, recovered or not, so the owner still sees the earlier loss; a later one starts anew.
  */
-async function noteUnattributed(
-  root: string,
-  occasion: AgentMemoryOccasion,
-  at: string,
-): Promise<void> {
+async function noteUnattributed(root: string, at: string): Promise<void> {
   const read = await readAgentMemoryUnattributed(root);
   const earlier = read !== null && agentMemoryUnattributedExpired(read, new Date(at)) ? null : read;
   await writeUnattributed(root, {
@@ -106,8 +100,8 @@ async function noteUnattributed(
     firstAt: earlier?.firstAt ?? at,
     lastAt: at,
     recoveredAt: null,
-    captures: (earlier?.captures ?? 0) + (occasion === "capture" ? 1 : 0),
-    deliveries: (earlier?.deliveries ?? 0) + (occasion === "delivery" ? 1 : 0),
+    captures: earlier?.captures ?? 0,
+    deliveries: (earlier?.deliveries ?? 0) + 1,
   });
 }
 
@@ -146,7 +140,6 @@ export async function memorySessionLookup(input: {
   root: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
-  occasion: AgentMemoryOccasion;
   occurredAt: string;
   environment: NodeJS.ProcessEnv;
 }): Promise<SessionAgentLookup> {
@@ -158,7 +151,7 @@ export async function memorySessionLookup(input: {
   // A record that cannot be written loses only the count; the hook goes without memory either way.
   await (
     lookup.status === "unreadable"
-      ? noteUnattributed(input.root, input.occasion, input.occurredAt)
+      ? noteUnattributed(input.root, input.occurredAt)
       : noteReadable(input.root, input.occurredAt)
   ).catch(() => undefined);
   return lookup;
