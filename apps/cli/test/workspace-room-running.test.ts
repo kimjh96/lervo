@@ -46,7 +46,10 @@ import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspac
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
 import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
 import { hostedSessionSettingsOutdated } from "../src/hosted-session-adapters.js";
-import { hostedSessionSettingsDirectory } from "../src/hosted-session-settings.js";
+import {
+  hostedSessionSettingsDirectory,
+  settingsFileDigest,
+} from "../src/hosted-session-settings.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { worktreeOfRecord } from "../src/workspace-worktree.js";
 import { providerRan } from "./provider-ran-fixture.js";
@@ -325,6 +328,39 @@ describe("room.join for a session that runs on outdated settings (ADR-1076)", ()
       await expect(joinRoom(refused)).rejects.toMatchObject({ code: "room_resume_unavailable" });
     // A session without a file started from no settings.
     expect(await hostedSessionSettingsOutdated("claude", IDLE)).toBe(false);
+  });
+
+  it("keeps in its record what it started from until a join renews it", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const recorded = async () => {
+      const records = await agentSessionRecords(hostedLaunchRecordsPath(), workspaceId, agentId);
+      return records.find((record) => record.sessionId === working)!;
+    };
+    const path = resolve(hostedSessionSettingsDirectory(), `${working}.json`);
+    const { hooks, ...rest } = JSON.parse(await readFile(path, "utf8")) as { hooks: object };
+    const { PostToolBatch: _batch, ...earlier } = hooks as Record<string, unknown>;
+    const started = JSON.stringify({ ...rest, hooks: earlier });
+    await writeFile(path, started);
+    const first = await recorded();
+    const handlers = first.terminalHooks!.handlers!.filter(
+      (handler) => !handler.startsWith("PostToolBatch"),
+    );
+    const terminalHooks = { ...first.terminalHooks!, handlers };
+    await recordHostedLaunch(hostedLaunchRecordsPath(), { ...first, terminalHooks });
+
+    // A join that only names the running session, whose provider goes on with the file it has.
+    const names = { workspaceId, agentId, runningSessionIds: [working], carriesContinues: true };
+    await joinRoom({ ...names, instruction: "And on a 429 without the header?" });
+    expect(await recorded()).toMatchObject({
+      settingsDigest: settingsFileDigest({ content: started }),
+      terminalHooks,
+    });
+
+    await joinRoom({ ...names, renewsSessionId: working });
+    expect(await recorded()).toMatchObject({
+      settingsDigest: settingsFileDigest({ content: await readFile(path, "utf8") }),
+      terminalHooks: first.terminalHooks,
+    });
   });
 
   it("renews one that started before a release added a hook handler (ADR-1099)", async () => {

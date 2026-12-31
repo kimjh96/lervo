@@ -14,6 +14,7 @@ import {
   listedTime,
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
+import { settleLaunchSettings } from "./hosted-launch-settings.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { launchContinues, planSessionLaunch, startingPlan } from "./hosted-session-rotation.js";
@@ -21,12 +22,8 @@ import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
 } from "./hosted-transcript-removals.js";
-import {
-  hostedSessionHooks,
-  settingsFileDigest,
-  writeLaunchSettings,
-} from "./hosted-session-settings.js";
-import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
+import { hostedSessionHooks } from "./hosted-session-settings.js";
+import { hostedTerminalHooks } from "./hosted-terminal-hooks.js";
 import { mentionedAgents } from "./room-mentions.js";
 import { dropPendingStart, pendingStart, pendingStartsPath } from "./room-starts.js";
 import {
@@ -321,11 +318,13 @@ async function continueSession(
     { agentId, conversationId: workspaceId, session: { provider: adapter.provider, sessionId } },
   );
   const starts = arguments_.renewsSessionId === sessionId || !running.anywhere(sessionId);
-  if (launch.settingsFile !== null)
-    await writeLaunchSettings(launch.settingsFile, async () => !starts);
+  const settings = await settleLaunchSettings({
+    launch,
+    terminal,
+    runs: async () => !starts,
+    earlier: own,
+  });
   await writeSessionPrompt();
-  const written =
-    terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
   const preparedAt = new Date().toISOString();
   // A member's record keeps its own workspace; the lead's, and a reader's, the conversation's.
   // Only the lead's record names the participants the conversation started with.
@@ -344,7 +343,7 @@ async function continueSession(
     ...kept,
     ...(leads && participants !== undefined ? { participants } : {}),
     ...(leads && startedBy !== undefined ? { startedBy } : {}),
-    ...(written === undefined ? {} : { terminalHooks: written }),
+    ...settings,
     sessionId,
     agentId,
     ...(reads ? { access: "read" as const } : {}),
@@ -352,7 +351,6 @@ async function continueSession(
     ...(plan.context === undefined ? {} : { context: plan.context }),
     conversationMode: "native",
     argumentDigest: launchArgumentDigest(launch),
-    settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),
     preparedAt,
     // Resuming a session, as opening the conversation does, keeps the conversation's place in
     // the list, and so does the session that continues it; a new session of a joined agent is
