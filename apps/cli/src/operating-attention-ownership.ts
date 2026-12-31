@@ -82,6 +82,7 @@ export function attributeOperatingAttention(
     case "agent_memory_step_failed":
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
+    case "knowledge_lifecycle_recording_failed":
     case "owner_turn_step_failed":
     case "detached_run_record_unreadable":
     case "private_records_set_aside":
@@ -157,11 +158,8 @@ export function attributeOperatingAttention(
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
         convergenceOwnerStep(item));
       break;
-    // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
-      actor = "replica coordinator";
-      waitingSince = item.openedAt;
-      recommendation = "Save the losing side to a backup branch and apply the configured side";
+      ({ actor, waitingSince, recommendation } = replicaDivergenceStep(item));
       break;
     // ADR-0695: the sweep reports after the fact; nothing waits for the owner but its own file.
     case "conversations_cleaned":
@@ -193,6 +191,17 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
+}
+
+/** ADR-0561: the coordinator backs up the losing side and prefers the configured one itself. */
+function replicaDivergenceStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "repository_replica_divergence" }>,
+) {
+  return {
+    actor: "replica coordinator",
+    waitingSince: item.openedAt,
+    recommendation: "Save the losing side to a backup branch and apply the configured side",
+  };
 }
 
 /** What knowledge upkeep works through, except old hook files; nothing waits on the owner. */

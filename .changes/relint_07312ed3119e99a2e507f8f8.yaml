@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_07312ed3119e99a2e507f8f8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Attention shows why the resident could not record the knowledge lifecycle, and a knowledge write whose journal recovery could not read is refused before it changes a file."

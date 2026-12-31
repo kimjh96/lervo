@@ -16,6 +16,7 @@ import {
 } from "@lervo/orchestrator";
 
 import { inspectedMoment, type InspectedMoment } from "./inspected-moment.js";
+import { detachedRunFailureCode } from "@lervo/repository-knowledge-runtime";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import {
   inspectionHistory,
@@ -36,6 +37,7 @@ import {
   type RecordedKnowledgeLifecycle,
   type TerminalKnowledgeLifecycleCacheEntry,
 } from "./terminal-knowledge-lifecycle-cache.js";
+import { failureIdentity } from "./work-save-failures.js";
 
 type LifecycleIssue = TerminalLifecycleInspection["issues"][number];
 
@@ -78,9 +80,26 @@ export async function readRecordedTerminalRepositoryKnowledge(
 
 /**
  * What became of one background recording: `repository_changed` when the files moved on while it
- * ran, put back or not, so its result describes no single state, and `not_recorded` for any other failure.
+ * ran, put back or not, so its result describes no single state, and `not_recorded` for any other
+ * failure, with the fixed code of why first in `code`.
  */
-type KnowledgeLifecycleRecording = "recorded" | "repository_changed" | "not_recorded";
+export type KnowledgeLifecycleRecording =
+  | { readonly status: "recorded" }
+  | { readonly status: "repository_changed" }
+  | { readonly status: "not_recorded"; readonly code: string };
+
+const RECORDED: KnowledgeLifecycleRecording = { status: "recorded" };
+const REPOSITORY_CHANGED: KnowledgeLifecycleRecording = { status: "repository_changed" };
+
+/** An error that names its own place leads with it, since its code alone does not tell places apart. */
+function notRecorded(error: unknown): KnowledgeLifecycleRecording {
+  const why = detachedRunFailureCode(error);
+  const { code } = failureIdentity(error);
+  return {
+    status: "not_recorded",
+    code: code === null || why.includes(code) ? why : `${code}: ${why}`,
+  };
+}
 
 /**
  * Records the lifecycle of the repository's present bytes for the readers above. The resident runs
@@ -94,20 +113,20 @@ export async function recordRepositoryKnowledgeLifecycle(
   keepReadings: KeepReadings,
 ): Promise<KnowledgeLifecycleRecording> {
   const repository = await present(root);
-  if (typeof repository === "string") return repository;
-  if (repository.revision !== repositoryRevision) return "repository_changed";
+  if ("status" in repository) return repository;
+  if (repository.revision !== repositoryRevision) return REPOSITORY_CHANGED;
   const input = { root, repository, keepReadings };
-  return (await inspectAndRecord(input, await settledMoment(input))).recording;
+  return settledMoment(input)
+    .then((moment) => inspectAndRecord(input, moment))
+    .then(({ recording }) => recording, notRecorded);
 }
 
 /** The repository now, or why nothing can be recorded for it. */
-function present(
-  root: string,
-): Promise<CapturedRepositorySnapshot | Exclude<KnowledgeLifecycleRecording, "recorded">> {
+function present(root: string): Promise<CapturedRepositorySnapshot | KnowledgeLifecycleRecording> {
   return captureTerminalRepositorySnapshot(root).catch((error: unknown) =>
     error instanceof RepositorySnapshotError && MOVED_WHILE_CAPTURED.has(error.fault)
-      ? "repository_changed"
-      : "not_recorded",
+      ? REPOSITORY_CHANGED
+      : notRecorded(error),
   );
 }
 
@@ -137,18 +156,21 @@ async function readOnlyTheRevision(
   },
 ): Promise<KnowledgeLifecycleRecording> {
   const now = await present(root);
-  if (typeof now === "string") return now;
-  if (!sameRepositoryMoment(repository, now)) return "repository_changed";
-  const { digest } = (await inspectedMoment(root, now)).unrevisedInputs;
-  if (digest === null || moment.unrevisedInputs.digest === null) return "not_recorded";
-  if (digest !== moment.unrevisedInputs.digest) return "repository_changed";
+  if ("status" in now) return now;
+  if (!sameRepositoryMoment(repository, now)) return REPOSITORY_CHANGED;
+  const before = moment.unrevisedInputs;
+  const after = (await inspectedMoment(root, now)).unrevisedInputs;
+  if (before.digest === null) return notRecorded(before.error);
+  if (after.digest === null) return notRecorded(after.error);
+  if (after.digest !== before.digest) return REPOSITORY_CHANGED;
   const others = (scan?.sources ?? []).filter(
     ({ path, origin }) => origin === undefined && !Object.hasOwn(repository.files, path),
   );
   // The capture leaves out paths that a scan may read, so these files are looked at themselves.
   const looks = await Promise.all(others.map((source) => lookedAt(root, source)));
-  if (looks.includes("moved")) return "repository_changed";
-  return looks.includes("unseen") ? "not_recorded" : "recorded";
+  if (looks.includes("moved")) return REPOSITORY_CHANGED;
+  const unseen = looks.find((look) => typeof look === "object");
+  return unseen === undefined ? RECORDED : notRecorded(unseen.unseen);
 }
 
 /** Lifecycle gates only; drift advisories never block a turn, declaration, or checkpoint. */
@@ -179,12 +201,12 @@ export async function inspectTerminalRepositoryKnowledge(
 
 /**
  * Whether a file still holds what the scan read of it. Without a hash only its path and size, or
- * that it is no text, decided it. `unseen` when the look itself failed, which says nothing.
+ * that it is no text, decided it. `unseen` holds why the look itself failed, which says nothing.
  */
 async function lookedAt(
   root: string,
   { path, contentHash }: InspectionScan["sources"][number],
-): Promise<"same" | "moved" | "unseen"> {
+): Promise<"same" | "moved" | { unseen: unknown }> {
   const file = resolve(root, path);
   try {
     if (contentHash === null) await lstat(file);
@@ -192,7 +214,7 @@ async function lookedAt(
     return "same";
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    return code === "ENOENT" || code === "ENOTDIR" ? "moved" : "unseen";
+    return code === "ENOENT" || code === "ENOTDIR" ? "moved" : { unseen: error };
   }
 }
 
@@ -218,8 +240,12 @@ async function inspectAndRecord(
   const { root, repository, keepReadings } = input;
   const { moment } = recordedFor;
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(recordedFor);
-  if (cached !== null) return { entry: cached, recording: "recorded" };
-  const reading = await inspectionScan(input).catch(() => undefined);
+  if (cached !== null) return { entry: cached, recording: RECORDED };
+  const { reading, unread } = await inspectionScan(input).then(
+    (scanned) => ({ reading: scanned, unread: null }),
+    // The steps scan for themselves then; what they find answers the caller and is not recorded.
+    (error: unknown) => ({ reading: undefined, unread: notRecorded(error) }),
+  );
   const preparedScan = reading?.scan;
   const [structuralIssues, { holdsUntil, ...validationIssues }] = await inspectionHistory(
     input,
@@ -244,20 +270,22 @@ async function inspectAndRecord(
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
   let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
-  if (recording === "recorded") {
-    const complete =
-      preparedScan !== undefined &&
-      !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code));
-    recording = complete ? await store({ ...recordedFor, ...entry, holdsUntil }) : "not_recorded";
-  }
+  if (recording.status === "recorded")
+    recording =
+      unread ?? unfinishedStep(issues) ?? (await store({ ...recordedFor, ...entry, holdsUntil }));
   return { entry, recording };
+}
+
+/** Why an inspection with a failed step is not recorded; null when every step finished. */
+function unfinishedStep(issues: readonly LifecycleIssue[]): KnowledgeLifecycleRecording | null {
+  const failed = issues.find(({ code }) => TRANSIENT_INSPECTION_FAILURES.has(code));
+  if (failed === undefined) return null;
+  const why = failed.detail ?? failed.cause?.code ?? failed.cause?.errorName ?? "unknown";
+  return { status: "not_recorded", code: `${failed.code}: ${why}` };
 }
 
 function store(
   entry: Parameters<typeof writeTerminalKnowledgeLifecycleCache>[0],
 ): Promise<KnowledgeLifecycleRecording> {
-  return writeTerminalKnowledgeLifecycleCache(entry).then(
-    () => "recorded",
-    () => "not_recorded",
-  );
+  return writeTerminalKnowledgeLifecycleCache(entry).then(() => RECORDED, notRecorded);
 }

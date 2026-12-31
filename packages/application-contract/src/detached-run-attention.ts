@@ -10,7 +10,8 @@ export interface DetachedRunRecordUnreadableAttentionItemV1 extends OperatingAtt
   kind: "detached_run_record_unreadable";
   state: "observed";
   /** The worker that keeps the record. */
-  worker: "knowledge_observer" | "turn_settlement" | "owner_turn_work";
+  worker:
+    "knowledge_observer" | "turn_settlement" | "owner_turn_work" | "knowledge_lifecycle_recording";
   /** The record, relative to the evidence root. */
   path: string;
   /**

@@ -75,6 +75,14 @@
     "defaultMessage": "Lervo could not read {path}, so how many deliveries its hooks left unfinished is unknown. The next one a hook leaves starts the file over.",
     "description": "The same line when the file that counts them cannot be read."
   },
+  "attention.lifecycleRecording.instruction": {
+    "defaultMessage": "Lervo could not record the knowledge lifecycle: {failures, plural, one {# recording} other {# recordings}} failed since {firstAt}, the latest at {lastAt} with {code}. Until one is kept, attention shows the last recorded lifecycle with its time, or inspects the repository itself when none was ever recorded.",
+    "description": "Explains why the background recording of the state of a repository's knowledge was not kept. code is a fixed failure code and what it says; firstAt and lastAt are ISO times."
+  },
+  "attention.lifecycleRecording.next": {
+    "defaultMessage": "Remove the cause the code names; the resident records again at its first refresh an hour after the latest try",
+    "description": "Next step when the background recording of the state of a repository's knowledge was not kept."
+  },
   "attention.linkedWorktreeHooks.instruction": {
     "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether the hooks of one need a repair is unknown.} other {{interrupted, plural, =0 {} one {A write of Lervo was cut off in one linked worktree, and its hooks are stale or blocked, so its sessions can miss the owner''s rules. } other {A write of Lervo was cut off in {interrupted} linked worktrees, and their hooks are stale or blocked, so their sessions can miss the owner''s rules. }}{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hooks of one linked worktree, or whether a write was cut off there. } other {Lervo could not read the hooks of {unreadable} linked worktrees, or whether a write was cut off there. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
     "description": "Explains the attention item about linked Git worktrees whose hooks need a repair. listing is unlisted when Git could not list the worktrees; interrupted, outdated and unreadable are counts."
@@ -566,6 +574,10 @@
   "records.none": {
     "defaultMessage": "There is no Lervo event store in this folder, and reading makes none.",
     "description": "A command that reads Lervo's records was run in a folder that has no event store. Whether there ever was one is not known."
+  },
+  "resident.lifecycleRecording.unkept": {
+    "defaultMessage": "knowledge_lifecycle_recording_unkept: Lervo could not keep what came of recording the knowledge lifecycle: {why}. The repository is {root}.",
+    "description": "Line in the resident's log. why is the failure of the write, then in brackets what came of the recording: a failure code, or recorded. root is an absolute path."
   },
   "residentJudgment.slow": {
     "defaultMessage": "resident_judgment_slow: The process that checks lessons and decisions was asked about {repository} {minutes} min ago and has not answered{waiting, plural, =0 {} one {; # more request waits} other {; # more requests wait}}. The checks go on when it answers; a restart of the knowledge resident starts a new process.",

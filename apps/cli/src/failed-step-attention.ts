@@ -3,6 +3,7 @@ import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { captureSourceStep } from "./capture-source-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
+import { knowledgeLifecycleRecordingStep } from "./knowledge-lifecycle-recording-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import { ownerTurnStepStep } from "./owner-turn-step-attention.js";
 import { privateRecordStep } from "./private-record-attention.js";
@@ -16,6 +17,7 @@ type FailedStepItem = Extract<
       | "agent_memory_step_failed"
       | "knowledge_observer_failed"
       | "turn_settlement_failed"
+      | "knowledge_lifecycle_recording_failed"
       | "owner_turn_step_failed"
       | "detached_run_record_unreadable"
       | "private_records_set_aside"
@@ -38,6 +40,8 @@ export function failedStep(item: FailedStepItem) {
       return knowledgeObserverStep(item);
     case "turn_settlement_failed":
       return turnSettlementStep(item);
+    case "knowledge_lifecycle_recording_failed":
+      return knowledgeLifecycleRecordingStep(item);
     case "owner_turn_step_failed":
       return ownerTurnStepStep(item);
     case "detached_run_record_unreadable":

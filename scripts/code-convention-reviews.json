@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:f24fe39d4fe1f934d6ea2a4c5a12497db68ef1f7fb8766803227af95424ef452",
+      "contentHash": "sha256:9b622cbee246ce46b20fb075efce3d30cad406ea06f5cae7dce1f6732ee4f4fe",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:c7edbe0f92d8f82298c004834d2999516b2c4e62eb97a42888a39e7c6be41052",
+      "contentHash": "sha256:c3c9adac1aee46afa323ff8748ed52f436496c35b2eba9ca0c5284d93b614d12",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -179,7 +179,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:7d0325ae26e6661731b0679981de03a653bb0ef2a2d7e07a53009132eb3bb792",
+      "contentHash": "sha256:d02b334b183754e5d027c0de9aef00bb8c0778c77d287a4fdf37be600551717e",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots inputs before its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, tells the caller, and names saves its rollback left. The caller interprets receipts; no provider or artifact policy enters it.",
       "disposition": "cohesive"

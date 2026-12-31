@@ -34,6 +34,13 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.hookDelivery.summary": { count: 2, causes: "c", countedFrom: "t" },
   "attention.hookDelivery.summaryUnknown": {},
   "attention.hookDelivery.unreadable": { path: "p" },
+  "attention.lifecycleRecording.instruction": {
+    failures: 2,
+    firstAt: "t",
+    lastAt: "u",
+    code: "c",
+  },
+  "attention.lifecycleRecording.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",
     interrupted: 1,
@@ -281,6 +288,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
+  "resident.lifecycleRecording.unkept": { root: "/r", why: "w" },
   "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },

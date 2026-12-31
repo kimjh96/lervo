@@ -29,6 +29,7 @@ import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
+import { knowledgeLifecycleRecordingFailures } from "./knowledge-lifecycle-recording-failures.js";
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { readUncheckedTurns } from "./unchecked-turn-record.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
@@ -165,6 +166,7 @@ async function readBackgroundStepAttention(
     setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    lifecycleRecordingFailures,
     ownerTurnStepFailures,
     uncheckedTurns,
   ] = await Promise.all([
@@ -176,6 +178,7 @@ async function readBackgroundStepAttention(
       .catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+    knowledgeLifecycleRecordingFailures.read(repositoryRoot).catch(() => null),
     readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
     readUncheckedTurns(repositoryRoot, observedAt),
   ]);
@@ -185,6 +188,7 @@ async function readBackgroundStepAttention(
     setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    lifecycleRecordingFailures,
     ownerTurnStepFailures,
     uncheckedTurns,
   };

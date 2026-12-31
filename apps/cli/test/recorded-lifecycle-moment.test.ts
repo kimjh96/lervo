@@ -84,9 +84,9 @@ async function firstShardFile(root: string, shards: string): Promise<string> {
 
 async function record(root: string): Promise<void> {
   const { revision } = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
-    "recorded",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toEqual({
+    status: "recorded",
+  });
 }
 
 /** Whether a report, the exact read of a command, and the end of a declared turn take the entry. */
@@ -227,7 +227,7 @@ it("records nothing when the generated knowledge was written during the inspecti
     first = false;
   });
   expect(first).toBe(false);
-  expect(outcome).toBe("repository_changed");
+  expect(outcome).toEqual({ status: "repository_changed" });
 });
 
 it("does not record for generated knowledge that cannot be looked at", async () => {

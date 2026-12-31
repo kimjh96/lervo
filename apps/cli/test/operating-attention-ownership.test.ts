@@ -291,6 +291,18 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       failures: 2,
     },
+    knowledge_lifecycle_recording_failed: {
+      ...base,
+      kind: "knowledge_lifecycle_recording_failed",
+      state: "observed",
+      itemId: "knowledge_lifecycle_recording_failed:recording",
+      step: "recording",
+      code: "knowledge_source_limit_exceeded",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
     owner_turn_step_failed: {
       ...base,
       kind: "owner_turn_step_failed",
@@ -941,6 +953,8 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_observer_failed", "knowledge observer", false],
     // pli_47954897: the next hook that queues a request runs the settlement again; nobody waits.
     ["turn_settlement_failed", "turn settlement worker", false],
+    // pli_42d80b6b: the resident records again after an hour; nobody waits on it.
+    ["knowledge_lifecycle_recording_failed", "knowledge resident", false],
     // pli_3f687473: the next cycle runs the step again; nobody waits on it.
     ["owner_turn_step_failed", "knowledge resident", false],
     ["detached_run_record_unreadable", "turn settlement worker", false],

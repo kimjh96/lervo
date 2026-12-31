@@ -6,6 +6,7 @@ import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.j
 import type { LinkedWorktreeHooksOutdatedAttentionItemV1 } from "./linked-worktree-hook-attention.js";
 import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
 import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
+import type { KnowledgeLifecycleRecordingFailedAttentionItemV1 } from "./knowledge-lifecycle-recording-attention.js";
 import type { OwnerTurnStepFailedAttentionItemV1 } from "./owner-turn-step-attention.js";
 import type {
   TurnLeftUncheckedAttentionItemV1,
@@ -545,6 +546,7 @@ export type OperatingAttentionItemV1 =
   | AgentMemoryStepFailedAttentionItemV1
   | KnowledgeObserverFailedAttentionItemV1
   | TurnSettlementFailedAttentionItemV1
+  | KnowledgeLifecycleRecordingFailedAttentionItemV1
   | OwnerTurnStepFailedAttentionItemV1
   | TurnLeftUncheckedAttentionItemV1
   | UncheckedTurnsUnreadableAttentionItemV1

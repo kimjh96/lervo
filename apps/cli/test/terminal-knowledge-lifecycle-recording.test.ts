@@ -40,15 +40,15 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   await writeFile(resolve(root, "changed.md"), "# Changed\n\nWhile the inspection ran.\n");
 
   // The revision the refresh captured is no longer the repository's: nothing is kept.
-  expect(await recordRepositoryKnowledgeLifecycle(root, before.revision, () => undefined)).toBe(
-    "repository_changed",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, before.revision, () => undefined)).toEqual({
+    status: "repository_changed",
+  });
   expect(await readRecordedKnowledgeLifecycle({ root, repository: before })).toBeNull();
 
   const after = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, after.revision, () => undefined)).toBe(
-    "recorded",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, after.revision, () => undefined)).toEqual({
+    status: "recorded",
+  });
   expect(await readRecordedKnowledgeLifecycle({ root, repository: after })).toMatchObject({
     current: true,
   });
@@ -107,7 +107,7 @@ it.each([
       first = false;
     });
     // Not "not_recorded", after which the resident waits an hour before it tries again.
-    expect(outcome).toBe("repository_changed");
+    expect(outcome).toEqual({ status: "repository_changed" });
     expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
   },
 );
@@ -130,7 +130,10 @@ it("does not call a file changed that it could not look at", async () => {
   const { revision } = await captureTerminalRepositorySnapshot(root);
   try {
     const close = () => chmodSync(folder, 0o000);
-    expect(await recordRepositoryKnowledgeLifecycle(root, revision, close)).toBe("not_recorded");
+    expect(await recordRepositoryKnowledgeLifecycle(root, revision, close)).toMatchObject({
+      status: "not_recorded",
+      code: expect.stringContaining("EACCES") as string,
+    });
   } finally {
     chmodSync(folder, 0o700);
   }
@@ -141,9 +144,9 @@ it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", 
   await writeClaimOnMissingUnit(root);
   const repository = await captureTerminalRepositorySnapshot(root);
   const { revision } = repository;
-  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
-    "recorded",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toEqual({
+    status: "recorded",
+  });
   const { issues } = (await readRecordedKnowledgeLifecycle({ root, repository }))!;
   expect(await gates(root)).toEqual({ issues, inspected: false });
 });
@@ -152,7 +155,7 @@ it("inspects again once a verdict on a document's place has arrived (ADR-1177)",
   const root = await inspectedRepository();
   const { revision } = await captureTerminalRepositorySnapshot(root);
   const record = () => recordRepositoryKnowledgeLifecycle(root, revision, () => undefined);
-  expect(await record()).toBe("recorded");
+  expect(await record()).toEqual({ status: "recorded" });
   const before = await gates(root);
   expect(before.inspected).toBe(false);
   expect(before.issues.map(({ code }) => code)).not.toContain("repository_layout_review_required");
@@ -176,7 +179,7 @@ it("records nothing that a verdict arrived during (ADR-1177)", async () => {
     if (first) writeState(root, documentRouteClassificationStatePath, "{}");
     first = false;
   });
-  expect(outcome).toBe("repository_changed");
+  expect(outcome).toEqual({ status: "repository_changed" });
 });
 
 /** The gates of a declared turn's end, and whether they were inspected for it. */
