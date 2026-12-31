@@ -148,7 +148,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
 # sha256:ee31156d11db089566107965aefedac4798debea5bd19665f0a3b6a099a2d80d
 /docs/decisions/coordination/conversations/0419-preserve-human-focus-and-real-agent-authorship.md
-# sha256:01eef458d0fe1372fe9fd6ebf946c6fbe5891c681157bb3b5f0335f6803142e5
+# sha256:f96d3f260705f9fa9f435cb52ef577e52c620dbc69c2fad738f1c74ea1096ca7
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
 # sha256:ffddfca481a01fdb9671833520f49d36b52464040334cccdc74f56445878ec45
 /docs/decisions/coordination/conversations/agent-organization/0420-bound-agent-conversation-and-deliberation-routes.md
