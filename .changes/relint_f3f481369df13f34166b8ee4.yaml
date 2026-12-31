@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f3f481369df13f34166b8ee4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Close a document question that was already answered from its own receipt, without asking a model, when the kept answer was lost"

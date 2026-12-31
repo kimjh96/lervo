@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d4e7a2e8094f5f9a5e7c1747"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Take none:<value> as the origin of new work only for the work whose refusal showed it, so the owner's messages are shown again for each other work given with none"
