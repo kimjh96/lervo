@@ -1,7 +1,6 @@
 // `room.join` continues the session of an agent that runs, when the session host names it
 // (Lervo ADE rooms, "Several sessions of one agent"), and what a repeated join does.
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -59,11 +58,21 @@ import {
   readForeignWorktrees,
 } from "../src/workspace-worktree-attention.js";
 
+// The sessions whose providers run, by the process table a test decides. The host's own table would
+// make a test wait on `ps`, which a busy machine can hold past its time limit (pli_bb93919f).
+const host = vi.hoisted(() => ({ running: [] as string[] }));
+vi.mock("../src/host-process-observation.js", async (original) => ({
+  ...(await original<typeof import("../src/host-process-observation.js")>()),
+  readHostProcessTable: async () =>
+    [`${process.pid} vitest`, ...host.running.map((id) => `1 provider ${id}`)].join("\n"),
+}));
+
 const execute = promisify(execFile);
 const roots: string[] = [];
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  host.running = [];
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -380,18 +389,11 @@ describe("room.join for a session that runs on outdated settings (ADR-1076)", ()
     const { sessionId, agentId } = lead!;
     const { recorded, earlier, planned } = await startedEarlier(workspaceId, agentId!, sessionId);
 
-    // A process that names the session, as its provider's does.
-    const waits = ["-e", "setInterval(() => {}, 1000)", sessionId];
-    const provider = spawn(process.execPath, waits, { stdio: "ignore" });
-    const ended = once(provider, "exit");
-    try {
-      expect((await openWorkspace(workspaceId)).sessionId).toBe(sessionId);
-      expect(await recorded()).toMatchObject(earlier);
-    } finally {
-      provider.kill();
-      await ended;
-    }
+    host.running = [sessionId];
+    expect((await openWorkspace(workspaceId)).sessionId).toBe(sessionId);
+    expect(await recorded()).toMatchObject(earlier);
 
+    host.running = [];
     await openWorkspace(workspaceId);
     expect(await recorded()).toMatchObject(await planned());
   });
