@@ -29,9 +29,10 @@ So on a busy Mac the fallback was the usual answer, and nothing said so. A long-
 
 ## Consequences
 
-- A lookup competes with the owner's work for about 1.5 to 2 seconds. A repository that selects a CLI asks at most every ten minutes (ADR-1009), and a verification asks once per run.
+- A lookup competes with the owner's work for about 1.5 to 2 seconds. A repository that selects a CLI asks at most every ten minutes, or every 60 seconds while the interactive shell does not answer (ADR-1009). A verification asks once per run.
 - Background calls of every repository wait behind this lookup (ADR-0536), so they wait less.
 - A startup file that never answers without a terminal costs a long-lived caller the interactive limit every five minutes instead of once.
+- A program that a startup file sends to a session of its own outlives the limit, as before. It no longer keeps the answer waiting when it holds the output open: at the limit the lookup stops reading and says `timed_out` (`packages/repository-knowledge-runtime/src/provider-cli-command.ts`).
 - A shell that is too slow even so still gives the shorter `PATH`, and a suite may still fail for it. The line then names the reason.
 
 ## Rejected alternatives
