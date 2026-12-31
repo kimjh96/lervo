@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_be785d4948c04f88e7db0374"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Reading a few lines above the end of a conversation, you keep your place when another agent's first message arrives. The view no longer goes to the newest message by itself."

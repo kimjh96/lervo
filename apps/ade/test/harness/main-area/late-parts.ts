@@ -1,11 +1,13 @@
 // What a conversation can learn after its rows were read: who its speakers are, and what its session
-// holds that the saved page did not. `opening-still-checks.mjs` brings both late.
+// holds that the saved page did not. `opening-still-checks.mjs` brings both late, and
+// `late-names-checks.mjs` the names of a list that failed first.
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { useAgentStore } from "../../../src/features/agents/model";
 import { withLivePage } from "../../../src/features/conversation/model/live-page";
 import { useRoomStore } from "../../../src/features/conversation/model/room-store";
 import { openWithNames } from "../../../src/features/conversation/model/speaker-names";
+import { namedRows } from "../../../src/features/conversation/model/row-names";
 import { useConversationStore } from "../../../src/features/conversation/model/store";
 
 /** The project the conversation belongs to, whose agents are not listed yet. */
@@ -17,6 +19,11 @@ const agentAt = (at: number) => `agt_room_${at}`;
 function awaitNames(): void {
   useAgentStore.setState({ projectId: null, agents: [] });
   openWithNames(PROJECT);
+}
+
+/** Ends the last try of that list with a failure, as a core that cannot be reached does. */
+function failNames(): void {
+  useAgentStore.setState({ projectId: PROJECT, failure: "core_unreachable" });
 }
 
 /** Brings the pages of a room at once, the lead's first; its items stay in the order they were made. */
@@ -34,7 +41,7 @@ function bringLanes(lanes: readonly (readonly ConversationItem[])[]): void {
   });
   useConversationStore.setState({
     sessionId: "ses_room",
-    window: { items: lead, hasEarlier: true, hasLater: false },
+    window: { items: namedRows(lead), hasEarlier: true, hasLater: false },
   });
 }
 
@@ -49,7 +56,7 @@ function nameLanes(count: number): void {
     origin: "team" as const,
     revision: 1,
   }));
-  useAgentStore.setState({ projectId: PROJECT, loaded: true, agents });
+  useAgentStore.setState({ projectId: PROJECT, loaded: true, failure: null, agents });
 }
 
 /** Lands the live page of the session whose saved rows show, as its controller does. */
@@ -68,4 +75,4 @@ function resumeWith(items: ConversationItem[]): void {
 }
 
 /** What a driver brings late. */
-export const lateParts = { awaitNames, bringLanes, nameLanes, resumeWith };
+export const lateParts = { awaitNames, failNames, bringLanes, nameLanes, resumeWith };

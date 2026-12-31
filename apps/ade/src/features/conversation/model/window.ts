@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { shownItem } from "./delivered";
 import { hasRow } from "./row-begins";
+import { inRowOf, type WindowItem } from "./row-names";
 import { unwritten } from "./shown-items";
 
 /**
@@ -18,7 +19,7 @@ export const PAGE_ITEMS = 100;
 
 /** A bounded, ordered slice of one conversation, and whether more exists on either side. */
 export interface ConversationWindow {
-  readonly items: readonly ConversationItem[];
+  readonly items: readonly WindowItem[];
   readonly hasEarlier: boolean;
   readonly hasLater: boolean;
   /**
@@ -61,15 +62,15 @@ export interface ConversationWindow {
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
 
 function replaceKnown(
-  items: readonly ConversationItem[],
+  items: readonly WindowItem[],
   incoming: readonly ConversationItem[],
-): { items: ConversationItem[]; fresh: ConversationItem[] } {
+): { items: WindowItem[]; fresh: ConversationItem[] } {
   // By the few that come, not by all the window holds: an index of those was made for each arrival.
   const fresh = new Map(incoming.map((item) => [item.itemId, shownItem(item)]));
   const next = items.map((item) => {
     const newer = fresh.get(item.itemId);
     fresh.delete(item.itemId);
-    return newer ?? item;
+    return newer === undefined ? item : inRowOf(item, newer);
   });
   return { items: next, fresh: [...fresh.values()] };
 }
@@ -139,7 +140,7 @@ export function applyPage(
  */
 function beforePage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   return { ...window, items, hasEarlier: page.hasEarlier, readBack: true };
@@ -152,7 +153,7 @@ function beforePage(
  */
 function afterPage(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   page: Page,
 ): ConversationWindow {
   const { arrivedLater, ...rest } = window;
@@ -262,7 +263,7 @@ export function applyReaderAtLiveEnd(
  */
 function atLiveEnd(
   window: ConversationWindow,
-  items: ConversationItem[],
+  items: WindowItem[],
   fresh: readonly ConversationItem[],
 ): ConversationWindow {
   const newest = fresh.at(-1);

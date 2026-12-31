@@ -3,9 +3,10 @@ import { useItemFade, useItemSpace } from "@lervo/ui";
 
 /**
  * A row of the conversation, which its virtual list places and measures (ADE motion, "A message
- * arrives live"). A row that arrives at the live end while the person watches opens its space as it
- * fades in, as a row of any other list does, and the list follows it as it follows a reply that
- * grows. Away from the live end it takes its space at once, below what is read, and fades in.
+ * arrives live"). A row that arrives while the person watches opens its space as it fades in, as a
+ * row of any other list does. At the live end the list follows it as it follows a reply that grows;
+ * away from it, the rows under it go down with that space. One that lands above the view takes its
+ * space at once and fades in, and the row being read stays.
  */
 export function ArrivingRow({
   arrived,
