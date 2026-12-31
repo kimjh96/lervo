@@ -27,7 +27,7 @@ Most of those runs found what the one before had found. The steps read documents
 5. The entry has no second name when some code could change its answer in a way that these two parts do not show:
    - the generated knowledge is of the present sources, or its inventory does not say what it is of;
    - a document waits to be moved;
-   - a file of any generation is not as Lervo wrote it, since the lint would report it once that generation is of the present sources again.
+   - a file of any generation is not as Lervo wrote it, since the lint would report it once that generation is of the present sources again (`everyGeneratedOutputHolds` in `packages/repository-knowledge/src/generated-output-lint.ts`).
 6. A failure to tell the second name is not taken for "none". The recording then says `not_recorded` with the code of the failure, and attention shows it as it shows the others.
 
 HEAD stays in the name of the entry, because the staleness of documents reads the history. The gates at the end of a declared turn ask without HEAD, as before.
