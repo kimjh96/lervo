@@ -6,6 +6,7 @@ Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-sto
 Amended by: [ADR-0726](0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md)
 Amended by: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)
 Amended by: [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md), [ADR-0895](agent-memory/0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)
+Amended by: [ADR-0896](agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (decision 6: a failed check's words are one more source of an entry's text)
 Related: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0696](../../coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md), [work records](../../../specifications/execution/operating-attention/work-records.md), [agent memory entries](../../../specifications/knowledge/knowledge-store/agent-memory-entries.md)
 
 ## Context
