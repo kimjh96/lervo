@@ -6,9 +6,10 @@
 // command out as a block. Fonts differ between machines, so no check names a width in pixels; a
 // line is one line while it is less than one and a half times as high as a short Read line, since a
 // line's mono part, or its lack, moves its height by a fraction of a pixel.
-// A command's output can also grow, or shrink, while the person opens its line. The opening goes on to
-// the new height. Until 2026-12-31 it went to the height it began for, and what the output had grown by
-// showed in the frame the opening ended, about 150 px (Orin, pli_4cf30a18).
+// It also changes a command's output while its line opens, to hold the rule for whatever a place
+// shows: the app's own tool lines come finished and never change. The opening goes on to the new
+// height. Until 2026-12-31 it went to the height it began for, and what the output had grown by showed
+// in the frame the opening ended, about 150 px (Orin, pli_4cf30a18).
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
