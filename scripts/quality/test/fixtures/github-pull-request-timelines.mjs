@@ -28,7 +28,8 @@ const PULL_REQUEST_FIELDS = [
  * `baseRefName` (`main` by default), `headRefOid`, `baseRefOid`, and `timeline`, its items oldest
  * first, each with `__typename` and the fields GitHub gives that type. `statuses` maps a context to
  * the state its head commit has, as GitHub writes it (`PENDING`), or to its `state` and
- * `description`. A query gets the fields it selects of either.
+ * `description`. A query gets the fields it selects of either. `checkSuites` lists the suites of its
+ * head commit as GitHub answers them.
  */
 export function pullRequestTimelines(pullRequests) {
   return ({ body }) => {
@@ -93,12 +94,13 @@ function contextsOf(query, variables, statuses) {
 }
 
 /** The newest commit with its statuses of the named contexts; `status` is null on one without any. */
-function headCommit(query, variables, { headRefOid, statuses = {} }) {
+function headCommit(query, variables, { headRefOid, statuses = {}, checkSuites = [] }) {
   const { last } = argumentsOf(query, "commits", COMMIT_ARGUMENTS, variables);
   if (last !== 1)
     throw new Error("the double knows only the newest commit: commits needs `last: 1`");
   const status = Object.keys(statuses).length === 0 ? null : contextsOf(query, variables, statuses);
-  return { nodes: [{ commit: { oid: headRefOid, status } }] };
+  const suites = selects(query, "checkSuites") ? { checkSuites: { nodes: checkSuites } } : {};
+  return { nodes: [{ commit: { oid: headRefOid, status, ...suites } }] };
 }
 
 function selects(query, field) {

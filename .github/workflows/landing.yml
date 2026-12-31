@@ -1,0 +1,77 @@
+name: Landing
+
+# ADR-1193: moves the landing queue on. One run merges the landing that passed, starts what a push to
+# `main` starts, and opens the next landing with its check. Everything that can make a step possible
+# starts it: a request, the end of a check, and a timer. It reads the state from GitHub each time and
+# does only what is missing, so a run that was cut off is continued by the next one.
+on:
+  # The end of a check that a person's push or merge started. A check that this workflow's own token
+  # started ends without this event, so its last job dispatches the step instead (ADR-0741).
+  workflow_run:
+    workflows: [Code quality]
+    types: [completed]
+  # `landing.mjs` dispatches it for each request.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Code quality run whose last job asks for this step; empty for a request
+        type: string
+        required: false
+  # Only catches what no event reached; GitHub may start it late or skip it.
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: read
+
+# One step at a time. A second one waits, and a third replaces the one that waits: whichever runs
+# later reads everything the others would have.
+concurrency:
+  group: landing-step
+  cancel-in-progress: false
+
+env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
+jobs:
+  step:
+    name: Move the landing queue on
+    # The workflow text and the scripts are those of `main`, never of a pull request.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Merges the landing, and writes and deletes its branch.
+      contents: write
+      # Opens and closes the landing's pull request.
+      pull-requests: write
+      # Says on each head where its request stands.
+      statuses: write
+      # Starts, reruns, and cancels checks, and starts what follows a merge.
+      actions: write
+      # Reads the checks that `main` requires.
+      checks: read
+    steps:
+      - name: Check out main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # Git joins a head that GitHub alone calls a conflict, which takes the history (ADR-1083).
+          # File contents are fetched only when a step needs them.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Take every step that is possible now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/quality/landing-step.mjs

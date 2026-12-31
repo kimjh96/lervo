@@ -2,6 +2,7 @@
 // workflows of a push to `main`, and those that follow the end of its check. This is the one list of
 // both. Nothing here remembers a call: each one reads which runs exist and starts only the missing
 // ones, so a run that was cut off is continued by the next.
+import { startListedRun } from "./ci-dispatched-run.mjs";
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
 import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
@@ -46,19 +47,12 @@ export const followsTitle = ({ id, run_attempt: attempt }) => ` after run ${id} 
 
 /** How many of the newest checks are looked at; one ends every few minutes at most. */
 const CHECKS_READ = 10;
-/** A run appears in GitHub's list some seconds after its dispatch. */
-const LISTING_PAUSE_MS = 3_000;
-const LISTING_READS_LIMIT = 20;
 const FOLDER_GLOB = "/**";
-/** Why the step ends: the code, what happened to `{workflow}`, and what helps. */
-const FAILURES = {
-  pathsUnread:
-    'main_follow_up_paths_unread: the path filter of a push in {workflow} cannot be read. Write it as a plain list under "paths:".',
-  unlisted:
-    "main_follow_up_unlisted: GitHub took the start of {workflow} but does not list its run. The next step looks again and starts it if it is missing.",
-};
-const failure = (reason, workflow) => new Error(FAILURES[reason].replace("{workflow}", workflow));
-const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
+/** Why a path filter cannot be applied, and what helps. */
+const pathsUnread = (workflow) =>
+  new Error(
+    `main_follow_up_paths_unread: the path filter of a push in ${workflow} cannot be read. Write it as a plain list under "paths:".`,
+  );
 
 const touches = (paths, changed) =>
   paths.some((pattern) =>
@@ -75,7 +69,7 @@ export function pushPathsOf(workflow, text) {
   const [, push = ""] = /^ {2}push:\n((?: {4}.*\n)*)/mu.exec(text) ?? [];
   if (!/^ {4}paths/mu.test(push)) return null;
   const [, list] = /^ {4}paths:\n((?: {6}- .+\n)+)/mu.exec(push) ?? [];
-  if (!list) throw failure("pathsUnread", workflow);
+  if (!list) throw pathsUnread(workflow);
   return list
     .trimEnd()
     .split("\n")
@@ -93,7 +87,7 @@ export async function startMainFollowUps({
   changedPaths,
   workflowText,
   log,
-  sleep = defaultSleep,
+  sleep,
 }) {
   const runsOf = async (workflow, query) =>
     (
@@ -108,17 +102,16 @@ export async function startMainFollowUps({
    */
   async function startMissing({ workflow, inputs, query, runs, isIt }) {
     if (runs.some(isIt)) return [];
-    const listed = async () => (await runsOf(workflow, query)).some(isIt);
-    await api(`repos/${repository}/actions/workflows/${workflow}/dispatches`, {
-      method: "POST",
-      body: { ref: MAIN_BRANCH, inputs },
+    await startListedRun({
+      api,
+      repository,
+      workflow,
+      ref: MAIN_BRANCH,
+      inputs,
+      listed: async () => (await runsOf(workflow, query)).some(isIt),
+      sleep,
     });
     log(`main_follow_up_started ${workflow} ${JSON.stringify(inputs)}`);
-    // The next step reads the same list, and would start the run a second time.
-    for (let reads = 1; !(await listed()); reads += 1) {
-      if (reads >= LISTING_READS_LIMIT) throw failure("unlisted", workflow);
-      await sleep(LISTING_PAUSE_MS);
-    }
     return [workflow];
   }
 

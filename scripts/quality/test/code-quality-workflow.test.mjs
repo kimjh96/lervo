@@ -236,8 +236,10 @@ describe("code-quality workflow", () => {
     const adePullRequest = steps.find(
       ({ name }) => name === "Check pull-request ADE release intent",
     );
+    // ADR-1193: a landing's dispatched check asks what its pull request's run would.
+    const landingToo = "needs.plan.outputs.plannedEvent == 'pull_request'";
     const adeDirectMain = steps.find(({ name }) => name === "Check direct-main ADE release intent");
-    assert.equal(adePullRequest.if, "github.event_name == 'pull_request'");
+    assert.equal(adePullRequest.if, landingToo);
     assert.equal(adePullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
     assert.equal(adePullRequest.run, 'pnpm release:ade:intent:check --base "$BASE_SHA"');
     assert.equal(adeDirectMain.if, "env.MAIN_BEFORE != ''");
@@ -246,8 +248,8 @@ describe("code-quality workflow", () => {
     const gap = steps.find(
       ({ name }) => name === "Hold merges until the prepared release is tagged",
     );
-    assert.equal(gap.if, "github.event_name == 'pull_request'");
-    assert.equal(gap.env.HEAD_REF, "${{ github.head_ref }}");
+    assert.equal(gap.if, landingToo);
+    assert.equal(gap.env.HEAD_REF, "${{ github.head_ref || github.ref_name }}");
     assert.equal(gap.run, 'pnpm release:gap:check --head-ref "$HEAD_REF"');
   });
 

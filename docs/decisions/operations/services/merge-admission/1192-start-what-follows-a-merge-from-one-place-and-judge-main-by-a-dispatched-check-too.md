@@ -28,14 +28,14 @@ A key of our own would start every push run, but nobody has decided to open one 
 
 ## Consequences
 
-- Nothing calls the list yet. The landing step will, in the next part. Until then a merge is made with a person's login and GitHub starts everything itself.
+- The landing step calls the list before its first step and after each merge ([ADR-1193](1193-let-one-run-on-main-land-what-passed.md)). For a merge made with a person's login GitHub starts everything itself.
 - A Code quality run that a person dispatches on `main` now plans as a push. It can take a landing's pass instead of running every test. A rerun of any main check still runs everything (ADR-1187).
 - The guard and both preparations now also follow a main check that a person dispatched.
 
 ## Limits
 
 - Only the newest merge is looked at. When a step ends between its merge and the first dispatch, and a person merges before the next step, the first merge gets no hold, no check of its commit messages, and no path-filtered run. Code quality verifies from the last pass, so it covers both.
-- A dispatch runs on `main` as it is when GitHub takes it. If `main` moved in that second, the run belongs to the newer commit and the step ends with `main_follow_up_unlisted`; the next one starts what is missing.
+- A dispatch runs on `main` as it is when GitHub takes it. If `main` moved in that second, the run belongs to the newer commit and the step ends with `dispatched_run_unlisted`; the next one starts what is missing.
 - Whether the end of a rerun of a dispatched check starts a `workflow_run`, as a push run's does (ADR-1018), is not measured. Either way the list looks for the run by its name before it starts one.
 - No dispatched check of `main` has run on GitHub yet.
 
@@ -48,4 +48,4 @@ A key of our own would start every push run, but nobody has decided to open one 
 
 ## Rollback
 
-Revert the change. While nothing calls the list, no run depends on it.
+Revert ADR-1193 first, which calls the list. Then no run depends on it.

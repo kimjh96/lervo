@@ -82,6 +82,7 @@ async function plan({
   headRef = "feature",
   passedPushes = [],
   artifacts = {},
+  inputs,
 }) {
   if (base) merge(base);
   const calls = [];
@@ -140,6 +141,7 @@ async function plan({
       JSON.stringify({
         before: revisions.start,
         after: git("rev-parse", "HEAD"),
+        inputs,
         pull_request: {
           base: { sha: revisions.start },
           head: { sha: revisions.head, ref: headRef },
@@ -235,6 +237,50 @@ describe("where the plan asks for the distribution checks (ADR-1162)", () => {
       expect((await first({ headRef })).outputs.distribution).toBe("true");
     },
   );
+});
+
+describe("the plan step of a landing's own check (ADR-1193)", () => {
+  /** Dispatches Code quality on `branch`, whose checkout is the head joined on a newer main. */
+  const dispatched = (branch) => {
+    merge(revisions.unrelated);
+    return plan({
+      attempt: 1,
+      eventName: "workflow_dispatch",
+      ref: `refs/heads/${branch}`,
+      inputs: { base_sha: revisions.unrelated },
+    });
+  };
+
+  it("asks for what the pull request of the landing would ask for", async () => {
+    const asPullRequest = await plan({
+      attempt: 1,
+      base: revisions.unrelated,
+      headRef: "landing/7-abc",
+    });
+    const { code, text, outputs } = await dispatched("landing/7-abc");
+    expect(code, text).toBe(0);
+    // A pull request's checkout is GitHub's merge; a landing's is its branch, already on that main.
+    const { commitHead, revision, ...asked } = asPullRequest.outputs;
+    expect(commitHead).not.toBe(revision);
+    const joined = git("rev-parse", "HEAD");
+    expect(outputs).toEqual({ ...asked, commitHead: joined, revision: joined });
+    expect(outputs).toMatchObject({
+      baseRevision: revisions.unrelated,
+      testUnits: all,
+      testSelectionReason: "affected_units",
+      distribution: "true",
+      plannedEvent: "pull_request",
+    });
+  });
+
+  it("verifies everything for a dispatch on any other branch", async () => {
+    const { outputs } = await dispatched("lervo/release-cli");
+    expect(outputs).toMatchObject({
+      coverage: "full",
+      testSelection: "full",
+      plannedEvent: "workflow_dispatch",
+    });
+  });
 });
 
 describe("the plan step on a rerun (ADR-1035)", () => {
@@ -372,7 +418,7 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       head_repository_id: 1,
       created_at: new Date().toISOString(),
     };
-    const landing = { ...run, id: 41, event: "pull_request", head_branch: "landing/1-a" };
+    const landing = { ...run, id: 41, event: "workflow_dispatch", head_branch: "landing/1-a" };
     const whole = { ...run, id: 42, event: "push", head_branch: "main" };
     const known = { [`lervo-ci-landing-${tree}`]: landing, "lervo-ci-main-whole": whole };
     const main = { headRef: "", passedPushes: [revisions.unrelated] };

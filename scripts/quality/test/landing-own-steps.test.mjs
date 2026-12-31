@@ -11,7 +11,16 @@ const review = `pli_${"c".repeat(24)}`;
 const TIMER_MS = 15 * 60_000;
 const template = "## Summary\n\n## Risk and recovery\n";
 /** What a step changes on GitHub. */
-const WRITES = ["writeStatus", "createBranch", "join", "open", "close", "merge", "deleteBranch"];
+const WRITES = [
+  "writeStatus",
+  "createBranch",
+  "join",
+  "open",
+  "startCheck",
+  "close",
+  "merge",
+  "deleteBranch",
+];
 
 /** A queue that only its own runs drive; `around(call)` stands before and after each GitHub call. */
 function ownQueue(numbers, options = {}) {
@@ -22,9 +31,14 @@ function ownQueue(numbers, options = {}) {
   const ask = (number) =>
     double.github.writeStatus(`h${number}`, "pending", requestDescription({ review }));
   for (const number of numbers) double.add(number);
-  const run = ({ github = double.github, sleep = async () => {} } = {}) =>
+  const run = ({
+    github = double.github,
+    sleep = async () => {},
+    afterMerge = async () => {},
+  } = {}) =>
     takeOwnSteps({
       github,
+      afterMerge,
       template,
       readMainRed: () => ({ status: "none" }),
       log: () => {},

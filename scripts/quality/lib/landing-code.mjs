@@ -12,7 +12,10 @@ import { fetchMissing } from "./landing-git-objects.mjs";
 import { PULL_REQUEST_TEMPLATE } from "./landing-pull-request.mjs";
 
 const LIBRARY = "scripts/quality/lib";
-/** What a landing reads: its code, and the template its pull request fills in. */
+/**
+ * What a landing reads: its code, and the template its pull request fills in. The module of `main` before
+ * ADR-1193 opens landings itself, and a revert of that decision brings it back to checkouts with this one.
+ */
 const LANDING_PATHS = [LIBRARY, PULL_REQUEST_TEMPLATE];
 /** The module of `main` that answers `landingDriver`. */
 export const DRIVER_MODULE = `${LIBRARY}/landing-driver.mjs`;

@@ -1,9 +1,9 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { checksLanding } from "./lib/ci-landing-check.mjs";
 import { checksMain } from "./lib/ci-main-check.mjs";
 import { MAIN_REF } from "./lib/ci-main-moved.mjs";
-import { isLandingBranch } from "./lib/landing-queue.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 
 /** Writes one small receipt per component this run executed itself, for later runs to find. */
@@ -20,7 +20,7 @@ const executed = {
 const eventName = process.env.GITHUB_EVENT_NAME;
 const passes = {
   // The push that merges this landing takes its pass, when `main` then has this tree (ADR-1187).
-  landing: eventName === "pull_request" && isLandingBranch(process.env.GITHUB_HEAD_REF),
+  landing: checksLanding({ event: eventName, ref: process.env.GITHUB_REF }),
   // Until the next one is due, a push may take a landing's pass.
   whole:
     executed.tests &&

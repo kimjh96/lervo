@@ -22,6 +22,8 @@ export const SILENCE_LIMIT_MS = SILENCE_LIMIT_HOURS * 3_600_000;
 const FAILED_RUNS = new Set(["failure", "timed_out", "startup_failure"]);
 /** GitHub's conclusion of a run that something cancelled. */
 export const CANCELLED_RUN = "cancelled";
+/** GitHub's status of a run none of whose jobs goes on. */
+export const RUN_ENDED = "completed";
 
 const VERIFYING = { state: "verifying" };
 const ended = (reason, values = {}) => ({ state: "ended", reason, values });
@@ -66,7 +68,7 @@ export function landingVerdict({ run, checks, openedAt, now }) {
     ({ name, state }) => name !== REQUIRED_CHECK && state === CHECK_STATE.failed,
   );
   if (other) return ended("requiredCheckFailed", { name: other.name });
-  if (run && run.status !== "completed") return endedByJob(run) ?? VERIFYING;
+  if (run && run.status !== RUN_ENDED) return endedByJob(run) ?? VERIFYING;
   const codeQuality = checks.filter(({ name }) => name === REQUIRED_CHECK);
   const passed = codeQuality.some(({ state }) => state === CHECK_STATE.passed);
   if (run?.conclusion === CANCELLED_RUN) {

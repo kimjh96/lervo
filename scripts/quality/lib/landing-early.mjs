@@ -23,7 +23,9 @@ async function verdictOn({ github, request, now }) {
 /** Decides for each head of `early` whose checks have ended; the others stay. */
 export async function settleEarly({ github, early, now }) {
   for (const request of early) {
-    const { number, head, review } = request;
+    const { number, head, review, checking } = request;
+    // The queue's one read shows this, so a head in its checks costs no call of its own.
+    if (checking) continue;
     const link = github.pullRequestUrl(number);
     if (await github.passed(head)) {
       await requeue({ github, head, request: { review }, link });

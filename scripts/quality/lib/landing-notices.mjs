@@ -9,9 +9,10 @@ const EXIT = {
   refused: 2,
   leftQueue: 3,
   headReplaced: 4,
-  mergeRefused: 5,
+  notMerged: 5,
   setAside: 6,
   codeUnread: 7,
+  stepsFail: 8,
 };
 
 const OUTCOMES = {
@@ -76,17 +77,23 @@ const OUTCOMES = {
     text: ({ number }) =>
       `#${number} closed or moved on. Ask again for the new head once it is approved.`,
   },
-  mergeRefused: {
-    code: "landing_merge_refused",
-    exitCode: EXIT.mergeRefused,
+  notMerged: {
+    code: "landing_not_merged",
+    exitCode: EXIT.notMerged,
     text: ({ landing, times }) =>
-      `GitHub refused to merge #${landing} ${times} times in a row, though its checks allow it. The request stays in the queue. Read the reason on the pull request, then ask again.`,
+      `#${landing} could merge at the last ${times} looks and is still open. The request stays in the queue. Read the newest run of the Landing workflow for the reason, then ask again.`,
+  },
+  stepsFail: {
+    code: "landing_steps_fail",
+    exitCode: EXIT.stepsFail,
+    text: ({ runUrl }) =>
+      `The last landing steps all failed, so the queue stands still. The request stays in it. Read ${runUrl} , repair the cause, then ask again.`,
   },
   setAside: {
     code: "landing_set_aside",
     exitCode: EXIT.setAside,
     text: ({ end, link }) =>
-      `${end} Failed run: ${link} . The head stays in the queue, because ${MAIN_BRANCH} may be the cause. If it is not, push a fix and ask for the new head. To wait for the verdict on ${MAIN_BRANCH}, ask for this head again: that also moves the queue when no other driver is left.`,
+      `${end} Failed run: ${link} . The head stays in the queue, because ${MAIN_BRANCH} may be the cause. If it is not, push a fix and ask for the new head. To wait for the verdict on ${MAIN_BRANCH}, ask for this head again.`,
   },
   causeMissing: {
     code: "landing_cause_missing",
@@ -108,8 +115,8 @@ const OUTCOMES = {
   rejoined: {
     code: "landing_rejoined",
     exitCode: EXIT.done,
-    text: ({ landing, cause, freed: [first, ...others] }) =>
-      `${[first, ...others].map(({ number }) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause. The queue moves only while a requester's \`land\` command runs, and one that ended with \`landing_set_aside\` does not. If none runs, start it with \`land --pull-request ${first.number} --head ${first.head} --review ${first.review}\`.`,
+    text: ({ landing, cause, freed }) =>
+      `${freed.map(({ number }) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause.`,
   },
   codeUnread: {
     code: "landing_code_unread",
@@ -194,6 +201,10 @@ export const stepLine = ({ step, landing }) =>
 export const headWaitsLine = ({ number, cause }) =>
   `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
 
-/** The log line of a step GitHub or Git did not let through. */
-export const failedStepLine = (cause) =>
-  `landing_step_failed: ${cause}. The next step tries again.`;
+/** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
+export const waitsLine = ({ landing, waiting }) =>
+  `landing_waits: ${landing ? `#${landing} is being verified` : "no landing is open"}, ${waiting} asked for.`;
+
+/** The log line of a look GitHub did not answer. */
+export const failedLookLine = (cause) =>
+  `landing_look_failed: ${cause}. The next look tries again.`;

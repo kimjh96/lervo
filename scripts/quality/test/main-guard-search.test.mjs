@@ -144,13 +144,17 @@ function github(pushRuns) {
     const query = url.searchParams;
     if (url.pathname.endsWith("/workflows/code-quality.yml/runs")) {
       if (query.get("branch") === "main")
-        return JSON.stringify({ workflow_runs: state.newestPush ? [onMain(state.newestPush)] : [] });
+        return JSON.stringify({
+          workflow_runs: state.newestPush ? [onMain(state.newestPush)] : [],
+        });
       if (query.get("head_sha") && !query.get("event")) {
         const commit = query.get("head_sha");
         if (!pushRuns[commit]) return JSON.stringify({ workflow_runs: [] });
         const id = FIRST_PUSH_RUN + Object.keys(pushRuns).indexOf(commit);
         state.jobs[id] = pushRuns[commit].jobs ?? WHOLE;
-        return JSON.stringify({ workflow_runs: [onMain({ id, run_attempt: 1, ...pushRuns[commit] })] });
+        return JSON.stringify({
+          workflow_runs: [onMain({ id, run_attempt: 1, ...pushRuns[commit] })],
+        });
       }
       const runs = state.runs.filter(
         (run) =>
@@ -1018,12 +1022,14 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
     // ADR-0786: the verification job, whose settle
     // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
     // ADR-1033: the plan job, which cancels the older runs its run replaces.
+    // ADR-1193: a dispatched check of `main` or of a landing starts the landing step at its end.
     expect(writers).toEqual([
       "native-runtime-quarantine",
       "plan",
       "release-matrix",
       "verification",
       "wake-guard",
+      "wake-landing",
     ]);
     // A probe is no release verification, so it never starts the release matrix.
     expect(quality.jobs["release-matrix"].if).toContain(

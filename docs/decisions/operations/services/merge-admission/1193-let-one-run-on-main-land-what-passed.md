@@ -1,0 +1,58 @@
+# ADR-1193: Let one run on main land what passed
+
+Status: `accepted`
+Decision date: 2027-01-01
+Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md) (decision 2: who takes the steps; decision 4: what verifies a landing), [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md) (decision 1: what the loaded driver does), [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 8: how `main` moves and what starts the step), [ADR-1190](1190-take-a-landing-request-before-the-head-has-passed.md) (the cost of a step)
+Related: [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [ADR-1192](1192-start-what-follows-a-merge-from-one-place-and-judge-main-by-a-dispatched-check-too.md)
+
+## Context
+
+The queue moves only while an agent's `land` command runs, and that command looks every two to ten minutes. A landing that passed waits for the next look, and the next landing waits for the one after it. ADR-1183 puts one short run on `main` in place of those drivers. Three facts shaped it:
+
+- **The token of a run is enough, and it starts nothing.** GitHub starts no workflow for a merge, a push, or a pull request made with it, except by a dispatch. The runs of a pull request it opens stay at `action_required` until a person approves them. A key that starts everything would have to write to `main` and never end, and nobody has decided to open one.
+- **A dispatched run counts for the required check.** GitHub matches the check by commit and name. Release candidates have relied on that since ADR-0767.
+- **The end of a run that the token dispatched starts no `workflow_run`** (ADR-0741).
+
+## Decision
+
+1. **`.github/workflows/landing.yml` takes the steps.** It runs only on `main`, with `main`'s workflow text and scripts, one run at a time, and installs nothing. Its token may write contents, pull requests, statuses, and actions, and read checks. A run starts what follows the newest merge and check of `main` (ADR-1192), then takes every step of the queue that is possible, and ends.
+2. **Whatever makes a step possible starts it.** These are a request, a `withdraw`, and a `rejoin`; the end of Code quality, by `workflow_run` or, for a check that the token dispatched, by its job `wake-landing`; and a timer of 15 minutes for whatever was missed. A run started by a check waits until that check's run has ended, five minutes at most.
+3. **The step dispatches the landing's check.** It is a Code quality run on the landing's branch, whose `base_sha` is the commit of `main` the heads were joined on. It plans as the landing's pull request would (`plannedEvent`) and runs the same jobs. `scripts/quality/lib/ci-landing-check.mjs` holds that rule.
+4. **What merges is the tree that was verified.** The landing's text names the commit of `main` it stands on. When `main` is another commit, the step closes the landing (`main_moved`) and builds it anew. It merges through GitHub's pull request endpoint at the exact verified head, so the protection of `main` decides once more, and only after the check's run ended, because a push takes over no pass of a run that goes on (ADR-1187).
+5. **It keeps no state.** Each action is preceded by a fresh read. A step that was cut off after a merge, a new branch, a new pull request, or a dispatch is continued by the next one, and a dispatch ends only when GitHub lists its run, so nothing starts twice.
+6. **`land` asks, starts the step, and watches.** It takes no step itself. It looks every two minutes and starts the step again at every fifth look. It ends with `landing_not_merged` when a landing has stood ready for 15 looks, and with `landing_steps_fail` when the last three steps failed. The request stays in the queue both times.
+
+`scripts/quality/lib/landing-step-run.mjs` is one run, and `scripts/quality/landing-step.mjs` its entry.
+
+## Alternatives
+
+- **Moving `main` to the commit by a ref update,** as ADR-1183 had it. GitHub would refuse it when `main` moved, to the second. But the joined merges would then stand on `main`'s own first-parent line, where the guard and its search read one commit for each merge. The endpoint leaves a gap of about a second between the look at `main` and the merge. A merge that falls into it is caught by its push, which finds no landing of its tree and verifies itself.
+- **Verifying the landing again on the newer `main`** instead of building it anew. That needs a second kind of check that merges `main` first, and it takes as long.
+- **Approving the held runs with the token.** It would go round a rule GitHub set for a person.
+
+## Consequences
+
+- A landing merges about a minute after its check, not at a driver's next look, and the next one opens in the same run.
+- **Each merge by another way costs the open landing its check.** Release merges and urgent fixes moved `main` 8, 7, and 5 times a day from 2026-12-29 to 12-31.
+- The commit message and event channel workflows do not run for a landing. Its check reads the commit messages itself; the event channel tests run once it is on `main`.
+- A landing that the older code opened names no commit of `main`, so the first step closes it once and builds it anew.
+- The step spends the Actions token's calls, about 18 a step by the code, and stops at the part kept for releases (ADR-0718). The agents' own login pays only for looking.
+- **Who can merge.** Whoever can write a commit status can ask, as before. The token can merge only what the protection of `main` lets through. A workflow file on another branch can still ask for write permission by itself, so for our own branches this is a promise and not a barrier.
+
+## Limits
+
+- Not yet seen on GitHub: the step itself, the merge endpoint on a protected branch with this token, and how long the step waits for a runner. A trial on a protected branch of its own comes before the merge, and its result is written here.
+- When GitHub gives no answer for one waiting head, the whole step fails, and the next one tries again.
+- The repository's default token still writes. It becomes read-only after the first day of this flow.
+
+## Verification
+
+- `scripts/quality/test/landing-step-run.test.mjs`: the order of a run, a run cut off after its merge, the wait for a check's end, a refused merge, and the triggers, permissions, and group of the workflow.
+- `landing-own-steps.test.mjs` beside it cuts a run off before and after each call to GitHub, overlaps two runs, and lets a request arrive at every moment: none is lost, and no head lands twice.
+- `landing-step.test.mjs`: a moved `main`, a check that was never started, and a pass whose run goes on.
+- `ci-landing-check.test.mjs` and `ci-plan.test.mjs`: the dispatched check starts once and plans what the pull request's run would.
+- `landing-request.test.mjs` and `landing-loop.test.mjs`: `land` starts the step, watches, and hears each end.
+
+## Rollback
+
+Revert the change with GitHub's own merge button or `gh pr merge`, once its checks passed. From then on the `land` commands drive the queue again. A checkout with this version still unpacks what the older driver reads. Requests stay, except those with `awaits-pass` if ADR-1190 is reverted as well.

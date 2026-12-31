@@ -37,6 +37,7 @@ async function receipts(plan, event = {}) {
       GITHUB_RUN_ID: "7",
       GITHUB_OUTPUT: output,
       GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_REF: "refs/pull/1/merge",
       GITHUB_HEAD_REF: "haru/some-fix",
       ...event,
     },
@@ -57,7 +58,12 @@ it("writes none for a run whose ADE jobs passed by naming an earlier run", async
 
 it("leaves the pass of a landing, and of the whole suite on main, for later pushes", async () => {
   const reused = { reuseAde: "5", tree: "f".repeat(40) };
-  expect(await receipts(reused, { GITHUB_HEAD_REF: "landing/12-abc" })).toEqual(["landing.json"]);
+  const landing = {
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/landing/12-abc",
+    GITHUB_HEAD_REF: "",
+  };
+  expect(await receipts(reused, landing)).toEqual(["landing.json"]);
   expect(outputs).toBe("landing=true\nwhole=false\n");
   const pushed = {
     GITHUB_EVENT_NAME: "push",

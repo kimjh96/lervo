@@ -55,6 +55,30 @@ describe("reading the queue", () => {
       await adapter({ "POST graphql": pullRequestTimelines(nodes) }).github.openPullRequests(),
     );
 
+  it("tells a head whose Code quality goes on from one whose checks ended", async () => {
+    const suite = (status, file) => ({
+      status,
+      workflowRun: file && { workflow: { resourcePath: `/o/r/actions/workflows/${file}` } },
+    });
+    const statuses = { [LANDING_CONTEXT]: asked };
+    const { requests } = await queueFrom([
+      node(1, { statuses, checkSuites: [suite("IN_PROGRESS", "code-quality.yml")] }),
+      node(2, {
+        statuses,
+        // Apps that check nothing here leave a suite queued for ever.
+        checkSuites: [
+          suite("QUEUED", null),
+          suite("QUEUED", "ade-review.yml"),
+          suite("COMPLETED", "code-quality.yml"),
+        ],
+      }),
+    ]);
+    assert.deepEqual(
+      requests.map(({ checking }) => checking),
+      [true, false],
+    );
+  });
+
   it("keeps the heads that ask, with what a landing needs of each", async () => {
     const { requests, landings } = await queueFrom([
       node(1, { statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency } }),
@@ -76,6 +100,7 @@ describe("reading the queue", () => {
         mergeState: "BLOCKED",
         status: asked,
         urgency,
+        checking: false,
         review,
         limit: 3,
         askedAt: asked.createdAt,
@@ -160,12 +185,13 @@ describe("building and merging a landing", () => {
 
   const runsOf = (digit) =>
     `GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(digit)}&per_page=20`;
+  const checksOf = (digit) => runsOf(digit).replace("pull_request", "workflow_dispatch");
 
   it("closes the pull request, its branch, and its checks, also when some are gone", async () => {
     const { github, calls } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": 422,
-      [runsOf(1)]: {
+      [checksOf(1)]: {
         workflow_runs: [
           { id: 7, status: "in_progress" },
           { id: 6, status: "queued" },
@@ -181,7 +207,7 @@ describe("building and merging a landing", () => {
       [
         "PATCH pulls/9",
         "DELETE git/refs/heads/landing/1-a",
-        runsOf(1),
+        checksOf(1),
         "POST actions/runs/7/cancel",
         "POST actions/runs/6/cancel",
       ],
@@ -193,7 +219,7 @@ describe("building and merging a landing", () => {
     const { github } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": {},
-      [runsOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      [checksOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
       "POST actions/runs/7/cancel": 403,
     });
     const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
@@ -201,6 +227,53 @@ describe("building and merging a landing", () => {
       closing,
       (error) => error instanceof GitHubCallError && error.status === 403,
     );
+  });
+
+  it("starts the check of a landing once GitHub lists it, and reads only that check", async () => {
+    let listed = 0;
+    const { github, calls } = adapter({
+      "POST pulls": { number: 9, head: { sha: sha(1) } },
+      "POST actions/workflows/code-quality.yml/dispatches": null,
+      [checksOf(1)]: () => ({
+        workflow_runs: (listed += 1) < 3 ? [] : [{ id: 7, status: "completed" }],
+      }),
+    });
+    const branch = "landing/1-a";
+    const head = await github.open({ branch, title: "t", body: "b" });
+    let pauses = 0;
+    const sleep = async () => (pauses += 1);
+    await github.startCheck({ branch, head, main: sha(2), sleep });
+    assert.equal(pauses, 2);
+    const started = calls.filter(({ call }) => call.endsWith("/dispatches"));
+    assert.deepEqual(
+      started.map(({ body }) => body),
+      [{ ref: branch, inputs: { base_sha: sha(2) } }],
+    );
+    // GitHub also lists a pull request run that it never starts, which the Actions token opened.
+    assert.equal((await github.newestCheck(head)).id, 7);
+  });
+
+  it("says so when GitHub takes the start of a check and never lists it", async () => {
+    const { github } = adapter({
+      "POST actions/workflows/code-quality.yml/dispatches": null,
+      [checksOf(1)]: { workflow_runs: [] },
+    });
+    const landing = { branch: "landing/1-a", head: sha(1), main: sha(2) };
+    await assert.rejects(
+      github.startCheck({ ...landing, sleep: async () => {} }),
+      (error) =>
+        error instanceof GitHubCallError && error.message.startsWith("dispatched_run_unlisted: "),
+    );
+  });
+
+  it("starts the landing step on main, and reads its newest runs", async () => {
+    const { github, calls } = adapter({
+      "POST actions/workflows/landing.yml/dispatches": null,
+      "GET actions/workflows/landing.yml/runs?branch=main&per_page=10": { workflow_runs: [1] },
+    });
+    await github.startStep();
+    assert.deepEqual(calls[0].body, { ref: "main" });
+    assert.deepEqual(await github.stepRuns(), [1]);
   });
 
   it("reads the newest checks of main, a push's and a dispatched one", async () => {

@@ -4,15 +4,17 @@
 // cancelled the other: on 2026-12-22 the hold and the sweep did that to #2069 in turns, and runs
 // 51143073043 and 51157959794 each reached attempt 4 without a verdict (ADR-0899).
 
+/** Where a repository keeps its workflow files. */
+export const WORKFLOW_FOLDER = ".github/workflows";
 export const CODE_QUALITY_WORKFLOW = "code-quality.yml";
 export const BASE_CHANGE_WORKFLOW = "code-quality-base-change.yml";
 /** The workflows whose pull request run verifies a head and settles its holds. */
 export const VERIFYING_WORKFLOWS = [CODE_QUALITY_WORKFLOW, BASE_CHANGE_WORKFLOW];
 
-/** The newest pull request runs of `workflow` on `headSha`. */
-export async function headRuns(api, repository, workflow, headSha) {
+/** The newest runs of `workflow` on `headSha` that `event` started. */
+export async function headRuns(api, repository, workflow, headSha, event = "pull_request") {
   const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${workflow}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
+    `repos/${repository}/actions/workflows/${workflow}/runs?event=${event}&head_sha=${headSha}&per_page=20`,
   );
   return runs ?? [];
 }

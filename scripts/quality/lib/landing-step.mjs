@@ -7,13 +7,13 @@ import { settleEarly } from "./landing-early.mjs";
 import { nextBatch } from "./landing-order.mjs";
 import { landingBranch, limitAfterFailure, mainMayBeRed } from "./landing-queue.mjs";
 import { headWaitsLine, leftQueueDescription } from "./landing-notices.mjs";
-import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
+import { landingBody, landingMain, landingMembers, landingTitle } from "./landing-pull-request.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
-import { landingVerdict } from "./landing-verdict.mjs";
+import { landingVerdict, RUN_ENDED } from "./landing-verdict.mjs";
 
 // GitHub's merge states. `BLOCKED` covers a required check that is missing, running, failed, or
 // held; `UNSTABLE` a failed check that `main` does not require; `UNKNOWN` one still being computed.
-const MERGEABLE = new Set(["CLEAN", "UNSTABLE", "HAS_HOOKS"]);
+export const MERGEABLE = new Set(["CLEAN", "UNSTABLE", "HAS_HOOKS"]);
 const CONFLICTING = "DIRTY";
 const NOT_COMPUTED = "UNKNOWN";
 /** Git could not say whether a head conflicts: of one join, or of a batch no head of which joined. */
@@ -57,21 +57,35 @@ async function advance({ github, landing, requests, readMainRed, now }) {
     await github.close(landing);
     return "conflicts_with_main";
   }
+  const main = await github.mainHead();
+  if (landingMain(body) !== main) {
+    // Its checks verified a tree that merging it would no longer give.
+    await github.close(landing);
+    return "main_moved";
+  }
   if (MERGEABLE.has(landing.mergeState)) {
+    // A push to `main` takes over only the pass of a run that ended, and jobs follow the required one.
+    const passed = await github.newestCheck(landing.head);
+    if (passed && passed.status !== RUN_ENDED) return "verifying";
     const joined = new Set(members.map(({ head }) => head));
     const requested = requests.filter(({ head }) => joined.has(head));
     return mergePassed({ github, landing, members: requested });
   }
   // A run also fails when `main` conflicts, so the failure is read only once GitHub ruled that out.
   if (landing.mergeState === NOT_COMPUTED) return "verifying";
-  const run = await github.newestRun(landing.head);
+  const run = await github.newestCheck(landing.head);
   const checks = await github.requiredChecks(landing.number);
   let verdict = landingVerdict({ run, checks, openedAt, now: now() });
   if (verdict.state === "stopped") {
     if (await github.rerun(run.id)) return "reran";
     verdict = verdict.refused;
   }
-  if (verdict.state === "verifying") return "verifying";
+  if (verdict.state === "verifying") {
+    if (run) return "verifying";
+    // The step that opened it was cut off before it started the check.
+    await github.startCheck({ branch: landing.branch, head: landing.head, main });
+    return "check_started";
+  }
   if (mainMayBeRed(readMainRed())) {
     // The end may be `main`'s own, so it says nothing about these heads.
     await github.close(landing);
@@ -128,24 +142,30 @@ async function openBatch({ github, picked, template, now }) {
   const branch = landingBranch({ batch, main, now: now() });
   if (!(await github.createBranch(branch, main)))
     return { step: "opening_elsewhere", unanswered: [] };
+  let head;
+  let unanswered;
   try {
-    const { members, leftOut, unanswered } = await joinBatch({ github, branch, batch });
+    const joined = await joinBatch({ github, branch, batch });
+    const { members, leftOut } = joined;
+    unanswered = joined.unanswered;
     // Every head is on `main` already, or none merges with it, or Git answered for none.
     if (members.length === 0) {
       await github.deleteBranch(branch);
       return { step: unanswered.length > 0 ? UNANSWERED : "nothing_to_join", unanswered };
     }
     const waiting = [...leftOut, ...unanswered.map(({ request }) => request)];
-    await github.open({
+    head = await github.open({
       branch,
       title: landingTitle(members),
       body: landingBody({ template, members, leftOut: waiting, main }),
     });
-    return { step: "opened", unanswered };
   } catch (error) {
     await github.deleteBranch(branch);
     throw error;
   }
+  // The landing stands now. When this fails, the next step starts the check.
+  await github.startCheck({ branch, head, main });
+  return { step: "opened", unanswered };
 }
 
 /**

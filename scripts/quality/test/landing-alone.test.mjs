@@ -196,11 +196,11 @@ describe("a head that failed alone (ADR-1047)", () => {
         if (end.timedOutJob) Object.assign(queue.state.runs[0], end);
         else queue.finishRuns();
       });
-      assert.deepEqual([outcome, exitCode, pauses], ["landing_set_aside", 6, 2]);
+      assert.deepEqual([outcome, exitCode, pauses], ["landing_set_aside", 6, 1]);
       assert.ok(text.startsWith(code), text);
-      assert.match(text, /#1001\b.* Failed run: run\/1001 /u);
+      assert.match(text, /#1001\b.* Failed run: run\/\d+ /u);
       assert.deepEqual(queue.request(1), { review, awaitsMain: 1001 });
-      assert.equal(queue.state.statuses.get("h1").targetUrl, "run/1001");
+      assert.equal(queue.state.statuses.get("h1").targetUrl, "run/1002");
     });
 
   it("is moved on by its requester, who asks again and hears main's verdict", async () => {
@@ -209,8 +209,8 @@ describe("a head that failed alone (ADR-1047)", () => {
     const { code, logs } = await drive(queue, async () => {
       if ((pauses += 1) === 3) queue.main("success");
     });
-    assert.deepEqual([code, pauses], ["landing_left_queue", 4]);
-    assert.match(logs[0], /^landing_set_aside: landing_checks_failed: .*run\/1001/u);
+    assert.deepEqual([code, pauses], ["landing_left_queue", 3]);
+    assert.match(logs[0], /^landing_set_aside: landing_checks_failed: .*run\/1002/u);
   });
 
   it("stays set aside when it is asked for again under another review", async () => {

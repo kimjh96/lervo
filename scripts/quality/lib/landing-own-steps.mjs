@@ -7,7 +7,13 @@ import { queueOf } from "./landing-queue.mjs";
 import { landingStep } from "./landing-step.mjs";
 
 /** The steps after which the queue may have another one to take at once. */
-const LEADS_ON = new Set(["members_changed", "conflicts_with_main", "merged", "split"]);
+const LEADS_ON = new Set([
+  "members_changed",
+  "conflicts_with_main",
+  "main_moved",
+  "merged",
+  "split",
+]);
 /** GitHub computes a landing's merge state in seconds, and no event tells when it is there. */
 const NOT_COMPUTED = "UNKNOWN";
 const COMPUTING_PAUSE_MS = 5_000;
@@ -26,14 +32,18 @@ async function readQueue({ github, sleep }) {
   }
 }
 
-/** Takes the steps that are possible now. Returns their names, the last of which has to wait. */
-export async function takeOwnSteps({ github, log, sleep = defaultSleep, ...rest }) {
+/**
+ * Takes the steps that are possible now. Returns their names, the last of which has to wait.
+ * `afterMerge` starts what follows a merge, before the next landing takes the runners.
+ */
+export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSleep, ...rest }) {
   const steps = [];
   while (steps.length < STEPS_LIMIT) {
     const queue = await readQueue({ github, sleep });
     const taken = await landingStep({ github, queue, log, ...rest });
     log(stepLine(taken));
     steps.push(taken.step);
+    if (taken.step === "merged") await afterMerge();
     if (!LEADS_ON.has(taken.step)) return steps;
   }
   throw new Error(`landing_steps_unending: ${steps.join(", ")}`);

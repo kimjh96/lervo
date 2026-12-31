@@ -1,7 +1,6 @@
 // The Code quality run of a landing (ADR-1047): what its verdict needs, its rerun, and its end.
 import { allPages, refusedCall, refusedWith } from "./ci-github-rest.mjs";
-import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
-import { CANCELLED_RUN } from "./landing-verdict.mjs";
+import { CANCELLED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 
 /**
  * How the names of the jobs start that the required check needs: once one of them failed or was cut,
@@ -35,14 +34,13 @@ async function timedOutJob(api, repository, jobs) {
 }
 
 /**
- * The newest Code quality run of `head`, or null before GitHub started one. A run that goes on or was
+ * The newest of `runs`, the Code quality runs of one head, or null before GitHub started one. A run that goes on or was
  * cancelled also says what the needed jobs of its newest attempt found: whether one failed
  * (`jobFailed`), and the name of one that ran out of time (`timedOutJob`).
  */
-export async function newestRunOfHead(api, repository, head) {
-  const runs = await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head);
+export async function newestOfRuns(api, repository, runs) {
   const run = runs.toSorted((left, right) => right.id - left.id)[0] ?? null;
-  if (!run || (run.status === "completed" && run.conclusion !== CANCELLED_RUN)) return run;
+  if (!run || (run.status === RUN_ENDED && run.conclusion !== CANCELLED_RUN)) return run;
   const path = `repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`;
   const jobs = (await allPages(api, path, (page) => page.jobs)).filter(isNeeded);
   const jobFailed = jobs.some(({ conclusion }) => conclusion === "failure");
@@ -64,10 +62,10 @@ export async function rerunRun(api, repository, runId) {
   }
 }
 
-/** Stops the Code quality runs of `head` that go on; GitHub does not when a pull request closes. */
-export async function cancelRunsOfHead(api, repository, head) {
-  for (const { id, status } of await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head)) {
-    if (status === "completed") continue;
+/** Stops those of `runs` that go on; GitHub does not when a pull request closes. */
+export async function cancelRuns(api, repository, runs) {
+  for (const { id, status } of runs) {
+    if (status === RUN_ENDED) continue;
     try {
       await api(`repos/${repository}/actions/runs/${id}/cancel`, { method: "POST" });
     } catch (error) {

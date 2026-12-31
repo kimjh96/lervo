@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md) (decision 1: a head that Code quality has not passed may ask)
 Related: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 7, which this carries out)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (who takes the steps)
 
 ## Context
 
@@ -26,7 +27,7 @@ A pull request's review and its checks run side by side, and either can end firs
 ## Consequences
 
 - An agent asks once, when the approval comes, and hears either `landing_landed` or the reason.
-- Each step asks GitHub about each such head, about four calls. Ten of them take about 1,200 of the login's 5,000 calls an hour.
+- Each step asks GitHub about each such head, about four calls. While each requester drove the queue, ten of them took 1,800 REST and 660 GraphQL calls an hour, as its review counted, and 17 would have passed the login's limit of 5,000. A head whose check goes on now costs none of them, and only the landing step asks (ADR-1193).
 - The time saved is the gap between a pass and the request. How much that is in a day is not known: the 1.36 hours from request to `main` in ADR-1183 start at the request.
 
 ## Limits
@@ -41,4 +42,4 @@ A pull request's review and its checks run side by side, and either can end firs
 
 ## Rollback
 
-Revert the change. The older code reads a request with `awaits-pass` as none, so those heads are asked for again.
+Revert the change. The older code reads a request with `awaits-pass` as none. Those heads leave the queue, also the ones that passed since but that no step saw. Their requesters hear `landing_left_queue` and ask again.

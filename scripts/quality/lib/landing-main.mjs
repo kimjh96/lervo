@@ -6,7 +6,7 @@ import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
-import { CANCELLED_RUN, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
+import { CANCELLED_RUN, RUN_ENDED, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
 
 /**
  * What the push runs say: `passed` clears `main`; `repaired` means it was broken and passed later;
@@ -20,16 +20,16 @@ export const MAIN_STATE = {
   unverified: "unverified",
 };
 
-const succeeded = ({ status, conclusion }) => status === "completed" && conclusion === "success";
+const succeeded = ({ status, conclusion }) => status === RUN_ENDED && conclusion === "success";
 /**
  * A newer push stops the run of an older one, which then gives no verdict (ADR-1044). Neither does a
  * pass without the whole suite: the test that failed in a landing may be broken on `main` all the
  * same (ADR-1187).
  */
 const superseded = (run) =>
-  run.status === "completed" &&
+  run.status === RUN_ENDED &&
   (run.conclusion === CANCELLED_RUN || (succeeded(run) && run.whole === false));
-const failed = (run) => run.status === "completed" && !succeeded(run) && !superseded(run);
+const failed = (run) => run.status === RUN_ENDED && !succeeded(run) && !superseded(run);
 
 /** The newest checks of `main`, each with whether it passed the `whole` suite. */
 export async function mainRunsOf(api, repository) {

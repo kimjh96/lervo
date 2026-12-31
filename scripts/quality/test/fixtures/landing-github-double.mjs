@@ -36,6 +36,7 @@ class StatusSlots extends Map {
  * `changes` lists heads whose merge GitHub does not keep as Git made it.
  * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
  * that `main` is broken without any head. A test can change them.
+ * `state.pushed` counts what reached `main` past the queue; a test adds to it.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
  */
 export function landingGitHubDouble({
@@ -60,6 +61,9 @@ export function landingGitHubDouble({
   const state = {
     ...{ pullRequests, branches, statuses, runs, main, mainRuns, comments, held },
     onHold: false,
+    pushed: 0,
+    stepStarts: 0,
+    stepRuns: [],
   };
   const verifyMain = (at) =>
     mainRuns.push({
@@ -123,6 +127,15 @@ export function landingGitHubDouble({
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;
     },
+    async newestCheck(head) {
+      return runs.findLast((run) => run.head === head) ?? null;
+    },
+    async startStep() {
+      state.stepStarts += 1;
+    },
+    async stepRuns() {
+      return state.stepRuns;
+    },
     async mainRuns() {
       return mainRuns.toReversed();
     },
@@ -153,7 +166,7 @@ export function landingGitHubDouble({
       return true;
     },
     async mainHead() {
-      return `main-${main.length}`;
+      return (main.length + 1_000 * state.pushed).toString(16).padStart(40, "0");
     },
     async createBranch(branch) {
       if (branches.has(branch)) return false;
@@ -190,15 +203,19 @@ export function landingGitHubDouble({
         mergeState: "BLOCKED",
         created_at: openedAt,
       });
+      return head;
+    },
+    async startCheck({ head }) {
       if (!starts) return;
+      const id = 1000 + runs.length + pullRequests.size;
       runs.push({
-        id: number,
+        id,
         head,
         status: "in_progress",
         conclusion: null,
         run_attempt: 1,
-        updated_at: openedAt,
-        html_url: `run/${number}`,
+        updated_at: new Date(now()).toISOString(),
+        html_url: `run/${id}`,
       });
     },
     async close({ number, branch, head }) {

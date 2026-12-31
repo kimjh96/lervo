@@ -64,6 +64,8 @@ jobs:
       base: ${{ steps.plan.outputs.baseRevision }}
       commitHead: ${{ steps.plan.outputs.commitHead }}
       distribution: ${{ steps.plan.outputs.distribution }}
+      # ADR-1193: a landing's dispatched check plans as its pull request's run.
+      plannedEvent: ${{ steps.plan.outputs.plannedEvent }}
       # ADR-0800: whether the ADE jobs run inside this required check.
       ade: ${{ steps.plan.outputs.ade }}
       tree: ${{ steps.reuse.outputs.tree }}
@@ -228,16 +230,16 @@ jobs:
         run: pnpm release:completion:check --base "$BASE_SHA"
       # ADR-0615: a change to what the installed ADE does carries an ADE release intent.
       - name: Check pull-request ADE release intent
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.plannedEvent == 'pull_request'
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:ade:intent:check --base "$BASE_SHA"
       # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
       # window fails here, so the pull request cannot merge until a run after the tag passes.
       - name: Hold merges until the prepared release is tagged
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.plannedEvent == 'pull_request'
         env:
-          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: pnpm release:gap:check --head-ref "$HEAD_REF"
       - name: Check direct-main release completion
         if: env.MAIN_BEFORE != ''
@@ -1235,6 +1237,24 @@ jobs:
             exit 0
           fi
           release_dispatch_once cli-release-matrix.yml "${BRANCH}" "${EXPECTED_SHA}"
+
+  wake-landing:
+    name: Wake the landing step
+    # ADR-1193: a check that the Actions token dispatched starts no `workflow_run` when it ends, so
+    # this job asks for the step that merges the landing or starts what follows a check of main. That
+    # step waits for this run to end, because the shadow comparison goes on after the verdict. After
+    # any other dispatched run the step finds nothing to do and ends.
+    needs: [verification]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the landing step for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}"
 
   wake-guard:
     name: Wake the main guard after its probe

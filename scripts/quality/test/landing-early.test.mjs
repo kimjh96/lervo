@@ -91,6 +91,14 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
     }
   });
 
+  it("costs no call of its own while its checks go on", async () => {
+    const queue = early({ run: RUNNING });
+    await queue.request(1);
+    Object.assign(queue.state.pullRequests.get(1), { checking: true });
+    queue.github.passed = () => assert.fail("read");
+    assert.equal(await queue.step(), "awaits_pass");
+  });
+
   it("starts a run again that ended without a verdict", async () => {
     const queue = early({ run: { status: "completed", conclusion: "cancelled" } });
     await queue.request(1);
@@ -154,7 +162,7 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
       },
     });
     assert.equal(outcome.code, "landing_landed");
-    assert.equal(logs[0], "landing_step awaits_pass");
-    assert.equal(logs.at(-1), "landing_step merged #1001");
+    assert.equal(logs[0], "landing_waits: no landing is open, 1 asked for.");
+    assert.equal(logs.at(-1), "landing_waits: #1001 is being verified, 1 asked for.");
   });
 });

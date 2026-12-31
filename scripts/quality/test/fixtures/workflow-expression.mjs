@@ -1,11 +1,11 @@
 /**
  * Evaluates the small GitHub Actions expression subset that workflow tests use for job and step
  * conditions: context lookups, string and number literals, `==`, `!=`, `!`, `&&`, `||`,
- * parentheses, and status functions supplied by the caller. Missing context values compare as empty
+ * parentheses, `startsWith`, and status functions supplied by the caller. Missing context values compare as empty
  * strings, and values of different types as numbers.
  */
 const TOKEN =
-  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|\d+|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/uy;
+  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|,|\d+|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/uy;
 
 function tokenize(source) {
   const tokens = [];
@@ -43,6 +43,12 @@ export function evaluateWorkflowValue(expression, context) {
     if (token.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
     if (token.endsWith("()")) return context.functions[token.slice(0, -2)]();
     if (/^\d/u.test(token)) return Number(token);
+    if (token === "startsWith" && next() === "(") {
+      const [text, , start] = [disjunction(), next(), disjunction()].map(String);
+      if (next() !== ")") throw new Error("Unbalanced parentheses");
+      // GitHub compares without case.
+      return text.toLowerCase().startsWith(start.toLowerCase());
+    }
     return token.split(".").reduce((value, key) => value?.[key], context) ?? "";
   }
   function comparison() {
