@@ -17,7 +17,7 @@ export function pathTerms(path: string): Set<string> {
   return new Set(
     path
       .normalize("NFKC")
-      .toLocaleLowerCase()
+      .toLowerCase()
       .match(/[\p{L}\p{N}]{2,}/gu) ?? [],
   );
 }

@@ -196,7 +196,7 @@ export async function inspectStructuralLifecycle(input: {
 /**
  * What the lint and the document normalization find. The lint gets no execution evidence: whether a
  * cited event is still held is a warning, and this takes only the errors, the coverage, and the
- * document drift of a lint (ADR-1177).
+ * document drift of a lint (ADR-1177). `holdsUntil` is when a review date changes that drift.
  */
 export async function inspectValidationLifecycle(input: {
   root: string;
@@ -206,9 +206,10 @@ export async function inspectValidationLifecycle(input: {
   /** The concept registry, read once for every step that asks it. */
   preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
   keepReadings: KeepReadings | undefined;
-}): Promise<TerminalKnowledgeLifecycleCacheEntry> {
+}): Promise<TerminalKnowledgeLifecycleCacheEntry & { holdsUntil: string | null }> {
   const lintIssues: LifecycleIssue[] = [];
   let advisories: LifecycleIssue[] = [];
+  let holdsUntil: string | null = null;
   let normalization: Awaited<ReturnType<typeof inspectConfiguredDocumentNormalization>> | undefined;
   let normalizationError: unknown;
   const documentFacts =
@@ -235,6 +236,7 @@ export async function inspectValidationLifecycle(input: {
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);
     // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
     advisories = documentDriftAttentionIssues(lint, TERMINAL_DRIFT_ATTENTION_ITEMS);
+    holdsUntil = lint.documentStaleness?.nextReviewDueAt ?? null;
     if (lint.coverage !== "complete" || !lint.valid) {
       lintIssues.push({
         code: "repository_knowledge_lint_failed",
@@ -288,5 +290,5 @@ export async function inspectValidationLifecycle(input: {
       }),
     );
   }
-  return { issues: lintIssues, advisories };
+  return { issues: lintIssues, advisories, holdsUntil };
 }

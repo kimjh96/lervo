@@ -95,26 +95,13 @@ describe("terminal knowledge lifecycle cache", () => {
     await writeFile(resolve(current, "source-units.json"), '{"snapshotId":"one"}\n');
     await writeFile(resolve(manifestDirectory, "current.json"), '{"generation":1}\n');
     const issues = [{ code: "repository_knowledge_ready", command: "lervo migrate knowledge" }];
-    await writeTerminalKnowledgeLifecycleCache({
-      root,
-      moment,
-      issues,
-    });
+    const present = async () => ({ root, moment: await inspectedMoment(root, captured) });
+    await writeTerminalKnowledgeLifecycleCache({ ...(await present()), issues });
 
-    await expect(
-      readTerminalKnowledgeLifecycleGates({
-        root,
-        moment,
-      }),
-    ).resolves.toEqual(issues);
+    await expect(readTerminalKnowledgeLifecycleGates(await present())).resolves.toEqual(issues);
 
     await writeFile(resolve(current, "source-units.json"), '{"snapshotId":"two"}\n');
-    await expect(
-      readTerminalKnowledgeLifecycleGates({
-        root,
-        moment,
-      }),
-    ).resolves.toBeNull();
+    await expect(readTerminalKnowledgeLifecycleGates(await present())).resolves.toBeNull();
 
     const stored = await readFile(
       resolve(root, ".lervo/state/terminal-integration/knowledge-lifecycle-cache.json"),
@@ -131,9 +118,8 @@ describe("terminal knowledge lifecycle cache", () => {
     const manifest = (end: string) =>
       writeFile(resolve(manifests, "current.json"), `"${"a".repeat(2 * 1024 * 1024)}${end}"\n`);
     await manifest("one");
-    await writeTerminalKnowledgeLifecycleCache({
-      ...{ root, moment, issues: [] },
-    });
+    const present = await inspectedMoment(root, captured);
+    await writeTerminalKnowledgeLifecycleCache({ root, moment: present, issues: [] });
     const recorded = () => readRecordedKnowledgeLifecycle({ root, repository: captured });
     await expect(recorded()).resolves.toMatchObject({ current: true });
     await manifest("two");

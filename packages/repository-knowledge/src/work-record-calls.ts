@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   partyKey,
   sameAgent,
@@ -250,8 +252,8 @@ export function pendingWorkCalls(
       ({ record: left }, { record: right }) =>
         forOwner(left) - forOwner(right) ||
         placeOf(left) - placeOf(right) ||
-        left.createdAt.localeCompare(right.createdAt) ||
-        left.itemId.localeCompare(right.itemId),
+        inOneOrder(left.createdAt, right.createdAt) ||
+        inOneOrder(left.itemId, right.itemId),
     )
     .map(({ record, agent }) => ({
       itemId: record.itemId,

@@ -3,6 +3,7 @@
 - Status: accepted
 - Decision date: 2026-09-08
 - Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0453](agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md)
+- Amended by: [ADR-0393](0393-named-agent-identity-and-installed-organization-effects.md) (`organization.agent.identity.changed` carries display names)
 
 Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord identities of hired agents, the `lervo organization bind-runtime` transition, and the Node's start-up refusal on `discordConversation.organization` bindings). Lervo no longer ships `lervo organization bind-runtime`; `lervo organization bind-team` binds a team without a Node configuration. A Node ignores leftover Discord configuration keys with a warning and never refuses to start because of them.
 

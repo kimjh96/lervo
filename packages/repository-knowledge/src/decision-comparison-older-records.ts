@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { decisionDifferenceStands, decisionRecordAt } from "./decision-comparison-notice.js";
 import type { DecisionComparisonStore } from "./decision-comparison-store.js";
 import type { DecisionRecordIdentity } from "./decision-record-text.js";
@@ -45,7 +47,7 @@ export function olderDecisionRecords(
         !decisionChangeInWeb(web, path, document.path),
     )
     .sort(
-      (left, right) => Number(right.adr) - Number(left.adr) || left.path.localeCompare(right.path),
+      (left, right) => Number(right.adr) - Number(left.adr) || inOneOrder(left.path, right.path),
     );
 }
 

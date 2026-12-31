@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { syncDirectory } from "@lervo/filesystem-durability";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { isConversationTaskType } from "./assignment-path-bounds.js";
 import {
@@ -81,7 +82,7 @@ async function dropOldest(archive: string): Promise<void> {
   const dated = await Promise.all(
     names.map(async (name) => ({ name, at: (await stat(resolve(archive, name))).mtimeMs })),
   );
-  dated.sort((left, right) => left.at - right.at || left.name.localeCompare(right.name));
+  dated.sort((left, right) => left.at - right.at || inOneOrder(left.name, right.name));
   for (const { name } of dated.slice(0, names.length - MAXIMUM_ARCHIVED))
     await rm(resolve(archive, name), { force: true });
 }

@@ -2,6 +2,7 @@
 // handed to one agent at a time, a few at once, and handed on when that agent leaves it. Agents have
 // their batches beside each other, so one that leaves its own keeps nobody else waiting. The hold
 // lives in the gate's private state, so two sessions asking at once never get the same one.
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { InspectedDocumentProposal } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -76,9 +77,9 @@ export function proposalsToHand<P extends Proposal>(
     )
     .toSorted(
       (left, right) =>
-        lastShown(left).localeCompare(lastShown(right)) ||
+        inOneOrder(lastShown(left), lastShown(right)) ||
         Number(corrects(right)) - Number(corrects(left)) ||
-        left.storedAt.localeCompare(right.storedAt),
+        inOneOrder(left.storedAt, right.storedAt),
     );
 }
 

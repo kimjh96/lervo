@@ -1,6 +1,8 @@
 import { lstat, readdir } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { isIgnorableFilesystemMetadata } from "./filesystem-metadata.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -71,7 +73,7 @@ export async function inventoryKnowledgeArtifactPaths(input: {
   const suffix = `.${input.extension}`;
   const files: string[] = [];
   const held: HeldKnowledgeArtifact[] = [];
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of entries.sort((left, right) => inOneOrder(left.name, right.name))) {
     if (isIgnorableFilesystemMetadata(entry)) continue;
     const path = `${input.directory}/${entry.name}`;
     if (entry.isSymbolicLink()) {
@@ -92,7 +94,7 @@ export async function inventoryKnowledgeArtifactPaths(input: {
     }
     input.signal?.throwIfAborted();
     const children = await readdir(resolve(absolute, entry.name), { withFileTypes: true });
-    for (const child of children.sort((left, right) => left.name.localeCompare(right.name))) {
+    for (const child of children.sort((left, right) => inOneOrder(left.name, right.name))) {
       if (isIgnorableFilesystemMetadata(child)) continue;
       const childPath = `${path}/${child.name}`;
       if (child.isSymbolicLink()) held.push({ path: childPath, reason: "a symbolic link" });

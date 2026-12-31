@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { ReleaseArtifactManifestError } from "./release-artifact-manifest.mjs";
 import { readJson } from "./read-json.mjs";
 
@@ -115,7 +116,7 @@ export function classifyDependencies(packages, expectedFamilies, updateMode) {
     portable,
     platformSpecificFamilies: updateMode
       ? [...inferredFamilies.values()].sort((left, right) =>
-          `${left.prefix}@${left.version}`.localeCompare(`${right.prefix}@${right.version}`),
+          inOneOrder(`${left.prefix}@${left.version}`, `${right.prefix}@${right.version}`),
         )
       : expectedFamilies,
   };

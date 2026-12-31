@@ -3,6 +3,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { parse } from "yaml";
 
@@ -139,7 +140,7 @@ export function withoutHeldConceptSources(
 ): { sources: SplitSource[]; failed: Array<{ path: string; reason: string }> } {
   const failed: Array<{ path: string; reason: string }> = [];
   const kept = [...sources]
-    .sort((left, right) => left.path.localeCompare(right.path))
+    .sort((left, right) => inOneOrder(left.path, right.path))
     .filter((source) => {
       if (source.data) return true;
       const item = heldConceptOfDocument(held, {

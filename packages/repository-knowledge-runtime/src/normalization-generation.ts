@@ -40,6 +40,10 @@ import {
   normalizationGenerationBatchId,
 } from "./normalization-generation-budget.js";
 import {
+  measuredNormalizationCall,
+  normalizationCallUnmeasured,
+} from "./normalization-call-usage.js";
+import {
   normalizationCostKey,
   normalizationLearnedLimit,
 } from "./normalization-cost-controller.js";
@@ -286,16 +290,25 @@ async function generate(
         context,
         state,
         authority,
-        run: (_observationHash, currentSignal) => {
+        run: (admissionObservationHash, currentSignal) => {
           reachedProvider = true;
-          return compiler.normalizeObserved!(envelope, AbortSignal.any([signal, currentSignal]));
+          return measuredNormalizationCall({
+            context,
+            state,
+            authority,
+            admissionObservationHash,
+            call: () =>
+              compiler.normalizeObserved!(envelope, AbortSignal.any([signal, currentSignal])),
+          });
         },
       });
     } catch (error) {
       if (isUpgradePreemption(error)) preemption.abort(error);
       // ADR-0752: a call refused before the provider, such as one past the turn's quantum, is not
       // a rejected answer, so the compiler does not split its shard into calls outside the quantum.
-      if (!reachedProvider) markDocumentNormalizationCallRefused(error);
+      // Neither is a call whose usage could not be recorded: more calls would go unrecorded too.
+      if (!reachedProvider || normalizationCallUnmeasured(error))
+        markDocumentNormalizationCallRefused(error);
       throw error;
     }
   };
