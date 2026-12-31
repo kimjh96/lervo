@@ -22,7 +22,16 @@ Each Discord conversation deployment selects one strategy:
 - `bot`: the authenticated Gateway application's bot user is the external principal.
 - `webhook`: one distinct incoming webhook per configured channel binds to one durable hired agent. The immutable deployment's complete webhook-ID set forms its external speaker principal. Delivery uses the agent's current durable display name and optional configured HTTPS avatar.
 
-Optional `speaker` state contains `kind`. Webhook state also requires `webhooks[]` entries containing `channelId`, `webhookId`, and owner-only `tokenFile`, plus optional `avatarUrl`. Every configured guild conversation has exactly one entry. IDs and paths are deployment configuration; tokens exist only in referenced files and process memory. Missing coverage, duplicate IDs or paths, direct-message scope, an unhired speaker, unsafe avatar URLs, or conflicting credentials for a shared application cause `invalid_config` before ingress.
+Optional `speaker` state contains `kind`. Webhook state also requires `webhooks[]` entries containing `channelId`, `webhookId`, and owner-only `tokenFile`, plus optional `avatarUrl`. Every configured guild conversation has exactly one entry. IDs and paths are deployment configuration; tokens exist only in referenced files and process memory.
+
+These conditions cause `invalid_config` before ingress:
+
+- Missing coverage
+- Duplicate IDs or paths
+- Direct-message scope
+- An unhired speaker
+- Unsafe avatar URLs
+- Conflicting credentials for a shared application
 
 Webhook deployments may share the exact Gateway application and owner-only bot-token file. Each current runtime owns its authenticated Gateway connection. Deployments retain distinct integration, worker, participant, hired-agent, provider, storage, response ownership, webhook IDs, and owner-only webhook-token files. Reusing webhook IDs or credential files across agents fails closed, as does sharing an application with a different bot-token file.
 
@@ -30,7 +39,9 @@ Webhook deployments may share the exact Gateway application and owner-only bot-t
 
 Gateway normalization maps `webhook_id` to `webhook:<id>` and records an agent author only after configured identity binding succeeds. Each runtime suppresses its own webhook messages. Peer webhook messages resolve to the peer's exact participant, agent, and role hashes. Webhook tokens remain outside repository history, event payloads, request hashes, logs, and conversational prose.
 
-Deployments composed by one Node derive peer bindings from sibling configuration. A separate repository Node declares bounded `peerAgents` entries containing only external participant keys, durable participant and agent identifiers, exact role version and hashes, and tenant and conversation scope. Startup rejects duplicate principals, self-bindings, malformed hashes, and coordinates outside the local allowlist. Unbound webhook authors fail closed. History reconciliation never invents or downgrades agent identity merely to advance a cursor.
+Deployments composed by one Node derive peer bindings from sibling configuration. A separate repository Node declares bounded `peerAgents` entries containing only external participant keys, durable participant and agent identifiers, exact role version and hashes, and tenant and conversation scope.
+
+Startup rejects duplicate principals, self-bindings, malformed hashes, and coordinates outside the local allowlist. Unbound webhook authors fail closed. History reconciliation never invents or downgrades agent identity merely to advance a cursor.
 
 ### Automation and effect authority
 
@@ -52,7 +63,9 @@ An existing exact child deployment is idempotent. A pending record without verif
 
 Before replacing runtime configuration, clearing the preparation record, or requesting a restart, the same organization mutation boundary binds the child's active team membership, immutable external deployment, and conversation channel membership as canonical events. Existing deployments undergo the same idempotent binding during reconciliation. A missing or conflicting repository team leaves the prior runtime configuration active and fails hire preparation before the success response can claim an activatable child.
 
-The child deployment binds the durable child agent, its role hashes, a distinct participant and integration, the current team conversation, its own interaction and provider-session stores, and the parent's configured provider limits. It inherits no product-owner administration actions. The hire response is delivered and durably acknowledged before the conversation supervisor requests a controlled process restart. The service supervisor then activates the new immutable deployment. The parent never speaks as the child merely because the workforce record exists.
+The child deployment binds the durable child agent, its role hashes, a distinct participant and integration, the current team conversation, its own interaction and provider-session stores, and the parent's configured provider limits. It inherits no product-owner administration actions.
+
+The hire response is delivered and durably acknowledged before the conversation supervisor requests a controlled process restart. The service supervisor then activates the new immutable deployment. The parent never speaks as the child merely because the workforce record exists.
 
 Independently, a managed natural turn may select allowlisted text-channel or public-thread creation. Public threads are limited to the current mapped channel. Both operations verify the returned Discord scope before reporting success.
 

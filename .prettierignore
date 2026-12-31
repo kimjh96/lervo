@@ -140,7 +140,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0392-installed-proactive-signals-and-deliberation.md
 # sha256:7861634ce15bcb827c74527665b1e11ce9b547d64b28d877527fcfb8508bc12e
 /docs/decisions/coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md
-# sha256:9e7ad639a9987086dbfe614f3f6aecadf8823604b8fae65a99f27a84b9eab2a2
+# sha256:7b9b88dfd3f6214bf812f1896c92c27996d669cfe3775b3b4520a645d2f5b588
 /docs/decisions/coordination/conversations/0394-webhook-backed-discord-agent-identities.md
 # sha256:4f29174b16221e37b12972c39d7749d7cf5e196df43115a13e1e3e15ecafe2eb
 /docs/decisions/coordination/conversations/0395-resumable-native-repository-work-turns.md
