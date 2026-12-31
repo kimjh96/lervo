@@ -120,9 +120,13 @@ function ignoredWithin(ignored: ReadonlySet<string>, path: string): boolean {
 
 /** Whether Git ignores `path` itself or a directory that holds it. */
 export function ignoredBy(ignored: ReadonlySet<string>, path: string): boolean {
-  if (ignored.has(path)) return true;
+  return ignored.has(path) || insideOneOf(ignored, path);
+}
+
+/** Whether one of `folders`, each ending in `/`, holds `path`, by a look at each folder above it. */
+function insideOneOf(folders: ReadonlySet<string>, path: string): boolean {
   for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1))
-    if (ignored.has(path.slice(0, end + 1))) return true;
+    if (folders.has(path.slice(0, end + 1))) return true;
   return false;
 }
 
@@ -132,8 +136,8 @@ export function pathsLeftOut(
   ignored: ReadonlySet<string>,
 ): RepositoryPathsLeftOut {
   const paths = [...skipped].filter((path) => !ignoredWithin(ignored, path)).sort();
-  const inside = (path: string) => paths.some((left) => path.startsWith(`${left}/`));
-  return { paths, ignored: [...ignored].filter(inside).sort() };
+  const folders = new Set(paths.map((path) => `${path}/`));
+  return { paths, ignored: [...ignored].filter((path) => insideOneOf(folders, path)).sort() };
 }
 
 /** Whether a path that Git ignored before, and that still exists, is no longer ignored. */
