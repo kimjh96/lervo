@@ -14,7 +14,10 @@ const LONG = 60;
 const SHOWN = 0.05;
 const BUSY_MS = 30;
 const BUSY_TIMES = 5;
-/** Followed past the fade for what opens after it, in ms, and given up on a fade that never begins. */
+/**
+ * Followed past the fade for what opens after it, in ms, and given up once the fade has gone on by no
+ * frame for this long. What a whole change takes has no limit: the first one a machine draws is slow.
+ */
 const FOLLOWED_MS = 900;
 const GIVEN_UP_MS = 8_000;
 /** How far a thing may stand from its place, in px: a layout's own error. */
@@ -56,6 +59,7 @@ async function follow(page, theme, told, unseen = false) {
         return scrollBy.apply(this, distance);
       };
       const start = performance.now();
+      let moved = start;
       let next = 0;
       let due = 0;
       let ended = null;
@@ -73,7 +77,7 @@ async function follow(page, theme, told, unseen = false) {
       driver.changeToTold("after", mode, count);
       while (ended === null || performance.now() - ended < watched) {
         const now = performance.now();
-        if (now - start > patience) break;
+        if (now - moved > patience) break;
         const view = arriving();
         const list = view?.querySelector('[role="log"] > [data-placed]');
         // The newest row the view opens with, followed as itself: rows that land above renumber it.
@@ -107,7 +111,7 @@ async function follow(page, theme, told, unseen = false) {
           });
           if (ended === null && !view.hasAttribute("data-enter")) ended = now;
         }
-        globalThis.__fades.next();
+        if (globalThis.__fades.next()) moved = now;
         await frame();
       }
       Element.prototype.scrollBy = scrollBy;

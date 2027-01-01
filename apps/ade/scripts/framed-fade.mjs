@@ -10,7 +10,7 @@ export const FADE_FRAMES = 12;
 /**
  * Gives the page `__fades`. From `hold()` on, the fade of each view that arrives is held at its start,
  * from the commit that begins it. A scene calls `next()` after each frame it has read: it moves the
- * held fade on by one of its frames, and ends it after the last.
+ * held fade on by one of its frames, ends it after the last, and answers whether it moved one.
  *
  * Only what the fade began with is held. A motion that starts while it runs, such as a space that
  * opens when it should wait, goes on by the page's own clock and shows in the frames read. So does a
@@ -50,22 +50,23 @@ export const frameFades = (page) =>
     };
     const next = () => {
       if (held.length === 0) {
-        if (releaseTimers === null || arriving().length > 0) return;
+        if (releaseTimers === null || arriving().length > 0) return false;
         releaseTimers();
         releaseTimers = null;
-        return;
+        return false;
       }
       drawn += 1;
       if (drawn < count) {
         for (const fade of held)
           fade.currentTime = (fade.effect.getComputedTiming().endTime * drawn) / count;
-        return;
+        return true;
       }
       for (const fade of held) {
         delete fade.startTime;
         fade.finish();
       }
       held = [];
+      return true;
     };
     globalThis.__fades = {
       next,
