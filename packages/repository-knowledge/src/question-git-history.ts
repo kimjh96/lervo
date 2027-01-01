@@ -1,6 +1,6 @@
 import type { AuthorHistory, KeptAuthorHistories } from "./document-author-history.js";
 import { rememberedFirstParentChanges } from "./first-parent-changes.js";
-import { askGitEachTime, KeptGitAnswers, type AskGit } from "./kept-git-answers.js";
+import { askGitEachTime, KeptGitAnswers, type AskGit, type CheckEnd } from "./kept-git-answers.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { wholeHistoryStamp } from "./whole-history-stamp.js";
@@ -12,8 +12,13 @@ export interface QuestionGitHistory {
   ask: AskGit;
   /** Who changed the documents a question is raised about, kept beside the other answers. */
   authors: KeptAuthorHistories | null;
-  /** How many questions were answered that no earlier check had an answer to. */
-  newlyAnswered: () => number;
+  /** How many checks in a row gave way before this one. */
+  gaveWayInRow: number;
+  /**
+   * Stores what was answered so far and that this check gives way, and says whether that was
+   * stored. Where it was not, the next check would begin as this one did, so this one goes on.
+   */
+  keptToGiveWay: () => Promise<boolean>;
 }
 
 /**
@@ -28,27 +33,41 @@ export async function withKeptQuestionGit<T>(
   run: (git: QuestionGitHistory) => Promise<T>,
 ): Promise<T> {
   const before = await wholeHistoryStamp(root);
-  if (before === null) return run({ ask: askGitEachTime, authors: null, newlyAnswered: () => 0 });
+  if (before === null)
+    return run({
+      ...{ ask: askGitEachTime, authors: null, gaveWayInRow: 0 },
+      keptToGiveWay: () => Promise.resolve(false),
+    });
   const store = new PreparationCacheStore(root, Date.now);
   const kept = await KeptGitAnswers.at(
     head,
     await store.read(CACHE),
     rememberedFirstParentChanges(root),
   );
-  let whole = false;
+  /** Whether what this check leaves is stored; the record of a failed write says why not. */
+  const keep = async (at: CheckEnd): Promise<boolean> =>
+    (await wholeHistoryStamp(root)) === before &&
+    (
+      await settlingStoppedPreparation({ root, store }, () =>
+        store.write([[CACHE, kept.snapshot(at)]]),
+      )
+    ).length === 0;
+  let end = "failed" as CheckEnd;
   try {
     const value = await run({
       ask: kept.ask,
       authors: authorsFrom(root, head, kept),
-      newlyAnswered: () => kept.newlyAnswered,
+      gaveWayInRow: kept.gaveWayInRow,
+      keptToGiveWay: async () => {
+        const stored = await keep("gave_way");
+        if (stored) end = "gave_way";
+        return stored;
+      },
     });
-    whole = true;
+    end = "whole";
     return value;
   } finally {
-    if ((await wholeHistoryStamp(root)) === before)
-      await settlingStoppedPreparation({ root, store }, () =>
-        store.write([[CACHE, kept.snapshot(whole)]]),
-      );
+    if (end !== "gave_way") await keep(end);
   }
 }
 

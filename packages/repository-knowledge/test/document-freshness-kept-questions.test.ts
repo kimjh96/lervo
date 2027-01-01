@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -13,7 +13,7 @@ import {
   observeDocumentFreshnessFindings,
   withRepositoryScansAbandonedBy,
 } from "../src/index.js";
-import { KeptGitAnswers, type AskGit } from "../src/kept-git-answers.js";
+import { KeptGitAnswers, type AskGit, type CheckEnd } from "../src/kept-git-answers.js";
 import * as lintQuery from "../src/lint-query.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
 
@@ -86,8 +86,11 @@ const movedTo = (findings: Awaited<ReturnType<typeof check>>["findings"]) =>
     ]),
   );
 
-/** Ends the turn of a check when its questions have come to the document `count` of them. */
-async function cutAtQuestion(root: string, count: number) {
+/**
+ * Runs a check whose turn is over at its document `count`, where a document takes `seconds` and the
+ * questions have `time` seconds. Says how it ended and how many documents it came to.
+ */
+async function turnOverAt(root: string, count: number, { seconds = 0, time = 0 } = {}) {
   const turn = new AbortController();
   const read = pathChanges.connectedPathChanges;
   let begun = 0;
@@ -96,10 +99,13 @@ async function cutAtQuestion(root: string, count: number) {
     if (begun === count) turn.abort();
     return read(input);
   });
+  const clock = () => new Date(AT.getTime() + begun * seconds * 1_000);
   try {
-    return await withRepositoryScansAbandonedBy(turn.signal, () => check(root, 0)).then(
-      () => "whole",
-      (error: Error) => error.name,
+    return await withRepositoryScansAbandonedBy(turn.signal, () =>
+      check(root, time * 1_000, clock),
+    ).then(
+      () => `whole after ${begun}`,
+      (error: Error) => `${error.name} after ${begun}`,
     );
   } finally {
     spy.mockRestore();
@@ -157,23 +163,42 @@ describe("what a document check asks Git", () => {
 describe("a document check whose turn ends while it asks", () => {
   it("leaves its answers to the next check, which finds what a whole one finds", async () => {
     const { root } = await repository();
-    expect(await cutAtQuestion(root, 3)).toBe("AbortError");
+    expect(await turnOverAt(root, 3)).toBe("AbortError after 3");
     const next = await check(root);
     expect(next.git).toMatchObject({ log: 1, diff: 1 });
     expect(next.findings).toEqual((await fresh(root)).findings);
   });
 
-  it("comes to its end though every turn is over at the first question and commits come between", async () => {
+  it("comes to its end though every turn is over at once and every question opens again", async () => {
     const { root, write, commit } = await repository();
     const turns: string[] = [];
-    while (turns.at(-1) !== "whole" && turns.length < 10) {
-      await write(gone("a"), `export const turn = ${turns.length};\n`);
+    while (turns.length < 4) {
+      for (const name of NAMES) await write(gone(name), `export const turn = ${turns.length};\n`);
       commit("bring back");
-      await rm(resolve(root, gone("a")));
+      await Promise.all(NAMES.map((name) => rm(resolve(root, gone(name)))));
       commit("remove again");
-      turns.push(await cutAtQuestion(root, 1));
+      turns.push(await turnOverAt(root, 1, { seconds: 1, time: 1 }));
     }
-    expect(turns).toEqual(["AbortError", "AbortError", "AbortError", "whole"]);
+    // Twice the time after each check that gave way, and the first time again after a whole one.
+    expect(turns).toEqual([
+      "AbortError after 1",
+      "AbortError after 2",
+      "whole after 4",
+      "AbortError after 1",
+    ]);
+  });
+
+  it("does not give way where its answers cannot be stored", async () => {
+    const { root } = await repository();
+    const folder = resolve(root, dirname(preparationCachePath("question-answers")));
+    await mkdir(folder, { recursive: true });
+    await chmod(folder, 0o555);
+    try {
+      expect(await turnOverAt(root, 1)).toBe("whole after 4");
+    } finally {
+      await chmod(folder, 0o755);
+    }
+    expect(await turnOverAt(root, 1)).toBe("AbortError after 1");
   });
 
   it.each([
@@ -207,11 +232,11 @@ describe("kept answers of Git", () => {
     async () => ({ paths: new Set(paths), shared: "one" });
   const question = (name: string, ...paths: string[]) => ({ asks: [name], paths });
   /** What a check at commit "one" kept, as a check at "two" takes it after `paths` changed. */
-  async function keptAfter(paths: string[], whole = true) {
+  async function keptAfter(paths: string[], end: CheckEnd = "whole") {
     const first = await KeptGitAnswers.at("one", null, changed());
     await first.ask(question("folder", "src/folder/"), async () => "folder");
     await first.ask(question("file", "src/file.ts"), async () => null);
-    return KeptGitAnswers.at("two", first.snapshot(whole), changed(...paths));
+    return KeptGitAnswers.at("two", first.snapshot(end), changed(...paths));
   }
   async function asked(kept: KeptGitAnswers) {
     const again: string[] = [];
@@ -242,7 +267,7 @@ describe("kept answers of Git", () => {
       const first = await KeptGitAnswers.at("one", null, changed());
       await first.ask(question("one", ...on), async () => "kept");
       const since = changed(...(path === null ? [] : [path]));
-      const later = await KeptGitAnswers.at("two", first.snapshot(true), since);
+      const later = await KeptGitAnswers.at("two", first.snapshot("whole"), since);
       expect(later.find(question("one", ...on)) === null).toBe(again);
     },
   );
@@ -250,7 +275,7 @@ describe("kept answers of Git", () => {
   it("are all asked for again where the commits since are unknown", async () => {
     const first = await keptAfter([]);
     await asked(first);
-    const later = await KeptGitAnswers.at("three", first.snapshot(true), async () => null);
+    const later = await KeptGitAnswers.at("three", first.snapshot("whole"), async () => null);
     expect(await asked(later)).toEqual(["folder", "file"]);
   });
 
@@ -262,23 +287,38 @@ describe("kept answers of Git", () => {
   });
 
   it("drop what a whole check no longer asked, and not what a cut one had not come to", async () => {
-    for (const [whole, again] of [
-      [true, ["file"]],
-      [false, []],
+    for (const [end, again] of [
+      ["whole", ["file"]],
+      ["gave_way", []],
+      ["failed", []],
     ] as const) {
       const second = await keptAfter([]);
       await second.ask(question("folder", "src/folder/"), async () => "unused");
-      const third = await KeptGitAnswers.at("three", second.snapshot(whole), changed());
+      const third = await KeptGitAnswers.at("three", second.snapshot(end), changed());
       expect(await asked(third)).toEqual(again);
     }
+  });
+
+  it("count the checks in a row that gave way, past one that failed, until one is whole", async () => {
+    let kept = await keptAfter([]);
+    let stored: ReturnType<KeptGitAnswers["snapshot"]> = null;
+    const counts: number[] = [];
+    for (const end of ["gave_way", "gave_way", "failed", "gave_way", "whole"] as const) {
+      // Without a snapshot the stored one stays.
+      stored = kept.snapshot(end) ?? stored;
+      kept = await KeptGitAnswers.at("two", stored, changed());
+      await asked(kept);
+      counts.push(kept.gaveWayInRow);
+    }
+    expect(counts).toEqual([1, 2, 2, 3, 0]);
   });
 
   it("have nothing to store when a check at the same commit asked the same", async () => {
     const second = await keptAfter([]);
     await asked(second);
-    const third = await KeptGitAnswers.at("two", second.snapshot(true), changed());
+    const third = await KeptGitAnswers.at("two", second.snapshot("whole"), changed());
     await asked(third);
-    expect(third.snapshot(true)).toBeNull();
+    expect(third.snapshot("whole")).toBeNull();
   });
 });
 
@@ -332,7 +372,7 @@ describe("the changes a question names", () => {
     await write("docs/b.md", "# Another\n");
     commit("edit");
     const head = git("rev-parse", "HEAD");
-    const later = await KeptGitAnswers.at(head, answers.snapshot(true), async () => ({
+    const later = await KeptGitAnswers.at(head, answers.snapshot("whole"), async () => ({
       ...{ paths: new Set(["docs/b.md"]), shared: first },
     }));
     const after = await read(head, later.ask);

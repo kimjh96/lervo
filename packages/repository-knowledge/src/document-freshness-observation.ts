@@ -46,7 +46,7 @@ import { repositoryScanSignal } from "./scan-abandonment.js";
 import type { KnowledgeLintResult } from "./types.js";
 
 const MAXIMUM_FINDINGS = 256;
-/** How long the questions of an observation go on at least, however late they begin. */
+/** How long the questions of an observation go on at least, unless earlier ones gave way too. */
 const QUESTION_MILLISECONDS = 60_000;
 const findingCodes: ReadonlyMap<string, DocumentFreshnessFindingSource> = new Map([
   ["entrypoint_reference_missing", "entrypoint_reference_missing"],
@@ -156,21 +156,23 @@ async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth
 /**
  * ADR-1206: ends the observation between two documents once its turn is over, with the reason the
  * turn ended for. What Git answered is kept, so the next observation goes on behind it. It does not
- * end before the questions had their time and Git answered one it was never asked before: each turn
- * that is cut then leaves less to the next, whatever commits come between them.
+ * end where that could not be stored, nor before the questions had their time. Each observation
+ * that gives way after another has twice the time of that one, so one comes to the end however
+ * many questions open again between two turns.
  */
 function questionPause(
   git: QuestionGitHistory,
   clock: (() => Date) | undefined,
   milliseconds: number,
-): () => void {
-  if (clock === undefined) return () => {};
+): () => Promise<void> {
+  if (clock === undefined) return () => Promise.resolve();
   const signal = repositoryScanSignal(undefined);
-  const until = clock().getTime() + milliseconds;
-  const answeredBefore = git.newlyAnswered();
-  return () => {
-    if (git.newlyAnswered() > answeredBefore && clock().getTime() >= until)
-      signal?.throwIfAborted();
+  const until = clock().getTime() + milliseconds * 2 ** git.gaveWayInRow;
+  let refused = false;
+  return async () => {
+    if (refused || signal?.aborted !== true || clock().getTime() < until) return;
+    if (await git.keptToGiveWay()) signal.throwIfAborted();
+    refused = true;
   };
 }
 
@@ -186,7 +188,7 @@ interface FreshnessObservationInput {
   givenUp?: GivenUpFreshnessQuestion;
   /** Tells how long the questions went on; absent, they go on to their end. */
   clock?: () => Date;
-  /** How long the questions go on once the turn is over, before the next one goes on with them. */
+  /** How long the questions have at least, when the observation before did not give way. */
   questionMilliseconds?: number;
 }
 
@@ -330,7 +332,7 @@ async function raisedFindings(
   );
   await withProcessCostScope("questions", async () => {
     for (const document of documents) {
-      pause();
+      await pause();
       const finding = await questionOf(document, input.givenUp ?? (() => null));
       if (finding === "waits_for_history") waitingDocuments += 1;
       else if (finding !== null) findings.push(finding);

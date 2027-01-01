@@ -39,12 +39,12 @@ The cache follows the rules of ADR-1058: it is neither used nor written in a sha
 
 ### Where a check gives way
 
-`packages/repository-knowledge/src/document-freshness-observation.ts` ends a check between two documents once its turn is over, and stores what Git answered so far with what earlier checks left. The next check goes on behind it. Two conditions come first:
+`packages/repository-knowledge/src/document-freshness-observation.ts` ends a check between two documents once its turn is over, and the next check goes on behind it. Two conditions come first:
 
-1. The questions had 60 seconds (`QUESTION_MILLISECONDS`) on the clock that the caller gives. Without one, as in a check outside the resident, the questions run to their end.
-2. Git answered one question that no earlier check had an answer to.
+1. The questions had their time on the clock that the caller gives: 60 seconds (`QUESTION_MILLISECONDS`), and twice as long after each check in a row that gave way. Without a clock, as in a check outside the resident, the questions run to their end.
+2. What Git answered so far is stored. Where it cannot be, the next check would start from the same place, so this one runs to its end and does not try to store it again.
 
-The second makes sure that the check ends at some time. Commits can make the first questions open again each turn, and a check that gave way after those alone would never come to the last one.
+The doubling makes sure that a check ends at some time. New suspicions or commits can open the first questions again in each turn, and with the same time each turn a check would never come to the last one. The number of checks in a row that gave way is kept in the same cache. A whole check sets it back to zero, and one that failed leaves it as it was.
 
 The steps between the scan and the questions still run to their end. What they cost follows what changed, and a check that gave way there would have to look over the repository again. The record of document lifecycles is the exception. Nothing in the check waits for it, so a turn that is over leaves it to a later one.
 
@@ -79,6 +79,7 @@ The other steps, as medians in milliseconds:
 
 - **Keep the whole observation and hand it out while nothing changed.** It rests on HEAD, the files, two stores of answers, the policy, and the time. One of them forgotten would hide a stale document, and it saves nothing after a commit.
 - **Give way after any step.** A repository with a commit in each turn would repeat its first steps and never come to the questions.
+- **Give way after the first new answer.** This was built first. A reviewer showed two checks that never ended: one whose answers could not be stored, and one whose first questions opened again each turn.
 - **Let the kept commit be the repository's own one under the assembled commit.** The documents of a view hold proposals that only the assembled commit has.
 
 ## Failure and privacy
@@ -90,14 +91,14 @@ No event, state, or failure code is new. The cache holds paths, commit and objec
 These are known defects, not accepted costs.
 
 - The author histories are read by groups of 256 documents, up to 512 commits each. One changed document has its group read again, and a new document moves the groups after it. After the base moved that was the largest part of Git's time on the clone. Asking for the changed documents alone could change who is found to own a document, so it is not done here. `pli_c3a141d0ee21751ae926505e` holds it.
-- A turn can still pass its bound by the steps between the scan and the questions, by the 60 seconds, and by the steps after the check.
+- A turn can still pass its bound by the steps between the scan and the questions, by the time of the questions, and by the steps after the check. A check that gave way several times in a row holds its turn for 2, 4, or more minutes, and a waiting upgrade waits for it too.
 - An attributes file outside the commits, such as `.git/info/attributes`, or a change of Git's rename settings is not noticed.
 - A check of a repository in which nothing changed still looks over every document in the lint: 3.2 seconds of CPU time, 25 to 38 seconds of wall time at the background class. `pli_72ac7d07f5ff9f636d347691` holds it.
 - These are builds in a checkout. In the installed product the number of turns past the bound, and the time of a check, before and after, are unknown until a release holds this.
 
 ## Verification
 
-- `packages/repository-knowledge/test/document-freshness-kept-questions.test.ts`: nothing is asked again while nothing changed, only what a commit touched after one, and nothing when the tip is replaced on a later base. A check that was cut leaves its answers to the next. One whose every turn is over at its first question ends in four turns for four documents, with two commits between the turns. Each answer is compared with a check without the cache.
+- `packages/repository-knowledge/test/document-freshness-kept-questions.test.ts`: nothing is asked again while nothing changed, only what a commit touched after one, and nothing when the tip is replaced on a later base. A check that was cut leaves its answers to the next. One whose every turn is over at once comes to its end though every question opens again each time, and one that cannot store its answers does not give way. The number of checks that gave way is counted past one that failed. Each answer is compared with a check without the cache.
 - `packages/repository-knowledge-runtime/test/freshness-view-base.test.ts`: the resident gives the check its clock.
 - `packages/repository-knowledge/test/stored-git-history.test.ts` and `packages/repository-knowledge/test/kept-staleness-judgments.test.ts`: a tip replaced on a later base, a longer line beside the kept one, and a line that shares no commit, each against a fresh read.
-- 30 faults were planted in the changed code, one at a time. The tests missed four of them at first. Tests were added, and each of the four was then caught.
+- 30 faults were planted in the changed code, one at a time. The tests missed four of them at first. Tests were added, and each of the four was then caught. After the conditions for giving way were changed, nine more were planted there, and the tests caught each.
