@@ -22,9 +22,10 @@ The server declined these hooks at once, although a prompt in the same place wai
 
 - **Every hook waits.** A tool hook, a batch hook, or a Stop that finds the server and every lane busy waits up to 350 ms for a slot, as a prompt does. When none became free, it is declined as `busy`, as before.
 - **A prompt goes first.** A free slot takes the prompt that waited longest. With no prompt waiting, it takes the other hook that waited longest. A person waits for a prompt, and a declined prompt loses its prepared context.
+- **A commit's checks count Git's first answer.** Before a `git commit`, two steps of the tool hook ask Git which commit point runs in the checkout. They waited for that answer outside their own limits, so a Git that stood still held the hook past the provider's 10 seconds. The question now counts toward each step's limit, and a step that runs out of time says that it did not check.
 - **No time limit grows.** The wait lies inside the 500 ms the launcher already gives the server. The provider's limits and the hook's own budgets stay as they are.
 
-The sources are `apps/cli/src/terminal-context-waiting-hooks.ts` and `apps/cli/src/terminal-context-server.ts`.
+The sources are `apps/cli/src/terminal-context-waiting-hooks.ts`, `apps/cli/src/terminal-context-server.ts`, `apps/cli/src/knowledge-freshness-gate.ts`, and `apps/cli/src/decision-comparison-checkout.ts`.
 
 ## Rejected alternatives
 
@@ -46,9 +47,10 @@ The sources are `apps/cli/src/terminal-context-waiting-hooks.ts` and `apps/cli/s
 
 - A hook that is declined after all starts its own process up to 350 ms later than before.
 - A tool hook can now hold a slot that a later prompt needs. The prompt then waits for it, ahead of every other waiting hook.
-- The cause of the other 23 of the 39 timeouts is unknown. A tool hook also has no end of its own for all its steps together: each step's limit counts from that step's start. pli_8d1b94765d545e6782206348 holds that fix.
+- The cause of the other 23 of the 39 timeouts is unknown. A tool hook also has no end of its own for all its steps together: each step's limit counts from that step's start.
 
 ## Verification
 
 - `apps/cli/test/terminal-context-waiting-hooks.test.ts`: each kind of hook waits and is served once a slot is free, a prompt is served before a tool hook that waited longer, and a tool hook is declined within the launcher's 500 ms. With the former decline at once, three of these fail. With arrival order alone, the prompt's fails.
+- `apps/cli/test/git-commit-point-limit.test.ts`: with a Git that does not name its hooks folder, both steps answer within their limits and say what they did not check. Both tests fail on the former code.
 - **Not measured yet:** the installed product. pli_79910f06b1930eefba5e8d59 counts timed-out hooks and `busy` declines there the same way.
