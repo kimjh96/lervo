@@ -52,15 +52,20 @@ function pendingHead() {
   return probedEntry(read.marker.search).commit;
 }
 
+/** Says that the stop of every proof could not be written, and fails the run at its end. */
+function reportUnwrittenStop({ message }) {
+  process.stdout.write(
+    `::error title=The stop of every proof is not written::${message}. The mark of the red main keeps it, and the next guard tries again.\n`,
+  );
+  process.exitCode = 1;
+}
+
 /** Writes a stop that an earlier guard could not; the search goes on either way. */
 function writeOwed() {
   try {
     writeOwedStop({ git, now: new Date() });
   } catch (error) {
-    process.stdout.write(
-      `::error title=The stop of every proof is not written::${error.message}. The mark of the red main keeps it, and the next guard tries again.\n`,
-    );
-    process.exitCode = 1;
+    reportUnwrittenStop(error);
   }
 }
 
@@ -98,12 +103,11 @@ if (guardsPush) {
   report("main guard", action);
   if (action.wrongProofs) {
     const { cause, run } = action.wrongProofs;
-    process.stdout.write(
-      action.stopError === null
-        ? `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`
-        : `::error title=The stop of every proof is not written::${action.stopError.message}. The mark of the red main keeps it, and the next guard tries again.\n`,
-    );
-    if (action.stopError !== null) process.exitCode = 1;
+    if (action.stopError === null)
+      process.stdout.write(
+        `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`,
+      );
+    else reportUnwrittenStop(action.stopError);
   }
   if (action.search)
     report(

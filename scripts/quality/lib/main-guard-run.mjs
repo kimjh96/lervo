@@ -317,7 +317,6 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     repositoryRoot,
     proofsDecide: environment.LERVO_CI_TEST_PROOFS === PROOFS_DECIDE,
   });
-  const owedError = errorOf(() => writeOwedStop({ git, now }));
   // Before the mark, so that a guard cut off between them leaves the stop. When it cannot be written,
   // the mark goes on and keeps it.
   const stopError =
@@ -360,7 +359,10 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     }
     if (decision.action === "clear") {
       // Without its mark nobody would know of the stop any more.
-      if (marker.unwrittenStop !== undefined) throw owedError ?? new Error(MARKER_REJECTED);
+      if (marker.unwrittenStop !== undefined) {
+        writeOwedStop({ git, now });
+        continue;
+      }
       try {
         clear({ git, gh, repository, read, commit });
       } catch (error) {
