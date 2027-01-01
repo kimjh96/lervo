@@ -85,6 +85,32 @@ export async function knowledgeStoreCreated(
   }
 }
 
+/** Which store a checkout opens, and the event schema it may write there. */
+export type KnowledgeStoreLocation = Required<
+  Pick<KnowledgeStoreStorage, "manifest" | "writableEventSchemaVersion" | "directory">
+>;
+
+/** Reads from the checkout of `repositoryRoot` which store it opens; it opens and creates nothing. */
+export async function locateKnowledgeStore(
+  repositoryRoot: string,
+  home?: string,
+): Promise<KnowledgeStoreLocation> {
+  const paths = resolveProjectPaths(repositoryRoot);
+  await validateRepositoryRoot(paths);
+  const manifest = await loadProjectManifest(paths.repositoryRoot);
+  const { writer } = await inspectProjectStorageCoordinates(paths.repositoryRoot);
+  if (writer.projectId !== manifest.projectId)
+    throw new ProjectStorageError(
+      "storage_binding_changed",
+      "The project changed during storage opening.",
+    );
+  return {
+    manifest,
+    writableEventSchemaVersion: writer.coordinate.selectedEventSchemaVersion,
+    directory: knowledgeStoreDirectory(manifest.projectId, home),
+  };
+}
+
 /**
  * Opens the knowledge store of the project whose checkout is `repositoryRoot`. The checkout gives
  * only the project ID and the event schema its writer has activated; the store writes schema 20
@@ -96,19 +122,19 @@ export async function openKnowledgeStoreStorage(
   repositoryRoot: string,
   options: { home?: string; backends?: ProjectStorageBackends; busyTimeoutMs?: number } = {},
 ): Promise<KnowledgeStoreStorage> {
-  const paths = resolveProjectPaths(repositoryRoot);
-  await validateRepositoryRoot(paths);
-  const manifest = await loadProjectManifest(paths.repositoryRoot);
-  const { writer } = await inspectProjectStorageCoordinates(paths.repositoryRoot);
-  if (writer.projectId !== manifest.projectId)
-    throw new ProjectStorageError(
-      "storage_binding_changed",
-      "The project changed during storage opening.",
-    );
-  const directory = knowledgeStoreDirectory(manifest.projectId, options.home);
+  return openLocatedKnowledgeStore(
+    await locateKnowledgeStore(repositoryRoot, options.home),
+    options,
+  );
+}
+
+/** Opens the store that `locateKnowledgeStore` found. */
+export async function openLocatedKnowledgeStore(
+  { manifest, writableEventSchemaVersion, directory }: KnowledgeStoreLocation,
+  options: { backends?: ProjectStorageBackends; busyTimeoutMs?: number } = {},
+): Promise<KnowledgeStoreStorage> {
   await mkdir(join(directory, "cas"), { recursive: true, mode: 0o700 });
   const backends = options.backends ?? defaultBackends;
-  const writableEventSchemaVersion = writer.coordinate.selectedEventSchemaVersion;
   const events = await backends.openEventStore({
     path: join(directory, KNOWLEDGE_STORE_DATABASE),
     projectId: manifest.projectId,
@@ -150,16 +176,10 @@ export async function openReadOnlyKnowledgeStoreStorage(
   repositoryRoot: string,
   options: { home?: string } = {},
 ): Promise<KnowledgeStoreStorage> {
-  const paths = resolveProjectPaths(repositoryRoot);
-  await validateRepositoryRoot(paths);
-  const manifest = await loadProjectManifest(paths.repositoryRoot);
-  const { writer } = await inspectProjectStorageCoordinates(paths.repositoryRoot);
-  if (writer.projectId !== manifest.projectId)
-    throw new ProjectStorageError(
-      "storage_binding_changed",
-      "The project changed during storage opening.",
-    );
-  const directory = knowledgeStoreDirectory(manifest.projectId, options.home);
+  const { manifest, writableEventSchemaVersion, directory } = await locateKnowledgeStore(
+    repositoryRoot,
+    options.home,
+  );
   const events = await SQLiteEventStore.openReadOnly({
     path: join(directory, KNOWLEDGE_STORE_DATABASE),
     projectId: manifest.projectId,
@@ -174,7 +194,7 @@ export async function openReadOnlyKnowledgeStoreStorage(
   const opened = artifacts;
   return {
     manifest,
-    writableEventSchemaVersion: writer.coordinate.selectedEventSchemaVersion,
+    writableEventSchemaVersion,
     events,
     artifacts: opened,
     directory,

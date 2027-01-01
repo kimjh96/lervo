@@ -130,6 +130,9 @@ async function linkedFrom(worktree: string, ignored: readonly string[]): Promise
   return led.filter((path) => path !== null);
 }
 
+/** Whether nothing stands at the worktree's path any more. */
+export const isGone = (worktree: string) => lstat(worktree).then(() => false, absentAs(true));
+
 /** The links of a worktree that is in no place, and its use when it has one. */
 export async function lookAtLinks(worktree: string): Promise<LinkHolder> {
   const leadsTo = await linkedFrom(worktree, await ignoredEntries(worktree));

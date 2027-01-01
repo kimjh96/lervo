@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_494ea6873ba486767c846b95"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo's own checks no longer stop a change because of a new security advisory about a part that change does not touch. Nothing you see or do in the app changes."

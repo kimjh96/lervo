@@ -25,6 +25,11 @@ export function landingBranches({ api, repository, git }) {
       return (await api(at(`git/ref/heads/${MAIN_BRANCH}`))).object.sha;
     },
 
+    /** The commit `branch` is on. */
+    async branchHead(branch) {
+      return (await api(at(`git/ref/heads/${branch}`))).object.sha;
+    },
+
     /** Creates `branch` at `sha`; false when it exists already. */
     async createBranch(branch, sha) {
       try {

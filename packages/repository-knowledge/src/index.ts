@@ -239,6 +239,12 @@ export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
 export { recordedJudgmentsDigest } from "./recorded-judgments.js";
+export {
+  answerApartFromCode,
+  answerStandsApartFromCode,
+  revisionApartFromCode,
+  type AnswerApartFromCode,
+} from "./answer-apart-from-code.js";
 export { generatedKnowledgeDigest } from "./generated-knowledge-stamps.js";
 export { unrevisedScanInputsDigest } from "./unrevised-scan-inputs.js";
 export type { LintPreparationCache } from "./lint-scan.js";

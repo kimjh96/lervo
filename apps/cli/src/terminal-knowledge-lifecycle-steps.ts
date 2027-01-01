@@ -76,7 +76,15 @@ export async function inspectStructuralLifecycle(input: {
   preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
   /** What Lervo's generations record, read with the scan. */
   generations?: RecordedGenerations | undefined;
-}): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
+}): Promise<{
+  issues: LifecycleIssue[];
+  advisories: LifecycleIssue[];
+  /**
+   * How the text of code files could still change these findings: not at all, or only by making the
+   * generated knowledge one of the present sources. `read` when a step may have read some.
+   */
+  code: "unread" | "tells_the_generation" | "read";
+}> {
   const prepared = { preparedScan: input.preparedScan, documentFacts: input.documentFacts };
   const derivations = documentDerivations();
   const issues: LifecycleIssue[] = [];
@@ -138,6 +146,10 @@ export async function inspectStructuralLifecycle(input: {
           ...heldRegistryItemAdvisories(layout.heldRegistryItems ?? []),
         ];
 
+  // A plan that moves a document rewrites its name in every file, and fails on code it cannot parse
+  // then. One that moves none takes only the hash of a code file, into bytes it would write.
+  let code: "unread" | "tells_the_generation" | "read" =
+    layout !== null && layout.moves.length === 0 ? "unread" : "read";
   let structuralCurrent = false;
   if (layout?.status === "current") {
     try {
@@ -149,6 +161,7 @@ export async function inspectStructuralLifecycle(input: {
         derivations,
       });
       structuralCurrent = structural.current;
+      code = structural.ofOtherSources && code === "unread" ? "tells_the_generation" : "read";
       if (!structuralCurrent) {
         issues.push({
           code: `repository_knowledge_${structural.status}`,
@@ -191,7 +204,7 @@ export async function inspectStructuralLifecycle(input: {
       );
     }
   }
-  return { issues, advisories };
+  return { issues, advisories, code };
 }
 
 /**
@@ -210,6 +223,8 @@ export async function inspectValidationLifecycle(input: {
 }): Promise<
   TerminalKnowledgeLifecycleCacheEntry & {
     holdsUntil: string | null;
+    /** Whether no other text of code could make a generation of the present sources be found broken. */
+    generatedOutputsHold: boolean;
     /** Why the drift was judged without the settled answers; null when they were read. */
     answersUnread: string | null;
   }
@@ -217,6 +232,7 @@ export async function inspectValidationLifecycle(input: {
   const lintIssues: LifecycleIssue[] = [];
   let advisories: LifecycleIssue[] = [];
   let holdsUntil: string | null = null;
+  let generatedOutputsHold = false;
   let answersUnread: string | null = null;
   let normalization: Awaited<ReturnType<typeof inspectConfiguredDocumentNormalization>> | undefined;
   let normalizationError: unknown;
@@ -240,6 +256,7 @@ export async function inspectValidationLifecycle(input: {
       ...documentFacts,
       preparedConcepts: input.preparedConcepts,
       relationWeb: input.keepReadings === undefined ? "read" : "refresh",
+      asksGeneratedOutputs: input.keepReadings !== undefined,
     });
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);
     // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
@@ -247,6 +264,7 @@ export async function inspectValidationLifecycle(input: {
     const unread = lint.issues.find(({ code }) => code === DOCUMENT_ANSWERS_UNREAD);
     if (unread !== undefined) answersUnread = [unread.code, ...(unread.reasons ?? [])].join(": ");
     holdsUntil = lint.documentStaleness?.nextReviewDueAt ?? null;
+    generatedOutputsHold = lint.generatedOutputsHold === true;
     if (lint.coverage !== "complete" || !lint.valid) {
       lintIssues.push({
         code: "repository_knowledge_lint_failed",
@@ -300,5 +318,5 @@ export async function inspectValidationLifecycle(input: {
       }),
     );
   }
-  return { issues: lintIssues, advisories, holdsUntil, answersUnread };
+  return { issues: lintIssues, advisories, holdsUntil, generatedOutputsHold, answersUnread };
 }

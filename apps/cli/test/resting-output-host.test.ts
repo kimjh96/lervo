@@ -20,7 +20,7 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import { boundHostRestingOutput } from "../src/resting-output-host.js";
-import { lookAgain, lookAtLinks, lookAtOutput } from "../src/worktree-use.js";
+import { isGone, lookAgain, lookAtLinks, lookAtOutput } from "../src/worktree-use.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 
 const TAG = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -226,6 +226,18 @@ it("leaves what a recently used worktree reaches through a link, also the owner'
   await touch(resolve(repository, ".git/index"));
   expect(await boundHostRestingOutput(LATER)).toMatchObject({ cleared: 0, recent: 1 });
   expect(await stands(owner, "out-installed/built")).toBe(true);
+}, 60_000);
+
+it("keeps what is installed beside a worktree that stands and does not read, and says which", async () => {
+  const { owner, user } = await sharing();
+  await writeFile(resolve(user, ".git"), "gitdir: /nowhere\n");
+  const outcome = await boundHostRestingOutput(ALL);
+  expect(outcome.unreadWorktrees).toEqual([{ worktree: user, reason: expect.any(String) }]);
+  expect(await stands(owner, "out-installed/built")).toBe(true);
+
+  expect(await isGone(user)).toBe(false);
+  await rm(user, { recursive: true });
+  expect(await isGone(user)).toBe(true);
 }, 60_000);
 
 it("sees at the second look what a linking worktree did since the first, and a mark that went", async () => {

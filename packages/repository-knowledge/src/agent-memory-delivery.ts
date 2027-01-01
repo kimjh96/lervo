@@ -25,6 +25,7 @@ export {
   agentMemoryOutdatedNote,
   agentMemoryWaitLabel,
   anchorLabel,
+  heldAgainstCanon,
   type AgentMemoryAnchorView,
 } from "./agent-memory-marks.js";
 
