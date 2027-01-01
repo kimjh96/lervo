@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c35b967c88e48d4aae482033"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tidying build output no longer skips what was installed in a repository because one of its worktrees was removed during the pass"
