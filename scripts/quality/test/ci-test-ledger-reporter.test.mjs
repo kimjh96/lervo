@@ -7,10 +7,10 @@ import { resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import base from "../../../vitest.config.ts";
-import ciConfiguration from "../ci-vitest.config.mjs";
+import { PROOF_RECORDING_SWITCH } from "../lib/ci-proof-record.mjs";
+import { CI_TEST_LEDGER_DIRECTORY } from "../lib/ci-test-ledger-artifacts.mjs";
 import { ciTestLedgerConfiguration } from "../lib/ci-test-ledger-configuration.mjs";
 import CiTestLedgerReporter from "../lib/ci-test-ledger-reporter.mjs";
-import CiTestSequencer from "../lib/ci-test-sequencer.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 /** A nested Vitest starts a process of its own, which takes longer than one test's deadline. */
@@ -168,12 +168,37 @@ it(
   },
 );
 
-it("leaves test selection, setup and placement of the CI configuration unchanged", () => {
-  expect(ciConfiguration.test.include).toEqual(base.test.include);
-  expect(ciConfiguration.test.globalSetup).toEqual(base.test.globalSetup);
-  expect(ciConfiguration.test.setupFiles.slice(0, base.test.setupFiles.length)).toEqual(
-    base.test.setupFiles,
-  );
-  expect(ciConfiguration.test.sequence.sequencer).toBe(CiTestSequencer);
-  expect(ciConfiguration.test.shard).toBeUndefined();
-});
+/** What each run adds to the setup files, by whether it records functions: first, and last. */
+const added = {
+  off: { first: [], last: ["ci-test-input-binding.mjs"] },
+  on: { first: ["ci-proof-recorder.mjs"], last: ["ci-test-input-binding.mjs"] },
+};
+
+// The configuration reads its switches when it loads, so each run's is loaded anew. Only whole runs
+// of `main` record functions; a pull request checks that configuration here too.
+it.each(Object.entries(added))(
+  "leaves test selection, setup and placement as they are with the function record %s",
+  async (recording, { first, last }) => {
+    vi.resetModules();
+    vi.stubEnv(CI_TEST_LEDGER_DIRECTORY, "/ledger");
+    vi.stubEnv("LERVO_CI_TEST_LEDGER", "");
+    vi.stubEnv("LERVO_CI_TEST_UNITS", undefined);
+    vi.stubEnv(PROOF_RECORDING_SWITCH, recording);
+    try {
+      const { default: configuration } = await import("../ci-vitest.config.mjs");
+      const { default: sequencer } = await import("../lib/ci-test-sequencer.mjs");
+      const library = (name) => resolve(root, "scripts/quality/lib", name);
+      expect(configuration.test.include).toEqual(base.test.include);
+      expect(configuration.test.globalSetup).toEqual(base.test.globalSetup);
+      expect(configuration.test.setupFiles).toEqual([
+        ...first.map(library),
+        ...base.test.setupFiles,
+        ...last.map(library),
+      ]);
+      expect(configuration.test.sequence.sequencer).toBe(sequencer);
+      expect(configuration.test.shard).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
