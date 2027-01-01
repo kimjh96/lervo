@@ -169,7 +169,6 @@ function moveAside(path: string, unusable: string | null): void {
 export interface SessionRecordKeeper {
   /** The open database at a path, or what `start` opens; kept until it is given back. */
   hold(path: string, start: () => OpenDatabase): OpenDatabase;
-  drop(path: string): void;
   close(): void;
 }
 
@@ -201,7 +200,6 @@ export function keepSessionRecords(): SessionRecordKeeper {
       }
       return database;
     },
-    drop,
     close: () => [...held.keys()].forEach(drop),
   };
 }
@@ -224,9 +222,6 @@ function useOnce<T>(
   const { connection } = keeper?.hold(database.path, start) ?? start();
   try {
     return inTransaction(connection, begin, () => use(recordsOf(connection)));
-  } catch (error) {
-    if (isSqliteUnusableFile(error)) keeper?.drop(database.path);
-    throw error;
   } finally {
     if (keeper === undefined) connection.close();
   }

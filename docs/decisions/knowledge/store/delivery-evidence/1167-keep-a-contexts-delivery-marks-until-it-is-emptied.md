@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0989](0989-empty-the-delivered-set-before-a-start-reads-anything-else.md) (what a hook writes back at its end), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#once-per-session)
+Amended by: [ADR-1217](../../../operations/storage/file-events/1217-keep-a-sessions-delivery-state-and-send-backs-in-one-database-each.md) (the second read and the write are one transaction)
 Related: [ADR-0941](0941-keep-what-each-subagent-received-apart-from-its-session.md), [ADR-1074](../agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md), `pli_f4dc6049833c50d00f71606b`
 
 ## Context

@@ -112,6 +112,8 @@ describe("a database another process holds", () => {
     const other = holding();
     const waiting = put("a", "two", 2);
     expect(await content("a")).toBe("one");
+    // Longer than several tries, which each block for a moment.
+    await new Promise((done) => setTimeout(done, 150));
     other.release();
     await waiting;
     expect(await content("a")).toBe("two");
