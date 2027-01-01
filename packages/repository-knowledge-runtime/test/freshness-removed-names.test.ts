@@ -6,7 +6,7 @@ import {
   compileFoundFreshnessEvidence,
   defaultDocumentFreshnessPolicy,
   observeDocumentFreshnessFindings,
-  readDocumentFreshnessAssessments,
+  settledFreshnessAnswers,
 } from "@lervo/repository-knowledge";
 
 import { nothingLeftToRun } from "../src/freshness-cycle-observation.js";
@@ -388,7 +388,7 @@ describe("ADR-1066 a cycle over a removed code name", () => {
       [DOCUMENT]: { operation: "no_change_needed", explanation: "The line tells of the past." },
     });
     for (let cycle = 0; cycle < 2; cycle += 1) await f.cycle(new Date(testNow() + cycle * MINUTE));
-    expect(await readDocumentFreshnessAssessments(f.root)).toMatchObject([
+    expect(await settledFreshnessAnswers(f.root)).toMatchObject([
       { assessment: { documentPath: DOCUMENT, answeredNames: [NAME] } },
     ]);
     expect(await finding()).toBeUndefined();
@@ -413,7 +413,7 @@ describe("ADR-1066 a name removed after another was answered", () => {
     expect((await finding())?.removedNames?.map((item) => item.name)).toEqual([later]);
     await f.cycle(new Date(testNow() + 2 * MINUTE));
     await f.cycle(new Date(testNow() + 3 * MINUTE));
-    expect(await readDocumentFreshnessAssessments(f.root)).toMatchObject([
+    expect(await settledFreshnessAnswers(f.root)).toMatchObject([
       { assessment: { answeredNames: [NAME, later] } },
     ]);
     expect(await finding()).toBeUndefined();

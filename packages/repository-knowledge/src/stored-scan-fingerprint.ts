@@ -17,7 +17,7 @@ export interface StoredRepositoryScanFingerprint {
 }
 
 /** The stamp of no file, so whoever compares it takes the file for one that moved. */
-const UNVOUCHED_STAMP = "";
+export const UNVOUCHED_STAMP = "";
 
 /** A stored stamp alone vouches for the bytes that were read, which a racy one cannot. */
 function storedStamp({ stamp, racy, bytesRead }: FileStamp): string {

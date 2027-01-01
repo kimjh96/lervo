@@ -10,12 +10,14 @@ export const STATUS_DESCRIPTION_LIMIT = 140;
 /**
  * A GitHub REST call that failed; `status` is the HTTP status, or 0 when none arrived. `rateLimited`
  * tells a spent limit, which also comes as HTTP 403, from a refusal of what the call asked.
+ * `workflowText` tells that the login may not write a workflow file the call would have written.
  */
 export class GitHubCallError extends Error {
-  constructor(message, status, { rateLimited = status === 429 } = {}) {
+  constructor(message, status, { rateLimited = status === 429, workflowText = false } = {}) {
     super(message);
     this.status = status;
     this.rateLimited = rateLimited;
+    this.workflowText = workflowText;
   }
 }
 
@@ -30,10 +32,17 @@ export const refusedCall = (error) =>
   error.status < 500 &&
   !error.rateLimited;
 
-/** GitHub names every limit in the answer's text; only some of these answers carry a header. */
-const isRateLimited = async (response) =>
-  response.status === 429 ||
-  (response.status === 403 && /rate limit/iu.test(await response.text().catch(() => "")));
+/**
+ * Why GitHub refused, which only the answer's text tells: it names every limit there, though only some
+ * of these answers carry a header, and it refuses workflow files with HTTP 403 or 409.
+ */
+async function refusalCauses(response) {
+  const text = await response.text().catch(() => "");
+  return {
+    rateLimited: response.status === 429 || (response.status === 403 && /rate limit/iu.test(text)),
+    workflowText: /refusing to allow .* to create or update workflow/u.test(text),
+  };
+}
 
 /** The Actions token's hour ran down to the release reserve (ADR-0718). */
 export class BudgetSpentError extends Error {}
@@ -72,7 +81,7 @@ export function githubApi({
       throw new GitHubCallError(
         `github_call_failed: HTTP ${response.status} ${method} ${path}`,
         response.status,
-        { rateLimited: await isRateLimited(response) },
+        await refusalCauses(response),
       );
     return response.status === 204 ? null : response.json();
   };

@@ -242,6 +242,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     "knowledge_recovery_required",
     "knowledge_recovery_busy",
     "knowledge_recovery_invalid",
+    "knowledge_journal_unrecoverable",
     "knowledge_materialization_busy",
     "knowledge_source_gate_invalid",
   ];

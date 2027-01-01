@@ -1,0 +1,36 @@
+[package]
+name = "lervo-momentum-start"
+description = "Keeps a webview's page from leaping away from its end as a trackpad's momentum starts."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSResponder", "NSView", "objc2-core-foundation", "objc2-core-graphics"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+block2 = "0.6"
+libc = "0.2"
+lervo-webview-occlusion = { path = "../webview-occlusion" }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSGraphics", "NSRunningApplication", "NSWindow"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "objc2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDate", "NSError", "NSGeometry", "NSObjCRuntime", "NSRunLoop", "NSString", "NSURL"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKNavigation", "WKWebView", "WKWebViewConfiguration", "block2", "objc2-app-kit", "objc2-core-foundation"] }
+
+# It drives a real web view, which lives on the main thread, and the test harness runs tests on others.
+[[test]]
+name = "end_holds"
+harness = false
+
+# An event that tells another way than AppKit's takes a class of its own, which only the Objective-C
+# runtime gives. The shell itself forbids unsafe code (ADE convention, "Rust"). The Clippy rules repeat the
+# workspace's, which a crate cannot inherit in part.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+undocumented_unsafe_blocks = "deny"

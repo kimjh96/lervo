@@ -1,13 +1,7 @@
 import { isConceptDocument } from "./document-concepts.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { observedOnlySource } from "./scan-retention.js";
-import type {
-  RepositoryKnowledgeScan,
-  RepositorySource,
-  RepositorySourceUnitIdentity,
-  UnsearchedDocuments,
-  UnsearchedDocumentReason,
-} from "./types.js";
+import type { RepositorySource, UnsearchedDocuments, UnsearchedDocumentReason } from "./types.js";
 
 /** How many of a reason's documents are named; its count always covers all of them. */
 const NAMED_DOCUMENTS = 5;
@@ -19,6 +13,12 @@ const SCAN_REASONS: ReadonlySet<string> = new Set<UnsearchedDocumentReason>([
   "invalid_utf8",
 ]);
 
+/** A current document without searchable text, and why. */
+export interface UnsearchedDocument {
+  path: string;
+  reason: UnsearchedDocumentReason;
+}
+
 function scanReason(source: RepositorySource): UnsearchedDocumentReason | undefined {
   if (source.status === "included") return observedOnlySource(source) ? "scan_budget" : undefined;
   return source.reason !== undefined && SCAN_REASONS.has(source.reason)
@@ -27,23 +27,33 @@ function scanReason(source: RepositorySource): UnsearchedDocumentReason | undefi
 }
 
 /**
- * The current documents the scan left without searchable text, by reason (ADR-0906). A link is searched at the
- * path it leads to, and policy exclusions and secret candidates are left out on purpose, so none
- * of them is a gap.
+ * The current documents among these sources that a scan left without searchable text (ADR-0906). A
+ * link is searched at the path it leads to, and policy exclusions and secret candidates are left
+ * out on purpose, so none of them is a gap.
  */
 export function unsearchedDocuments(
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  sources: readonly RepositorySource[],
   unreadable: ReadonlySet<string>,
-): UnsearchedDocuments[] {
-  const paths = new Map<UnsearchedDocumentReason, string[]>();
-  for (const source of scan.sources) {
+): UnsearchedDocument[] {
+  const documents: UnsearchedDocument[] = [];
+  for (const source of sources) {
     // The scan reclassifies bytes that are not text; the path still says it is a document.
     if (!isConceptDocument({ ...source, kind: repositorySourceKindForPath(source.path) })) continue;
     const reason = unreadable.has(source.path) ? "unreadable" : scanReason(source);
-    if (reason === undefined) continue;
+    if (reason !== undefined) documents.push({ path: source.path, reason });
+  }
+  return documents;
+}
+
+/** Unsearched documents as a query's answer reports them: by reason. */
+export function reportedUnsearchedDocuments(
+  documents: readonly UnsearchedDocument[],
+): UnsearchedDocuments[] {
+  const paths = new Map<UnsearchedDocumentReason, string[]>();
+  for (const { path, reason } of documents) {
     const known = paths.get(reason);
-    if (known === undefined) paths.set(reason, [source.path]);
-    else known.push(source.path);
+    if (known === undefined) paths.set(reason, [path]);
+    else known.push(path);
   }
   return [...paths].map(([reason, found]) => reported(reason, found)).sort(byReason);
 }

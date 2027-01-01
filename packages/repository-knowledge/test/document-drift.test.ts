@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, resolveProjectPaths } from "@lervo/project";
 import { parse, stringify } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -17,6 +17,7 @@ import {
 import { DOCUMENT_LIFECYCLE_RECORD_PATH } from "../src/document-lifecycle-record.js";
 import { documentStalenessStatePath } from "../src/document-staleness-state.js";
 import {
+  DOCUMENT_ANSWERS_UNREAD,
   documentDriftAttentionIssues,
   observeDocumentFreshnessFindings,
   scanConfiguredRepositoryKnowledge,
@@ -189,6 +190,30 @@ describe("document drift lint", () => {
         item.detail.includes("path=docs/evidence/engine-run.md target=v2"),
       ),
     ).toBe(false);
+  });
+
+  it("records neither staleness nor lifecycle without the settled answers", async () => {
+    const root = await argoLikeRepository();
+    const answers = resolve(
+      resolveProjectPaths(root).knowledgeState,
+      "document-freshness-assessments.json",
+    );
+    const lint = () => lintRepositoryKnowledge(root, { documentStaleness: "evaluate_and_record" });
+    const damage = () => put(root, answers, "{");
+    await damage();
+    const [first] = documentDriftAttentionIssues(await lint(), 1);
+    expect(first).toMatchObject({ code: DOCUMENT_ANSWERS_UNREAD });
+    expect(await readRecordedDocumentStalenessReport(root)).toBeNull();
+
+    await rm(answers);
+    await lint();
+    expect(await readRecordedDocumentStalenessReport(root)).not.toBeNull();
+    await damage();
+    const recording = () => recordDocumentLifecycle({ root, now: new Date() });
+    await expect(recording()).rejects.toMatchObject({ code: "settled_answers_unreadable" });
+    expect(await readRecordedDocumentLifecycleSummary(root)).toBeNull();
+    await rm(answers);
+    expect(await recording()).toMatchObject({ status: "recorded" });
   });
 
   it("projects drift as bounded agent-owned attention and records staleness only when asked", async () => {

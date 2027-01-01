@@ -11,6 +11,7 @@ export * from "./knowledge-observer-attention.js";
 export * from "./detached-run-attention.js";
 export * from "./private-record-attention.js";
 export * from "./turn-settlement-attention.js";
+export * from "./knowledge-lifecycle-recording-attention.js";
 export * from "./owner-turn-step-attention.js";
 export * from "./unchecked-turn-attention.js";
 export * from "./capture-source-attention.js";

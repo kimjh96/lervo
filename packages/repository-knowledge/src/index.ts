@@ -256,6 +256,7 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
+export { DOCUMENT_ANSWERS_UNREAD } from "./document-drift-lint.js";
 export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
 export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
@@ -276,8 +277,11 @@ export {
   answeredCodeNames,
   answeredQuestions,
   provenFreshnessAnswer,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
+  settledFreshnessAnswers,
+  SettledAnswersUnreadError,
   storeDocumentFreshnessAssessment,
+  type SettledFreshnessAnswer,
 } from "./document-freshness-assessment-store.js";
 export {
   documentFreshnessAssessmentEventId,
@@ -525,6 +529,7 @@ export {
   takenActionsLine,
   writtenFilesLine,
 } from "./knowledge-delivery-lines.js";
+export { deliverLeftOutRules } from "./knowledge-left-out-rules.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
