@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb4034449b7a96b36e5fea84"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation stands still at its end when you push on with a trackpad. It no longer leaps up and comes back."

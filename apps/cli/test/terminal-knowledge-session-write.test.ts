@@ -116,6 +116,7 @@ it("reads back a state whose lists are all full", async () => {
       writtenPaths: paths,
       lastWrittenPaths: paths,
       governingToldPaths: paths,
+      rulesLeftOut: Object.keys(marks(beyondEveryBound)),
     }),
   );
   expect(full.heldBefore?.map(({ rules }) => Object.keys(rules).length)).toEqual([

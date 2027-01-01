@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-17
 Amends: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (how many rules one denial carries), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
+Amended by: [ADR-1196](call-acts/1196-bring-the-owner-rules-a-read-had-no-room-for-with-the-next-answers.md) (a read's answer carries more)
 Related: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md)
 
 ## Context
