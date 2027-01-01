@@ -123,18 +123,29 @@ interface OwnerInput {
 }
 
 /**
- * The debt left after the stages. An abandoned scan leaves it unknown: the opening counts are from
- * before the stages, and the queue still says where convergence stands.
+ * The debt left after the stages. An abandoned scan leaves it unknown, with this turn's `opening`
+ * count, which is from before the stages, as the last one made.
  */
 async function closingDebt(
   input: OwnerInput,
-): Promise<Pick<KnowledgeConvergenceStatus, "debtCounts">> {
+  opening: NonNullable<KnowledgeConvergenceStatus["lastCountedDebt"]>,
+): Promise<Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">> {
   try {
     return await input.host.discover();
   } catch (error) {
     if (input.scanAbandoned?.(error) !== true) throw error;
-    return { debtCounts: null };
+    return { debtCounts: null, lastCountedDebt: opening };
   }
+}
+
+/** Canonical stage handoffs survive pruning their acknowledged scheduling projections. */
+function pruneAcknowledgedDeliveries(events: OutboxStore, now: Date): void {
+  events.purgeAcknowledged({
+    destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
+    before: new Date(now.getTime() - 7 * 24 * 60 * 60_000).toISOString(),
+    keepMostRecent: 1_024,
+    limit: 1_000,
+  });
 }
 
 /** Startup, event wakeups, and the idle timer use this same provider-neutral durable owner. */
@@ -159,15 +170,10 @@ export async function processKnowledgeConvergence(
     );
   const replay = memoizedKnowledgeConvergenceReplay(input.events);
   const baseline = await discoverKnowledgeConvergenceObligation(input, now(), replay);
+  const opening = { countedAt: now().toISOString(), debtCounts: baseline.debtCounts };
   const discoveredHead = input.events.latest()?.eventHash ?? null;
   let deliveries = 0;
-  // Canonical stage handoffs survive pruning their acknowledged scheduling projections.
-  input.events.purgeAcknowledged({
-    destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
-    before: new Date(now().getTime() - 7 * 24 * 60 * 60_000).toISOString(),
-    keepMostRecent: 1_024,
-    limit: 1_000,
-  });
+  pruneAcknowledgedDeliveries(input.events, now());
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
   const ran: (KnowledgeConvergenceStage | null)[] = [];
@@ -289,7 +295,7 @@ export async function processKnowledgeConvergence(
     deliveries === 0 && (input.events.latest()?.eventHash ?? null) === discoveredHead;
   return convergenceStatus(
     input,
-    unchanged ? baseline : await closingDebt(input),
+    unchanged ? baseline : await closingDebt(input, opening),
     now(),
     "ready",
     replay(),

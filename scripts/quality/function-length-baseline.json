@@ -95,7 +95,7 @@
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 268,
     "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 233,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 180,
-    "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
+    "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 152,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
     "packages/work-controller/src/assignment-topology-plan.ts:createAssignmentTopologyPlan": 180,
     "packages/work-controller/src/managed-resource-projection.ts:projectManagedResourceGroups": 179,

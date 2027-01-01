@@ -835,6 +835,42 @@ it("reports the settled stage with the debt unknown when the closing scan is aba
   }
 });
 
+it("names the count that opened a turn as the last one when its closing scan is abandoned", async () => {
+  const f = await fixture();
+  const gaveWay = new Error("the scan gave way");
+  const discover = f.host.discover;
+  const turn = (at: string, normalization: number, closes: boolean) => {
+    let scans = 0;
+    f.host.discover = async () => {
+      if (++scans > 1 && !closes) throw gaveWay;
+      const baseline = await discover();
+      return { ...baseline, debtCounts: { ...baseline.debtCounts, normalization } };
+    };
+    return processKnowledgeConvergence({
+      ...f,
+      workerId: "worker",
+      maximumStages: 1,
+      writableEventSchemaVersion: 4,
+      now: () => new Date(at),
+      scanAbandoned: (error) => error === gaveWay,
+    });
+  };
+  try {
+    // One obligation through three turns: it was opened with 10, and the second turn closed at 7.
+    await turn("2027-01-01T01:00:00.000Z", 10, true);
+    await turn("2027-01-01T02:00:00.000Z", 7, true);
+    expect(await turn("2027-01-01T03:00:00.000Z", 5, false)).toMatchObject({
+      debtCounts: null,
+      lastCountedDebt: {
+        countedAt: "2027-01-01T03:00:00.000Z",
+        debtCounts: { normalization: 5 },
+      },
+    });
+  } finally {
+    f.events.close();
+  }
+});
+
 it("lets the host settle a stage before the pre-stage currency check rejects it", async () => {
   // digimon after ADR-0486: the owner's pre-stage check threw review_context_stale before the
   // host's stage could regenerate the review, so the review stalled at attention every cycle.

@@ -83,11 +83,9 @@ export function convergenceStatus(
   return {
     transport,
     debtCounts: baseline.debtCounts,
-    ...(baseline.debtCounts !== null
-      ? {}
-      : baseline.lastCountedDebt === undefined
-        ? countedAtOpening(rows.at(-1)?.baseline)
-        : { lastCountedDebt: baseline.lastCountedDebt }),
+    ...(baseline.debtCounts === null && baseline.lastCountedDebt !== undefined
+      ? { lastCountedDebt: baseline.lastCountedDebt }
+      : {}),
     outstanding: active.length,
     oldestAgeMilliseconds:
       oldest === undefined
