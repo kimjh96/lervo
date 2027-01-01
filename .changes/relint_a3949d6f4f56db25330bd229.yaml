@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a3949d6f4f56db25330bd229"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo writes its own files less often: it leaves a file alone when nothing in it changed and keeps busy ones open, so macOS's file event service has less to handle."

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
+Amended by: [ADR-1216](1216-let-an-advisory-of-the-day-fail-only-who-changes-the-dependencies.md) (decision 1)
 Amends: [ADR-0522](../0522-reuse-ci-verification-for-identical-content.md) (the ADE jobs are a reusable component); [ADR-0800](../continuous-integration/0800-verify-the-ade-inside-the-required-check.md), decisions 1 and 2 (when the jobs run their steps, and one more input); [ADR-1033](../run-recovery/1033-start-a-run-without-waiting-for-the-one-it-replaces.md) (the plan job also ends its own run); [ADR-1047](../merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md), the consequence "A closed landing can leave a run behind"
 Related: `pli_69cd2f65860c5aa5e3718f95`
 
