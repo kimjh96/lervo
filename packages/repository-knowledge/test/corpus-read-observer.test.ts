@@ -17,14 +17,19 @@ afterEach(async () => {
 const walkOf = (root: string, files: RepositoryScanFingerprint["files"]) =>
   ({ root, files, directories: new Map([[root, "listing"]]) }) as RepositoryScanFingerprint;
 
+const walkedStamp = (stamp: string, racy: boolean) => ({
+  ...{ absolute: join(tmpdir(), stamp), stamp, racy },
+  bytesRead: true,
+});
+
 it("takes a walked publication's stamp from the scan, unless that stamp is racy", () => {
   const observer = new CorpusReadObserver(tmpdir());
   const { publication } = observer.stamps(
     walkOf(
       tmpdir(),
       new Map([
-        ["docs/settled.md", { stamp: "settled", racy: false }],
-        ["docs/racy.md", { stamp: "racy", racy: true }],
+        ["docs/settled.md", walkedStamp("settled", false)],
+        ["docs/racy.md", walkedStamp("racy", true)],
       ]),
     ),
   );
