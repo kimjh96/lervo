@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c012022aad55dd281134c4dd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation that gets a question just as you open it no longer stays blank until you scroll."
