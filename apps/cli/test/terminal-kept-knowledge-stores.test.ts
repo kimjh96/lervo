@@ -1,8 +1,10 @@
+import { fstatSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { KnowledgeStoreKeeper, KnowledgeStoreStorage } from "@lervo/project-storage";
+import { recordedJudgmentAsk } from "@lervo/repository-knowledge-runtime";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { TerminalContextRequest } from "../src/terminal-context-request.js";
@@ -71,6 +73,43 @@ it("opens every store of a served hook through the keeper of its process", async
 it("opens a store of its own for a hook that runs in its own process", async () => {
   expect(await openHookKnowledgeStore("/a", { busyTimeoutMs: 7 })).toBe(store);
   expect(openedAlone.mock.calls).toEqual([["/a", { busyTimeoutMs: 7 }]]);
+});
+
+it("holds the log of judgment calls open from one hook to the next, until the process ends", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lervo-kept-hook-stores-"));
+  const stores = keepHookStores();
+  const held = vi.spyOn(stores.logs, "hold");
+  const ask = (id: string) =>
+    withKeptHookStores(stores, () =>
+      recordedJudgmentAsk({
+        root,
+        ask: async () => ({ status: "failed", reason: "call_failed" }),
+        call: {
+          source: "line_check",
+          provider: "claude",
+          model: null,
+          sessionDigest: id,
+          turnKey: null,
+          wordsEnd: null,
+        },
+        now: () => new Date(),
+      })({ stage: "judge" } as never),
+    );
+  try {
+    await ask("session-1");
+    await ask("session-2");
+    const descriptors = held.mock.results.map(
+      ({ value }) => (value as { descriptor: number }).descriptor,
+    );
+    expect(descriptors).toHaveLength(4);
+    expect(new Set(descriptors).size).toBe(1);
+    expect(fstatSync(descriptors[0]!).isFile()).toBe(true);
+    await stores.close();
+    expect(() => fstatSync(descriptors[0]!)).toThrow("EBADF");
+  } finally {
+    await stores.close();
+    await rm(root, { recursive: true });
+  }
 });
 
 it("holds the sessions' state open from one hook to the next, until the process ends", async () => {

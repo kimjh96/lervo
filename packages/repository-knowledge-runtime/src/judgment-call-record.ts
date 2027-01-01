@@ -2,10 +2,12 @@
 // host-private so a day's calls and tokens can be counted. One file per UTC day of the call's start
 // under the main checkout's Lervo state, which every linked worktree shares. A call appends one line
 // when it starts and one when it ends, so a call whose process was ended still shows that it was
-// made. A day's file is created by its first call, and creating it removes the expired files.
-import { appendFile, chmod, lstat, readdir, readFile, rm } from "node:fs/promises";
+// made. A day's file is created by its first call, and creating it removes the expired files. A
+// process that serves hooks keeps the file open from one line to the next (ADR-1220).
+import { chmod, lstat, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { appendToFile } from "./kept-append-file.js";
 import { ensurePrivateDirectory } from "./private-state-file.js";
 
 export const JUDGMENT_CALLS_DIRECTORY = ".lervo/state/knowledge/judgment-calls";
@@ -87,7 +89,7 @@ async function appendLine(root: string, day: string, line: unknown): Promise<voi
     throw Object.assign(new Error("A judgment call file is not a file."), {
       code: "private_state_file_invalid",
     });
-  await appendFile(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  appendToFile(file, `${JSON.stringify(line)}\n`);
   if (existing === null) {
     await chmod(file, 0o600);
     await prune(directory, day);
