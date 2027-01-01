@@ -1,0 +1,1218 @@
+{
+  "untried": [
+    "condition-012",
+    "condition-024",
+    "condition-036",
+    "condition-048",
+    "condition-060",
+    "condition-072",
+    "condition-083",
+    "condition-084",
+    "condition-095",
+    "condition-096",
+    "condition-107",
+    "condition-108",
+    "condition-119",
+    "condition-120",
+    "condition-131",
+    "condition-132",
+    "condition-143",
+    "condition-144",
+    "condition-155",
+    "condition-156",
+    "return-002",
+    "return-003",
+    "return-014",
+    "return-015",
+    "return-026",
+    "return-027",
+    "return-038",
+    "return-039",
+    "return-050",
+    "return-051",
+    "return-062",
+    "return-063",
+    "return-074",
+    "return-075",
+    "return-086",
+    "return-087",
+    "return-097",
+    "return-098",
+    "return-099",
+    "call-009",
+    "call-010",
+    "call-011",
+    "call-021",
+    "call-022",
+    "call-023",
+    "call-033",
+    "call-034",
+    "call-035",
+    "call-045",
+    "call-046",
+    "call-047",
+    "call-057",
+    "call-058",
+    "call-059",
+    "call-069",
+    "call-070",
+    "call-071",
+    "call-081",
+    "call-082",
+    "call-083",
+    "call-093",
+    "call-094",
+    "call-095",
+    "value-005",
+    "value-006",
+    "value-007",
+    "value-017",
+    "value-018",
+    "value-019",
+    "value-029",
+    "value-030",
+    "value-031",
+    "value-041",
+    "value-042",
+    "value-043",
+    "value-053",
+    "value-054",
+    "value-055",
+    "value-065",
+    "value-066",
+    "load-001",
+    "load-011",
+    "load-012",
+    "load-013",
+    "load-023",
+    "load-024",
+    "load-025",
+    "load-035",
+    "load-036",
+    "load-037",
+    "load-047",
+    "load-048",
+    "load-049",
+    "load-059",
+    "load-060",
+    "load-061",
+    "load-071",
+    "load-072",
+    "load-073",
+    "class-003",
+    "class-004",
+    "class-005",
+    "class-015",
+    "class-016",
+    "class-017",
+    "class-027",
+    "class-028",
+    "class-029",
+    "class-039",
+    "class-040",
+    "unnamed-001",
+    "unnamed-011",
+    "unnamed-012",
+    "unnamed-013",
+    "unnamed-023",
+    "unnamed-024",
+    "unnamed-025",
+    "unnamed-027",
+    "unnamed-035",
+    "unnamed-036",
+    "unnamed-037",
+    "unnamed-039",
+    "unnamed-047",
+    "origin-001",
+    "origin-002",
+    "origin-004",
+    "origin-012",
+    "origin-013",
+    "origin-014",
+    "origin-016",
+    "origin-024",
+    "origin-025",
+    "origin-026",
+    "data-001",
+    "data-009",
+    "data-010",
+    "data-011",
+    "data-013",
+    "data-021",
+    "data-022",
+    "data-023",
+    "data-025",
+    "data-033",
+    "data-034",
+    "data-035",
+    "data-037"
+  ],
+  "caught": {
+    "condition-004": [
+      "packages/agent-workforce/test/conversation-lease-narrowing.test.ts",
+      "packages/agent-workforce/test/conversation-changed-paths.test.ts"
+    ],
+    "condition-016": ["packages/repository-context/test/context-outcome-verification.test.ts"],
+    "condition-040": ["apps/cli/test/direct-failure-codes.test.ts"],
+    "condition-052": [
+      "apps/cli/test/compaction-instruction.test.ts",
+      "apps/cli/test/session-resume.test.ts",
+      "apps/cli/test/session-names.test.ts"
+    ],
+    "condition-064": [
+      "scripts/release/test/cli-release-subjects.test.mjs",
+      "scripts/release/test/cli-release-subject-directory.test.mjs"
+    ],
+    "condition-088": ["packages/orchestrator/test/repository-snapshot-git-ignored.test.ts"],
+    "condition-100": [
+      "packages/adapter-claude/test/hosted-transcript-resume.test.ts",
+      "packages/adapter-claude/test/hosted-spoken-updates.test.ts"
+    ],
+    "condition-112": ["apps/cli/test/work-room.test.ts"],
+    "condition-136": [
+      "packages/repository-knowledge-runtime/test/document-freshness-fixtures.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-reverse-headers.test.ts"
+    ],
+    "condition-148": [
+      "packages/storage-contract/test/event-reader.test.ts",
+      "apps/node-runtime/test/supervision-standing.test.ts",
+      "apps/node-runtime/test/supervision-work-scope.test.ts",
+      "packages/repository-knowledge-runtime/test/cas-retention-live-host.test.ts",
+      "packages/repository-knowledge-runtime/test/cas-retention-policy-history.test.ts"
+    ],
+    "condition-160": ["packages/repository-knowledge/test/document-normalization-split.test.ts"],
+    "return-007": ["apps/cli/test/launch-records-attention.test.ts"],
+    "return-019": [
+      "packages/search/test/projected-search.test.ts",
+      "packages/search/test/query-projection.test.ts"
+    ],
+    "return-031": [
+      "apps/cli/test/knowledge-stop-unshown-attention.test.ts",
+      "apps/cli/test/repository-health-events.test.ts",
+      "apps/cli/test/knowledge-stop-unshown-wiring.test.ts",
+      "apps/cli/test/repository-health-projection.test.ts"
+    ],
+    "return-043": ["apps/cli/test/knowledge-convergence-attention.test.ts"],
+    "return-067": [
+      "packages/writing/test/publication-language-exception.test.ts",
+      "packages/repository-context/test/context-outcome-verification.test.ts"
+    ],
+    "return-079": ["apps/cli/test/repository-replica-service.test.ts"],
+    "return-091": ["packages/repository-knowledge/test/instruction-capture-contract.test.ts"],
+    "call-003": ["apps/ade/test/late-mentions.test.ts"],
+    "call-015": [
+      "packages/repository-knowledge/test/scan-budget.test.ts",
+      "packages/repository-knowledge/test/scan-retention.test.ts"
+    ],
+    "call-039": [
+      "apps/cli/test/managed-deliberation-policies.test.ts",
+      "apps/cli/test/managed-deliberation-resume.test.ts",
+      "apps/cli/test/managed-deliberation.test.ts"
+    ],
+    "call-051": ["apps/cli/test/cli-resident-record.test.ts"],
+    "call-075": ["packages/repository-knowledge-runtime/test/recently-changed-documents.test.ts"],
+    "call-087": ["packages/repository-knowledge-runtime/test/agent-memory-anchors.test.ts"],
+    "call-099": ["packages/search-adapter-lexical-v2/test/indexer.test.ts"],
+    "value-011": ["scripts/release/test/ci-release-admission.test.mjs"],
+    "value-035": ["packages/cas/test/native-error-translation.test.ts"],
+    "load-005": ["packages/repository-knowledge/test/workstream-conversation-bindings.test.ts"],
+    "load-065": ["packages/repository-knowledge/test/terminal-observation-handler.test.ts"],
+    "class-009": [
+      "packages/orchestrator/test/workspace-integration.test.ts",
+      "packages/repository-knowledge-runtime/test/canonical-integration-stage.test.ts"
+    ],
+    "class-021": ["packages/context-delivery/test/context-delivery.test.ts"],
+    "class-033": [
+      "packages/repository-knowledge/test/lint-document-facts.test.ts",
+      "packages/repository-knowledge/test/lint-one-scan.test.ts",
+      "packages/repository-knowledge/test/scan-following-changes.test.ts",
+      "packages/repository-knowledge/test/structural-currency.test.ts",
+      "packages/repository-knowledge/test/knowledge-currency-kept.test.ts",
+      "packages/repository-knowledge/test/scan-following-paths.test.ts"
+    ],
+    "unnamed-017": ["packages/repository-knowledge-runtime/test/back-link-step.test.ts"],
+    "unnamed-029": ["packages/repository-knowledge-runtime/test/default-continuity-policy.test.ts"],
+    "unnamed-041": [
+      "apps/node-runtime/test/repository-replica-preference.test.ts",
+      "apps/node-runtime/test/repository-replica-coordinator.test.ts",
+      "apps/node-runtime/test/repository-replica-divergence.test.ts"
+    ],
+    "origin-006": [
+      "apps/cli/test/project-roles.test.ts",
+      "apps/cli/test/core-link-agent-commands.test.ts"
+    ],
+    "origin-018": ["packages/repository-knowledge/test/document-freshness-suspicion-queue.test.ts"],
+    "data-015": ["apps/ade/test/row-signs-motion.test.ts"],
+    "data-027": [
+      "scripts/release/first-publication/metadata/test/first-publication-metadata-preview-command.test.mjs"
+    ],
+    "data-039": ["apps/ade/test/motion.test.ts"],
+    "condition-017": ["apps/ade/test/held-start.test.ts", "apps/ade/test/first-join-fails.test.ts"],
+    "condition-029": ["apps/node-runtime/test/supervision-worker-hire.test.ts"],
+    "condition-053": [
+      "apps/cli/test/knowledge-rule-scope-governed-placement.test.ts",
+      "apps/cli/test/knowledge-rule-scope-placement.test.ts",
+      "apps/cli/test/knowledge-rule-scope.test.ts",
+      "apps/cli/test/learned-notice-store.test.ts"
+    ],
+    "condition-065": [
+      "apps/node-runtime/test/supervision-native-completion.test.ts",
+      "apps/node-runtime/test/supervision-managed-process.test.ts"
+    ],
+    "condition-077": [
+      "packages/orchestrator/test/workspace-integration.test.ts",
+      "packages/workspace-host-git/test/git-workspace-integration.test.ts"
+    ],
+    "condition-113": [
+      "packages/repository-knowledge-runtime/test/knowledge-rule-kept-profiles.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-store-mixed-versions.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-rule-set-digest.test.ts",
+      "packages/repository-knowledge-runtime/test/agent-memory-canon.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-store-unknown-kind.test.ts"
+    ],
+    "condition-125": [
+      "packages/repository-knowledge-runtime/test/standalone-peer-hosts.test.ts",
+      "packages/repository-knowledge-runtime/test/owner-repository-hold.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-owner.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-continuity.test.ts",
+      "packages/repository-knowledge-runtime/test/delegation-single-writer.test.ts",
+      "packages/repository-knowledge-runtime/test/non-owner-takeover.test.ts",
+      "packages/repository-knowledge-runtime/test/deleted-owner-suite-rebind.test.ts"
+    ],
+    "condition-137": [
+      "packages/repository-knowledge/test/stored-git-history.test.ts",
+      "packages/repository-knowledge/test/kept-staleness-judgments.test.ts"
+    ],
+    "condition-161": ["packages/documents/test/legacy-registry-migration.test.ts"],
+    "return-008": ["packages/adapter-contract/test/runtime-inspection.test.ts"],
+    "return-020": [
+      "apps/cli/test/managed-deliberation-evidence.test.ts",
+      "apps/cli/test/managed-deliberation-policies.test.ts",
+      "apps/cli/test/managed-deliberation-resume.test.ts",
+      "apps/cli/test/managed-deliberation.test.ts"
+    ],
+    "return-032": ["apps/cli/test/terminal-rule-part-hook.test.ts"],
+    "return-044": [
+      "scripts/release/first-publication/metadata/test/first-publication-metadata-preview-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-candidate.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-apply-permit.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-candidate-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-metadata-preview.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-apply-permit-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-apply-transaction.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-apply-recovery.test.mjs"
+    ],
+    "return-080": ["apps/cli/test/core-link-agent-context.test.ts"],
+    "return-092": ["apps/cli/test/workspace-start-command.test.ts"],
+    "call-004": ["apps/node-runtime/test/repository-replica-ssh-subscription.test.ts"],
+    "call-040": [
+      "scripts/release/first-publication/transition/test/first-publication-preflight-command.test.mjs",
+      "scripts/release/first-publication/transition/test/first-publication-preflight.test.mjs",
+      "scripts/release/first-publication/shared/test/first-publication-durable-interactive.test.mjs"
+    ],
+    "call-052": ["apps/ade/test/moved-index.test.ts"],
+    "call-064": ["apps/ade/test/command-summary.test.ts", "apps/ade/test/tool-line.test.ts"],
+    "call-076": ["apps/ade/test/run-checks.test.ts"],
+    "value-012": ["apps/node-runtime/test/supervision-unstarted-workspaces.test.ts"],
+    "value-036": [
+      "packages/agent-workforce/test/conversation-lease-widening.test.ts",
+      "apps/cli/test/conversation-reconciliation.test.ts"
+    ],
+    "value-060": ["packages/repository-knowledge-runtime/test/agent-memory-rise.test.ts"],
+    "load-030": ["packages/repository-knowledge/test/owner-words.test.ts"],
+    "load-078": [
+      "packages/repository-knowledge/test/relation-web-change-refresh.test.ts",
+      "packages/repository-knowledge/test/document-unlinked-turn-end.test.ts",
+      "packages/repository-knowledge/test/relation-web-derived-rows.test.ts"
+    ],
+    "class-010": ["packages/orchestrator/test/outcome-supervision-runtime.test.ts"],
+    "class-022": ["packages/adapter-claude/test/sdk-client.test.ts"],
+    "class-034": ["apps/ade/test/late-mentions.test.ts"],
+    "origin-019": ["packages/repository-knowledge-runtime/test/provider-cli-admission.test.ts"],
+    "condition-018": ["apps/node-runtime/test/supervision-handoff.test.ts"],
+    "condition-030": [
+      "packages/sync/test/repository-replication.test.ts",
+      "apps/node-runtime/test/repository-replica-divergence.test.ts",
+      "apps/node-runtime/test/repository-replica-owner-hold.test.ts"
+    ],
+    "condition-042": [
+      "packages/repository-knowledge-runtime/test/review-contract-cache.test.ts",
+      "packages/repository-knowledge-runtime/test/canonical-assessment-contract.test.ts",
+      "packages/repository-knowledge-runtime/test/canonical-assessment-retry.test.ts"
+    ],
+    "condition-054": ["apps/cli/test/terminal-learned-notice-cursor.test.ts"],
+    "condition-066": [
+      "packages/repository-knowledge-runtime/test/document-deferral-health.test.ts"
+    ],
+    "condition-078": [
+      "packages/repository-knowledge-runtime/test/asset-manifest-authority.test.ts",
+      "packages/repository-knowledge-runtime/test/asset-manifest-plan.test.ts",
+      "packages/repository-knowledge-runtime/test/document-route-scope-lifecycle.test.ts",
+      "packages/repository-knowledge-runtime/test/delegation-plan.test.ts"
+    ],
+    "condition-090": ["packages/repository-knowledge/test/anchor-check.test.ts"],
+    "condition-102": [
+      "packages/repository-knowledge/test/knowledge-convergence-owner.test.ts",
+      "packages/repository-knowledge/test/knowledge-convergence-digest-references.test.ts",
+      "packages/repository-knowledge-runtime/test/rewound-canonical-integration.test.ts",
+      "packages/repository-knowledge-runtime/test/canonical-rejection.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-reobservation.test.ts",
+      "packages/repository-knowledge-runtime/test/normalization-scope-gap.test.ts"
+    ],
+    "condition-114": ["apps/cli/test/terminal-knowledge-delivery.test.ts"],
+    "condition-126": [
+      "packages/deliberation/test/deliberation.test.ts",
+      "packages/deliberation-runtime/test/two-role-runtime.test.ts",
+      "apps/cli/test/managed-deliberation-resume.test.ts",
+      "packages/deliberation-runtime/test/cross-provider-runtime.test.ts",
+      "apps/cli/test/managed-deliberation.test.ts",
+      "apps/cli/test/managed-deliberation-policies.test.ts"
+    ],
+    "condition-150": ["packages/repository-knowledge/test/scan-observations.test.ts"],
+    "condition-162": ["scripts/quality/test/ci-test-shadow-history-store.test.mjs"],
+    "return-009": ["packages/repository-knowledge-runtime/test/kept-fold-file.test.ts"],
+    "return-021": [
+      "apps/cli/test/repository-replica-service-lock.test.ts",
+      "apps/cli/test/repository-replica-service.test.ts"
+    ],
+    "return-033": [
+      "apps/cli/test/knowledge-durable-instruction.test.ts",
+      "apps/cli/test/knowledge-durable-instruction-correction.test.ts",
+      "apps/cli/test/knowledge-durable-instruction-waiting-correction.test.ts",
+      "apps/cli/test/knowledge-durable-instruction-returning-parts.test.ts",
+      "apps/cli/test/knowledge-rule-check-kept.test.ts",
+      "apps/cli/test/knowledge-durable-instruction-same-words.test.ts",
+      "apps/cli/test/knowledge-store-writers.test.ts"
+    ],
+    "return-045": ["packages/repository-knowledge-runtime/test/knowledge-rule-scope-map.test.ts"],
+    "return-057": [
+      "scripts/release/first-publication/transition/test/first-publication-activation-blocker-command.test.mjs"
+    ],
+    "return-069": ["packages/repository-knowledge/test/scan-retention.test.ts"],
+    "return-081": [
+      "packages/diagnostics/test/recovery-guidance.test.ts",
+      "apps/cli/test/doctor-command.test.ts"
+    ],
+    "return-093": [
+      "apps/cli/test/conversation-worktree-sweep.test.ts",
+      "apps/cli/test/unused-agent-places-close.test.ts",
+      "apps/cli/test/conversation-retirement.test.ts",
+      "packages/agent-workforce/test/conversation-changed-paths.test.ts",
+      "packages/agent-workforce/test/conversation-assignment-archive.test.ts"
+    ],
+    "call-041": [
+      "packages/repository-knowledge/test/document-unlinked-backlog.test.ts",
+      "packages/repository-knowledge/test/document-freshness-turn-end-deadline-steps.test.ts",
+      "packages/repository-knowledge/test/document-freshness-answers.test.ts",
+      "packages/repository-knowledge/test/relation-web-refresh-unchanged.test.ts",
+      "packages/repository-knowledge/test/document-freshness-turn-end.test.ts",
+      "packages/repository-knowledge/test/relation-web-change-refresh.test.ts",
+      "packages/repository-knowledge/test/document-unlinked-turn-end.test.ts"
+    ],
+    "call-077": ["packages/work-controller/test/graph-projection.test.ts"],
+    "value-013": ["apps/cli/test/hosted-launch-retention.test.ts"],
+    "value-037": [
+      "apps/cli/test/room-mentions.test.ts",
+      "apps/cli/test/workspace-start-command.test.ts"
+    ],
+    "load-019": [
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-candidate.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-candidate-command.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-remote-deployment.test.mjs",
+      "scripts/release/first-publication/transition/test/first-publication-transition-evidence.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-post-apply.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-apply.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-reachability.test.mjs"
+    ],
+    "class-023": [
+      "apps/cli/test/terminal-turn-reached-checkouts.test.ts",
+      "apps/cli/test/written-check-stopped.test.ts"
+    ],
+    "unnamed-007": [
+      "packages/repository-knowledge-runtime/test/freshness-settled-answers.test.ts",
+      "apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts",
+      "packages/repository-knowledge/test/document-drift.test.ts",
+      "packages/repository-knowledge/test/kept-staleness-judgments.test.ts",
+      "apps/cli/test/terminal-integration.test.ts"
+    ],
+    "unnamed-019": [
+      "apps/cli/test/work-test-runs.test.ts",
+      "apps/cli/test/work-installed-runs.test.ts"
+    ],
+    "unnamed-031": ["packages/repository-knowledge/test/document-freshness-cross-check.test.ts"],
+    "unnamed-043": [
+      "apps/node-runtime/test/repository-replica-divergence.test.ts",
+      "packages/sync/test/repository-replica-divergence.test.ts",
+      "apps/node-runtime/test/repository-replica-owner-hold.test.ts"
+    ],
+    "origin-008": [
+      "apps/cli/test/doctor-environment.test.ts",
+      "packages/skills/test/skills.test.ts",
+      "apps/cli/test/managed-run.test.ts"
+    ],
+    "origin-020": [
+      "packages/repository-knowledge-runtime/test/tool-generated-asset-dispositions.test.ts"
+    ],
+    "condition-003": [
+      "packages/repository-knowledge/test/cited-evidence-index.test.ts",
+      "packages/repository-knowledge/test/verification-source.test.ts"
+    ],
+    "condition-015": ["packages/repository-knowledge/test/structural-navigation.test.ts"],
+    "condition-027": [
+      "apps/cli/test/repository-health-prompt.test.ts",
+      "apps/cli/test/repository-health.test.ts",
+      "apps/cli/test/repository-health-refresh-record.test.ts",
+      "apps/cli/test/repository-health-governance-unread.test.ts",
+      "apps/cli/test/repository-health-stuck-cycle.test.ts",
+      "apps/cli/test/repository-health-lifecycle-read.test.ts",
+      "apps/cli/test/repository-health-reobservation.test.ts",
+      "apps/cli/test/repository-health-link-web.test.ts"
+    ],
+    "condition-039": [
+      "apps/cli/test/repository-health-lervo-debt.test.ts",
+      "apps/cli/test/repository-health-projection.test.ts"
+    ],
+    "condition-075": [
+      "packages/repository-knowledge-runtime/test/resident-beside-cycles.test.ts",
+      "packages/repository-knowledge-runtime/test/loop-memory-canon.test.ts"
+    ],
+    "condition-099": [
+      "packages/repository-knowledge/test/repository-link-web.test.ts",
+      "packages/repository-knowledge-runtime/test/unlinked-document-work.test.ts",
+      "apps/cli/test/resident-health-refresh.test.ts"
+    ],
+    "condition-111": ["apps/ade/test/measure-hidden.test.ts"],
+    "condition-135": [
+      "packages/orchestrator/test/managed-real-adapters.test.ts",
+      "packages/orchestrator/test/managed-context-run.test.ts"
+    ],
+    "condition-147": ["packages/design-tokens/test/design-tokens.test.ts"],
+    "return-030": ["packages/repository-knowledge/test/repository-layout-migration.test.ts"],
+    "return-042": ["packages/repository-knowledge/test/knowledge-rule-conflict-contract.test.ts"],
+    "return-066": ["packages/repository-knowledge/test/durable-instruction-later-conflict.test.ts"],
+    "return-078": [
+      "packages/repository-knowledge-runtime/test/cycle-convergence-record.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-store-view-apply.test.ts",
+      "packages/repository-knowledge-runtime/test/non-owner-cycle.test.ts",
+      "packages/repository-knowledge-runtime/test/long-stage-upgrade-yield.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-reobservation.test.ts",
+      "packages/repository-knowledge-runtime/test/maintenance-turn-order.test.ts",
+      "packages/repository-knowledge-runtime/test/upgrade-priority-yield.test.ts",
+      "packages/repository-knowledge-runtime/test/maintenance-status.test.ts"
+    ],
+    "return-090": ["packages/repository-knowledge/test/document-freshness.test.ts"],
+    "call-002": ["apps/cli/test/upgrade-follower-compatibility.test.ts"],
+    "call-026": ["apps/cli/test/turn-memory.test.ts", "apps/cli/test/work-question-flow.test.ts"],
+    "call-038": ["apps/ade/test/late-lines.test.ts"],
+    "call-050": [
+      "packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-store-migration-restore-interrupted.test.ts"
+    ],
+    "call-098": ["packages/repository-knowledge-runtime/test/full-cycle-admission-silence.test.ts"],
+    "value-010": ["packages/repository-knowledge/test/document-path-history.test.ts"],
+    "value-034": [
+      "packages/repository-knowledge-runtime/test/repository-gap-look.test.ts",
+      "packages/repository-knowledge-runtime/test/repository-change-watch-gap.test.ts"
+    ],
+    "value-046": [
+      "packages/repository-knowledge-runtime/test/delegation-single-writer.test.ts",
+      "packages/repository-knowledge-runtime/test/non-owner-takeover.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-owner-host-derivation.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-continuity.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts",
+      "apps/node-runtime/test/retired-hub-settings-runtime.test.ts"
+    ],
+    "value-058": ["apps/cli/test/learned-notice-store.test.ts"],
+    "load-028": [
+      "apps/cli/test/knowledge-lifecycle-recording-attention.test.ts",
+      "apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts",
+      "apps/cli/test/terminal-status-kept-readings.test.ts",
+      "apps/cli/test/recorded-lifecycle-moment.test.ts"
+    ],
+    "load-052": ["scripts/quality/test/function-length-check.test.mjs"],
+    "class-008": [
+      "packages/repository-knowledge/test/query-evaluation.test.ts",
+      "packages/repository-knowledge/test/preparation-cache-unstored.test.ts",
+      "apps/cli/test/knowledge-query-budget.test.ts",
+      "packages/repository-knowledge/test/prepared-concept-reads.test.ts",
+      "packages/repository-knowledge/test/prepared-corpus.test.ts",
+      "packages/repository-knowledge/test/scan-budget-query.test.ts"
+    ],
+    "class-032": [
+      "apps/cli/test/turn-memory.test.ts",
+      "apps/cli/test/work-room-look-parts.test.ts",
+      "apps/cli/test/work-room-commits-unknown.test.ts",
+      "apps/cli/test/work-move.test.ts",
+      "apps/cli/test/work-room-look-cost.test.ts",
+      "apps/cli/test/work-room-reach.test.ts",
+      "apps/cli/test/work-arrivals.test.ts",
+      "apps/cli/test/work-link-start.test.ts"
+    ],
+    "unnamed-004": ["packages/repository-knowledge-runtime/test/resident-cycle.test.ts"],
+    "unnamed-040": ["scripts/quality/test/frozen-format-list.test.mjs"],
+    "origin-017": [
+      "apps/ade/test/sub-conversation-work.test.ts",
+      "apps/ade/test/row-signs-motion.test.ts"
+    ],
+    "condition-022": ["apps/cli/test/unused-agent-places-close.test.ts"],
+    "condition-034": [
+      "apps/cli/test/knowledge-proposal-handing.test.ts",
+      "apps/cli/test/knowledge-proposal-offer.test.ts"
+    ],
+    "condition-046": [
+      "packages/repository-knowledge-runtime/test/convergence-continuity.test.ts",
+      "packages/repository-knowledge-runtime/test/delegation-single-writer.test.ts"
+    ],
+    "condition-070": [
+      "apps/cli/test/terminal-hook-launcher.test.ts",
+      "apps/cli/test/terminal-runtime-no-downgrade.test.ts",
+      "apps/cli/test/knowledge-host-residents.test.ts",
+      "packages/repository-knowledge/test/terminal-runtime-members.test.ts",
+      "apps/cli/test/terminal-hook-stub.test.ts",
+      "apps/cli/test/terminal-hook-launcher-delegation.test.ts",
+      "apps/cli/test/terminal-hook-launcher-socket.test.ts",
+      "packages/repository-knowledge/test/terminal-runtime-store.test.ts"
+    ],
+    "condition-082": ["apps/cli/test/work-call-traces.test.ts", "apps/cli/test/work-room.test.ts"],
+    "condition-094": [
+      "apps/node-runtime/test/repository-replica-peer-backoff.test.ts",
+      "apps/node-runtime/test/repository-replica-watch.test.ts"
+    ],
+    "condition-106": [
+      "apps/cli/test/workspace-list-room.test.ts",
+      "apps/cli/test/workspace-start-command.test.ts",
+      "apps/cli/test/workspace-room-running.test.ts",
+      "apps/cli/test/hosted-session-block-launch.test.ts"
+    ],
+    "condition-118": ["scripts/quality/test/parts-request.test.mjs"],
+    "condition-130": [
+      "apps/node-runtime/test/supervision-pre-turn-recovery.test.ts",
+      "apps/node-runtime/test/supervision-pre-turn-failure.test.ts"
+    ],
+    "condition-142": ["apps/node-runtime/test/knowledge-worker-admission.test.ts"],
+    "return-013": [
+      "apps/cli/test/knowledge-freshness-format.test.ts",
+      "apps/cli/test/knowledge-store-view-commands.test.ts"
+    ],
+    "return-037": [
+      "apps/cli/test/terminal-hook-times-writes.test.ts",
+      "apps/cli/test/terminal-hook-times.test.ts"
+    ],
+    "return-049": ["apps/cli/test/knowledge-convergence-continuity-command.test.ts"],
+    "return-061": ["apps/cli/test/terminal-context-server.test.ts"],
+    "return-073": [
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution-command.test.mjs"
+    ],
+    "return-085": ["apps/cli/test/workspace-room-running.test.ts"],
+    "condition-008": [
+      "packages/repository-knowledge/test/document-freshness-turn-end-deadline-steps.test.ts",
+      "packages/repository-knowledge/test/document-unlinked-backlog.test.ts",
+      "packages/repository-knowledge/test/document-unlinked-turn-end.test.ts",
+      "packages/repository-knowledge/test/document-freshness-background-questions.test.ts",
+      "packages/repository-knowledge/test/document-freshness-answers.test.ts",
+      "packages/repository-knowledge/test/document-freshness-turn-end.test.ts"
+    ],
+    "condition-020": [
+      "apps/cli/test/roots-without-git.test.ts",
+      "apps/cli/test/workspace-start-coordination.test.ts",
+      "apps/cli/test/terminal-roots.test.ts"
+    ],
+    "condition-044": [
+      "packages/repository-knowledge-runtime/test/instruction-capture-same-words.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts"
+    ],
+    "condition-068": [
+      "packages/repository-knowledge-runtime/test/canonical-integration-stage.test.ts"
+    ],
+    "condition-080": ["packages/repository-knowledge-runtime/test/provider-pause-reprobe.test.ts"],
+    "condition-092": ["packages/ui/test/leaving-held.test.ts"],
+    "condition-104": ["apps/node-runtime/test/supervision-native-completion.test.ts"],
+    "condition-140": [
+      "packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts",
+      "apps/cli/test/knowledge-store-host-move-stage.test.ts"
+    ],
+    "condition-152": [
+      "apps/cli/test/heavy-check-shape.test.ts",
+      "apps/cli/test/heavy-check-rewrite.test.ts",
+      "apps/cli/test/heavy-check-hook.test.ts"
+    ],
+    "condition-164": [
+      "apps/cli/test/closed-worktree-places.test.ts",
+      "apps/cli/test/output-mark-memory.test.ts"
+    ],
+    "return-011": [
+      "packages/agent-workforce/test/role-binding-migration.test.ts",
+      "apps/cli/test/project-roles.test.ts"
+    ],
+    "return-023": ["packages/project/test/report-storage-selection.test.ts"],
+    "return-047": ["packages/conversation-responder/test/managed-conversation-responder.test.ts"],
+    "return-059": [
+      "apps/cli/test/workspace-start-coordination.test.ts",
+      "apps/cli/test/workspace-start-command.test.ts",
+      "apps/cli/test/workspace-list-room.test.ts",
+      "apps/cli/test/hosted-session-block-launch.test.ts",
+      "apps/cli/test/workspace-room-running.test.ts"
+    ],
+    "return-071": ["apps/cli/test/doctor-environment.test.ts"],
+    "return-083": [
+      "packages/repository-knowledge-runtime/test/instruction-capture-same-words.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-exchange.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-admission.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-held-review.test.ts",
+      "packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts",
+      "apps/cli/test/knowledge-durable-instruction.test.ts"
+    ],
+    "call-007": ["packages/context-delivery/test/context-delivery.test.ts"],
+    "call-019": [
+      "apps/cli/test/terminal-hooks-start-faults.test.ts",
+      "apps/cli/test/state-restore-cut-undo.test.ts",
+      "apps/cli/test/working-tree-effect-save.test.ts",
+      "apps/cli/test/generated-effect.test.ts"
+    ],
+    "call-031": ["apps/cli/test/knowledge-durable-instruction-waiting-correction.test.ts"],
+    "call-043": ["apps/cli/test/project-roles.test.ts"],
+    "call-067": ["apps/ade/test/list-rows.test.ts"],
+    "call-079": ["scripts/quality/test/eslint-jsx-literal-rule.test.mjs"],
+    "call-091": [
+      "packages/repository-knowledge-runtime/test/freshness-maintenance-events.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-settled-answers.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts"
+    ],
+    "value-015": [
+      "apps/cli/test/knowledge-store-writers.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-rule-enforcement-cycle-failures.test.ts"
+    ],
+    "value-039": [
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-permit.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-result.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution-command.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-apply.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-result-command.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-remote-deployment.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-activation-post-apply.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-command.test.mjs"
+    ],
+    "load-045": [
+      "apps/cli/test/terminal-late-stop.test.ts",
+      "apps/cli/test/terminal-native-skill-use.test.ts",
+      "apps/cli/test/terminal-moved-turn.test.ts",
+      "apps/cli/test/terminal-turn-rule-use.test.ts",
+      "apps/cli/test/terminal-turn-settlement.test.ts"
+    ],
+    "load-057": ["packages/project-storage/test/repository-source-gate.test.ts"],
+    "class-001": [
+      "apps/cli/test/room-activity.test.ts",
+      "apps/cli/test/room-link.test.ts",
+      "apps/cli/test/turn-check-retry.test.ts",
+      "apps/cli/test/core-link-transcript-page.test.ts",
+      "apps/cli/test/core-link-work.test.ts",
+      "apps/cli/test/core-link-server.test.ts"
+    ],
+    "class-013": [
+      "apps/cli/test/terminal-turn-pause.test.ts",
+      "apps/cli/test/work-turn-pauses.test.ts",
+      "apps/cli/test/hook-delivery-unfinished.test.ts"
+    ],
+    "class-025": ["packages/repository-knowledge-runtime/test/sqlite-row.test.ts"],
+    "unnamed-009": ["scripts/quality/test/eslint-design-system-rule.test.mjs"],
+    "origin-022": ["scripts/quality/test/idle-timers.test.mjs"],
+    "data-019": ["apps/ade/test/elevation.test.ts"],
+    "condition-001": [
+      "packages/repository-knowledge-runtime/test/retention-only-slice.test.ts",
+      "packages/repository-knowledge-runtime/test/resident-retention-start.test.ts"
+    ],
+    "condition-013": [
+      "packages/repository-context/test/search-source-parts.test.ts",
+      "packages/repository-context/test/repository-knowledge-ranker.test.ts",
+      "packages/repository-context/test/unusual-document-query.test.ts"
+    ],
+    "condition-037": ["packages/adapter-codex/test/transcript-tool-results.test.ts"],
+    "condition-049": [
+      "apps/cli/test/terminal-subagent-delivery.test.ts",
+      "apps/cli/test/written-rules-at-start.test.ts"
+    ],
+    "condition-061": ["scripts/evaluation/test/natural-language-evaluation.test.mjs"],
+    "condition-073": [
+      "packages/repository-knowledge-runtime/test/terminal-skill-transcript-adapters.test.ts"
+    ],
+    "condition-085": [
+      "packages/repository-knowledge-runtime/test/knowledge-worker-measurement.test.ts",
+      "packages/repository-knowledge-runtime/test/normalization-generation-usage.test.ts"
+    ],
+    "condition-109": [
+      "apps/node-runtime/test/supervision-claim-supersession.test.ts",
+      "apps/node-runtime/test/supervision-topology.test.ts"
+    ],
+    "condition-121": [
+      "apps/cli/test/terminal-every-reply-rules.test.ts",
+      "apps/cli/test/written-send-back-delivery.test.ts",
+      "apps/cli/test/terminal-prompt-marks.test.ts",
+      "apps/cli/test/terminal-prompt-answer.test.ts",
+      "apps/cli/test/knowledge-proposal-offer.test.ts"
+    ],
+    "condition-157": [
+      "apps/cli/test/knowledge-query-unverifiable-evidence.test.ts",
+      "packages/verification/test/verification.test.ts"
+    ],
+    "return-004": [
+      "apps/cli/test/owner-gate-removal.test.ts",
+      "packages/repository-knowledge/test/canonicalization-candidate.test.ts"
+    ],
+    "return-016": ["apps/cli/test/workspace-coordination.test.ts"],
+    "return-028": [
+      "packages/repository-knowledge/test/document-link-web.test.ts",
+      "packages/repository-knowledge/test/relation-web-derived-rows.test.ts",
+      "apps/cli/test/repository-link-web-baseline.test.ts",
+      "packages/repository-knowledge/test/document-unlinked-turn-end.test.ts"
+    ],
+    "return-040": [
+      "apps/cli/test/conversation-worktree-sweep.test.ts",
+      "apps/cli/test/unused-agent-places-close.test.ts",
+      "apps/cli/test/conversation-retirement.test.ts",
+      "packages/agent-workforce/test/conversation-changed-paths.test.ts",
+      "packages/agent-workforce/test/conversation-assignment-archive.test.ts"
+    ],
+    "return-052": ["apps/cli/test/knowledge-rule-scope.test.ts"],
+    "return-088": [
+      "packages/conversation-deliberation-sqlite/test/resume-store.test.ts",
+      "apps/cli/test/managed-deliberation-policies.test.ts",
+      "packages/conversation-deliberation-sqlite/test/store.test.ts",
+      "packages/conversation-deliberation-sqlite/test/reconciliation.test.ts"
+    ],
+    "call-036": ["packages/repository-knowledge-runtime/test/provider-cli-admission.test.ts"],
+    "call-048": [
+      "apps/ade/test/controls.test.ts",
+      "apps/ade/test/motion.test.ts",
+      "apps/ade/test/elevation.test.ts",
+      "apps/ade/test/settings.test.ts",
+      "apps/ade/test/handed-down-properties.test.ts",
+      "apps/ade/test/surfaces.test.ts"
+    ],
+    "call-060": ["packages/writing/test/provider-claim.test.ts"],
+    "call-084": ["scripts/release/test/release-stage-publication-command.test.mjs"],
+    "call-096": [
+      "packages/repository-knowledge-runtime/test/terminal-installed-skill-catalogs.test.ts"
+    ],
+    "value-020": ["scripts/quality/test/main-follow-ups.test.mjs"],
+    "value-032": ["packages/repository-knowledge-runtime/test/resident-wakes.test.ts"],
+    "value-044": ["scripts/quality/test/ci-verification-plan.test.mjs"],
+    "value-056": ["packages/catalog/test/compare-catalog.test.ts"],
+    "load-002": ["packages/session-host-contract/test/core-link-contract.test.ts"],
+    "load-026": ["packages/repository-knowledge-runtime/test/repeated-mistake-questions.test.ts"],
+    "load-038": ["packages/prepared-folder/test/prepared-folder.test.ts"],
+    "load-050": ["apps/cli/test/terminal-integration.test.ts"],
+    "load-074": ["packages/repository-knowledge-runtime/test/terminal-skill-usage-state.test.ts"],
+    "class-006": ["packages/repository-knowledge/test/concept-registry-reading.test.ts"],
+    "unnamed-002": ["apps/cli/test/project-roles.test.ts"],
+    "unnamed-026": [
+      "packages/repository-knowledge-runtime/test/resident-retention-start.test.ts",
+      "packages/repository-knowledge-runtime/test/loop-ci-reading.test.ts",
+      "packages/repository-knowledge-runtime/test/loop-memory-canon.test.ts",
+      "packages/repository-knowledge-runtime/test/loop-retention.test.ts",
+      "packages/repository-knowledge-runtime/test/loop-progress.test.ts"
+    ],
+    "unnamed-038": [
+      "packages/repository-knowledge-runtime/test/agent-instruction-subjects.test.ts"
+    ],
+    "origin-003": ["scripts/quality/test/eslint-component-folder-rule.test.mjs"],
+    "origin-015": ["apps/cli/test/terminal-applied-instructions.test.ts"],
+    "origin-027": ["apps/ade/test/end-in-view-keys.test.ts"],
+    "condition-014": ["apps/cli/test/conversation-reconciliation.test.ts"],
+    "condition-026": [
+      "apps/cli/test/hosted-session-block-launch.test.ts",
+      "apps/cli/test/branch-claim.test.ts",
+      "apps/cli/test/workspace-room-running.test.ts"
+    ],
+    "condition-038": ["packages/agent-workforce/test/assignment-graph.test.ts"],
+    "condition-062": [
+      "packages/orchestrator/test/managed-real-adapters.test.ts",
+      "packages/orchestrator/test/managed-provider-run.test.ts",
+      "apps/cli/test/managed-deliberation.test.ts"
+    ],
+    "condition-074": ["packages/repository-knowledge/test/durable-instruction-comparison.test.ts"],
+    "condition-098": [
+      "packages/agent-workforce/test/assignment-list-archived.test.ts",
+      "packages/repository-knowledge-runtime/test/convergence-lease-paths.test.ts",
+      "apps/node-runtime/test/supervision-owner-failure.test.ts",
+      "apps/cli/test/conversation-reconciliation.test.ts",
+      "packages/repository-knowledge-runtime/test/canonical-integration-stage.test.ts",
+      "packages/agent-workforce/test/handoff-acknowledgement.test.ts"
+    ],
+    "condition-122": [
+      "packages/agent-workforce/test/assignment-settled-completion.test.ts",
+      "packages/agent-workforce/test/workforce.test.ts",
+      "apps/node-runtime/test/supervision-managed-process.test.ts"
+    ],
+    "condition-134": [
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-remote-deployment.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-remote-deployment-command.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-execution-command.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-reachability.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-review-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-command.test.mjs",
+      "scripts/release/first-publication/transition/test/first-publication-transition-evidence.test.mjs"
+    ],
+    "condition-146": ["scripts/quality/test/provider-adapter-dependents.test.mjs"],
+    "condition-158": [
+      "packages/orchestrator/test/workspace-sealing.test.ts",
+      "packages/repository-knowledge-runtime/test/worker.test.ts"
+    ],
+    "return-005": ["apps/cli/test/terminal-kept-session.test.ts"],
+    "return-017": ["packages/repository-knowledge/test/document-freshness-turn-end.test.ts"],
+    "return-029": [
+      "packages/adapter-codex/test/codex-adapter.test.ts",
+      "packages/adapter-contract/test/adapter-contract.test.ts",
+      "packages/adapter-claude/test/claude-adapter.test.ts"
+    ],
+    "return-041": ["packages/orchestrator/test/managed-provider-run-approval.test.ts"],
+    "return-077": [
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-records.test.mjs",
+      "scripts/release/test/release-stage-publication-execution.test.mjs"
+    ],
+    "return-089": ["scripts/distribution/test/cli-usage-text.test.mjs"],
+    "call-001": ["packages/repository-knowledge/test/relation-web.test.ts"],
+    "call-013": [
+      "packages/repository-knowledge-runtime/test/owner-rule-turn-written-records.test.ts"
+    ],
+    "call-025": [
+      "packages/repository-knowledge-runtime/test/knowledge-supersession.test.ts",
+      "apps/node-runtime/test/repository-replica-knowledge-supersession.test.ts"
+    ],
+    "call-049": [
+      "packages/adapter-claude/test/hosted-tool-counts.test.ts",
+      "packages/adapter-claude/test/hosted-stream.test.ts"
+    ],
+    "call-061": ["packages/repository-knowledge-runtime/test/knowledge-worker-wakeups.test.ts"],
+    "call-097": ["packages/repository-knowledge-runtime/test/provider-cli-admission.test.ts"],
+    "value-021": ["packages/repository-knowledge-runtime/test/maintenance-recovery.test.ts"],
+    "value-057": ["packages/search-adapter-lexical-v2/test/indexer.test.ts"],
+    "load-003": ["apps/ade/test/open-failure.test.ts"],
+    "load-027": ["packages/repository-knowledge-runtime/test/non-owner-job-retirement.test.ts"],
+    "load-039": [
+      "scripts/release/test/release-stage-publication-execution.test.mjs",
+      "scripts/release/test/release-stage-publication-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-metadata-preview.test.mjs",
+      "scripts/release/test/release-publication-authorization.test.mjs"
+    ],
+    "load-051": ["packages/repository-knowledge/test/document-freshness-suspicion-queue.test.ts"],
+    "load-063": [
+      "packages/repository-knowledge/test/owner-words.test.ts",
+      "packages/repository-knowledge/test/durable-instruction-amendment.test.ts",
+      "packages/repository-knowledge/test/durable-instruction-comparison.test.ts",
+      "apps/cli/test/workstream-behind-another-checkout.test.ts",
+      "apps/cli/test/work-command-rule-refusal.test.ts",
+      "apps/cli/test/terminal-turn-knowledge-use.test.ts",
+      "apps/cli/test/upgrade-layout-capacity.test.ts",
+      "packages/repository-knowledge/test/workstream-conversation-bindings.test.ts"
+    ],
+    "load-075": [
+      "packages/schemas/test/compiled-validation.test.ts",
+      "packages/orchestrator/test/managed-provider-run-approval.test.ts",
+      "packages/repository-knowledge-compiler/test/no-capability-probe.test.ts",
+      "apps/cli/test/managed-research-context.test.ts",
+      "packages/schemas/test/knowledge-delivery-memory-measures.test.ts",
+      "packages/context/test/instruction-scope.test.ts",
+      "apps/node-runtime/test/supervision-attention-continuity.test.ts",
+      "apps/cli/test/terminal-snapshot-cold-state.test.ts"
+    ],
+    "class-007": [
+      "packages/repository-knowledge/test/lint-document-facts.test.ts",
+      "packages/repository-knowledge/test/lint-one-scan.test.ts",
+      "packages/repository-knowledge/test/scan-following-changes.test.ts",
+      "packages/repository-knowledge/test/structural-currency.test.ts",
+      "packages/repository-knowledge/test/knowledge-currency-kept.test.ts",
+      "packages/repository-knowledge/test/scan-following-paths.test.ts"
+    ],
+    "class-019": [
+      "scripts/distribution/test/node-supervision-upgrade-fence.test.mjs",
+      "scripts/distribution/test/runtime-service-management.test.mjs"
+    ],
+    "class-031": [
+      "apps/ade/test/page-reader.test.ts",
+      "apps/ade/test/member-restarts.test.ts",
+      "apps/ade/test/followed-messages.test.ts",
+      "apps/ade/test/room-members.test.ts",
+      "apps/ade/test/refused-attach.test.ts",
+      "apps/ade/test/conversation-reattach.test.ts"
+    ],
+    "unnamed-015": ["scripts/release/test/release-stage-publication-command.test.mjs"],
+    "condition-007": ["apps/cli/test/workspace-start-command.test.ts"],
+    "condition-031": [
+      "scripts/quality/test/ci-test-ledger-reporter.test.mjs",
+      "scripts/quality/test/ci-test-profile-store.test.mjs",
+      "scripts/quality/test/ci-test-shards.test.mjs"
+    ],
+    "condition-043": ["packages/adapter-contract/test/context-reference-projection.test.ts"],
+    "condition-055": ["packages/adapter-contract/test/shell-statement-calls.test.ts"],
+    "condition-067": ["packages/environment/test/environment.test.ts"],
+    "condition-079": [
+      "apps/cli/test/research-command.test.ts",
+      "packages/roles/test/research-brief.test.ts",
+      "apps/cli/test/managed-research-context.test.ts"
+    ],
+    "condition-091": [
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-reachability.test.mjs"
+    ],
+    "condition-103": ["scripts/release/test/ade-release-preparation-workflow.test.mjs"],
+    "condition-115": [
+      "packages/repository-knowledge-runtime/test/knowledge-store-view-recovery.test.ts"
+    ],
+    "condition-127": [
+      "packages/repository-knowledge-runtime/test/knowledge-rule-review-evidence.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-rule-review-changes.test.ts"
+    ],
+    "condition-151": [
+      "packages/repository-knowledge-runtime/test/turn-steps-cut.test.ts",
+      "packages/repository-knowledge-runtime/test/maintenance-turn-order.test.ts"
+    ],
+    "return-010": [
+      "scripts/release/test/cli-release-sbom.test.mjs",
+      "scripts/release/test/release-stage-publication-command.test.mjs",
+      "scripts/release/test/release-publication-authorization.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-post-apply-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-apply-command.test.mjs",
+      "scripts/release/first-publication/metadata/test/first-publication-package-metadata-post-apply.test.mjs",
+      "scripts/release/test/cli-release-attestation-consumer.test.mjs"
+    ],
+    "return-022": [
+      "scripts/release/test/release-preparation-workflow.test.mjs",
+      "scripts/release/test/ci-release-admission.test.mjs"
+    ],
+    "return-034": [
+      "apps/ade/test/start-unconfirmed.test.ts",
+      "apps/ade/test/conversation-parts.test.ts"
+    ],
+    "return-070": [
+      "packages/repository-knowledge-runtime/test/cas-retention-policy-rules.test.ts",
+      "packages/repository-knowledge-runtime/test/cas-retention-superseded.test.ts"
+    ],
+    "return-082": ["packages/repository-knowledge-runtime/test/knowledge-store-view.test.ts"],
+    "return-094": [
+      "apps/cli/test/closed-worktree-places.test.ts",
+      "apps/cli/test/output-mark-memory.test.ts"
+    ],
+    "call-018": ["packages/orchestrator/test/workspace-integration.test.ts"],
+    "call-030": ["apps/node-runtime/test/local-supervision-cli.test.ts"],
+    "call-042": ["scripts/evaluation/test/context-quality-packaged-artifact.test.mjs"],
+    "call-054": ["apps/node-runtime/test/repository-replica-owner-hold.test.ts"],
+    "call-066": [
+      "packages/repository-knowledge-runtime/test/freshness-given-up-questions.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-narrower-question.test.ts"
+    ],
+    "call-078": ["packages/repository-knowledge-runtime/test/held-presence.test.ts"],
+    "call-090": ["apps/cli/test/upgrade-resident-exclusion.test.ts"],
+    "value-002": ["apps/ade/test/start-attachments-hook.test.ts"],
+    "value-026": ["packages/repository-knowledge-runtime/test/provider-cli-probe-budget.test.ts"],
+    "value-038": ["scripts/distribution/test/runtime-service-node-config-migration.test.mjs"],
+    "value-062": ["packages/interaction-sqlite/test/sqlite-row.test.ts"],
+    "load-008": ["apps/cli/test/host-install-consumers.test.ts"],
+    "load-068": ["packages/repository-knowledge-runtime/test/convergence-parking.test.ts"],
+    "class-012": ["packages/context/test/context.test.ts"],
+    "class-036": [
+      "apps/node-runtime/test/supervision-scoped-history.test.ts",
+      "apps/node-runtime/test/supervision-authority-history.test.ts",
+      "apps/node-runtime/test/supervision-standing.test.ts",
+      "apps/node-runtime/test/supervision-worker-hire.test.ts",
+      "apps/node-runtime/test/supervision-interrupted-owner-recovery.test.ts",
+      "apps/node-runtime/test/supervision-readiness-failure-digest.test.ts"
+    ],
+    "unnamed-008": ["apps/cli/test/deliberation-budget-feasibility.test.ts"],
+    "unnamed-020": [
+      "packages/repository-knowledge/test/knowledge-rule-lifecycle.test.ts",
+      "apps/cli/test/knowledge-store-command.test.ts"
+    ],
+    "unnamed-032": ["apps/cli/test/terminal-hook-stage-times.test.ts"],
+    "unnamed-044": [
+      "apps/ade/test/room-members-streaming.test.ts",
+      "apps/ade/test/room-members.test.ts",
+      "apps/ade/test/member-restarts.test.ts",
+      "apps/ade/test/conversation-reattach.test.ts"
+    ],
+    "origin-009": [
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-execution.test.mjs",
+      "scripts/release/first-publication/workflow/test/first-publication-workflow-execution-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-result.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-review-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-result-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-execution-command.test.mjs",
+      "scripts/release/first-publication/stage/test/first-publication-stage-approval-authorization.test.mjs"
+    ],
+    "origin-021": ["packages/repository-knowledge-runtime/test/source-capture-policy.test.ts"],
+    "condition-009": ["scripts/quality/test/test-kept-files.test.mjs"],
+    "condition-033": ["scripts/quality/test/eslint-jsx-literal-rule.test.mjs"],
+    "condition-057": [
+      "apps/cli/test/knowledge-store-writers.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-store-view-freshness.test.ts",
+      "packages/repository-knowledge-runtime/test/maintenance-recovery.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-reverse-headers.test.ts",
+      "packages/repository-knowledge-runtime/test/document-freshness-cross-check.test.ts"
+    ],
+    "condition-117": ["packages/repository-knowledge-runtime/test/owner-rule-day-report.test.ts"],
+    "condition-141": [
+      "packages/repository-knowledge/test/cited-evidence-index.test.ts",
+      "packages/repository-knowledge/test/verification-source.test.ts"
+    ],
+    "condition-153": [
+      "packages/repository-knowledge/test/relation-web-derived-rows.test.ts",
+      "packages/repository-knowledge/test/document-record-roots.test.ts"
+    ],
+    "condition-165": ["packages/adapter-claude/test/hosted-claims.test.ts"],
+    "return-012": [
+      "packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts",
+      "packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts",
+      "apps/cli/test/knowledge-store-onboarding.test.ts"
+    ],
+    "return-036": ["packages/documents/test/document-migration.test.ts"],
+    "return-060": [
+      "apps/cli/test/roots-without-git.test.ts",
+      "apps/cli/test/work-command-rule-refusal.test.ts",
+      "apps/cli/test/work-question-flow.test.ts",
+      "apps/cli/test/workspace-start-work.test.ts",
+      "apps/cli/test/work-command-send-backs.test.ts",
+      "apps/cli/test/work-command.test.ts",
+      "apps/cli/test/work-orphan-close.test.ts"
+    ],
+    "return-096": [
+      "apps/node-runtime/test/repository-replica-divergence.test.ts",
+      "apps/node-runtime/test/repository-replica-owner-hold.test.ts",
+      "apps/node-runtime/test/repository-replica-coordinator.test.ts",
+      "apps/node-runtime/test/repository-replica-preference.test.ts"
+    ],
+    "call-008": [
+      "apps/cli/test/event-writer-activation-stage.test.ts",
+      "apps/cli/test/upgrade-independent-stages.test.ts",
+      "apps/cli/test/upgrade-event-writer-host-service.test.ts"
+    ],
+    "call-020": ["apps/cli/test/terminal-work-change.test.ts"],
+    "call-032": ["packages/repository-knowledge-runtime/test/provider-cli-admission.test.ts"],
+    "call-044": ["scripts/quality/test/function-length-check.test.mjs"],
+    "call-056": [
+      "packages/roles/test/research-brief.test.ts",
+      "apps/cli/test/research-command.test.ts"
+    ],
+    "call-068": [
+      "packages/repository-knowledge-runtime/test/provider-cli-probe-budget-window.test.ts"
+    ],
+    "call-080": ["scripts/quality/test/ci-main-moved.test.mjs"],
+    "call-092": [
+      "apps/cli/test/turn-check-failures.test.ts",
+      "apps/cli/test/conversation-reconciliation.test.ts"
+    ],
+    "value-028": [
+      "scripts/quality/test/ci-test-duration-profile.test.mjs",
+      "scripts/quality/test/ci-test-shadow-history-store.test.mjs",
+      "scripts/quality/test/ci-test-shadow-run.test.mjs"
+    ],
+    "value-040": [
+      "packages/repository-knowledge/test/publication-ignore.test.ts",
+      "packages/repository-knowledge/test/structural-currency.test.ts"
+    ],
+    "value-052": [
+      "apps/cli/test/upgrade-node-dependencies.test.ts",
+      "apps/cli/test/node-fleet-runtime-module.test.ts"
+    ],
+    "value-064": ["apps/cli/test/turn-judgment-attention.test.ts"],
+    "unnamed-010": ["apps/node-runtime/test/supervision-handoff.test.ts"],
+    "unnamed-046": ["apps/cli/test/knowledge-cycle-slot.test.ts"],
+    "origin-011": ["apps/cli/test/doctor-environment.test.ts"],
+    "origin-023": [
+      "apps/cli/test/conversation-closing.test.ts",
+      "apps/cli/test/conversation-work.test.ts"
+    ],
+    "condition-023": [
+      "packages/repository-knowledge-runtime/test/duty-check.test.ts",
+      "apps/cli/test/duty-check-delivery.test.ts"
+    ],
+    "condition-035": ["apps/ade/test/projects.test.ts"],
+    "condition-047": [
+      "packages/repository-knowledge-runtime/test/maintenance-recovery.test.ts",
+      "packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts"
+    ],
+    "condition-071": ["scripts/release/test/github-workflow-execution-observer.test.mjs"]
+  },
+  "unmarked": [
+    "condition-022",
+    "condition-034",
+    "condition-046",
+    "condition-070",
+    "condition-082",
+    "condition-094",
+    "condition-106",
+    "condition-118",
+    "condition-130",
+    "condition-142",
+    "return-013",
+    "return-037",
+    "return-049",
+    "return-061",
+    "return-073",
+    "return-085",
+    "condition-008",
+    "condition-020",
+    "condition-044",
+    "condition-068",
+    "condition-080",
+    "condition-092",
+    "condition-104",
+    "condition-140",
+    "condition-152",
+    "condition-164",
+    "return-011",
+    "return-023",
+    "return-047",
+    "return-059",
+    "return-071",
+    "return-083",
+    "call-007",
+    "call-019",
+    "call-031",
+    "call-043",
+    "call-067",
+    "call-079",
+    "call-091",
+    "value-015",
+    "value-039",
+    "load-045",
+    "load-057",
+    "class-001",
+    "class-013",
+    "class-025",
+    "unnamed-009",
+    "origin-022",
+    "data-019",
+    "condition-009",
+    "condition-033",
+    "condition-057",
+    "condition-117",
+    "condition-141",
+    "condition-153",
+    "condition-165",
+    "return-012",
+    "return-036",
+    "return-060",
+    "return-096",
+    "call-008",
+    "call-020",
+    "call-032",
+    "call-044",
+    "call-056",
+    "call-068",
+    "call-080",
+    "call-092",
+    "value-028",
+    "value-040",
+    "value-052",
+    "value-064",
+    "unnamed-010",
+    "unnamed-046",
+    "origin-011",
+    "origin-023",
+    "condition-023",
+    "condition-035",
+    "condition-047",
+    "condition-071"
+  ]
+}

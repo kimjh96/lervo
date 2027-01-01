@@ -1,0 +1,36 @@
+{
+  "faults": [
+    {
+      "id": "compiler-1",
+      "package": "typescript-native",
+      "to": "npm:typescript@7.0.2"
+    },
+    {
+      "id": "compiler-2",
+      "package": "esbuild",
+      "to": "0.28.1"
+    },
+    {
+      "id": "compiler-3",
+      "package": "ajv",
+      "to": "8.18.0"
+    },
+    {
+      "id": "compiler-4",
+      "package": "vite",
+      "to": "8.3.7"
+    },
+    {
+      "id": "compiler-5",
+      "file": "apps/cli/scripts/build-bundle.mjs",
+      "from": "target: NODE_BUNDLE_TARGET,",
+      "to": "target: \"node18\","
+    },
+    {
+      "id": "compiler-6",
+      "file": "apps/cli/scripts/build-bundle.mjs",
+      "from": "metafile: true,",
+      "to": "metafile: true,\n  minify: true,"
+    }
+  ]
+}

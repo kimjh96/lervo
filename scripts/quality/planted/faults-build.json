@@ -1,0 +1,564 @@
+{
+  "faults": [
+    {
+      "id": "build-001",
+      "file": "scripts/shared/schema-validator-contract.mjs",
+      "start": 1360,
+      "end": 1364,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-002",
+      "file": "scripts/shared/schema-validator-contract.mjs",
+      "start": 1380,
+      "end": 1384,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-003",
+      "file": "packages/name-order-contract/src/one-order.mjs",
+      "start": 1111,
+      "end": 1147,
+      "from": "sameNames.compare(left, right) === 0",
+      "to": "undefined"
+    },
+    {
+      "id": "build-004",
+      "file": "packages/name-order-contract/src/one-order.mjs",
+      "start": 858,
+      "end": 870,
+      "from": "left > right",
+      "to": "!(left > right)"
+    },
+    {
+      "id": "build-005",
+      "file": "scripts/shared/native-addon-artifact.mjs",
+      "start": 771,
+      "end": 815,
+      "from": "!info.isDirectory() || info.isSymbolicLink()",
+      "to": "!(!info.isDirectory() || info.isSymbolicLink())"
+    },
+    {
+      "id": "build-006",
+      "file": "scripts/shared/native-addon-artifact.mjs",
+      "start": 1595,
+      "end": 1655,
+      "from": "!info.isFile() || info.isSymbolicLink() || info.size > limit",
+      "to": "!(!info.isFile() || info.isSymbolicLink() || info.size > limit)"
+    },
+    {
+      "id": "build-007",
+      "file": "apps/cli/scripts/build-terminal-runtime.mjs",
+      "start": 7514,
+      "end": 7630,
+      "from": "{\n    contentHash: runtimeHash,\n    metafile: hookResult.metafile,\n    members: members.map(({ path }) => path),\n  }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-008",
+      "file": "apps/cli/scripts/build-terminal-runtime.mjs",
+      "start": 2204,
+      "end": 2235,
+      "from": "await writeFile(path, escaped);",
+      "to": ";"
+    },
+    {
+      "id": "build-009",
+      "file": "scripts/distribution/mark-build-output.mjs",
+      "start": 1112,
+      "end": 1117,
+      "from": "false",
+      "to": "true"
+    },
+    {
+      "id": "build-010",
+      "file": "scripts/distribution/mark-build-output.mjs",
+      "start": 1364,
+      "end": 1368,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-011",
+      "file": "scripts/shared/native-cas-artifact.mjs",
+      "start": 640,
+      "end": 1180,
+      "from": "nativeAddonSourceHash(repositoryRoot, [\n    \"packages/cas/native/binding.c\",\n    \"packages/cas/native/cas-io.c\",\n    \"packages/cas/native/cas-io.h\",\n    \"packages/cas/scripts/build-native.mjs\",\n    \"packages/cas/scripts/build-native-artifact.mjs\",\n    \"scripts/shared/native-cas-contract.mjs\",\n    \"scripts/shared/native-cas-artifact.mjs\",\n    \"scripts/shared/native-addon-contract.mjs\",\n    \"scripts/shared/native-addon-artifact.mjs\",\n    \"scripts/shared/native-runtime-artifact.mjs\",\n    \"scripts/shared/native-runtime-contract.mjs\",\n  ])",
+      "to": "undefined"
+    },
+    {
+      "id": "build-012",
+      "file": "scripts/distribution/lib/repository-runtime-validation.mjs",
+      "start": 2032,
+      "end": 2503,
+      "from": "build({\n    absWorkingDir: repositoryRoot,\n    entryPoints: byName.names.map((name) => ({\n      in: `packages/schemas/dist/generated/${schemaValidatorModulePath(name)}`,\n      out: runtimeValidatorModule(name),\n    })),\n    outdir: outputDirectory,\n    outExtension: { \".js\": runtimeValidatorExtension },\n    bundle: true,\n    platform: \"node\",\n    target: NODE_BUNDLE_TARGET,\n    format: \"cjs\",\n    legalComments: \"none\",\n    logLevel: \"silent\",\n    metafile: true,\n  })",
+      "to": "undefined"
+    },
+    {
+      "id": "build-013",
+      "file": "scripts/distribution/lib/repository-runtime-validation.mjs",
+      "start": 1445,
+      "end": 1742,
+      "from": "builder.onResolve({ filter: /^#compiled-validators$/ }, (args) => {\n        if (args.importer !== validator) return;\n        return {\n          path: resolve(\n            repositoryRoot,\n            \"scripts/distribution/lib/repository-runtime-validator-map.mjs\",\n          ),\n        };\n      });",
+      "to": ";"
+    },
+    {
+      "id": "build-014",
+      "file": "scripts/distribution/lib/repository-runtime-inventory.mjs",
+      "start": 735,
+      "end": 783,
+      "from": "typeof normalizeGeneratedTextFile !== \"function\"",
+      "to": "!(typeof normalizeGeneratedTextFile !== \"function\")"
+    },
+    {
+      "id": "build-015",
+      "file": "scripts/distribution/lib/repository-runtime-inventory.mjs",
+      "start": 2728,
+      "end": 2848,
+      "from": "await writeFile(\n    resolve(outputDirectory, runtimeModuleManifest),\n    `${JSON.stringify(manifest, null, 2)}\\n`,\n  );",
+      "to": ";"
+    },
+    {
+      "id": "build-016",
+      "file": "apps/node-runtime/scripts/build-bundle.mjs",
+      "start": 2142,
+      "end": 2323,
+      "from": "await writeFile(\n  resolve(outputDirectory, \"bin.metafile.json\"),\n  `${JSON.stringify(mergeRepositoryRuntimeMetadata([result.metafile], runtime.metafile), null, 2)}\\n`,\n  \"utf8\",\n);",
+      "to": ";"
+    },
+    {
+      "id": "build-017",
+      "file": "apps/node-runtime/scripts/build-bundle.mjs",
+      "start": 1135,
+      "end": 1187,
+      "from": "await verifySchemaValidatorArtifact(repositoryRoot);",
+      "to": ";"
+    },
+    {
+      "id": "build-018",
+      "file": "apps/cli/scripts/build-bundle.mjs",
+      "start": 3109,
+      "end": 3298,
+      "from": "await Promise.all(\n  [\"bin.js\", \"node-runtime.js\", \"terminal-hook.js\", \"repository-runtime.js\"].map((fileName) =>\n    normalizeGeneratedTextFile(resolve(outputDirectory, fileName)),\n  ),\n);",
+      "to": ";"
+    },
+    {
+      "id": "build-019",
+      "file": "apps/cli/scripts/build-bundle.mjs",
+      "start": 3546,
+      "end": 3582,
+      "from": "entryBytes > CLI_ENTRY_MAXIMUM_BYTES",
+      "to": "!(entryBytes > CLI_ENTRY_MAXIMUM_BYTES)"
+    },
+    {
+      "id": "build-020",
+      "file": "packages/schemas/scripts/primitive-enum-keyword.mjs",
+      "start": 484,
+      "end": 510,
+      "from": "ajv.removeKeyword(\"enum\");",
+      "to": ";"
+    },
+    {
+      "id": "build-021",
+      "file": "packages/schemas/scripts/primitive-enum-keyword.mjs",
+      "start": 839,
+      "end": 866,
+      "from": "originalEnum.code(context);",
+      "to": ";"
+    },
+    {
+      "id": "build-022",
+      "file": "packages/session-host-contract/scripts/write-protocol-document.mjs",
+      "start": 669,
+      "end": 783,
+      "from": "await writeFile(\n    resolve(generated, `${name}.schema.json`),\n    `${JSON.stringify(document, null, 2)}\\n`,\n  );",
+      "to": ";"
+    },
+    {
+      "id": "build-023",
+      "file": "packages/session-host-contract/scripts/write-protocol-document.mjs",
+      "start": 786,
+      "end": 923,
+      "from": "await writeFile(\n  resolve(generated, \"core-link-request-validator.js\"),\n  await compileCoreLinkValidator(coreLinkProtocolDocument()),\n);",
+      "to": ";"
+    },
+    {
+      "id": "build-024",
+      "file": "packages/filesystem-durability/scripts/build-native.mjs",
+      "start": 1401,
+      "end": 1442,
+      "from": "await mkdir(output, { recursive: true });",
+      "to": ";"
+    },
+    {
+      "id": "build-025",
+      "file": "packages/filesystem-durability/scripts/build-native.mjs",
+      "start": 2816,
+      "end": 2868,
+      "from": "await rm(staging, { recursive: true, force: true });",
+      "to": ";"
+    },
+    {
+      "id": "build-026",
+      "file": "scripts/distribution/lib/node-sqlite-bundle.mjs",
+      "start": 961,
+      "end": 999,
+      "from": "args.namespace === \"lervo-node-sqlite\"",
+      "to": "!(args.namespace === \"lervo-node-sqlite\")"
+    },
+    {
+      "id": "build-027",
+      "file": "scripts/distribution/lib/node-sqlite-bundle.mjs",
+      "start": 1043,
+      "end": 1047,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-028",
+      "file": "packages/session-host-contract/scripts/compile-core-link-validator.mjs",
+      "start": 1446,
+      "end": 1554,
+      "from": "`// Generated by scripts/compile-core-link-validator.mjs from the core-link document. Do not edit.\\n${code}`",
+      "to": "undefined"
+    },
+    {
+      "id": "build-029",
+      "file": "packages/session-host-contract/scripts/compile-core-link-validator.mjs",
+      "start": 1211,
+      "end": 1216,
+      "from": "false",
+      "to": "true"
+    },
+    {
+      "id": "build-030",
+      "file": "packages/schemas/scripts/compile-validators.mjs",
+      "start": 2153,
+      "end": 2191,
+      "from": "`${manifest.name}@${manifest.version}`",
+      "to": "undefined"
+    },
+    {
+      "id": "build-031",
+      "file": "packages/schemas/scripts/compile-validators.mjs",
+      "start": 3629,
+      "end": 3655,
+      "from": "ajv.addSchema(schema, id);",
+      "to": ";"
+    },
+    {
+      "id": "build-032",
+      "file": "scripts/distribution/lib/terminal-runtime-validation.mjs",
+      "start": 2034,
+      "end": 2173,
+      "from": "builder.onResolve({ filter: /^#compiled-validators$/ }, (args) =>\n        args.importer === validator ? { path: map } : undefined,\n      );",
+      "to": ";"
+    },
+    {
+      "id": "build-033",
+      "file": "scripts/distribution/lib/terminal-runtime-validation.mjs",
+      "start": 1892,
+      "end": 2495,
+      "from": "{\n    name: \"terminal-runtime-validation-loading\",\n    setup(builder) {\n      resolveCoordinateDataValidation(builder, repositoryRoot);\n      builder.onResolve({ filter: /^#compiled-validators$/ }, (args) =>\n        args.importer === validator ? { path: map } : undefined,\n      );\n      builder.onResolve({ filter: new RegExp(`^${MEMBERS}$`) }, (args) =>\n        args.importer === map ? { path: MEMBERS, namespace: MEMBERS } : undefined,\n      );\n      builder.onLoad({ filter: /.*/, namespace: MEMBERS }, () => ({\n        contents: JSON.stringify(hashes),\n        loader: \"json\",\n      }));\n    },\n  }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-034",
+      "file": "scripts/distribution/lib/knowledge-ledger-fold-rules.mjs",
+      "start": 1122,
+      "end": 1169,
+      "from": "{ [FOLD_RULES_DEFINE]: JSON.stringify(digest) }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-035",
+      "file": "scripts/distribution/lib/repository-runtime-bundle.mjs",
+      "start": 3084,
+      "end": 3493,
+      "from": "{\n    specifier,\n    plugin: {\n      name: \"repository-runtime-whole\",\n      setup(builder) {\n        builder.onResolve({ filter: /^lervo:repository-runtime$/ }, () => ({\n          path: specifier,\n          namespace: \"lervo\",\n        }));\n        builder.onLoad({ filter: /.*/, namespace: \"lervo\" }, () => ({\n          contents,\n          resolveDir,\n          loader: \"js\",\n        }));\n      },\n    },\n  }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-036",
+      "file": "scripts/distribution/lib/repository-runtime-bundle.mjs",
+      "start": 4955,
+      "end": 4965,
+      "from": "includeCli",
+      "to": "!(includeCli)"
+    },
+    {
+      "id": "build-037",
+      "file": "packages/cas/scripts/build-native.mjs",
+      "start": 108,
+      "end": 199,
+      "from": "await buildNativeCasArtifact({ repositoryRoot: resolve(import.meta.dirname, \"../../..\") });",
+      "to": ";"
+    },
+    {
+      "id": "build-038",
+      "file": "scripts/distribution/lib/command-start-budget.mjs",
+      "start": 1653,
+      "end": 1693,
+      "from": "!external && kind === \"import-statement\"",
+      "to": "!(!external && kind === \"import-statement\")"
+    },
+    {
+      "id": "build-039",
+      "file": "scripts/distribution/lib/command-start-budget.mjs",
+      "start": 1722,
+      "end": 1789,
+      "from": "[...loaded].reduce((bytes, path) => bytes + outputs[path].bytes, 0)",
+      "to": "undefined"
+    },
+    {
+      "id": "build-040",
+      "file": "packages/session-host-contract/generated/core-link-request-validator.js",
+      "start": 33415,
+      "end": 33445,
+      "from": "typeof r.messageIds!=\"boolean\"",
+      "to": "!(typeof r.messageIds!=\"boolean\")"
+    },
+    {
+      "id": "build-041",
+      "file": "packages/session-host-contract/generated/core-link-request-validator.js",
+      "start": 79994,
+      "end": 79998,
+      "from": "f&&d",
+      "to": "!(f&&d)"
+    },
+    {
+      "id": "build-042",
+      "file": "scripts/shared/node-module-specifier.mjs",
+      "start": 266,
+      "end": 333,
+      "from": "specifier.startsWith(\"node:\") || knownBuiltinModules.has(specifier)",
+      "to": "undefined"
+    },
+    {
+      "id": "build-043",
+      "file": "scripts/shared/native-runtime-artifact.mjs",
+      "start": 2114,
+      "end": 2120,
+      "from": "hasCas",
+      "to": "!(hasCas)"
+    },
+    {
+      "id": "build-044",
+      "file": "scripts/shared/native-runtime-artifact.mjs",
+      "start": 1487,
+      "end": 1496,
+      "from": "undefined",
+      "to": "undefined"
+    },
+    {
+      "id": "build-045",
+      "file": "scripts/distribution/lib/work-ledger-fold-rules.mjs",
+      "start": 1649,
+      "end": 1696,
+      "from": "{ [FOLD_RULES_DEFINE]: JSON.stringify(digest) }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-046",
+      "file": "packages/schemas/scripts/generate-validators.mjs",
+      "start": 3102,
+      "end": 3141,
+      "from": "await mkdir(path, { recursive: true });",
+      "to": ";"
+    },
+    {
+      "id": "build-047",
+      "file": "packages/schemas/scripts/generate-validators.mjs",
+      "start": 3744,
+      "end": 3796,
+      "from": "await verifySchemaValidatorArtifact(repositoryRoot);",
+      "to": ";"
+    },
+    {
+      "id": "build-048",
+      "file": "packages/schemas/scripts/coordinate-data-validators.mjs",
+      "start": 972,
+      "end": 1273,
+      "from": "Object.fromEntries(\n    branches.map((branch) => {\n      const version = branch.properties.selectedEventSchemaVersion.const;\n      const id = `urn:lervo:coordinate-data:${version}`;\n      ajv.addSchema({ ...branch, $schema: schema.$schema, $id: id }, id);\n      return [`v${version}`, id];\n    }),\n  )",
+      "to": "undefined"
+    },
+    {
+      "id": "build-049",
+      "file": "packages/schemas/scripts/coordinate-data-validators.mjs",
+      "start": 284,
+      "end": 894,
+      "from": "Object.keys(schema).some((key) => ![\"$schema\", \"$id\", \"title\", \"oneOf\"].includes(key)) ||\n    !Array.isArray(branches) ||\n    branches.length !== coordinateDataVersions.length ||\n    branches.some(\n      (branch) =>\n        branch.type !== \"object\" ||\n        !branch.required?.includes(\"selectedEventSchemaVersion\") ||\n        branch.properties?.selectedEventSchemaVersion?.type !== \"integer\",\n    ) ||\n    JSON.stringify(\n      branches\n        .map((branch) => branch.properties.selectedEventSchemaVersion.const)\n        .sort((left, right) => left - right),\n    ) !== JSON.stringify(coordinateDataVersions)",
+      "to": "!(Object.keys(schema).some((key) => ![\"$schema\", \"$id\", \"title\", \"oneOf\"].includes(key)) ||\n    !Array.isArray(branches) ||\n    branches.length !== coordinateDataVersions.length ||\n    branches.some(\n      (branch) =>\n        branch.type !== \"object\" ||\n        !branch.required?.includes(\"selectedEventSchemaVersion\") ||\n        branch.properties?.selectedEventSchemaVersion?.type !== \"integer\",\n    ) ||\n    JSON.stringify(\n      branches\n        .map((branch) => branch.properties.selectedEventSchemaVersion.const)\n        .sort((left, right) => left - right),\n    ) !== JSON.stringify(coordinateDataVersions))"
+    },
+    {
+      "id": "build-050",
+      "file": "scripts/distribution/lib/runtime-validator-loading.mjs",
+      "start": 832,
+      "end": 863,
+      "from": "typeof validator !== \"function\"",
+      "to": "!(typeof validator !== \"function\")"
+    },
+    {
+      "id": "build-051",
+      "file": "scripts/distribution/lib/runtime-validator-loading.mjs",
+      "start": 927,
+      "end": 955,
+      "from": "loaded.set(name, validator);",
+      "to": ";"
+    },
+    {
+      "id": "build-052",
+      "file": "scripts/shared/native-file-sync-artifact.mjs",
+      "start": 1246,
+      "end": 1290,
+      "from": "nativeAddonSourceHash(repositoryRoot, paths)",
+      "to": "undefined"
+    },
+    {
+      "id": "build-053",
+      "file": "scripts/shared/native-file-sync-contract.mjs",
+      "start": 667,
+      "end": 905,
+      "from": "nativeFileSyncNames.map((name) => ({\n    type: \"file\",\n    \"bom-ref\": `lervo:native-file-sync:${name}`,\n    name: `dist/native/${name}`,\n    hashes: [{ alg: \"SHA-256\", content: nativeFileSyncDigest(artifact.files[name]).slice(7) }],\n  }))",
+      "to": "undefined"
+    },
+    {
+      "id": "build-054",
+      "file": "scripts/shared/native-file-sync-contract.mjs",
+      "start": 1087,
+      "end": 1096,
+      "from": "!required",
+      "to": "undefined"
+    },
+    {
+      "id": "build-055",
+      "file": "scripts/shared/schema-validator-artifact.mjs",
+      "start": 4003,
+      "end": 4055,
+      "from": "JSON.stringify(present) !== JSON.stringify(expected)",
+      "to": "!(JSON.stringify(present) !== JSON.stringify(expected))"
+    },
+    {
+      "id": "build-056",
+      "file": "scripts/shared/schema-validator-artifact.mjs",
+      "start": 1632,
+      "end": 1636,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-057",
+      "file": "scripts/distribution/lib/declaring-module-imports.mjs",
+      "start": 4648,
+      "end": 4685,
+      "from": "modules.set(file, readExports(file));",
+      "to": ";"
+    },
+    {
+      "id": "build-058",
+      "file": "scripts/distribution/lib/declaring-module-imports.mjs",
+      "start": 6566,
+      "end": 6607,
+      "from": "ts.isNamedExports(statement.exportClause)",
+      "to": "!(ts.isNamedExports(statement.exportClause))"
+    },
+    {
+      "id": "build-059",
+      "file": "scripts/quality/lib/generated-text.mjs",
+      "start": 342,
+      "end": 384,
+      "from": "await writeFile(path, normalized, \"utf8\");",
+      "to": ";"
+    },
+    {
+      "id": "build-060",
+      "file": "scripts/quality/lib/generated-text.mjs",
+      "start": 116,
+      "end": 148,
+      "from": "content.replaceAll(\"\\r\\n\", \"\\n\")",
+      "to": "undefined"
+    },
+    {
+      "id": "build-061",
+      "file": "packages/cas/scripts/build-native-artifact.mjs",
+      "start": 1352,
+      "end": 1371,
+      "from": "await mkdir(stage);",
+      "to": ";"
+    },
+    {
+      "id": "build-062",
+      "file": "packages/cas/scripts/build-native-artifact.mjs",
+      "start": 812,
+      "end": 833,
+      "from": "await lstat(pending);",
+      "to": ";"
+    },
+    {
+      "id": "build-063",
+      "file": "scripts/distribution/lib/fold-rules-digest.mjs",
+      "start": 660,
+      "end": 745,
+      "from": "`sha256:${createHash(\"sha256\").update(result.outputFiles[0].contents).digest(\"hex\")}`",
+      "to": "undefined"
+    },
+    {
+      "id": "build-064",
+      "file": "scripts/distribution/lib/fold-rules-digest.mjs",
+      "start": 532,
+      "end": 536,
+      "from": "true",
+      "to": "false"
+    },
+    {
+      "id": "build-065",
+      "file": "scripts/distribution/lib/cli-usage-text.mjs",
+      "start": 803,
+      "end": 827,
+      "from": "{ path, external: true }",
+      "to": "undefined"
+    },
+    {
+      "id": "build-066",
+      "file": "scripts/distribution/lib/cli-usage-text.mjs",
+      "start": 779,
+      "end": 794,
+      "from": "isBuiltin(path)",
+      "to": "!(isBuiltin(path))"
+    },
+    {
+      "id": "build-067",
+      "file": "scripts/shared/native-addon-contract.mjs",
+      "start": 574,
+      "end": 1127,
+      "from": "!manifest ||\n    Object.keys(manifest).sort().join(\",\") !==\n      \"apiVersion,architectures,contentHash,napiVersion,platform,schemaVersion,sourceHash\" ||\n    manifest.schemaVersion !== 1 ||\n    manifest.apiVersion !== 1 ||\n    manifest.napiVersion !== 8 ||\n    manifest.platform !== \"darwin\" ||\n    JSON.stringify(manifest.architectures) !== '[\"arm64\",\"x64\"]' ||\n    !digestPattern.test(manifest.sourceHash) ||\n    (expectedSourceHash !== undefined && manifest.sourceHash !== expectedSourceHash) ||\n    manifest.contentHash !== nativeAddonDigest(binary)",
+      "to": "!(!manifest ||\n    Object.keys(manifest).sort().join(\",\") !==\n      \"apiVersion,architectures,contentHash,napiVersion,platform,schemaVersion,sourceHash\" ||\n    manifest.schemaVersion !== 1 ||\n    manifest.apiVersion !== 1 ||\n    manifest.napiVersion !== 8 ||\n    manifest.platform !== \"darwin\" ||\n    JSON.stringify(manifest.architectures) !== '[\"arm64\",\"x64\"]' ||\n    !digestPattern.test(manifest.sourceHash) ||\n    (expectedSourceHash !== undefined && manifest.sourceHash !== expectedSourceHash) ||\n    manifest.contentHash !== nativeAddonDigest(binary))"
+    },
+    {
+      "id": "build-068",
+      "file": "scripts/shared/native-addon-contract.mjs",
+      "start": 1741,
+      "end": 2159,
+      "from": "![0x01000007, 0x0100000c].includes(cpu) ||\n      slices.some((slice) => slice.cpu === cpu) ||\n      offset < 48 ||\n      size < 32 ||\n      offset + size > binary.length ||\n      slices.some((slice) => offset < slice.offset + slice.size && offset + size > slice.offset) ||\n      binary.readUInt32LE(offset) !== 0xfeedfacf ||\n      binary.readUInt32LE(offset + 4) !== cpu ||\n      binary.readUInt32LE(offset + 12) !== 8",
+      "to": "!(![0x01000007, 0x0100000c].includes(cpu) ||\n      slices.some((slice) => slice.cpu === cpu) ||\n      offset < 48 ||\n      size < 32 ||\n      offset + size > binary.length ||\n      slices.some((slice) => offset < slice.offset + slice.size && offset + size > slice.offset) ||\n      binary.readUInt32LE(offset) !== 0xfeedfacf ||\n      binary.readUInt32LE(offset + 4) !== cpu ||\n      binary.readUInt32LE(offset + 12) !== 8)"
+    },
+    {
+      "id": "build-069",
+      "file": "scripts/shared/native-runtime-contract.mjs",
+      "start": 1004,
+      "end": 1016,
+      "from": "artifact.cas",
+      "to": "!(artifact.cas)"
+    },
+    {
+      "id": "build-070",
+      "file": "scripts/shared/native-runtime-contract.mjs",
+      "start": 510,
+      "end": 844,
+      "from": "(\n    entries.length === nativeRuntimeNames.length &&\n    nativeRuntimeNames.every((name) => {\n      const entry = entries.find((file) => file.path === `dist/native/${name}`);\n      return (\n        entry?.kind === \"file\" &&\n        entry.size > 0 &&\n        entry.size <= (name.endsWith(\".node\") ? 1048576 : 4096)\n      );\n    })\n  )",
+      "to": "undefined"
+    }
+  ]
+}

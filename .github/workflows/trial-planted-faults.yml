@@ -1,68 +1,133 @@
 name: Trial of planted faults
 
-# A trial of ADR-1183, step 3, on planted faults (pli_0f400b96). It runs only on its own branch,
-# which never merges, and no check, landing, or release waits for it.
+# A trial of ADR-1183, step 3, on planted faults (pli_0f400b96, pli_f311e235). It runs only on its own
+# branch, which never merges, and no check, landing, or release waits for it.
 on:
   push:
     branches: [orin/trial-planted-faults]
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
   group: trial-planted-faults
   cancel-in-progress: true
 
+env:
+  BASE: f0a53f19e4da43157ac2e0f18380e6478d8006da
+  # The whole run of the base, whose ledgers and function records are the record under test.
+  BASE_RUN: "53124649192"
+  # The head of #3416, whose comparison judges.
+  TOOLS: 062991c4559f59c41962c5bcd97d5ed9f1ece262
+  npm_config_verify_deps_before_run: "false"
+  MINUTES: "100"
+
 jobs:
-  planted:
-    name: Planted faults ${{ matrix.part }}
+  count:
+    name: Count ${{ matrix.task }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       # People wait for the other runners.
       max-parallel: 3
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    env:
-      BASE: f0a53f19e4da43157ac2e0f18380e6478d8006da
+        task:
+          - control
+          - compiler-0
+          - build-0
+          - build-1
+          - rest-0
+          - build-2
+          - rest-1
+          - rest-2
     steps:
-      - name: Check out the trial
+      - &checkout
+        name: Check out the trial
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Keep the tool beside the checkout and go to the base
+      - &base
+        name: Keep the tools beside the checkout and go to the base
         run: |
           cp -R scripts/quality/planted "${RUNNER_TEMP}/planted"
+          mkdir -p "${RUNNER_TEMP}/tools" "${RUNNER_TEMP}/out"
+          git archive "$TOOLS" scripts package.json | tar -x -C "${RUNNER_TEMP}/tools"
+          ln -s "${GITHUB_WORKSPACE}/node_modules" "${RUNNER_TEMP}/tools/node_modules"
           git checkout --quiet --detach "$BASE"
-      - name: Set up Node
+      - &record
+        name: Download the record of the base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$BASE_RUN" -R "$GITHUB_REPOSITORY" -p 'lervo-ci-test-ledger-*' -p 'lervo-ci-test-functions-*' -D "${RUNNER_TEMP}/record"
+      - &node
+        name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Set up pnpm
+      - &pnpm
+        name: Set up pnpm
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
-      - name: Configure Git identity for repository fixtures
+      - &identity
+        name: Configure Git identity for repository fixtures
         run: |
           git config --global user.name "Lervo CI"
           git config --global user.email "ci@lervo.invalid"
           git config --global init.defaultBranch main
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build the workspace
+      - &build
+        name: Build the workspace
         run: pnpm build
-      - name: Plant the faults
+      - name: Count
         env:
-          npm_config_verify_deps_before_run: "false"
-          MINUTES: "100"
-        run: node "${RUNNER_TEMP}/planted/run.mjs" . "${RUNNER_TEMP}/planted/faults.json" "${RUNNER_TEMP}/out" ${{ matrix.part }} ${{ strategy.job-total }}
+          TASK: ${{ matrix.task }}
+        run: bash "${RUNNER_TEMP}/planted/count.sh" "$TASK"
       - name: Publish the result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: trial-planted-${{ matrix.part }}
+          name: trial-count-${{ matrix.task }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+          retention-days: 7
+
+  sweep:
+    name: Sweep ${{ matrix.part }}
+    needs: count
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - *checkout
+      - *base
+      - name: Download what was counted
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: trial-count-*
+          path: ${{ runner.temp }}/counted
+      - *node
+      - *pnpm
+      - *identity
+      - *install
+      - *build
+      - name: Sweep
+        run: bash "${RUNNER_TEMP}/planted/count.sh" sweep ${{ matrix.part }} ${{ strategy.job-total }}
+      - name: Publish the result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-sweep-${{ matrix.part }}
           path: ${{ runner.temp }}/out
           if-no-files-found: ignore
           retention-days: 7

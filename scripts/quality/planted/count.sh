@@ -1,0 +1,40 @@
+#!/bin/bash
+# One task of the trial: control, rest-<n>, build-<n>, compiler-<n>, sweep <part> <parts>.
+set -euo pipefail
+here="${RUNNER_TEMP}/planted"
+out="${RUNNER_TEMP}/out"
+tools="${RUNNER_TEMP}/tools"
+record="${RUNNER_TEMP}/record"
+name="${1%-*}"
+part="${1##*-}"
+export TEST_FILES="${here}/test-files.json" CAUGHT="${RUNNER_TEMP}/caught.json"
+# choose <expression over the state `s`, the results `r` and the part `k`>
+choose() { node -e 'const fs = require("node:fs"); const s = JSON.parse(fs.readFileSync(process.argv[1])); const k = Number(process.argv[2]); process.stdout.write(String(eval(process.argv[3])));' "${here}/state.json" "$part" "$1"; }
+mark() { node "${here}/marks.mjs" "$tools" . "$record" "${here}/faults.json" "${out}/marks.json" "$1"; }
+# A second checkout beside the first one, so that two test files run at once.
+second() { cp -a . "${RUNNER_TEMP}/second"; }
+
+case "$name" in
+  control)
+    choose 'JSON.stringify(s.caught)' > "$CAUGHT"
+    second
+    CONTROL=6 node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/control.json" 0 1 "${here}"/marks-*.json.gz
+    ;;
+  rest)
+    node "${here}/run.mjs" . "${here}/faults.json" "$out" "rest-${part}" 1 "$(choose 's.untried.filter((_, i) => i % 3 === k).join()')"
+    node -e 'const fs = require("node:fs"); const all = JSON.parse(fs.readFileSync(process.argv[1])); const three = (r) => r.length === 3 && r.every((x) => x === "fail" || x === "hang"); fs.writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(all.filter((f) => f.runs).map((f) => [f.id, Object.keys(f.runs).filter((t) => three(f.runs[t]))]).filter(([, t]) => t.length))));' "${out}/part-rest-${part}.json" "${out}/caught.json"
+    mark "${out}/caught.json"
+    ;;
+  build)
+    node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-build.json" "${out}/build.json" "$part" 3
+    ;;
+  compiler)
+    node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-compiler.json" "${out}/build.json" 0 1
+    ;;
+  sweep)
+    node -e 'const fs = require("node:fs"); const s = JSON.parse(fs.readFileSync(process.argv[1])).caught; for (const f of process.argv.slice(3)) Object.assign(s, JSON.parse(fs.readFileSync(f))); fs.writeFileSync(process.argv[2], JSON.stringify(s));' "${here}/state.json" "$CAUGHT" "${RUNNER_TEMP}"/counted/trial-count-rest-*/caught.json
+    second
+    node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/sweep.json" "$2" "$3" "${here}"/marks-*.json.gz "${RUNNER_TEMP}"/counted/trial-count-rest-*/marks.json
+    ;;
+  *) echo "unknown task $1"; exit 1 ;;
+esac
