@@ -118,15 +118,26 @@ describe("the storage of a shell the harness opens (pli_c340e86b)", () => {
   });
 });
 
+/** The most a killed core may take to leave the process list; one left running sleeps far longer. */
+const LEAVES_WITHIN_MS = 5_000;
+/** How long the scene's core runs when nothing ends it. */
+const LEFT_RUNNING_S = 30;
+/** The most the whole scene may take: the script's start on a busy Mac, then the wait above. */
+const SCENE_MS = 20_000;
+
 describe("the scripted core of a script that fails", () => {
-  it("ends with the script, and its state directory goes", () => {
+  it("ends with the script, and its state directory goes", { timeout: SCENE_MS }, async () => {
     const folder = mkdtempSync(join(tmpdir(), "lervo-failing-"));
     try {
       const core = join(folder, "core");
       const told = join(folder, "told");
-      writeFileSync(core, `#!/bin/sh\necho "$$ $2" > "${told}"\n: > "$2/x.sock"\nexec sleep 30\n`, {
-        mode: 0o755,
-      });
+      writeFileSync(
+        core,
+        `#!/bin/sh\necho "$$ $2" > "${told}"\n: > "$2/x.sock"\nexec sleep ${LEFT_RUNNING_S}\n`,
+        {
+          mode: 0o755,
+        },
+      );
       const script = `
         const { serveScriptedCore } = await import(process.argv[1]);
         await serveScriptedCore(process.argv[2]);
@@ -143,7 +154,12 @@ describe("the scripted core of a script that fails", () => {
 
       const [pid, state] = readFileSync(told, "utf8").trim().split(" ");
       expect(existsSync(state ?? "")).toBe(false);
-      expect(spawnSync("ps", ["-p", pid ?? ""]).status).toBe(1);
+      // A killed process stays in the list while the system takes it apart, longer on a busy Mac, so
+      // the first look can still find it.
+      const listed = () => spawnSync("ps", ["-p", pid ?? ""]).status;
+      await expect
+        .poll(listed, { timeout: LEAVES_WITHIN_MS, message: "the core still runs" })
+        .toBe(1);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

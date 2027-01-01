@@ -14,7 +14,7 @@ import type { RoomContext } from "./room-delivery.js";
 import type { CallText } from "./work-call-forms.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
-import { approvedCommitsOf } from "./work-landed.js";
+import { resultsAsked } from "./work-landed.js";
 import { questionsTold } from "./work-answer-words.js";
 import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
@@ -23,7 +23,6 @@ import type { OriginWords } from "./work-origin-words.js";
 import { type OriginBlock, originsOf, originWordsBlocks } from "./work-origin-words-text.js";
 import { questionAsked } from "./work-question-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
-import { resultCommits } from "./work-room-records.js";
 import type { TurnWords } from "./work-room-words.js";
 import { handedWaitDirectory, outputPath } from "./work-wait-files.js";
 
@@ -147,8 +146,7 @@ export class CallTexts {
       shown,
       landed: await this.ports.landed(
         root,
-        resultCommits([record, ...shown]),
-        approvedCommitsOf(
+        resultsAsked(
           ledger,
           [record, ...shown].map(({ itemId }) => itemId),
         ),

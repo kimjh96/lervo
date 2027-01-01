@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c0639e37d02c8af72bd613bc"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The first message of an agent that starts in the open conversation opens its space smoothly instead of showing at once"

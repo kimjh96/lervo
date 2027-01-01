@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_93c137d071ababf112953b46"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The list of conversations compares its times the same way in every language; its order does not change."

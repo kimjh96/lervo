@@ -1,6 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   sha256,
@@ -43,7 +44,7 @@ export async function listDocumentFreshnessReview(
   ]);
   const held = await heldFreshnessCandidates({ root, candidates, budget: cycle.budget, now });
   return held
-    .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt))
+    .sort((left, right) => inOneOrder(left.detectedAt, right.detectedAt))
     .slice(0, MAXIMUM_LISTED);
 }
 

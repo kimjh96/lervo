@@ -2,7 +2,13 @@ import { rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { converge, gap, git, resetGap } from "./effect-fence-await-gap-scene.js";
+import {
+  converge,
+  fenceProviderObservations,
+  gap,
+  git,
+  resetGap,
+} from "./effect-fence-await-gap-scene.js";
 import { assessCanonicalization, sha256 } from "@lervo/repository-knowledge";
 import { fixture } from "./fixture.js";
 
@@ -18,6 +24,7 @@ afterEach(async () => {
 async function canonicalScenario() {
   const f = await fixture(true, true);
   fixtures.push(f);
+  fenceProviderObservations(f);
   await writeFile(resolve(f.root, "src/runtime.ts"), "export const maximumBackgroundCalls = 3;\n");
   Object.assign(gap, { root: f.root, path: "src/runtime.ts" });
   return f;
@@ -37,6 +44,7 @@ it.each(["integrated_ledger", "integration_sync"])(
     gap.edit = label;
     await converge(f, 40);
     expect(gap.fired).toBe(true);
+    expect(gap.observations).toBeGreaterThan(0);
     expect(gap.violations).toEqual([]);
   },
 );

@@ -21,14 +21,14 @@ const fresh = async (load: () => Promise<{ startWork: unknown }>) => {
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 it("starts once however often the person presses while it loads", async () => {
-  let loaded = (_module: { startWork: unknown }): void => undefined;
+  let loaded: ((module: { startWork: unknown }) => void) | undefined;
   const { whenStartLoads, error } = await fresh(() => new Promise((resolve) => (loaded = resolve)));
   const start = vi.fn();
   whenStartLoads(start);
   whenStartLoads(start);
-  await settled();
+  await vi.waitFor(() => expect(loaded).toBeDefined());
   expect(start).not.toHaveBeenCalled();
-  loaded({ startWork: begin });
+  loaded?.({ startWork: begin });
   await vi.waitFor(() => expect(start.mock.calls).toEqual([[begin]]));
   // Loaded, it starts in the press itself.
   whenStartLoads(start);

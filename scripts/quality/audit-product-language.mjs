@@ -2,6 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
+
 const hangul = /[\u3131-\u318E\uAC00-\uD7A3]/u;
 const textExtensions = new Set([
   ".c",
@@ -125,7 +127,7 @@ function formatReport(report) {
     "",
   ];
   for (const [category, counts] of Object.entries(report.categories).sort(([left], [right]) =>
-    left.localeCompare(right),
+    inOneOrder(left, right),
   )) {
     lines.push(`- ${category}: ${counts.fileCount} files, ${counts.lineCount} lines`);
   }

@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 
 import { outgoingRows } from "../../model/outgoing-rows";
 import { NOTHING_SENT } from "../../model/outbox-state";
+import type { OutgoingReply } from "../../model/outgoing-reply";
 import type { ReplyOutbox } from "../../model/reply-outbox";
 import type { RoomView } from "../../model/room";
 import { goesToLead } from "../../model/room-mention-check";
@@ -17,17 +18,20 @@ import { type QueuedSince, queuedReplies } from "../../model/turns";
  */
 export function useOutgoing(
   outbox: ReplyOutbox | undefined,
-  room: Pick<RoomView, "window" | "lanes" | "copies" | "sentRows" | "landed" | "standing">,
+  room: Pick<RoomView, "window" | "lanes" | "copies" | "sentRows" | "landed" | "standing"> & {
+    /** The replies on their way that are not history yet (`passedReplies`). */
+    readonly inReach: readonly OutgoingReply[];
+  },
   queuedSince: QueuedSince,
   /** Whether the conversation still opens, and so shows no row yet. */
   opening: boolean,
 ) {
   const { replies } = useStore(outbox?.store ?? NOTHING_SENT);
-  const { window, lanes, copies, sentRows, landed: found, standing } = room;
+  const { window, lanes, copies, sentRows, landed: found, standing, inReach } = room;
   useEffect(() => outbox?.land(found), [outbox, found]);
   const pending = useMemo(
-    () => (!opening && !window.hasLater ? outgoingRows(replies, found) : NO_ROWS),
-    [opening, window.hasLater, replies, found],
+    () => (!opening && !window.hasLater ? outgoingRows(inReach, found) : NO_ROWS),
+    [opening, window.hasLater, inReach, found],
   );
   const shown = useMemo(() => {
     const last = pending.filter(({ itemId }) => !standing.has(itemId));

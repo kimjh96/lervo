@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { canonicalHash } from "./integrity.js";
 import { SearchError } from "./types.js";
 
@@ -88,7 +90,7 @@ export function reciprocalRankFusion<T>(
       right.score - left.score ||
       left.bestRank - right.bestRank ||
       left.firstInput - right.firstInput ||
-      leftKey.localeCompare(rightKey),
+      inOneOrder(leftKey, rightKey),
   );
   const selected = ranked.slice(0, limit);
   return {

@@ -1,20 +1,26 @@
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import {
   appendFile,
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { documentRouteClassificationStatePath } from "@lervo/repository-knowledge";
-import { afterEach, expect, it } from "vitest";
+import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
+import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
+  documentRouteClassificationStatePath,
+} from "@lervo/repository-knowledge";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { inspectedMoment } from "../src/inspected-moment.js";
 import {
@@ -57,6 +63,25 @@ async function repository(): Promise<string> {
   return root;
 }
 
+/** The same, with its knowledge generated. */
+async function repositoryWithKnowledge(): Promise<string> {
+  const root = await repository();
+  const plan = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
+  await applyKnowledgeMigrationPlan(plan, new Date(), () => undefined);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "--allow-empty", "-m", "docs: generate");
+  return root;
+}
+
+/** The first file in one of the shards that this folder of generated knowledge holds. */
+async function firstShardFile(root: string, shards: string): Promise<string> {
+  const folder = resolve(root, shards);
+  const files = await readdir(folder, { recursive: true, withFileTypes: true });
+  const first = files.find((entry) => entry.isFile() && entry.parentPath !== folder);
+  if (first === undefined) throw new Error(`No file in ${shards} was generated.`);
+  return resolve(first.parentPath, first.name);
+}
+
 async function record(root: string): Promise<void> {
   const { revision } = await captureTerminalRepositorySnapshot(root);
   expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
@@ -65,14 +90,14 @@ async function record(root: string): Promise<void> {
 }
 
 /** Whether a report, the exact read of a command, and the end of a declared turn take the entry. */
-async function takenForPresent(root: string) {
+async function takenForPresent(root: string, now?: Date) {
   const captured = await captureTerminalRepositorySnapshot(root);
-  const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured });
+  const reported = await readRecordedKnowledgeLifecycle({ root, repository: captured, now });
   const present = {
     root,
     moment: await inspectedMoment(root, captured),
   };
-  const exact = await readTerminalKnowledgeLifecycleCacheEntry(present);
+  const exact = await readTerminalKnowledgeLifecycleCacheEntry({ ...present, now });
   const gates = await readTerminalKnowledgeLifecycleGates(present);
   return {
     revision: captured.revision,
@@ -134,6 +159,111 @@ it.each<[string, (root: string) => Promise<unknown>, sameFiles?: true]>([
   },
 );
 
+it.each<[string, (root: string) => Promise<unknown>]>([
+  ["the inventory went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeInventory))],
+  [
+    "the inventory changed",
+    (root) => appendFile(resolve(root, lervoRelativePaths.knowledgeInventory), "\n"),
+  ],
+  ["the impacts went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeImpacts))],
+  [
+    "the impacts changed",
+    (root) => appendFile(resolve(root, lervoRelativePaths.knowledgeImpacts), "\n"),
+  ],
+  ["the source units went", (root) => rm(resolve(root, lervoRelativePaths.knowledgeSourceUnits))],
+  [
+    "the manifest changed",
+    async (root) => {
+      const manifests = resolve(root, lervoRelativePaths.knowledgeStructuralManifests);
+      const names = await readdir(manifests);
+      expect(names).toHaveLength(1);
+      await appendFile(resolve(manifests, names[0]!), "\n");
+    },
+  ],
+  [
+    "the bundles went",
+    (root) => rm(resolve(root, lervoRelativePaths.knowledgeStructuralBundles), { recursive: true }),
+  ],
+  [
+    "the bundle was written in place",
+    async (root) =>
+      appendFile(await firstShardFile(root, lervoRelativePaths.knowledgeStructuralBundles), "\n"),
+  ],
+  [
+    "a concept went",
+    async (root) => rm(await firstShardFile(root, lervoRelativePaths.knowledgeStructuralConcepts)),
+  ],
+  [
+    "a concept was replaced",
+    async (root) => {
+      const concept = await firstShardFile(root, lervoRelativePaths.knowledgeStructuralConcepts);
+      await writeFile(`${concept}.next`, "{}\n");
+      await rename(`${concept}.next`, concept);
+    },
+  ],
+])(
+  "does not take it for the present after %s in the generated knowledge",
+  async (_name, change) => {
+    const root = await repositoryWithKnowledge();
+    await record(root);
+    const before = await takenForPresent(root);
+    expect(before).toMatchObject({ reported: true, exact: true, gates: true });
+    await change(root);
+    expect(await takenForPresent(root)).toEqual({
+      revision: before.revision,
+      reported: false,
+      exact: false,
+      gates: false,
+    });
+  },
+);
+
+it("records nothing when the generated knowledge was written during the inspection", async () => {
+  const root = await repositoryWithKnowledge();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  let first = true;
+  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+    if (first) appendFileSync(resolve(root, lervoRelativePaths.knowledgeInventory), "\n");
+    first = false;
+  });
+  expect(first).toBe(false);
+  expect(outcome).toBe("repository_changed");
+});
+
+it("does not record for generated knowledge that cannot be looked at", async () => {
+  const root = await repositoryWithKnowledge();
+  await record(root);
+  const structural = resolve(root, lervoRelativePaths.knowledgeStructural);
+  await chmod(structural, 0o000);
+  try {
+    expect(await takenForPresent(root)).toMatchObject({ reported: false, exact: false });
+  } finally {
+    await chmod(structural, 0o700);
+  }
+});
+
+it("takes a recorded lifecycle for the present until a review date passes", async () => {
+  const root = await repository();
+  const DAY = 86_400_000;
+  // A document is reviewed a year after the commit that last changed it, if it names a file.
+  const committed = new Date(Date.now() - 364 * DAY).toISOString();
+  await mkdir(resolve(root, "src"));
+  await writeFile(resolve(root, "src/main.ts"), "export const value = 1;\n");
+  await writeFile(resolve(root, "guide.md"), "# Guide\n\nSee `src/main.ts`.\n");
+  git(root, "add", "-A");
+  vi.stubEnv("GIT_COMMITTER_DATE", committed);
+  git(root, "commit", "-qm", "docs: name a file", "--date", committed);
+  vi.unstubAllEnvs();
+  await record(root);
+  expect(await takenForPresent(root)).toMatchObject({ reported: true, exact: true, gates: true });
+  // No gate rests on a review date, so the end of a declared turn still takes the entry.
+  expect(await takenForPresent(root, new Date(Date.now() + 2 * DAY))).toMatchObject({
+    reported: false,
+    exact: false,
+    gates: true,
+  });
+});
+
 it("keeps a recorded lifecycle while only a folder no scan reads changes", async () => {
   const root = await repository();
   await record(root);
@@ -176,8 +306,9 @@ it("shows an entry of an earlier release, which names no moment, as earlier", as
 
 it("judges an entry of another checkout by what the checkout asked about holds", async () => {
   const root = await repository();
-  // The entry rests on the judgments recorded in its own checkout, which the other has none of.
-  await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+  // The entry rests on what its own checkout judged and generated, which the other has none of.
+  await mkdir(dirname(resolve(root, lervoRelativePaths.knowledgeInventory)), { recursive: true });
+  await writeFile(resolve(root, lervoRelativePaths.knowledgeInventory), "{}");
   await writeFile(resolve(root, documentRouteClassificationStatePath), "{}");
   await rm(resolve(root, OUTSIDE), { recursive: true });
   git(root, "add", "-A");

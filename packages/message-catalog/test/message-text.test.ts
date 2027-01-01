@@ -327,6 +327,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     verdict: "passed",
     seconds: 3,
   },
+  "verification.pathIncomplete": { reason: "login_shell_timed_out", source: "login" },
   "work.approvalBeside": { by: "Orin", commit: "c", on: "none", relation: "lands" },
   "work.wentUp": { state: "it stopped" },
   "workApproved.answer": { answer: "yes", commit: "c" },

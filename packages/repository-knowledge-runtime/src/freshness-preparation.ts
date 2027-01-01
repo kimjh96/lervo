@@ -2,6 +2,7 @@ import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import { withTurnCalls } from "./convergence-turn-calls.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
+import { reservedFreshnessTurn } from "./freshness-reserved-turn.js";
 import { runReservedFreshnessCycle } from "./freshness-write-route.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
 
@@ -12,8 +13,14 @@ import { readMaintenanceObservation } from "./maintenance-observation.js";
  */
 export const FRESHNESS_PREPARATION_CALLS_PER_TURN = 8;
 
-/** ADR-1025: the findings one reserved cycle admits, so that the calls settle one instead of starting many. */
+/**
+ * ADR-1025: the findings one reserved cycle admits. A finding is settled before the turn starts the
+ * next one, so the calls settle some instead of starting many.
+ */
 const FINDINGS_PER_RESERVED_CYCLE = 1;
+
+/** ADR-1184: what the smallest finding takes, one call to ask and one to review or cross-check. */
+const CALLS_TO_SETTLE_A_FINDING = 2;
 
 type ReservedCycleContext = Parameters<typeof runReservedFreshnessCycle>[0]["context"];
 type CompletedCycle = Extract<DocumentFreshnessCycleResult, { status: "completed" }>;
@@ -31,39 +38,61 @@ export async function prepareDocumentFreshness(
   const root = context.storage.paths.repositoryRoot;
   const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
   return withTurnCalls(context.providerQuantum, maximumCalls, (calls) => {
+    const turn = reservedFreshnessTurn();
     const cycle = () =>
       withProcessCostScope("freshness_prepare", () =>
         runReservedFreshnessCycle({
           context: { ...context, providerQuantum: calls },
           maximumCandidates: FINDINGS_PER_RESERVED_CYCLE,
           convergence: observed?.status ?? null,
+          turn,
         }),
       );
-    return settleInOneTurn(cycle, async () => calls.remaining > 0 && !(await mustYield()));
+    const progress = () => turn.taken() - calls.remaining;
+    return settleInOneTurn(cycle, progress, async ({ reviewDue }) => {
+      const needed = reviewDue ? 1 : turn.othersWait() ? CALLS_TO_SETTLE_A_FINDING : Infinity;
+      return calls.remaining >= needed && !(await mustYield());
+    });
   });
 }
 
 /**
- * ADR-1025: a cycle that proposed "no change needed" leaves its review to the next cycle. That
- * cycle runs in this turn when it may, before a commit moves the sources the answers stand on. It
- * reviews the waiting proposal before anything else and observes nothing.
+ * ADR-1025: a cycle that proposed "no change needed" leaves its review to the next cycle, which
+ * runs in this turn when it may, before a commit moves the sources the answers stand on. ADR-1184:
+ * once a finding needs nothing more, the next cycle takes the next one from the same observation.
+ * The turn ends when a cycle was put off, made no progress, or may not go on.
  */
 async function settleInOneTurn(
   cycle: () => Promise<DocumentFreshnessCycleResult>,
-  mayGoOn: () => Promise<boolean>,
+  /** Grows with each document taken and each call made. */
+  progress: () => number,
+  mayGoOn: (last: CompletedCycle) => Promise<boolean>,
 ): Promise<DocumentFreshnessCycleResult> {
-  const asked = await cycle();
-  if (asked.status !== "completed" || asked.candidateCount === 0 || !asked.reviewDue) return asked;
-  if (!(await mayGoOn())) return asked;
-  const reviewed = await cycle();
-  return reviewed.status === "completed" ? joined(asked, reviewed) : asked;
+  let before = progress();
+  const first = await cycle();
+  if (first.status !== "completed") return first;
+  let last: CompletedCycle = first;
+  let turn: CompletedCycle = first;
+  let moved = progress() > before;
+  while (last.deferred === null && moved && (await mayGoOn(last))) {
+    before = progress();
+    const next = await cycle();
+    if (next.status !== "completed") break;
+    // A review that refuses the answer by itself makes no call, and its finding is done with too.
+    moved = progress() > before || (last.reviewDue && !next.reviewDue);
+    last = next;
+    turn = joined(turn, next);
+  }
+  return turn;
 }
 
-/** One result for both cycles: what each did is added up, and where the second ended stands. */
-const joined = (asked: CompletedCycle, reviewed: CompletedCycle): CompletedCycle => ({
-  ...asked,
-  verifiedCount: asked.verifiedCount + reviewed.verifiedCount,
-  appliedCount: asked.appliedCount + reviewed.appliedCount,
-  deferred: reviewed.deferred ?? asked.deferred,
-  reviewDue: reviewed.reviewDue,
+/** One result for the cycles of a turn: what each did is added up, and the last says how it ended. */
+const joined = (turn: CompletedCycle, next: CompletedCycle): CompletedCycle => ({
+  ...turn,
+  admittedCount: turn.admittedCount + next.admittedCount,
+  candidateCount: turn.candidateCount + next.candidateCount,
+  verifiedCount: turn.verifiedCount + next.verifiedCount,
+  appliedCount: turn.appliedCount + next.appliedCount,
+  deferred: next.deferred,
+  reviewDue: next.reviewDue,
 });

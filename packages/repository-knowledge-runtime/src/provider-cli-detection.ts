@@ -1,5 +1,8 @@
 import { homedir, userInfo } from "node:os";
 import { resolve } from "node:path";
+
+import { programInBand, type ProgramCall } from "@lervo/node-work-admission";
+
 import { runProviderCliCommand, type ProviderCliCommandResult } from "./provider-cli-command.js";
 import { executableRealPath } from "./provider-cli-identity.js";
 import { providerCliBins } from "./provider-cli-locations.js";
@@ -11,6 +14,8 @@ export interface ProviderCliDetectionPorts {
   home: string;
   shell: string;
   prefixes?: readonly string[];
+  /** Starts the login shell another way; a caller that names none starts it as it is. */
+  shellStartedAs?: (program: ProgramCall) => ProgramCall;
   command(
     executable: string,
     args: string[],
@@ -28,6 +33,8 @@ export function defaultProviderCliDetectionPorts(): ProviderCliDetectionPorts {
   return {
     home: process.env.HOME?.trim() || account.homedir || homedir() || "/",
     shell: process.env.SHELL?.trim() || account.shell || "/bin/sh",
+    // ADR-1182: the resident's own band gives a busy Mac's shell no core before its time limit.
+    shellStartedAs: (program) => programInBand(program, "application"),
     command: runProviderCliCommand,
   };
 }
@@ -47,6 +54,12 @@ export const LOGIN_SHELL_LOOKUPS = [
   { flags: "-lc", timeoutMs: 3_000, interactive: false },
 ] as const;
 
+export type LoginShellFailure = "login_shell_failed" | "login_shell_timed_out";
+
+function loginShellFailure(status: ProviderCliCommandResult["status"]): LoginShellFailure {
+  return status === "timed_out" ? "login_shell_timed_out" : "login_shell_failed";
+}
+
 /** One shell's lookup: its fields when it printed a usable PATH, otherwise null. */
 async function lookUpLoginShell(
   ports: ProviderCliDetectionPorts,
@@ -55,12 +68,12 @@ async function lookUpLoginShell(
   timeoutMs: number,
   environment: NodeJS.ProcessEnv,
 ): Promise<{ status: ProviderCliCommandResult["status"]; fields: string[] | null }> {
-  const lookup = await ports.command(
-    shell,
-    [flags, PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
-    timeoutMs,
-    environment,
-  );
+  const asked: ProgramCall = {
+    command: shell,
+    args: [flags, PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
+  };
+  const program = ports.shellStartedAs?.(asked) ?? asked;
+  const lookup = await ports.command(program.command, program.args, timeoutMs, environment);
   const fields = lookup.stdout.split("\0");
   const loginPath = fields.at(-2);
   const valid =
@@ -76,8 +89,10 @@ async function lookUpLoginShell(
 export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): Promise<{
   paths: Record<BackgroundProvider, string[]>;
   environment: NodeJS.ProcessEnv;
-  failure: "login_shell_failed" | "login_shell_timed_out" | null;
+  failure: LoginShellFailure | null;
   interactiveLogin: boolean;
+  /** Why the interactive login shell gave no PATH; null when it did. */
+  interactiveFailure: LoginShellFailure | null;
 }> {
   const paths: Record<BackgroundProvider, string[]> = { codex: [], claude: [] };
   const bins = await providerCliBins(ports.home, ports.prefixes);
@@ -91,20 +106,16 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
     status: "failed",
     fields: null,
   };
-  let interactiveLogin = false;
+  let interactiveFailure: LoginShellFailure | null = "login_shell_failed";
   if (shell !== null)
     for (const { flags, timeoutMs, interactive } of LOGIN_SHELL_LOOKUPS) {
       lookup = await lookUpLoginShell(ports, shell, flags, timeoutMs, environment);
-      interactiveLogin = interactive && lookup.fields !== null;
+      if (interactive)
+        interactiveFailure = lookup.fields === null ? loginShellFailure(lookup.status) : null;
       if (lookup.fields !== null) break;
     }
   const fields = lookup.fields;
-  const failure =
-    fields !== null
-      ? null
-      : lookup.status === "timed_out"
-        ? "login_shell_timed_out"
-        : "login_shell_failed";
+  const failure = fields === null ? loginShellFailure(lookup.status) : null;
   if (fields !== null) {
     environment.PATH = fields.at(-2)!;
     for (const line of fields.at(-1)!.split(/\r?\n/u)) {
@@ -122,6 +133,7 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
     },
     environment,
     failure,
-    interactiveLogin,
+    interactiveLogin: interactiveFailure === null,
+    interactiveFailure,
   };
 }

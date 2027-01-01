@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { resolveRoleContract } from "@lervo/roles";
 import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 
@@ -166,7 +167,7 @@ async function createInternalPlan(repositoryRoot: string): Promise<InternalPlan>
   }
 
   const repositoryRoleRefreshes = [...repositoryRoleContracts.values()]
-    .sort((left, right) => left.roleId.localeCompare(right.roleId))
+    .sort((left, right) => inOneOrder(left.roleId, right.roleId))
     .map((contract) => ({
       roleId: contract.roleId,
       roleVersion: contract.version,

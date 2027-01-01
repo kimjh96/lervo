@@ -1198,11 +1198,11 @@ jobs:
 
   release-matrix:
     name: Start the CLI release matrix for a prepared commit
-    # The release matrix compiles and packs on macOS and Windows, so it starts only after this run
-    # verified the exact prepared or candidate commit (ADR-0593). Release preparation dispatched both
-    # before; a commit that failed here still paid for the matrix. The condition needs a status
-    # function: the implicit success() would also require every transitive job, and the macOS native
-    # build is skipped whenever a verified build is restored.
+    # Preparation starts the release matrix beside this run (ADR-1098). This job only covers a commit
+    # whose preparation ended between the two dispatches: it starts nothing while a matrix of the
+    # commit is queued, running, or passed. The condition needs a status function: the implicit
+    # success() would also require every transitive job, and the macOS native build is skipped
+    # whenever a verified build is restored.
     needs: [verification]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && !startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') && needs.verification.result == 'success' }}
     runs-on: ubuntu-latest

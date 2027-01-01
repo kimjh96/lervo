@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   canonicalJson,
@@ -108,6 +108,30 @@ it("proves the kept readings on edits that change no size, from readings that ar
     // More than one file in ten: the scan is made in full, from the kept reading of each file.
     for (let index = 0; index < 20; index++) await page(index, "third");
     later(2);
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("proves the kept concepts on an edit of a concept file that changes no size", async () => {
+  const { f } = await boundState();
+  const conceptId = `concept_${"a".repeat(24)}`;
+  const path = `.lervo/state/knowledge/current/structural/concepts/aa/${conceptId}.yaml`;
+  const conceptTitled = async (title: string) => {
+    const fields = ["schemaVersion: 1", `conceptId: ${conceptId}`, `title: ${title}`];
+    fields.push("path: docs/a.md", "ownership: user", "sourceUnitVersionIds: []", "");
+    await mkdir(dirname(resolve(f.root, path)), { recursive: true });
+    await writeFile(resolve(f.root, path), fields.join("\n"));
+  };
+  await conceptTitled("First");
+  // Past the moments after a write in which no reading of the file is kept.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+  try {
+    expect(await falseKeptReadings(f.root)).toEqual([]);
+    const kept = resolve(f.root, ".lervo/state/knowledge/indexes/query-preparation");
+    expect(await readdir(kept)).toContain("concept-files.cache");
+    await conceptTitled("Other");
     expect(await falseKeptReadings(f.root)).toEqual([]);
   } finally {
     vi.useRealTimers();

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { workforceLimits } from "./limits.js";
 import type { WorkforceAssignment } from "./types.js";
 
@@ -135,7 +137,7 @@ export function planAssignmentCancellation(input: {
   return [...selected]
     .map((assignmentId) => byId.get(assignmentId)!)
     .filter((assignment) => !terminal.has(assignment.status))
-    .sort((left, right) => left.assignmentId.localeCompare(right.assignmentId))
+    .sort((left, right) => inOneOrder(left.assignmentId, right.assignmentId))
     .map((assignment) => ({
       assignmentId: assignment.assignmentId,
       reason: requested.has(assignment.assignmentId) ? "requested" : "dependency_cancelled",

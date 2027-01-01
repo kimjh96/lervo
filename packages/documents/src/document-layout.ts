@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RepositoryDocumentCapacityPolicy, RepositoryDocumentRole } from "@lervo/project";
 
 import { canonicalJsonBytes, sha256 } from "./hash.js";
@@ -101,7 +102,7 @@ function sortedSnapshot(
   return entries
     .filter((entry) => documentPath(entry.path))
     .map((entry) => ({ ...entry }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 function sortedOperations(
@@ -114,7 +115,7 @@ function sortedOperations(
         ("destinationPath" in operation && documentPath(operation.destinationPath)),
     )
     .map((operation) => ({ ...operation }))
-    .sort((left, right) => left.operationId.localeCompare(right.operationId));
+    .sort((left, right) => inOneOrder(left.operationId, right.operationId));
 }
 
 interface DocumentLayoutMembers {
@@ -149,7 +150,7 @@ function counts(layout: DocumentLayoutMembers): DocumentLayoutCounts {
   const sized = (map: Map<string, Set<string>>) =>
     Object.fromEntries(
       [...map]
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => inOneOrder(left, right))
         .map(([path, items]) => [path, items.size]),
     );
   return {

@@ -269,15 +269,13 @@ export const textEntries: readonly Entry[] = [
     module: "Mention",
     name: "Mention",
     purpose:
-      "A team agent's @Name in running text, as a tinted pill that wraps with the line and opens a popover about it.",
+      "A team agent's @Name in running text, as a filled pill that wraps with the line, and opens a popover about it when there is more to say.",
     use: [
+      "Named: a name with nothing to open, such as in the owner's message or in a field",
       "Backed: a name a work record backs, whose popover shows the work",
-      "Unsent: a name no work record backs, whose popover says it called nobody",
+      "Unsent: a name no work record backs, with a dotted line under it, whose popover says it called nobody",
     ],
-    avoid: [
-      "A name that opens nothing, which is plain text",
-      "Words that open a conversation, which are a link text button",
-    ],
+    avoid: ["Words that open a conversation, which are a link text button"],
     variants: [
       {
         name: "Backed",
@@ -309,6 +307,33 @@ export const textEntries: readonly Entry[] = [
               @Orin
             </Mention>{" "}
             can you check this?
+          </p>
+        ),
+      },
+      {
+        name: "Named",
+        render: () => (
+          <p>
+            <Mention tone="named">@Bora</Mention> please review the fold.
+          </p>
+        ),
+      },
+      {
+        name: "Takes no room, found after its text was painted",
+        render: () => (
+          <p>
+            <Mention tone="named" quiet>
+              @Mira
+            </Mention>
+            ,{" "}
+            <Mention tone="backed" quiet expanded={false} onPress={() => undefined}>
+              @Bora
+            </Mention>{" "}
+            and{" "}
+            <Mention tone="unsent" quiet expanded={false} onPress={() => undefined}>
+              @Orin
+            </Mention>{" "}
+            please review the fold.
           </p>
         ),
       },

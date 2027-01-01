@@ -5,6 +5,7 @@ import {
   listAssignments,
   type AgentWorkspace,
 } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import type { WorkspaceOwnershipMarker } from "@lervo/workspace-host";
 
@@ -12,7 +13,7 @@ function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
       .join(",")}}`;
   return JSON.stringify(value);

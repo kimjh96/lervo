@@ -6,7 +6,8 @@ Amends: [ADR-0457](../../knowledge/documents/0457-degrade-knowledge-intake-per-f
 Related: [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md), [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
 Amended by: [ADR-0468](0468-propagate-knowledge-supersession-across-replicated-checkouts.md) (supersession across replicated checkouts), [ADR-0469](0469-keep-background-knowledge-continuous-on-every-host.md) (host continuity)
 Amended by: [ADR-0471](0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md), [ADR-0473](../../knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0605](../../knowledge/repository/source-intake/0605-queue-knowledge-jobs-only-on-the-host-that-runs-them.md), [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md)
-Amended by: [ADR-0596](../../knowledge/maintenance/0596-recover-knowledge-publication-from-failed-checks.md), [ADR-0603](../../knowledge/maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md)
+Amended by: [ADR-0596](../../knowledge/maintenance/0596-recover-knowledge-publication-from-failed-checks.md), [ADR-0603](../../knowledge/maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) (knowledge publication, retired by [ADR-0708](../../knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md))
+Amended by: [ADR-0467](../../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (a host that is not the owner still captures owner turns, with provider calls)
 
 ## Context
 
