@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a9eefa042938156a35beb615"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let tool hooks and Stop hooks wait up to 350 ms for a context server slot, as prompts do, so fewer start cold in their own process"
