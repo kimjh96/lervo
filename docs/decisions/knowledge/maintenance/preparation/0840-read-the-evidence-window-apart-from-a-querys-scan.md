@@ -2,8 +2,13 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
+Amended by: [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a lint reads the window apart too, and only when it is asked)
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
-Related: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md), [ADR-0778](../../../execution/verification/execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md), [ADR-0544](../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md)
+Amends: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (the witness schema is 3, not 2)
+Amends: [ADR-0544](../../repository/source-intake/0544-observe-every-source-and-budget-only-retained-content.md) (a query's scan holds no execution evidence, so that evidence takes no share of its budget)
+Amends: [ADR-0176](../../../execution/verification/0176-bounded-verification-result-sources.md) (a query checks verification results apart from its scan, and its snapshot ID leaves them out)
+Amends: [ADR-0177](../../../execution/orchestration/0177-bounded-execution-event-sources.md) (a query's snapshot ID leaves execution events out)
+Related: [ADR-0778](../../../execution/verification/execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md)
 
 ## Context
 
@@ -23,7 +28,7 @@ Collecting the window was also slower than it needed to be. Reading the window's
 - **Units made once, when asked.** A source's unit is made by the same function the scan uses, `supplementalEvidenceUnit`, only the first time impact analysis asks, and once per query.
 - **Asked only for what the scan does not hold.** Impact analysis looks up each cited unit and unit version in the scan first. Only those the scan does not hold are asked of the window. When there are none, the window is never asked and no evidence unit is made.
 
-The scan inputs digest, and so the corpus key, no longer covers the window. Coverage, `skippedForBudget`, `retention`, and `sourceSnapshotId` describe the repository alone, and the window no longer shares the repository's file count and byte budgets. Lint, normalization, and migration still scan the window as a source, and their results do not change. The structural plan leaves it out since [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md).
+The scan inputs digest, and so the corpus key, no longer covers the window. Coverage, `skippedForBudget`, `retention`, and `sourceSnapshotId` describe the repository alone, and the window no longer shares the repository's file count and byte budgets. Normalization and migration still scan the window as a source, and their results do not change. Lint did too, until [ADR-1177](following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md). The structural plan leaves it out since [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md).
 
 This covers every path that prepares through `RepositoryKnowledgeQueryIndex`: `lervo knowledge query`, managed search context, and the revisioned query that interactive repository context keeps.
 

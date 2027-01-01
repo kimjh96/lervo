@@ -13,7 +13,7 @@ import {
   replaceAgentInstruction,
   retireAgentInstruction,
 } from "../src/index.js";
-import { validAgentInstructions } from "../src/workforce-state-validation.js";
+import { validAgentInstructions } from "../src/agent-instruction-validation.js";
 
 const roots: string[] = [];
 afterEach(async () => {

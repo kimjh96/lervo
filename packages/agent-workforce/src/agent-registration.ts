@@ -7,6 +7,7 @@ import {
   type WorkforceAgent,
 } from "./types.js";
 import { registry } from "./agent-registry.js";
+import { inOneOrder, isSameName } from "@lervo/name-order-contract";
 import { resolveRoleContract } from "@lervo/roles";
 import { fail, boundedStrings, safePath, id } from "./workforce-state-validation.js";
 import { workforceLimits } from "./limits.js";
@@ -100,11 +101,8 @@ export async function registerAgentOnce(input: {
       current.value.agents.map((existing) => withAgentDisplayIdentity(existing).displayName),
     );
   if (
-    current.value.agents.some(
-      (existing) =>
-        withAgentDisplayIdentity(existing).displayName.localeCompare(displayName, undefined, {
-          sensitivity: "accent",
-        }) === 0,
+    current.value.agents.some((existing) =>
+      isSameName(withAgentDisplayIdentity(existing).displayName, displayName),
     )
   ) {
     fail("agent_state_conflict", "The agent display name is already in use.");
@@ -135,7 +133,7 @@ export async function registerAgentOnce(input: {
   };
   const next = {
     ...current.value,
-    agents: [...current.value.agents, agent].sort((a, b) => a.agentId.localeCompare(b.agentId)),
+    agents: [...current.value.agents, agent].sort((a, b) => inOneOrder(a.agentId, b.agentId)),
   };
   return transition({
     path: current.path,

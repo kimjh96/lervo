@@ -10,9 +10,12 @@ import {
   snapshotConfiguredKeepingFiles,
 } from "../src/index.js";
 import { GIT_REVISION_SOURCE_PATH, observeGitHeadRevision } from "../src/git-revision-source.js";
-import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
+import { scanForLint } from "../src/lint-scan.js";
+import { loadRepositoryKnowledgePolicy, REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { queryPreparationBuild } from "../src/preparation-build.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
+import { recordedGeneratedKnowledgePaths } from "../src/recorded-generations.js";
 import { readRepositoryFile } from "../src/scanner-file-source.js";
 import { scanRepositoryKnowledgeFingerprinted } from "../src/scanner.js";
 import { structuralPublicationHeader } from "../src/structural-publication-ownership.js";
@@ -23,6 +26,7 @@ import {
   groupsOf,
   inspected,
   later,
+  PROJECT,
   removeRepositories,
   repository,
   said,
@@ -280,7 +284,16 @@ describe("a change that a full scan has to judge", () => {
       content: "One event.",
     };
     const options = { supplementalSources: [evidence] };
-    const { scan } = await scanConfiguredKeepingFiles(root, options);
+    const { scan } = await scanForLint(
+      {
+        repositoryRoot: root,
+        projectId: PROJECT,
+        policy: await loadRepositoryKnowledgePolicy(root),
+        generatedPaths: await recordedGeneratedKnowledgePaths(root),
+        ...options,
+      },
+      { store: new PreparationCacheStore(root, Date.now), derivations: undefined },
+    );
     const whole = await scanConfiguredRepositoryKnowledge(root, options);
     expect(said(scan)).toBe(said(whole.scan));
     expect(scan.sources.some(({ path }) => path === evidence.path)).toBe(true);

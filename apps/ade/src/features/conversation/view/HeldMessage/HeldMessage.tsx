@@ -42,7 +42,9 @@ export function HeldMessage(props: {
           ) : null
         }
       >
-        <div className={first ? styles.first : styles.next}>{props.children}</div>
+        <div className={first ? styles.first : styles.next} data-row-room>
+          {props.children}
+        </div>
       </Disclosure>
     </div>
   );

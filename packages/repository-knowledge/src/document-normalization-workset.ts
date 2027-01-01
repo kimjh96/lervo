@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { canonicalJson, stableId } from "./integrity.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -269,7 +271,7 @@ export async function createDocumentNormalizationPreflightReport(input: {
     }
     if (misses > 0) providerCallCapacity += misses === 1 ? 1 : misses + 1;
   }
-  documents.sort((left, right) => left.path.localeCompare(right.path));
+  documents.sort((left, right) => inOneOrder(left.path, right.path));
   const cacheHits = documents.filter((document) => document.cache === "hit").length;
   const cacheMisses = documents.length - cacheHits;
   const blockers: DocumentNormalizationPreflight["blockers"] = [];
@@ -332,7 +334,7 @@ export function selectDocumentNormalizationBatch(
   const batch: string[] = [];
   let bytes = 0;
   for (const item of [...pending].sort((left, right) =>
-    left.source.path.localeCompare(right.source.path),
+    inOneOrder(left.source.path, right.source.path),
   )) {
     const size = Buffer.byteLength(item.source.content);
     if (

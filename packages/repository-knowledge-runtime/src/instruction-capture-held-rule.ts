@@ -5,6 +5,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { sha256, stableId } from "@lervo/repository-knowledge";
 
 import {
@@ -179,7 +180,7 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
   const files = await heldRuleFiles(root);
   const closed = files
     .filter((entry) => entry.closed !== undefined)
-    .sort((left, right) => right.closed!.at.localeCompare(left.closed!.at));
+    .sort((left, right) => inOneOrder(right.closed!.at, left.closed!.at));
   for (const [index, entry] of closed.entries())
     if (
       index >= MAXIMUM_CLOSED_RULES ||
@@ -233,7 +234,7 @@ export async function readClosedHeldCaptures(root: string): Promise<HeldCapture[
   ]);
   return [...(state.closed ?? []), ...files.filter((rule) => rule.closed !== undefined)]
     .filter((entry) => entry.closed !== undefined)
-    .sort((left, right) => right.closed!.at.localeCompare(left.closed!.at));
+    .sort((left, right) => inOneOrder(right.closed!.at, left.closed!.at));
 }
 
 /** The close a rule with this text already has, or null while it is not closed. */
@@ -303,7 +304,7 @@ export function heldCaptures(
           : [capture.waitsForRoom, "held_rules_full"],
       ...(capture.restates === undefined ? {} : { restates: capture.restates }),
     })),
-  ].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
+  ].sort((left, right) => inOneOrder(left.capturedAt, right.capturedAt));
 }
 
 /** `heldCaptures` as the files hold them now; one source that does not read fails the whole. */

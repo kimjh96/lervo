@@ -29,15 +29,25 @@ interface Word {
 }
 
 /**
- * Of each commit a result names, the commits whose approval covers it. For a merge commit, those it
- * lands unchanged: the head it merged in, and what that head carries through Git's own merges of
- * the target (pli_9d2c82ed). For any result, an approved later commit the default branch holds that
- * carries it, since the result landed as part of that commit (pli_7b9dc1e7). Only Git can say, so
- * the caller that reads Git passes it; without it, such an approval is not seen as one.
+ * What Git says of the commits results name, by result commit. Only Git can say, so the caller that
+ * reads Git passes it; without it, neither kind of approval is seen.
  */
-export type WorkLanded = ReadonlyMap<string, readonly string[]>;
+export interface WorkLanded {
+  /**
+   * The commits whose approval covers the result. For a merge commit, those it lands unchanged: the
+   * head it merged in, and what that head carries through Git's own merges of the target
+   * (pli_9d2c82ed). For any result, an approved later commit the default branch holds that carries
+   * it, since the result landed as part of that commit (pli_7b9dc1e7).
+   */
+  readonly covering: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The approved commits that an earlier merge had landed before the result was built on it
+   * (pli_66fd2b3d). Their approval stands for that part and does not cover the result.
+   */
+  readonly before: ReadonlyMap<string, readonly string[]>;
+}
 
-const NOTHING_LANDED: WorkLanded = new Map();
+export const NOTHING_LANDED: WorkLanded = { covering: new Map(), before: new Map() };
 
 /** Each reviewer's last word on the record. */
 function words(ledger: WorkLedger, record: WorkRecord): Word[] {
@@ -202,7 +212,7 @@ export function problemStands(
 
 /** The commits whose approval approves a result that names `commit`; none when it names none. */
 const coveredBy = (commit: string | null, landed: WorkLanded): readonly string[] =>
-  commit === null ? [] : [commit, ...(landed.get(commit) ?? [])];
+  commit === null ? [] : [commit, ...(landed.covering.get(commit) ?? [])];
 
 /** Whether `word` approves result number `number` of the record, whose commit is `commit`. */
 function covers(
@@ -215,6 +225,17 @@ function covers(
   if (word.commit === null) return number === word.about;
   return coveredBy(commit, landed).includes(word.commit);
 }
+
+/** Whether `word` approves a part of the result that had landed before it ({@link WorkLanded}). */
+const landedBefore = (
+  word: Pick<Word, "approves" | "commit">,
+  commit: string | null,
+  { before }: WorkLanded,
+): boolean =>
+  word.approves &&
+  word.commit !== null &&
+  commit !== null &&
+  (before.get(commit) ?? []).includes(word.commit);
 
 /** The number of the result the record has now, counted as `resultsGiven` counts. */
 const currentResult = (ledger: WorkLedger, record: WorkRecord): number =>
@@ -234,7 +255,8 @@ export interface HoldingWord {
    * `open`: the review has no verdict yet. `problem`: the reviewer's last word is a problem, which
    * stays until that reviewer approves. `other`: it approved another commit or an earlier result.
    * `own` and `gone`: the worker's own word, or that of a reviewer that is gone, which only another
-   * reviewer's approval of this commit answers.
+   * reviewer's approval of this commit answers. So does it answer an `other` whose commit had
+   * landed before the result was built on it.
    */
   readonly holds: "open" | "problem" | "other" | "own" | "gone";
   /** The commit the word named; null when it named none, or the review is open. */
@@ -275,11 +297,14 @@ export function unapprovedWords(
   const approves = (word: Word) =>
     (word.approves && covers(word, commit, number, landed)) ||
     standingApproval(ledger, record.itemId, word.by.agentId, coveredBy(commit, landed)) !== null;
-  // Nobody approves its own work, and another may speak for a reviewer that is gone.
+  // Nobody approves its own work, and another may speak for a reviewer that is gone, or for one
+  // whose approved part had landed before the rest was built on it (pli_66fd2b3d).
   const own = (word: Word) => word.by.agentId === record.worker.agentId;
   const approved = all.some((word) => approves(word) && !own(word));
   const held = all
-    .filter((word) => (own(word) || word.gone ? !approved : !approves(word)))
+    .filter((word) =>
+      own(word) || word.gone || landedBefore(word, commit, landed) ? !approved : !approves(word),
+    )
     .map((word): HoldingWord => ({
       itemId: word.itemId,
       by: word.by,
@@ -316,6 +341,8 @@ export interface ApprovalBeside {
   readonly by: WorkAgent;
   readonly commit: string | null;
   readonly counts: boolean;
+  /** Whether it approves a part of the result that had landed before it ({@link WorkLanded}). */
+  readonly before: boolean;
   /** The record it was said on, when that is no review of this work; null when it is one. */
   readonly on: string | null;
 }
@@ -343,10 +370,18 @@ export function approvalsBeside(
     if (standing !== null) {
       const { review, verdict } = standing;
       const on = review.reviews === record.itemId ? null : review.itemId;
-      return [{ by, commit: verdict.commit, counts: true, on }];
+      return [{ by, commit: verdict.commit, counts: true, before: false, on }];
     }
     return word.approves && word.commit !== commit
-      ? [{ by, commit: word.commit, counts: covered, on: null }]
+      ? [
+          {
+            by,
+            commit: word.commit,
+            counts: covered,
+            before: !covered && landedBefore(word, commit, landed),
+            on: null,
+          },
+        ]
       : [];
   });
 }

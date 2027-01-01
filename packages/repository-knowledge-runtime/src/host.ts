@@ -35,6 +35,7 @@ import { integrateCanonicalBaseline } from "./canonical-integration-stage.js";
 import { giveTurnToCarriedNormalization } from "./normalization-batch-carry.js";
 import { generateNormalizationBatch } from "./normalization-generation.js";
 import { normalizationBatchPaths, normalizationTurn } from "./normalization-failed-turn.js";
+import { NORMALIZATION_BACKLOG_FULL, normalizationBacklogHolds } from "./normalization-pacing.js";
 import { reviewNormalizationBatch } from "./normalization-review-stage.js";
 import { applyNormalizationBatch } from "./normalization-apply-stage.js";
 import { prepareConvergenceLifecycle } from "./lifecycle-prefix.js";
@@ -200,6 +201,7 @@ async function convergenceDependencyCurrent(
       return true;
     }
   }
+  if (dependency.code === NORMALIZATION_BACKLOG_FULL) return normalizationBacklogHolds(root);
   if (dependency.code === LINT_FAILED) return lintFailureHolds(root, dependency as never);
   // An untyped or unfinished host failure may have been external: it holds until reevaluation.
   if (reevaluatedConvergenceFailure(dependency.code ?? ""))

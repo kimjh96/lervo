@@ -8,7 +8,13 @@ import type { Shown } from "./open-failure";
 import { withRows } from "./row-begins";
 import { FIRST_MESSAGE_ID } from "./stand-in";
 import { inSavedRows, namedRows, rowOf, type WindowItem } from "./row-names";
-import { applyLatest, applyPage, type ConversationWindow, emptyWindow } from "./window";
+import {
+  applyLatest,
+  applyPage,
+  type ConversationWindow,
+  emptyWindow,
+  followLatest,
+} from "./window";
 
 /** The items that enter as the live page lands; undefined leaves those entering as they are. */
 type Entering = Partial<Pick<LiveAppend, "arrived" | "added">>;
@@ -79,7 +85,7 @@ export function withLivePage(
   again?: ConversationWindow,
 ): Entering & { readonly window: ConversationWindow } {
   if (page.items.length === 0 && window.items[0]?.itemId === FIRST_MESSAGE_ID) return { window };
-  if (shown === "live" && again === undefined) return { window: applyLatest(window, page) };
+  if (shown === "live" && again === undefined) return { window: followLatest(window, page) };
   const whole = applyPage(emptyWindow, page, "latest");
   if (shown === "nothing") return { window: whole };
   const joined =

@@ -50,10 +50,12 @@ function conversation() {
   /** The items a page brought; every other one came live. */
   const read = new Set<string>();
   let reaches = true;
-  const windowOf = (items: ConversationItem[]) => ({
+  /** The agents whose sessions have more to read after what their lanes hold. */
+  const behind = new Set<string>();
+  const windowOf = (items: ConversationItem[], agentId: string) => ({
     items,
     hasEarlier: false,
-    hasLater: false,
+    hasLater: behind.has(agentId),
   });
   const draw = () => {
     const { replies, rows } = outbox.store.getState();
@@ -68,14 +70,14 @@ function conversation() {
       .map(([agentId, items]) => ({
         agentId,
         sessionId: agentId,
-        window: windowOf([...items]),
+        window: windowOf([...items], agentId),
       }));
-    const lead = windowOf([...(lanes[LEAD] ?? [])]);
+    const lead = windowOf([...(lanes[LEAD] ?? [])], LEAD);
     const view = roomView(lead, LEAD, members, recordedSender, named, drawn, waiting, places);
     const keyed = view.sentRows;
-    const pending = (reaches ? outgoingRows(replies, view.landed) : []).filter(
-      ({ itemId }) => !view.standing.has(itemId),
-    );
+    const pending = (
+      reaches && !view.window.hasLater ? outgoingRows(replies, view.landed) : []
+    ).filter(({ itemId }) => !view.standing.has(itemId));
     const items = [...view.window.items, ...pending];
     outbox.land(view.landed);
     return {
@@ -99,6 +101,8 @@ function conversation() {
       read.add(item.itemId);
       this.says(agentId, item);
     },
+    /** Another agent's lane fell behind its session, which has more to read. */
+    fallsBehind: (agentId: string) => void behind.add(agentId),
     /** Whether the list reaches the live end; otherwise it shows history. */
     reaches: (end: boolean) => void (reaches = end),
     /** Sends a message; its answer comes at once, and its copy when the test says. */
@@ -155,6 +159,20 @@ describe("the person's own message", () => {
     expect(came.rows).toEqual(["l1", "b1", "b2", "u1"]);
     expect(came.keys.at(-1)).toBe("sending_go");
     expect(room.draw()).toEqual(came);
+  });
+
+  it("leaves the list while it is on its way and another agent's session has more to read", async () => {
+    const room = conversation();
+    room.says("ben", says("b1", 2_000));
+    room.draw();
+    await room.sends("first");
+    await room.sends("second");
+    room.draw();
+    room.says(LEAD, own("u2", "second", 10_100));
+    expect(room.draw().rows).toEqual(["b1", "[first]", "u2"]);
+    room.says("ben", says("b2", 10_500));
+    room.fallsBehind("ben");
+    expect(room.draw().rows).toEqual(["b1", "u2", "b2"]);
   });
 
   it("stands by its time again once the conversation is opened anew", async () => {

@@ -350,6 +350,12 @@
       "value": "number"
     }
   ],
+  "conversation.opening": [
+    {
+      "type": 0,
+      "value": "Opening the conversation"
+    }
+  ],
   "conversation.status.waitingMerge": [
     {
       "type": 0,

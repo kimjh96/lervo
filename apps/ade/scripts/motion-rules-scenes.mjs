@@ -7,6 +7,7 @@
 import { HELD_SCENES } from "./motion-rules-held-scenes.mjs";
 import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
 import { ROW_SCENES } from "./motion-rules-row-scenes.mjs";
+import { SIDEBAR_SCENES } from "./motion-rules-sidebar-scenes.mjs";
 
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
@@ -319,4 +320,5 @@ export const SCENES = [
   ...ROW_SCENES,
   ...RING_SCENES,
   ...HELD_SCENES,
+  ...SIDEBAR_SCENES,
 ];

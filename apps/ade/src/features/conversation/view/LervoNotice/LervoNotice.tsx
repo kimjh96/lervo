@@ -19,7 +19,7 @@ export function LervoNotice({
   return (
     <Presence enterOnMount={false}>
       {over ? null : (
-        <div className={styles.ending}>
+        <div className={styles.ending} data-row-room>
           <LervoNoticeLine item={item} />
         </div>
       )}

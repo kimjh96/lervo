@@ -10,6 +10,7 @@ import {
   verifyReportSchema,
 } from "./report-schema.js";
 import { sqliteRow } from "./sqlite-row.js";
+import { undoTransaction } from "./undo-transaction.js";
 
 export interface DatabaseInitialization extends CheckpointOptions {
   projectId: string;
@@ -51,7 +52,7 @@ export function initializeDatabase(database: DatabaseSync, options: DatabaseInit
     bindDatabaseMetadata(database, options.projectId, "nested", adoptFormat(database, options));
     database.exec("COMMIT;");
   } catch (error) {
-    database.exec("ROLLBACK;");
+    undoTransaction(database, "ROLLBACK;");
     throw error;
   }
 }

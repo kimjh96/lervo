@@ -5,6 +5,7 @@ import { lstat, mkdir, open, readFile } from "node:fs/promises";
 import { basename, dirname, posix, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { parse, stringify } from "yaml";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackageProjection } from "@lervo/skills";
@@ -72,6 +73,7 @@ import {
   protectedMarkdownFragments,
   resolvedMarkdownLinkTargetIdentity,
 } from "./document-markdown-fragments.js";
+import { markdownWordsUnchanged } from "./markdown-same-wording.js";
 import type { EnclosingKnowledgeTransaction } from "./materialization-owner.js";
 
 const MAX_ENVELOPE_DOCUMENTS = 2;
@@ -385,7 +387,7 @@ function portableSkillResourceBindings(
         source.contentHash !== null,
     )
     .map((source) => ({ path: source.path, contentHash: source.contentHash! }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 function frontmatterName(content: string): string | null {
@@ -533,7 +535,7 @@ function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
         },
       ];
     })
-    .sort((left, right) => left.source.path.localeCompare(right.source.path));
+    .sort((left, right) => inOneOrder(left.source.path, right.source.path));
 }
 
 function normalizationEnvelopes(input: {
@@ -913,6 +915,57 @@ function requiredAnswer(
       { cause: error },
     );
   }
+}
+
+/**
+ * The document's answer, or its own source where the answer only spaces or groups its words
+ * differently (ADR-1161). The document then counts as normalized at the bytes it has, so nothing is
+ * proposed for it and no later turn writes it again. A source the output contract refuses keeps the
+ * answer.
+ */
+function sourceUnlessReworded(
+  answer: DocumentNormalizationResponse["documents"][number],
+  envelope: DocumentNormalizationEnvelope,
+  document: DocumentNormalizationEnvelopeDocument,
+): DocumentNormalizationResponse["documents"][number] {
+  const [output, ...others] = answer.outputs;
+  const source = document.untrustedSourceData;
+  if (
+    output === undefined ||
+    others.length > 0 ||
+    output.path !== document.path ||
+    sha256(source) !== document.contentHash ||
+    !markdownWordsUnchanged(source, output.content)
+  )
+    return answer;
+  const kept = { ...answer, outputs: [{ ...output, content: source }] };
+  try {
+    requiredResponse(
+      { schemaVersion: 1, documents: [kept], telemetry: emptyNormalizationTelemetry() },
+      { ...envelope, documents: [document] },
+    );
+    return kept;
+  } catch (error) {
+    if (error instanceof RepositoryKnowledgeError) return answer;
+    throw error;
+  }
+}
+
+/** The whole envelope's answer, from what each document was answered now or in an earlier turn. */
+function answeredEnvelope(
+  envelope: DocumentNormalizationEnvelope,
+  answers: ReadonlyMap<string, DocumentNormalizationResponse["documents"][number]>,
+): DocumentNormalizationResponse {
+  return requiredResponse(
+    {
+      schemaVersion: 1,
+      documents: envelope.documents.map((document) =>
+        sourceUnlessReworded(answers.get(document.path)!, envelope, document),
+      ),
+      telemetry: emptyNormalizationTelemetry(),
+    },
+    envelope,
+  );
 }
 
 function candidateMaterials(
@@ -1443,14 +1496,7 @@ export async function compileDocumentNormalizationCandidateObserved(
         }
         const cachedDocumentCount = responseByPath.size;
         if (missingDocuments.length === 0) {
-          const response = requiredResponse(
-            {
-              schemaVersion: 1,
-              documents: envelope.documents.map((document) => responseByPath.get(document.path)!),
-              telemetry: emptyNormalizationTelemetry(),
-            },
-            envelope,
-          );
+          const response = answeredEnvelope(envelope, responseByPath);
           responses[index] = { envelope, response };
           input.onShardProgress?.({
             index: index + 1,
@@ -1515,14 +1561,7 @@ export async function compileDocumentNormalizationCandidateObserved(
           }
         };
         await normalizeMissing(missingDocuments);
-        const response = requiredResponse(
-          {
-            schemaVersion: 1,
-            documents: envelope.documents.map((document) => responseByPath.get(document.path)!),
-            telemetry: emptyNormalizationTelemetry(),
-          },
-          envelope,
-        );
+        const response = answeredEnvelope(envelope, responseByPath);
         responses[index] = { envelope, response };
         input.onShardProgress?.({
           index: index + 1,
@@ -1583,7 +1622,7 @@ export async function compileDocumentNormalizationCandidateObserved(
               ),
             ].sort(),
           }))
-          .sort((left, right) => left.path.localeCompare(right.path));
+          .sort((left, right) => inOneOrder(left.path, right.path));
         const operationId = stableId("knormop", {
           sourceSnapshotId: input.scan.snapshotId,
           sourcePath: source.source.path,
@@ -1621,7 +1660,7 @@ export async function compileDocumentNormalizationCandidateObserved(
         };
       }),
     )
-    .sort((left, right) => left.sourcePath.localeCompare(right.sourcePath));
+    .sort((left, right) => inOneOrder(left.sourcePath, right.sourcePath));
   const materials: Omit<DocumentNormalizationCandidate, "schemaVersion" | "candidateId"> = {
     sourceSnapshotId: input.scan.snapshotId,
     outputLanguage: input.outputLanguage,
@@ -1729,7 +1768,7 @@ function projectedNormalizationResourceBindings(input: {
   }
   return [...projected]
     .map(([path, contentHash]) => ({ path, contentHash }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
 }
 
 function rewrittenSkillManifest(content: string, contentHash: string): string {
@@ -1795,9 +1834,7 @@ async function projectedSkillManifestOperations(input: {
         "A project skill package changed while its normalized projection was prepared.",
       );
     }
-    for (const source of manifestSources.sort((left, right) =>
-      left.path.localeCompare(right.path),
-    )) {
+    for (const source of manifestSources.sort((left, right) => inOneOrder(left.path, right.path))) {
       const content = rewrittenSkillManifest(source.content!, firstHash);
       const desiredHash = sha256(content);
       if (desiredHash === source.contentHash) continue;

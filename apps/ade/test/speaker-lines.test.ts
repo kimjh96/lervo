@@ -70,7 +70,7 @@ describe("where a conversation begins to name its speakers", () => {
   it("is before the rows when another agent spoke before them, or may have", () => {
     const later = lane([said(4), asked(5), said(6)], true);
     expect(conversation()(later, ben([said(2)]))).toEqual(["i4", "i6"]);
-    expect(conversation()(alone, ben([said(9)], true))).toEqual(["i2", "i4", "b:i9"]);
+    expect(conversation()(alone, ben([asked(0), said(9)], true))).toEqual(["i2", "i4", "b:i9"]);
   });
 
   it("is known with the lead's earlier pages unread, once the others' beginnings are", () => {
@@ -91,9 +91,9 @@ describe("where a conversation begins to name its speakers", () => {
   it("unnames no row already there as history tells that nobody spoke before", () => {
     const lines = conversation();
     const shown = [said(4), asked(5), said(6)];
-    expect(lines(lane(shown, true), ben([said(9)], true))).toEqual(["i4", "i6", "b:i9"]);
+    expect(lines(lane(shown, true), ben([asked(0), said(9)], true))).toEqual(["i4", "i6", "b:i9"]);
     const whole = lane([said(1), asked(2), said(3), ...shown]);
-    expect(lines(whole, ben([said(9)]))).toEqual(["i4", "i6", "b:i9"]);
+    expect(lines(whole, ben([asked(0), said(9)]))).toEqual(["i4", "i6", "b:i9"]);
   });
 
   it("keeps the names once the agent that began them is gone from the conversation", () => {

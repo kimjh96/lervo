@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 /**
  * ADR-0563: the plan of a piece of work as a tree Lervo owns, never the agent's memory. The ledger
  * is the fold of the `plan.item.*` events, so it survives compaction and new sessions, and no item
@@ -167,7 +169,7 @@ export function planLedgerLines(
   for (const siblings of children.values())
     siblings.sort(
       (left, right) =>
-        left.capturedAt.localeCompare(right.capturedAt) || left.itemId.localeCompare(right.itemId),
+        inOneOrder(left.capturedAt, right.capturedAt) || inOneOrder(left.itemId, right.itemId),
     );
   const holdsOpen = new Map<string, boolean>();
   const open = (item: PlanItem): boolean => {

@@ -1,6 +1,8 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { RepositoryKnowledgeError } from "./types.js";
 import {
   readWorkstreamSelectionFile,
@@ -76,7 +78,7 @@ export async function writeWorkstreamBranchBindings(
     schemaVersion: 1,
     defaultBranch: value.defaultBranch,
     bindings: Object.fromEntries(
-      Object.entries(value.bindings).sort(([left], [right]) => left.localeCompare(right)),
+      Object.entries(value.bindings).sort(([left], [right]) => inOneOrder(left, right)),
     ),
   };
   if (!validBindings(sorted))

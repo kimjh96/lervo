@@ -533,7 +533,7 @@
   },
   "conversation.opening": {
     "defaultMessage": "Opening the conversation",
-    "description": "Where the conversation will appear, while the session host attaches and loads its newest page, or starts the session again."
+    "description": "Alone where the conversation will appear, while the session host attaches and loads its newest page, or starts the session again."
   },
   "conversation.paused": {
     "defaultMessage": "Agents stopped · Reply to start again",

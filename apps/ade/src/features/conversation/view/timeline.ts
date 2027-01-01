@@ -51,7 +51,7 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
     places.takes({
       replies,
       rows,
-      shows: !opening && !lead.hasLater,
+      shows: !opening,
       cameLive,
     });
     const view = roomView(

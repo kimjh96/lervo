@@ -24,6 +24,7 @@ const caches = [
   "document-facts",
   "author-histories",
   "document-revisions",
+  "staleness-judgments",
 ];
 
 it("keeps its readings, and names on the error output each one it could not store", async () => {

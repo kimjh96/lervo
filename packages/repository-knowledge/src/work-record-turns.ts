@@ -187,12 +187,13 @@ export function endToldCalls(ledger: WorkLedger, end: Omit<EndJudged, "shown">):
 
 /**
  * ADR-0700: a call told at one of the turn's tool calls was called in the turn and shown to it, with
- * the results its text showed, and rule 2 judges its record as the record the turn was for. A turn
+ * the results its text showed, and rule 2 judges its record as the record the turn was for. So is one
+ * of the turn's own record that brought a result while it ran (pli_7c7f2b7e). A turn
  * whose end judges nothing, stopped, limited, or cut off before the owner's words reached it, records
  * none of them, so each is called again after it.
  */
 function judgeTurn(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
-  const told = (end.told ?? []).filter(({ itemId }) => itemId !== ownId);
+  const told = end.told ?? [];
   for (const event of toldCallEvents(draft.ledger, told)) draft.add(event);
   const answered =
     end.ending.kind === "normal"
@@ -203,7 +204,10 @@ function judgeTurn(draft: WorkDraft, end: EndJudged, ownId: string | null): void
     ...end,
     shown: [
       ...end.shown,
-      ...told.flatMap(({ itemId, revision, shown }) => [{ itemId, revision }, ...shown]),
+      // The turn's own record is judged as such; a call of it told here adds the results it showed.
+      ...told.flatMap(({ itemId, revision, shown }) =>
+        itemId === ownId ? shown : [{ itemId, revision }, ...shown],
+      ),
       ...answered,
     ],
   };

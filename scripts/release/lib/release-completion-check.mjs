@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import { parse } from "yaml";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import { inspectReleaseIntent } from "./release-intent-check.mjs";
 import { loadReleaseIntents, releaseDigest, validateReleaseIntent } from "./release-intent.mjs";
 import { nextCliVersion } from "./release-preparation.mjs";
@@ -162,7 +163,7 @@ async function reviewedIntentsFromHistory(repositoryRoot, baseRevision) {
     }
   }
   return [...discovered.values()].toSorted((left, right) =>
-    left.intentId.localeCompare(right.intentId),
+    inOneOrder(left.intentId, right.intentId),
   );
 }
 

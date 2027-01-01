@@ -15,6 +15,9 @@ import {
 /** The socket's name inside the terminal hook runtime store, which only this user can enter. */
 export const TERMINAL_CONTEXT_SOCKET_NAME = "context.s";
 
+/** The hook runtime's mode, its first argument, in which it is the context server or one of its lanes. */
+export const TERMINAL_CONTEXT_SERVER_MODE = "context-server";
+
 /**
  * What the server tells its supervisor once it listens. A server that exits with the overrun code
  * after it said so exited by design, and its supervisor restarts it without a growing delay

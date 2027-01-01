@@ -99,7 +99,7 @@ export function extractCssSymbolSpans(content: string): CssSymbolSpan[] {
         continue;
       }
       if (node.type === "atrule") {
-        const name = node.name.toLocaleLowerCase();
+        const name = node.name.toLowerCase();
         const identity =
           node.params.trim() === "" ? `@${name}` : `@${name} ${normalized(node.params)}`;
         if (namedAtRules.has(name)) {

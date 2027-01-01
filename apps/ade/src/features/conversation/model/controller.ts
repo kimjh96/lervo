@@ -13,17 +13,18 @@ import {
 import { appendLive, growLive } from "./live-append";
 import { withLivePage, withSavedPage } from "./live-page";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
-import { landingPage } from "./moved-index";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
+import { landingGoingOn } from "./pages-between";
 import { RecentWindows } from "./recent";
 import { LEAD_LANE } from "./questions";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import type { SessionTarget } from "./session-target";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
+import { newestShownAt } from "./start-points";
 import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
@@ -258,10 +259,15 @@ export class ConversationController implements ConversationSource {
     return this.target.holdsUnsynced?.() === true;
   }
 
-  /** Lets no item join the rows shown until the newest page tells that it follows them. */
-  private attaching(): void {
+  /**
+   * Lets no item join the rows shown until the newest page tells that it follows them. A session that
+   * was heard until now holds all it said up to the newest row shown (`heldUntil`).
+   */
+  private attaching(heard: boolean): void {
     this.hold.set(({ window }) =>
-      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
+      window.items[0]?.itemId === FIRST_MESSAGE_ID
+        ? {}
+        : { window: applyAttaching(window, heard ? newestShownAt() : undefined) },
     );
   }
 
@@ -282,7 +288,7 @@ export class ConversationController implements ConversationSource {
   }
 
   private async attachAndLoad(): Promise<void> {
-    this.attaching();
+    this.attaching(true);
     const { sessionId } = this;
     const attach = await sendAttach(this.client, {
       kind: "session.attach",
@@ -301,7 +307,12 @@ export class ConversationController implements ConversationSource {
     }
     const { page, again } =
       this.showsThis === "live"
-        ? await landingPage(this.read, useConversationStore.getState().window, newest)
+        ? await landingGoingOn(
+            this.read,
+            useConversationStore.getState().window,
+            newest,
+            newestShownAt(),
+          )
         : { page: newest };
     const { window } = useConversationStore.getState();
     const landing = withLivePage(window, page, this.showsThis, !stillOpens(), again);
@@ -359,7 +370,7 @@ export class ConversationController implements ConversationSource {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
     if (message.kind === "session.resync_required") {
-      this.attaching();
+      this.attaching(false);
       void this.opening.run();
       return;
     }

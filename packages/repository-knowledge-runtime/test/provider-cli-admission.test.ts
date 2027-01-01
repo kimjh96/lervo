@@ -16,10 +16,12 @@ import {
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
+import { programInBand } from "@lervo/node-work-admission";
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   detectProviderCliPaths,
+  LOGIN_SHELL_LOOKUPS,
   PROVIDER_CLI_LOOKUP,
   defaultProviderCliDetectionPorts,
   identifyProviderCli,
@@ -171,6 +173,37 @@ it("keeps the PATH of the interactive shell, where installers such as bun add th
   });
   expect(result.failure).toBeNull();
   expect(result.environment.PATH).toBe(`${f.home}/.bun/bin:/usr/bin:/bin`);
+});
+
+it("starts both login shells through the call its ports give, with the same script and limits", async () => {
+  const f = await fixture();
+  const calls: unknown[] = [];
+  const result = await detectProviderCliPaths({
+    ...f.ports,
+    shellStartedAs: (program) => ({ command: "/band", args: [program.command, ...program.args] }),
+    command: async (executable, args, timeoutMs) => {
+      calls.push([executable, args[0], args[1], timeoutMs]);
+      return args[1] === "-ilc"
+        ? { status: "timed_out", stdout: "" }
+        : { status: "completed", stdout: "\0/login/bin\0" };
+    },
+  });
+  const shell = await realpath(f.ports.shell);
+  expect(calls).toEqual(
+    LOGIN_SHELL_LOOKUPS.map(({ flags, timeoutMs }) => ["/band", shell, flags, timeoutMs]),
+  );
+  expect(result).toMatchObject({
+    failure: null,
+    interactiveLogin: false,
+    interactiveFailure: "login_shell_timed_out",
+  });
+});
+
+it("asks the login shell as an application does, outside the background band (ADR-1182)", () => {
+  const program = { command: "/bin/zsh", args: ["-ilc", "script"] };
+  expect(defaultProviderCliDetectionPorts().shellStartedAs?.(program)).toEqual(
+    programInBand(program, "application"),
+  );
 });
 
 it("falls back from rejected Codex to admitted Claude without weakening the contract", async () => {
@@ -1081,4 +1114,17 @@ it("records a quota pause as no admitted provider, and a foreground yield as not
   const paused = await resolveAdmittedProviderCli({ ...input, probe: quota });
   expect(paused.selected).toBeNull();
   expect(await readProviderCliProjection(f.home)).toMatchObject({ waiting: true });
+});
+
+it("resolves a provider once another process that was resolving one lets the cache go", async () => {
+  const f = await fixture();
+  await mkdir(f.input.directory, { recursive: true, mode: 0o700 });
+  const release = await acquireSqliteFileLock(resolve(f.input.directory, "cache-lock.sqlite"));
+  const resolving = resolveAdmittedProviderCli(f.input);
+  const settled = vi.fn();
+  void resolving.then(settled, settled);
+  await new Promise((done) => setTimeout(done, 100));
+  release();
+  expect((await resolving).selected).toMatchObject({ provider: "claude" });
+  expect(settled).toHaveBeenCalledTimes(1);
 });

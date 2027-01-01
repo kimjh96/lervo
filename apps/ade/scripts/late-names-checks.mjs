@@ -136,8 +136,11 @@ const WORD_PX = 1;
 
 /**
  * Opens a room whose list of agents failed and whose rows name agents, then brings the names, and
- * opens the room again. Answers how many letters stand elsewhere in their text once the names are
- * found, and how the names look then and when opened again.
+ * opens the room again. Answers how many letters of the rows in view stand elsewhere in their text
+ * once the names are found, the letter that went farthest, and how the names look then and when
+ * opened again. Only the rows in view count: on a slow machine older rows still land above them, a
+ * row out of view leaves the page, where its letters have no place, and one that comes then shows its
+ * names as a conversation opened again does.
  */
 const findLate = (page, theme) =>
   page.evaluate(
@@ -145,8 +148,9 @@ const findLate = (page, theme) =>
       const driver = globalThis.__mainArea;
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const texts = () =>
-        [...document.querySelectorAll('[role="log"] [data-index] p')].filter((text) =>
-          text.textContent.includes("@Agent 1"),
+        [...document.querySelectorAll('[role="log"] [data-index] p')].filter(
+          (text) =>
+            text.textContent.includes("@Agent 1") && text.closest("[data-leaving]") === null,
         );
       // Where every letter stands in its own text, whatever nodes hold it.
       const places = (text) => {
@@ -165,8 +169,8 @@ const findLate = (page, theme) =>
           }
         return found;
       };
-      const names = () =>
-        texts().flatMap((text) =>
+      const namesIn = (shown) =>
+        shown.flatMap((text) =>
           [...text.querySelectorAll("span")]
             .filter((span) => /^@Agent \d$/u.test(span.textContent))
             .map((span) => {
@@ -186,25 +190,32 @@ const findLate = (page, theme) =>
       driver.bringLanes(lanes);
       driver.failNames();
       await pause(landed);
-      const rows = texts();
+      const view = document.querySelector('[role="log"]').getBoundingClientRect();
+      const rows = texts().filter((text) => {
+        const { top, bottom } = text.getBoundingClientRect();
+        return bottom > view.top && top < view.bottom;
+      });
       const before = rows.map(places);
-      const early = names().length;
+      const early = namesIn(rows).length;
       driver.nameLanes(lanes.length);
       await pause(landed);
-      const moved = rows
-        .flatMap((text, row) =>
-          places(text).map(([left, top], at) =>
-            Math.max(Math.abs(left - before[row][at][0]), Math.abs(top - before[row][at][1])),
-          ),
-        )
-        .filter((px) => px > word).length;
-      const late = names();
+      const stayed = rows.every((text) => text.isConnected);
+      const went = rows.flatMap((text, row) =>
+        places(text).map(([left, top], at) => ({
+          px: Math.max(Math.abs(left - before[row][at][0]), Math.abs(top - before[row][at][1])),
+          row,
+          at,
+        })),
+      );
+      const moved = went.filter(({ px }) => px > word).length;
+      const farthest = went.reduce((most, each) => (each.px > most.px ? each : most), { px: 0 });
+      const late = namesIn(rows);
       driver.show("start", mode);
       await pause(landed);
       driver.open(mode);
       driver.bringLanes(lanes);
       await pause(landed);
-      return { rows: rows.length, early, moved, late, again: names() };
+      return { rows: rows.length, stayed, early, moved, farthest, late, again: namesIn(texts()) };
     },
     [theme, Array.from({ length: AGENTS }, (_, agent) => callingLane(agent)), LANDED_MS, WORD_PX],
   );
@@ -212,8 +223,9 @@ const findLate = (page, theme) =>
 const mentionsKeepTheirPlace = (theme) => [
   `a mention found after its text was painted moves no word until it is opened again, in ${theme}`,
   async (page) => {
-    const { rows, early, moved, late, again } = await findLate(page, theme);
-    const told = `${theme}: ${JSON.stringify({ rows, early, moved, late: late.slice(0, 3), again: again.slice(0, 3) })}`;
+    const { late, again, ...seen } = await findLate(page, theme);
+    const { rows, stayed, early, moved } = seen;
+    const told = `${theme}: ${JSON.stringify({ ...seen, late: late.slice(0, 3), again: again.slice(0, 3) })}`;
     assert.ok(
       rows >= LEAST_ROWS && early === 0 && late.length >= rows,
       `${told}: nothing to judge`,
@@ -222,6 +234,7 @@ const mentionsKeepTheirPlace = (theme) => [
       late.some(({ unsent }) => unsent),
       `${told}: no name that called nobody`,
     );
+    assert.ok(stayed, `${told}: a row in view left the list`);
     assert.equal(moved, 0, `${told}: letters stand elsewhere`);
     for (const { plain, room, heavier, filled, ringed } of late)
       assert.ok(

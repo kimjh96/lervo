@@ -33,6 +33,7 @@ import {
   COMMIT_TIMES_KEPT,
   committedBy,
   readCommitTimes,
+  recordCommitTime,
 } from "../src/change-channel-commit-times.js";
 import {
   EVENT_CHANNEL_STALL_MILLISECONDS,
@@ -355,6 +356,20 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     expect(committedBy(times, 6)).toBe(300);
     expect(committedBy(times, 1)).toBe(100);
     expect(committedBy(times, 10)).toBeNull();
+  });
+
+  it("starts the ring again over a row that does not parse, and the commit goes through", () => {
+    const path = database();
+    listen(path);
+    const held = new DatabaseSync(path);
+    try {
+      held.exec(`CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO store_meta VALUES ('commit_times', '[{"from":1,"to"');`);
+      recordCommitTime(held, path, { from: 2, to: 3 });
+      expect(readCommitTimes(held)).toEqual([{ from: 2, to: 3, at: expect.any(Number) }]);
+    } finally {
+      held.close();
+    }
   });
 
   /** How many appends a racing writer may run ahead of the other. */

@@ -1,5 +1,7 @@
 import { extname, posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { RepositorySourceKind } from "./types.js";
 
 /**
@@ -74,7 +76,7 @@ export function workspacePackageRoots(sources: readonly { path: string }[]): str
         .filter(({ path }) => PACKAGE_MANIFESTS.has(path.slice(path.lastIndexOf("/") + 1)))
         .map((source) => posix.dirname(source.path)),
     ),
-  ].sort((left, right) => right.length - left.length || left.localeCompare(right));
+  ].sort((left, right) => right.length - left.length || inOneOrder(left, right));
 }
 
 function within(path: string, directory: string): boolean {
@@ -279,7 +281,7 @@ export async function observeApplicationContent<Source extends ApplicationConten
   >();
   const moduleDirectories = new Map<string, string>();
   for (const source of [...input.sources].sort((left, right) =>
-    left.path.localeCompare(right.path),
+    inOneOrder(left.path, right.path),
   )) {
     const unheld = source.contentRetention !== undefined;
     if (source.status !== "included" || (source.content === undefined && !unheld)) continue;

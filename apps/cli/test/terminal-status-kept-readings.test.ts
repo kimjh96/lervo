@@ -71,7 +71,6 @@ it("inspects from kept readings what an inspection that keeps nothing finds", as
     return inspectTerminalRepositoryKnowledge({
       root,
       repository,
-      supplementalSources: [],
       keepReadings,
     });
   };
@@ -106,7 +105,6 @@ it("asks Git who changed each document only while no history is kept", async () 
     await inspectTerminalRepositoryKnowledge({
       root,
       repository,
-      supplementalSources: [],
       keepReadings: () => undefined,
     });
     return (await readFile(calls, "utf8")).split("\n").filter((call) => /\blog\b/u.test(call));
@@ -122,7 +120,6 @@ it("records in the background from kept readings what a whole inspection finds",
     return inspectTerminalRepositoryKnowledge({
       root,
       repository,
-      supplementalSources: [],
     });
   };
   const unstored: UnstoredPreparationCache[] = [];
@@ -160,7 +157,6 @@ it("judges documents by their kept facts and the stored web, and tells when the 
     const found = await inspectTerminalRepositoryKnowledge({
       root,
       repository,
-      supplementalSources: [],
       keepReadings: (caches) => unstored.push(...caches),
     });
     return { found, unstored };
