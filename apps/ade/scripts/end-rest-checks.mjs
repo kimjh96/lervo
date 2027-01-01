@@ -21,6 +21,12 @@ const RETURNED = 300;
 const RESTS_MS = 450;
 /** How far a reader goes up before a message comes, in px. */
 const AWAY_PX = 300;
+/** A history of so many pages, each of which lands when the scene says so, with the newest shown. */
+const PAGES = 6;
+/** How far a reader goes up to ask for the page before, in px: past the top of what is loaded. */
+const TO_TOP_PX = 30_000;
+/** How long the rows of a page take to be measured and to land, in ms. */
+const PAGE_LANDS_MS = 2_500;
 /** How far a row may stand from its place, in px: a layout's own error. */
 const SAME_PX = 0.05;
 
@@ -76,6 +82,28 @@ const firstRowPlaces = (page) =>
     },
     [CAME, RESTS_MS],
   );
+
+/**
+ * Lands the page the list asked for while the reader rests, and answers how much longer the list got
+ * and every place the first row in view stood in.
+ */
+const placesAsPageLands = (page) =>
+  page.evaluate(async (watched) => {
+    const log = document.querySelector('main [role="log"]');
+    const { top } = log.getBoundingClientRect();
+    const row = [...log.querySelectorAll("[data-index]:not([data-aside])")]
+      .filter((each) => each.getBoundingClientRect().top >= top)
+      .sort((one, other) => one.getBoundingClientRect().top - other.getBoundingClientRect().top)[0];
+    const places = [row.getBoundingClientRect().top];
+    const length = log.scrollHeight;
+    globalThis.__mainArea.landPage();
+    const start = performance.now();
+    while (performance.now() - start < watched && row.isConnected) {
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      places.push(row.getBoundingClientRect().top);
+    }
+    return { places, longer: log.scrollHeight - length, stays: row.isConnected };
+  }, PAGE_LANDS_MS);
 
 /** How the newest row rests: its room to what floats over the end, the room it is due, and the scroll left. */
 const atRest = (page) =>
@@ -138,6 +166,25 @@ export const endRestChecks = (theme, show) => [
         const { room, due, left } = await atRest(page);
         const says = `${theme}, return ${round + 1}: the room is ${room.toFixed(2)} px of ${due}, and ${left} px are left`;
         assert.ok(left <= SAME_PX && Math.abs(room - due) <= SAME_PX, says);
+      }
+    },
+  ],
+  [
+    `a page that lands above a reader at rest moves no row in view, in ${theme}`,
+    async (page) => {
+      await show(page, RETURNED, "reply");
+      await page.evaluate((pages) => globalThis.__mainArea.readBack(pages, null), PAGES);
+      await page.waitForTimeout(RESTS_MS);
+      const box = await page.locator('main [role="log"]').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let round = 1; round < PAGES; round += 1) {
+        await page.mouse.wheel(0, -TO_TOP_PX);
+        await page.waitForTimeout(2 * RESTS_MS);
+        const { places, longer, stays } = await placesAsPageLands(page);
+        assert.ok(longer > AWAY_PX, `${theme}, page ${round}: nothing landed`);
+        assert.ok(stays, `${theme}, page ${round}: the row in view was made anew`);
+        const says = `${theme}, page ${round}: the row in view stood at ${told(places)}`;
+        assert.ok(apart(places) <= SAME_PX, says);
       }
     },
   ],

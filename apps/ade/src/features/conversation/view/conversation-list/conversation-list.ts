@@ -162,8 +162,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
   const isKnownToThread = useKnownToThread();
+  const [rested] = useState(endRest);
   const [scroll] = useState(() => {
-    const options = distanceScroll(doubt, isKnownToThread);
+    const options = distanceScroll(doubt, isKnownToThread, rested);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
   const drawing = useDrawnInFrame(live);
@@ -216,8 +217,12 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
-  const [restOf] = useState(endRest);
-  const rest = restOf(virtualizer.getTotalSize(), height, live);
+  const rest = rested.of({
+    length: virtualizer.getTotalSize(),
+    view: height,
+    live,
+    rows: virtualizer.getVirtualItems(),
+  });
   const settled = useEndInView({
     scroller,
     virtualizer,
@@ -235,6 +240,10 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const told = rowsInView(virtualizer, toldPlace);
   useLayoutEffect(() => {
     drawing.committed(range, mounted);
+    rested.committed(
+      rest,
+      mounted.find(({ index }) => index === range?.startIndex),
+    );
     const heights = settled ? virtualizer.itemSizeCache : null;
     above.committed(heights, mounted, firstInFlow(range, OVERSCAN_ROWS));
   });

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f37381fc848ddbab26ff0c27"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An earlier page that lands while you read above the newest message no longer moves the text by a pixel."
