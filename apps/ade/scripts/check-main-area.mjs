@@ -281,7 +281,7 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...cutOpeningChecks(theme, ENDED),
     ...openingStillChecks(theme),
-    ...endRestChecks(theme, (page, messages) => show(page, messages, theme)),
+    ...endRestChecks(theme, (page, messages, end) => show(page, messages, theme, end)),
     ...lateNamesChecks(theme),
     ...mountedRowsChecks(theme),
     ...listLayerChecks(theme, MESSAGES),

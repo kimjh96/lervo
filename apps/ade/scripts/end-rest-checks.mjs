@@ -12,6 +12,11 @@ const LONG = 120;
 /** How many messages a conversation shorter than its view begins with, and how many come to it. */
 const SHORT = 1;
 const CAME = 4;
+/**
+ * How many a conversation holds whose reader comes back: with so many, and a reply under way, the part
+ * the length ends on is another once a message came, so the end is another than the one left.
+ */
+const RETURNED = 300;
 /** How long a row that came, or a scroll, is given to come to rest, in ms. */
 const RESTS_MS = 450;
 /** How far a reader goes up before a message comes, in px. */
@@ -90,7 +95,7 @@ const atRest = (page) =>
 const apart = (places) => Math.max(...places) - Math.min(...places);
 const told = (places) => [...new Set(places.map((place) => place.toFixed(2)))].join(", ");
 
-/** `show` brings a conversation of so many messages at rest. */
+/** `show` brings a conversation of so many messages at rest, ending as named. */
 export const endRestChecks = (theme, show) => [
   [
     `the room above the status line holds as the rows above land, in ${theme}`,
@@ -119,7 +124,7 @@ export const endRestChecks = (theme, show) => [
   [
     `a reader back at the end stands at it, whatever came meanwhile, in ${theme}`,
     async (page) => {
-      await show(page, LONG);
+      await show(page, RETURNED, "reply");
       const box = await page.locator('main [role="log"]').boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       for (let round = 0; round < CAME; round += 1) {
