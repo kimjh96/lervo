@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_336494fb566e72a023463c17"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation at rest shows its saved messages only when they reach its end, so none that was there before comes in under them."

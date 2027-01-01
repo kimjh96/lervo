@@ -263,6 +263,17 @@ impl<C: Core> Host<C> {
         }
     }
 
+    /// Notes beside the index of `session` that it now runs in a terminal, so the index's saved
+    /// rows do not show as all that was said (`stored_range`). One that cannot be noted is recorded.
+    pub(crate) async fn note_terminal(&self, session: &Identifier) {
+        let directory = self.indexes.join(session.as_str());
+        let note = move || transcript_mark::note_terminal(&directory);
+        if !matches!(tokio::task::spawn_blocking(note).await, Ok(Ok(()))) {
+            let fields = [("session", Field::Code(session.as_str()))];
+            self.diagnostics.record("session.terminal_unnoted", &fields);
+        }
+    }
+
     /// Records why the transcript an index would have followed could not be read.
     fn unread(&self, event: &'static str, session: &str, reason: &str) {
         let fields = [

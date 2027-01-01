@@ -16,6 +16,9 @@ const PREFIX: &str = "resume";
 /// The suffix of a mark written whole before it takes its name.
 const STAGED_SUFFIX: &str = ".staged";
 
+/// The field of a mark whose session ran in a terminal since, which writes no index.
+const RAN_IN_TERMINAL: &str = "ranInTerminal";
+
 /// Where the index stands against its session's transcript.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Resume {
@@ -59,13 +62,38 @@ pub(crate) fn read_or_remove(directory: &Path) -> io::Result<Option<Resume>> {
 
 /// Records the mark of the index in `directory`, whole, so a reader never sees part.
 pub(crate) fn write(directory: &Path, resume: &Resume) -> io::Result<()> {
+    write_whole(
+        directory,
+        &json!({ "after": resume.after, "kept": resume.kept }),
+    )
+}
+
+fn write_whole(directory: &Path, mark: &Value) -> io::Result<()> {
     let name = name(directory);
     let mut staged = name.clone();
     staged.push(STAGED_SUFFIX);
     let staged = directory.join(staged);
-    let text = json!({ "after": resume.after, "kept": resume.kept }).to_string();
-    fs::write(&staged, text)?;
+    fs::write(&staged, mark.to_string())?;
     fs::rename(staged, directory.join(name))
+}
+
+/// Notes in the mark of the index in `directory`, when it has one, that its session runs in a
+/// terminal: what is said there reaches the transcript alone until an open reads it. The next open
+/// still reads on from the mark, and writes a new one without the note.
+pub(crate) fn note_terminal(directory: &Path) -> io::Result<()> {
+    let Some(resume) = read(directory)? else {
+        return Ok(());
+    };
+    let mark = json!({ "after": resume.after, "kept": resume.kept, RAN_IN_TERMINAL: true });
+    write_whole(directory, &mark)
+}
+
+/// Whether the session ran in a terminal since the mark in `directory` was written.
+pub(crate) fn ran_in_terminal(directory: &Path) -> bool {
+    fs::read(directory.join(name(directory)))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|mark| mark.get(RAN_IN_TERMINAL) == Some(&Value::Bool(true)))
 }
 
 /// Drops the mark of the index in `directory`, so its next open reads the transcript whole, and

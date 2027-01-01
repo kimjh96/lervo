@@ -1319,6 +1319,11 @@ async fn started_with(state: PathBuf, core: FakeCore) -> (Layout, oneshot::Sende
 async fn runs_a_cli_session_and_replays_it_after_reconnecting() {
     let directory = tempfile::tempdir().unwrap();
     let (layout, stop, serving) = started(directory.path().join("host")).await;
+    // The session ran as a native conversation before, whose index keeps what it held.
+    let index = layout.indexes.join("ses_1");
+    std::fs::create_dir_all(&index).unwrap();
+    let mark = index.join("resume.ses_1");
+    std::fs::write(&mark, json!({"after": "m1", "kept": 3}).to_string()).unwrap();
 
     let mut client = Client::connect(&layout).await;
     client
@@ -1330,6 +1335,12 @@ async fn runs_a_cli_session_and_replays_it_after_reconnecting() {
     assert_eq!(opened.session_id.as_str(), "ses_1");
     client.send(json!({"kind": "session.attach", "requestId": "req_2", "sessionId": "ses_1", "afterSequence": 0})).await;
     assert!(client.until_ended().await.contains("hello-from-cli"));
+    // What is said here reaches the transcript alone, so the index no longer tells of all of it.
+    let noted: Value = serde_json::from_slice(&std::fs::read(&mark).unwrap()).unwrap();
+    assert_eq!(
+        noted,
+        json!({"after": "m1", "kept": 3, "ranInTerminal": true})
+    );
 
     let mut again = Client::connect(&layout).await;
     again.send(json!({"kind": "session.attach", "requestId": "req_3", "sessionId": "ses_1", "afterSequence": 0})).await;
@@ -1714,11 +1725,34 @@ async fn answers_a_stopped_sessions_ranges_from_the_index_it_left() {
         .join("ses_stopped")
         .join("resume.ses_stopped");
     std::fs::write(mark, json!({"after": "m1", "kept": 3}).to_string()).unwrap();
+    // Nor does one whose turn was still running when its session host went away: the agent may have
+    // said more, which would come under the rows of this page (pli_209cd61e).
+    client.send(synced.clone()).await;
+    let HostMessage::RequestFailedMessage(failed) = client.next_message().await else {
+        panic!("expected request.failed")
+    };
+    assert_eq!(
+        serde_json::to_value(failed.code).unwrap(),
+        json!("session_not_found")
+    );
+    let ended: ConversationItem = serde_json::from_value(json!({
+        "kind": "lervo_notice",
+        "itemId": "i3",
+        "createdAtMs": 3,
+        "state": "complete",
+        "code": "turn_ended",
+        "parameters": {},
+    }))
+    .unwrap();
+    let mut store = ConversationStore::open(layout.indexes.join("ses_stopped"), 0).unwrap();
+    store.append(&encode(&ended).unwrap()).unwrap();
+    drop(store);
     client.send(synced).await;
     let HostMessage::ConversationPageMessage(page) = client.next_message().await else {
         panic!("expected conversation.page")
     };
-    assert_eq!(texts(&page.items), ["agent:second", "agent:third"]);
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(texts(&page.items)[0], "agent:third");
 
     // A session that left no index answers as before, and reading creates none.
     client

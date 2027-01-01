@@ -217,6 +217,7 @@ impl<C: Core> Host<C> {
         }
         let started = match launch.mode {
             ConversationMode::Cli => {
+                self.note_terminal(&session).await;
                 let (launch, session) = (launch.clone(), session.clone());
                 tokio::task::spawn_blocking(move || terminal::prepare(&launch, session, channel))
                     .await

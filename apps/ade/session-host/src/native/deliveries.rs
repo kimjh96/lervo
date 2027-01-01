@@ -30,7 +30,7 @@ const TURNS_WAITING: &str = "turns_waiting";
 /// What takes that notice back; it shows nothing itself.
 const TURNS_WAITING_OVER: &str = "turns_waiting_over";
 /// Where the agent stopped, as the core marks transcripts; it shows nothing (pli_f6518b82).
-const TURN_ENDED: &str = "turn_ended";
+pub(crate) const TURN_ENDED: &str = "turn_ended";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
