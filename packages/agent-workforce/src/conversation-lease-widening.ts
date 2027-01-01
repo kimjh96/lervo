@@ -52,7 +52,7 @@ export interface WidenConversationLeaseInput {
   /**
    * Reads each other conversation assignment's workspace, keyed by assignment ID, so a `path_leased`
    * refusal and its event name where the holder works. A lease alone names no workspace. It reads
-   * every workspace record, so it runs only after such a refusal.
+   * the record of every workspace not yet removed, so it runs only after such a refusal.
    */
   readLeaseHolderWorkspaceIds?: () => Promise<ReadonlyMap<string, string>>;
   /** Refusals this session's turn already recorded; none of them records an event again. */
