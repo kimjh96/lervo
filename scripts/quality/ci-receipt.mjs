@@ -1,6 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { checksLanding } from "./lib/ci-landing-check.mjs";
+import { checksMain } from "./lib/ci-main-check.mjs";
+import { MAIN_REF } from "./lib/ci-main-moved.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 
 /** Writes one small receipt per component this run executed itself, for later runs to find. */
@@ -14,9 +17,19 @@ const executed = {
   distribution: !plan.reuseDistribution && jobs.distribution.result === "success",
   ade: !plan.reuseAde && jobs.ade.result === "success" && jobs["ade-browser"].result === "success",
 };
+const eventName = process.env.GITHUB_EVENT_NAME;
+const passes = {
+  // The push that merges this landing takes its pass, when `main` then has this tree (ADR-1187).
+  landing: checksLanding({ event: eventName, ref: process.env.GITHUB_REF }),
+  // Until the next one is due, a push may take a landing's pass.
+  whole:
+    executed.tests &&
+    (checksMain({ event: eventName, ref: process.env.GITHUB_REF }) ||
+      (eventName === "schedule" && process.env.GITHUB_REF === MAIN_REF)),
+};
 const digests = { tests: plan.testDigest, ade: plan.adeDigest };
 await mkdir(directory, { recursive: true });
-for (const [component, ran] of Object.entries(executed)) {
+for (const [component, ran] of Object.entries({ ...executed, ...passes })) {
   if (!ran) continue;
   await writeFile(
     resolve(directory, `${component}.json`),
@@ -31,4 +44,5 @@ for (const [component, ran] of Object.entries(executed)) {
     })}\n`,
   );
 }
-process.stdout.write(`${JSON.stringify(executed)}\n`);
+await appendFile(process.env.GITHUB_OUTPUT, `landing=${passes.landing}\nwhole=${passes.whole}\n`);
+process.stdout.write(`${JSON.stringify({ ...executed, ...passes })}\n`);

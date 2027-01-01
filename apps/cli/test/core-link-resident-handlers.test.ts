@@ -60,11 +60,12 @@ describe("the resident process's handlers", () => {
 
   it("show in the conversation list what the looks read, and say when it changes (pli_e9b56a26)", async () => {
     const sessions = [{ agentId: "agt_eren", sessionId: "s1", access: "write" }];
-    const workspaces = [{ workspaceId: "wsp_room", sessions }];
+    const workspaces = [{ workspaceId: "wsp_room", projectId: "prj_a", sessions }];
     const handlers = residentCoreLinkHandlers(
       { listWorkspaces: async () => ({ workspaces }) } as unknown as CoreLinkHandlers,
       new Set(),
       () => undefined,
+      async () => [{ projectId: "prj_a", repositoryRoot: "/a" }] as never,
     );
     const changes: unknown[] = [];
     const watch = handlers.watchListChanges!((change) => void changes.push(change));
@@ -72,10 +73,16 @@ describe("the resident process's handlers", () => {
       (await handlers.listWorkspaces()).workspaces[0]?.sessions?.[0]?.waits?.map(({ on }) => on);
     handlers.workLink!(() => undefined);
     const agent: WorkAgent = { kind: "agent", agentId: "agt_eren", workspaceId: "wsp_room" };
+    const unread = async () =>
+      (await handlers.listWorkspaces()).workspaces[0]?.sessions?.[0]?.waitsUnread;
     looks.shown?.rootsListed?.(["/a"]);
-    expect([await waits(), changes]).toEqual([undefined, []]);
+    expect([await waits(), await unread(), changes]).toEqual([undefined, true, []]);
     looks.shown?.recordsRead?.("/a", handedCommand(agent));
-    expect([await waits(), changes]).toEqual([["run"], [{ list: "workspaces" }]]);
+    expect([await waits(), await unread(), changes]).toEqual([
+      ["run"],
+      undefined,
+      [{ list: "workspaces" }],
+    ]);
     looks.shown?.rootsListed?.([]);
     expect([await waits(), changes.length]).toEqual([undefined, 2]);
     watch.stop();
@@ -91,6 +98,7 @@ describe("the resident process's handlers", () => {
       {} as CoreLinkHandlers,
       new Set(),
       (line) => void reported.push(line),
+      async () => [],
     );
     // Records that never settle; the notices are kept in memory only, as the late test keeps them.
     const link = {

@@ -31,8 +31,8 @@ No new event or state. `source_bytes_changed` keeps its meaning. A settled-outpu
 
 ## Verification
 
-- `test/effect-fence-exact-sweep.test.ts` and `test/effect-fence-decision-sweep.test.ts` drive full convergences with a session that always answers "unchanged" and observe sources, refs, private state, content-store artifacts, checkpoints, private workspaces and events. Every edit must be refused by the very fence that saw it, and nothing durable may follow.
-- `test/effect-fence-await-gaps.test.ts`, `test/knowledge-output-commit-fence.test.ts`, `test/document-route-classification.test.ts` and `test/practice-root-apply-fence.test.ts` edit inside each await between a check and a write. Each failed before this decision.
+- `test/effect-fence-exact-sweep.test.ts`, `test/effect-fence-candidate-sweep.test.ts`, and `test/effect-fence-decision-sweep.test.ts` drive full convergences with a session that always answers "unchanged" and observe sources, refs, private state, content-store artifacts, checkpoints, private workspaces and events. Every edit must be refused by the very fence that saw it, and nothing durable may follow.
+- `test/effect-fence-await-gaps.test.ts`, `test/effect-fence-await-gaps-integration.test.ts`, `test/knowledge-output-commit-fence.test.ts`, `test/document-route-classification.test.ts` and `test/practice-root-apply-fence.test.ts` edit inside each await between a check and a write. Each failed before this decision.
 - `test/effect-fence-sweep-harness.test.ts` checks the sweep's own detection.
 
 ## Known pre-existing races

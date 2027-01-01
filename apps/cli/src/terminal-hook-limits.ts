@@ -16,6 +16,16 @@ export interface TerminalHookLimits {
    * to ask at, so a cold process gets the time it needs; with nothing unanswered it spends none.
    */
   readonly writtenAsk: number;
+  /**
+   * How long after the `Stop` began its reconciliation may still start a step (ADR-0981). Git calls
+   * are bounded by the time left, and the turn's repository capture runs after, on its own deadline.
+   * It stays below half the hook budget, past which a context server exits.
+   */
+  readonly stopReconciliation: number;
+  /** Checking the names in a turn's messages against its work (pli_e3e1ed02). */
+  readonly textHandoff: number;
+  /** Checking that a turn named its next steps, from the launch records and the ledger (ADR-0731). */
+  readonly nextSteps: number;
   /** Telling an agent that its work changed (ADR-0700). */
   readonly workChange: number;
   /** Recording a text that a duty check trial asks about (ADR-0974). */
@@ -65,6 +75,9 @@ export const TERMINAL_HOOK_LIMITS: TerminalHookLimits = {
   sendBack: 500,
   writtenSendBack: 500,
   writtenAsk: 2_000,
+  stopReconciliation: 6_000,
+  textHandoff: 3_000,
+  nextSteps: 3_000,
   workChange: 500,
   dutyCheck: 300,
   recordLock: 200,

@@ -11,7 +11,8 @@ on:
         type: string
         required: false
       base_sha:
-        description: Exact comparison base for generated release verification
+        # The landing step names the commit of `main` before its merge here (ADR-1192).
+        description: Exact comparison base for generated release verification, or main before its merge
         type: string
         required: false
   schedule:
@@ -39,7 +40,7 @@ concurrency:
   group: >-
     code-quality-${{
     github.event_name == 'schedule' && 'schedule' ||
-    github.event_name == 'push' && github.run_attempt == 1 && 'main' ||
+    github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main' ||
     github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'schedule' }}
 
@@ -63,6 +64,8 @@ jobs:
       base: ${{ steps.plan.outputs.baseRevision }}
       commitHead: ${{ steps.plan.outputs.commitHead }}
       distribution: ${{ steps.plan.outputs.distribution }}
+      # ADR-1193: a landing's dispatched check plans as its pull request's run.
+      plannedEvent: ${{ steps.plan.outputs.plannedEvent }}
       # ADR-0800: whether the ADE jobs run inside this required check.
       ade: ${{ steps.plan.outputs.ade }}
       tree: ${{ steps.reuse.outputs.tree }}
@@ -79,6 +82,9 @@ jobs:
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      # ADR-1187: the landing whose pass a push to main takes, or why the push verifies itself.
+      landedRun: ${{ steps.plan.outputs.landedRun }}
+      mainRunReason: ${{ steps.plan.outputs.mainRunReason }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
     # The workflow's own read scopes, the pull request's current base for the merge step, and the
@@ -86,7 +92,9 @@ jobs:
     permissions:
       contents: read
       actions: write
+      # A push to main reads whether a landed head waits for a verdict on main (ADR-1187).
       pull-requests: read
+      statuses: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -105,7 +113,8 @@ jobs:
       - name: Cancel the runs nobody waits for
         # The older ones this run replaces (ADR-1033), and this one when its pull request is closed
         # already (ADR-1120). They would only spend runners, so nothing here fails or holds up this run.
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        # A check of main is never ended for a newer one (ADR-1044).
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -158,6 +167,10 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # `main` before the push, or before the merge whose check the landing step dispatched
+      # (ADR-1192). Empty for every other run.
+      MAIN_BEFORE: ${{ github.ref == 'refs/heads/main' && (github.event.before || inputs.base_sha) || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -186,7 +199,7 @@ jobs:
         # A push checks its own commits: its plan reaches back to the last passed main commit, and
         # one bad message in that range would fail every later push (ADR-1044).
         env:
-          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || needs.plan.outputs.base }}
+          BASE_SHA: ${{ env.MAIN_BEFORE || needs.plan.outputs.base }}
           HEAD_SHA: ${{ needs.plan.outputs.commitHead }}
         run: pnpm commit:lint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Check code quality
@@ -194,10 +207,6 @@ jobs:
         run: pnpm quality:check
       - name: Check types against the supported Node minimum
         if: needs.plan.outputs.coverage != 'documentation_only' && needs.plan.outputs.reuseQuality != 'true'
-        # The whole-repository type check outgrew Node 22's default heap on the 16 GB runner
-        # (out of memory on 2026-11-17); give it an explicit, bounded heap.
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
       - name: Check architecture boundaries
         if: needs.plan.outputs.reuseQuality != 'true'
@@ -209,7 +218,7 @@ jobs:
         if: needs.plan.outputs.reuseQuality != 'true'
         run: pnpm brand:check && pnpm evaluation:natural-language:check
       - name: Check explicit verification release completion
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        if: env.MAIN_BEFORE == '' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:completion:check --base "$BASE_SHA"
@@ -221,23 +230,23 @@ jobs:
         run: pnpm release:completion:check --base "$BASE_SHA"
       # ADR-0615: a change to what the installed ADE does carries an ADE release intent.
       - name: Check pull-request ADE release intent
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.plannedEvent == 'pull_request'
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:ade:intent:check --base "$BASE_SHA"
       # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
       # window fails here, so the pull request cannot merge until a run after the tag passes.
       - name: Hold merges until the prepared release is tagged
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.plannedEvent == 'pull_request'
         env:
-          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: pnpm release:gap:check --head-ref "$HEAD_REF"
       - name: Check direct-main release completion
-        if: github.event_name == 'push'
-        run: pnpm release:completion:check --base "${{ github.event.before }}"
+        if: env.MAIN_BEFORE != ''
+        run: pnpm release:completion:check --base "$MAIN_BEFORE"
       - name: Check direct-main ADE release intent
-        if: github.event_name == 'push'
-        run: pnpm release:ade:intent:check --base "${{ github.event.before }}"
+        if: env.MAIN_BEFORE != ''
+        run: pnpm release:ade:intent:check --base "$MAIN_BEFORE"
 
   # The ADE's Rust and interface checks (ADR-0613) run inside the required check whenever the plan
   # finds a change that reaches the ADE (ADR-0800). In their own path-filtered workflow, which `main`
@@ -307,9 +316,17 @@ jobs:
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-deny@0.22.0
-      - name: Check the ADE
+      # The three parts of `pnpm ade:check`. The test shards run the ADE's tests, so only a run
+      # without shards runs them here (ADR-1183).
+      - name: Build the ADE's interface and check its size
         if: env.REUSED_RUN == ''
-        run: pnpm ade:check
+        run: pnpm --filter @lervo/ade run check:interface
+      - name: Run the ADE's tests where no shard does
+        if: env.REUSED_RUN == '' && needs.plan.outputs.coverage != 'full'
+        run: pnpm --filter @lervo/ade run test
+      - name: Check the ADE's shell
+        if: env.REUSED_RUN == ''
+        run: pnpm --filter @lervo/ade run check:shell
       - name: Check the design system catalog
         if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/catalog run check
@@ -814,7 +831,7 @@ jobs:
     # (ADR-0779). No job needs it and it never fails the run: the times change which shard runs a
     # file, never which files run or the verdict. Only a full run on main has every file's time.
     needs: [plan, test]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1062,7 +1079,14 @@ jobs:
       - name: "Passed on base: ${{ needs.plan.outputs.testedBase }}"
         if: github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'
         run: echo "This head passed on this base; a rerun verifies what main changed since (ADR-1035)."
+      # Says to a reader of the run that nothing ran again; no program reads this name.
+      - name: Passed by the landing of this tree
+        if: needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'
+        env:
+          LANDED_RUN: ${{ needs.plan.outputs.landedRun }}
+        run: echo "Run ${LANDED_RUN} verified this tree as a landing; the whole suite runs on main every six hours (ADR-1187)."
       - name: Record receipts for components this run executed
+        id: receipts
         env:
           CI_JOBS: ${{ toJSON(needs) }}
         run: node scripts/quality/ci-receipt.mjs "${RUNNER_TEMP}/lervo-ci-receipts"
@@ -1099,6 +1123,24 @@ jobs:
           path: ${{ runner.temp }}/lervo-ci-receipts/ade.json
           if-no-files-found: error
           retention-days: 30
+      - name: Publish the pass of a landing for the push that merges it
+        if: steps.receipts.outputs.landing == 'true' && steps.disposition.outputs.status == 'passed'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-landing-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/lervo-ci-receipts/landing.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Publish that main passed its whole suite
+        if: steps.receipts.outputs.whole == 'true' && steps.disposition.outputs.status == 'passed'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-main-whole
+          path: ${{ runner.temp }}/lervo-ci-receipts/whole.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Report this job's outcome to a calling workflow
         # The base-change caller publishes it as the required check (pli_574b7c27). An output needs
         # no API read, and rerunning a failed publication after the token budget resets keeps it.
@@ -1120,6 +1162,42 @@ jobs:
           SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs settle
+      # The next two are steps and no jobs of their own, because each job waits for a runner again.
+      # They follow the verdict and are no part of it, so a failed one fails no run: the main guard
+      # would revert a sound merge for it (ADR-1193). Each has a limit of its own, because the job's
+      # limit would fail the job.
+      - name: Report the verdict of a landing on its commit
+        # GitHub shows a dispatched run on the commit, but counts it for no pull request (ADR-0564).
+        # Without the status GitHub refuses the merge, and the landing step runs the check again.
+        continue-on-error: true
+        timeout-minutes: 3
+        if: always() && github.event_name == 'workflow_dispatch' && needs.plan.outputs.plannedEvent == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs report
+      - name: Dispatch the landing step for this run
+        # ADR-1193: a check that the Actions token dispatched starts no `workflow_run` when it ends, so
+        # it asks for the step that merges the landing or starts what follows a check of main. That
+        # step waits for this run to end. A run that names an expected commit is a candidate's or a
+        # probe's, and the landing step has nothing to do after it. Its timer makes up for a start
+        # that GitHub refused.
+        continue-on-error: true
+        timeout-minutes: 3
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The seconds before each try.
+          START_WAITS: 0 5 20
+        run: |
+          for wait in ${START_WAITS}; do
+            sleep "${wait}"
+            gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}" && exit 0
+          done
+          echo "::warning title=landing_step_not_started::GitHub refused every start. The timer of landing.yml takes the step."
+          exit 1
 
   dispatched-status:
     name: Report dispatched verification on the commit
@@ -1158,11 +1236,11 @@ jobs:
 
   release-matrix:
     name: Start the CLI release matrix for a prepared commit
-    # The release matrix compiles and packs on macOS and Windows, so it starts only after this run
-    # verified the exact prepared or candidate commit (ADR-0593). Release preparation dispatched both
-    # before; a commit that failed here still paid for the matrix. The condition needs a status
-    # function: the implicit success() would also require every transitive job, and the macOS native
-    # build is skipped whenever a verified build is restored.
+    # Preparation starts the release matrix beside this run (ADR-1098). This job only covers a commit
+    # whose preparation ended between the two dispatches: it starts nothing while a matrix of the
+    # commit is queued, running, or passed. The condition needs a status function: the implicit
+    # success() would also require every transitive job, and the macOS native build is skipped
+    # whenever a verified build is restored.
     needs: [verification]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && !startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') && needs.verification.result == 'success' }}
     runs-on: ubuntu-latest

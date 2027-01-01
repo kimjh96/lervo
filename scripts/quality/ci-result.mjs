@@ -113,6 +113,9 @@ const receipt = {
   coverage: plan.coverage ?? "unknown",
   // `affected`: the tests of the units the pull request affects ran (ADR-0725); `full`: all ran.
   testSelection: plan.testSelection || "unknown",
+  // The landing whose pass a push to main takes, or why the push verifies itself (ADR-1187).
+  landedRun: plan.landedRun || null,
+  mainRunReason: plan.mainRunReason || null,
   // Runs whose own jobs verified identical content; null means this run executed the component.
   reusedRuns: {
     build: plan.reuseBuild || null,

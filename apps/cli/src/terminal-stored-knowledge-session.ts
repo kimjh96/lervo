@@ -63,12 +63,16 @@ function redeliveredField(value: unknown): { redelivered?: Record<string, number
 const isTime = (value: unknown): value is string =>
   typeof value === "string" && !Number.isNaN(Date.parse(value));
 
+const lastCallField = ({ lastCall }: { lastCall?: unknown }) =>
+  typeof lastCall === "string" ? { lastCall } : {};
+
 function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites } {
   const unproven = value as Partial<UnprovenWrites> | null | undefined;
   if (typeof unproven !== "object" || unproven === null || !isTime(unproven.since)) return {};
   return {
     unprovenWrites: {
       since: unproven.since,
+      ...lastCallField(unproven),
       ...(isTime(unproven.lookedAt) ? { lookedAt: unproven.lookedAt } : {}),
       ...(unproven.committed === true ? { committed: true as const } : {}),
       ...(unproven.lessonsDue === true ? { lessonsDue: true as const } : {}),
@@ -86,7 +90,9 @@ function committedElsewhereField(value: unknown): { committedElsewhere?: Committ
   );
   return directories.length === 0
     ? {}
-    : { committedElsewhere: { since: committed.since, directories } };
+    : {
+        committedElsewhere: { since: committed.since, ...lastCallField(committed), directories },
+      };
 }
 
 function launchRulesField(value: unknown): { launchRules?: LaunchHeldRules } {

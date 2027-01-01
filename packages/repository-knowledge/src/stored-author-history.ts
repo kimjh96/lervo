@@ -1,5 +1,5 @@
 import type { AuthorHistory, KeptAuthorHistories } from "./document-author-history.js";
-import { firstParentChanges } from "./first-parent-changes.js";
+import type { ChangesSince } from "./first-parent-changes.js";
 import { sha256 } from "./integrity.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
@@ -20,7 +20,6 @@ const chunkKey = (chunk: readonly string[]): string => sha256(chunk.join("\0"));
 export class StoredAuthorHistory implements KeptAuthorHistories {
   private readonly stored: ReadonlyMap<string, AuthorHistory>;
   private readonly storedCommit: string | null;
-  private readonly changes = new Map<string, Promise<ReadonlySet<string> | null>>();
   private commit: string | null = null;
   private used = new Map<string, AuthorHistory>();
   private learned = false;
@@ -28,6 +27,7 @@ export class StoredAuthorHistory implements KeptAuthorHistories {
   constructor(
     readonly root: string,
     projection: KeyedPreparationProjection | null,
+    private readonly changesSince: ChangesSince,
   ) {
     const header = projection?.header as Partial<StoredHeader> | null | undefined;
     const current = header?.schemaVersion === SCHEMA_VERSION && typeof header.commit === "string";
@@ -40,12 +40,7 @@ export class StoredAuthorHistory implements KeptAuthorHistories {
   async find(commit: string, chunk: readonly string[]): Promise<AuthorHistory | null> {
     const history = this.stored.get(chunkKey(chunk));
     if (history === undefined || this.storedCommit === null) return null;
-    let changes = this.changes.get(commit);
-    if (changes === undefined) {
-      changes = firstParentChanges(this.root, this.storedCommit, commit);
-      this.changes.set(commit, changes);
-    }
-    const changed = await changes;
+    const changed = await this.changesSince(this.storedCommit, commit);
     if (changed === null || chunk.some((path) => changed.has(path))) return null;
     this.use(commit, chunk, history);
     return history;
