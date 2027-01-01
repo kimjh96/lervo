@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
 
 import { describe, it } from "vitest";
 import { parse } from "yaml";
@@ -9,6 +11,7 @@ import { GitHubCallError } from "../lib/ci-github-rest.mjs";
 import { requestDescription } from "../lib/landing-queue.mjs";
 import { runLandingStep } from "../lib/landing-step-run.mjs";
 import { ACTIONS_LOGIN } from "../lib/main-follow-ups.mjs";
+import { decideMainGuard } from "../lib/main-guard.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 import { evaluateWorkflowValue } from "./fixtures/workflow-expression.mjs";
 
@@ -205,11 +208,64 @@ describe("the workflow of the landing step", () => {
     for (const event_name of ["push", "pull_request"])
       assert.equal(asked(wake, { event_name }), false);
     assert.ok("run_id" in on.workflow_dispatch.inputs);
-    assert.match(wake.run, / --ref main -f "run_id=\$\{GITHUB_RUN_ID\}"$/u);
+    assert.match(wake.run, / --ref main -f "run_id=\$\{GITHUB_RUN_ID\}" && exit 0$/mu);
     // The verdict is on the commit before the step that reads it starts.
     assert.deepEqual(quality.jobs.verification.steps.slice(-2), [
       lastSteps("ci-main-moved.mjs report"),
       wake,
     ]);
+  });
+
+  /** Runs the text of `step` with a `gh` that answers its calls with these exit codes. */
+  function runStep(step, exitCodes) {
+    const bin = mkdtempSync(join(tmpdir(), "landing-step-"));
+    const calls = join(bin, "calls");
+    try {
+      const gh = `#!/bin/sh\necho "$@" >> "${calls}"\nset -- ${exitCodes.join(" ")}\nshift $(($(wc -l < "${calls}") - 1))\nexit "$1"\n`;
+      writeFileSync(join(bin, "gh"), gh, { mode: 0o755 });
+      writeFileSync(join(bin, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+      const PATH = `${bin}${delimiter}${process.env.PATH}`;
+      const env = { PATH, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7" };
+      const { status, stdout } = spawnSync("bash", ["-e", "-c", step.run], {
+        env,
+        encoding: "utf8",
+      });
+      return { status, stdout, calls: readFileSync(calls, "utf8").trim().split("\n") };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+
+  it("tries the start three times, and says when GitHub refused it each time", () => {
+    const wake = lastSteps("gh workflow run landing.yml");
+    const second = runStep(wake, [1, 0]);
+    assert.deepEqual([second.status, second.calls.length, second.stdout], [0, 2, ""]);
+    assert.match(second.calls[1], /-f run_id=7$/u);
+    const never = runStep(wake, [1, 1, 1]);
+    assert.deepEqual([never.status, never.calls.length], [1, 3]);
+    assert.match(never.stdout, /^::warning title=landing_step_not_started::/u);
+  });
+
+  it("leaves a passed check of main passed when only what follows the verdict failed", () => {
+    const { steps } = quality.jobs.verification;
+    const conclusionWithout = (failed) =>
+      failed.every((step) => step["continue-on-error"] === true) ? "success" : "failure";
+    const judge = (failed) =>
+      decideMainGuard({
+        conclusion: conclusionWithout(failed),
+        attempt: 2,
+        commit: "a".repeat(40),
+        subject: "Merge pull request #7 from o/b",
+        marker: null,
+        parentPassed: true,
+        kind: "other",
+        failedJobs: ["CI verification (lervo-ci-v1)"],
+        failedFiles: [],
+        runId: 1,
+        now: new Date(0),
+      }).action;
+    assert.equal(judge(steps.slice(-2)), "none");
+    // Any other step of the job still marks `main`.
+    assert.equal(judge([steps.find(({ id }) => id === "outcome")]), "mark");
   });
 });

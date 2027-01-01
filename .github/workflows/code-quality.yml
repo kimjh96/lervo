@@ -1163,8 +1163,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs settle
       # The next two are steps and no jobs of their own, because each job waits for a runner again.
+      # They follow the verdict and are no part of it, so a failed one fails no run: the main guard
+      # would revert a sound merge for it (ADR-1193).
       - name: Report the verdict of a landing on its commit
         # GitHub shows a dispatched run on the commit, but counts it for no pull request (ADR-0564).
+        # Without the status GitHub refuses the merge, and the landing step runs the check again.
+        continue-on-error: true
         if: always() && github.event_name == 'workflow_dispatch' && needs.plan.outputs.plannedEvent == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1176,11 +1180,19 @@ jobs:
         # ADR-1193: a check that the Actions token dispatched starts no `workflow_run` when it ends, so
         # it asks for the step that merges the landing or starts what follows a check of main. That
         # step waits for this run to end. A run that names an expected commit is a candidate's or a
-        # probe's, and the landing step has nothing to do after it.
+        # probe's, and the landing step has nothing to do after it. Its timer makes up for a start
+        # that GitHub refused.
+        continue-on-error: true
         if: always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha == ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}"
+        run: |
+          for wait in 0 5 20; do
+            sleep "${wait}"
+            gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}" && exit 0
+          done
+          echo "::warning title=landing_step_not_started::GitHub refused the start three times. The timer of landing.yml takes the step."
+          exit 1
 
   dispatched-status:
     name: Report dispatched verification on the commit
