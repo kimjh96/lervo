@@ -169,6 +169,7 @@ function leftOutLine(
   return omittedLine(
     left.map((candidate) => candidate.rule.ruleId),
     room,
+    trigger.kind === "read",
   );
 }
 

@@ -8,6 +8,7 @@ import type { HeldRules } from "./terminal-held-rules.js";
 import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   MAXIMUM_MEMORY_GIVEN_BEFORE,
+  MAXIMUM_RULES_LEFT_OUT,
   MAXIMUM_WRITTEN_PATHS,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
@@ -44,9 +45,10 @@ function memoryGivenBeforeField(value: unknown): { memoryGivenBefore?: Record<st
   return given.length === 0 ? {} : { memoryGivenBefore: Object.fromEntries(given) };
 }
 
-function pathList(value: unknown, maximum: number): string[] {
+/** The newest texts of a list, at most `maximum`. */
+function textList(value: unknown, maximum: number): string[] {
   return Array.isArray(value)
-    ? value.filter((path): path is string => typeof path === "string").slice(-maximum)
+    ? value.filter((entry): entry is string => typeof entry === "string").slice(-maximum)
     : [];
 }
 
@@ -124,15 +126,17 @@ function enforcementFields(
   | "lastWrittenPaths"
   | "launchRules"
   | "replayFailureTold"
+  | "rulesLeftOut"
   | "unprovenWrites"
   | "committedElsewhere"
   | "writtenPaths"
   | "writtenRulesDue"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
-  const writtenPaths = pathList(parsed.writtenPaths, MAXIMUM_WRITTEN_PATHS);
-  const lastWrittenPaths = pathList(parsed.lastWrittenPaths, MAXIMUM_WRITTEN_PATHS);
-  const governingToldPaths = pathList(parsed.governingToldPaths, MAXIMUM_GOVERNING_TOLD_PATHS);
+  const writtenPaths = textList(parsed.writtenPaths, MAXIMUM_WRITTEN_PATHS);
+  const lastWrittenPaths = textList(parsed.lastWrittenPaths, MAXIMUM_WRITTEN_PATHS);
+  const governingToldPaths = textList(parsed.governingToldPaths, MAXIMUM_GOVERNING_TOLD_PATHS);
+  const rulesLeftOut = textList(parsed.rulesLeftOut, MAXIMUM_RULES_LEFT_OUT);
   return {
     ...(typeof baseline?.deliverySetDigest === "string" && Number.isSafeInteger(baseline.version)
       ? {
@@ -160,6 +164,7 @@ function enforcementFields(
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
     ...(lastWrittenPaths.length > 0 ? { lastWrittenPaths } : {}),
     ...(governingToldPaths.length > 0 ? { governingToldPaths } : {}),
+    ...(rulesLeftOut.length > 0 ? { rulesLeftOut } : {}),
     ...(Number.isSafeInteger(parsed.governingLeftOutCount) &&
     (parsed.governingLeftOutCount as number) > 0
       ? { governingLeftOutCount: parsed.governingLeftOutCount as number }
