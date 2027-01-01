@@ -7,7 +7,7 @@ Amends: [ADR-0706](../../repository/source-intake/0706-share-one-repository-scan
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (`lervo knowledge lint` uses the file-reading cache too)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (`lervo knowledge lint` takes its units from the source-unit cache too, not only a query)
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (`lervo knowledge lint` no longer extracts every source unit by default)
-Amended by: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (a lint no longer reads every document's text)
+Amended by: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (a lint no longer reads every document's text), [ADR-1206](following/1206-ask-git-only-what-no-earlier-document-check-was-answered.md) (a kept history also holds beside the kept commit)
 Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (`lervo terminal status`, a declaration, and the resident use the kept caches too)
 Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (a lint that keeps its readings follows the changes of a kept scan)
 Amended by: [ADR-1175](following/1175-judge-only-the-documents-that-changed-for-staleness.md) (a lint also keeps whether each document was stale by these histories)
@@ -45,7 +45,7 @@ Two caches join them in the same directory, under the same bounds:
 
 An uncommitted edit reads neither again, because both are answers about commits. `packages/repository-knowledge/src/lint-git-history.ts` joins them to one lint.
 
-This gives the answer a full read would give. For a commit that left the asked paths as one of its parents has them, Git follows only that parent, and it takes the first such parent. So when the kept commit is on the first-parent line of the new one, and no commit on that line since then changed a path of the group, the group's history is the same (`packages/repository-knowledge/src/first-parent-changes.ts`). After a reset, a switch to an unrelated line, or more than 512 commits, the histories are read whole and kept anew.
+This gives the answer a full read would give. For a commit that left the asked paths as one of its parents has them, Git follows only that parent, and it takes the first such parent. So when the kept commit is on the first-parent line of the new one, and no commit on that line since then changed a path of the group, the group's history is the same (`packages/repository-knowledge/src/first-parent-changes.ts`). When the two commits stand beside each other on one line, the paths that either side changed are read again ([ADR-1206](following/1206-ask-git-only-what-no-earlier-document-check-was-answered.md)). After a switch to an unrelated line, or more than 512 commits, the histories are read whole and kept anew.
 
 ### A history that could have been cut while it was read is not kept
 

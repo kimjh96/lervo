@@ -16,7 +16,11 @@ import type { ManagedProviderRunPhase } from "./provider-run-phase.js";
 import type { ManagedStageTimingOptions } from "./stage-observation.js";
 import type { ManagedProviderInteractionLimits } from "./provider-interaction-limits.js";
 import type { ManagedContextRunOptions, ManagedPrepareContextInput } from "./types.js";
-import type { CaptureRepositorySnapshot, RepositorySnapshotPolicy } from "./repository-snapshot.js";
+import type {
+  CaptureRepositorySnapshot,
+  RepositorySnapshot,
+  RepositorySnapshotPolicy,
+} from "./repository-snapshot.js";
 
 export type {
   ManagedProjectVerification,
@@ -206,6 +210,8 @@ export interface ManagedProjectVerifier {
     suite: VerificationSuite;
     repositoryRoot: string;
     repositoryRevision: string;
+    /** Git's entry in the capture that gave the revision, which does not hold it. */
+    gitEntry: RepositorySnapshot["gitEntry"];
     producedArtifact?: ManagedProviderResultArtifact;
     signal?: AbortSignal;
   }): Promise<ManagedProjectVerification>;

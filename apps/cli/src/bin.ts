@@ -4,7 +4,12 @@ import { enableCompileCache } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import type { CliIo } from "./types.js";
+import { enterWaitedCommandBand } from "./waited-command-band.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
+
+const argv = process.argv.slice(2);
+// Before anything else, because a restart does again what came before it (ADR-1208).
+enterWaitedCommandBand(argv);
 
 // pli_6867c925: every command is a new process, and compiling the bundled runtime was about a third
 // of a Git-hook gate's time. Node's compile cache keeps that work for the next process; V8 rejects
@@ -13,7 +18,6 @@ import { runWaitRunnerProcess } from "./work-wait-runner.js";
 // turns it off, and a cache that cannot be written leaves the command as it was.
 enableCompileCache();
 
-const argv = process.argv.slice(2);
 // pli_0a33418a: the runner of a run wait (ADR-0730) lives up to a day per wait, and no agent types
 // its command. It runs here, before the CLI loads, so a wait holds Node and the runner only.
 if (argv.length === 3 && argv[0] === "work" && argv[1] === "wait-runner") {

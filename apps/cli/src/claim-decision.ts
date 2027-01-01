@@ -5,7 +5,7 @@
 import {
   conversationLeaseCovers,
   conversationLeaseHolderWorkspaceIds,
-  listWorkspaces,
+  listLiveWorkspaces,
   readAssignment,
   readOrCreateClaimPathKey,
   recordConversationClaimRefusals,
@@ -14,6 +14,7 @@ import {
   type AssignmentPathRefusal,
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
+import { withProcessCostScope as step } from "@lervo/repository-knowledge";
 
 import { decideBranchClaim } from "./branch-claim.js";
 import {
@@ -156,9 +157,9 @@ async function widen(
   now: Date,
 ): Promise<ClaimDecision> {
   const { session } = request;
-  const storage = await openProjectStorage(session.repositoryRoot, {
-    busyTimeoutMs: CLAIM_STORE_BUSY_MS,
-  });
+  const storage = await step("open_store", () =>
+    openProjectStorage(session.repositoryRoot, { busyTimeoutMs: CLAIM_STORE_BUSY_MS }),
+  );
   // A widening whose event failed restores its bytes and reports only `deferred`; its cause, such
   // as a busy store, is the deferral's code.
   let eventFailure: unknown = null;
@@ -166,49 +167,61 @@ async function widen(
   try {
     // Below schema 16 no lease grows, and the conversation writes without claims.
     if (!conversationLeaseEventsWritable(storage)) return ALLOW;
-    const workspaces = await listWorkspaces(session.repositoryRoot);
-    // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
-    const heldChangeReviews = await reviewHeldChanges({
-      repositoryRoot: session.repositoryRoot,
-      claimantConversationId: session.workspaceId,
-      claimantAgentId: session.agentId,
-      paths,
-      deadline: request.deadline,
-      now,
-    });
+    // The records of workspaces not removed, read only to name a refusal's holders.
+    let listed: Promise<AgentWorkspace[]> | undefined;
+    const workspaces = () =>
+      (listed ??= step("workspaces", () => listLiveWorkspaces(session.repositoryRoot)));
+    const [heldChangeReviews, recordedRefusals, claimPathKey] = await Promise.all([
+      // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
+      step("held_changes", () =>
+        reviewHeldChanges({
+          repositoryRoot: session.repositoryRoot,
+          claimantConversationId: session.workspaceId,
+          claimantAgentId: session.agentId,
+          paths,
+          deadline: request.deadline,
+          now,
+        }),
+      ),
+      step("turn_refusals", () => requestTurnRefusals(request)),
+      readOrCreateClaimPathKey(session.repositoryRoot),
+    ]);
     // Other conversations' changed paths are read under the scheduler lock. A lead whose lease
     // expired, or which another of its sessions holds, reacquires it there (`lease_regenerated`).
-    const result = await widenConversationLease({
-      repositoryRoot: session.repositoryRoot,
-      assignmentId: session.assignmentId,
-      agentId: session.agentId,
-      sessionId,
-      paths,
-      mode: "request",
-      detection: detectionOf(request),
-      claimantWorkspaceId: session.workspaceId,
-      heldChangeReviews,
-      regenerate: true,
-      leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
-      recordedRefusals: await requestTurnRefusals(request),
-      claimPathKey: await readOrCreateClaimPathKey(session.repositoryRoot),
-      recordEvent: (event) => {
-        try {
-          return recordEvent(event);
-        } catch (error) {
-          eventFailure = error;
-          throw error;
-        }
-      },
-      signal: request.signal,
-      beforeLock: guardBeforeLock(request),
-      now,
-    });
+    const result = await step("lease", () =>
+      widenConversationLease({
+        repositoryRoot: session.repositoryRoot,
+        assignmentId: session.assignmentId,
+        agentId: session.agentId,
+        sessionId,
+        paths,
+        mode: "request",
+        detection: detectionOf(request),
+        claimantWorkspaceId: session.workspaceId,
+        heldChangeReviews,
+        regenerate: true,
+        readLeaseHolderWorkspaceIds: async () =>
+          conversationLeaseHolderWorkspaceIds(await workspaces()),
+        recordedRefusals,
+        claimPathKey,
+        recordEvent: (event) => {
+          try {
+            return recordEvent(event);
+          } catch (error) {
+            eventFailure = error;
+            throw error;
+          }
+        },
+        signal: request.signal,
+        beforeLock: guardBeforeLock(request),
+        now,
+      }),
+    );
     if (result.refusals.length !== 0)
       return denial(
         session.repositoryRoot,
         result.refusals,
-        workspaces,
+        await workspaces(),
         shellWordsOf(request.intent),
       );
     return result.status === "deferred" ? deferredBy(eventFailure) : ALLOW;
@@ -227,13 +240,19 @@ async function decide(request: ConversationClaimRequest, now: Date): Promise<Cla
       conversationId: session.workspaceId,
       agentId: session.agentId,
     };
-    const refused = await decideBranchClaim(claimant, branches, request.signal);
+    const refused = await step("branches", () =>
+      decideBranchClaim(claimant, branches, request.signal),
+    );
     if (refused !== null) return refused;
   }
-  const located = await locateClaimTargets(request.intent.targets, session.worktree);
+  const located = await step("targets", () =>
+    locateClaimTargets(request.intent.targets, session.worktree),
+  );
   if (located.otherCheckout.length !== 0) return refuseOtherCheckout(request, located, now);
   if (located.inside.length === 0) return ALLOW;
-  const assignment = await readAssignment(session.repositoryRoot, session.assignmentId);
+  const assignment = await step("assignment", () =>
+    readAssignment(session.repositoryRoot, session.assignmentId),
+  );
   // The lead's live lease keeps its writer session, whichever of the lead's sessions claims.
   const sessionId = claimWriterSessionId(session, assignment.lease, now);
   const covered = conversationLeaseCovers(assignment, {
@@ -243,7 +262,9 @@ async function decide(request: ConversationClaimRequest, now: Date): Promise<Cla
     now,
   });
   if (covered) return ALLOW;
-  const paths = await unignoredClaimPaths(session.worktree, located.inside);
+  const paths = await step("ignored_paths", () =>
+    unignoredClaimPaths(session.worktree, located.inside),
+  );
   if (paths.length === 0) return ALLOW;
   return widen(request, sessionId, paths, now);
 }

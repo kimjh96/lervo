@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_601321caa617b50434b7976b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say when an old provider transcript stays because Lervo could not read which processes run, instead of calling it a failed removal."

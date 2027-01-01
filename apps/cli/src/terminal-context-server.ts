@@ -25,9 +25,9 @@ import {
   type TerminalContextServing,
 } from "./terminal-context-serving.js";
 import {
-  terminalContextWaitingPrompts,
+  terminalContextWaitingHooks,
   type TerminalContextArrival,
-} from "./terminal-context-waiting-prompts.js";
+} from "./terminal-context-waiting-hooks.js";
 import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
@@ -116,8 +116,8 @@ function readRequestLine(
 /**
  * Listens on `socketPath`, checks each request, and serves one request at a time itself. With
  * `lanes`, a request that arrives while the server holds one goes to a free lane. With no slot
- * free, a prompt waits a moment for one, because declining it costs its turn the prepared context;
- * any other hook is declined at once and runs in its own process.
+ * free, a hook waits a moment for one, a prompt before the others; past it, the hook is declined
+ * and its client answers without this server.
  */
 export function startTerminalContextServer(
   input: {
@@ -192,7 +192,7 @@ export function startTerminalContextServer(
     return false;
   }
 
-  const waiting = terminalContextWaitingPrompts({
+  const waiting = terminalContextWaitingHooks({
     place,
     expired: ({ socket, request }) => declineBusy(socket, request.kind),
     now: input.now,
@@ -200,9 +200,7 @@ export function startTerminalContextServer(
   input.lanes?.onFree(waiting.slotFreed);
 
   function accept(arrival: TerminalContextArrival) {
-    if (place(arrival)) return;
-    if (arrival.request.kind === "prompt") waiting.wait(arrival);
-    else declineBusy(arrival.socket, arrival.request.kind);
+    if (!place(arrival)) waiting.wait(arrival);
   }
 
   function serve(socket: Socket) {

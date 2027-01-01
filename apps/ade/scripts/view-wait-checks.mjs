@@ -33,7 +33,10 @@ const GIVEN_UP_MS = 5_000;
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
 const APART = 0.02;
-/** Read past the rows' coming for the crossing and what follows it. */
+/**
+ * Read on until what left is gone and nothing shown has changed for this long, so that a busy page,
+ * which crosses late, is read to its end too.
+ */
 const FOLLOWED_MS = 500;
 /** Picked again as the words leave, and slow again: by when its words come, two copies stand. */
 const AGAIN_AS_WORDS_LEAVE = [{ readyMs: 700, nextMs: 760 }, { readyMs: 600 }];
@@ -89,6 +92,8 @@ const followChanges = (page, theme, steps) =>
         let ready = false;
         let began = start;
         let ended = null;
+        let drawn = "";
+        let changed = start;
         const bring = () => {
           if (steps[step].fails === true) globalThis.__mainArea.failChange();
           else globalThis.__mainArea.deliver(count + step);
@@ -105,14 +110,20 @@ const followChanges = (page, theme, steps) =>
           if (nextMs !== undefined) setTimeout(next, nextMs);
         };
         const frame = () => {
+          const now = performance.now();
           const shown = read();
-          frames.push({ at: Math.round(performance.now() - start), step, ready, ...shown });
+          if (JSON.stringify(shown) !== drawn) {
+            drawn = JSON.stringify(shown);
+            changed = now;
+          }
+          frames.push({ at: Math.round(now - start), step, ready, ...shown });
           const { readyBelow, readyWords, nextBelow } = steps[step];
           const given =
             (readyBelow ?? readyWords) !== undefined && performance.now() - began > patience;
           if (!ready && (shown.old < readyBelow || shown.words >= readyWords || given)) bring();
           else if (nextBelow !== undefined && shown.old < nextBelow) next();
-          if (ended !== null && performance.now() - ended > follows) done(frames);
+          const rested = shown.old === 0 && now - Math.max(ended, changed) > follows;
+          if (ended !== null && (rested || now - ended > patience)) done(frames);
           else requestAnimationFrame(frame);
         };
         next();

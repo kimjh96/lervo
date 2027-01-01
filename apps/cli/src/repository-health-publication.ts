@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { chmodSync, renameSync } from "node:fs";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import { renameSync } from "node:fs";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 import type { DatabaseSync } from "node:sqlite";
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
 import { MAXIMUM_HEALTH_FILE_BYTES, REPOSITORY_HEALTH_PATH } from "./repository-health-reader.js";
@@ -30,7 +34,7 @@ async function generationTransaction<T>(root: string, run: (db: DatabaseSync) =>
   if (stats && (!stats.isFile() || stats.isSymbolicLink()))
     throw new Error("Unsafe health generation file.");
   const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  chmodSync(path, 0o600);
+  restrictSqliteFileToOwner(path);
   try {
     db.exec(
       "BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS generation (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL)",
