@@ -7,16 +7,21 @@ import {
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
 import {
+  keepAppendFiles,
   keepSessionRecords,
+  withKeptAppendFiles,
   withKeptSessionRecords,
+  type AppendFileKeeper,
   type SessionRecordKeeper,
 } from "@lervo/repository-knowledge-runtime";
 
-/** What a process that serves many hooks holds open from one hook to the next (ADR-1212, 1217). */
+/** What a process that serves many hooks holds open from one hook to the next (ADR-1212, 1217, 1220). */
 export interface KeptHookStores {
   readonly knowledge: KnowledgeStoreKeeper;
   /** The state of sessions: what was delivered, and what was sent back. */
   readonly records: SessionRecordKeeper;
+  /** The logs that hooks add lines to. */
+  readonly logs: AppendFileKeeper;
   /** Closes them, a knowledge store once its last use has ended. */
   close(): Promise<void>;
 }
@@ -24,11 +29,14 @@ export interface KeptHookStores {
 export function keepHookStores(): KeptHookStores {
   const knowledge = keepKnowledgeStores();
   const records = keepSessionRecords();
+  const logs = keepAppendFiles();
   return {
     knowledge,
     records,
+    logs,
     close: async () => {
       records.close();
+      logs.close();
       await knowledge.close();
     },
   };
@@ -42,7 +50,9 @@ const keeperOfRun = new AsyncLocalStorage<KnowledgeStoreKeeper>();
  * many hooks has them; a hook in a process of its own opens and closes each store.
  */
 export function withKeptHookStores<T>(kept: KeptHookStores, run: () => T): T {
-  return withKeptSessionRecords(kept.records, () => keeperOfRun.run(kept.knowledge, run));
+  return withKeptSessionRecords(kept.records, () =>
+    withKeptAppendFiles(kept.logs, () => keeperOfRun.run(kept.knowledge, run)),
+  );
 }
 
 /** Opens the knowledge store for a hook; the caller closes it in either case. */

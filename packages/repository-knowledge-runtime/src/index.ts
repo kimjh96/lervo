@@ -357,6 +357,7 @@ export {
   type RuleSendBackTurnPart,
   undeliveredRuleIds,
 } from "./owner-rule-send-back-record.js";
+export { keepAppendFiles, withKeptAppendFiles, type AppendFileKeeper } from "./kept-append-file.js";
 export {
   keepSessionRecords,
   SESSION_RECORD_DATABASE_SUFFIX,

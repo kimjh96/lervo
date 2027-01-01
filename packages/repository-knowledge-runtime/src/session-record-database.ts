@@ -2,7 +2,7 @@
 // times a minute. A file replaced for each change is an event for the file event service of macOS
 // at every close; a database that a serving process keeps open writes its log and closes nothing.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { renameSync, rmSync, statSync } from "node:fs";
+import { renameSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -13,6 +13,8 @@ import {
   openSqliteDatabase,
   restrictSqliteFileToOwner,
 } from "@lervo/sqlite-connection";
+
+import { fileAt, keepOpenFiles, type OpenFile, type OpenFileKeeper } from "./kept-open-files.js";
 
 /** One kept text. `changedAt` is milliseconds since the epoch. */
 export interface SessionRecordRow {
@@ -67,16 +69,9 @@ CREATE INDEX records_by_change ON records (kind, changed_at);
 PRAGMA user_version = ${MADE};`;
 const COLUMNS = "name, kind, changed_at AS changedAt, content";
 
-interface OpenDatabase {
+interface OpenDatabase extends OpenFile {
   readonly connection: DatabaseSync;
-  /** The file that was opened; another may stand at the path since. */
-  readonly file: string;
 }
-
-const fileAt = (path: string): string | null => {
-  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return found === undefined ? null : `${found.dev}:${found.ino}`;
-};
 
 function recordsOf(connection: DatabaseSync): SessionRecords {
   const rows = (sql: string, ...values: (string | number)[]) =>
@@ -167,43 +162,14 @@ function moveAside(path: string, unusable: string | null): void {
 }
 
 /** The databases a serving process holds open from one use to the next. */
-export interface SessionRecordKeeper {
-  /** The open database at a path, or what `start` opens; kept until it is given back. */
-  hold(path: string, start: () => OpenDatabase): OpenDatabase;
-  close(): void;
-}
+export type SessionRecordKeeper = OpenFileKeeper<OpenDatabase>;
 
 /** Databases held at once: two for each of four projects. */
 const MAXIMUM_HELD = 8;
 
-/**
- * Holds databases open for a process that serves many hooks. A use is synchronous, so none is ever
- * in use when it is closed here. A database whose file was replaced or removed is opened anew.
- */
-export function keepSessionRecords(): SessionRecordKeeper {
-  /** In the order of their last use, the longest ago first. */
-  const held = new Map<string, OpenDatabase>();
-  const drop = (path: string) => {
-    const found = held.get(path);
-    held.delete(path);
-    found?.connection.close();
-  };
-  return {
-    hold: (path, start) => {
-      const found = held.get(path);
-      if (found !== undefined && found.file !== fileAt(path)) drop(path);
-      const database = held.get(path) ?? start();
-      held.delete(path);
-      held.set(path, database);
-      for (const oldest of held.keys()) {
-        if (held.size <= MAXIMUM_HELD) break;
-        drop(oldest);
-      }
-      return database;
-    },
-    close: () => [...held.keys()].forEach(drop),
-  };
-}
+/** Holds databases open for a process that serves many hooks; each use is synchronous. */
+export const keepSessionRecords = (): SessionRecordKeeper =>
+  keepOpenFiles<OpenDatabase>(MAXIMUM_HELD, ({ connection }) => connection.close());
 
 const keeperOfRun = new AsyncLocalStorage<SessionRecordKeeper>();
 
