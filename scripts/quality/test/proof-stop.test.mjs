@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { judgesTests } from "../lib/ci-test-selection.mjs";
-import { gitPort } from "../lib/main-red-marker.mjs";
+import { MAIN_RED_REF } from "../lib/main-guard.mjs";
+import { gitPort, writeMainRed } from "../lib/main-red-marker.mjs";
 import { proofsFoundWrong, STOPPED_BY } from "../lib/proof-finding.mjs";
 import {
   endProofStop,
@@ -51,6 +52,15 @@ const found = (commit, run, ...files) => ({
   missed: missed(...files),
   commit,
   run,
+});
+/** The mark of a `main` that is red at `commit`. */
+const redAt = (commit) => ({
+  schemaVersion: 1,
+  redCommit: commit,
+  lastRedCommit: commit,
+  failedJobs: [],
+  failedFiles: [B],
+  selectFull: false,
 });
 
 describe("the stop of every proof (ADR-1215)", () => {
@@ -142,6 +152,27 @@ describe("the stop of every proof (ADR-1215)", () => {
     expect(proofStopFor(git, commits[0])).toEqual({ detail: "proof_stop_unreadable", read: false });
     const write = () => stopProofs(git, { found: found(commits[0], 7, A), now: at(0) });
     expect(write).toThrow("proof_stop_unreadable");
+  });
+
+  it("stands from the mark of a red main alone, whatever the written stop says", () => {
+    const { git, run, commits } = repository("red", "repair", "later");
+    const owing = { ...redAt(commits[2]), unwrittenStop: found(commits[2], 9, B) };
+    const stands = { detail: "proof_missed 9", read: true };
+    const marked = writeMainRed(git, redAt(commits[2]), null);
+    expect(proofStopFor(git, commits[2])).toBe(null);
+    writeMainRed(git, owing, marked);
+    expect(proofStopFor(git, commits[2])).toEqual(stands);
+    stopProofs(git, { found: found(commits[0], 7, A), now: at(0) });
+    endProofStop(git, { commit: commits[1], mainRef: MAIN_REF });
+    expect(proofStopFor(git, commits[2])).toEqual(stands);
+    run("push", "--quiet", "--force", "origin", `${commits[0]}:${PROOF_STOP_REF}`);
+    expect(proofStopFor(git, commits[2])).toEqual(stands);
+  });
+
+  it("is unknown while the mark of a red main does not read", () => {
+    const { git, run, commits } = repository("red");
+    run("push", "--quiet", "origin", `${commits[0]}:${MAIN_RED_REF}`);
+    expect(proofStopFor(git, commits[0])).toEqual({ detail: "main_red_unreadable", read: false });
   });
 
   it("reads again after another guard wrote first", () => {

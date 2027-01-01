@@ -70,9 +70,9 @@ A miss in a run of every test on `main` stops all proofs ([ADR-1215](../decision
 | `proof_missed`   | A file failed twice although a proof said that it still passes. This counts in `observe` too                        |
 | `proof_unjudged` | With the switch `on`, tests failed twice and the run does not say, or not completely, whether proofs stood for them |
 
-Every choice then names each file `proofs_stopped`, reads no set, and carries nothing on. The landing step closes a landing whose run left tests out (`proofs_stopped`), and its heads are checked again. While the stop does not read, every test runs, and such a landing waits (`proof_stop_unread`) for at most ten minutes after its check ended. Then it closes as well.
+Every choice then names each file `proofs_stopped`, reads no set, and carries nothing on. The landing step closes a landing whose run left tests out (`proofs_stopped`), and its heads are checked again. While the stop or the mark does not read, every test runs, and such a landing waits (`proof_stop_unread`) for at most ten minutes after its check ended. Then it closes as well.
 
-The guard writes the stop before the mark of the red `main`. A stop that it could not write stays in that mark as `unwrittenStop`, the guard's run fails, and the next guard writes it. Until then no pass clears the mark.
+The guard writes the stop before the mark of the red `main`. A stop that it could not write stays in that mark as `unwrittenStop`, the guard's run fails, and the next guard writes it. Until then it stands from the mark as it would from its ref: no run leaves a test out. A pass does not clear such a mark but is kept in it as `passedCommit`, and the guard that writes the stop clears it.
 
 `node scripts/quality/proof-stop.mjs` shows the stop. After the repair of the cause is on `main`, `node scripts/quality/proof-stop.mjs --repaired <commit>` ends it for the trees that hold that commit. It refuses a commit that is not on `main` (`proof_stop_repair_not_on_main`), and one that the run with the miss already held (`proof_stop_repair_too_old`).
 
@@ -90,7 +90,7 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 
 ## Code
 
-- `scripts/quality/lib/proof-finding.mjs`: what a failed run says of the proofs. `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
+- `scripts/quality/lib/proof-finding.mjs`: what a failed run says of the proofs. `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/main-guard-clear.mjs`: how a stop that is still owed and the mark that holds it end. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
 - `scripts/quality/ci-proof-set.mjs`, `scripts/quality/ci-proof-choose.mjs`, and `scripts/quality/ci-proof-misses.mjs`: the three commands.
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
 - `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.

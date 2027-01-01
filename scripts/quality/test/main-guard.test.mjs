@@ -12,9 +12,11 @@ import {
   decideMainGuard,
   failedLedgerFiles,
   mergedPullRequest,
+  MAIN_RED_REF,
 } from "../lib/main-guard.mjs";
 import { awaitGuardedRun } from "../lib/main-guard-dispatch.mjs";
-import { runMainGuard, writeOwedStop } from "../lib/main-guard-run.mjs";
+import { settleOwedStop } from "../lib/main-guard-clear.mjs";
+import { runMainGuard } from "../lib/main-guard-run.mjs";
 import { PROOF_STOP_REF, readProofStop } from "../lib/proof-stop.mjs";
 import { deleteMainRed, gitPort, readMainRed, writeMainRed } from "../lib/main-red-marker.mjs";
 
@@ -451,6 +453,11 @@ const refusingStops = (work) => (args, input) => {
   return gitPort(work)(args, input);
 };
 
+const passingGh = () => fakeGh({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
+/** What every guard does at its end, the one on the schedule too. */
+const settle = (work, { git = gitPort(work), gh = passingGh().gh } = {}) =>
+  settleOwedStop({ git, gh, repository: "o/r", now });
+
 describe("main guard effects", () => {
   it("writes, reads, and deletes the marker on the remote under a lease", async () => {
     const { work, red } = await repository();
@@ -561,24 +568,58 @@ describe("main guard effects", () => {
     expect(marked.stopError.message).toBe("proof_stop_push_rejected");
     expect(readProofStop(git).status).toBe("none");
     expect(readMainRed(git).marker.unwrittenStop).toEqual(marked.wrongProofs);
-    expect(writeOwedStop({ git, now })).toEqual(marked.wrongProofs);
+    settle(work);
     expect(readProofStop(git).marker).toMatchObject(marked.wrongProofs);
     expect(readMainRed(git).marker).toMatchObject({ redCommit: red });
     expect(readMainRed(git).marker.unwrittenStop).toBe(undefined);
-    expect(writeOwedStop({ git, now })).toBe(null);
+    const settled = readMainRed(git);
+    settle(work);
+    expect(readMainRed(git)).toEqual(settled);
   });
 
-  it("does not clear the mark of a passing main before the stop in it is written", async () => {
+  it("clears the mark of a passing main once the stop in it is written, without another run", async () => {
     const { work, red } = await repository();
     const git = gitPort(work);
     guard(work, missGh().gh, failedTwiceAt(red), refusingStops(work));
-    const { gh } = fakeGh({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
+    const { gh, calls } = passingGh();
     const passed = { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" };
     expect(() => guard(work, gh, passed, refusingStops(work))).toThrow("proof_stop_push_rejected");
-    expect(readMainRed(git).marker.unwrittenStop.run).toBe(7);
-    expect(guard(work, gh, passed).action).toBe("clear");
-    expect(readMainRed(git).status).toBe("none");
+    expect(readMainRed(git).marker).toMatchObject({ passedCommit: red, unwrittenStop: { run: 7 } });
+    expect(() => settle(work, { git: refusingStops(work) })).toThrow("proof_stop_push_rejected");
+    expect(readMainRed(git).status).toBe("read");
+    settle(work, { gh });
     expect(readProofStop(git).marker).toMatchObject({ cause: "proof_missed", run: 7 });
+    expect(readMainRed(git).status).toBe("none");
+    expect(calls.find(([command, sub]) => command === "pr" && sub === "close")).toContain("1300");
+  });
+
+  it("clears a mark whose guard was cut off after it had written the stop", async () => {
+    const { work, red } = await repository();
+    const git = gitPort(work);
+    guard(work, missGh().gh, failedTwiceAt(red), refusingStops(work));
+    const passed = { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" };
+    const cut = (args, input) => {
+      if (args.includes(`:${MAIN_RED_REF}`)) throw new Error("cut off");
+      return git(args, input);
+    };
+    expect(() => guard(work, passingGh().gh, passed, cut)).toThrow("cut off");
+    expect(readMainRed(git).marker).toMatchObject({ passedCommit: red });
+    expect(readMainRed(git).marker.unwrittenStop).toBe(undefined);
+    settle(work);
+    expect(readMainRed(git).status).toBe("none");
+  });
+
+  it("keeps the mark when main failed again after the pass that waited for the stop", async () => {
+    const { work, red } = await repository();
+    const git = gitPort(work);
+    guard(work, missGh().gh, failedTwiceAt(red), refusingStops(work));
+    const passed = { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" };
+    expect(() => guard(work, passingGh().gh, passed, refusingStops(work))).toThrow();
+    guard(work, missGh().gh, { ...failedTwiceAt(red), RUN_ATTEMPT: "4" }, refusingStops(work));
+    expect(readMainRed(git).marker.passedCommit).toBe(undefined);
+    settle(work);
+    expect(readProofStop(git).status).toBe("read");
+    expect(readMainRed(git).marker).toMatchObject({ redCommit: red });
   });
 
   it("calls the proofs unjudged only while they decide", async () => {

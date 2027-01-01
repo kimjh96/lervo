@@ -21,9 +21,9 @@ import {
   failedLedgerFiles,
   FINAL_ATTEMPT,
 } from "./main-guard.mjs";
-import { probeBranch, probedEntry } from "./main-guard-search.mjs";
+import { clearAfterPass } from "./main-guard-clear.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
-import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import { contains, lostMarkerRace, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 import { proofsFoundWrong, STOPPED_BY } from "./proof-finding.mjs";
 import { stopProofs } from "./proof-stop.mjs";
 
@@ -188,29 +188,6 @@ export function selectionMiss(git, repositoryRoot, commit, files) {
   return files.some((file) => !selection.testUnits.some((unit) => file.startsWith(`${unit}/`)));
 }
 
-function clear({ git, gh, repository, read, commit }) {
-  deleteMainRed(git, read.commit);
-  // A search still pending has nothing left to find; its probe branch is only a ref.
-  const probed = read.marker.search && probedEntry(read.marker.search).commit;
-  if (probed) git(["push", "--quiet", "origin", `:refs/heads/${probeBranch(probed)}`]);
-  const revert = read.marker.revertPullRequest;
-  if (!Number.isSafeInteger(revert)) return;
-  const state = JSON.parse(
-    gh(["pr", "view", String(revert), "--repo", repository, "--json", "state"]),
-  ).state;
-  if (state === "OPEN")
-    gh([
-      "pr",
-      "close",
-      String(revert),
-      "--repo",
-      repository,
-      "--delete-branch",
-      "--comment",
-      `Main passed at ${commit}, which contains ${read.marker.redCommit}; the main guard closes this revert.`,
-    ]);
-}
-
 /** Whether `runId` is still the newest check of `main`. */
 function isNewestPush(gh, repository, runId) {
   return String(mainChecks(gh, repository, `branch=${MAIN_BRANCH}`)[0]?.id) === String(runId);
@@ -261,29 +238,6 @@ function observe({
     parentCommit: red ? git(["rev-parse", `${commit}^1`]).stdout.trim() : null,
     subject: git(["log", "-1", "--format=%s", commit]).stdout.trim(),
   };
-}
-
-/** Marker writes lease the marker they read; a lost race reads again and decides again. */
-const WRITE_ATTEMPTS = 3;
-const MARKER_REJECTED = "main_guard_marker_push_rejected";
-
-/**
- * Writes the stop that an earlier guard left in the marker because it could not, and takes it out
- * there. Returns the finding, or `null` when none was left. Cut off between the two, it does both again.
- */
-export function writeOwedStop({ git, now }) {
-  for (let write = 1; ; write += 1) {
-    const { marker, commit } = readMainRed(git);
-    if (marker?.unwrittenStop === undefined) return null;
-    const { unwrittenStop: found, ...rest } = marker;
-    stopProofs(git, { found, now });
-    try {
-      writeMainRed(git, rest, commit);
-      return found;
-    } catch (error) {
-      if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
-    }
-  }
 }
 
 /** The error of `act`, or `null`. */
@@ -358,16 +312,11 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       ]);
     }
     if (decision.action === "clear") {
-      // Without its mark nobody would know of the stop any more.
-      if (marker.unwrittenStop !== undefined) {
-        writeOwedStop({ git, now });
-        continue;
-      }
       try {
-        clear({ git, gh, repository, read, commit });
+        clearAfterPass({ git, gh, repository, read, commit, now });
       } catch (error) {
         // Another run changed the marker meanwhile: read it again and decide again.
-        if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
+        if (!lostMarkerRace(error, write)) throw error;
         continue;
       }
     }
@@ -377,7 +326,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     try {
       written = writeMainRed(git, decision.marker, read.status === "read" ? read.commit : null);
     } catch (error) {
-      if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
+      if (!lostMarkerRace(error, write)) throw error;
       continue;
     }
     const revert = decision.revert

@@ -3,6 +3,11 @@ import { spawnSync } from "node:child_process";
 import { MAIN_RED_FILE, MAIN_RED_REF, parseMainRed } from "./main-guard.mjs";
 import { readMarkerRef, writeMarkerRef } from "./marker-ref.mjs";
 
+/** The code of a push whose lease named a mark that another run changed meanwhile. */
+const REJECTED = "main_guard_marker_push_rejected";
+/** Marker writes lease the marker they read; a lost race reads again and decides again. */
+const WRITE_ATTEMPTS = 3;
+
 const MAIN_RED = { ref: MAIN_RED_REF, file: MAIN_RED_FILE, parse: parseMainRed };
 
 /**
@@ -61,7 +66,7 @@ export const writeMainRed = (git, marker, previous, remote) =>
       message: `main guard: ${marker.redCommit} is red`,
       previous,
       unwritable: "main_guard_marker_unwritable",
-      rejected: "main_guard_marker_push_rejected",
+      rejected: REJECTED,
     },
     remote,
   );
@@ -75,5 +80,9 @@ export function deleteMainRed(git, previous, remote = "origin") {
     remote,
     `:${MAIN_RED_REF}`,
   ]);
-  if (pushed.status !== 0) throw new Error("main_guard_marker_push_rejected");
+  if (pushed.status !== 0) throw new Error(REJECTED);
 }
+
+/** Whether `error` of the write number `attempt` is a lost race that may be tried again. */
+export const lostMarkerRace = (error, attempt) =>
+  error?.message === REJECTED && attempt < WRITE_ATTEMPTS;

@@ -1,7 +1,7 @@
 // The stop of every proof after a missed one (ADR-1183, decision 10; ADR-1215). A miss shows that the
 // records lack some kind of input, and no machine can tell which. So until a person has repaired the
 // cause, no older pass stands for any test.
-import { contains } from "./main-red-marker.mjs";
+import { contains, readMainRed } from "./main-red-marker.mjs";
 import { readMarkerRef, writeMarkerRef } from "./marker-ref.mjs";
 import { isFinding, joinFindings } from "./proof-finding.mjs";
 
@@ -46,17 +46,27 @@ const write = (git, stop, previous) =>
 const repairedIn = (git, { repairedBy }, revision) =>
   repairedBy !== null && contains(git, repairedBy, revision) === true;
 
+const standingFor = ({ cause, run }) => ({ detail: `${cause} ${run}`, read: true });
+
+/** The stop that only the mark of a red `main` holds, since the guard could not write it. */
+function owedStop(git) {
+  const { status, marker } = readMainRed(git);
+  if (status === "none") return null;
+  if (status !== "read") return { detail: "main_red_unreadable", read: false };
+  return marker.unwrittenStop === undefined ? null : standingFor(marker.unwrittenStop);
+}
+
 /**
  * What stands against the proofs of a run of `revision`: `null`, or `{ detail, read }`, a code and
- * whether the stop could be read.
+ * whether the stop could be read. A stop that is still to be written stands as a written one does.
  */
 export function proofStopFor(git, revision) {
   const { status, marker: stop } = readProofStop(git);
-  if (status === "none") return null;
-  if (status !== "read") return { detail: "proof_stop_unreadable", read: false };
-  return repairedIn(git, stop, revision)
-    ? null
-    : { detail: `${stop.cause} ${stop.run}`, read: true };
+  const standing = status === "read" && !repairedIn(git, stop, revision);
+  if (standing) return standingFor(stop);
+  const owed = owedStop(git);
+  if (owed?.read) return owed;
+  return status === "unreadable" ? { detail: "proof_stop_unreadable", read: false } : owed;
 }
 
 /** The stop after `found`; one that already stands for its commit keeps its time and its run. */

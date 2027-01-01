@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { awaitGuardedRun } from "./lib/main-guard-dispatch.mjs";
-import { ghPort, runMainGuard, writeOwedStop } from "./lib/main-guard-run.mjs";
+import { settleOwedStop } from "./lib/main-guard-clear.mjs";
+import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
 import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
@@ -59,10 +60,10 @@ function reportUnwrittenStop(error) {
   process.exitCode = 1;
 }
 
-/** Writes a stop that an earlier guard could not; the search goes on either way. */
-function writeOwed() {
+/** Settles a stop that an earlier guard could not write; the search goes on either way. */
+function settleOwed() {
   try {
-    writeOwedStop({ git, now: new Date() });
+    settleOwedStop({ git, gh, repository, now: new Date() });
   } catch (error) {
     reportUnwrittenStop(error);
   }
@@ -110,5 +111,5 @@ if (guardsPush) {
       startSearchBelow({ git, gh, repository, now: new Date() }, action.search.commit),
     );
 }
-writeOwed();
+settleOwed();
 search();

@@ -36,7 +36,8 @@ export function parseMainRed(text) {
     !Array.isArray(value.failedJobs) ||
     !value.failedJobs.every((job) => typeof job === "string") ||
     !validSearch(value.search) ||
-    !(value.unwrittenStop === undefined || isFinding(value.unwrittenStop))
+    !(value.unwrittenStop === undefined || isFinding(value.unwrittenStop)) ||
+    !(value.passedCommit === undefined || COMMIT.test(value.passedCommit))
   )
     return null;
   return {
@@ -189,16 +190,19 @@ function mark({
     ...(stop === undefined ? {} : { unwrittenStop: stop }),
   };
   // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
-  if (marker !== null && containsRed)
+  if (marker !== null && containsRed) {
+    // A pass that waited for the stop (ADR-1215) says nothing about a run that failed after it.
+    const { passedCommit: _, ...standing } = marker;
     return {
       action: "mark",
       cause,
       marker: {
-        ...marker,
+        ...standing,
         ...bounded,
         lastRedCommit: containsLastRed ? commit : marker.lastRedCommit,
       },
     };
+  }
   const pullRequest = mergedPullRequest(subject);
   const next = {
     schemaVersion: 1,
