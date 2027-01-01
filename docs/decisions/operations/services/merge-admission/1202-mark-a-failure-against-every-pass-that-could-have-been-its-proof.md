@@ -34,7 +34,7 @@ Step 3 of ADR-1183 asks, in shadow, whether proofs by functions would have run e
 
 - A failure costs about three trees with an install, a build, and three runs each, instead of one tree and one run. At most 16 trees run in one sweep, two at a time, and the rest wait for the next.
 - A tree that GitHub no longer has, or that lacks the recorder, leaves the mark unknown. The first days hold many of these, because every tree from before this change lacks it.
-- The recorder makes the whole runs of `main` slower. It stops when an earlier one still tests.
+- The recorder makes the whole runs of `main` slower. Fourteen small test files, run six times with it and six times without in alternation on a Mac under load, took 483 instead of 345 seconds: 40% more, mostly while modules load. ADR-1183 expected up to a third. What it costs on GitHub's runners is not measured yet. Recording stops when an earlier run of `main` still tests.
 
 ## Limits
 

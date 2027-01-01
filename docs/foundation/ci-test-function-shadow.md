@@ -9,14 +9,14 @@ This page specifies step 3 of [ADR-1183](../decisions/operations/services/merge-
 
 ## The function record
 
-**When.** The plan asks for it in `recordFunctions`, only for a run on `main` that runs every test. The tests then run with `LERVO_CI_TEST_FUNCTIONS=on`. Setting the repository variable of that name to `off` stops the record and the sweeps.
+**When.** The plan, `scripts/quality/ci-plan.mjs`, asks for it in `recordFunctions`, only for a run on `main` that runs every test. The tests then run with `LERVO_CI_TEST_FUNCTIONS=on`. Setting the repository variable of that name to `off` stops the record and the sweeps.
 
 | Code of the plan             | Meaning                                                                                                   |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `ci_proof_recording_stopped` | An earlier run of `main` still tests. Recording slows the tests, and the runs would fall further behind.  |
 | `ci_proof_recording_unread`  | GitHub did not say whether one does. This run records nothing. The plan goes on, and so does every check. |
 
-**How.** A Vitest setup file, `ci-proof-recorder.mjs`, asks V8 which functions ran, in the process of each test file. It comes before every other setup file, so its last hook runs after theirs. It needs the test input ledger beside it (ADR-0565), which names everything else the file used. A test file without a record is unknown, never unchanged:
+**How.** A Vitest setup file, `scripts/quality/lib/ci-proof-recorder.mjs`, asks V8 which functions ran, in the process of each test file. It comes before every other setup file, so its last hook runs after theirs. It needs the test input ledger beside it (ADR-0565), which names everything else the file used. A test file without a record is unknown, never unchanged:
 
 | Code in the log               | Meaning                                                                        |
 | ----------------------------- | ------------------------------------------------------------------------------ |
@@ -41,7 +41,7 @@ The ledger gains two fields for each file. `failures` holds, for at most 32 fail
 
 ## When a proof ends
 
-`ci-proof-comparison.mjs` compares a passed file's record with another tree. Each difference has a reason; no reason means that the proof holds.
+`scripts/quality/lib/ci-proof-comparison.mjs` compares a passed file's record with another tree. Each difference has a reason; no reason means that the proof holds.
 
 | Reason                                             | The other tree                                                                                                     |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -97,7 +97,7 @@ It leaves the artifact `lervo-ci-proof-shadow` for 90 days. `report.md` is the s
 
 A Git or GitHub failure that is none of these ends the sweep as failed. So does a record or a state of another contract (`ci_proof_record_contract`, `ci_proof_shadow_contract`) or a list of runs longer than GitHub gives (`ci_proof_runs_too_many`). The next one starts from the last state that was published, so nothing is counted from a half-read sweep.
 
-**Settling.** An entry is `"<run>.<attempt>:<file>": { "verdict": "repaired" or "unsteady", "why": "…" }` below `settled`. `countFrom` is the time the count starts from; a miss moves it to the repair of its cause.
+**Settling.** An entry of `scripts/quality/ci-proof-settlements.json` is `"<run>.<attempt>:<file>": { "verdict": "repaired" or "unsteady", "why": "…" }` below `settled`. `countFrom` is the time the count starts from; a miss moves it to the repair of its cause.
 
 ## Known limits
 

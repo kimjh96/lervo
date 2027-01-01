@@ -162,7 +162,7 @@ describe("finding a failure and the passes before it (ADR-1183, step 3)", () => 
   });
 
   it("takes a later pass of the same branch as the repair, but not one of the same tree", async () => {
-    const { start, first, firstAgain } = history.commits;
+    const { start, main, first, firstAgain } = history.commits;
     const { finder, runs } = finderOf(
       { branch: "noel/first", head: first, commit: merged(start, first), results: failed },
       { branch: "noel/first", head: first, commit: merged(start, first), results: passed },
@@ -170,6 +170,13 @@ describe("finding a failure and the passes before it (ADR-1183, step 3)", () => 
         branch: "noel/first",
         head: firstAgain,
         commit: merged(start, firstAgain),
+        results: passed,
+      },
+      // The first pass repaired it; this later one says nothing more.
+      {
+        branch: "noel/first",
+        head: firstAgain,
+        commit: merged(main, firstAgain),
         results: passed,
       },
     );
