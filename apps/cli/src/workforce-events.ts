@@ -5,9 +5,12 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 export function recordWorkforceEvent(storage: ProjectStorage, event: WorkforceEvent): void {
-  const identity = randomUUID().replaceAll("-", "");
+  const identity = event.identity ?? randomUUID().replaceAll("-", "");
+  const eventId = `evt_${identity}`;
+  // An event handed over again was recorded before the process that recorded it ended.
+  if (event.identity !== undefined && storage.events.get(eventId) !== null) return;
   storage.events.append({
-    eventId: `evt_${identity}`,
+    eventId,
     projectId: storage.manifest.projectId,
     runId: `run_${identity}`,
     sessionId: `ses_${identity}`,

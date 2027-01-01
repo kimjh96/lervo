@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eef8704aac608583b805ec82"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A normalization answer that a stopped write cut off is replaced by the next one, so its document is not asked about every time."

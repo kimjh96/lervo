@@ -2,6 +2,7 @@
 // area harness (Lervo ADE rooms, "The person's own message"). The message keeps its row, at the end and
 // with the reader above it, and no row in view moves. Sorted by its time instead, it went up over that
 // line in one frame at the end, and above the end its row left after 30 s (pli_c43b67e2, pli_960b73cd).
+// With the copy more than 30 s away the message left the conversation until it came (pli_6f89f452).
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -86,8 +87,8 @@ export const ownMessageChecks = (theme, open) =>
       if (above > 0) await page.mouse.wheel(0, -above);
       await settle(page);
       const told = `${theme}, ${where}`;
+      stood(`${told}, as its copy keeps it waiting`, await follow(page, "lapseSends"));
       stood(`${told}, as the copy comes`, await follow(page, "arrive", "message", SENT_AT));
-      stood(`${told}, as the wait for it ends`, await follow(page, "lapseSends"));
       await page.evaluate((at) => globalThis.__mainArea.arrive("reply", at), ANSWERED_AT);
       await page.locator('[role="log"]').focus();
       await page.keyboard.press("End");

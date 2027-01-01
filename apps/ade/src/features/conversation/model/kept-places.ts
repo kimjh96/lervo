@@ -43,6 +43,8 @@ interface OrderedRows {
 
 const NO_COPIES: ReadonlyMap<string, string> = new Map();
 const NO_KEYS: ReadonlySet<string> = new Set();
+/** The end of a list that showed replies on their way and no line yet. */
+const BEFORE_ALL: Place = { at: -Infinity, step: 0 };
 /** How many lines keep a place that is not their time's, the newest of them. */
 const KEPT = 500;
 
@@ -68,6 +70,8 @@ export class KeptPlaces {
   private readonly sent = new Map<string, Place>();
   /** The place of each other line that does not stand by its time, by its row's name. */
   private readonly kept = new Map<string, Place>();
+  /** The replies whose own row the list last showed, by key. */
+  private stood: ReadonlySet<string> = NO_KEYS;
   /** The rows the list last held, by name. */
   private listed: ReadonlySet<string> = NO_KEYS;
   /** The place of the last line the list held, or null before it held one. */
@@ -105,10 +109,11 @@ export class KeptPlaces {
             keys,
           );
     // A line that comes in the same commit goes in over the message, which stands at the very end.
-    this.hold(shows && this.end !== null ? next(this.end) : undefined, rows, found);
-    const standing = shows
-      ? outgoingRows(replies, found).filter(({ itemId }) => this.sent.has(itemId))
-      : [];
+    const end = this.end ?? (this.stood.size > 0 ? BEFORE_ALL : null);
+    this.hold(shows && end !== null ? next(end) : undefined, rows, found);
+    const pending = shows ? outgoingRows(replies, found) : [];
+    this.stood = pending.length === 0 ? NO_KEYS : new Set(pending.map(({ itemId }) => itemId));
+    const standing = pending.filter(({ itemId }) => this.sent.has(itemId));
     const sentPlace = (itemId: string) => {
       const shown = copies.get(itemId) ?? itemId;
       const key = found.get(shown) ?? keys.get(shown);
@@ -142,6 +147,8 @@ export class KeptPlaces {
    * Gives each reply whose copy just came its place: by its time, but after `end`, where its row
    * stood. A reply sent before it, whose copy is still to come, stood over it and stays there. Where
    * the list shows history, and so no reply on its way, there is no `end`: the copy keeps its time.
+   * So does one that a page brings while no row stood for it: the reply was history until that page
+   * (`passedReplies`), and is again.
    */
   private hold(
     end: Place | undefined,
@@ -149,17 +156,17 @@ export class KeptPlaces {
     found: ReadonlyMap<string, string>,
   ): void {
     if (found.size === 0) return;
-    const stamped = new Map(
-      rows.flatMap(({ item }) => {
-        const key = found.get(item.itemId);
-        return key === undefined ? [] : [[key, next(timeOf(item))] as const];
-      }),
-    );
-    if (end === undefined) {
-      for (const [key, place] of stamped) this.sent.set(key, this.sent.get(key) ?? place);
-      return;
+    const { replies, cameLive } = this.coming;
+    const stamped = new Map<string, Place>();
+    for (const { item } of rows) {
+      const key = found.get(item.itemId);
+      if (key === undefined) continue;
+      const place = next(timeOf(item));
+      const history = end === undefined || !(this.stood.has(key) || cameLive(item.itemId));
+      if (history) this.sent.set(key, this.sent.get(key) ?? place);
+      else stamped.set(key, place);
     }
-    const { replies } = this.coming;
+    if (end === undefined || stamped.size === 0) return;
     const last = replies.findLastIndex(({ key }) => stamped.has(key));
     let after = end;
     for (const { key, landed } of replies.slice(0, last + 1)) {

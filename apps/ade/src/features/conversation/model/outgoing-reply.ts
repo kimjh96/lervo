@@ -45,6 +45,8 @@ export interface OutgoingReply {
   readonly unkept: boolean;
   /** When it left the card, which no other of the conversation's replies on their way shares. */
   readonly sentAtMs: number;
+  /** By when its agents, or some of them, had it: no copy of it is stamped later. Null before. */
+  readonly reachedAtMs: number | null;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
   readonly held: boolean;
   /**
@@ -130,6 +132,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     unkept: false,
     card: cardOf(held.text, []),
     held: true,
+    reachedAtMs: null,
     goesOn: false,
     stage: "waiting",
     cause: null,

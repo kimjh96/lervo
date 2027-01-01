@@ -5,16 +5,11 @@ import {
   NOTHING_LANDED,
   type WorkLanded,
   type WorkLedger,
-  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 import { deliveredTextDigest } from "./room-envelope.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
-import { approvedCommitsOf } from "./work-landed.js";
-
-/** The commits the results among these records name. */
-export const resultCommits = (records: readonly WorkRecord[]): (string | null)[] =>
-  records.map(({ result }) => result?.commit ?? null);
+import { resultsAsked } from "./work-landed.js";
 
 /** What the merge commits of these records' results landed, as the repository's Git says. */
 export async function landedOf(
@@ -24,8 +19,7 @@ export async function landedOf(
 ): Promise<WorkLanded> {
   if (itemIds.length === 0) return NOTHING_LANDED;
   const ledger = await ports.ledger(root);
-  const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
-  return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;
+  return (await ports.landed(root, resultsAsked(ledger, itemIds))).landed;
 }
 
 /**

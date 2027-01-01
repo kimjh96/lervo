@@ -60,12 +60,13 @@ const before = async (
   approved: string[],
   kept: LandedKept = new LandedJudgments(new DefaultBranchAnswers()),
 ) => {
-  const read = (await landedBy(root, [result], approved, kept)).landed.before.get(result) ?? [];
+  const read =
+    (await landedBy(root, [{ commit: result, approved }], kept)).landed.before.get(result) ?? [];
   // `lervo work done` keeps no answers, and must say what a look says.
   if (git.fails === null)
-    expect((await landedBy(root, [result], approved)).landed.before.get(result) ?? []).toEqual(
-      read,
-    );
+    expect(
+      (await landedBy(root, [{ commit: result, approved }])).landed.before.get(result) ?? [],
+    ).toEqual(read);
   return read;
 };
 
@@ -99,7 +100,7 @@ describe("an approved commit that had landed before the result (pli_66fd2b3d)", 
     const merge = await land();
     await commitIn(root, "later");
     for (const result of [second, merge]) {
-      const { landed } = await landedBy(root, [result], [first]);
+      const { landed } = await landedBy(root, [{ commit: result, approved: [first] }]);
       expect(landed.before.get(result)).toEqual([first]);
       expect(landed.covering.get(result) ?? []).not.toContain(first);
     }
@@ -255,7 +256,7 @@ describe("an approved commit that had landed before the result (pli_66fd2b3d)", 
     const kept: LandedKept = new LandedJudgments(new DefaultBranchAnswers());
     expect(await before(merge, [first], kept)).toEqual([first]);
     git.asked.length = 0;
-    await landedBy(root, [merge], [first], kept);
+    await landedBy(root, [{ commit: merge, approved: [first] }], kept);
     expect(git.asked.map(([name]) => name)).toEqual(["for-each-ref"]);
   });
 });
