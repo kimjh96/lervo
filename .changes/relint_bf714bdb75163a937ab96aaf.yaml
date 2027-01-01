@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bf714bdb75163a937ab96aaf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After an edit of code alone, Lervo keeps the recorded inspection of a repository's knowledge instead of running it again."

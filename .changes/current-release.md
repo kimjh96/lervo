@@ -1,12 +1,13 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.14" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.15" schema="1" -->
 
 ## What's changed
 
-- A verification of a run now refuses a checkout whose Git file changed after the run ended, before it starts a command.
-- A write to a file no conversation holds is allowed sooner. Lervo no longer opens the records of removed workspaces before it, and looks up who holds the file only when it refuses a write.
-- Lervo writes its own files less often: it leaves a file alone when nothing in it changed and keeps busy ones open, so macOS's file event service has less to handle.
+- A knowledge query after stored knowledge or the document layout changed judges its concepts again from the scan it kept, and no longer scans the whole repository. A first query that read a file just written keeps its work too, so the next one follows it.
+- After an edit of code alone, Lervo keeps the recorded inspection of a repository's knowledge instead of running it again.
+- Document upkeep goes on to its work after it applied a layout plan, writes no plan an agent declined, and shows an old count of waiting documents as the last count.
+- Hooks keep what each session was given and what is sent back to it in two small databases that stay open, so macOS reports far fewer file changes.
 - Lervo's background services start again however their process ended, and one agent is told when one stays off.
-- Let tool hooks and Stop hooks wait up to 350 ms for a context server slot, as prompts do, so fewer start cold in their own process
-- On a busy Mac, the lervo commands an agent runs most, such as work list and agent memory recall, no longer wait behind the checks and builds of the host. In a built CLI the p95 of recall went from 954 ms to 228 ms at a load of 30 to 37 on 10 cores.
-- Say when an old provider transcript stays because Lervo could not read which processes run, instead of calling it a failed removal.
-- The background document check goes on where the last one stopped: a moved base no longer makes it read Git's histories whole, it asks Git only what no earlier check was answered, and a check whose turn is over gives way between its questions.
+- The check of what an agent's memory rests on looks up only the work records the memory names, so a pass no longer reads every record while the knowledge service waits.
+- The process that serves hooks keeps the daily log of judgment calls open, so each line no longer causes a file event of its own
+- The processes that serve hooks keep the knowledge stores they use open, and an open event store keeps the pipes it pings, so recording a delivery makes fewer file events on macOS.
+- Tidying build output no longer skips what was installed in a repository because one of its worktrees was removed during the pass
