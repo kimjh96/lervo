@@ -575,6 +575,7 @@ export {
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./owner-rule-turn-check.js";
+export { TURN_CHECK_WHY_CHARACTERS } from "./owner-rule-turn-check-work.js";
 export * from "./turn-promise-check.js";
 export * from "./turn-promise-older-work.js";
 export * from "./turn-promise-requirement.js";
