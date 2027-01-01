@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-19
+Amended by: [ADR-0195](../repository/0195-reviewed-document-content-normalization.md)
 
 ## Context
 
