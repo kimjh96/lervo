@@ -718,6 +718,7 @@ export class ManagedProviderRunCoordinator {
           verifier: this.options.projectVerifier!,
           repositoryRoot: input.repositoryRoot,
           repositoryRevision: state.after!.revision,
+          gitEntry: state.after!.gitEntry,
           producedArtifact: state.resultArtifact!,
           artifactStore: this.options.artifactStore,
           failureDisposition: input.context.role.verification.failureDisposition,

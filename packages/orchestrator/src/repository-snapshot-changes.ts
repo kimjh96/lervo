@@ -35,19 +35,18 @@ export function changedRepositoryPaths(
 }
 
 /**
- * Captures the revision around a check that must leave its checkout as it found it. It is that of
- * `capture` until Git's entry is no longer what the first capture saw, and another one from then on.
+ * Captures the revision of a checkout that must still be as an earlier capture left it. It is that
+ * of `capture` while Git's entry is the `gitEntry` that capture named, and another one otherwise.
  */
 export function revisionWithinOneCheckout(
   capture: (repositoryRoot: string) => Promise<RepositorySnapshot>,
+  gitEntry: RepositorySnapshot["gitEntry"],
 ): (repositoryRoot: string) => Promise<string> {
-  let first: RepositorySnapshot | undefined;
   return async (repositoryRoot) => {
     const now = await capture(repositoryRoot);
-    first ??= now;
-    return changedRepositoryPaths(first, now).includes(GIT_ENTRY)
-      ? repositoryRevision({ ...now.files, [GIT_ENTRY]: now.gitEntry ?? "absent" })
-      : now.revision;
+    return (now.gitEntry ?? null) === (gitEntry ?? null)
+      ? now.revision
+      : repositoryRevision({ ...now.files, [GIT_ENTRY]: now.gitEntry ?? "absent" });
   };
 }
 

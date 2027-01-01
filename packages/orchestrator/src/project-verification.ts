@@ -13,6 +13,7 @@ import {
   type ManagedProjectVerifier,
   type ManagedProviderResultArtifact,
 } from "./provider-run-types.js";
+import type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 import type { ManagedEventSpec } from "./telemetry.js";
 
 type VerificationOutputArtifact = NonNullable<
@@ -24,6 +25,8 @@ export interface RunManagedProjectVerificationsInput {
   verifier: ManagedProjectVerifier;
   repositoryRoot: string;
   repositoryRevision: string;
+  /** Git's entry in the capture that gave the revision, which does not hold it. */
+  gitEntry: RepositorySnapshot["gitEntry"];
   producedArtifact?: ManagedProviderResultArtifact;
   artifactStore: ContextArtifactPort;
   signal?: AbortSignal;
@@ -117,6 +120,7 @@ export async function runManagedProjectVerifications(
       suite: structuredClone(suite),
       repositoryRoot: input.repositoryRoot,
       repositoryRevision: input.repositoryRevision,
+      gitEntry: input.gitEntry,
       ...(input.producedArtifact === undefined
         ? {}
         : { producedArtifact: structuredClone(input.producedArtifact) }),
