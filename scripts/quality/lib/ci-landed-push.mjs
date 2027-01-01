@@ -6,8 +6,9 @@ import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { WHOLE_MAIN_INTERVAL_MS, wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { RELEASE_CANDIDATE_BRANCHES } from "./ci-release-metadata.mjs";
 import { CODE_QUALITY_PATH, isVerifiedOwnRun } from "./ci-reuse-receipts.mjs";
+import { isLandingCheck } from "./ci-landing-check.mjs";
 import { landingGitHub } from "./landing-github.mjs";
-import { isLandingBranch, queueOf } from "./landing-queue.mjs";
+import { queueOf } from "./landing-queue.mjs";
 
 /** The receipt a passed landing leaves for the tree it verified. */
 export const landingReceipt = (tree) => `lervo-ci-landing-${tree}`;
@@ -48,13 +49,10 @@ async function landingRunOf({ api, repository, tree }) {
   for (const { name: found, workflow_run: source } of artifacts) {
     if (found !== name || !Number.isSafeInteger(source?.id)) continue;
     const run = await api(`repos/${repository}/actions/runs/${source.id}`);
-    if (isVerifiedOwnRun(run, repository) && run.event === "pull_request" && landed(run))
-      return run.id;
+    if (isVerifiedOwnRun(run, repository) && isLandingCheck(run)) return run.id;
   }
   return null;
 }
-
-const landed = ({ head_branch: branch }) => isLandingBranch(branch);
 
 /** The newest whole run of `main`, or null when it did not pass or is as old as the interval. */
 async function recentWholeRun({ api, repository, now }) {

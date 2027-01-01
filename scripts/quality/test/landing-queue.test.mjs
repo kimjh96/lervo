@@ -26,6 +26,8 @@ describe("a request to land", () => {
       assert.deepEqual(read({ review, awaitsMain: 1001 }), { review, awaitsMain: 1001 });
       const both = { review, limit: 5, awaitsMain: 1001 };
       assert.deepEqual(read(both), both);
+      assert.deepEqual(read({ review, awaitsPass: true }), { review, awaitsPass: true });
+      assert.deepEqual(read({ review, awaitsPass: false }), { review });
     }
   });
 
