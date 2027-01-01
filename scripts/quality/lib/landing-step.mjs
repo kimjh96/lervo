@@ -22,6 +22,8 @@ export const CHECK_ENDING = "check_ending";
 export const MERGE_REFUSED_LIMIT_MS = 10 * 60_000;
 /** The state of the landing status on a landing's own head, from its first refused merge on. */
 const MERGE_REFUSED_STATE = "failure";
+/** No head of a batch is left to join: each is on `main`, was withdrawn, or conflicts with it. */
+const NOTHING_TO_JOIN = "nothing_to_join";
 /** Git could not say whether a head conflicts: of one join, or of a batch no head of which joined. */
 const UNANSWERED = "unanswered";
 
@@ -173,7 +175,7 @@ async function joinBatch({ github, branch, batch }) {
  */
 async function openBatch({ github, picked, template, now }) {
   const batch = await stillAsked({ github, requests: picked });
-  if (batch.length === 0) return { step: "nothing_to_join", unanswered: [] };
+  if (batch.length === 0) return { step: NOTHING_TO_JOIN, unanswered: [] };
   const main = await github.mainHead();
   const branch = landingBranch({ batch, main, now: now() });
   if (!(await github.createBranch(branch, main)))
@@ -187,7 +189,7 @@ async function openBatch({ github, picked, template, now }) {
     // Every head is on `main` already, or none merges with it, or Git answered for none.
     if (members.length === 0) {
       await github.deleteBranch(branch);
-      return { step: unanswered.length > 0 ? UNANSWERED : "nothing_to_join", unanswered };
+      return { step: unanswered.length > 0 ? UNANSWERED : NOTHING_TO_JOIN, unanswered };
     }
     const waiting = [...leftOut, ...unanswered.map(({ request }) => request)];
     head = await github.open({
@@ -207,6 +209,7 @@ async function openBatch({ github, picked, template, now }) {
 /**
  * Opens the next landing. A batch Git gave no answer for is passed over within the step, whatever put
  * it first, so it keeps its turn and holds back no other head. The step fails when no batch is left.
+ * So is one with nothing to join: GitHub lists the heads of a merge as open for some seconds after it.
  */
 async function openLanding({ requests, log, ...rest }) {
   const picked = nextBatch(requests);
@@ -215,7 +218,8 @@ async function openLanding({ requests, log, ...rest }) {
   if (step === UNANSWERED && others.length === 0) throw unanswered[0].error;
   for (const { request, error } of unanswered)
     log(headWaitsLine({ number: request.number, cause: error.message }));
-  return step === UNANSWERED ? openLanding({ requests: others, log, ...rest }) : step;
+  const passedOver = step === UNANSWERED || step === NOTHING_TO_JOIN;
+  return passedOver && others.length > 0 ? openLanding({ requests: others, log, ...rest }) : step;
 }
 
 /**

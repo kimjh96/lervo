@@ -1021,15 +1021,14 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .sort();
     // ADR-0786: the verification job, whose settle
     // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
+    // ADR-1193: at the end of a dispatched check of `main` or of a landing it starts the landing step.
     // ADR-1033: the plan job, which cancels the older runs its run replaces.
-    // ADR-1193: a dispatched check of `main` or of a landing starts the landing step at its end.
     expect(writers).toEqual([
       "native-runtime-quarantine",
       "plan",
       "release-matrix",
       "verification",
       "wake-guard",
-      "wake-landing",
     ]);
     // A probe is no release verification, so it never starts the release matrix.
     expect(quality.jobs["release-matrix"].if).toContain(

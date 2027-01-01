@@ -171,37 +171,45 @@ describe("the workflow of the landing step", () => {
     assert.equal(checkout.with["persist-credentials"], false);
   });
 
+  const lastSteps = (wanted) =>
+    quality.jobs.verification.steps.find(({ run }) => run?.includes(wanted));
+  const asked = (
+    step,
+    { event_name = "workflow_dispatch", expected_sha = "", plannedEvent = "" },
+  ) =>
+    evaluateWorkflowValue(step.if, {
+      github: { event_name },
+      inputs: { expected_sha },
+      needs: { plan: { outputs: { plannedEvent } } },
+      functions: { always: () => true },
+    });
+
   it("sees the verdict of its check, which GitHub shows on a pull request only as a status", () => {
-    const report = quality.jobs["dispatched-status"];
-    const { EXPECTED_SHA } = report.steps.at(-1).env;
-    const sha = "a".repeat(40);
-    const evaluate = (value, ref, expected_sha = "") =>
-      evaluateWorkflowValue(value, {
-        github: { event_name: "workflow_dispatch", ref, sha },
-        inputs: { expected_sha },
-        functions: { always: () => true },
-      });
-    assert.equal(evaluate(report.if, "refs/heads/landing/1-a"), true);
-    assert.equal(evaluate(report.if, "refs/heads/main"), false);
-    assert.equal(evaluate(EXPECTED_SHA, "refs/heads/landing/1-a"), sha);
-    assert.equal(evaluate(EXPECTED_SHA, "refs/heads/main", "b"), "b");
+    const report = lastSteps("ci-main-moved.mjs report");
+    assert.equal(asked(report, { plannedEvent: "pull_request" }), true);
+    assert.equal(asked(report, { plannedEvent: "workflow_dispatch" }), false);
+    assert.equal(
+      asked(report, { event_name: "pull_request", plannedEvent: "pull_request" }),
+      false,
+    );
+    assert.equal(report.env.EXPECTED_SHA, "${{ github.sha }}");
+    assert.equal(report.env.VERIFICATION, "${{ steps.outcome.outputs.result }}");
   });
 
   it("starts when a check ends, whoever started it, and at the latest by its timer", () => {
     assert.deepEqual(on.workflow_run, { workflows: [quality.name], types: ["completed"] });
     assert.ok(on.schedule[0].cron);
-    const wake = quality.jobs["wake-landing"];
-    const asked = (event_name, ref) =>
-      evaluateWorkflowValue(wake.if, {
-        github: { event_name, ref },
-        functions: { always: () => true },
-      });
-    assert.equal(asked("workflow_dispatch", "refs/heads/main"), true);
-    assert.equal(asked("workflow_dispatch", "refs/heads/landing/1-a"), true);
-    assert.equal(asked("push", "refs/heads/main"), false);
-    assert.equal(asked("pull_request", "refs/pull/1/merge"), false);
+    const wake = lastSteps("gh workflow run landing.yml");
+    assert.equal(asked(wake, {}), true);
+    assert.equal(asked(wake, { expected_sha: "a".repeat(40) }), false);
+    for (const event_name of ["push", "pull_request"])
+      assert.equal(asked(wake, { event_name }), false);
     assert.ok("run_id" in on.workflow_dispatch.inputs);
-    assert.match(wake.steps[0].run, /gh workflow run landing\.yml .*--ref main -f "run_id=/u);
-    assert.deepEqual(wake.needs, ["verification", "dispatched-status"]);
+    assert.match(wake.run, / --ref main -f "run_id=\$\{GITHUB_RUN_ID\}"$/u);
+    // The verdict is on the commit before the step that reads it starts.
+    assert.deepEqual(quality.jobs.verification.steps.slice(-2), [
+      lastSteps("ci-main-moved.mjs report"),
+      wake,
+    ]);
   });
 });

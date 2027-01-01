@@ -95,6 +95,26 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
     assert.deepEqual(queue.landed(), ["h1", "h2"]);
   });
 
+  it("opens the next landing while GitHub still lists the heads just merged as open", async () => {
+    const queue = ownQueue([1, 2]);
+    await queue.ask(1);
+    await queue.run();
+    await queue.ask(2);
+    queue.finishRuns();
+    const { openPullRequests, merge } = queue.github;
+    let stale = [];
+    const github = {
+      ...queue.github,
+      merge: async (...landing) => {
+        stale = (await openPullRequests()).filter(({ number }) => number < 1000);
+        return merge(...landing);
+      },
+      openPullRequests: async () => (stale.length > 0 ? stale : openPullRequests()),
+    };
+    assert.deepEqual(await queue.run({ github }), ["merged", "opened"]);
+    assert.deepEqual(queue.state.branches.get(queue.landings()[0].branch), ["h1", "h2"]);
+  });
+
   it("halves a landing that failed without waiting for another start", async () => {
     const queue = ownQueue([1, 2], { fails: (heads) => heads.includes("h2") });
     await queue.ask(1);

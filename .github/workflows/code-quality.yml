@@ -1162,13 +1162,32 @@ jobs:
           SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs settle
+      # The next two are steps and no jobs of their own, because each job waits for a runner again.
+      - name: Report the verdict of a landing on its commit
+        # GitHub shows a dispatched run on the commit, but counts it for no pull request (ADR-0564).
+        if: always() && github.event_name == 'workflow_dispatch' && needs.plan.outputs.plannedEvent == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs report
+      - name: Dispatch the landing step for this run
+        # ADR-1193: a check that the Actions token dispatched starts no `workflow_run` when it ends, so
+        # it asks for the step that merges the landing or starts what follows a check of main. That
+        # step waits for this run to end. A run that names an expected commit is a candidate's or a
+        # probe's, and the landing step has nothing to do after it.
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}"
 
   dispatched-status:
     name: Report dispatched verification on the commit
-    # A dispatched run is not evaluated as a pull-request check, so the prepared, candidate, or
-    # landing commit gets its aggregate result as a commit status that pull-request checks show.
+    # A dispatched run is not evaluated as a pull-request check, so the prepared or candidate commit
+    # gets its aggregate result as a commit status that pull-request checks show.
     needs: [verification]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.expected_sha != '' || startsWith(github.ref, 'refs/heads/landing/')) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1193,7 +1212,7 @@ jobs:
       - name: Post the aggregate result as a commit status
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
           VERIFICATION: ${{ needs.verification.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs report
@@ -1237,24 +1256,6 @@ jobs:
             exit 0
           fi
           release_dispatch_once cli-release-matrix.yml "${BRANCH}" "${EXPECTED_SHA}"
-
-  wake-landing:
-    name: Wake the landing step
-    # ADR-1193: a check that the Actions token dispatched starts no `workflow_run` when it ends, so
-    # this job asks for the step that merges the landing or starts what follows a check of main. That
-    # step waits for this run to end, because the shadow comparison goes on after the verdict. After
-    # any other dispatched run the step finds nothing to do and ends.
-    needs: [verification, dispatched-status]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch the landing step for this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}"
 
   wake-guard:
     name: Wake the main guard after its probe

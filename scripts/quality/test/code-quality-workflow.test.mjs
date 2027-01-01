@@ -20,6 +20,11 @@ import { NEEDED_JOBS } from "../lib/landing-run.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { evaluateWorkflowValue, workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
+/** The last steps of the verification job, which only a dispatched run takes (ADR-1193). */
+const DISPATCHED_ENDING = [
+  "Report the verdict of a landing on its commit",
+  "Dispatch the landing step for this run",
+];
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
@@ -426,14 +431,14 @@ it("verifies a pull request again when its base changes, and only then", async (
   );
   assert.match(settle.steps[0].run, /^ *success:\*\) conclusion=success ;;$/mu);
   assert.match(settle.steps[0].run, /^ *\*\) conclusion=failure ;;$/mu);
-  // Only the hold settlement follows the verdict (ADR-0786).
+  // Only the hold settlement follows the verdict (ADR-0786), and what a dispatched run alone does.
   const [outcome, ...after] = verification.steps.slice(
     verification.steps.findIndex((step) => step.id === "outcome"),
   );
   assert.equal(outcome.id, "outcome");
   assert.deepEqual(
     after.map((step) => step.name),
-    ["Settle the holds a newer main opened on this head"],
+    ["Settle the holds a newer main opened on this head", ...DISPATCHED_ENDING],
   );
   assert.equal(outcome.if, "always()");
   assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
@@ -1165,7 +1170,7 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   assert.match(job.if, /github\.event_name == 'workflow_dispatch'/u);
   assert.match(job.if, /inputs\.expected_sha != ''/u);
   const step = job.steps.at(-1);
-  assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha || github.sha }}");
+  assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha }}");
   assert.equal(step.env.VERIFICATION, "${{ needs.verification.result }}");
   const sha = "c".repeat(40);
   const report = async (env, checkRuns = [], runs = [{ id: 42 }]) => {
@@ -1362,7 +1367,8 @@ it("marks a run that a base change superseded and keeps its receipts back (ADR-0
   // The receipts after the mark keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The outcome step only writes the job's status to
   // an output for the base-change caller, which must hear a failure too, and the last step settles
-  // the holds a newer main opened with that status (ADR-0786), so those two alone run always.
+  // the holds a newer main opened with that status (ADR-0786), so those two alone run always, and
+  // the two that only a dispatched run takes.
   const outcomeAt = verification.steps.findIndex(({ id }) => id === "outcome");
   const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, outcomeAt);
   assert.deepEqual(
@@ -1370,6 +1376,7 @@ it("marks a run that a base change superseded and keeps its receipts back (ADR-0
     [
       "Report this job's outcome to a calling workflow",
       "Settle the holds a newer main opened on this head",
+      ...DISPATCHED_ENDING,
     ],
   );
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
