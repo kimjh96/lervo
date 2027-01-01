@@ -21,7 +21,7 @@ In the host log of this Mac from 2026-12-24T01:55Z to 2026-12-27T11:30Z, 1,077 c
 2. **A `busy` outcome carries what the finished steps found:** `outcomes`, `convergence`, `comparedBacklog`, and `backLinks`, each only when its step ended. What counts for `convergence` is whether the convergence turn returned a state. A cycle that gives way before the turn, or whose turn is abandoned midway, has none, and has neither `convergence` nor a new observation. A turn that ends early for the waiter, between two of its stages, does return its state, and the cycle carries and records it. Absent therefore means not known, never settled.
 3. **A `busy` outcome with a scheduled retry wakes the resident for that attempt**, as a `processed` one does, or after the base delay when that comes first (ADR-1048). Health stays `busy` with the reason the cycle gave way.
 
-`packages/repository-knowledge-runtime/src/worker.ts` owns when the state is recorded, `packages/repository-knowledge-runtime/src/worker-cycle-contract.ts` what an outcome carries, and `packages/repository-knowledge-runtime/src/resident-cycle.ts` the wake time.
+`packages/repository-knowledge-runtime/src/worker.ts` owns when the state is recorded, `packages/repository-knowledge-runtime/src/convergence-record.ts` what the record adds to it, `packages/repository-knowledge-runtime/src/worker-cycle-contract.ts` what an outcome carries, and `packages/repository-knowledge-runtime/src/resident-cycle.ts` the wake time.
 
 ## States, privacy, and failure meaning
 

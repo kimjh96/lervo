@@ -4,6 +4,7 @@ import { chmod, mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { MAXIMUM_DELIVERED, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
@@ -13,6 +14,11 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
+import { MAXIMUM_MEMORY_GIVEN_BEFORE } from "../src/terminal-knowledge-session-state.js";
+import {
+  parseKnowledgeSession,
+  storedKnowledgeSession,
+} from "../src/terminal-stored-knowledge-session.js";
 
 const HOUR_MS = 60 * 60 * 1_000;
 const DELIVERED = { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: { rule_one: "a" } };
@@ -71,4 +77,33 @@ it.each([
   await write(DELIVERED);
   expect((await stat(await stateFile())).mode & 0o777).toBe(0o600);
   expect((await read()).delivered).toEqual(DELIVERED.delivered);
+});
+
+it("reads back a state whose lists are all full", async () => {
+  const beyondEveryBound = MAXIMUM_DELIVERED * 2;
+  const hash = sha256("a text");
+  const marks = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`memory_${index}`, hash]));
+  const paths = Array.from(
+    { length: beyondEveryBound },
+    (_, index) => `${"folder/".repeat(12)}${index}.ts`,
+  );
+  // Reading a stored state cuts each list to its bound; the marks are cut where they are chosen.
+  const full = parseKnowledgeSession(
+    storedKnowledgeSession({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      delivered: marks(MAXIMUM_DELIVERED),
+      memoryGivenBefore: marks(beyondEveryBound),
+      memoryShown: marks(MAXIMUM_MEMORY_GIVEN_BEFORE),
+      redelivered: Object.fromEntries(
+        Object.keys(marks(beyondEveryBound)).map((id) => [`${id}@${hash}`, 1] as const),
+      ),
+      launchRules: { launchId: "launch", rules: marks(MAXIMUM_MEMORY_GIVEN_BEFORE) },
+      writtenPaths: paths,
+      lastWrittenPaths: paths,
+      governingToldPaths: paths,
+    }),
+  );
+  await write(full);
+  expect(await read()).toEqual(full);
 });

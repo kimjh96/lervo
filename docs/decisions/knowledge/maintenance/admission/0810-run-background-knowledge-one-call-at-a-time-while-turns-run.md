@@ -6,6 +6,7 @@ Amends: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns
 Amended by: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three provider calls in one resident turn, not one)
 Amended by: [ADR-0973](../../store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)
 Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (one comparison of decision records may run beside the one background call)
+Amended by: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md)
 Related: [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_f2a09582`, `pli_f680263591448e879e12cc33`
 
 ## Context

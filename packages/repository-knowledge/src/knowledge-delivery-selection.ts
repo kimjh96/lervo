@@ -87,7 +87,12 @@ export interface KnowledgeDeliverySelection {
   session: KnowledgeDeliverySessionState;
 }
 
-const MAXIMUM_DELIVERED = 256;
+/**
+ * Marks one context keeps; past it the oldest go, and what they name is given again as if it never
+ * came. A long context took 332 different rules and lessons on 2026-12-30, so this only bounds the
+ * state's file and is not reached at work.
+ */
+export const MAXIMUM_DELIVERED = 1_024;
 const MAXIMUM_DENIED_SCOPES = 64;
 
 /**
@@ -334,7 +339,7 @@ function inForm(candidates: readonly Candidate[], form: KnowledgeRuleForm): Know
   return candidates.map((candidate) => ({ ruleId: candidate.rule.ruleId, form }));
 }
 
-/** Keeps the newest entries, so a long session's state stays bounded. */
+/** Keeps the newest marks, so a state that never empties stays bounded. */
 function boundedDelivered(delivered: Record<string, string>): Record<string, string> {
   const entries = Object.entries(delivered);
   return entries.length <= MAXIMUM_DELIVERED

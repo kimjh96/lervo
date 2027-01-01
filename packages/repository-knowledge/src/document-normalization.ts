@@ -73,6 +73,7 @@ import {
   protectedMarkdownFragments,
   resolvedMarkdownLinkTargetIdentity,
 } from "./document-markdown-fragments.js";
+import { markdownWordsUnchanged } from "./markdown-same-wording.js";
 import type { EnclosingKnowledgeTransaction } from "./materialization-owner.js";
 
 const MAX_ENVELOPE_DOCUMENTS = 2;
@@ -916,6 +917,57 @@ function requiredAnswer(
   }
 }
 
+/**
+ * The document's answer, or its own source where the answer only spaces or groups its words
+ * differently (ADR-1161). The document then counts as normalized at the bytes it has, so nothing is
+ * proposed for it and no later turn writes it again. A source the output contract refuses keeps the
+ * answer.
+ */
+function sourceUnlessReworded(
+  answer: DocumentNormalizationResponse["documents"][number],
+  envelope: DocumentNormalizationEnvelope,
+  document: DocumentNormalizationEnvelopeDocument,
+): DocumentNormalizationResponse["documents"][number] {
+  const [output, ...others] = answer.outputs;
+  const source = document.untrustedSourceData;
+  if (
+    output === undefined ||
+    others.length > 0 ||
+    output.path !== document.path ||
+    sha256(source) !== document.contentHash ||
+    !markdownWordsUnchanged(source, output.content)
+  )
+    return answer;
+  const kept = { ...answer, outputs: [{ ...output, content: source }] };
+  try {
+    requiredResponse(
+      { schemaVersion: 1, documents: [kept], telemetry: emptyNormalizationTelemetry() },
+      { ...envelope, documents: [document] },
+    );
+    return kept;
+  } catch (error) {
+    if (error instanceof RepositoryKnowledgeError) return answer;
+    throw error;
+  }
+}
+
+/** The whole envelope's answer, from what each document was answered now or in an earlier turn. */
+function answeredEnvelope(
+  envelope: DocumentNormalizationEnvelope,
+  answers: ReadonlyMap<string, DocumentNormalizationResponse["documents"][number]>,
+): DocumentNormalizationResponse {
+  return requiredResponse(
+    {
+      schemaVersion: 1,
+      documents: envelope.documents.map((document) =>
+        sourceUnlessReworded(answers.get(document.path)!, envelope, document),
+      ),
+      telemetry: emptyNormalizationTelemetry(),
+    },
+    envelope,
+  );
+}
+
 function candidateMaterials(
   candidate: Omit<DocumentNormalizationCandidate, "schemaVersion" | "candidateId">,
 ): unknown {
@@ -1444,14 +1496,7 @@ export async function compileDocumentNormalizationCandidateObserved(
         }
         const cachedDocumentCount = responseByPath.size;
         if (missingDocuments.length === 0) {
-          const response = requiredResponse(
-            {
-              schemaVersion: 1,
-              documents: envelope.documents.map((document) => responseByPath.get(document.path)!),
-              telemetry: emptyNormalizationTelemetry(),
-            },
-            envelope,
-          );
+          const response = answeredEnvelope(envelope, responseByPath);
           responses[index] = { envelope, response };
           input.onShardProgress?.({
             index: index + 1,
@@ -1516,14 +1561,7 @@ export async function compileDocumentNormalizationCandidateObserved(
           }
         };
         await normalizeMissing(missingDocuments);
-        const response = requiredResponse(
-          {
-            schemaVersion: 1,
-            documents: envelope.documents.map((document) => responseByPath.get(document.path)!),
-            telemetry: emptyNormalizationTelemetry(),
-          },
-          envelope,
-        );
+        const response = answeredEnvelope(envelope, responseByPath);
         responses[index] = { envelope, response };
         input.onShardProgress?.({
           index: index + 1,

@@ -3,6 +3,7 @@ import { type DatabaseSync } from "node:sqlite";
 import { EventStoreError } from "./errors.js";
 import { storageSchemaVersion } from "./migrations.js";
 import { sqliteRow } from "./sqlite-row.js";
+import { undoTransaction } from "./undo-transaction.js";
 
 /** Whether the stored version and project already are the ones a binding would write. */
 export function databaseMetadataMatches(
@@ -59,7 +60,8 @@ export function bindDatabaseMetadata(
     }
     database.exec(transaction === "nested" ? "RELEASE bind_metadata;" : "COMMIT;");
   } catch (error) {
-    database.exec(
+    undoTransaction(
+      database,
       transaction === "nested" ? "ROLLBACK TO bind_metadata; RELEASE bind_metadata;" : "ROLLBACK;",
     );
     throw error;

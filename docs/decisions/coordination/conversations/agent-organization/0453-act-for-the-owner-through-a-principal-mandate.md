@@ -6,6 +6,7 @@ Amends: [ADR-0386](../0386-organization-teams-and-agent-identities.md), [ADR-041
 Part of: [ADR-0452 open collaboration platform](../../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 Amended by: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (past the escalation bound the proxy decides within the installed operating mandate or holds the item as Lervo debt; it never escalates to the owner)
 Amended by: [ADR-0463](../../../knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md)
+Amended by: [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md)
 
 ## Context
 

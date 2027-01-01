@@ -18,3 +18,14 @@ export function processStart(printed: string): number | null {
   const time = Date.parse(`${printed.trim().replace(/\s+/gu, " ")} ${PROCESS_START_ZONE}`);
   return Number.isFinite(time) ? time : null;
 }
+
+/** The start of each process of a `pid=,lstart=` listing; a line that is not one is left out. */
+export function processStarts(printed: string): ReadonlyMap<number, number> {
+  const starts = new Map<number, number>();
+  for (const line of printed.split("\n")) {
+    const [, pid, started] = /^\s*(\d+)\s+(.+)$/u.exec(line) ?? [];
+    const start = started === undefined ? null : processStart(started);
+    if (start !== null) starts.set(Number(pid), start);
+  }
+  return starts;
+}

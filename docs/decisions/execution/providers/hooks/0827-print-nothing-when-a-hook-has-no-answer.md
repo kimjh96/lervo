@@ -3,6 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0635](0635-never-block-a-prompt-over-hook-input-lervo-cannot-read.md) (what rejected ingress prints), [ADR-0799](0799-free-a-served-stops-slot-while-its-turn-judgment-calls.md) and [ADR-0784](../../../knowledge/store/turn-judgment/0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md) (what the launcher prints when it stops waiting), [Lervo ADE coordination](../../../../specifications/execution/product-surfaces/ade-coordination.md) (the claim handler's `allow`)
+Amended by: [ADR-1073](../resource-limits/1073-ask-a-compaction-to-say-each-thing-once.md)
+Amended by: [ADR-1128](../../../knowledge/store/delivery-evidence/1128-say-and-record-what-a-hook-could-not-finish-telling.md)
 Related: [ADR-0539](0539-keep-the-terminal-hook-runtime-host-local-behind-a-tracked-launcher.md), [ADR-0822](../../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md)
 
 ## Context

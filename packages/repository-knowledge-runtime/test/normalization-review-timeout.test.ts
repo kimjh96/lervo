@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 
-import { halvedNormalizationDocumentLimit } from "../src/normalization-generation.js";
+import { halvedNormalizationDocumentLimit } from "../src/normalization-generation-budget.js";
 import { fixture } from "./fixture.js";
 import { reviewedBatches, settleParking } from "./convergence-parking-fixture.js";
 

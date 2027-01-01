@@ -21,6 +21,7 @@ import {
 
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
+import { isProviderCliCacheHeld } from "./provider-cli-cache-lock.js";
 import type { BesideCyclesPurpose, OutsideSharePurpose } from "./foreground-share.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
@@ -41,7 +42,7 @@ export interface InstructionCaptureContext {
   liveWorkPending(): Promise<boolean>;
   now(): Date;
   /** Told each governed call that was put off, by its stage and reason; the cycle counts them. */
-  noteDeferredCall?(stage: string, reason: GovernedCallDeferral): void;
+  noteDeferredCall?(stage: string, reason: NotedCallDeferral): void;
 }
 
 /** Why a governed call was put off instead of answered or failed. */
@@ -52,6 +53,12 @@ export type GovernedCallDeferral =
   | "knowledge_foreground_yield"
   | "knowledge_provider_paused"
   | "provider_not_admitted";
+
+/**
+ * What the cycle is told of a deferral. A stage treats a held provider CLI cache as missing
+ * capacity; the cycle's line tells the two apart (ADR-1171).
+ */
+export type NotedCallDeferral = GovernedCallDeferral | "knowledge_provider_cli_cache_held";
 
 export type InstructionCaptureAssessmentCall =
   | {
@@ -67,6 +74,8 @@ export type InstructionCaptureAssessmentCall =
       status: "deferred";
       attempted?: boolean;
       reason: GovernedCallDeferral;
+      /** What the cycle is told instead, when `reason` covers several causes. */
+      noted?: NotedCallDeferral;
     };
 
 /**
@@ -211,7 +220,8 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
   input: PreparedGovernedCall<Unneeded>,
 ): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   const call = await admitAndCall(input);
-  if (call?.status === "deferred") input.context.noteDeferredCall?.(input.call.stage, call.reason);
+  if (call?.status === "deferred")
+    input.context.noteDeferredCall?.(input.call.stage, call.noted ?? call.reason);
   return call;
 }
 
@@ -235,7 +245,11 @@ async function admitAndCall<Unneeded extends null>(
       code === "knowledge_foreground_yield" ||
       code === "knowledge_authority_unavailable"
     )
-      return { status: "deferred", reason: code };
+      return {
+        status: "deferred",
+        reason: code,
+        ...(isProviderCliCacheHeld(error) ? { noted: "knowledge_provider_cli_cache_held" } : {}),
+      };
     throw error;
   }
   try {

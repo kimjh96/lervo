@@ -2,7 +2,7 @@ import { createDocumentNormalizationPlan } from "@lervo/repository-knowledge";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { applyNormalizationBatch } from "../src/normalization-apply-stage.js";
-import { normalizationGenerationBatchId } from "../src/normalization-generation.js";
+import { normalizationGenerationBatchId } from "../src/normalization-generation-budget.js";
 import { NORMALIZATION_CANDIDATE_STALE_REPEATED } from "../src/normalization-stale.js";
 
 const candidateId = "knorm_1f9ec48430c45c03b588263a";

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_49c4491df5b8f1d8e7e6936f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An agent's name in a message stands on a neutral fill instead of a blue one, a name that called nobody has a dotted line under it, and the popover of finished work no longer says that it is done."

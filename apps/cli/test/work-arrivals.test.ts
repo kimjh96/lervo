@@ -10,6 +10,7 @@ import {
   OWNER,
   pendingWorkCalls,
   type WorkLedger,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { WorkRecordsInactiveError } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -127,7 +128,7 @@ class Host {
       stopUnsaved: () => false,
       handsOut: () => true,
       changedFiles: async () => false,
-      landed: async () => ({ landed: new Map(), misses: new Map() }),
+      landed: async () => ({ landed: NOTHING_LANDED, misses: new Map() }),
       lastMessage: async () => null,
       newItemId,
       sessionDigest: async (sessionId) => `sha256:${sessionId}`,

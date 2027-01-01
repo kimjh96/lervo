@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [Lervo ADE sessions](../../../../specifications/execution/product-surfaces/ade-sessions.md) ("Launch descriptor record", "Retiring")
+Amended by: [ADR-0869](../../work-records/0869-close-the-places-agents-left.md)
 Related: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md), [ADR-0670](0670-let-a-lead-send-work-between-its-own-conversations.md)
 
 ## Context

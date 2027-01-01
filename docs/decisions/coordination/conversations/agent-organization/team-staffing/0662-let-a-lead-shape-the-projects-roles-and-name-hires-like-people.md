@@ -8,9 +8,9 @@ Related: [ADR-0386](../../0386-organization-teams-and-agent-identities.md), [ADR
 
 ## Context
 
-On 2026-11-28 the owner looked at axli's team. The product owner, Bora, had hired four owners named Foundation, Machining, Drawing Understanding, and Experience. Each held the built-in Developer or Designer role.
+On 2026-11-28 the owner looked at axli's team. The product owner, Bora, had hired four owners named Foundation, Machining, Drawing Understanding, and Experience, each holding the built-in Developer or Designer role.
 
-That was not the intent. A hired agent's name should be a nickname, like Bora. Its specialty belongs in its role.
+That was not the intent. A hired agent's name should be a nickname, like Bora; its specialty belongs in its role.
 
 The owner asked for roles that a lead can shape:
 
@@ -24,8 +24,10 @@ Bora had no way to do this. ADR-0639 decided that roles change only by writing t
 ### Templates and project roles
 
 - The built-in roles are Lervo's central templates. A project never edits or removes them: `role_built_in`.
-- A project role is a repository role (ADR-0209), `.lervo/roles/<role-id>.json`. Commands create it from one template, built-in or another project role, at its exact current version, with its own name and description. It may add request types and narrow capabilities, since capabilities merge to the most restrictive. A role written from nothing still takes a complete source file (`lervo role add --source`). ADR-0639's rule stands: no command designs a role's authority from scratch.
-- A role's ID derives from its name, such as `drawing-understanding`. A name without ASCII words, such as one in Korean, derives `role-<hash>`. Two roles never share a name, compared ignoring case: `role_name_conflict`.
+- A project role is a repository role (ADR-0209), `.lervo/roles/<role-id>.json`. Commands create it from one template, built-in or another project role, at its exact current version, with its own name and description. It may add request types and narrow capabilities, since capabilities merge to the most restrictive.
+- A role written from nothing still takes a complete source file (`lervo role add --source`). ADR-0639's rule stands: no command designs a role's authority from scratch.
+- A role's ID derives from its name, such as `drawing-understanding`. A name without ASCII words, such as one in Korean, derives `role-<hash>`.
+- Two roles never share a name, compared ignoring case: `role_name_conflict`.
 - `lervo role add|edit|remove` and the core link's `role.add`, `role.edit`, and `role.remove` make every change. The ADE adds a role while hiring and edits or removes one from its own sheet.
 
 ### Who may change roles
@@ -46,7 +48,9 @@ Bora had no way to do this. ADR-0639 decided that roles change only by writing t
 ### Editing moves the role's agents
 
 - An edit writes the role's next minor version. It can change the name, the description, and the request types the role adds. An edit that changes nothing writes nothing.
-- A repository keeps one current version of each role, and a stale binding fails closed. So the edit moves every agent and assignment bound to the role to the new version in the same command. This uses ADR-0561's refresh: each move records `agent.identity.changed` (`changeKind: role_binding`) or `assignment.role.binding.changed` with the previous binding. ADR-0639 said agents keep their version until they move. That holds only per move, not per role.
+- A repository keeps one current version of each role, and a stale binding fails closed. So the edit moves every agent and assignment bound to the role to the new version in the same command.
+- The move uses ADR-0561's refresh: each records `agent.identity.changed` (`changeKind: role_binding`) or `assignment.role.binding.changed` with the previous binding.
+- ADR-0639 said agents keep their version until they move. That holds only per move, not per role.
 - A refresh plan with ambiguous capability targets restores the previous source and fails with `role_binding_blocked`. A refresh that stops partway resumes on the next `lervo upgrade`.
 - A role that another role extends cannot be edited or removed: `role_extended`. Its exact ancestry pin would break, and Lervo never re-pins a role silently.
 
@@ -54,7 +58,7 @@ Bora had no way to do this. ADR-0639 decided that roles change only by writing t
 
 - A role is removed only when nothing holds it: no agent that is not retired, and no assignment that has not ended. Otherwise the command fails with `role_in_use` and names the holders.
 - Lervo never reassigns an agent's role on its own. Which role an agent moves to changes what it may do, so a person or an authorized agent decides.
-- A retired agent and an ended assignment keep their exact binding as history after the role goes. ADR-0209 already kept retired agents this way. ADR-0662 adds ended assignments.
+- A retired agent and an ended assignment keep their exact binding as history after the role goes. ADR-0209 already kept retired agents this way; ADR-0662 adds ended assignments.
 - Neither is refreshed against a later role, and the workforce migration plan skips both.
 - History grants nothing: a reopened assignment resolves its role again before any claim, and fails closed.
 - The removed source's bytes are kept in the project's local data so the removal can be undone.

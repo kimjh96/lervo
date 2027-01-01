@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0920](../0920-let-normalization-pass-a-batch-it-cannot-apply.md) (the successor also learns which documents a finished batch rewrote), [ADR-0958](0958-take-turns-between-canonical-assessment-and-normalization.md) (a handed-over batch has its turn before the first assessment)
+Amended by: [ADR-1161](1161-pace-normalization-by-the-proposals-agents-have-not-seen.md) (a handed-over batch waits while too many normalization proposals were shown to nobody)
 Related: [ADR-0847](../canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [ADR-0604](../0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 
 ## Context

@@ -3,6 +3,7 @@ import { type DatabaseSync } from "node:sqlite";
 import { EventStoreError } from "./errors.js";
 import { reportStorageSchemaVersion } from "./report-schema.js";
 import { sqliteRow } from "./sqlite-row.js";
+import { undoTransaction } from "./undo-transaction.js";
 
 const migrations = [
   `
@@ -119,7 +120,8 @@ export function migrateDatabase(
     for (const index of supplementalIndexes) database.exec(index.create);
     database.exec(transaction === "nested" ? "RELEASE migrate_schema;" : "COMMIT;");
   } catch (error) {
-    database.exec(
+    undoTransaction(
+      database,
       transaction === "nested"
         ? "ROLLBACK TO migrate_schema; RELEASE migrate_schema;"
         : "ROLLBACK;",

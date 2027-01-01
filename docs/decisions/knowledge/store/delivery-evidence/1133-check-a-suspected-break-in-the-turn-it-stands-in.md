@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-0738](../turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what the check reads, on which tier, and how its answer is decided), [ADR-0924](../turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md) (the sample shown), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-1138](../../../coordination/work-records/promises/1138-give-the-turn-judgment-a-bounded-list-of-open-records.md)
 Related: [the measurement](../../../../evidence/quality/owner-rule-turn-check-in-turn.md), [ADR-1131](../../../coordination/work-records/promises/1131-let-the-check-of-a-promise-name-the-record-that-covers-it.md), pli_40b121c107f6a934f32ad9ec
 
 ## Context

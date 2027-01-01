@@ -31,9 +31,9 @@ import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  mergeTerminalKnowledgeSession,
   readTerminalKnowledgeSession,
   subagentKnowledgeKeys,
-  writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 
@@ -167,11 +167,11 @@ export async function checkKnowledgeAction(input: {
       gated.session !== stored &&
       (await onlyContext(evidenceRoot, identity.provider, identity.providerSessionId))
     )
-      await writeTerminalKnowledgeSession(
+      await mergeTerminalKnowledgeSession(
         evidenceRoot,
         identity.provider,
         identity.providerSessionId,
-        gated.session,
+        { before: stored, after: gated.session },
       );
     if (late !== null || gated.decision.outcome !== "held") await input.beforeRecord?.();
     const replayFailure = await replayGateMarkers(storage, executionRoot);

@@ -105,6 +105,8 @@ export type KnowledgeWorkerCycleOutcome =
        * outcome carries them in `ownerTurns`.
        */
       ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
+      /** `deferredCalls` of that work, for the same reason; absent when it put none off. */
+      ownerTurnsDeferred?: OwnerTurnCaptureWorkResult["deferredCalls"];
       freshnessPreparation?: DocumentFreshnessCycleResult;
       /** Kept when the cycle ended after change review. */
       outcomes?: RepositoryKnowledgeJobOutcome[];
@@ -152,6 +154,8 @@ export type KnowledgeWorkerCycleOutcome =
       ownerTurns?: OwnerTurnCaptureWorkResult;
       /** As in a busy cycle: only when the preparation ended the turn between two of their parts. */
       ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
+      /** As `ownerTurnsUnkept`. */
+      ownerTurnsDeferred?: OwnerTurnCaptureWorkResult["deferredCalls"];
       /**
        * Why this cycle could not keep how its skill observation ended, so no attention item shows it
        * (pli_eab4a2b1); absent when it was kept.
@@ -161,8 +165,8 @@ export type KnowledgeWorkerCycleOutcome =
 
 /**
  * What a cycle's earlier steps found, each written once its step finished. Every outcome after them
- * carries this, `ownerTurnsUnkept` only without the whole result of that work; a cycle that a later stage fails has no
- * outcome, only its error.
+ * carries this, `ownerTurnsUnkept` and `ownerTurnsDeferred` only without the whole result of that
+ * work; a cycle that a later stage fails has no outcome, only its error.
  */
 export type KeptFindings = Omit<
   Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>,

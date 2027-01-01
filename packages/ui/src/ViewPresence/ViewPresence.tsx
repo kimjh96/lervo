@@ -1,250 +1,17 @@
 import { Component, createRef, type ReactNode } from "react";
+import { motion } from "@lervo/design-tokens";
 
-import {
-  afterMotion,
-  Arriving,
-  leaveFrom,
-  motionsOf,
-  pseudoOf,
-  restartLeaving,
-  valuesOnScreen,
-} from "../motion";
+import { afterMotion, Arriving, motionsOf } from "../motion";
+import { copyOf, type Ghost, holdViews, leave, place, restartLeavingOf } from "./ghost";
 import styles from "./ViewPresence.module.css";
+import { Stand, type ViewStand } from "./view-stand";
 
-/** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
-interface Place {
-  readonly left: number;
-  readonly width: number;
-  readonly bottom: number;
-}
-
-/**
- * A still copy of a view that left, the scroll offsets it had, and where its glass sat, in tree
- * order.
- */
-interface Ghost {
-  readonly id: number;
-  readonly nodes: readonly Node[];
-  readonly scrolls: readonly (readonly [number, number, number])[];
-  readonly glass: readonly (readonly [number, Place])[];
-  /** The values on screen of what the view's motion still moved, by tree order. */
-  readonly moving: Moving;
-  /** The same of the layers a floating surface draws under what it holds, by pseudo-element. */
-  readonly movingUnder: ReadonlyMap<string, Moving>;
-}
-
-/** Values by CSS name, by the place in tree order of the element that shows them. */
-type Moving = ReadonlyMap<number, Readonly<Record<string, string>>>;
-
-/** What marks a glass surface, which a view never fades (ADE motion, "Changing views"). */
-const GLASS = "[data-glass]";
 /**
  * What a box that fills its view and only places what it holds spreads on itself: it draws nothing,
  * so what it holds fades in its stead, each part as a picture of its own size and not of the whole
  * main area (ADE motion, "Changing views"; pli_6a41303f). The stylesheet reads the mark.
  */
 export const viewParts = { "data-view-parts": "" } as const;
-/** What marks a glass surface both views show in one place, which stays as one. */
-const SHARED = "data-shared";
-
-let nextGhost = 0;
-
-function elementsOf(root: Element): Element[] {
-  const elements: Element[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  for (let node: Node | null = walker.currentNode; node !== null; node = walker.nextNode())
-    elements.push(node as Element);
-  return elements;
-}
-
-/**
- * Where an element is laid out, without the transforms its motion applies, so a surface that rises
- * as it arrives is found where it will stand.
- */
-function placeOf(element: HTMLElement): Place | null {
-  if (element.offsetWidth === 0) return null;
-  let left = 0;
-  let top = 0;
-  for (let box: HTMLElement | null = element; box !== null;) {
-    left += box.offsetLeft;
-    top += box.offsetTop;
-    box = box.offsetParent instanceof HTMLElement ? box.offsetParent : null;
-  }
-  return { left, width: element.offsetWidth, bottom: top + element.offsetHeight };
-}
-
-const samePlace = (a: Place, b: Place) =>
-  Math.abs(a.left - b.left) < 1 &&
-  Math.abs(a.width - b.width) < 1 &&
-  Math.abs(a.bottom - b.bottom) < 1;
-
-const CONTROLS = "select, input, textarea";
-
-/**
- * Gives a copy the state its controls show, which a copy does not keep: it copies attributes, so a
- * select would show its first option, as an agent's model choice showed the first model while its
- * profile left (2026-11-28).
- */
-function keepControls(original: Node, copy: Node): void {
-  if (!(original instanceof Element) || !(copy instanceof Element)) return;
-  const from = [
-    ...(original.matches(CONTROLS) ? [original] : []),
-    ...original.querySelectorAll(CONTROLS),
-  ];
-  const to = [...(copy.matches(CONTROLS) ? [copy] : []), ...copy.querySelectorAll(CONTROLS)];
-  from.forEach((control, index) => {
-    const target = to[index];
-    if (control instanceof HTMLSelectElement && target instanceof HTMLSelectElement)
-      target.selectedIndex = control.selectedIndex;
-    else if (control instanceof HTMLTextAreaElement && target instanceof HTMLTextAreaElement)
-      target.value = control.value;
-    else if (
-      control instanceof HTMLInputElement &&
-      target instanceof HTMLInputElement &&
-      control.type !== "file"
-    ) {
-      target.value = control.value;
-      target.checked = control.checked;
-    }
-  });
-}
-
-/**
- * The values on screen of what a view's motion still moves, by each element's place in tree order:
- * a part still fading in, a glass surface still opening. A copy that left keeps them as its own,
- * so a view cut off as it arrived leaves from where it was instead of flashing whole, and one that
- * had not shown yet leaves unseen (ADE motion, rules 1 and 3). `under` holds those of the layers
- * an element draws under what it holds, a floating surface's glass and its cap, each by its
- * pseudo-element's name, since they take no value inline and move the same properties.
- */
-function movingValues(layer: Element, elements: readonly Element[]) {
-  const places = new Map(elements.map((element, index) => [element, index]));
-  const own = new Map<number, Record<string, string>>();
-  const under = new Map<string, Map<number, Record<string, string>>>();
-  for (const animation of motionsOf(layer, { subtree: true })) {
-    const effect = animation.effect;
-    if (!(effect instanceof KeyframeEffect) || effect.target === null) continue;
-    if (effect.getComputedTiming().iterations === Infinity) continue;
-    const index = places.get(effect.target);
-    if (index === undefined) continue;
-    const pseudo = pseudoOf(animation);
-    const values = pseudo === null ? own : (under.get(pseudo) ?? new Map());
-    if (pseudo !== null) under.set(pseudo, values);
-    values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
-  }
-  return { own, under };
-}
-
-/** Copies how a view looks now, with its scroll offsets and controls, which a copy does not keep. */
-function copyOf(layer: HTMLElement): Ghost {
-  const scrolls: (readonly [number, number, number])[] = [];
-  const glass: (readonly [number, Place])[] = [];
-  const all = elementsOf(layer);
-  const moving = movingValues(layer, all);
-  all.forEach((element, index) => {
-    if (element.scrollTop !== 0 || element.scrollLeft !== 0)
-      scrolls.push([index, element.scrollTop, element.scrollLeft]);
-    const place =
-      element instanceof HTMLElement && element.matches(GLASS) ? placeOf(element) : null;
-    if (place !== null) glass.push([index, place]);
-  });
-  const nodes = [...layer.childNodes].map((node) => {
-    const copy = node.cloneNode(true);
-    keepControls(node, copy);
-    if (copy instanceof Element)
-      for (const element of [copy, ...copy.querySelectorAll(`[${SHARED}]`)])
-        element.removeAttribute(SHARED);
-    return copy;
-  });
-  nextGhost += 1;
-  return { id: nextGhost, nodes, scrolls, glass, moving: moving.own, movingUnder: moving.under };
-}
-
-/** Writes the values on screen that `movingValues` read as each element's own. */
-function holdValues(elements: readonly Element[], moving: Moving): void {
-  for (const [index, values] of moving) {
-    const element = elements[index];
-    if (element instanceof HTMLElement)
-      for (const [property, value] of Object.entries(values))
-        element.style.setProperty(property, value);
-  }
-}
-
-/**
- * Marks each glass surface that the arriving view shows where the copy showed one, such as the
- * reply card between two conversations, so the two stand as one surface whose content changes
- * (ADE motion, principle 7). The arriving surface keeps its mark, so its arrival never starts late;
- * the next copy of it drops the mark.
- */
-function shareGlass(copy: readonly Element[], ghost: Ghost, arriving: HTMLElement): void {
-  const shared: HTMLElement[] = [];
-  const candidates = [...arriving.querySelectorAll<HTMLElement>(GLASS)].map(
-    (element) => [element, placeOf(element)] as const,
-  );
-  for (const [index, place] of ghost.glass) {
-    const match = candidates.find(
-      ([element, other]) => other !== null && !shared.includes(element) && samePlace(place, other),
-    );
-    const left = copy[index];
-    if (match === undefined || left === undefined) continue;
-    left.setAttribute(SHARED, "");
-    match[0].setAttribute(SHARED, "");
-    shared.push(match[0]);
-  }
-}
-
-/**
- * Puts a copy in its layer as it looked: the scroll offsets return, and the copy's own motion, such
- * as an arrival that would replay or a highlight that would sweep, stands at its end. Glass the
- * arriving view shows in the same place is marked as shared. `left` runs once the copy's leaving
- * has ended.
- */
-function place(
-  layer: HTMLElement | null,
-  ghost: Ghost,
-  arriving: HTMLElement | null,
-  left: () => void,
-): void {
-  if (layer === null || layer.childNodes.length > 0) return;
-  layer.replaceChildren(...ghost.nodes);
-  const elements = elementsOf(layer);
-  for (const [index, top, left] of ghost.scrolls) {
-    const element = elements[index];
-    if (element === undefined) continue;
-    element.scrollTop = top;
-    element.scrollLeft = left;
-  }
-  // The copy's own elements count from the layer's children, as the view's did from its layer.
-  holdValues(elementsOf(layer), ghost.moving);
-  for (const animation of motionsOf(layer, { subtree: true })) {
-    const iterations = animation.effect?.getComputedTiming().iterations;
-    if (iterations === Infinity) animation.pause();
-    else animation.finish();
-  }
-  if (arriving !== null) shareGlass(elements, ghost, arriving);
-  // The copy starts leaving only now, so its own motion ends first and its leaving is never
-  // finished with it.
-  // Copies of earlier views that still leave start again with this one, on one clock (rule 3).
-  for (const other of layer.parentElement?.children ?? [])
-    if (other !== layer && other instanceof HTMLElement && other.hasAttribute("data-leaving"))
-      restartLeaving(
-        other,
-        motionsOf(other, { subtree: true }).filter(
-          (motion) => motion.effect?.getComputedTiming().iterations !== Infinity,
-        ),
-      );
-  layer.setAttribute("data-leaving", "");
-  const leaving = motionsOf(layer, { subtree: true });
-  for (const animation of leaving) {
-    const target = (animation.effect as KeyframeEffect | null)?.target ?? null;
-    const pseudo = pseudoOf(animation);
-    if (target === null || pseudo === null) continue;
-    const values = ghost.movingUnder.get(pseudo)?.get(elements.indexOf(target));
-    if (values !== undefined) leaveFrom(animation, values);
-  }
-  afterMotion(leaving, left);
-}
-
 interface Props {
   view: string;
   /**
@@ -252,35 +19,64 @@ interface Props {
    * Without it the first view is there at once, or fades with the content around it.
    */
   firstArrives?: boolean;
+  /**
+   * What shows in place of both views once a new one has waited for `motion.waitMs`, such as a line
+   * that names the wait. Without it the new view shows then, as it is.
+   */
+  waiting?: ReactNode;
   children: ReactNode;
 }
 
 /** How a view arrives: the first in place, a later one with a rise. The marks `data-enter` takes. */
 type Arrival = "first" | "changed";
 
+/**
+ * Where the view shown last stands: `mounts` until the first view's first commit, `changes` until a
+ * later one's, which is never painted, `waits` unseen while a place in it has nothing to show
+ * (`useViewWait`), and `shows` from its arrival on.
+ */
+type Stage = "mounts" | "changes" | "waits" | "shows";
+
+const unseen = (stage: Stage) => stage === "changes" || stage === "waits";
+
 interface State {
   readonly view: string;
+  readonly stage: Stage;
   /**
-   * Whether the view is arriving: it is the first or it changed, and its arrival has not ended. The
-   * mark comes off when the arrival ends, so the rules that find the view's glass stop matching
-   * while it streams.
+   * How the view arrives, while its arrival has not ended. The mark comes off when the arrival ends,
+   * so the rules that find the view's glass stop matching while it streams.
    */
   readonly arriving: Arrival | null;
+  /** Whether what names the wait shows, in place of both views (`Props.waiting`). */
+  readonly names: boolean;
   readonly ghosts: readonly Ghost[];
+}
+
+/**
+ * What a commit takes off the screen: a view that another replaced, with its copy, or none of one
+ * that never showed; or what named the wait, as the view it stood for arrives.
+ */
+interface Left {
+  readonly kind: "view" | "wait";
+  readonly ghost: Ghost | null;
 }
 
 /**
  * The main area's views (ADE motion, "Changing views"). When `view` changes, the old view fades out
  * over `motion.duration.leave` as a still copy of how it last looked, from the opacity on screen,
  * while the new view fades in over `motion.duration.enter`: the two cross on one clock, so their
- * opacities add up to 1 and the place is never empty (rule 3). A view that had not shown yet
- * leaves from the nothing it showed, so it never shows (rule 1). Neither view fades
- * as a whole, since WebKit draws no backdrop blur inside a fading layer: what holds no glass fades,
- * glass in one view arrives and leaves as a floating surface, and glass both views show in one
+ * opacities add up to 1 and the place is never empty (rule 3). A new view whose content is still
+ * read (`useViewWait`) waits unseen while the copy stands whole, and the two cross once it has
+ * something to show. After `motion.waitMs` the copy leaves as `waiting`, which names the wait, comes
+ * in its place, and the new view arrives as that leaves: one screen shows at a time, each settled
+ * before it does. A view that had not shown yet leaves no copy, so it never shows (rule 1), what
+ * stood before it stands on, and the wait counts from the first change. Neither view fades as a whole, since WebKit draws no backdrop blur inside a fading layer: what holds no glass
+ * fades, glass in one view arrives and leaves as a floating surface, and glass both views show in one
  * place stays while only its content changes. The copy is inert
  * markup, not React: the old view unmounts at once, so its sessions close as before, and data it
- * loses, such as a removed workspace, never empties it while it fades. The first view fades in as it
- * mounts only when `firstArrives` says so. A box marked with `viewParts` fades by what it holds.
+ * loses, such as a removed workspace, never empties it while it stands or fades. The first view fades
+ * in as it mounts only when `firstArrives` says so. A box marked with `viewParts` fades by what it
+ * holds.
  *
  * It is a class because only `getSnapshotBeforeUpdate` reads the old view's markup after React
  * decides the change and before React removes it.
@@ -291,33 +87,116 @@ export class ViewPresence extends Component<Props, State> {
   declare context: boolean;
   override state: State = {
     view: this.props.view,
+    stage: "mounts",
     arriving: this.props.firstArrives === true ? "first" : null,
+    names: false,
     ghosts: [],
   };
   private readonly current = createRef<HTMLDivElement>();
+  private readonly named = createRef<HTMLDivElement>();
   private mounted = false;
+  /** The places in the view that have nothing to show yet. */
+  private readonly waiting = new Set<object>();
+  private limit: ReturnType<typeof setTimeout> | undefined;
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
-    return props.view === state.view ? null : { view: props.view, arriving: "changed" };
+    return props.view === state.view
+      ? null
+      : { view: props.view, stage: "changes", arriving: null };
   }
 
-  override getSnapshotBeforeUpdate(previous: Props): Ghost | null {
-    const layer = this.current.current;
-    if (previous.view === this.props.view || layer === null) return null;
-    return copyOf(layer);
+  override getSnapshotBeforeUpdate(previous: Props, before: State): Left | null {
+    const { names, stage } = this.state;
+    const left = this.leftBy(previous, before);
+    // What still leaves starts again in the commit that shows what follows it, not as that is asked
+    // for: a frame can paint between the two, and the copies were that far ahead (pli_73f36a21). It
+    // does so before this commit has a copy leave for the first time, which starts on its own.
+    if (names ? !before.names : stage === "shows" && unseen(before.stage))
+      restartLeavingOf(this.current.current?.parentElement ?? null);
+    return left;
+  }
+
+  /** Copies what this commit takes off the screen, with every view held as it last showed. */
+  private leftBy(previous: Props, before: State): Left | null {
+    const replaced = previous.view !== this.props.view;
+    const ended = before.names && !this.state.names;
+    if (!replaced && !ended) return null;
+    if (!ended && unseen(before.stage)) return { kind: "view", ghost: null };
+    const layer = ended ? this.named.current : this.current.current;
+    if (layer === null) return null;
+    holdViews(layer.parentElement);
+    return { kind: replaced ? "view" : "wait", ghost: copyOf(layer) };
   }
 
   override componentDidMount(): void {
     this.mounted = true;
+    this.setState({ stage: "shows" });
     if (this.state.arriving !== null) this.endArrival();
   }
 
-  override componentDidUpdate(_previous: Props, _state: State, ghost: Ghost | null): void {
-    if (ghost === null) return;
-    // The copy leaves as the new view arrives, on the same clock.
-    this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
-    this.endArrival();
+  override componentDidUpdate(_previous: Props, before: State, left: Left | null): void {
+    const { stage } = this.state;
+    if (left?.kind === "view") this.changed(left.ghost);
+    // Asked in a commit after the change's own: by then the new view has begun to open what it
+    // shows, so a place that waits has said so.
+    else if (unseen(stage) && this.waiting.size === 0) this.cross();
+    else if (stage === "changes") this.setState({ stage: "waits" });
+    else if (stage === "shows" && unseen(before.stage)) this.endArrival();
+    // What named the wait leaves as a copy, with the copies that still left as it came.
+    if (left?.kind === "wait") this.stands(left.ghost);
   }
+
+  /**
+   * Puts the old view's copy over the new view, and gives the wait its limit. A view passed over
+   * unseen has no copy and leaves the limit of the change before it: the two are one wait.
+   */
+  private changed(ghost: Ghost | null): void {
+    if (ghost !== null) {
+      clearTimeout(this.limit);
+      this.limit = setTimeout(this.name, motion.waitMs);
+    }
+    this.stands(ghost);
+  }
+
+  /** Ends the old view's stand: it leaves as what names the wait comes, on the same clock. */
+  private readonly name = (): void => {
+    if (!this.mounted || !unseen(this.state.stage)) return;
+    if (this.props.waiting === undefined) {
+      this.cross();
+      return;
+    }
+    this.setState({ names: true });
+  };
+
+  /** Starts the crossing: what stands leaves as the new view arrives, on the same clock. */
+  private readonly cross = (): void => {
+    clearTimeout(this.limit);
+    if (!this.mounted || !unseen(this.state.stage)) return;
+    this.setState({ stage: "shows", arriving: "changed", names: false });
+  };
+
+  private stands(ghost: Ghost | null): void {
+    this.setState((state) => ({
+      ghosts: ghost === null ? state.ghosts : [...state.ghosts, ghost],
+    }));
+  }
+
+  private readonly wait = (): (() => void) => {
+    const place = {};
+    this.waiting.add(place);
+    return () => {
+      this.waiting.delete(place);
+      // Looked at after this commit, in which another place may begin to wait in its stead.
+      if (this.mounted && unseen(this.state.stage)) this.forceUpdate();
+    };
+  };
+
+  /** What the places of the view are given; one of each, so a place hears only a change. */
+  private readonly stand: Readonly<Record<"unseen" | "arrives" | "shows", ViewStand>> = {
+    unseen: { wait: this.wait, begun: false, seen: false },
+    arrives: { wait: this.wait, begun: false, seen: true },
+    shows: { wait: this.wait, begun: true, seen: true },
+  };
 
   /** Takes the view's mark off once its arrival has ended. */
   private endArrival(): void {
@@ -339,10 +218,27 @@ export class ViewPresence extends Component<Props, State> {
 
   override componentWillUnmount(): void {
     this.mounted = false;
+    clearTimeout(this.limit);
+  }
+
+  /** The copy's layer: it stands whole while the new view waits, and leaves as what follows comes. */
+  private readonly ghostLayer = (ghost: Ghost) => (layer: HTMLDivElement | null) => {
+    if (layer === null) return;
+    place(layer, ghost);
+    const { names, stage } = this.state;
+    if (stage !== "shows" && !names) return;
+    // Glass goes on as the arriving view's; what names a wait has none to go on as.
+    leave(layer, ghost, names ? null : this.current.current, () => this.gone(ghost));
+  };
+
+  private get standing(): "unseen" | "arrives" | "shows" {
+    if (unseen(this.state.stage)) return "unseen";
+    // Content that arrives with a holder around the views fades with that one alone.
+    return this.state.stage === "shows" && !this.context ? "shows" : "arrives";
   }
 
   override render(): ReactNode {
-    const { arriving, ghosts, view } = this.state;
+    const { arriving, ghosts, names, stage, view } = this.state;
     return (
       <div className={styles.views} data-views="">
         <div
@@ -350,16 +246,23 @@ export class ViewPresence extends Component<Props, State> {
           ref={this.current}
           className={styles.view}
           data-enter={arriving ?? undefined}
+          data-waits={stage === "waits" ? "" : undefined}
         >
           {/* A place that mounts with the arriving view fades on the view's clock alone. */}
-          <Arriving.Provider value={this.context || arriving !== null}>
-            {this.props.children}
+          <Arriving.Provider value={this.context || unseen(stage) || arriving !== null}>
+            <Stand.Provider value={this.stand[this.standing]}>{this.props.children}</Stand.Provider>
           </Arriving.Provider>
         </div>
+        {/* motion: Changing views */}
+        {names ? (
+          <div ref={this.named} className={styles.view} data-enter="first" data-names-wait="">
+            {this.props.waiting}
+          </div>
+        ) : null}
         {ghosts.map((ghost) => (
           <div
             key={ghost.id}
-            ref={(layer) => place(layer, ghost, this.current.current, () => this.gone(ghost))}
+            ref={this.ghostLayer(ghost)}
             className={styles.view}
             aria-hidden
             inert

@@ -233,7 +233,7 @@ async function keepMarks(
       await kept.add(session);
       await told();
     });
-  await kept.keep(session);
+  await kept.add(session);
   await told();
 }
 
@@ -261,7 +261,7 @@ export async function deliverTerminalKnowledge(
     state = kept;
     const { adjusted } = kept;
     // One that fails here is tried again at the end, or beside the failure that ends the delivery.
-    await kept.keep(adjusted).catch(() => undefined);
+    await kept.keepAdjusted().catch(() => undefined);
     // pli_9928a4a4: a store that cannot open throws; the pre-tool hook's caller then records the
     // call's actions and writes as unchecked (pli_c15a8772).
     const opened = await step("open_store", () => openDeliveryStore(input));
@@ -367,7 +367,7 @@ export async function deliverTerminalKnowledge(
       : await governingStep(room, triggers, session, [...texts, ...after]);
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
-    if (!answering()) await kept.keep(kept.adjusted);
+    if (!answering()) await kept.keepAdjusted();
     else await keepMarks(kept, session, denied ? null : launched, input.holdMark);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);

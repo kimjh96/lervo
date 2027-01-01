@@ -1,6 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import type { ProjectStorage } from "@lervo/project-storage";
 import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { acquireSqliteFileLock } from "@lervo/sqlite-connection";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   admittedBackgroundContext,
@@ -10,6 +15,7 @@ import { knowledgeReviewCallCeiling } from "../src/change-review-host.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { governedKnowledgeRuleReviewAsk } from "../src/knowledge-rule-review-ask.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
+import { withProviderCliCacheLock } from "../src/provider-cli-cache-lock.js";
 
 const admission = vi.hoisted(() => ({ purposes: [] as unknown[] }));
 vi.mock("../src/background-provider.js", () => ({
@@ -116,6 +122,18 @@ describe("a governed call that was put off", () => {
     expect(await noted()).toEqual(expected("provider_not_admitted"));
     vi.mocked(knowledgeReviewCallCeiling).mockRejectedValueOnce(new Error("no delegation"));
     expect(await noted()).toEqual(expected("knowledge_authority_unavailable"));
+  });
+
+  it("tells the cycle that another process held the provider CLI cache, and the stage only that there was no capacity", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-held-cache-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const release = await acquireSqliteFileLock(resolve(directory, "cache-lock.sqlite"));
+    vi.mocked(admittedBackgroundContext).mockImplementationOnce(() =>
+      withProviderCliCacheLock(directory, async () => context() as never),
+    );
+    const { answer, notes } = await noted().finally(release);
+    expect(answer).toMatchObject({ status: "deferred", reason: "knowledge_capacity_unavailable" });
+    expect(notes).toEqual([["owner_rule_scope", "knowledge_provider_cli_cache_held"]]);
   });
 
   /** An ordinary call that was admitted, and how it gave its admission back. */

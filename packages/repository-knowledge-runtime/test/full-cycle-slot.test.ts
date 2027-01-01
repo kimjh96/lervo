@@ -95,7 +95,12 @@ it.each([
   });
   await vi.waitFor(async () => expect(await read(directory)).toMatchObject({ waiting: 1 }));
   expect(await read(directory, minutes(19))).toMatchObject({ waiting: 1, pastBound: false });
-  expect(await read(directory, minutes(21))).toMatchObject({ waiting: 1, pastBound: bounded });
+  // One that waits through a long hold was never asked, so it is not silent (ADR-1179).
+  expect(await read(directory, minutes(21))).toMatchObject({
+    waiting: 1,
+    pastBound: bounded,
+    silent: [],
+  });
   leave.abort();
   await held.release();
 });

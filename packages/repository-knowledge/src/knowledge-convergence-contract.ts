@@ -143,6 +143,19 @@ export interface KnowledgeConvergenceStatus {
    */
   scopeGap?: { pendingDocuments: number; outsideNormalizationRoots: string[] };
   /**
+   * ADR-1161: how normalization keeps pace with the proposals agents were shown, present while
+   * documents wait for it under store authority. `full` makes no new proposal until fewer than
+   * `limit` wait to be shown; `unread` says the proposals could not be counted, and why.
+   */
+  normalizationBacklog?:
+    | {
+        state: "open" | "full";
+        waitingDocuments: number;
+        unshownProposals: number;
+        limit: number;
+      }
+    | { state: "unread"; waitingDocuments: number; code: string | null };
+  /**
    * Present only for `knowledge_sources_parked` (ADR-0479): the repository-relative sources that
    * remain after every other stage finished, why each was parked, and its generation attempts.
    */

@@ -7,6 +7,7 @@ import {
 
 import {
   knowledgeSubagentKey,
+  mergeTerminalKnowledgeSession,
   readTerminalKnowledgeSession,
   withDeliveryChanges,
   writeTerminalKnowledgeSession,
@@ -30,11 +31,15 @@ const subagentKeyOf = ({ subagentId }: SessionStateInput): string | null =>
 export interface KeptSession {
   /** What the state holds even when this delivery's answer goes nowhere. */
   readonly adjusted: TerminalKnowledgeSession;
-  /** Keeps the state of the context the answer goes to, unless the disk already holds it. */
-  keep: (session: TerminalKnowledgeSession) => Promise<void>;
   /**
-   * Adds what `session` changed since it was adjusted to the state the disk holds by then: a mark
-   * held until its answer goes out must not undo what another prompt marked meanwhile.
+   * Leaves the disk with the adjustment and without what `add` marked. The adjustment replaces the
+   * whole state, once: one that empties the state must leave nothing the model lost (ADR-0989).
+   */
+  keepAdjusted: () => Promise<void>;
+  /**
+   * Adds what `session` changed since it was adjusted to the state the disk holds by then: the
+   * hooks of calls made at once, and a mark held until its answer goes out, must not undo what
+   * another hook marked meanwhile.
    */
   add: (session: TerminalKnowledgeSession) => Promise<void>;
   /**
@@ -47,49 +52,42 @@ export interface KeptSession {
 
 /** Reads the state of the context the answer goes to, and adjusts it as the caller asks. */
 export async function readKeptSession(input: SessionStateInput): Promise<KeptSession> {
-  const read = () =>
-    step("session_read", () =>
-      readTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        subagentKeyOf(input),
-      ),
-    );
-  const write = (session: TerminalKnowledgeSession) =>
+  const context = [input.evidenceRoot, input.provider, input.providerSessionId] as const;
+  const subagentKey = subagentKeyOf(input);
+  const merge = (before: TerminalKnowledgeSession, after: TerminalKnowledgeSession) =>
     step("session_write", () =>
-      writeTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        session,
-        subagentKeyOf(input),
-      ),
+      mergeTerminalKnowledgeSession(...context, { before, after }, subagentKey),
     );
-  const stored = await read();
+  const stored = await step("session_read", () =>
+    readTerminalKnowledgeSession(...context, subagentKey),
+  );
   let adjusted = input.session?.(stored) ?? stored;
-  let onDisk = JSON.stringify(stored);
-  const merge = async (changes: Parameters<typeof withDeliveryChanges>[1]) => {
-    const current = JSON.stringify(await read());
-    const next = withDeliveryChanges(JSON.parse(current) as TerminalKnowledgeSession, changes);
-    const merged = JSON.stringify(next);
-    if (merged !== current) await write(next);
-    onDisk = merged;
+  let adjustmentDue = JSON.stringify(adjusted) !== JSON.stringify(stored);
+  let added: TerminalKnowledgeSession | null = null;
+  const writeAdjustment = async () => {
+    if (!adjustmentDue) return;
+    await step("session_write", () =>
+      writeTerminalKnowledgeSession(...context, adjusted, subagentKey),
+    );
+    adjustmentDue = false;
   };
   return {
     get adjusted() {
       return adjusted;
     },
-    keep: async (session) => {
-      const next = JSON.stringify(session);
-      if (next === onDisk) return;
-      await write(session);
-      onDisk = next;
+    keepAdjusted: async () => {
+      if (added !== null) await merge(added, adjusted);
+      added = null;
+      await writeAdjustment();
     },
-    add: (session) => merge({ before: adjusted, after: session }),
+    add: async (session) => {
+      await writeAdjustment();
+      await merge(adjusted, session);
+      added = session;
+    },
     carry: async (before, after) => {
       if (after === before) return;
-      await merge({ before, after });
+      await merge(before, after);
       adjusted = withDeliveryChanges(adjusted, { before, after });
     },
   };
@@ -103,11 +101,11 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
  * counts what the answer carried is put back too.
  */
 export async function keepAdjustment(
-  state: Pick<KeptSession, "adjusted" | "keep">,
+  state: Pick<KeptSession, "keepAdjusted">,
   failure: unknown,
 ): Promise<void> {
   try {
-    await state.keep(state.adjusted);
+    await state.keepAdjusted();
   } catch (writeFailure) {
     throw new AggregateError(
       [failure, writeFailure],

@@ -6,6 +6,7 @@ Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (
 Amended by: [ADR-1025](../../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (the reserved freshness preparation has a bound of its own too)
 Amended by: [ADR-1053](1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (convergence comes first after a turn that never reached it)
 Amended by: [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (the longest wait comes first)
+Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0810](0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_518bab04`
 
 ## Context

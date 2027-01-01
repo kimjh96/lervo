@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f55df42660fcac2d0aa56f5d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A joined agent shows its reply as it grows also when the session host was too slow to answer: a refusal that comes after the read timed out is answered for, and a session is held before it reports its first status."

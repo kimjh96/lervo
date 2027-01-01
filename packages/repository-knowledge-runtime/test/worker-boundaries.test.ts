@@ -13,13 +13,15 @@ import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
 /** Whether the last part of the owner-turn work ran. */
-const memory = vi.hoisted(() => ({ ran: false }));
+const memory = vi.hoisted(() => ({ ran: false, putsOff: false }));
 vi.mock("../src/agent-memory-cycle.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/agent-memory-cycle.js")>();
   return {
     ...actual,
     runAgentMemoryCycle: async (...args: Parameters<typeof actual.runAgentMemoryCycle>) => {
       memory.ran = true;
+      if (memory.putsOff)
+        args[0].noteDeferredCall?.("agent_memory_rise", "knowledge_provider_cli_cache_held");
       return actual.runAgentMemoryCycle(...args);
     },
   };
@@ -62,6 +64,7 @@ it("tells each boundary between a cycle's steps and between its convergence stag
 describe("what owner-turn work could not keep", () => {
   const repository = async () => {
     memory.ran = false;
+    memory.putsOff = false;
     const f = await fixture(true);
     onTestFinished(async () => {
       await f.storage.close();
@@ -92,6 +95,7 @@ describe("what owner-turn work could not keep", () => {
     mustYield: async () => when(),
     yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository" as const,
   });
+  const putOff = { agent_memory_rise: { knowledge_provider_cli_cache_held: 1 } };
   const succeeded = expect.stringMatching(/\(step succeeded\)$/u);
 
   it("is said when it gives way between two parts", { timeout: 60_000 }, async () => {
@@ -125,6 +129,20 @@ describe("what owner-turn work could not keep", () => {
     },
   );
 
+  it("is said with the calls it put off", { timeout: 60_000 }, async () => {
+    const f = await repository();
+    memory.putsOff = true;
+    expect(
+      await cycle(
+        f,
+        toAnotherRepository(() => memory.ran),
+      ),
+    ).toMatchObject({
+      status: "busy",
+      ownerTurnsDeferred: putOff,
+    });
+  });
+
   it("is said by a host that does not own convergence", { timeout: 60_000 }, async () => {
     const f = await unkeepable();
     await mkdir(resolve(f.root, PUSHED_HEADS), { recursive: true });
@@ -145,12 +163,15 @@ describe("what owner-turn work could not keep", () => {
     "is said once, in the work's own result, by a cycle that ends",
     { timeout: 60_000 },
     async () => {
-      const outcome = await cycle(await unkeepable(), {});
+      const f = await unkeepable();
+      memory.putsOff = true;
+      const outcome = await cycle(f, {});
       expect(outcome).toMatchObject({
         status: "processed",
-        ownerTurns: { unkeptOutcomes: { instruction_capture: succeeded } },
+        ownerTurns: { unkeptOutcomes: { instruction_capture: succeeded }, deferredCalls: putOff },
       });
       expect(outcome).not.toHaveProperty("ownerTurnsUnkept");
+      expect(outcome).not.toHaveProperty("ownerTurnsDeferred");
     },
   );
 

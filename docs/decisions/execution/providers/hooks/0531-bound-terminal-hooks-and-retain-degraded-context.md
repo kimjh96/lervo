@@ -6,6 +6,7 @@ Amends: [ADR-0327](0327-availability-safe-unmanaged-terminal-hooks.md), [ADR-045
 Amended by: [ADR-0634](0634-remove-the-retrieval-terminal-context-mode.md) (retrieval mode and its Stop prefetch exception are removed), [ADR-0635](0635-never-block-a-prompt-over-hook-input-lervo-cannot-read.md) (rejected ingress exits 0; empty prompts are valid and long prompts are cut), [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md) (a served prompt is answered before its records)
 Amended by: [ADR-0738](../../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (session start gives the workstream marked stale instead of leaving it out)
 Amended by: [ADR-1012](1012-name-the-error-under-a-hook-failure.md) (a failure also names the error under its reason)
+Amended by: [ADR-1046](../../../knowledge/store/delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md)
 
 ## Context
 
