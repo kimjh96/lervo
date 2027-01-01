@@ -264,6 +264,9 @@ jobs:
     env:
       # ADR-1120: a run that passed every ADE job on identical ADE inputs.
       REUSED_RUN: ${{ needs.plan.outputs.reuseAde }}
+    outputs:
+      # `open` when an advisory stood against dependencies this change does not touch (ADR-1216).
+      advisories: ${{ steps.dependencies.outputs.advisories }}
     steps:
       - name: Reuse the ADE verdict of identical inputs
         if: env.REUSED_RUN != ''
@@ -318,7 +321,7 @@ jobs:
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-deny@0.22.0
-      # The three parts of `pnpm ade:check`. The test shards run the ADE's tests, so only a run
+      # The four parts of `pnpm ade:check`. The test shards run the ADE's tests, so only a run
       # without shards runs them here (ADR-1183).
       - name: Build the ADE's interface and check its size
         if: env.REUSED_RUN == ''
@@ -329,6 +332,13 @@ jobs:
       - name: Check the ADE's shell
         if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/ade run check:shell
+      # Only a pull request and its landing name a base. Every other run fails on any advisory.
+      - name: Check the ADE's Rust dependencies
+        id: dependencies
+        if: env.REUSED_RUN == ''
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.plannedEvent == 'pull_request' && needs.plan.outputs.base || '' }}
+        run: pnpm --filter @lervo/ade run check:dependencies --unless-changed-since="$BASE_SHA"
       - name: Check the design system catalog
         if: env.REUSED_RUN == ''
         run: pnpm --filter @lervo/catalog run check
@@ -1124,7 +1134,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish the ADE receipt
-        if: needs.plan.outputs.reuseAde == '' && needs.ade.result == 'success' && needs.ade-browser.result == 'success'
+        if: needs.plan.outputs.reuseAde == '' && needs.ade.result == 'success' && needs.ade-browser.result == 'success' && needs.ade.outputs.advisories != 'open'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: lervo-ci-ade-${{ needs.plan.outputs.adeDigest }}

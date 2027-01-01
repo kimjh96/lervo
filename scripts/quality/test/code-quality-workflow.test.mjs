@@ -116,6 +116,7 @@ describe("code-quality workflow", () => {
       "node scripts/release/commands/check-ade-release.mjs",
       "pnpm --filter @lervo/ade run check:interface",
       "pnpm --filter @lervo/ade run check:shell",
+      'pnpm --filter @lervo/ade run check:dependencies --unless-changed-since="$BASE_SHA"',
       "pnpm --filter @lervo/catalog run check",
     ])
       assert.ok(commands.includes(command), command);
@@ -126,8 +127,11 @@ describe("code-quality workflow", () => {
     const { scripts } = JSON.parse(
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
     );
-    // The job's three steps are the whole of `pnpm ade:check`, which a person runs.
-    assert.equal(scripts.check, "pnpm check:interface && pnpm test && pnpm check:shell");
+    // The job's four steps are the whole of `pnpm ade:check`, which a person runs.
+    assert.equal(
+      scripts.check,
+      "pnpm check:interface && pnpm test && pnpm check:shell && pnpm check:dependencies",
+    );
     // The plan adds exactly the units those tests are in to the shards' selection.
     const [vitest, run, root, at, ...units] = scripts.test.split(" ");
     assert.deepEqual([vitest, run, root, at], ["vitest", "run", "--root", "../.."]);
@@ -142,6 +146,28 @@ describe("code-quality workflow", () => {
       const inShards = holds(test.if, { needs, functions: { cancelled: () => false } });
       assert.deepEqual([inJob, inShards], [coverage !== "full", coverage === "full"]);
     }
+  });
+
+  it("lets an advisory stand only for a pull request and its landing (ADR-1216)", async () => {
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    const { ade, verification } = workflow.jobs;
+    const step = ade.steps.find(({ id }) => id === "dependencies");
+    assert.equal(
+      step.env.BASE_SHA,
+      "${{ needs.plan.outputs.plannedEvent == 'pull_request' && needs.plan.outputs.base || '' }}",
+    );
+    assert.equal(ade.outputs.advisories, "${{ steps.dependencies.outputs.advisories }}");
+    const receipt = verification.steps.find(({ name }) => name === "Publish the ADE receipt");
+    const passed = { result: "success" };
+    const publishes = (advisories) =>
+      holds(receipt.if, {
+        needs: {
+          plan: { outputs: { reuseAde: "" } },
+          ade: { ...passed, outputs: { advisories } },
+          "ade-browser": passed,
+        },
+      });
+    assert.deepEqual([publishes(""), publishes("open")], [true, false]);
   });
 
   it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {
