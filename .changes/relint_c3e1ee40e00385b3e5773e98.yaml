@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c3e1ee40e00385b3e5773e98"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the stored answer of a prompt within what the provider shows whole"

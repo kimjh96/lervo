@@ -17,7 +17,7 @@ export interface ViewMove {
   readonly largest: number;
   /** How far the reader scrolled during those frames; toward the end is positive. */
   readonly read: number;
-  /** The longest time between two of its frames. */
+  /** The longest wait before one of its frames. */
   readonly gapMs: number;
   /** Whether the view stood at the end before it, and its distance from the end around it. */
   readonly live: boolean;

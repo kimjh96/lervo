@@ -10,6 +10,11 @@ import { settle } from "./page-settle.mjs";
 const FIRST = "Next I read the record this fix belongs to.";
 const SECOND = "The record is closed, and nothing else is open.";
 const ANSWER = "The flaky test is fixed.";
+/** The whole answer that `answerIsHeld` holds. */
+const HELD_ANSWER =
+  "The flaky test is fixed. It read the clock before the server had answered, so a slow run failed.\n\n- The test now waits for the answer itself.\n- 40 runs in a row passed.";
+/** How much of a message each step of these checks writes, in characters: a few to a line. */
+const STEP = 20;
 /** A report newer than the answer, of several lines. */
 const REPORT = "The run on the server ended.\n\n- 40 of 40 passed.\n- The record is closed.";
 const REPORTED = "The run on the server ended.";
@@ -155,6 +160,22 @@ export const heldAnswerChecks = (theme, open) => [
       await drive(page, "saysAfterHold", 1, "held_first", FIRST);
       assert.equal(await line(page, 1).count(), 1, `${theme}: the ended line was not counted`);
       assert.equal(await seen(page, FIRST), 0, `${theme}: the ended line shows`);
+    },
+  ],
+  [
+    `a held answer that is written again shows once, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await drive(page, "answerIsHeld");
+      await drive(page, "beginsAfterHold", 0, "held_again");
+      for (let at = 0; at < HELD_ANSWER.length; at += STEP) {
+        const written = HELD_ANSWER.slice(at, at + STEP);
+        await drive(page, "writesAfterHold", "held_again", written);
+        assert.equal(await seen(page, ANSWER), 1, `${theme}: it shows twice at ${at} characters`);
+      }
+      await drive(page, "saysAfterHold", 0, "held_again", HELD_ANSWER);
+      assert.equal(await seen(page, ANSWER), 1, `${theme}: the answer shows twice`);
+      assert.equal(await line(page, 1).count(), 1, `${theme}: the answer said again has no line`);
     },
   ],
   [

@@ -119,8 +119,15 @@ export function freshnessSlots<Finding>(input: {
   const standby = [...input.standby];
   const startedAt = input.now().getTime();
   let standbyTaken = 0;
+  const taken: Finding[] = [];
   return {
-    next: () => queue.shift(),
+    next(): Finding | undefined {
+      const finding = queue.shift();
+      if (finding !== undefined) taken.push(finding);
+      return finding;
+    },
+    /** The findings that had a slot, asked or not. */
+    taken: () => taken,
     /** Findings that still have a slot in this cycle. */
     remaining: () => queue.length,
     othersWait: () => standby.length > 0,

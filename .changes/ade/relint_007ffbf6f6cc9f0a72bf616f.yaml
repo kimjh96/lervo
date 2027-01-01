@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_007ffbf6f6cc9f0a72bf616f"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Lervo now keeps a count, on this computer only, of messages that reach a conversation late, so that how often this happens can be measured. The record holds times and counts, never words."

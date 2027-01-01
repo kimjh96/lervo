@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   type DocumentFreshnessCandidateV1,
+  measureProcessCost,
   observeDocumentFreshnessFindings,
   sha256,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { writeFreshnessCandidate } from "../src/freshness-state-store.js";
 import { routeVerifiedFreshness } from "../src/freshness-store-proposal.js";
@@ -138,6 +139,50 @@ describe("freshness and convergence in the knowledge store view", () => {
     } finally {
       await viewStorage.close();
       await checkout.close();
+    }
+  });
+
+  it("names what a check that gives way had done, up to the scan it was cut in", async () => {
+    const root = await moved({ scannable: true });
+    await sync(root);
+    await write(root, "docs/later.md", "# Later\n\nA later page.\n");
+    git(root, "add", "-A");
+    git(root, "commit", "--quiet", "-m", "move the base");
+    git(root, "push", "--quiet", "origin", "main");
+    const storage = await openProjectStorage(root);
+    // The question whether something waits comes each second; a scan this small ends before that.
+    const every = globalThis.setInterval;
+    const soon = vi
+      .spyOn(globalThis, "setInterval")
+      .mockImplementation(((ask: () => void) => every(ask, 1)) as typeof setInterval);
+    try {
+      const { cost } = await measureProcessCost(async () => {
+        await expect(
+          runDocumentFreshnessCycleByWriteRoute({
+            context: { storage, now, yieldToUpgrade: async () => true } as unknown as Parameters<
+              typeof runDocumentFreshnessCycleByWriteRoute
+            >[0]["context"],
+          }),
+        ).rejects.toMatchObject({ code: "knowledge_capacity_unavailable" });
+      });
+      const names = Object.keys(cost.scopes);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "view_sync",
+          "view_sync/harvest",
+          "view_sync/base",
+          "view_sync/files",
+          "fence",
+          "candidates",
+          "observe",
+          "observe/lint",
+        ]),
+      );
+      expect(names).not.toContain("observe/questions");
+      expect(names).not.toContain("findings");
+    } finally {
+      soon.mockRestore();
+      await storage.close();
     }
   });
 

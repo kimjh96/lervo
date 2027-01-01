@@ -7,6 +7,7 @@ import { MessageFiles } from "../MessageFiles";
 import { MessageImages } from "../MessageImages";
 import styles from "../message-lines.module.css";
 import { MentionText } from "../../../agents";
+import { useIsLate } from "../late-mentions";
 import { useRowQuestion } from "../questions-context";
 
 /**
@@ -20,6 +21,7 @@ export function UserMessage({
   item: Extract<ConversationItem, { kind: "user_message" }>;
 }) {
   const asked = useRowQuestion();
+  const isLate = useIsLate();
   const images = item.images ?? [];
   const { text, paths } = attachedFiles(item.text);
   if (asked?.answer !== undefined && images.length === 0 && paths.length === 0)
@@ -35,7 +37,7 @@ export function UserMessage({
   if (images.length === 0 && paths.length === 0)
     return (
       <p className={styles.user}>
-        <MentionText text={text} />
+        <MentionText text={text} isLate={isLate} />
       </p>
     );
   return (
@@ -53,7 +55,7 @@ export function UserMessage({
       {/* motion: A message arrives live */}
       {text.length === 0 ? null : (
         <p className={styles.userText}>
-          <MentionText text={text} />
+          <MentionText text={text} isLate={isLate} />
         </p>
       )}
     </div>

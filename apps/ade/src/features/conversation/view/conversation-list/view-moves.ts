@@ -104,6 +104,13 @@ class ViewWatch {
   private turnedDownAt = -Infinity;
   private place = new Place();
   private spare = new Place();
+  /**
+   * When the frame to be read and the one last read began, and when that one was read. Scripts that
+   * hold a frame make it paint late, and the next one begin late: the wait before a frame is the
+   * longer of the two, from one beginning to the next or from one reading to the next.
+   */
+  private beganAt = 0;
+  private readBeganAt = 0;
   private readAt = 0;
   private movedAt = 0;
   private openedAt = 0;
@@ -112,6 +119,8 @@ class ViewWatch {
   private rowsBefore = 0;
   private rowsAfter = 0;
   private items: readonly ConversationItem[] = [];
+  /** Whether the list's first rows came and no frame since has laid them out. */
+  private landing = false;
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
 
   constructor(log: ViewMoveLog, scrolls: PageScrollLog) {
@@ -140,6 +149,7 @@ class ViewWatch {
     }
     this.rowsBefore += before;
     this.rowsAfter += items.length - this.items.length - before;
+    if (this.items.length === 0 && items.length > 0) this.landing = true;
     this.items = items;
     this.wake();
   };
@@ -185,21 +195,28 @@ class ViewWatch {
     let asked: ReturnType<typeof setTimeout> | undefined;
     const readPainted = () => {
       asked = undefined;
-      if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
+      if (!stopped && this.read(scroller, flow)) requestAnimationFrame(framed);
     };
-    const afterPaint = () => {
+    const afterPaint = (beganAt = performance.now()) => {
       if (asked !== undefined) return;
+      this.beganAt = beganAt;
       this.frameAt = performance.now();
       asked = setTimeout(readPainted, 0);
+    };
+    // Rows that came before this frame are laid out in it, also where they leave the list's size as
+    // it was, which no observer tells of.
+    const framed = (beganAt: number) => {
+      this.landing = false;
+      afterPaint(beganAt);
     };
     const begin = () => {
       if (this.reading) return false;
       this.reading = true;
-      this.readAt = this.movedAt = performance.now();
+      this.readBeganAt = this.readAt = this.movedAt = performance.now();
       return true;
     };
     this.wake = () => {
-      if (begin()) requestAnimationFrame(afterPaint);
+      if (begin()) requestAnimationFrame(framed);
     };
     // The browser tells of a scroll or a new size inside the frame that shows it. Waiting for the
     // next frame would miss a move that is taken back there.
@@ -230,7 +247,11 @@ class ViewWatch {
     scroller.addEventListener("wheel", turned, quiet);
     globalThis.addEventListener("keydown", pressed, quiet);
     globalThis.addEventListener("pointerdown", pointed, quiet);
-    const resized = new ResizeObserver(shown);
+    const resized = new ResizeObserver(() => {
+      // Told after a frame's layout and before its paint, so what stands now is what it shows.
+      this.landing = false;
+      shown();
+    });
     resized.observe(scroller);
     resized.observe(flow);
     this.wake();
@@ -257,6 +278,9 @@ class ViewWatch {
     const before = this.place;
     const place = this.spare;
     place.fill(scroller, flow);
+    // Rows that land between a frame and its reading stand where no frame shows them: the dock's
+    // room and the rows' heights are measured in the next one, before it paints (pli_0093e867).
+    if (this.landing) place.clear();
     this.place = place;
     this.spare = before;
     if (before.rows.length > 0) {
@@ -266,7 +290,7 @@ class ViewWatch {
       const frame: ViewFrame = {
         atMs: now,
         clockMs: Date.now(),
-        gapMs: now - this.readAt,
+        gapMs: Math.max(this.beganAt - this.readBeganAt, now - this.readAt),
         shift,
         topBefore: before.top,
         top: place.top,
@@ -300,10 +324,14 @@ class ViewWatch {
     });
     this.keepScroll(scroll);
     before.clear();
+    this.readBeganAt = this.beganAt;
     this.readAt = now;
     this.written = this.rowsBefore = this.rowsAfter = 0;
     this.reading =
-      now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll?.turning === true;
+      this.landing ||
+      now - this.movedAt <= STILL_MS ||
+      this.moves.waits ||
+      this.scroll?.turning === true;
     return this.reading;
   }
 
