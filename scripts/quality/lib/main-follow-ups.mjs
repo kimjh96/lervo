@@ -2,11 +2,12 @@
 // workflows of a push to `main`, and those that follow the end of its check. This is the one list of
 // both. Nothing here remembers a call: each one reads which runs exist and starts only the missing
 // ones, so a run that was cut off is continued by the next.
+import { startListedRun } from "./ci-dispatched-run.mjs";
 import { allPages } from "./ci-github-rest.mjs";
 import { isMainCheck } from "./ci-main-check.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
-import { CANCELLED_RUN } from "./landing-verdict.mjs";
+import { CANCELLED_RUN, PASSED_RUN } from "./landing-verdict.mjs";
 
 /** The login of the token that a workflow run acts with. */
 export const ACTIONS_LOGIN = "github-actions[bot]";
@@ -38,7 +39,7 @@ export const AFTER_MERGE = [
 export const AFTER_CHECK = [
   { workflow: "main-guard.yml", follows: () => true },
   { workflow: "release-preparation.yml", follows: (conclusion) => conclusion !== CANCELLED_RUN },
-  { workflow: "ade-release-preparation.yml", follows: (conclusion) => conclusion === "success" },
+  { workflow: "ade-release-preparation.yml", follows: (conclusion) => conclusion === PASSED_RUN },
 ];
 
 /** How the name of a run ends that follows `attempt` of the check `id`. */
@@ -50,19 +51,12 @@ export const followsTitle = ({ id, run_attempt: attempt }) => ` after run ${id} 
  * timer runs many times within it.
  */
 const LOOKS_BACK_MS = 6 * 60 * 60_000;
-/** A run appears in GitHub's list some seconds after its dispatch. */
-const LISTING_PAUSE_MS = 3_000;
-const LISTING_READS_LIMIT = 20;
 const FOLDER_GLOB = "/**";
-/** Why the step ends: the code, what happened to `{workflow}`, and what helps. */
-const FAILURES = {
-  pathsUnread:
-    'main_follow_up_paths_unread: the path filter of a push in {workflow} cannot be read. Write it as a plain list under "paths:".',
-  unlisted:
-    "main_follow_up_unlisted: GitHub took the start of {workflow} but does not list its run. The next step looks again and starts it if it is missing.",
-};
-const failure = (reason, workflow) => new Error(FAILURES[reason].replace("{workflow}", workflow));
-const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
+/** Why a path filter cannot be applied, and what helps. */
+const pathsUnread = (workflow) =>
+  new Error(
+    `main_follow_up_paths_unread: the path filter of a push in ${workflow} cannot be read. Write it as a plain list under "paths:".`,
+  );
 
 const touches = (paths, changed) =>
   paths.some((pattern) =>
@@ -79,7 +73,7 @@ export function pushPathsOf(workflow, text) {
   const [, push = ""] = /^ {2}push:\n((?: {4}.*\n)*)/mu.exec(text) ?? [];
   if (!/^ {4}paths/mu.test(push)) return null;
   const [, list] = /^ {4}paths:\n((?: {6}- .+\n)+)/mu.exec(push) ?? [];
-  if (!list) throw failure("pathsUnread", workflow);
+  if (!list) throw pathsUnread(workflow);
   return list
     .trimEnd()
     .split("\n")
@@ -90,15 +84,17 @@ export function pushPathsOf(workflow, text) {
  * Starts what is missing after the newest merge of `main` and after its checks that ended, none
  * older than `LOOKS_BACK_MS`. Returns
  * the names of the workflows it started. `changedPaths(before, after)` and
- * `workflowText(name)` read the checkout of `main`.
+ * `workflowText(name)` read the checkout of `main`. `merged` is the commit that the caller just merged:
+ * for some seconds GitHub does not say yet that it is on `main`, or which pull request made it.
  */
 export async function startMainFollowUps({
   api,
   repository,
+  merged,
   changedPaths,
   workflowText,
   log,
-  sleep = defaultSleep,
+  sleep,
   now = Date.now,
 }) {
   const since = new Date(now() - LOOKS_BACK_MS);
@@ -117,17 +113,16 @@ export async function startMainFollowUps({
    */
   async function startMissing({ workflow, inputs, query, runs, isIt }) {
     if (runs.some(isIt)) return [];
-    const listed = async () => (await runsOf(workflow, query)).some(isIt);
-    await api(`repos/${repository}/actions/workflows/${workflow}/dispatches`, {
-      method: "POST",
-      body: { ref: MAIN_BRANCH, inputs },
+    await startListedRun({
+      api,
+      repository,
+      workflow,
+      ref: MAIN_BRANCH,
+      inputs,
+      listed: async () => (await runsOf(workflow, query)).some(isIt),
+      sleep,
     });
     log(`main_follow_up_started ${workflow} ${JSON.stringify(inputs)}`);
-    // The next step reads the same list, and would start the run a second time.
-    for (let reads = 1; !(await listed()); reads += 1) {
-      if (reads >= LISTING_READS_LIMIT) throw failure("unlisted", workflow);
-      await sleep(LISTING_PAUSE_MS);
-    }
     return [workflow];
   }
 
@@ -141,9 +136,13 @@ export async function startMainFollowUps({
   }
 
   async function afterMerge() {
-    const { sha: head, parents, commit } = await api(`repos/${repository}/commits/${MAIN_BRANCH}`);
+    const {
+      sha: head,
+      parents,
+      commit,
+    } = await api(`repos/${repository}/commits/${merged ?? MAIN_BRANCH}`);
     if (Date.parse(commit.committer.date) < since.getTime()) return [];
-    if (!(await mergedByActions(head))) return [];
+    if (!merged && !(await mergedByActions(head))) return [];
     const before = parents[0].sha;
     const changed = changedPaths(before, head);
     const started = [];

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { readLandedPush } from "./lib/ci-landed-push.mjs";
+import { checksLanding, landingAsPullRequest } from "./lib/ci-landing-check.mjs";
 import { checksMain, MAIN_CHECK_PLANS_AS } from "./lib/ci-main-check.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
@@ -63,12 +64,18 @@ if (landedPush?.detail)
   process.stdout.write(
     `::notice::ci_landing_unread: ${landedPush.detail}. This push verifies itself.\n`,
   );
+const ref = process.env.GITHUB_REF;
+/** The event this run plans as: a landing's check as its pull request's (ADR-1193). */
+const plannedAs = checksLanding({ event: process.env.GITHUB_EVENT_NAME, ref })
+  ? landingAsPullRequest({
+      ref,
+      head: git(["rev-parse", "HEAD"]).stdout.trim(),
+      main: event.inputs?.base_sha,
+    })
+  : { eventName: pushesMain ? MAIN_CHECK_PLANS_AS : process.env.GITHUB_EVENT_NAME };
 const plan = createCiVerificationPlan({
   repositoryRoot,
-  event: {
-    ...event,
-    eventName: pushesMain ? MAIN_CHECK_PLANS_AS : process.env.GITHUB_EVENT_NAME,
-  },
+  event: { ...event, ...plannedAs },
   expectedRevision: process.env.EXPECTED_REVISION ?? "",
   passedBase: passed.base ?? null,
   mainPassedPush,
@@ -76,7 +83,7 @@ const plan = createCiVerificationPlan({
 });
 await appendFile(
   process.env.GITHUB_OUTPUT,
-  Object.entries(plan)
+  Object.entries({ ...plan, plannedEvent: plannedAs.eventName })
     .map(([key, value]) => `${key}=${value}\n`)
     .join(""),
 );
