@@ -32,7 +32,8 @@ export async function prepareRunVerification(input: {
   return {
     suites,
     verifier: {
-      verify: async ({ suite, repositoryRoot, repositoryRevision, signal, producedArtifact }) => {
+      verify: async (request) => {
+        const { suite, repositoryRoot, repositoryRevision, signal, producedArtifact } = request;
         const research = input.research !== undefined && suite.suiteId === "role.research.artifact";
         if (research && producedArtifact === undefined)
           throw new Error("Research verification requires the exact produced artifact.");
@@ -48,8 +49,9 @@ export async function prepareRunVerification(input: {
             suite,
             repositoryRoot,
             repositoryRevision,
-            captureRepositoryRevision: revisionWithinOneCheckout((root) =>
-              captureRepositorySnapshot(root),
+            captureRepositoryRevision: revisionWithinOneCheckout(
+              (root) => captureRepositorySnapshot(root),
+              request.gitEntry,
             ),
             artifactStore: input.artifactStore,
             ...(signal === undefined ? {} : { signal }),
