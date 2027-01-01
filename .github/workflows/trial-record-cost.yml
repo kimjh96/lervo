@@ -1,0 +1,56 @@
+name: Trial of the function record's cost
+
+# What the function record of ADR-1183, step 3, costs on a hosted runner (pli_06058cf9). It runs only
+# on its own branch, which never merges, and no check, landing, or release waits for it.
+on:
+  push:
+    branches: [noel/trial-record-cost]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-record-cost
+  cancel-in-progress: true
+
+jobs:
+  cost:
+    name: Cost of the function record
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the trial
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Configure Git identity for repository fixtures
+        run: |
+          git config --global user.name "Lervo CI"
+          git config --global user.email "ci@lervo.invalid"
+          git config --global init.defaultBranch main
+      - name: Install and build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Run the sample each way in turn
+        run: sh scripts/quality/trial-record-cost/run.sh "${RUNNER_TEMP}/cost" 40 7 55
+      - name: Count
+        run: python3 scripts/quality/trial-record-cost/sum.py "${RUNNER_TEMP}/cost"
+      - name: Publish the values
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-record-cost
+          path: ${{ runner.temp }}/cost
+          if-no-files-found: ignore
+          retention-days: 7
