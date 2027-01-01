@@ -508,8 +508,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
 /docs/decisions/knowledge/repository/0144-explicit-project-identity-migration.md
-# sha256:06a318bcac4aed7f78c2f6d5c70309fabc209020f5d3d83dc8e991178854c845
-/docs/decisions/knowledge/repository/0170-evidence-bound-repository-knowledge-compilation.md
 # sha256:c91aad05e1529dc07887bdcd9198b8684f711b0dbf78e5cdae885e3324affd95
 /docs/decisions/knowledge/repository/0171-content-addressed-okf-exchange-and-git-reproduction.md
 # sha256:63bc99d7ccc235bc6bf0e672880224f049515eac8c50dec0637aa2c99972d30d
