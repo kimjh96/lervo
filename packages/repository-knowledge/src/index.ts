@@ -338,6 +338,7 @@ export { documentFreshnessWritingContract } from "./document-freshness-checks.js
 export { documentFreshnessSelectedOutput } from "./document-freshness-output.js";
 export {
   documentFreshnessGenerationInstruction,
+  documentFreshnessFileListingInstruction,
   documentFreshnessListingInstruction,
   documentFreshnessResponseContract,
   type DocumentFreshnessEvidenceCitation,

@@ -60,7 +60,7 @@ export async function captureFreshnessDependencies(input: {
   root: string;
   finding: DocumentFreshnessFindingV1;
   evidence: DocumentFreshnessDependencyWitness["evidence"];
-  /** The changed folders the judgment is told of by a list (ADR-1134). */
+  /** The changed folders (ADR-1134) and files (ADR-1218) the judgment is told of by a list. */
   listed?: readonly string[];
 }): Promise<FreshnessDependencyCapture> {
   const judged = judgedPaths(input.finding, input.evidence);
@@ -208,8 +208,6 @@ async function evidenceHeld(
   item: DocumentFreshnessDependencyWitness["evidence"][number],
 ): Promise<boolean> {
   if (!freshnessEvidencePathAllowed(item.path)) return false;
-  // What a list shows of a folder holds while its bound tree does, which was compared before.
-  if (witness.listed?.includes(item.path)) return true;
   let target = root;
   for (const part of item.path.split("/")) {
     target = resolve(target, part);
@@ -222,6 +220,9 @@ async function evidenceHeld(
         (object) => object.path === item.path && object.objectName === null,
       );
     if (stat.isSymbolicLink()) return false;
+    // What a list shows of a folder holds while its bound tree does, which was compared before.
+    if (stat.isDirectory() && target === resolve(root, item.path))
+      return witness.listed?.includes(item.path) ?? false;
   }
   return (
     sha256(await readFile(target)) === item.hash ||

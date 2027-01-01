@@ -1,0 +1,154 @@
+// ADR-1218: what a question is told of a changed file that one request cannot carry whole.
+import { describe, expect, it } from "vitest";
+
+import { enclosingLines } from "../src/freshness-enclosing-lines.js";
+import { freshnessFileListing, freshnessFileListingText } from "../src/freshness-file-listing.js";
+import { parseDiff } from "../src/freshness-unified-diff.js";
+
+/** What one reviewer of a correction gets of an evidence item. */
+const REVIEWER_EXCERPT_BYTES = 6 * 1_024;
+const PATH = "packages/kit/src/limits.ts";
+
+/** The diff of `after` against `before`, line by line, three unchanged lines around each change. */
+function diffOf(before: readonly string[], after: readonly string[]): string {
+  const changed = before.flatMap((line, index) => (line === after[index] ? [] : [index]));
+  const runs: Array<[number, number]> = [];
+  for (const index of changed) {
+    const [from, to] = [Math.max(0, index - 3), Math.min(before.length, index + 4)];
+    const last = runs.at(-1);
+    if (last !== undefined && from <= last[1]) last[1] = to;
+    else runs.push([from, to]);
+  }
+  return [
+    `diff --git a/${PATH} b/${PATH}`,
+    "index 1111111..2222222 100644",
+    `--- a/${PATH}`,
+    `+++ b/${PATH}`,
+    ...runs.flatMap(([from, to]) => [
+      `@@ -${from + 1},${to - from} +${from + 1},${to - from} @@`,
+      ...Array.from({ length: to - from }, (_, at) => from + at).flatMap((index) =>
+        before[index] === after[index]
+          ? [` ${before[index]}`]
+          : [`-${before[index]}`, `+${after[index]}`],
+      ),
+    ]),
+    "",
+  ].join("\n");
+}
+
+/** An object of `count` entries, whose every value changes on a line that names nothing. */
+const entries = (count: number, value: (index: number) => number) => [
+  "export const limits = {",
+  ...Array.from({ length: count }, (_, index) => [
+    `  entry${index}: {`,
+    "    first: true,",
+    "    second: true,",
+    "    third: true,",
+    "    fourth: true,",
+    `    value: ${value(index)},`,
+    "  },",
+  ]).flat(),
+  "};",
+];
+
+const listed = (
+  before: readonly string[],
+  after: readonly string[],
+  terms: { names?: string[]; nearWords?: string[]; otherWords?: string[] },
+  lacked = "",
+) =>
+  freshnessFileListing({
+    diff: diffOf(before, after),
+    path: PATH,
+    text: after.join("\n"),
+    terms: { names: [], nearWords: [], otherWords: [], ...terms },
+    lacked,
+  })!;
+
+describe("the list of a large changed file", () => {
+  const before = entries(400, () => 1);
+  const after = entries(400, (index) => index + 2);
+
+  it("shows the value under a name that stands on no changed line", () => {
+    const listing = listed(before, after, { names: ["entry317"] });
+    expect(listing.changed).toBe(400);
+    expect(listing.shown).toContain("+    value: 319,");
+    expect(listing.shown).toContain("entry317: {");
+    expect(listing.partly).toBeUndefined();
+    expect(listing.unread).toBeGreaterThan(0);
+  });
+
+  it("names each name of the document whose changed places it does not all show", () => {
+    const listing = listed(before, after, { names: ["value", "entry5", "absent"] });
+    expect(listing.partly).toEqual([{ name: "value", changed: 400, unread: listing.unread }]);
+    expect(listing.partlyMore).toBeUndefined();
+    // The name with the fewest places goes first, so a common one does not push it out.
+    expect(listing.shown).toContain("+    value: 7,");
+  });
+
+  it("counts the names it has no room to tell", () => {
+    const wide = (value: number) =>
+      Array.from({ length: 300 }, (_, index) => `w${index}_${"x".repeat(5_000)} = ${value};`);
+    const names = Array.from({ length: 300 }, (_, index) => `w${index}`);
+    const listing = listed(wide(1), wide(2), { names });
+    expect(listing).toMatchObject({ changed: 300, unread: 300, shown: "" });
+    // `w1` is no part of `w10`, so each name has the one place that is its own.
+    expect(listing.partly!.every(({ changed }) => changed === 1)).toBe(true);
+    expect(listing.partly!.length + listing.partlyMore!).toBe(300);
+  });
+
+  it("shows first what an earlier answer said it lacked", () => {
+    const names = Array.from({ length: 300 }, (_, index) => `entry${index}`);
+    expect(listed(before, after, { names }).shown).not.toContain("entry299: {");
+    const again = listed(before, after, { names }, "No shown place tells `entry299`.");
+    expect(again.shown).toContain("entry299: {");
+  });
+
+  it("counts a changed line beside a shown one as not shown", () => {
+    const many = (value: number) =>
+      Array.from({ length: 900 }, (_, index) => `const near${index} = ${value};`);
+    const listing = listed(many(1), many(2), { names: ["near450"] });
+    expect(listing.shown).toContain("+const near450 = 2;");
+    expect(listing.shown).not.toContain("near449");
+    expect(listing.unread).toBe(899);
+  });
+
+  it("says in the reviewer's excerpt all that the list says", () => {
+    const names = ["value", ...Array.from({ length: 300 }, (_, index) => `entry${index}`)];
+    const listing = listed(before, after, { names });
+    const text = freshnessFileListingText(PATH, listing);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(REVIEWER_EXCERPT_BYTES);
+    expect(text).toContain(`${listing.unread} of the 400 changed places`);
+    for (const { name, unread, changed } of listing.partly!)
+      expect(text).toContain(`${name}: ${unread} of ${changed} not shown`);
+    expect(text).toContain(`${listing.partlyMore} more such names`);
+    expect(text).toContain(listing.shown);
+    // What is shown is a diff that reads like any other.
+    expect(parseDiff(listing.shown)).toHaveLength(1);
+  });
+
+  it("tells nothing of a change that is not one file's lines", () => {
+    const terms = { names: [], nearWords: [], otherWords: [] };
+    expect(
+      freshnessFileListing({
+        diff: "Binary files differ",
+        path: PATH,
+        text: "",
+        terms,
+        lacked: "",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("the lines a changed line stands below", () => {
+  it("are those of less indent above it, the outermost first", () => {
+    const text = ["a:", "  b:", "    c: 1", "  d:", "", "    e: 2"].join("\n");
+    expect(enclosingLines("x.yaml", text)("    e: 2", 6)).toEqual(["a:", "  d:"]);
+  });
+
+  it("are a Markdown line's headings", () => {
+    const text = ["# One", "text", "## Two", "text", "## Three", "last"].join("\n");
+    expect(enclosingLines("x.md", text)("last", 6)).toEqual(["# One", "## Three"]);
+  });
+});

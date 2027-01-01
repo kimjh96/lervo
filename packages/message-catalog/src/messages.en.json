@@ -304,8 +304,8 @@
     "description": "Line of `lervo knowledge freshness status`: how many outdated-document fixes Lervo applied in its own copy of the documents, and where each stands. Only `on the base branch` means that the repository holds the fix. The six counts add up to the first. status is read or unread; code is the fixed failure code, empty unless it is unread."
   },
   "freshness.status.listed": {
-    "defaultMessage": "judged by a list: {count, plural, one {1 answer} other {{count} answers}} · more changed in a folder than Lervo can ask about at once, so it read the list of changes and the nearest files",
-    "description": "Line of `lervo knowledge freshness status`: kept answers that a document needs no change, given without reading every change below a folder the document names."
+    "defaultMessage": "judged by a list: {count, plural, one {1 answer} other {{count} answers}} · more changed in a folder or a file than Lervo can ask about at once, so it read the list of changes and the nearest ones whole",
+    "description": "Line of `lervo knowledge freshness status`: kept answers that a document needs no change, given without reading every change below a folder, or every change of a file, that the document names."
   },
   "freshness.status.narrowed": {
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",

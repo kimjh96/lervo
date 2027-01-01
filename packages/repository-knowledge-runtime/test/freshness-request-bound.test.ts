@@ -23,6 +23,7 @@ import {
   readFreshnessCycleState,
   writeFreshnessCycleState,
 } from "../src/freshness-state-store.js";
+import { FRESHNESS_WHOLE_CHANGE_REQUESTS } from "../src/freshness-turns.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { startDay, TOKENS_PER_DAY } from "./freshness-paged-finding.js";
 import { minutesAhead, testNow } from "./utc-day-clock.js";
@@ -269,10 +270,16 @@ describe("freshness request bound", () => {
   /** Two commits that change `src/flag.ts`, queued against a large `docs/specs/flag.md`. */
   async function largeDocument(
     f: FreshnessFixture,
-    input: { opening: string; changedValues: number; values?: number; suspicionLine?: number },
+    input: {
+      opening: string;
+      changedValues: number;
+      values?: number;
+      suspicionLine?: number;
+      sections?: number;
+    },
   ) {
-    const document = `# Flag\n\n${input.opening}\n\n${filler(400)}`;
-    expect(Buffer.byteLength(document)).toBeGreaterThan(50_000);
+    const document = `# Flag\n\n${input.opening}\n\n${filler(input.sections ?? 400)}`;
+    if (input.sections === undefined) expect(Buffer.byteLength(document)).toBeGreaterThan(50_000);
     await f.write("docs/specs/flag.md", document);
     const values = (changed: boolean) =>
       Array.from(
@@ -302,6 +309,39 @@ describe("freshness request bound", () => {
     return (await f.providerCalls()).filter((call) => call.task === "document_freshness_candidate");
   }
 
+  /**
+   * Each section part goes with every piece of `diff`, at least two, and each page carries one
+   * piece. Returns how many section parts the pages have.
+   */
+  function expectEveryPieceBesideEverySection(
+    pages: ReadonlyArray<{
+      sections?: unknown;
+      change: { diff: string | null; diffPart?: { number: number; count: number } | null };
+    }>,
+    diff: string,
+  ): number {
+    const bySections = new Map<string, Array<(typeof pages)[number]>>();
+    for (const page of pages) {
+      const key = JSON.stringify(page.sections);
+      bySections.set(key, [...(bySections.get(key) ?? []), page]);
+    }
+    for (const group of bySections.values()) {
+      expect(group.length).toBeGreaterThanOrEqual(2);
+      expect(group.map(({ change }) => change.diffPart)).toEqual(
+        group.map((_, index) => ({ number: index + 1, count: group.length })),
+      );
+      const pieces = group.map(({ change }) => changedLines(change.diff!));
+      // Together the pieces carry every changed line once, each removal beside its addition.
+      expect(pieces.flat().sort()).toEqual(changedLines(diff).sort());
+      for (const piece of pieces) {
+        const removed = piece.filter((line) => line.startsWith("-"));
+        const added = piece.filter((line) => line.startsWith("+"));
+        expect(added.map((line) => `-${line.slice(1, -2)}1;`)).toEqual(removed);
+      }
+    }
+    return bySections.size;
+  }
+
   async function recoveries(f: FreshnessFixture) {
     return Object.values((await readFreshnessCycleState(f.root)).evidenceRecovery ?? {});
   }
@@ -317,10 +357,10 @@ describe("freshness request bound", () => {
       await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 5_000_000 });
       await f.plan({ "docs/specs/flag.md": { operation: "no_change_needed", hunks: [] } });
       // Neither the changed path nor a directory of it is written, and the suspicion is elsewhere.
-      // The 330 changed lines are one hunk whose diff is over a request with no document line
-      // beside it, so no page of whole paths (ADR-0754) or of sections (ADR-0780) fits: before
-      // ADR-0790 this finding was deferred with freshness_request_over_budget in every cycle.
-      await largeDocument(f, { opening: "The flag equals 1.", changedValues: 330 });
+      // The changed lines are one hunk whose diff does not fit beside the document, so before
+      // ADR-0790 this finding was deferred with freshness_request_over_budget in every cycle. More
+      // requests than these would tell the file by a list (ADR-1218).
+      await largeDocument(f, { opening: "The flag equals 1.", changedValues: 180, sections: 60 });
       await f.cycle();
       await f.cycle(minutesAhead(60));
 
@@ -340,31 +380,22 @@ describe("freshness request bound", () => {
       const [change] = bundle.changedPaths;
       expect(bundle.changedPaths).toHaveLength(1);
       expect(change).not.toHaveProperty("diffPart");
-      expect(changedLines(change!.diff!)).toHaveLength(660);
-      // Each section part goes with every piece of the diff, and each page carries one piece.
-      const bySections = new Map<string, typeof calls>();
-      for (const call of calls) {
-        const key = JSON.stringify(call.sections);
-        bySections.set(key, [...(bySections.get(key) ?? []), call]);
-      }
-      expect(bySections.size).toBeGreaterThanOrEqual(2);
-      // Sections join up to the document's share: 37 pages over 8 groups, not 2 for each of 401.
-      expect(calls.length).toBeLessThan(50);
-      for (const pages of bySections.values()) {
-        expect(pages.length).toBeGreaterThanOrEqual(2);
-        expect(pages.map((call) => call.diffs![0]!.diffPart)).toEqual(
-          pages.map((_, index) => ({ number: index + 1, count: pages.length })),
-        );
-        // Together the pieces carry every changed line once, each removal beside its addition.
-        const lines = pages.flatMap((call) => changedLines(call.diffs![0]!.diff!));
-        expect(lines.sort()).toEqual(changedLines(change!.diff!).sort());
-        for (const call of pages) {
-          const piece = changedLines(call.diffs![0]!.diff!);
-          const removed = piece.filter((line) => line.startsWith("-"));
-          const added = piece.filter((line) => line.startsWith("+"));
-          expect(added.map((line) => `-${line.slice(1, -2)}1;`)).toEqual(removed);
-        }
-      }
+      expect(changedLines(change!.diff!)).toHaveLength(360);
+      expect(calls.length).toBeLessThanOrEqual(FRESHNESS_WHOLE_CHANGE_REQUESTS);
+      expectEveryPieceBesideEverySection(
+        calls.map((call) => ({ sections: call.sections, change: call.diffs![0]! })),
+        change!.diff!,
+      );
+      // Under a bound that no longer holds the document whole, its sections are split as well.
+      const pages = freshnessRequestPages(bundle, freshnessRequestBytesBound(22_500))!;
+      const parts = pages.map((page) => ({
+        sections: page.document.sections,
+        change: page.changedPaths[0]!,
+      }));
+      const groups = expectEveryPieceBesideEverySection(parts, change!.diff!);
+      expect(groups).toBeGreaterThanOrEqual(2);
+      // Sections join up to the document's share, not two pages for each of 61.
+      expect(pages.length).toBeLessThanOrEqual(12);
       // The review reads the same pages and is told a page may carry one part of a diff.
       const reviews = (await f.providerCalls()).filter(
         (call) => call.task === "document_freshness_assessment_review",
@@ -375,39 +406,63 @@ describe("freshness request bound", () => {
   );
 
   it(
-    "windows a document at the lines that write the changed path, and defers cut evidence",
+    "windows a document at the lines that write the changed path, and tells a large change by a list",
     { timeout: 120_000 },
     async () => {
-      const f = await freshnessFixture();
+      const f = await freshnessFixture(5);
       fixtures.push(f);
       // 2,000 changed lines: a diff over all the evidence bytes is never carried whole, so neither
-      // the request nor its pages may carry it (ADR-1119 "Limits").
+      // the request nor its pages may carry it (ADR-1119 "Limits"). Before ADR-1218 nothing asked.
+      await f.plan({ "docs/specs/flag.md": { operation: "no_change_needed", hunks: [] } });
       await largeDocument(f, {
         opening: "The flag lives in `src/flag.ts` and equals 1.",
         changedValues: 2_000,
         values: 2_000,
       });
       await f.cycle();
+      await f.cycle(minutesAhead(60));
 
-      // A no-change call on cut evidence would spend tokens on an answer that cannot be admitted.
-      expect(await candidateCalls(f)).toEqual([]);
-      expect(await listFreshnessCandidates(f.root)).toEqual([]);
-      const [recovery] = await recoveries(f);
-      expect(recovery).toMatchObject({ attempts: 1, reason: "freshness_evidence_truncated" });
-      const bundle = await bundleOf(f, recovery!.receiptHash);
+      expect(await candidateCalls(f)).toHaveLength(1);
+      expect(await recoveries(f)).toEqual([]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({ operation: "no_change_needed", state: "verified" });
+      const bundle = await bundleOf(f, candidate!.bundleHash);
       expect(freshnessGenerationRequestBytes(bundle)).toBeLessThanOrEqual(
         freshnessRequestBytesBound(30_000),
       );
       // Line 3 writes the path, and the title's own section holds it.
       expect(bundle.document.sections).toEqual([{ startLine: 1, endLine: 4 }]);
       expect(bundle.document.text).not.toContain("Section 399");
-      // Excerpts replace the diff.
-      expect(bundle.changedPaths).toEqual([
-        expect.objectContaining({ path: "src/flag.ts", diff: null }),
-      ]);
-      expect(bundle.evidenceTruncated).toBe(true);
+      const [change] = bundle.changedPaths;
+      expect(change).toMatchObject({ path: "src/flag.ts", diff: null, excerpts: [] });
+      expect(change!.listing).toMatchObject({ changed: 2_000 });
+      expect(change!.listing!.unread).toBeGreaterThan(0);
+      // The list says what it leaves out, so nothing is cut without a word.
+      expect(bundle.evidenceTruncated).toBe(false);
     },
   );
+
+  it("settles no answer over the list of a file that changed after it was asked", async () => {
+    const f = await freshnessFixture(5);
+    fixtures.push(f);
+    await f.plan({ "docs/specs/flag.md": { operation: "no_change_needed", hunks: [] } });
+    await largeDocument(f, {
+      opening: "The flag lives in `src/flag.ts` and equals 1.",
+      changedValues: 2_000,
+      values: 2_000,
+    });
+    await f.cycle();
+    const [asked] = await listFreshnessCandidates(f.root);
+    expect(asked).toMatchObject({ operation: "no_change_needed", state: "generated" });
+    await f.write("src/flag.ts", "export const v0 = 3;\n");
+    await f.commit("change the flag again");
+    await f.cycle(minutesAhead(60));
+
+    const after = (await listFreshnessCandidates(f.root)).find(
+      ({ candidateId }) => candidateId === asked!.candidateId,
+    );
+    expect(after?.state).not.toBe("verified");
+  }, 120_000);
 
   it(
     "pages a diff over a request beside the document window in pieces, and admits no change",
@@ -542,26 +597,22 @@ describe("freshness request bound", () => {
       );
       await f.cycle();
 
-      // All four are never asked together; ADR-1134 asks some of them in their place.
-      const calls = await candidateCalls(f);
-      expect(calls.every((call) => !call.paths!.includes("src/a-big.ts"))).toBe(true);
-      const bundles = await Promise.all(
-        (await recoveries(f)).map((recovery) => bundleOf(f, recovery.receiptHash)),
-      );
-      const bundle = bundles.find(
-        (item) => item.changedPaths.length + item.deletedPaths.length === 4,
-      )!;
-      expect(bundle.evidenceTruncated).toBe(true);
+      // The large diff is told by a list (ADR-1218), so all four are asked together.
+      const [candidate] = await listFreshnessCandidates(f.root);
+      const bundle = await bundleOf(f, candidate!.bundleHash);
       const evidencePaths = new Set(bundle.evidence.map((item) => item.path));
       for (const path of ["src/a-big.ts", "src/b-gone.ts", "src/c.ts", "src/d.ts"])
         expect(evidencePaths, path).toContain(path);
-      // Each path read gets an equal share of the free bytes, and a replacement competes with
-      // the paths still to read, so neither the first diff nor the replacement starves them.
+      // A replacement competes with the paths still to read, so neither it nor the list of the
+      // first diff starves them.
       const changed = Object.fromEntries(
         bundle.changedPaths.map((change) => [change.path, change]),
       );
-      expect(changed["src/a-big.ts"]).toMatchObject({ diff: null });
-      expect(changed["src/a-big.ts"]!.excerpts.length).toBeGreaterThan(0);
+      // None of its lines fits the list, which says so.
+      expect(changed["src/a-big.ts"]).toMatchObject({
+        diff: null,
+        listing: { changed: 40, unread: 40, shown: "" },
+      });
       expect(changed["src/c.ts"]!.diff).toContain("+export const c199 = 2;");
       expect(changed["src/d.ts"]!.diff).toContain("+export const d199 = 2;");
       expect(bundle.deletedPaths.map((change) => change.path)).toEqual(["src/b-gone.ts"]);

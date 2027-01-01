@@ -392,6 +392,7 @@ describe("the changes of a folder (ADR-1070)", () => {
       finding: await folderFinding(f, "src", "src/part0.ts"),
       content: Buffer.from(await f.read(GUIDE)),
       maximumTokens: 30_000,
+      maximumRequests: 5,
     });
     expect(pages).toHaveLength(1);
     const read = new Set(pages.flatMap((page) => page.changedPaths.map(({ path }) => path)));

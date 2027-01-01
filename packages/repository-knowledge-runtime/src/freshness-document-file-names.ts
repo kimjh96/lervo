@@ -1,21 +1,14 @@
 // Which of a folder's files a document names (ADR-1134).
 import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
+import { spokenWords } from "./freshness-spoken-words.js";
+
 /** What `git diff --name-status` tells of one changed file, or a file with no status that stands. */
 export interface FreshnessChangedFile {
   status: string;
   path: string;
   renamedTo: string | null;
 }
-
-/** `text` as its words in lower case, with a space around each: "readHistory.ts" is " read history ts ". */
-const spokenWords = (text: string): string =>
-  ` ${text
-    .replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "")
-    .join(" ")} `;
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const isOneWord = (name: string) => !spokenWords(name).trim().includes(" ");
