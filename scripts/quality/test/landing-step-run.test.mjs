@@ -225,7 +225,7 @@ describe("the workflow of the landing step", () => {
       writeFileSync(join(bin, "gh"), gh, { mode: 0o755 });
       writeFileSync(join(bin, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
       const PATH = `${bin}${delimiter}${process.env.PATH}`;
-      const env = { PATH, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7" };
+      const env = { ...step.env, PATH, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7" };
       const { status, stdout } = spawnSync("bash", ["-e", "-c", step.run], {
         env,
         encoding: "utf8",

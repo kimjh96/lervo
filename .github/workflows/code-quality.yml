@@ -1186,12 +1186,14 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha == ''
         env:
           GH_TOKEN: ${{ github.token }}
+          # The seconds before each try.
+          START_WAITS: 0 5 20
         run: |
-          for wait in 0 5 20; do
+          for wait in ${START_WAITS}; do
             sleep "${wait}"
             gh workflow run landing.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "run_id=${GITHUB_RUN_ID}" && exit 0
           done
-          echo "::warning title=landing_step_not_started::GitHub refused the start three times. The timer of landing.yml takes the step."
+          echo "::warning title=landing_step_not_started::GitHub refused every start. The timer of landing.yml takes the step."
           exit 1
 
   dispatched-status:
