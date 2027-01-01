@@ -8,6 +8,8 @@ import { availableParallelism, loadavg } from "node:os";
 
 import { programInBand, type ProgramCall } from "@lervo/node-work-admission";
 
+import { BACKGROUND_MARK } from "./background-mark.js";
+
 /** The first words of a command. `alone` leaves out the longer commands that start with them. */
 interface WaitedCommand {
   readonly words: readonly string[];
@@ -42,6 +44,12 @@ export const WAITED_COMMANDS: readonly WaitedCommand[] = [
 /** Names the process that was restarted, so it is not restarted again; its children have other IDs. */
 export const BAND_ENTERED_VARIABLE = "LERVO_BAND_ENTERED";
 
+/**
+ * Where a path names an open file of this process, as a shell's `<(...)` does. Node closes every file
+ * it inherited beyond the standard three when it is replaced, so a command given one would not find it.
+ */
+const OPEN_FILES_DIRECTORY = "/dev/fd/";
+
 /** What the decision reads of the process and its host. */
 export interface WaitedCommandHost {
   readonly platform: NodeJS.Platform;
@@ -62,10 +70,15 @@ function isWaitedCommand(args: readonly string[]): boolean {
   });
 }
 
+function runsInBackground(environment: NodeJS.ProcessEnv): boolean {
+  return Object.entries(BACKGROUND_MARK).every(([name, value]) => environment[name] === value);
+}
+
 /**
  * The call that restarts `node` with `args` in an application's band, or null when the process goes
- * on as it is: nobody waits for the command, the host has a core for it, the process was restarted
- * already, or this platform or this Node has no such restart.
+ * on as it is: nobody waits for the command, the host has a core for it, an argument names a file the
+ * restart would close, the process was restarted already, or this platform or this Node has no such
+ * restart.
  */
 export function waitedCommandCall(
   node: ProgramCall,
@@ -73,6 +86,8 @@ export function waitedCommandCall(
   host: WaitedCommandHost,
 ): ProgramCall | null {
   if (!isWaitedCommand(args) || host.load <= host.cores) return null;
+  if (runsInBackground(host.environment)) return null;
+  if (args.some((argument) => argument.includes(OPEN_FILES_DIRECTORY))) return null;
   if (host.environment[BAND_ENTERED_VARIABLE] === String(host.pid)) return null;
   const call = programInBand(
     { command: node.command, args: [...node.args, ...args] },
@@ -99,7 +114,8 @@ function canReplaceProcess(program: string): boolean {
 
 /**
  * Restarts this process as `waitedCommandCall` says, and returns only when it goes on as it is. The
- * process keeps its ID, its terminal, and its streams, so whoever started it sees one command.
+ * process keeps its ID, its terminal, and its three standard streams, so whoever started it sees one
+ * command.
  */
 export function enterWaitedCommandBand(args: readonly string[]): void {
   const call = waitedCommandCall(

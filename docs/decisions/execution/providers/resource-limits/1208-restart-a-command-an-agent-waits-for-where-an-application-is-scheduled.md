@@ -26,14 +26,14 @@ A shell's command runs at priority 31, and so does every check and build of the 
 ## Decision
 
 1. **On macOS, the entry restarts a command that an agent waits for in the application band.** `apps/cli/src/waited-command-band.ts` decides it and `apps/cli/src/bin.ts` asks it first. `packages/node-work-admission/src/scheduling-band.ts` stays the one place that knows how a program enters a band.
-2. **The restart replaces the process.** `process.execve` keeps the process ID, the terminal, and the streams, so whoever started the command sees one command and its exit code. A variable with the process ID keeps it from restarting twice. A command that the restarted one starts has another ID, so it decides for itself.
+2. **The restart replaces the process.** `process.execve` keeps the process ID, the terminal, and the three standard streams, so whoever started the command sees one command and its exit code. Node closes every other file it inherited, such as the one a shell opens for `<(...)`. A command with an argument that names such a file, a path in `/dev/fd/`, is therefore not restarted. A variable with the process ID keeps it from restarting twice. A command that the restarted one starts has another ID, so it decides for itself.
 3. **Only named commands.** They run many times a day, an agent waits for them, and they answer from kept state. `knowledge query`, `knowledge lint`, and `knowledge rules violations` are left out, because their work grows with the repository and would hold a core the owner's applications want.
 4. **Only while the host is busy.** With a load average of one a core or less, the command goes on as it is and pays for no second start of Node.
-5. **Background work stays where it is.** None of the named commands is one that Lervo's background processes start. A process that `taskpolicy` put in the background or utility band keeps that band through the restart.
+5. **Background work stays where it is.** A command that carries the mark of what Lervo runs behind a session (`LERVO_BACKGROUND`, `apps/cli/src/background-mark.ts`), such as one in a program handed to `lervo work wait --run`, is not restarted, because no agent waits for it. A process that `taskpolicy` put in the background or utility band keeps that band through the restart.
 
 ## Rejected alternatives
 
-- **Make the command cheaper first.** Its CPU time is 0.2 s, and the wait grows with the load, not with that time. `pli_9e69a871543df74222ba2864` still reduces the CPU time of `work list` and `knowledge rules`.
+- **Make the command cheaper first.** Its CPU time is 0.2 s, and the wait grows with the load, not with that time. `pli_8c593a98234a086642e897a7` still has to reduce the CPU time of `work list` and `knowledge rules`.
 - **Lower the agents' checks instead.** ADR-1157 rejected it: Lervo starts only some of what loads the Mac. `pli_203b0f02ed91bdf025768857` counts the heavy commands that could be held.
 - **Put a shell script that calls `taskpolicy` in place of the `lervo` link.** It would save the first start of Node, about 50 ms here. Installing, rolling back, and the hook runtime all read that link to find the running release, and an install through npm has no such script.
 - **Raise every command.** A scan of the repository would then compete with the owner's applications.
@@ -50,7 +50,7 @@ No event, state, or failure code is added, and nothing new is recorded. When `/u
 
 ## Verification
 
-- `apps/cli/test/waited-command-band.test.ts`: the call, the commands it is for and not for, a host that is not busy, a process that was restarted, a child of one, another platform, and a Node without `execve`. On macOS a real process keeps its ID, input, arguments, Node flags, and exit code, writes nothing to its error output, and runs at a higher priority than a command that is not named.
+- `apps/cli/test/waited-command-band.test.ts`: the call, the commands it is for and not for, a host that is not busy, a process that was restarted, a child of one, an argument that names an open file, a command with the background mark, another platform, and a Node without `execve`. On macOS a real process keeps its ID, input, arguments, Node flags, and exit code, writes nothing to its error output, and runs at a higher priority than a command that is not named. Another reads a file that whoever started it opened for it.
 - The same build without and with the restart took turns, each with a home of its own and a clone of the store, 20 rounds at a load of 30 to 37. The answers were equal in every round. Median / p95:
 
 | Command               | Wall, before     | Wall, after  | CPU, before  | CPU, after   |
