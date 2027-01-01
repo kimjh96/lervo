@@ -89,12 +89,15 @@ describe("the function recorder (ADR-1183, step 3)", () => {
     ran.delete(null);
     // Vite's own getter for each export.
     ran.delete("get");
+    // V8 names a function by what holds it when its own name is made while it runs. The source shows
+    // no function of that name, so a change to this module would end the proof as unknown.
+    expect(ran.delete("table")).toBe(true);
     const shown = new Set(parts.functions.keys());
     shown.delete("never");
     expect([...ran].toSorted()).toEqual([...shown].toSorted());
     // The one form whose name is made while it runs stays a part of what holds it.
     expect(shown).not.toContain("computed");
-    expect(parts.load).toContain(`["comp" + "uted"]: () => 1`);
+    expect(parts.load).toContain(`["computed"]: () => 1`);
   });
 
   it("names the inputs a process read itself apart from those Vitest handed it", async () => {
@@ -105,6 +108,7 @@ describe("the function recorder (ADR-1183, step 3)", () => {
     const named = (ids) => ids.map((id) => ledger.paths[id]);
     expect(named(inputs)).toContain(FORMS);
     expect(named(read)).not.toContain(FORMS);
+    expect(named(read)).toContain(SECOND);
     expect(ledger.run).toMatchObject({
       revision: expect.stringMatching(/^[a-f0-9]{40}$/u),
       tree: expect.stringMatching(/^[a-f0-9]{40}$/u),
@@ -120,7 +124,9 @@ it(
     try {
       const run = await runFixtures(scratch, { isolate: false });
       expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
-      expect(run.stdout).toContain("ci_proof_process_shared: this test file has no function record");
+      expect(run.stdout).toContain(
+        "ci_proof_process_shared: this test file has no function record",
+      );
       expect(run.stdout).toMatch(/CI function record: 1 files, 1 without one/u);
     } finally {
       await rm(scratch, { recursive: true, force: true });

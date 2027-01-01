@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PROOF_ENDED_BY, createProofComparison } from "../lib/ci-proof-comparison.mjs";
+import { workspaceEntries } from "../lib/ci-proof-modules.mjs";
 import { compareTrees } from "../lib/ci-proof-trees.mjs";
 import { createProofRepository } from "./fixtures/ci-proof-repository.mjs";
 
@@ -8,6 +9,11 @@ const TEST = "packages/one/test/a.test.ts";
 const LIMITS = "packages/one/src/limits.ts";
 const INDEX = "packages/one/src/index.ts";
 const TWO = "packages/two/src/index.ts";
+const TWO_PART = "packages/two/src/part.ts";
+const entries = workspaceEntries(
+  { "@lervo/two": `/root/${TWO}`, "@lervo/two/part": `/root/${TWO_PART}` },
+  "/root",
+);
 
 const lockfile = (version) => `lockfileVersion: "9.0"
 packages:
@@ -72,6 +78,7 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     const comparison = createProofComparison({
       trees: compareTrees(repository.root, before, after),
       outputs,
+      entries,
     });
     const causes = comparison.endedBy({ ...proof, ...over });
     for (const { reason } of causes) expect(PROOF_ENDED_BY).toContain(reason);
@@ -97,24 +104,61 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
       },
     ],
     [
+      "a new part of another package that only defines things",
+      {
+        [INDEX]: `${base[INDEX]}export * from "@lervo/two/part";\n`,
+        [TWO_PART]: `export const part = () => 1;\n`,
+      },
+    ],
+    [
       "a version in a manifest the test did not read",
       { "packages/one/package.json": base["packages/one/package.json"].replace("1.0.0", "1.0.1") },
     ],
-    ["another package's version", { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") }],
+    [
+      "another package's version",
+      { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") },
+    ],
   ])("holds after a change to %s", async (_name, files) => {
     expect(await endedBy(files)).toEqual([]);
   });
 
   it.each([
-    ["a function that ran", edited(LIMITS, "value.length +", "value.length -"), "function_changed packages/one/src/limits.ts:run"],
-    ["a named function inside one that ran", edited(LIMITS, "value * 2", "value * 3"), "function_changed packages/one/src/limits.ts:twice"],
-    ["a function that ran and is gone", edited(LIMITS, "export function run", "export function ran"), "function_changed packages/one/src/limits.ts:run"],
-    ["what a used name is imported from", edited(LIMITS, `from "@lervo/two"`, `from "./other.js"`), "function_changed packages/one/src/limits.ts:run"],
-    ["a value the module makes on load", edited(LIMITS, "LIMIT = 3", "LIMIT = 4"), `load_changed ${LIMITS}`],
-    ["an export that is gone", edited(INDEX, `export { two } from "@lervo/two";`, ""), `export_changed ${INDEX}:two`],
+    [
+      "a function that ran",
+      edited(LIMITS, "value.length +", "value.length -"),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "a named function inside one that ran",
+      edited(LIMITS, "value * 2", "value * 3"),
+      "function_changed packages/one/src/limits.ts:twice",
+    ],
+    [
+      "a function that ran and is gone",
+      edited(LIMITS, "export function run", "export function ran"),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "what a used name is imported from",
+      edited(LIMITS, `from "@lervo/two"`, `from "./other.js"`),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "a value the module makes on load",
+      edited(LIMITS, "LIMIT = 3", "LIMIT = 4"),
+      `load_changed ${LIMITS}`,
+    ],
+    [
+      "an export that is gone",
+      edited(INDEX, `export { two } from "@lervo/two";`, ""),
+      `export_changed ${INDEX}:two`,
+    ],
     [
       "a new module that acts on load",
-      { [INDEX]: `${base[INDEX]}export * from "./acts.js";\n`, "packages/one/src/acts.ts": `globalThis.acted = true;\n` },
+      {
+        [INDEX]: `${base[INDEX]}export * from "./acts.js";\n`,
+        "packages/one/src/acts.ts": `globalThis.acted = true;\n`,
+      },
       "new_module_runs packages/one/src/acts.ts",
     ],
     [
@@ -133,14 +177,26 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     ],
     ["a module that is gone", { [TWO]: null }, `module_gone ${TWO}`],
     ["the test file", { [TEST]: "// other" }, `test_file_changed ${TEST}`],
-    ["a file the test read", { "packages/one/fixtures/data.json": "{}" }, "input_changed packages/one/fixtures/data.json"],
-    ["the version of a loaded package", { "pnpm-lock.yaml": lockfile("2.0.1") }, "dependency_changed yaml"],
+    [
+      "a file the test read",
+      { "packages/one/fixtures/data.json": "{}" },
+      "input_changed packages/one/fixtures/data.json",
+    ],
+    [
+      "the version of a loaded package",
+      { "pnpm-lock.yaml": lockfile("2.0.1") },
+      "dependency_changed yaml",
+    ],
     [
       "how a used package's modules are read",
       { "packages/one/package.json": `{"name":"@lervo/one","type":"commonjs"}` },
       "manifest_changed packages/one/package.json",
     ],
-    ["the test setup", { "vitest.config.ts": "export default {};" }, "setup_changed vitest.config.ts"],
+    [
+      "the test setup",
+      { "vitest.config.ts": "export default {};" },
+      "setup_changed vitest.config.ts",
+    ],
     [
       "the recorder",
       { "scripts/quality/lib/ci-test-input-recorder.cjs": "" },
@@ -193,9 +249,9 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     // A child process ran the built file, and nothing says which of its functions.
     const files = edited(LIMITS, `"never"`, `"ever"`);
     expect(await endedBy(files, { inputs: [built] }, outputs)).toEqual([`input_changed ${LIMITS}`]);
-    expect(await endedBy({ "packages/one/native/addon.c": "int b;" }, { inputs }, outputs)).toEqual([
-      "input_changed packages/one/native/addon.c",
-    ]);
+    expect(await endedBy({ "packages/one/native/addon.c": "int b;" }, { inputs }, outputs)).toEqual(
+      ["input_changed packages/one/native/addon.c"],
+    );
   });
 
   it("ends a proof with an unseen input when a package it touches changes", async () => {
@@ -204,10 +260,14 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     expect(await endedBy({ "packages/two/notes.txt": "a" }, unseen)).toEqual([
       "unseen_input unobserved_child: packages/two/notes.txt",
     ]);
-    const git = { uncacheableReasons: ["git_in_repository"] };
-    expect(await endedBy({ "README.md": "Other." }, git)).toEqual([
-      "unseen_input git_in_repository: README.md",
-    ]);
+    // Another reason beside it must not hide the one that sees every change.
+    for (const uncacheableReasons of [
+      ["git_in_repository"],
+      ["unobserved_child", "git_in_repository"],
+    ])
+      expect(await endedBy({ "README.md": "Other." }, { uncacheableReasons })).toEqual([
+        "unseen_input git_in_repository: README.md",
+      ]);
   });
 
   it("ends when the runner's own tools differ", async () => {

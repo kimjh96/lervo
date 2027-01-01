@@ -61,7 +61,8 @@ function functionName(node) {
 
 /** Constructors whose objects nothing else can see until the module hands them out. */
 const PLAIN_CONSTRUCTORS = new Set(["Map", "RegExp", "Set", "WeakMap", "WeakSet"]);
-const isFreeze = (node) => ts.isPropertyAccessExpression(node) && node.getText() === "Object.freeze";
+const isFreeze = (node) =>
+  ts.isPropertyAccessExpression(node) && node.getText() === "Object.freeze";
 
 const changesSomething = (node) =>
   ts.isAwaitExpression(node) ||
@@ -107,7 +108,8 @@ function statementIsQuiet(statement) {
     statement.heritageClauses === undefined &&
     statement.members.every(
       (member) =>
-        isFunction(member) && (member.name === undefined || !ts.isComputedPropertyName(member.name)),
+        isFunction(member) &&
+        (member.name === undefined || !ts.isComputedPropertyName(member.name)),
     )
   );
 }

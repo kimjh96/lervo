@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path/posix";
+import { dirname, join, relative } from "node:path/posix";
 
 import { hasSourceParts, sourcePartName, sourceParts } from "./ci-proof-source-parts.mjs";
 
@@ -14,7 +14,6 @@ const SOURCE_OF = new Map([
   [".mjs", [".mts", ".mjs"]],
   [".cjs", [".cts", ".cjs"]],
 ]);
-const WORKSPACE_SCOPE = "@lervo/";
 /** Vite gives every module a getter of this name for each thing it exports. */
 const EXPORT_GETTER = "get";
 
@@ -31,20 +30,28 @@ const packageOf = (specifier) =>
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
 
+/**
+ * Where the tests read each workspace package from, by its import name, from the aliases of the
+ * Vitest configuration. They are the setup, so a tree that changes them ends every proof anyway.
+ */
+export const workspaceEntries = (alias, root) =>
+  new Map(Object.entries(alias).map(([name, path]) => [name, relative(root, path)]));
+
 export class ModuleComparison {
   #trees;
+  #entries;
   #before = new Map();
   #after = new Map();
 
-  constructor(trees) {
+  constructor({ trees, entries }) {
     this.#trees = trees;
+    this.#entries = entries;
   }
 
   #parts(side, path) {
     const kept = side === "before" ? this.#before : this.#after;
     if (!kept.has(path)) {
-      const text =
-        side === "before" ? this.#trees.textBefore(path) : this.#trees.textAfter(path);
+      const text = side === "before" ? this.#trees.textBefore(path) : this.#trees.textAfter(path);
       kept.set(path, text === null ? null : sourceParts(path, text));
     }
     return kept.get(path);
@@ -52,14 +59,8 @@ export class ModuleComparison {
 
   /** The repository file a specifier names in the later tree, or `null` when this cannot tell. */
   #resolve(from, specifier) {
-    if (specifier.startsWith(WORKSPACE_SCOPE)) {
-      const name = specifier.slice(WORKSPACE_SCOPE.length);
-      return (
-        ["packages", "apps"]
-          .map((folder) => `${folder}/${name}/src/index.ts`)
-          .find((path) => this.#trees.existsAfter(path)) ?? null
-      );
-    }
+    const entry = this.#entries.get(specifier);
+    if (entry !== undefined) return this.#trees.existsAfter(entry) ? entry : null;
     if (!specifier.startsWith(".")) return null;
     const path = join(dirname(from), specifier);
     const extension = /\.[cm]?js$/u.exec(path)?.[0];

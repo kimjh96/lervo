@@ -53,8 +53,8 @@ function start() {
   session.connect();
   call(session, "Profiler.enable");
   call(session, "Profiler.startPreciseCoverage", { callCount: false, detailed: false });
-  // A test may leave the process in another directory.
-  const root = process.cwd();
+  // Vitest may start in another directory than its root, and a test may leave the process in one.
+  const { root } = globalThis.__vitest_worker__.config;
   return () => {
     const file = relative(root, globalThis.__vitest_worker__.filepath);
     const modules = [...modulesRun(session, root)].map(([path, names]) => [path, [...names]]);

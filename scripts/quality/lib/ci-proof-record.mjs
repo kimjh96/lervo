@@ -14,8 +14,7 @@ export const PROOF_SPOOL_DIRECTORY = "functions-spool";
 /** What the test job uploads, below the ledger directory. */
 export const PROOF_RECORD_DIRECTORY = "functions";
 
-export const proofRecordName = ({ index, count }) =>
-  `functions-shard-${index}-of-${count}.json.gz`;
+export const proofRecordName = ({ index, count }) => `functions-shard-${index}-of-${count}.json.gz`;
 const recordName = /^functions-shard-\d+-of-\d+\.json\.gz$/u;
 
 const zip = promisify(gzip);

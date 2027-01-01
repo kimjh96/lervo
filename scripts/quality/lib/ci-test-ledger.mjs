@@ -9,16 +9,17 @@ import { createCiTestShardWrites } from "./ci-test-ledger-writes.mjs";
  * closure could not yet key a reuse.
  */
 export const CI_TEST_LEDGER_CONTRACT = "lervo-ci-test-ledger-v2";
-export const CI_TEST_UNCACHEABLE_REASONS = Object.freeze([
-  "unobserved_child",
-  "git_in_repository",
-  "network",
-  "host_state",
-  "untracked_input",
-  "module_graph_unavailable",
-  "unobserved_input",
-  "shard_written_input",
-]);
+export const CI_TEST_UNCACHEABLE = Object.freeze({
+  unobservedChild: "unobserved_child",
+  gitInRepository: "git_in_repository",
+  network: "network",
+  hostState: "host_state",
+  untrackedInput: "untracked_input",
+  moduleGraphUnavailable: "module_graph_unavailable",
+  unobservedInput: "unobserved_input",
+  shardWrittenInput: "shard_written_input",
+});
+export const CI_TEST_UNCACHEABLE_REASONS = Object.freeze(Object.values(CI_TEST_UNCACHEABLE));
 
 const maximumSamples = 32;
 /** What `shardWritten` holds when any process may have written any path. */
@@ -102,7 +103,7 @@ function absorb(accumulator, record) {
   if (isComplete(record)) accumulator.completeRecords += 1;
   if (record.role === "worker" && isComplete(record)) accumulator.completeWorker = true;
   if (record.truncated) accumulator.truncated = true;
-  for (const path of record.inputs ?? []) accumulator.read.add(path);
+  for (const path of record.reads ?? []) accumulator.read.add(path);
   for (const path of [...(record.inputs ?? []), ...(record.modules ?? [])])
     accumulator.inputs.add(path);
   for (const path of record.absent ?? []) accumulator.absent.add(path);
@@ -217,30 +218,31 @@ function classify(
 ) {
   const reasons = new Set();
   const unobservedChildren = [...accumulator.unobserved.values()].reduce((sum, n) => sum + n, 0);
-  if (unobservedChildren > 0) reasons.add("unobserved_child");
+  if (unobservedChildren > 0) reasons.add(CI_TEST_UNCACHEABLE.unobservedChild);
   const gitPaths = [...accumulator.inputs, ...accumulator.absent, ...accumulator.trees].some(
     (path) => path.startsWith(".git:"),
   );
-  if (accumulator.counts.gitInRepository > 0 || gitPaths) reasons.add("git_in_repository");
-  if (accumulator.counts.external > 0) reasons.add("network");
-  if (accumulator.counts.host > 0) reasons.add("host_state");
+  if (accumulator.counts.gitInRepository > 0 || gitPaths)
+    reasons.add(CI_TEST_UNCACHEABLE.gitInRepository);
+  if (accumulator.counts.external > 0) reasons.add(CI_TEST_UNCACHEABLE.network);
+  if (accumulator.counts.host > 0) reasons.add(CI_TEST_UNCACHEABLE.hostState);
   const known = (path) =>
     path === "." || tracked.has(path) || trackedDirectories.has(path) || mappings.has(path);
   const listed = [...accumulator.listings.keys()].map(listingPath);
   const untracked = [...accumulator.inputs, ...accumulator.trees, ...listed]
     .filter((path) => !path.startsWith(".git:") && !known(path))
     .sort();
-  if (untracked.length > 0) reasons.add("untracked_input");
+  if (untracked.length > 0) reasons.add(CI_TEST_UNCACHEABLE.untrackedInput);
   if (
     !accumulator.completeWorker ||
     accumulator.truncated ||
     [...accumulator.notes].some((note) => incompleteNotes.has(note))
   )
-    reasons.add("module_graph_unavailable");
+    reasons.add(CI_TEST_UNCACHEABLE.moduleGraphUnavailable);
   if ([...accumulator.notes].some((note) => unobservedNotes.has(note)))
-    reasons.add("unobserved_input");
+    reasons.add(CI_TEST_UNCACHEABLE.unobservedInput);
   const written = shardWrittenPath(accumulator, { file, listed, shardWrites, changes });
-  if (written !== null) reasons.add("shard_written_input");
+  if (written !== null) reasons.add(CI_TEST_UNCACHEABLE.shardWrittenInput);
   return {
     reasons: CI_TEST_UNCACHEABLE_REASONS.filter((reason) => reasons.has(reason)),
     untracked,
@@ -329,7 +331,8 @@ export function createCiTestLedger({
       durationMs: result.durationMs,
       collectMs: result.collectMs,
       inputs: ids(accumulator.inputs),
-      // The inputs a process read itself; Vitest only handed it the others to run (ADR-1183).
+      // The inputs whose bytes a process read itself. Of the others it ran what Vitest handed it, or
+      // only saw that the path is there (ADR-1183).
       read: ids(accumulator.read),
       listings: [...accumulator.listings]
         .sort(([left], [right]) => (left < right ? -1 : 1))

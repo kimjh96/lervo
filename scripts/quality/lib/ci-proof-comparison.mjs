@@ -1,5 +1,6 @@
 import dependencyKeys from "./ci-test-input-paths.cjs";
 import { ModuleComparison, countsByFunctions } from "./ci-proof-modules.mjs";
+import { CI_TEST_UNCACHEABLE } from "./ci-test-ledger.mjs";
 
 const { linkedDependencyName, storedDependencyId } = dependencyKeys;
 
@@ -33,12 +34,12 @@ const SETUP =
   /^(?:\.github\/workflows\/code-quality\.yml|vitest\.config\.ts|(?:.*\/)?tsconfig[^/]*\.json|scripts\/quality\/(?:ci-vitest\.config\.mjs|lib\/(?:test-|ci-test-(?!shadow-)|ci-proof-(?:configuration|record|recorder|reporter)\.)[^/]*))$/u;
 /** Reasons of the ledger that hide an input; the others only say that it lies outside the tree. */
 const UNSEEN = new Set([
-  "unobserved_child",
-  "git_in_repository",
-  "network",
-  "module_graph_unavailable",
-  "unobserved_input",
-  "untracked_input",
+  CI_TEST_UNCACHEABLE.unobservedChild,
+  CI_TEST_UNCACHEABLE.gitInRepository,
+  CI_TEST_UNCACHEABLE.network,
+  CI_TEST_UNCACHEABLE.moduleGraphUnavailable,
+  CI_TEST_UNCACHEABLE.unobservedInput,
+  CI_TEST_UNCACHEABLE.untrackedInput,
 ]);
 const GIT = ".git:";
 const PACKAGE = /^(?:apps|packages)\/[^/]+/u;
@@ -70,10 +71,10 @@ const builtFromUnnamed = (path, outputs) => outputs.get(path)?.length === 0;
 
 /**
  * Compares every proof of one tree with another. `trees`: from `compareTrees`. `outputs`: the
- * ledger's built files with their sources.
+ * ledger's built files with their sources. `entries`: the source file of each workspace import.
  */
-export function createProofComparison({ trees, outputs }) {
-  const comparison = new ModuleComparison(trees);
+export function createProofComparison({ trees, outputs, entries }) {
+  const comparison = new ModuleComparison({ trees, entries });
   const setup = trees.changed.find((path) => SETUP.test(path)) ?? null;
   return { endedBy: (proof) => causesOf(proof, { trees, outputs, comparison, setup }) };
 }
@@ -138,10 +139,10 @@ function causesOf(proof, { trees, outputs, comparison, setup }) {
     )
       end("manifest_changed", manifest);
   }
-  const unseen = proof.uncacheableReasons.find((reason) => UNSEEN.has(reason));
-  if (unseen !== undefined) {
+  for (const unseen of proof.uncacheableReasons.filter((reason) => UNSEEN.has(reason))) {
+    // Git shows every change of the repository; what else is hidden is near what the test used.
     const near = trees.changed.find(
-      (path) => unseen === "git_in_repository" || touched.has(partOf(path)),
+      (path) => unseen === CI_TEST_UNCACHEABLE.gitInRepository || touched.has(partOf(path)),
     );
     if (near !== undefined) end("unseen_input", `${unseen}: ${near}`);
   }
