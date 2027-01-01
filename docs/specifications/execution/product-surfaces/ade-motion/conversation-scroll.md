@@ -619,21 +619,23 @@ What is left:
 
 **A glide is measured only in the momentum that WebKit makes itself.** For a flick from a trackpad, WebKit ignores the system's momentum events and moves the view at each refresh of the display (`MomentumEventDispatcher`, WebKit 7624.2.5.11.4). A made wheel without a hardware part never starts that. Told as a finger that moves on, it moves the view only when it arrives, so it meets a limit of its own (pli_79964018, 2027-01-01):
 
-| A made wheel came before the frame was due by | The view stood still |
-| --------------------------------------------- | -------------------- |
-| 2 to 3 ms, 120 Hz                             | 252 of 1,270 (19.8%) |
-| 4 to 7 ms, 120 Hz                             | 14 of 2,028 (0.7%)   |
-| 7 to 8 ms, 60 Hz                              | 735 of 3,355 (21.9%) |
-| 8 to 9 ms, 60 Hz                              | 71 of 3,524 (2.0%)   |
+| A made wheel came before the frame was due by | The view stood still   |
+| --------------------------------------------- | ---------------------- |
+| 2 to 3 ms, 120 Hz                             | 252 of 1,270 (19.8%)   |
+| 4 to 7 ms, 120 Hz                             | 14 of 2,028 (0.7%)     |
+| 7 to 8 ms, 60 Hz                              | 1,528 of 6,828 (22.4%) |
+| 8 to 9 ms, 60 Hz                              | 71 of 3,524 (2.0%)     |
 
 The time between the made wheels and the display drifts, so the level of such a window says when its wheels came, not how the app did. The tables above that count made wheels compare only builds that took turns, and none of their levels is the owner's.
 
-**What is no stop.** The owner's record of ADE 0.27.37 on a 120 Hz display holds 584 still refreshes in 87 trackpad scrolls, among rows of refreshes that moved 4 px or more on average:
+**Which still refreshes are stops in a glide.** The owner's record of ADE 0.27.37 on a 120 Hz display holds 584 still refreshes in 87 trackpad scrolls, among rows of refreshes that moved 4 px or more on average:
 
-- 518 stood three or more in a row: a finger held the view, or it was at the end.
-- 42 came as a finger touched or left. As it leaves, the system sends one event of 0 px, and the view stands for it (42 of 1,100 refreshes around such a turn).
-- 13 came in a glide that moved the view by what its wheels said. These are the stops: 13 of 1,872 refreshes (0.7%), in 7 of 76 glides.
+- 518 stood three or more in a row. A finger was on the trackpad or the view was at an end of the list for 478 of them. 29 stood beside a move of more than 1,000 px in one refresh, and 11 are not explained.
+- 42 came as a finger touched or left, out of 1,100 refreshes around such a turn. In 31 of them the next refresh moved 1.5 times as far as those around or more, as a view does that stood and then caught up, so a reader can see these as stops too. The system sends one event of 0 px as a finger leaves, and the view has nothing to move by then. That event came within two refreshes of only 19 of the 42, and of 17 of the 31. What made the others is not known.
+- 13 came in a glide that moved the view by what its wheels said: 13 of 1,872 refreshes (0.7%), in 7 of 76 glides. The rates below count only these.
 - 11 are the rest. Most came as a row opened at the live end: the view follows it for 200 ms at the page's 60 frames a second, which is every other refresh there.
+
+So 0.7% is how often a glide stops once it runs, and not how often the owner sees a scroll stop: the stops as a finger leaves come on top. A refresh with a missing one within four of it is in none of these counts, and the view stood at 3 such in momentum alone.
 
 Stops in true glides, a refresh counted as with rows when the page put some in up to two refreshes before. The difference is taken at the same speeds, and its range by scroll. The copies ran `main` with `6c3db6ebd2` and made flicks with a hardware part, 22 windows at a load of 30 to 45:
 
@@ -646,7 +648,7 @@ Stops in true glides, a refresh counted as with rows when the page put some in u
 
 In the copies rows that are put in add less than one point, also as the glide dies down, and a glide without them stops at 0.6% of its refreshes. This is what pli_60caf0c9 asks of a trial window. It does not judge the installed app. The owner's scrolls there are too few to tell, least of all at 16 px or less, where 54 refreshes had rows, so whether the installed app meets that bar is not known.
 
-**No worse glide was seen in ADE 0.27.37 than in 0.27.35.** In true glides of copies of both over the same two conversations, six windows of each in turn, 0.27.35 stood at 21 of 3,716 refreshes (0.6%) and 0.27.37 at 19 of 4,355 (0.4%). They differ by -0.1 points (95% range by glide -0.5 to 0.2). The 2.6% and 4.8% told for them before came from the owner's record at 60 Hz, without leaving out what is no stop.
+**No worse glide was seen in ADE 0.27.37 than in 0.27.35.** In true glides of copies of both over the same two conversations, six windows of each in turn, 0.27.35 stood at 21 of 3,716 refreshes (0.6%) and 0.27.37 at 19 of 4,355 (0.4%). They differ by -0.1 points (95% range by glide -0.5 to 0.2). The 2.6% and 4.8% told for them before came from the owner's record at 60 Hz, which told no finger's turn or hold from a glide. That record holds no places to sort them by, so whether 0.27.37 was worse there is not known. The stops as a finger touches or leaves were not compared between the two.
 
 **What was tried against the stops and not kept.** Each took turns with its opposite at 120 Hz:
 
@@ -655,7 +657,7 @@ In the copies rows that are put in add less than one point, also as the glide di
 
 **The stop that is left goes with a page that begins its frame late.** 6 of the owner's 13 stops came at the 234 refreshes whose page frame began under 1.9 ms before, and 7 at the other 1,638. In the copies the latest tenth of the frames began 2.3 ms after the display's signal. In that time the page ran for 1.0 ms, and the threads of the page and of the app waited for a CPU for 1.6 and 0.9 ms, each added up over all its threads.
 
-Not known: how often a true glide stops at 60 Hz. The owner's display ran at 60 Hz until about 17:11 on that day, and the 85 of 1,873 above were counted there without leaving out what is no stop. The record of those scrolls is gone, and older ones hold no `places`.
+Not known: how often a true glide stops at 60 Hz. The owner's display ran at 60 Hz until about 17:11 on that day, and the 85 of 1,873 above were counted there over every scroll, with the turns and holds of a finger among them. The record of those scrolls is gone, and older ones hold no `places`.
 
 ## A place told from before the write
 
