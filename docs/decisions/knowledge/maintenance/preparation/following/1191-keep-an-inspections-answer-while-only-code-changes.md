@@ -66,7 +66,7 @@ Before, by step, one after another in one process (three rounds, load 25). After
 
 What is left after the change grows still: the capture of the repository, which lists and stats every file (367 to 551 in a process that also starts it), and the second name, which walks the list of files (11 to 22). The stamps of the generated knowledge and the other inputs outside the revision took 11 and 9.
 
-Neither clone held a settled answer. Where one is held, a look that takes the entry by its second name also asks Git for the changed files (70 to 150 ms of CPU time in the smaller clone and 100 to 320 in the larger, three calls each at a load of 30). It also proves each answer from the recorded history, which was not measured.
+Neither clone held a settled answer. Where one is held, a look that takes the entry by its second name also asks Git for the changed files (70 to 150 ms of CPU time in the smaller clone and 100 to 320 in the larger, three calls each at a load of 30). It also proves each answer from the recorded history. In the owner's checkout of this repository, with 10 settled answers, the first look of a process took 53 to 60 ms of its own CPU time for that, beside Git (three runs, load 31 to 41).
 
 The installed release was not measured, so its effect is unknown.
 
@@ -75,6 +75,7 @@ The installed release was not measured, so its effect is unknown.
 These are known defects, not accepted costs. Each has an open record.
 
 - The capture, the stamps, the second name, and the question to Git about settled answers cost more with more files (`pli_c72fbe3de88bed5af6e30aac`). [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md#why-every-file-is-still-looked-at) says why the look at every file is not replaced by the file monitor.
+- While every file holds the bytes of the entry, the settled answers are not looked at. A change that only Git sees, such as `chmod +x` or `git rm --cached`, can end or return such an answer, and the entry then names the wrong stale documents until the next change. Release 0.111.10 did the same (`pli_cda420a8fe8548c63a9b92b4`).
 - The first edit of code after the knowledge was generated from the present sources still inspects in full, once for each generation. So does each edit while a document waits to be moved, as in one of the owner's repositories with 14 such documents (`pli_8914a156178cf1d7e9d2679e`).
 - An edit of a document and a commit still inspect in full (`pli_05c60cfbc14594f4bd19c8f6`).
 - A repository whose `README.md` or `AGENTS.md` Lervo generated makes the whole structural plan each time (ADR-1150), so it gets no second name (`pli_8914a156178cf1d7e9d2679e`).
