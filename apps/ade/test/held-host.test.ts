@@ -70,6 +70,23 @@ it("gives an answer after the messages that came before it", async () => {
   expect(heard).toEqual(["row", "answer"]);
 });
 
+// Whoever asked reads the answer in a microtask, so a row passed on at once overtook it and was lost.
+it.each(["held with it", "said as the hold ends"])(
+  "passes on a row %s only once the answer before it was read",
+  async (when) => {
+    const { held, heard, say, ask } = listening();
+    held.hold();
+    const asked = ask();
+    await new Promise((resolve) => setTimeout(resolve));
+    if (when === "held with it") say("row");
+    held.release();
+    if (when !== "held with it") say("row");
+    expect(heard).toEqual([]);
+    await asked;
+    await vi.waitFor(() => expect(heard).toEqual(["answer", "row"]));
+  },
+);
+
 it("sends what the conversation asks at once, held or not", async () => {
   const { host, held } = listening();
   held.hold();

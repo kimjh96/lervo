@@ -2,17 +2,27 @@ import type { HostMessage } from "@lervo/session-host-contract";
 
 import type { ConnectionState, SessionHost } from "../../../ports";
 
+/** Something the host said, and whether it answers what the conversation asked. */
+interface Waiting {
+  readonly run: () => void;
+  readonly answers: boolean;
+}
+
 /**
  * The session host as a conversation that arrives hears it. While `hold` lasts, what the host says
  * waits, and `release` passes all of it on in the order it came: a row, streamed text, or a page
  * that went in as the conversation still faded in pushed up the messages the person had just begun
  * to see (ADE motion, "Changing views"; pli_d0b582e0). Answers wait with the messages, since a page
- * read past a message that still waited would take that message twice. What the conversation asks
- * and sends leaves at once.
+ * read past a message that still waited would take that message twice. What came after an answer
+ * goes on in the next task, once the answer has been read, as it does when nothing is held. What the
+ * conversation asks and sends leaves at once.
  */
 export class HeldHost implements SessionHost {
-  /** What waits, in the order it came; null while nothing is held. */
-  private waiting: (() => void)[] | null = null;
+  private holds = false;
+  /** What waits, in the order it came. */
+  private waiting: Waiting[] = [];
+  /** Whether an answer was just passed on, which whoever asked has yet to read. */
+  private answered = false;
 
   constructor(private readonly host: SessionHost) {}
 
@@ -21,13 +31,12 @@ export class HeldHost implements SessionHost {
   }
 
   hold(): void {
-    this.waiting ??= [];
+    this.holds = true;
   }
 
   release(): void {
-    const waited = this.waiting ?? [];
-    this.waiting = null;
-    for (const pass of waited) pass();
+    this.holds = false;
+    this.passOn();
   }
 
   request(...asked: Parameters<SessionHost["request"]>): Promise<HostMessage> {
@@ -73,13 +82,38 @@ export class HeldHost implements SessionHost {
   }
 
   private pass(run: () => void): void {
-    if (this.waiting === null) run();
-    else this.waiting.push(run);
+    if (this.waits()) this.waiting.push({ run, answers: false });
+    else run();
   }
 
   /** Resolves once what came before now has been passed on. */
   private reached(): Promise<void> | undefined {
-    const { waiting } = this;
-    return waiting === null ? undefined : new Promise((resolve) => void waiting.push(resolve));
+    if (!this.waits()) return undefined;
+    return new Promise((resolve) => void this.waiting.push({ run: resolve, answers: true }));
+  }
+
+  private waits(): boolean {
+    return this.holds || this.answered || this.waiting.length > 0;
+  }
+
+  private passOn(): void {
+    while (!this.holds && !this.answered) {
+      const next = this.waiting.shift();
+      if (next === undefined) return;
+      next.run();
+      if (next.answers) this.readsAnswer();
+    }
+  }
+
+  /** Lets whoever asked read the answer before what came after it goes on. */
+  private readsAnswer(): void {
+    this.answered = true;
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      this.answered = false;
+      this.passOn();
+    };
+    port2.postMessage(null);
   }
 }
