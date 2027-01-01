@@ -204,15 +204,16 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   // without a status.
   const [sent, setSent] = useState<SentReply<ConversationSource> | null>(null);
   const lanes = useMemberRows();
-  const statuses = useWorkspaceStore((store) => store.statuses);
-  const taken =
-    sent !== null &&
-    replyTaken(
-      sent,
-      working,
-      lanes,
-      (sessionId) => visibleStatus(statuses[sessionId]) === "working",
-    );
+  const taken = useWorkspaceStore(
+    (store) =>
+      sent !== null &&
+      replyTaken(
+        sent,
+        working,
+        lanes,
+        (sessionId) => visibleStatus(store.statuses[sessionId]) === "working",
+      ),
+  );
   if (sent !== null && (taken || sent.source !== source)) setSent(null);
   useEffect(() => {
     if (sent === null) return;

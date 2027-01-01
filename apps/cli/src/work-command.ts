@@ -16,10 +16,10 @@ import {
   parseWorkArguments,
   splitProgram,
   type WorkAction,
-  workUsage,
 } from "./work-command-arguments.js";
 import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
+import { workUsage } from "./work-command-usage.js";
 import { heldTarget } from "./work-held-target.js";
 import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
 import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";

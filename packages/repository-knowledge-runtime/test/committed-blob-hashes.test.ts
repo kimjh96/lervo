@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { observeProcessCost } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
-import { committedBlobHashes } from "../src/committed-blob-hashes.js";
+import { committedBlobHashes, readCommittedBlobHashes } from "../src/committed-blob-hashes.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -164,6 +164,8 @@ it("answers a failing repository as absent even after an earlier success", async
       ["plain.md", null],
       ["binary.bin", null],
     ]);
+    // Absent and unread are two answers for a caller that must not confuse them.
+    expect(await readCommittedBlobHashes(root, head, ["plain.md", "binary.bin"])).toBeNull();
   } finally {
     if (saved === undefined) delete process.env.GIT_OBJECT_DIRECTORY;
     else process.env.GIT_OBJECT_DIRECTORY = saved;
@@ -178,4 +180,28 @@ it("follows HEAD when it moves", async () => {
   const after = (await committedBlobHashes(root, "HEAD", ["plain.md"])).get("plain.md");
   expect(after).not.toBe(before);
   expect(after).toBe(await perPathHash(root, "HEAD", "plain.md"));
+});
+
+it("tells a path that is absent from a Git that ended before it answered every path", async () => {
+  const root = await repository();
+  const absent = await readCommittedBlobHashes(root, "HEAD", ["plain.md", "missing.md"]);
+  expect([absent?.get("plain.md") === null, absent?.get("missing.md")]).toEqual([false, null]);
+  // A Git that answers the tree, and ends.
+  const bin = resolve(root, "bin");
+  await mkdir(bin);
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  await writeFile(
+    resolve(bin, "git"),
+    `#!/bin/sh\nread -r line; printf '%s\\n' "$line" | '${real}' "$@"\nexit 128\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    expect(await readCommittedBlobHashes(root, "HEAD", ["plain.md", "empty.txt"])).toBeNull();
+  } finally {
+    process.env.PATH = path;
+  }
 });

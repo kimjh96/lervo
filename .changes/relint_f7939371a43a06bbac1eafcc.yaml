@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f7939371a43a06bbac1eafcc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Checking knowledge stays fast when a claim cites recorded execution evidence: only what was recorded since the last check is read."

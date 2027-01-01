@@ -165,15 +165,7 @@ function status(
   const store = useWorkspaceStore.getState();
   const next = message.status;
   const previous = store.statuses[message.sessionId];
-  useWorkspaceStore.setState({
-    statuses: { ...store.statuses, [message.sessionId]: next },
-    activities: keyedAfter(store.activities, message.sessionId, message.activity),
-    backgrounds: keyedAfter(
-      store.backgrounds,
-      message.sessionId,
-      runsInBackground(message.background) ? message.background : undefined,
-    ),
-  });
+  keep(store, message);
   // A session the list does not know, such as an agent's that joined a conversation or one in a
   // conversation an agent started, refreshes the list once, which then names it.
   const known = store.workspaces.some(
@@ -198,6 +190,31 @@ function status(
   if (kind === null) return;
   const text = input.text(kind, workspace.title ?? workspace.branch);
   input.notifier.notify(text.title, text.body);
+}
+
+/**
+ * Keeps what a status says of its session. Agents at work send several a second, and some repeat
+ * what the last one said, so one that changes nothing tells no view.
+ */
+function keep(
+  store: ReturnType<typeof useWorkspaceStore.getState>,
+  message: Extract<HostMessage, { kind: "session.status" }>,
+): void {
+  const { sessionId } = message;
+  const statuses = keyedAfter(store.statuses, sessionId, message.status);
+  const activities = keyedAfter(store.activities, sessionId, message.activity);
+  const backgrounds = keyedAfter(
+    store.backgrounds,
+    sessionId,
+    runsInBackground(message.background) ? message.background : undefined,
+  );
+  if (
+    statuses === store.statuses &&
+    activities === store.activities &&
+    backgrounds === store.backgrounds
+  )
+    return;
+  useWorkspaceStore.setState({ statuses, activities, backgrounds });
 }
 
 /**

@@ -1,8 +1,9 @@
 import type { EventEnvelope } from "@lervo/schemas";
 import { visitEventsOfTypes, type EventStore } from "@lervo/storage-contract";
 
-const MAX_RESULTS = 256;
-const COMPLETED_TYPES = ["verification.completed"] as const;
+/** The most distinct verifications a collection keeps, by their latest completion. */
+export const MAX_RESULTS = 256;
+export const COMPLETED_TYPES = ["verification.completed"] as const;
 
 /** An unverifiable completion history; callers translate it into their own evidence error. */
 export class VerificationHistoryError extends Error {
@@ -16,7 +17,7 @@ function fail(): never {
   throw new VerificationHistoryError();
 }
 
-function completedId(event: EventEnvelope): string {
+export function completedId(event: EventEnvelope): string {
   const verificationId = event.payload.verificationId;
   return typeof verificationId === "string" ? verificationId : fail();
 }

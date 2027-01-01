@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1025](../1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (decision 4: one finding is admitted per reserved turn), [ADR-0909](../0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (one candidate is admitted per reserved cycle, now one after another in a turn)
+Amended by: [ADR-1205](../../../maintenance/admission/slot/1205-give-the-questions-of-a-document-check-a-time-of-their-own.md) (decision 4: the slot is given up only once the questions' own 10 minutes are over)
 Related: [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md), [ADR-1129](../../../maintenance/admission/1129-begin-a-turn-with-the-step-that-has-waited-longest.md), [ADR-0982](../../../maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md), [ADR-1148](1148-close-an-answered-document-question-from-its-own-receipt.md), `pli_280d6b6d`
 
 ## Context
