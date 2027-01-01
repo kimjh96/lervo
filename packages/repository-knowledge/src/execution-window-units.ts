@@ -36,11 +36,7 @@ type WindowAnswer = CitedUnits | "window_does_not_hold";
  * used again and only the oldest leave, so the rows to make are those after the newest one kept.
  * False when a member no longer reads as written, breaks the evidence contract, or is missing.
  */
-function indexMembers(
-  db: DatabaseSync,
-  projectId: string,
-  span: { oldest: number; newest: number },
-): boolean {
+function indexMembers(db: DatabaseSync, projectId: string, oldest: number): boolean {
   const derivation = evidenceUnitDerivation(projectId);
   const kept = db.prepare("SELECT derivation FROM member_units_header WHERE id = 1").get() as
     { derivation: string } | undefined;
@@ -51,10 +47,10 @@ function indexMembers(
        ON CONFLICT (id) DO UPDATE SET derivation = excluded.derivation`,
     ).run(derivation);
   }
-  db.prepare("DELETE FROM member_units WHERE position < ?").run(span.oldest);
+  db.prepare("DELETE FROM member_units WHERE position < ?").run(oldest);
   const last = db.prepare("SELECT * FROM member_units ORDER BY position DESC LIMIT 1").get() as
     UnitRow | undefined;
-  let position = last === undefined ? span.oldest - 1 : Number(last.position);
+  let position = last === undefined ? oldest - 1 : Number(last.position);
   let before = last === undefined ? 0 : Number(last.bytes_before) + Number(last.bytes);
   const insert = db.prepare(
     `INSERT INTO member_units (position, unit_id, unit_version_id, bytes_before, bytes)
@@ -78,7 +74,7 @@ function indexMembers(
     insert.run(position, unit.unitId, unit.unitVersionId, before, bytes);
     before += bytes;
   }
-  return position === span.newest;
+  return true;
 }
 
 /** `newestRunStart` over the indexed members, found in the index instead of walked. */
@@ -186,7 +182,7 @@ function heldInTransaction(
   const span = memberSpan(db);
   const nothing: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
   if (span === null) return nothing;
-  if (!indexMembers(db, input.projectId, span)) return "window_does_not_hold";
+  if (!indexMembers(db, input.projectId, span.oldest)) return "window_does_not_hold";
   const from = oldestReturned(db, span, input.bounds);
   if (from === null) return nothing;
   return heldFrom(db, input.projectId, from, input.asked) || "window_does_not_hold";

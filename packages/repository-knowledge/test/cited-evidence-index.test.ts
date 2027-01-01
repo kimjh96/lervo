@@ -197,13 +197,26 @@ function edit(sql: string): void {
   }
 }
 
+function rowsOf(table: "members" | "member_units"): number {
+  const db = new DatabaseSync(resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH), { readOnly: true });
+  try {
+    return Number(db.prepare(`SELECT count(*) AS rows FROM ${table}`).get()!.rows);
+  } finally {
+    db.close();
+  }
+}
+
 describe("cited units answered from the evidence index (ADR-1199)", () => {
   it.each([
-    ["no bound", LIMITS],
-    ["the count", { ...LIMITS, maxFiles: 40 }],
-    ["the bytes", { ...LIMITS, maxTotalBytes: 20_000 }],
-  ])("answers as the whole collections do while %s limits the window", async (_, limits) => {
+    ["no bound limits the window", LIMITS, LIMITS],
+    ["the count does", { ...LIMITS, maxFiles: 40 }, { ...LIMITS, maxFiles: 40 }],
+    ["the bytes do", { ...LIMITS, maxTotalBytes: 20_000 }, { ...LIMITS, maxTotalBytes: 20_000 }],
+    ["the count does, of a window kept for more", { ...LIMITS, maxFiles: 40 }, LIMITS],
+    ["the bytes do, of a window kept for more", { ...LIMITS, maxTotalBytes: 20_000 }, LIMITS],
+  ])("answers as the whole collections do while %s", async (_, limits, kept) => {
     const store = new Store();
+    store.executed();
+    await asIndexed(store, nothing, kept);
     // A fixed linear congruential sequence, so a failure repeats.
     let state = 7;
     const below = (bound: number) => {
@@ -223,6 +236,8 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       answers.add([...(await answersAsCollected(store, limits)).unitIds].join());
     }
     expect(answers.size).toBeGreaterThan(20);
+    // The units of members that left are gone with them.
+    expect(rowsOf("member_units")).toBe(rowsOf("members"));
   });
 
   it("reads only the events that came since, and the originals of new and cited results", async () => {
@@ -314,6 +329,18 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
         now,
       });
       await answersAsCollected(store);
+    });
+
+    it("when a member was altered before its unit was made, whose own unit would not be found", async () => {
+      const store = new Store();
+      for (let index = 0; index < 5; index += 1) store.executed(index);
+      const sources = collectExecutionEventSourcePages({
+        ...{ events: store.events, limits: LIMITS, anchorRoot: root, now },
+      }).flat();
+      edit("UPDATE members SET content = content || ' ' WHERE position = 2");
+      const { unitId, unitVersionId } = evidenceUnitOf(PROJECT, sources[1]!);
+      const asked = { versionIds: new Set([unitVersionId]), unitIds: new Set([unitId]) };
+      expect(await asIndexed(store, asked)).toBeNull();
     });
 
     it("when a member is missing between two others", async () => {
