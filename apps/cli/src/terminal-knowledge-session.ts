@@ -1,18 +1,24 @@
 // Where a provider session's knowledge delivery state is kept (ADR-0687, delivery, "Once per
-// session"): host-private files beside the session epochs, keyed by the session's digest, emptied
-// when the provider's context no longer holds what was delivered, and pruned so a long-lived host
-// never grows them. A subagent works in a context of its own, so it has a file of its own beside
-// its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`, and
+// session"): one host-private database beside the session epochs (ADR-1214), a row by the session's
+// digest, emptied when the provider's context no longer holds what was delivered, and bounded so a
+// long-lived host never grows it. A subagent works in a context of its own, so it has a row of its
+// own beside its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`, and
 // its stored form `terminal-stored-knowledge-session.ts`.
 import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { replaceFile } from "@lervo/filesystem-durability";
 import {
   MAXIMUM_DELIVERED,
   sha256,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
+import {
+  removeOldSessionRecordFiles,
+  SESSION_RECORD_DATABASE_SUFFIX,
+  useSessionRecords,
+  type SessionRecordDatabase,
+  type SessionRecordRow,
+} from "@lervo/repository-knowledge-runtime";
 
 import { withDeliveryChanges, type DeliveryChanges } from "./terminal-delivery-changes.js";
 import {
@@ -39,35 +45,42 @@ export { withDeliveryChanges, type DeliveryChanges } from "./terminal-delivery-c
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
 /**
- * Bytes the file has for each mark a context keeps: about 110 for the mark, twice that for the same
+ * Bytes a stored state has for each mark a context keeps: about 110 for the mark, twice that for the same
  * rule in the sets held until the last two emptyings, and the rest for the state's other lists.
  */
 const BYTES_PER_MARK = 512;
 /**
- * The most a state's file may hold. A larger one reads as empty, so all that its context was given
+ * The most a stored state may hold. A larger one reads as empty, so all that its context was given
  * would come again: it grows with the marks a context keeps.
  */
 const MAXIMUM_BYTES = MAXIMUM_DELIVERED * BYTES_PER_MARK;
 
+/** The names of the files that releases before ADR-1214 kept each state in. */
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
 /**
  * States kept of each kind, so many short subagents never take a session's own state away. Past
- * `maximum` the oldest go until `rest` are left, so the files' ages are read once in many new
- * sessions, not at every one.
+ * `maximum` the longest unchanged go until `rest` are left.
  */
-const KEPT_FILES = [
-  { names: SESSION_FILE, maximum: 256, rest: 192 },
-  { names: SUBAGENT_FILE, maximum: 256, rest: 192 },
-] as const;
+const KEPT_STATES = { maximum: 256, rest: 192 } as const;
+type StateKind = "session" | "subagent";
 
 /**
- * How long a state rests before the same content is written again. The oldest files go first, so a
- * session at work keeps its file young, while its tool calls do not each replace it.
+ * How long a state rests before the same content is written again. The longest unchanged go first,
+ * so a session at work keeps its state young, while its tool calls do not each write it.
  */
 const SAME_STATE_RESTS_MS = 60 * 60 * 1_000;
-/** A state file is its owner's alone. */
-const STATE_FILE_MODE = 0o600;
+/** How long a hook waits for another process that writes the states, which takes milliseconds. */
+const WRITER_WAIT_MS = 2_000;
+
+/**
+ * The states' database. One that cannot be used gives way to an empty one: each context then counts
+ * as one that received nothing, so its rules come again.
+ */
+const statesIn = (directory: string): SessionRecordDatabase => ({
+  path: resolve(directory, `states${SESSION_RECORD_DATABASE_SUFFIX}`),
+  unusable: "replace",
+});
 
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
@@ -82,15 +95,14 @@ export function knowledgeSubagentKey(subagentId: string): string {
   return sha256(subagentId).slice("sha256:".length, 39);
 }
 
-function sessionFile(
-  root: string,
+/** The name of one context's state: its session's key, and the subagent's for one. */
+function contextName(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   subagentKey: string | null,
 ): string {
   const session = knowledgeSessionKey(provider, providerSessionId);
-  const name = subagentKey === null ? session : `${session}-${subagentKey}`;
-  return resolve(root, ...SEGMENTS, `${name}.json`);
+  return subagentKey === null ? session : `${session}-${subagentKey}`;
 }
 
 /**
@@ -133,9 +145,51 @@ function unsafeDirectory(): Error {
   return new Error("Unsafe knowledge delivery state directory.");
 }
 
+/** The state a stored text holds; one that does not read, like none, received nothing. */
+function stateOf(text: string | null): TerminalKnowledgeSession {
+  if (text === null || Buffer.byteLength(text) > MAXIMUM_BYTES)
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  try {
+    return parseKnowledgeSession(text);
+  } catch {
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  }
+}
+
+/** The file an earlier release kept a state in; one that does not read has no text. */
+interface EarlierFile {
+  text: string | null;
+}
+
+/** The earlier release's file of a state; null when there is none. */
+async function earlierFile(path: string): Promise<EarlierFile | null> {
+  const stats = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (stats === null) return null;
+  if (!stats.isFile() || stats.size > MAXIMUM_BYTES) return { text: null };
+  return { text: await readFile(path, "utf8").catch(() => null) };
+}
+
+/**
+ * The state as its row and its file hold it. A file beside a row was written by a process of an
+ * earlier release that did not see the row, or stayed when a process ended before it removed it.
+ * Neither then tells what the context still holds, so it counts as one that received nothing; what
+ * the file adds to the rest stays.
+ */
+function joinedState(row: SessionRecordRow | null, file: EarlierFile | null): TerminalKnowledgeSession {
+  if (row === null || file === null) return stateOf(row?.content ?? file?.text ?? null);
+  const joined = withDeliveryChanges(stateOf(row.content), {
+    before: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+    after: stateOf(file.text),
+  });
+  return { ...joined, delivered: {} };
+}
+
 /**
  * The state of the session's own context, or of the subagent `subagentKey` names. A context never
- * seen, or one whose file is unreadable, received nothing.
+ * seen, or one whose state is unreadable, received nothing.
  */
 export async function readTerminalKnowledgeSession(
   root: string,
@@ -143,17 +197,16 @@ export async function readTerminalKnowledgeSession(
   providerSessionId: string,
   subagentKey: string | null = null,
 ): Promise<TerminalKnowledgeSession> {
-  if ((await knowledgeDeliveryStateDirectory(root, false)) === null)
-    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
-  const path = sessionFile(root, provider, providerSessionId, subagentKey);
-  const stats = await lstat(path).catch(() => null);
-  if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES)
-    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
-  try {
-    return parseKnowledgeSession(await readFile(path, "utf8"));
-  } catch {
-    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
-  }
+  const directory = await knowledgeDeliveryStateDirectory(root, false);
+  if (directory === null) return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  const name = contextName(provider, providerSessionId, subagentKey);
+  const file = await earlierFile(resolve(directory, `${name}.json`));
+  const row = await useSessionRecords(
+    statesIn(directory),
+    { write: false, waitMs: WRITER_WAIT_MS },
+    (records) => records.read(name),
+  ).catch(() => null);
+  return joinedState(row, file);
 }
 
 /** The keys of the session's subagents whose state is kept. */
@@ -165,50 +218,52 @@ export async function subagentKnowledgeKeys(
   const directory = await knowledgeDeliveryStateDirectory(root, false);
   if (directory === null) return [];
   const session = knowledgeSessionKey(provider, providerSessionId);
-  return (await readdir(directory)).flatMap((name) => {
+  const prefix = `${session}-`;
+  const rows = await useSessionRecords(
+    statesIn(directory),
+    { write: false, waitMs: WRITER_WAIT_MS },
+    (records) => records.names(prefix),
+  );
+  const files = (await readdir(directory)).flatMap((name) => {
     const [, of, subagent] = SUBAGENT_FILE.exec(name) ?? [];
     return of === session && subagent !== undefined ? [subagent] : [];
   });
-}
-
-async function prune(directory: string, keep: string): Promise<void> {
-  const all = await readdir(directory);
-  for (const { names: kind, maximum, rest } of KEPT_FILES) {
-    const names = all.filter((name) => kind.test(name));
-    if (names.length <= maximum) continue;
-    const dated = await Promise.all(
-      names.map(async (name) => ({
-        name,
-        modifiedAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
-      })),
-    );
-    dated.sort(
-      (left, right) =>
-        Number(left.name === keep) - Number(right.name === keep) ||
-        left.modifiedAt - right.modifiedAt,
-    );
-    for (const entry of dated.slice(0, dated.length - rest))
-      await rm(resolve(directory, entry.name), { force: true });
-  }
+  return [...new Set([...rows.map((name) => name.slice(prefix.length)), ...files])];
 }
 
 /**
- * Whether the file already holds `stored`, for its owner alone, and is young enough to stay as it
- * is. One that cannot be compared does not: replacing it mends a file that cannot be read, and
- * throws when that fails too.
+ * Changes one context's state in one transaction: `change` gets what it holds by then. A state that
+ * is there already is not written again until it has rested.
  */
-async function holdsState(path: string, stored: string): Promise<boolean> {
-  try {
-    const stats = await lstat(path);
-    return (
-      stats.isFile() &&
-      (stats.mode & 0o777) === STATE_FILE_MODE &&
-      Date.now() - stats.mtimeMs < SAME_STATE_RESTS_MS &&
-      (await readFile(path, "utf8")) === stored
-    );
-  } catch {
-    return false;
-  }
+async function changeState(
+  root: string,
+  context: readonly [TerminalIntegrationProvider, string, string | null],
+  change: (current: () => TerminalKnowledgeSession) => TerminalKnowledgeSession,
+): Promise<void> {
+  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
+  const name = contextName(...context);
+  const kind: StateKind = context[2] === null ? "session" : "subagent";
+  const path = resolve(directory, `${name}.json`);
+  const file = await earlierFile(path);
+  const now = Date.now();
+  const added = await useSessionRecords(
+    statesIn(directory),
+    { write: true, waitMs: WRITER_WAIT_MS },
+    (records) => {
+      const row = records.read(name);
+      const content = storedKnowledgeSession(change(() => joinedState(row, file)));
+      if (row?.content === content && now - row.changedAt < SAME_STATE_RESTS_MS) return false;
+      records.write({ name, kind, content, changedAt: now });
+      if (row === null) records.bound(kind, KEPT_STATES);
+      return row === null;
+    },
+  );
+  // The row holds the state from here on. A file that came after the look is joined at the next one.
+  if (file !== null) await rm(path, { force: true });
+  if (!added) return;
+  const relative = SEGMENTS.join("/");
+  for (const names of [SESSION_FILE, SUBAGENT_FILE])
+    await removeOldSessionRecordFiles(root, relative, names, new Date(now));
 }
 
 /**
@@ -218,32 +273,27 @@ async function holdsState(path: string, stored: string): Promise<boolean> {
 export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
 
 /**
- * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it; a state the
- * file already holds is not written. No lock is
- * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
- * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,
- * so an emptying is written as soon as the state is read (ADR-0989). A hook that changes a state it
- * read a while ago uses `mergeTerminalKnowledgeSession`.
+ * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it, whatever it
+ * holds by now: the last write wins. When that undoes a delivery's, a rule is delivered twice. When
+ * it undoes an emptying, rules the model lost stay counted as delivered, so an emptying is written
+ * as soon as the state is read (ADR-0989). A hook that changes a state it read a while ago uses
+ * `mergeTerminalKnowledgeSession`.
  */
-export async function writeTerminalKnowledgeSession(
+export function writeTerminalKnowledgeSession(
   root: string,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   session: TerminalKnowledgeSession,
   subagentKey: string | null = null,
 ): Promise<void> {
-  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
-  const path = sessionFile(root, provider, providerSessionId, subagentKey);
-  const stored = storedKnowledgeSession(session);
-  if (await holdsState(path, stored)) return;
-  await replaceFile(path, stored, { mode: STATE_FILE_MODE, syncDirectory: false });
-  await prune(directory, path.slice(directory.length + 1));
+  return changeState(root, [provider, providerSessionId, subagentKey], () => session);
 }
 
 /**
- * Writes only what changed between `before` and `after` into the state the file holds by now. The
- * provider runs the hooks of calls it makes at once beside each other, so a hook that wrote back the
- * whole state it read would take away the marks another made meanwhile.
+ * Writes only what changed between `before` and `after` into what the state holds by now, which no
+ * other hook can change in between. The provider runs the hooks of calls it makes at once beside
+ * each other, so a hook that wrote back the whole state it read would take away the marks another
+ * made meanwhile.
  */
 export async function mergeTerminalKnowledgeSession(
   root: string,
@@ -253,17 +303,7 @@ export async function mergeTerminalKnowledgeSession(
   subagentKey: string | null = null,
 ): Promise<void> {
   if (JSON.stringify(changes.before) === JSON.stringify(changes.after)) return;
-  const current = await readTerminalKnowledgeSession(
-    root,
-    provider,
-    providerSessionId,
-    subagentKey,
-  );
-  await writeTerminalKnowledgeSession(
-    root,
-    provider,
-    providerSessionId,
-    withDeliveryChanges(current, changes),
-    subagentKey,
+  await changeState(root, [provider, providerSessionId, subagentKey], (current) =>
+    withDeliveryChanges(current(), changes),
   );
 }
