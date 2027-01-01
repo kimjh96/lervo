@@ -15,9 +15,12 @@ export const ADMITTING = "admitting";
 /** How long after the end of its check a head's own pull request may take until GitHub admits it. */
 export const ADMITTING_LIMIT_MS = 3 * 60_000;
 
+/** The step that gives a landing a pull request of its own, since GitHub did not merge its head's. */
+export const OPENED_AFTER_REFUSAL = "opened_after_refusal";
+
 /** Lets the landing's branch reach `main` through a pull request of its own. */
-async function openItsOwn({ github, landing, member, template, log, cause }) {
-  log(ownMergeRefusedLine({ number: member.number, cause }));
+async function openItsOwn({ github, landing, member, template, log, ...why }) {
+  log(ownMergeRefusedLine({ number: member.number, ...why }));
   const { branch, main } = landing;
   const members = [member];
   await github.open({
@@ -25,21 +28,21 @@ async function openItsOwn({ github, landing, member, template, log, cause }) {
     title: landingTitle(members),
     body: landingBody({ template, members, leftOut: [], main }),
   });
-  return { step: "opened_after_refusal" };
+  return { step: OPENED_AFTER_REFUSAL };
 }
 
 /** Merges the pull request of `member`, which the landing's check `run` verified on `main`. */
 async function mergeItself({ github, landing, member, run, template, now, log }) {
   const { main, mergeState } = landing;
-  const fallback = (cause) => openItsOwn({ github, landing, member, template, log, cause });
-  if (mergeState === CONFLICTING) return fallback("GitHub calls it a conflict");
+  const fallback = (why) => openItsOwn({ github, landing, member, template, log, ...why });
+  if (mergeState === CONFLICTING) return fallback({ mergeState });
   if (!MERGEABLE.has(mergeState)) {
     const ended = await github.endHolds({ head: member.head, main, runUrl: run?.html_url, log });
     const late = now - Date.parse(run?.updated_at ?? landing.openedAt) >= ADMITTING_LIMIT_MS;
-    return ended || !late ? { step: ADMITTING } : fallback(`Its merge state is ${mergeState}`);
+    return ended || !late ? { step: ADMITTING } : fallback({ mergeState });
   }
   const { refused, commit } = await github.merge(member.number, member.head);
-  if (refused) return fallback(refused.cause);
+  if (refused) return fallback({ refusal: refused.cause });
   await github.close(landing);
   return { step: "merged", commit };
 }

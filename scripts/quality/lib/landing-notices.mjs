@@ -1,6 +1,7 @@
 // What the landing queue tells a requester (ADR-1047): each outcome's fixed code first, then what
 // happened and what to do next. Outcomes also carry the exit code of `landing.mjs`.
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { CONFLICTING } from "./landing-merge-state.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
@@ -212,9 +213,19 @@ export const headWaitsLine = ({ number, cause }) =>
 export const mergeRefusedLine = ({ landing, cause }) =>
   `landing_merge_refused: GitHub did not merge #${landing}. ${cause}`;
 
-/** The log line of a verified head whose own pull request GitHub does not merge. */
-export const ownMergeRefusedLine = ({ number, cause }) =>
-  `landing_own_merge_refused: #${number} passed, but GitHub does not merge it. ${cause}. The landing opens a pull request of its own.`;
+const ownMergeCause = ({ refusal, mergeState }) => {
+  if (refusal) return refusal;
+  return mergeState === CONFLICTING
+    ? "GitHub calls it a conflict"
+    : `Its merge state is ${mergeState}`;
+};
+
+/**
+ * The log line of a verified head whose own pull request GitHub does not merge: what GitHub answered
+ * as its `refusal`, or the `mergeState` that kept the landing from asking.
+ */
+export const ownMergeRefusedLine = ({ number, ...why }) =>
+  `landing_own_merge_refused: #${number} passed, but GitHub does not merge it. ${ownMergeCause(why)}. The landing opens a pull request of its own.`;
 
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>

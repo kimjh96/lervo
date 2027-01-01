@@ -2,7 +2,7 @@
 // drive it. A run takes every step that is possible now and ends; whatever makes another one possible
 // starts the next run. All state is on GitHub and is read again before each step, so a run that was
 // cut off is continued by the next one.
-import { ADMITTING } from "./landing-lone.mjs";
+import { ADMITTING, OPENED_AFTER_REFUSAL } from "./landing-lone.mjs";
 import { NOT_COMPUTED } from "./landing-merge-state.mjs";
 import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
@@ -14,7 +14,7 @@ const LEADS_ON = new Set([
   "members_changed",
   "conflicts_with_main",
   "main_moved",
-  "opened_after_refusal",
+  OPENED_AFTER_REFUSAL,
   "merged",
   "split",
 ]);

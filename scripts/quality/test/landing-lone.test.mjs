@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
-import { ADMITTING, ADMITTING_LIMIT_MS } from "../lib/landing-lone.mjs";
+import { ADMITTING, ADMITTING_LIMIT_MS, OPENED_AFTER_REFUSAL } from "../lib/landing-lone.mjs";
 import { LONE_BRANCH_PREFIX, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
@@ -157,23 +157,29 @@ describe("a landing of one head (ADR-1214)", () => {
 
   it("opens a pull request for the checked branch when GitHub refuses the head's own", async () => {
     const scenes = {
-      "refuses the merge": [{ held: 1 }, () => {}],
-      "calls it a conflict": [{}, ({ state }) => (state.pullRequests.get(1).mergeState = "DIRTY")],
+      "refuses the merge": [{ held: 1 }, () => {}, /does not merge it\. \S/u],
+      "calls it a conflict": [
+        {},
+        ({ state }) => (state.pullRequests.get(1).mergeState = "DIRTY"),
+        /GitHub calls it a conflict/u,
+      ],
       "keeps it blocked": [
         {},
         ({ state, wait }) => {
           state.pullRequests.get(1).mergeState = "BLOCKED";
           wait(ADMITTING_LIMIT_MS);
         },
+        /merge state is BLOCKED/u,
       ],
     };
-    for (const [name, [options, refuse]] of Object.entries(scenes)) {
+    for (const [name, [options, refuse, cause]] of Object.entries(scenes)) {
       const queue = await scene(1, options);
       await queue.step();
       queue.finishRuns();
       refuse(queue);
-      assert.equal(await queue.step(), "opened_after_refusal", name);
+      assert.equal(await queue.step(), OPENED_AFTER_REFUSAL, name);
       assert.match(queue.log.at(-1), /^landing_own_merge_refused: #1 passed/u);
+      assert.match(queue.log.at(-1), cause, name);
       // The check stands for the same commit, so nothing runs again.
       assert.equal(await queue.step(), "merged", name);
       assert.equal(queue.state.runs.length, 1, name);
