@@ -16,7 +16,7 @@ import {
 
 const roots: string[] = [];
 const revision = `sha256:${"a".repeat(64)}`;
-const captured = { revision, head: null, leftOut: { paths: [], ignored: [] } };
+const captured = { revision, files: {}, head: null, leftOut: { paths: [], ignored: [] } };
 const moment = await inspectedMoment(tmpdir(), captured);
 
 afterEach(async () => {

@@ -1,4 +1,4 @@
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, open, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -78,6 +78,24 @@ describe("a scan that follows the one an earlier command kept", () => {
       expect({ full, groups }).toEqual({ full: false, groups: groupsOf(...paths) });
       expect(read).toEqual(expect.arrayContaining(paths));
       expect(read.filter((path) => path.startsWith("src/part-"))).toEqual([]);
+    }
+  });
+
+  it("sees a write by a program that keeps the file open", async () => {
+    const root = await repository();
+    await inspected(root);
+    // The file monitor of macOS tells such a write only once the file is closed.
+    const held = await open(resolve(root, "docs/guide.md"), "a");
+    try {
+      await held.write("\n## Written while open\n");
+      later();
+      const { full, read } = await inspected(root);
+      expect({ full, read }).toEqual({
+        full: false,
+        read: expect.arrayContaining(["docs/guide.md"]),
+      });
+    } finally {
+      await held.close();
     }
   });
 
