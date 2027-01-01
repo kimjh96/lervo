@@ -5,20 +5,34 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { command, failingThrice, hash, passingThrice, readRecord } from "./lib.mjs";
+import { hash } from "./order.mjs";
+import { readRecord } from "./record.mjs";
+import {
+  BUILD_LIMIT_S,
+  GIT_OUTPUT_LIMIT,
+  INSTALL_LIMIT_S,
+  NAMERS,
+  READERS,
+  TESTS_LIMIT_S,
+  WORKERS,
+} from "./settings.mjs";
+import { command, failingThrice, passingThrice } from "./test-runs.mjs";
 
 const [tools, root, base, list, out, part, parts] = process.argv.slice(2);
-const READERS = 24;
-const NAMERS = 16;
-const until = Date.now() + Number(process.env.MINUTES ?? 100) * 60_000;
+const until = Date.now() + Number(process.env.MINUTES) * 60_000;
 const at = (path) => resolve(root, path);
 const git = (args, env = {}) =>
   execFileSync("git", args, {
     cwd: root,
     env: { ...process.env, ...env },
-    maxBuffer: 1e9,
+    maxBuffer: GIT_OUTPUT_LIMIT,
   }).toString();
 const lines = (text) => text.split("\0").filter(Boolean);
+const testing = {
+  report: resolve(process.env.RUNNER_TEMP, `tests-${part}.json`),
+  limit: TESTS_LIMIT_S,
+  workers: WORKERS,
+};
 const snapshot = resolve(process.env.RUNNER_TEMP, `outputs-${part}.tar`);
 
 /** What the build makes: everything ignored below a package, but what was installed. */
@@ -46,8 +60,8 @@ const differing = (left, right) =>
 const clean = () => {
   for (const path of outputDirectories()) rmSync(at(path), { recursive: true, force: true });
 };
-const build = () => command(root, "pnpm", ["build"], 420);
-const install = (...flags) => command(root, "pnpm", ["install", ...flags], 420);
+const build = () => command(root, "pnpm", ["build"], BUILD_LIMIT_S);
+const install = (...flags) => command(root, "pnpm", ["install", ...flags], INSTALL_LIMIT_S);
 
 const original = digests();
 execFileSync("tar", ["-cf", snapshot, ...outputDirectories()], { cwd: root });
@@ -170,7 +184,7 @@ for (const [index, fault] of faults.entries()) {
     Object.assign(entry, { tests: tests.length, readers, namers });
     if (changed.length === 0) entry.ended = "equal bytes";
     if (tests.length > 0) {
-      const ran = await failingThrice(root, tests, { limit: 600 });
+      const ran = await failingThrice(root, tests, testing);
       Object.assign(entry, { states: ran.states, why: ran.why, failing: ran.failing });
     }
     // Asked only now, and never used to choose what runs.
@@ -186,7 +200,7 @@ for (const [index, fault] of faults.entries()) {
   }
   await restore(fault);
   const unknown = (entry.failing ?? []).filter((file) => !passes.has(file));
-  for (const [file, states] of Object.entries(await passingThrice(root, unknown)))
+  for (const [file, states] of Object.entries(await passingThrice(root, unknown, testing)))
     passes.set(file, states);
   entry.base = Object.fromEntries((entry.failing ?? []).map((file) => [file, passes.get(file)]));
   entry.caught = (entry.failing ?? []).filter((file) =>

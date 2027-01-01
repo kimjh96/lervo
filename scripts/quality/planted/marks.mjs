@@ -4,14 +4,15 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { readRecord } from "./lib.mjs";
+import { readRecord } from "./record.mjs";
+import { GIT_OUTPUT_LIMIT } from "./settings.mjs";
 
 const [tools, root, base, list, out, chosen] = process.argv.slice(2);
 const caught = JSON.parse(readFileSync(chosen, "utf8"));
 const index = resolve(root, ".git", `planted-index-${process.pid}`);
 const env = { ...process.env, GIT_INDEX_FILE: index };
 const git = (args, input) =>
-  execFileSync("git", args, { cwd: root, env, input, maxBuffer: 1e9 }).toString();
+  execFileSync("git", args, { cwd: root, env, input, maxBuffer: GIT_OUTPUT_LIMIT }).toString();
 const before = git(["rev-parse", "HEAD^{tree}"]).trim();
 const record = await readRecord(tools, root, base);
 const builders = record.builders();

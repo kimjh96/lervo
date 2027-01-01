@@ -1,6 +1,10 @@
 #!/bin/bash
 # One task of the trial: control, rest-<n>, build-<n>, compiler-<n>, sweep <part> <parts>.
 set -euo pipefail
+# Jobs that share the build changes and the untried faults, as many as the workflow has tasks for.
+readonly TASK_PARTS=3
+# Caught pairs that the control of the sweep hides; it has to find each.
+readonly CONTROL_PAIRS=6
 here="${RUNNER_TEMP}/planted"
 out="${RUNNER_TEMP}/out"
 tools="${RUNNER_TEMP}/tools"
@@ -18,15 +22,15 @@ case "$name" in
   control)
     choose 'JSON.stringify(s.caught)' > "$CAUGHT"
     second
-    CONTROL=6 node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/control.json" 0 1 "${here}"/marks-*.json.gz
+    CONTROL="$CONTROL_PAIRS" node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/control.json" 0 1 "${here}"/marks-*.json.gz
     ;;
   rest)
-    node "${here}/run.mjs" . "${here}/faults.json" "$out" "rest-${part}" 1 "$(choose 's.untried.filter((_, i) => i % 3 === k).join()')"
+    node "${here}/run.mjs" . "${here}/faults.json" "$out" "rest-${part}" 1 "$(choose "s.untried.filter((_, i) => i % ${TASK_PARTS} === k).join()")"
     node -e 'const fs = require("node:fs"); const all = JSON.parse(fs.readFileSync(process.argv[1])); const three = (r) => r.length === 3 && r.every((x) => x === "fail" || x === "hang"); fs.writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(all.filter((f) => f.runs).map((f) => [f.id, Object.keys(f.runs).filter((t) => three(f.runs[t]))]).filter(([, t]) => t.length))));' "${out}/part-rest-${part}.json" "${out}/caught.json"
     mark "${out}/caught.json"
     ;;
   build)
-    node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-build.json" "${out}/build.json" "$part" 3
+    node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-build.json" "${out}/build.json" "$part" "$TASK_PARTS"
     ;;
   compiler)
     node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-compiler.json" "${out}/build.json" 0 1

@@ -5,10 +5,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { failingThrice, hash, passingThrice, runTests } from "./lib.mjs";
+import { hash } from "./order.mjs";
+import { KNOWN_MISS_FILES, ROUNDS, SWEEP_LIMIT_S, SWEEP_WORKERS } from "./settings.mjs";
+import { failingThrice, passingThrice, runTests } from "./test-runs.mjs";
 
 const [roots, list, out, part, parts, ...sources] = process.argv.slice(2);
-const until = Date.now() + Number(process.env.MINUTES ?? 100) * 60_000;
+const until = Date.now() + Number(process.env.MINUTES) * 60_000;
 const faults = new Map(
   JSON.parse(readFileSync(list, "utf8")).faults.map((each) => [each.id, each]),
 );
@@ -40,7 +42,7 @@ const total = queue.length;
 
 const save = () => writeFileSync(out, JSON.stringify({ total, notes, spoiled: [...spoiled], log }));
 
-async function lane(root) {
+async function lane(root, name) {
   const originals = new Map();
   const planted = new Map();
   const textOf = (path) => {
@@ -74,7 +76,11 @@ async function lane(root) {
     }
     return overlapping;
   }
-  const options = { limit: 300, workers: 1 };
+  const options = {
+    report: resolve(process.env.RUNNER_TEMP, `sweep-${name}.json`),
+    limit: SWEEP_LIMIT_S,
+    workers: SWEEP_WORKERS,
+  };
   const stateOf = async (file) => (await runTests(root, [file], options)).get(file);
   const bad = ({ state }) => state === "fail" || state === "hang";
 
@@ -136,7 +142,7 @@ async function lane(root) {
         entry.together = found.together;
         break;
       }
-      if (found.states.length < 3 || !found.states.every((state) => bad({ state }))) {
+      if (found.states.length < ROUNDS || !found.states.every((state) => bad({ state }))) {
         entry.state = "unsteady";
         entry.found = found;
         break;
@@ -144,7 +150,7 @@ async function lane(root) {
       entry.misses.push(found);
       console.log("MISS", found.fault, file, found.why);
       const times = log.filter(({ misses }) => misses?.some(({ fault }) => fault === found.fault));
-      if (times.length >= 5) spoiled.add(found.fault);
+      if (times.length >= KNOWN_MISS_FILES) spoiled.add(found.fault);
       chosen = chosen.filter((id) => id !== found.fault);
     }
     save();
@@ -152,7 +158,7 @@ async function lane(root) {
   }
   plant([]);
 }
-await Promise.all(roots.split(",").map((root) => lane(resolve(root))));
+await Promise.all(roots.split(",").map((root, name) => lane(resolve(root), name)));
 save();
 const states = Object.groupBy(log, ({ state }) => state);
 console.log(
