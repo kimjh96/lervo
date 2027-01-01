@@ -3,7 +3,7 @@ name: Trial of past failures
 # A trial of ADR-1183, step 3, on failures of the last two weeks (pli_2daba744). It runs only on its
 # own branch, which never merges, and no check, landing, or release waits for it. The list holds the
 # changes that the first run left out and that add a branch and test file not counted yet
-# (pli_e062b2b2), in the order of the first run.
+# (pli_e062b2b2), and that run 53189215404 did not reach.
 on:
   push:
     branches: [noel/trial-past-failures]
@@ -26,96 +26,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - head: 5c234812d85affb8ba1d90af12cc180792669d83
-            base: 05878852c15bafd036cac9c6b4435cc3bb7439c1
-            files: apps/cli/test/terminal-session-start-knowledge.test.ts
-          - head: 60917e95670a1e46a36efae10567ac8a482b24c4
-            base: 41f553cd38ac97a690520a8cb92865e89a17afbe
-            files: apps/cli/test/workspace-start-command.test.ts
-          - head: 641f65d0845342cde19a6b47b4b82e7545d3bffc
-            base: bd83ad3f2742ab5bca20a6005b22ef29b2bc0f8c
-            files: apps/cli/test/terminal-memory-meter.test.ts
-          - head: 670a12be8cc181789b7b969db68d84db38fa1993
-            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
-            files: apps/cli/test/terminal-memory-delivery.test.ts
-          - head: 6c520bfce0a770d24ed8bb2ba5ddba103889ecb2
-            base: 1db7ac68a69756a9366131e9d0e2da225dcf320d
-            files: apps/cli/test/terminal-hook-failure-reasons.test.ts
-          - head: 6c7e09a21031749ee9686cbb3b14c8a587c2bb65
-            base: 2fbb792bb73a9f53f709b53e297f7253879e79a9
-            files: apps/cli/test/resting-output-host.test.ts
-          - head: 6eaa40ce79f3cec25bc6bde4b55e3471db64f66f
-            base: c08ee3bae1b20d2b6e588ee8a5a068f745a0ace8
-            files: apps/cli/test/document-normalization-command.test.ts
-          - head: 6ee037d5afb49f0599c9c9ad46d2f1e2e3cd5f6c
-            base: ba5b5386dccdac45b338a1fb652188d2f9dfcd3f
-            files: packages/adapter-claude/test/knowledge-reading.test.ts
-          - head: 701eec7dd0a4764f92ecf19ac06c04b3c24037cc
-            base: 2129785bbd639024ec0c35ccfc13fab22f1701ad
-            files: packages/repository-context/test/find-labelled-turns.test.ts
-          - head: 71b2e4a8f4ddce6932f75ca7b2bdcc3d2c7d52b8
-            base: 549a4688682b2ec570e998889544b645c2f14acc
-            files: packages/repository-knowledge-runtime/test/provider-cli-probe-budget.test.ts
-          - head: 73d3249fd9be3ea70edcf16e8f01c7a3ec980c1c
-            base: 7adaeeef55ab872dfde0cc1140bbf74051c79e56
-            files: packages/repository-knowledge-runtime/test/loop-owner-deadline.test.ts
-          - head: 757edfae34275d8e671d95a77ae700c0667b2d4a
-            base: 310d150135f2d6a0cd549701f8fe99baa0d57125
-            files: apps/cli/test/no-forge.test.ts
-          - head: 7a088f21d23b0c0716625f8a8f4a60fbc537ccea
-            base: 8abec1f19a277c21ff1727c0fadd0b2763dcd7c5
-            files: packages/repository-knowledge-runtime/test/document-route-move-authority.test.ts
-          - head: 7f197ff32287603bc55965bab5608bd57ff90977
-            base: baff44b15d9087b60274220ebe829da7aa736f1a
-            files: packages/repository-knowledge/test/query-read-observation.test.ts
-          - head: 86d5b8024865407850a410c440a2cee5aec4a340
-            base: 7075d8ee57aadf15e98c236170ecaa28debbf170
-            files: apps/cli/test/knowledge-store-writers.test.ts
-          - head: 870ada18f8457ce3051214decb5b41ae2ba95d8f
-            base: 02b110062aa742fc1d103581faea6ed88d52bd6e
-            files: packages/repository-knowledge-runtime/test/loop.test.ts
-          - head: 8b12e692ce6f3c8a0411f4af865b8d0f46f5eeb8
-            base: 07d8a0387d12a6a74c022e8e1371930618e59cb6
-            files: packages/agent-workforce/test/supervision-process-recovery.test.ts
-          - head: 8bd5171d849d60419c35ea91e56c053f2ac88f38
-            base: 5eb545a8e76b998a8484e77f46fe54653757c30b
-            files: packages/repository-knowledge-runtime/test/loop-ci-reading.test.ts
-          - head: 926c52ce1c10e6a4879de59b2b50185d351e9d40
-            base: 3df0b39800aba580d1117675080ffac37fc5b4fa
-            files: apps/cli/test/checkout-changed-files.test.ts
-          - head: 94f8a29b1d6511c12755308a1883e7f8d185860e
-            base: 66a3854f7defd776f39e73c45be538b18b84a3d1
-            files: apps/cli/test/conversation-closed-lease.test.ts
-          - head: 99f24f4c79785b6fd8ac9061c8d72e9845682347
-            base: 3efbbadb9dfd26448c84cfb41da1366d2084a641
-            files: apps/cli/test/workspace-start-command.test.ts
-          - head: a3d30f7702dd42bbcf982f6e397261d793ca1dbd
-            base: d3d9f67597de391a74b7c2eda6904228e7aec9e7
-            files: apps/cli/test/workspace-start-command.test.ts
-          - head: af60c93694cbe15d62a27d3147ae2b56dc90b850
-            base: c9736c719ca3778dfc2132dc0322477b32d3a322
-            files: apps/cli/test/lervo-command-detail.test.ts
-          - head: b09cbe5e4bde5d10f3e88601d37017e6ea6c08fc
-            base: 96b7b81eacee729cfb94099f8aa62bf8dd0f5b2f
-            files: apps/cli/test/terminal-work-change.test.ts
-          - head: b6d200bcfee437b2166a83d94077a670ab442b4a
-            base: 950c3107465eb60d4e40167a57470b7552c779cd
-            files: packages/repository-knowledge-runtime/test/work-ledger-kept-fold.test.ts
-          - head: bcee2314c1a87f842542b8de86053d3dda198226
-            base: 5e71824098aeb429bb7b63ab5cef5179835be3e9
-            files: scripts/distribution/test/repository-runtime-validation.test.mjs
-          - head: c4d5f16c8ffbd0b0d388ab0585f164262a298f8f
-            base: 1892c6a80358b11bf5317e7b7b813d783985b8e1
-            files: packages/repository-knowledge-runtime/test/resident-full-cycle.test.ts
-          - head: d1911bb71ee187dd5f0dfd472a89eb453eb2ce23
-            base: 3c3188720b8456c04247685993206498f693fef7
-            files: apps/cli/test/knowledge-gate-times-hook.test.ts
-          - head: d863410dd852fa4abcb2a0f7ffa941dbe2e40dbe
-            base: f2f90ae2ded1e55d35b433b4268d2646cd550249
-            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts
-          - head: da8ec693d9b9eea2a50c52b9221006b1c3da12c3
-            base: 4024c210275206c93c8283124a2a0cef8b321a9d
-            files: apps/cli/test/product-default-search.test.ts
           - head: de7247a77f0d3d038aca4245f6cf6580ca94cf01
             base: a6e09d172a4baa316e8ada4e3a164bee8e54129c
             files: packages/repository-knowledge-runtime/test/loop-health.test.ts
