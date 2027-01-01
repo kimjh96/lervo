@@ -3,6 +3,8 @@
 const CHOICE_CONTRACT = "lervo-ci-proof-choice-v1";
 /** The file of one choice, in the artifact of the same run. */
 export const CHOICE_FILE = "choice.json";
+/** The file of the failed tests it called proven, in an artifact of its own. */
+export const MISSES_FILE = "misses.json";
 /** How many missed files a report names. */
 const LISTED_MISSES = 20;
 const MS = 1_000;

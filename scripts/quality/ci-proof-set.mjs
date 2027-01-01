@@ -10,7 +10,10 @@ import { PROOF_SET_FILE, createProofSet, packProofSet } from "./lib/ci-proof-set
 import { readCiTestLedgers } from "./lib/ci-test-ledger-runs.mjs";
 
 const [records, output] = process.argv.slice(2).map((path) => resolve(path));
-if (output === undefined) throw new Error("ci_proof_set_usage");
+if (output === undefined)
+  throw new Error(
+    "ci_proof_set_usage: it needs two directories. Run ci-proof-set.mjs <records> <output>.",
+  );
 
 const set = createProofSet({
   ledgers: await readCiTestLedgers(records),

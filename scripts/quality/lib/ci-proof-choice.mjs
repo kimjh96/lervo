@@ -2,7 +2,7 @@
 // pure: the sets, and how an origin compares with the tested tree, arrive as data and ports.
 
 /** Why a file runs although no comparison says so; else the reason is one of `PROOF_ENDED_BY`. */
-export const UNPROVEN = {
+export const NO_PROOF = {
   noRecord: "no_record",
   failedSince: "failed_since",
   failedOnMain: "failed_on_main",
@@ -14,7 +14,7 @@ function endOf(origin, proof, compare) {
   try {
     return compare(origin).endedBy(proof)[0] ?? null;
   } catch (error) {
-    return { reason: UNPROVEN.notCompared, detail: error.message };
+    return { reason: NO_PROOF.notCompared, detail: error.message };
   }
 }
 
@@ -34,12 +34,12 @@ export function chooseByProofs({ files, sets, failedOnMain = [], compare }) {
   const red = new Set(failedOnMain);
 
   function judge(file) {
-    if (red.has(file)) return { reason: UNPROVEN.failedOnMain, detail: file };
+    if (red.has(file)) return { reason: NO_PROOF.failedOnMain, detail: file };
     const passes = origins.filter(({ proofs }) => proofs.has(file));
-    if (passes.length === 0) return { reason: UNPROVEN.noRecord, detail: file };
+    if (passes.length === 0) return { reason: NO_PROOF.noRecord, detail: file };
     const failed = failures.get(file) ?? 0;
     const later = passes.filter(({ run }) => run > failed);
-    if (later.length === 0) return { reason: UNPROVEN.failedSince, detail: String(failed) };
+    if (later.length === 0) return { reason: NO_PROOF.failedSince, detail: String(failed) };
     let first = null;
     for (const origin of later) {
       const end = endOf(origin, origin.proofs.get(file), compare);

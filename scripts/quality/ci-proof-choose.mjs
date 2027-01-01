@@ -19,10 +19,15 @@ import { readCiTestHistoryApi } from "./lib/ci-test-shadow-history-github.mjs";
 import { failedBelow, gitPort } from "./lib/main-red-marker.mjs";
 
 const COMMITTED_PROFILE = new URL("ci-test-durations.json", import.meta.url);
+/** Where the sets are unpacked, below the temporary directory of the job. */
+const SETS_DIRECTORY = "lervo-ci-proof-sets";
 const CONFIGURATION = "--config=scripts/quality/ci-vitest.config.mjs";
 
 const [output] = process.argv.slice(2);
-if (output === undefined) throw new Error("ci_proof_choose_usage");
+if (output === undefined)
+  throw new Error(
+    "ci_proof_choose_usage: it needs the directory to write the choice to. Run ci-proof-choose.mjs <output>.",
+  );
 const root = process.cwd();
 const { env } = process;
 
@@ -46,7 +51,7 @@ const { sets, choice } = await makeProofChoice({
     readProofSets({
       repository: env.GITHUB_REPOSITORY,
       places,
-      directory: resolve(env.RUNNER_TEMP, "lervo-ci-proof-sets"),
+      directory: resolve(env.RUNNER_TEMP, SETS_DIRECTORY),
       request: readCiTestHistoryApi,
     }),
   readRed: () => failedBelow(gitPort(root), revision),

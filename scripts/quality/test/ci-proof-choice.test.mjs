@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { UNPROVEN, chooseByProofs } from "../lib/ci-proof-choice.mjs";
+import { NO_PROOF, chooseByProofs } from "../lib/ci-proof-choice.mjs";
 import {
   choiceMarkdown,
   choiceRecord,
@@ -45,19 +45,19 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   });
 
   it("runs a file that no set names, also when there is no set at all", () => {
-    expect(reasonOf(choose([set([origin(3, { [B]: null })])]))).toBe(UNPROVEN.noRecord);
-    expect(reasonOf(choose([]))).toBe(UNPROVEN.noRecord);
+    expect(reasonOf(choose([set([origin(3, { [B]: null })])]))).toBe(NO_PROOF.noRecord);
+    expect(reasonOf(choose([]))).toBe(NO_PROOF.noRecord);
   });
 
   it("ends the passes from before a failure of any place, and takes one from after it", () => {
     const old = set([origin(3, { [A]: null })]);
-    expect(reasonOf(choose([old, set([], { [A]: 4 })]))).toBe(UNPROVEN.failedSince);
+    expect(reasonOf(choose([old, set([], { [A]: 4 })]))).toBe(NO_PROOF.failedSince);
     expect(choose([set([origin(5, { [A]: null })]), set([], { [A]: 4 })]).proven.get(A)).toBe(5);
   });
 
   it("runs what failed on a red main, whatever proves it", () => {
     const sets = [set([origin(3, { [A]: null })])];
-    expect(reasonOf(choose(sets, { failedOnMain: [A] }))).toBe(UNPROVEN.failedOnMain);
+    expect(reasonOf(choose(sets, { failedOnMain: [A] }))).toBe(NO_PROOF.failedOnMain);
   });
 
   it("runs a file whose pass cannot be compared, with what went wrong", () => {
@@ -66,7 +66,7 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
     };
     const { unproven } = choose([set([origin(3, { [A]: null })])], { compare: broken });
     expect(unproven.get(A)).toEqual({
-      reason: UNPROVEN.notCompared,
+      reason: NO_PROOF.notCompared,
       detail: "the tree of run 3 is gone",
     });
   });
@@ -163,7 +163,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
       [LATER]: "later",
     });
     expect(proven).toEqual([B]);
-    expect(reasons).toEqual({ [A]: "function_changed", [LATER]: UNPROVEN.noRecord });
+    expect(reasons).toEqual({ [A]: "function_changed", [LATER]: NO_PROOF.noRecord });
     expect(places.map(({ place }) => place)).toEqual(["main"]);
   });
 
@@ -180,7 +180,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     // Its name is right and its commit is here, but it is not the tree that commit has.
     const gone = await choiceFor(nothing, { origin: { tree: "c".repeat(40) } });
     expect(gone.proven).toEqual([]);
-    expect(gone.reasons[A]).toBe(UNPROVEN.notCompared);
+    expect(gone.reasons[A]).toBe(NO_PROOF.notCompared);
     expect((await choiceFor(nothing, { readRed: () => null })).proven).toEqual([]);
   });
 });
