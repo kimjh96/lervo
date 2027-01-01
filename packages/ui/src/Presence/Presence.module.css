@@ -65,6 +65,11 @@
   align-self: end;
 }
 
+/* A docked surface hangs from its place's bottom edge at its whole size while the space opens. */
+.presence[data-docked] {
+  align-content: end;
+}
+
 /* In a row of controls, layers keep the right edge, so neighbours never move as content changes
    width. */
 .presence[data-justify="end"] > .layer {
