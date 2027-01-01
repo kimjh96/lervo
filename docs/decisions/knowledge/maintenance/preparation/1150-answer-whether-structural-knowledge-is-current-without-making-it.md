@@ -5,6 +5,7 @@ Decision date: 2026-12-31
 Amends: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (what the plans of an inspection do after an edit)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (one more keyed cache, `concept-files`)
 Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (what the scan of an inspection costs after an edit)
+Amended by: [ADR-1188](../cycle-observation/1188-follow-only-what-changed-in-the-residents-discovery.md) (the answer names the entrypoints a plan would create)
 Related: [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md), [ADR-0713](../../repository/layout/0713-hold-only-the-registry-file-lervo-cannot-read.md), [ADR-0583](../../repository/layout/0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md)
 Work record: `pli_a5403572`
 

@@ -16,7 +16,7 @@ import {
 
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
-import { recordKnowledgeWorkerMeasurement } from "./knowledge-worker-measurement.js";
+import { measuredKnowledgeCall, UnrecordedKnowledgeCallError } from "./knowledge-call-usage.js";
 import type { SemanticReviewContextDocument, ReviewContextSkip } from "./review-context.js";
 import type { ConvergenceAssignmentAuthority } from "./workforce.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
@@ -97,8 +97,10 @@ export async function withKnowledgeProviderAdmission<T>(input: {
     endUpgradeWatch = abandonProviderCallOnUpgrade(context, (reason) => controller.abort(reason));
     return await input.run(admission.observationHash, controller.signal, endPolling);
   } catch (error) {
-    if (error instanceof KnowledgeProviderAvailabilityError)
-      await pauseKnowledgeProviderFailure(context, error);
+    // A provider that refused stays paused also when the record of its refusal could not be stored.
+    const failure = error instanceof UnrecordedKnowledgeCallError ? error.callFailure : error;
+    if (failure instanceof KnowledgeProviderAvailabilityError)
+      await pauseKnowledgeProviderFailure(context, failure);
     if (controller.signal.aborted) {
       if (context.signal.aborted)
         throw new KnowledgeConvergenceRuntimeError("knowledge_cancelled", { cause: error });
@@ -189,24 +191,34 @@ export async function reviewKnowledgeJson(input: {
         systemPrompt: input.prompt,
         timeoutMs: 300_000,
       });
-      if (runner.resolveObserved === undefined)
+      const { resolveObserved } = runner;
+      if (resolveObserved === undefined)
         throw new KnowledgeConvergenceRuntimeError("knowledge_usage_unavailable");
-      const result = await runner.resolveObserved(
-        {
-          schemaVersion: 1,
-          task: input.task,
-          responseContract: { schemaVersion: 1, schema: input.schema },
-          untrustedSourceData: input.untrustedSourceData,
-        },
-        signal,
-      );
+      const result = await measuredKnowledgeCall({
+        context: input.context,
+        state: input.state,
+        authority: input.authority,
+        task: input.task,
+        admissionObservationHash,
+        contextDocuments: input.contextDocuments,
+        call: () =>
+          resolveObserved(
+            {
+              schemaVersion: 1,
+              task: input.task,
+              responseContract: { schemaVersion: 1, schema: input.schema },
+              untrustedSourceData: input.untrustedSourceData,
+            },
+            signal,
+          ),
+      });
       if (result.usage === null)
         throw new KnowledgeConvergenceRuntimeError("knowledge_usage_unavailable");
       await endPolling();
       // A poll that saw a change aborted the call; its effects must not follow.
       if (signal.aborted) throw signal.reason;
       await input.authority.assertCurrent();
-      // The observation artifact, the usage event and the review cache follow: exact.
+      // The observation artifact and the review cache follow: exact.
       input.context.assertSourceExact(input.state);
       const proof = await input.context.storage.artifacts.put(
         canonicalJson({
@@ -221,17 +233,6 @@ export async function reviewKnowledgeJson(input: {
           contextSkips: input.contextSkips ?? [],
         }),
       );
-      await recordKnowledgeWorkerMeasurement({
-        context: input.context,
-        agentId: input.authority.agent.agentId,
-        task: input.task,
-        snapshotHash: input.state.snapshotHash,
-        callHash: proof.contentHash,
-        admissionObservationHash,
-        usage: result.usage,
-        contextDocuments: input.contextDocuments,
-        occurredAt: new Date().toISOString(),
-      });
       return { ...result, admissionObservationHash, observationArtifactHash: proof.contentHash };
     },
   });

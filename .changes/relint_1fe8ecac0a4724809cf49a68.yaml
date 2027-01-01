@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1fe8ecac0a4724809cf49a68"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The background knowledge upkeep reads only the files that changed when it looks at a repository again, so it needs less processor time."
