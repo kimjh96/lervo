@@ -14,6 +14,7 @@ import {
 } from "./document-freshness-unanswered.js";
 import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 import { canonicalJson } from "./integrity.js";
+import { nodePath } from "./relation-web-model.js";
 
 /**
  * ADR-0716 section 5: which queued suspicions wait for the freshness stage, and what each one
@@ -22,18 +23,15 @@ import { canonicalJson } from "./integrity.js";
 
 type QueuedReason = Pick<DocumentFreshnessFindingSuspicion, "reason" | "target" | "via">;
 
-const pathTarget = (reason: QueuedReason): string | null =>
-  reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
-
-const reasonPaths = (reason: QueuedReason) => [pathTarget(reason), reason.via];
+const reasonPaths = (reason: QueuedReason) => [nodePath(reason.target), reason.via];
 
 /** The path whose change is the reason, or null when the reason is not a change of one path. */
 function reasonChangedPath(reason: QueuedReason): string | null {
   // The named path, so a named directory expands to its changes between the two revisions.
   if (reason.reason === "path_changed" || reason.reason === "linked_summary_changed")
-    return pathTarget(reason) ?? reason.via;
+    return nodePath(reason.target) ?? reason.via;
   if (reason.reason === "path_removed" || reason.reason === "moved_target")
-    return pathTarget(reason);
+    return nodePath(reason.target);
   return reason.reason === "package_removed" ? reason.via : null;
 }
 

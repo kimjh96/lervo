@@ -1,6 +1,6 @@
 // What a document says that the lines of a changed file are compared with (ADR-1218): the names it
 // writes in backticks, the words of the lines that are about the file, and its other words.
-import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
+import { nodePath, type DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
 import { spokenWords } from "./freshness-spoken-words.js";
 
@@ -28,10 +28,9 @@ const wordsOf = (text: string) =>
 
 /** The one-based lines of the document that `finding` holds to be about the file at `path`. */
 function linesAbout(finding: DocumentFreshnessFindingV1, path: string): Set<number> {
-  const names = (told: string | null) => told !== null && told.replace(/^path:/u, "") === path;
   return new Set([
     ...(finding.suspicions ?? [])
-      .filter(({ target, via }) => names(target) || names(via))
+      .filter(({ target, via }) => nodePath(target) === path || target === path || via === path)
       .map(({ line }) => line),
     ...finding.references.filter(({ target }) => target === path).map(({ line }) => line),
   ]);
