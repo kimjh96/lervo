@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   ownerRuleTurnJudgmentRequest,
   TURN_PROMISE_OLDER_RECORDS,
+  TURN_PROMISE_OTHERS_RECORDS,
   TURN_PROMISE_REQUIREMENT,
   turnPromiseCheckWork,
   turnPromiseOlderWork,
+  turnPromiseOthersWork,
   type OwnerRuleTurnEvidence,
 } from "../src/index.js";
 import { TURN_CHECK_RECORDS } from "../src/owner-rule-turn-check-work.js";
@@ -92,6 +94,27 @@ describe("the older records searched for a promise's record (ADR-1138)", () => {
       TURN_PROMISE_OLDER_RECORDS,
     );
     expect(ids(turnPromiseCheckWork(`Then ${id(0)}.`, work))).toContain(id(0));
+  });
+});
+
+describe("the records of others read before a promise is confirmed (ADR-1198)", () => {
+  const others = (count: number) =>
+    changed(count).map((record) => ({
+      ...record,
+      elsewhere: true as const,
+      others: true as const,
+    }));
+
+  it("are the newest the message does not name, and none of the agent's own", () => {
+    const work = [record(1000, { changedAt: "2026-12-20" }), ...others(3)];
+    expect(ids(turnPromiseOthersWork("Later.", work))).toEqual([id(2), id(1), id(0)]);
+    expect(ids(turnPromiseOthersWork(`Haru has ${id(1)}.`, work))).toEqual([id(2), id(0)]);
+    expect(turnPromiseOthersWork("Later.", changed(3))).toEqual([]);
+  });
+
+  it("keep one size however many records others have open", () => {
+    const work = others(TURN_PROMISE_OTHERS_RECORDS + 2);
+    expect(ids(turnPromiseOthersWork("Later.", work))).toEqual(ids(work).slice(2).toReversed());
   });
 });
 
