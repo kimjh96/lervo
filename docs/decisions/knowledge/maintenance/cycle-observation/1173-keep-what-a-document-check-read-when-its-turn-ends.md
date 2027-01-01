@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md) (an abandoned document check leaves what it read), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (its scan goes on where the abandoned one stopped)
 Amends: [ADR-1107](../preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (the document check keeps its readings too), [ADR-1081](../preparation/1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (the resident's document check stores what it derives from documents)
+Amended by: [ADR-1206](../preparation/following/1206-ask-git-only-what-no-earlier-document-check-was-answered.md) (the questions keep their answers and give way)
 Related: [ADR-0838](../preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md) (what a stopped scan stores), [ADR-1163](../preparation/1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (the scan after an edit)
 Work records: `pli_dbc9e7f5`, `pli_06ef03b5`
 
@@ -59,8 +60,7 @@ No event, state, or failure code is new. The caches hold paths, hashes, sizes, a
 ## Limits
 
 - A scan reads all files first and extracts their parts after that. A cut while it reads keeps the readings and no extraction, so the next check opens the files again to extract them. Only a cut during the extraction, or later, saves that part of the work.
-- Only the scan is abandoned. The steps before it, and those after it, run to their end past the 20 minutes, as before.
-- `questions` starts Git once or more for each document it asks about, one after the other, and keeps nothing between checks.
+- At the time of this decision only the scan was abandoned, and `questions` kept nothing between checks. [ADR-1206](../preparation/following/1206-ask-git-only-what-no-earlier-document-check-was-answered.md) ended both.
 - These are builds in a checkout. The outcome is judged in the installed product: checks that reach their end, and the wall and CPU time of the scan before and after.
 
 ## Verification

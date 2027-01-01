@@ -1,8 +1,6 @@
-import { posix } from "node:path";
-
 import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import type { DocumentStalenessFinding, StalenessJudgment } from "./document-staleness-judgment.js";
-import type { ChangesSince } from "./first-parent-changes.js";
+import { withFoldersAbove, type ChangesSince } from "./first-parent-changes.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
@@ -73,14 +71,6 @@ function keptJudgment(value: unknown): value is StalenessJudgment {
   );
 }
 
-/** Each path with every folder above it, since a folder is another object once a file in it is. */
-function withFoldersAbove(paths: ReadonlySet<string>): ReadonlySet<string> {
-  const touched = new Set<string>();
-  for (const path of paths)
-    for (let at = path; at !== "." && !touched.has(at); at = posix.dirname(at)) touched.add(at);
-  return touched;
-}
-
 /** What an earlier lint judged, by name, at `commit`. */
 interface EarlierJudgments {
   commit: string;
@@ -121,7 +111,7 @@ export class KeptStalenessJudgments {
   private scope: string | null = null;
   private head = "";
   private earlier: EarlierJudgments | null = null;
-  /** What the commits since the earlier judgments touched. */
+  /** What the commits between the earlier judgments and HEAD touched, on either side. */
   private touched: ReadonlySet<string> = new Set();
   private learned = false;
 
@@ -134,7 +124,8 @@ export class KeptStalenessJudgments {
 
   /**
    * Starts one evaluation at `head`. What was judged under other `connections`, which name the
-   * references that connect a document, or on another line of commits says nothing in this one.
+   * references that connect a document, or on a line of commits that shares none with this one says
+   * nothing here.
    */
   async under({ head, connections }: { head: string; connections: string }): Promise<void> {
     this.scope = canonicalJson({ schemaVersion: SCHEMA_VERSION, build: this.build, connections });
@@ -145,7 +136,7 @@ export class KeptStalenessJudgments {
     const earlier = earlierJudgments(this.stored, this.scope);
     const changed = earlier === null ? null : await this.changesSince(earlier.commit, head);
     this.earlier = changed === null ? null : earlier;
-    this.touched = withFoldersAbove(changed ?? new Set());
+    this.touched = withFoldersAbove(changed?.paths ?? new Set());
   }
 
   /** What was judged of these bytes, if neither a commit nor the time since has a say in it. */
@@ -154,8 +145,7 @@ export class KeptStalenessJudgments {
     for (const side of ["ahead", "due"] as const) {
       const [key, value] = this.earlier.byName.get(nameOf(document, side)) ?? [];
       if (key === undefined || !keptJudgment(value)) continue;
-      if (reviewSide(value.reviewDueAt, now) !== side || this.verifiedByEarlierHead(value))
-        continue;
+      if (reviewSide(value.reviewDueAt, now) !== side || this.verifiedByEitherHead(value)) continue;
       this.judged.set(key, value);
       return value;
     }
@@ -219,14 +209,13 @@ export class KeptStalenessJudgments {
   }
 
   /**
-   * Whether the commit that was HEAD then is the one that verified a document with a finding. That
-   * commit is compared with nothing while it is HEAD, so the finding can be another one after it.
+   * Whether HEAD, as it was then or as it is now, is the commit that verified a document with a
+   * finding. That commit is compared with nothing while it is HEAD, so the finding can be another
+   * one before or after it.
    */
-  private verifiedByEarlierHead(judgment: StalenessJudgment): boolean {
-    return (
-      "finding" in judgment &&
-      judgment.finding.verifiedRevision === this.earlier?.commit &&
-      this.earlier.commit !== this.head
-    );
+  private verifiedByEitherHead(judgment: StalenessJudgment): boolean {
+    if (!("finding" in judgment) || this.earlier?.commit === this.head) return false;
+    const { verifiedRevision } = judgment.finding;
+    return verifiedRevision === this.earlier?.commit || verifiedRevision === this.head;
   }
 }
