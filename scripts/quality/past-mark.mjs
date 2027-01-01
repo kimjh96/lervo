@@ -10,6 +10,9 @@ import { readTries } from "./lib/ci-proof-tries.mjs";
 import { readVitestAliases } from "./lib/ci-proof-vite.mjs";
 
 const SAME_TOOLS = "same";
+/** How much of a failure and of its mark the result names. */
+const SHOWN_FAILURES = 3;
+const SHOWN_CAUSES = 5;
 const [output, base, head, ...files] = process.argv.slice(2);
 const root = process.cwd();
 const git = gitIn(root);
@@ -38,10 +41,10 @@ const results = files.map((file) => {
     head,
     onBase: names(outcomes),
     onHead: names(failed),
-    failures: failed.flatMap(({ failures }) => failures).slice(0, 3),
+    failures: failed.flatMap(({ failures }) => failures).slice(0, SHOWN_FAILURES),
     mark: markOf(joined[0]),
     unknown,
-    endedBy: endedBy?.slice(0, 5),
+    endedBy: endedBy?.slice(0, SHOWN_CAUSES),
   };
 });
 writeFileSync(resolve(output, "marks.json"), `${JSON.stringify(results, null, 2)}\n`);
