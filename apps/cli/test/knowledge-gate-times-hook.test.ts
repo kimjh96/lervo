@@ -9,7 +9,11 @@ import { promisify } from "node:util";
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { applyKnowledgeGitHooks, inspectKnowledgeGitHooks } from "../src/knowledge-git-hooks.js";
+import {
+  applyKnowledgeGitHooks,
+  GATE_SECONDS,
+  inspectKnowledgeGitHooks,
+} from "../src/knowledge-git-hooks.js";
 import { STARTUP_EFFECTS_VARIABLE } from "../src/startup-effects.js";
 import { repository, sessionStart, storeEvents } from "./knowledge-delivery-fixture.js";
 
@@ -19,7 +23,9 @@ const builtEntry = resolve(import.meta.dirname, "../dist/bin.js");
 const WAIT_SECONDS = 1;
 const WAIT_MS = WAIT_SECONDS * 1_000;
 /** Longer than the hook waits for its gate, so the check comes late. */
-const PAST_THE_HOOK_SECONDS = 3;
+const PAST_THE_HOOK_SECONDS = GATE_SECONDS + 1;
+/** How often a script of a scene looks whether what it waits for has come. */
+const CLOCK_LOOK_SECONDS = 0.1;
 const GATE_TIMES = ".lervo/terminal-hooks/gate-times";
 const roots: string[] = [];
 
@@ -30,6 +36,7 @@ afterEach(async () => {
 interface Line {
   checkId: string;
   action: string;
+  startedAt: string;
   launchToStartMs: number;
   stages: Record<string, { ms: number; cpuMs: number }>;
 }
@@ -37,6 +44,12 @@ interface Line {
 interface Scene {
   /** Seconds before the gate starts. */
   start?: number;
+  /**
+   * The hook's own clock runs out before the gate starts. Every other scene holds that clock until
+   * the gate has ended: on a loaded host a gate is late without any wait of the scene's, and the
+   * hook then drops what the gate says (git-hook-gate-times.md).
+   */
+  pastTheHook?: true;
   /** Seconds in each Git the gate runs. */
   git?: number;
   /** What changes in the checkout, its hooks installed, before the commit. */
@@ -57,17 +70,31 @@ async function commit(home: string, waits: Scene = {}) {
     await writeFile(path, `#!/bin/sh\n${body}\n`);
     await chmod(path, 0o755);
   };
-  await script(join(home, "git/git"), `sleep ${waits.git ?? 0}\nexec "${git}" "$@"`);
+  await script(join(home, "git/git"), `/bin/sleep ${waits.git ?? 0}\nexec "${git}" "$@"`);
+  // The hook's watchdog is the only caller of this name. It is stopped once the gate has ended.
+  if (waits.pastTheHook !== true)
+    await script(
+      join(home, "bin/sleep"),
+      `while kill -0 "$PPID" 2>/dev/null; do /bin/sleep ${CLOCK_LOOK_SECONDS}; done`,
+    );
   await script(
     join(home, "bin/lervo"),
     [
-      `sleep ${waits.start ?? 0}`,
+      `/bin/sleep ${waits.start ?? 0}`,
+      // The hook names the claim last, and its clock leaves a link there when it gives up.
+      ...(waits.pastTheHook === true
+        ? [
+            'for claim in "$@"; do :; done',
+            `while [ ! -L "$claim" ]; do /bin/sleep ${CLOCK_LOOK_SECONDS}; done`,
+          ]
+        : []),
       `${waits.git === undefined ? "" : slowGit} exec "${process.execPath}" "${builtEntry}" "$@"`,
     ].join("\n"),
   );
   await waits.before?.(root);
   await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
   await run(git, ["-C", root, "add", "apps/a.ts"]);
+  const beganAt = Date.now();
   const { landed, stderr } = await run(
     git,
     ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", "commit", "-qm", "x"],
@@ -85,7 +112,7 @@ async function commit(home: string, waits: Scene = {}) {
     (failure: { stderr: string }) => ({ landed: false, stderr: failure.stderr }),
   );
   expect(landed, stderr).toBe(waits.refused !== true);
-  return { root, stderr };
+  return { root, stderr, beganAt };
 }
 
 async function temporaryHome(): Promise<string> {
@@ -97,7 +124,7 @@ async function temporaryHome(): Promise<string> {
 /** Commits once and reads the line its gate left, which a late gate writes after the commit. */
 async function committed(waits: Scene) {
   const home = await temporaryHome();
-  const { root, stderr } = await commit(home, waits);
+  const { root, stderr, beganAt } = await commit(home, waits);
   const line = await vi.waitFor(
     async () => {
       const [file] = await readdir(join(home, GATE_TIMES));
@@ -106,7 +133,7 @@ async function committed(waits: Scene) {
     },
     { timeout: 20_000, interval: 100 },
   );
-  return { root, line, stderr };
+  return { root, line, stderr, beganAt };
 }
 
 /** A stage's wall and CPU time since the stage before it. */
@@ -137,15 +164,19 @@ it("puts a slow start before the process, not in any stage", async () => {
 }, 60_000);
 
 it("puts a slow Git in the stage that asked it, as waiting and not as CPU time", async () => {
-  const { line } = await committed({ git: WAIT_SECONDS });
+  const { line, beganAt } = await committed({ git: WAIT_SECONDS });
   const asked = spent(line, "rule_change_checked", "entered");
-  expect(line.launchToStartMs).toBeLessThan(WAIT_MS);
+  // No more than the commit took until then, so nothing that waited after the start is in it.
+  expect(line.launchToStartMs).toBeLessThanOrEqual(Date.parse(line.startedAt) - beganAt);
   expect(asked.ms).toBeGreaterThanOrEqual(WAIT_MS);
   expect(asked.ms - asked.cpuMs).toBeGreaterThanOrEqual(WAIT_MS / 2);
 }, 60_000);
 
 it("leaves its line when the hook stopped waiting, under the ID both of its records carry", async () => {
-  const { root, line } = await committed({ start: PAST_THE_HOOK_SECONDS });
+  const { root, line } = await committed({
+    start: PAST_THE_HOOK_SECONDS,
+    pastTheHook: true,
+  });
   const checks = await storeEvents(root, "knowledge.action.checked");
   expect(line.launchToStartMs).toBeGreaterThanOrEqual(PAST_THE_HOOK_SECONDS * 1_000);
   expect(checks.filter(({ checkId }) => checkId === line.checkId)).toMatchObject([
