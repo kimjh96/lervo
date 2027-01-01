@@ -4,6 +4,7 @@ import { dirname, relative, resolve } from "node:path";
 
 const ROOTS = [
   "scripts/quality/ci-vitest.config.mjs",
+  "scripts/quality/past-run.mjs",
   "scripts/quality/past-mark.mjs",
   "scripts/quality/lib/ci-proof-recorder.mjs",
 ];

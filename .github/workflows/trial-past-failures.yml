@@ -170,7 +170,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm build
             node "$trial/scripts/quality/past-overlay.mjs" "$trial" .
-            node "$trial/scripts/quality/past-run.mjs" "${RUNNER_TEMP}/past" "$commit" $FILES
+            node scripts/quality/past-run.mjs "${RUNNER_TEMP}/past" "$commit" $FILES
           done
       - name: Mark the failures
         run: node scripts/quality/past-mark.mjs "${RUNNER_TEMP}/past" "$BASE" "$HEAD" $FILES
