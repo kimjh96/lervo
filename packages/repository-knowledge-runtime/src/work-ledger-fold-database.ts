@@ -1,7 +1,7 @@
 // ADR-0826: the file a store's kept work ledger fold lives in: where it is, who may read it, its
 // write-ahead log's bound, its tables, and what a refusal to open it is called. A file that is not
 // a database is a projection that does not read, so it is made again (invariant 4). What the rows
-// hold and how a read takes them is work-ledger-fold-rows'.
+// hold is work-ledger-fold-rows', and how a read takes them is work-ledger-fold-reads'.
 import { lstatSync, mkdirSync, readdirSync, rmSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
