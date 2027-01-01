@@ -9,6 +9,7 @@ import { ghPort, runMainGuard, writeOwedStop } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
 import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
+import { proofsStoppedNotice, stopNotWrittenNotice } from "./lib/proof-stop-notices.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
 // main, or dispatched with `DISPATCHED_RUN_ID` for a run that was rerun with the Actions token.
@@ -53,10 +54,8 @@ function pendingHead() {
 }
 
 /** Says that the stop of every proof could not be written, and fails the run at its end. */
-function reportUnwrittenStop({ message }) {
-  process.stdout.write(
-    `::error title=The stop of every proof is not written::${message}. The mark of the red main keeps it, and the next guard tries again.\n`,
-  );
+function reportUnwrittenStop(error) {
+  process.stdout.write(stopNotWrittenNotice(error));
   process.exitCode = 1;
 }
 
@@ -102,11 +101,7 @@ if (guardsPush) {
   });
   report("main guard", action);
   if (action.wrongProofs) {
-    const { cause, run } = action.wrongProofs;
-    if (action.stopError === null)
-      process.stdout.write(
-        `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`,
-      );
+    if (action.stopError === null) process.stdout.write(proofsStoppedNotice(action.wrongProofs));
     else reportUnwrittenStop(action.stopError);
   }
   if (action.search)
