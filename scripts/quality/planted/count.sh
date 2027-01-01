@@ -2,7 +2,7 @@
 # One task of the trial: control, rest-<n>, build-<n>, compiler-<n>, sweep <part> <parts>.
 set -euo pipefail
 # Jobs that share the build changes and the untried faults, as many as the workflow has tasks for.
-readonly TASK_PARTS=3
+readonly TASK_PARTS=1
 # Caught pairs that the control of the sweep hides; it has to find each.
 readonly CONTROL_PAIRS=6
 here="${RUNNER_TEMP}/planted"
@@ -26,7 +26,8 @@ case "$name" in
     ;;
   rest)
     node "${here}/run.mjs" . "${here}/faults.json" "$out" "rest-${part}" 1 "$(choose "s.untried.filter((_, i) => i % ${TASK_PARTS} === k).join()")"
-    node -e 'const fs = require("node:fs"); const all = JSON.parse(fs.readFileSync(process.argv[1])); fs.writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(all.filter((f) => f.caught?.length).map((f) => [f.id, f.caught]))));' "${out}/part-rest-${part}.json" "${out}/caught.json"
+    # The faults that no chosen test caught are marked too: the sweep looks for a test that does.
+    node -e 'const fs = require("node:fs"); const [all, state] = process.argv.slice(1, 3).map((f) => JSON.parse(fs.readFileSync(f))); const tried = all.filter((f) => !f.skipped).map((f) => [f.id, f.caught]); fs.writeFileSync(process.argv[3], JSON.stringify(Object.fromEntries([...state.uncaught.map((id) => [id, []]), ...tried])));' "${out}/part-rest-${part}.json" "${here}/state.json" "${out}/caught.json"
     mark "${out}/caught.json"
     ;;
   build)
@@ -36,9 +37,10 @@ case "$name" in
     node "${here}/build-kinds.mjs" "$tools" . "$record" "${here}/faults-compiler.json" "${out}/build.json" 0 1
     ;;
   sweep)
-    node -e 'const fs = require("node:fs"); const s = JSON.parse(fs.readFileSync(process.argv[1])).caught; for (const f of process.argv.slice(3)) Object.assign(s, JSON.parse(fs.readFileSync(f))); fs.writeFileSync(process.argv[2], JSON.stringify(s));' "${here}/state.json" "$CAUGHT" "${RUNNER_TEMP}"/counted/trial-count-rest-*/caught.json
+    # The caught faults of the state were swept before.
+    node -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify(Object.assign({}, ...process.argv.slice(2).map((f) => JSON.parse(fs.readFileSync(f))))));' "$CAUGHT" "${RUNNER_TEMP}"/counted/trial-count-rest-*/caught.json
     second
-    node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/sweep.json" "$2" "$3" "${here}"/marks-*.json.gz "${RUNNER_TEMP}"/counted/trial-count-rest-*/marks.json
+    node "${here}/sweep.mjs" ".,${RUNNER_TEMP}/second" "${here}/faults.json" "${out}/sweep.json" "$2" "$3" "${RUNNER_TEMP}"/counted/trial-count-rest-*/marks.json
     ;;
   *) echo "unknown task $1"; exit 1 ;;
 esac
