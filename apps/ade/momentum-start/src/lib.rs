@@ -4,8 +4,9 @@
 //! momentum event, and at the next refresh to where its own curve has got by then, which is back,
 //! because the curve has only begun. In the middle of a page the two fall together. At an end the
 //! way forward is cut off and the way back is not, so the page leaps from its end and returns
-//! (pli_c61e788d). The curve already counts the first event's way, so here that event carries next
-//! to none: WebKit has nothing to take back, and the page glides as far as before.
+//! (pli_c61e788d). The curve already counts the first event's way, so here that event carries less
+//! than the curve begins with: WebKit has nothing to take back, and the page glides as far as
+//! before.
 #![cfg(target_os = "macos")]
 
 mod event;
@@ -81,7 +82,7 @@ unsafe extern "C-unwind" fn scroll_wheel(
     // SAFETY: AppKit hands a live event for the time of this call.
     let heard = unsafe { event.as_ref() };
     let start = (heard.momentumPhase() == NSEventPhase::Began)
-        .then(|| event::without_its_way(heard))
+        .then(|| event::with_a_shorter_way(heard))
         .flatten();
     let given = start.as_deref().map_or(event, NonNull::from);
     // SAFETY: the code the class had for this selector, called as AppKit called this one.

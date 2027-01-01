@@ -51,8 +51,11 @@ mod on_mac {
         (-440, 0, 2),
         (0, 0, 3),
     ];
-    /// The share of a fast push's pixels that the hardware itself counted. macOS speeds the rest up.
-    const HARDWARE_SHARE: f64 = 0.2;
+    /// The share of its pixels the hardware counted. With it WebKit's curve begins 1% short of the
+    /// first event; it began 4 to 8% short with the owner's trackpad.
+    const HARDWARE_SHARE: f64 = 0.8;
+    /// How many pushes came fast after one another, by which macOS speeds them up.
+    const FAST_PUSHES: i64 = 60;
     /// The window an event is for, which has no public name.
     const EVENT_WINDOW: CGEventField = CGEventField(51);
 
@@ -154,7 +157,9 @@ mod on_mac {
 
         /// The farthest the page was from its end over the pushes, and the wheels it heard.
         fn pushes_at_the_end(&self) -> Result<(f64, u32), &'static str> {
-            self.ask("s.scrollTop=1e6;told()");
+            self.ask("s.scrollTop=1e6");
+            rest(DRAWN_MS);
+            self.ask("told()");
             for push in 0..PUSHES {
                 self.push()?;
                 rest(BETWEEN_PUSHES_MS + REFRESH_MS * f64::from(push) / f64::from(PUSHES));
@@ -192,6 +197,7 @@ mod on_mac {
                 (CGEventField::ScrollWheelEventIsContinuous, 1),
                 (CGEventField::ScrollWheelEventScrollPhase, finger),
                 (CGEventField::ScrollWheelEventMomentumPhase, momentum),
+                (CGEventField::ScrollWheelEventScrollCount, FAST_PUSHES),
                 (
                     EVENT_WINDOW,
                     i64::try_from(self.window.windowNumber()).ok()?,
