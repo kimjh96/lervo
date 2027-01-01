@@ -318,13 +318,14 @@ Four other ways were tried, in copies of 0.27.37 with the owner's recorded wheel
 
 **Where a push still leaps.** Orin pushed a bare web view with the change at its end with made wheels (pli_686b4dd8). At a ratio of .8 between the way without macOS's speeding up and the way with it, first momentum events of 100 to 800 px after 0, 20, or 60 pushes left the end in 0 of 60 rows, where WebKit alone leapt by up to 5,274 px. In ADE 0.27.37's record the owner's 281 momentums began with 105 px at the median and 798 px at most, and the 20 pushes at an end with no other push in the 3 seconds before held it, which fits a ratio of .8 or more. Outside that:
 
-| Device or push                                          | Farthest from the end with the change |
-| ------------------------------------------------------- | ------------------------------------- |
-| A ratio of .6 or .7                                     | 10 px, at a first event of 30 px      |
-| A ratio of .5                                           | 19 px, at a first event of 100 px     |
-| A ratio of .2 or .3                                     | 261 px                                |
-| A ratio of .8 and a first event of 3,000 px or more     | 56 to 733 px                          |
-| An event without a hardware part, as a program makes it | 1,373 px, and 1,608 px without it     |
+| Device or push                                      | Farthest from the end with the change |
+| --------------------------------------------------- | ------------------------------------- |
+| A ratio of .6 or .7                                 | 10 px, at a first event of 30 px      |
+| A ratio of .5                                       | 19 px, at a first event of 100 px     |
+| A ratio of .2 or .3                                 | 261 px                                |
+| A ratio of .8 and a first event of 3,000 px or more | 56 to 733 px                          |
+
+An event without a hardware part, as a program makes it, did not leap, but the page glided 1,373 px where WebKit alone took it 1,608.
 
 Telling a quarter of the way instead of half held the end in the four settings tried. It was not taken: whether a page then stands as the fingers leave, as with a first event that tells next to no way, was not measured.
 
@@ -569,7 +570,7 @@ Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, 
 
 ## A frame begins late when the page is busy
 
-**The view stands still for a refresh when the page begins its frame too late, whatever it then draws.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). Its scrolling thread waits for the page's update, and leaves the view where it was when that began late. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
+**The later the page begins its frame, the more often the view stands still for a refresh.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). Its scrolling thread waits for the page's update, and after about half a refresh it leaves the view where it was. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
 
 | The page's last frame began before the refresh by | Stood still |
 | ------------------------------------------------- | ----------- |
@@ -582,11 +583,17 @@ Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, 
 | 8 to 10 ms                                        | 0 of 58     |
 | 10 ms or more: the page began none for it         | 21 of 93    |
 
-A frame begins late when the page is at other work then, or waits for a CPU. In copies of the app, 64 of 126 late frames had waited for a CPU for over half of the delay, and in 28 the page had run.
+So a late frame is not the whole of it: 22 of the 29 latest frames moved the view in time, and 25 of the 85 stops had a frame that began 5 to 8 ms before the refresh. A frame begins late when the page is at other work then, or waits for a CPU. In five windows of a copy of the app, 64 of 126 frames that began under 5 ms before the refresh had waited for a CPU for over half of the delay, and in 28 the page had run.
 
-**Rows made ahead did not help.** A branch that made the rows while the view rested put in none during a flick (3,092 frames with rows before, 0 after). The stops stayed: 145 of 4,776 and 152 of 4,732, a difference of 0.2 points (95% range -2.1 to 1.9), 8 windows of each build in turn. The page took 27 to 90 MB more at the median, so it was not merged.
+**Rows made ahead did not help.** A branch that made the rows while the view rested put in none during a flick of about 600 px (3,092 frames with rows before, 0 after). No fewer stops were seen, and the page took more memory, so it was not merged. Made flicks, 8 windows of each build in turn for each row, at a load of 20 to 60:
 
-**Agents at work elsewhere kept the page busy.** Each reports what it does several times a second: 146 reports came in 59 seconds on the owner's Mac, and 143 of them changed no status. Each made the workspaces feature's records anew, and the shown conversation read the records of every session, so it drew whole for each. In a copy of 0.27.37 a report took 5.1 ms of the page's CPU at the median in the 41 ms after it, against 0.8 ms in the 41 ms without one (73 reports). In 52 seconds of the owner's window at rest, 36 of the page's 64 bursts of 5 ms or more came with such a report.
+| Flick           | ADE 0.27.37         | Rows made ahead     | Difference in points (95% range) | Page memory after, median |
+| --------------- | ------------------- | ------------------- | -------------------------------- | ------------------------- |
+| About 600 px    | 145 of 4,776 (3.0%) | 152 of 4,732 (3.2%) | 0.2 (-2.1 to 1.9)                | 118 to 178 MB             |
+| About 3,000 px  | 180 of 4,939 (3.6%) | 189 of 4,732 (4.0%) | 0.3 (-1.8 to 2.9)                | 127 to 217 MB             |
+| About 10,000 px | 202 of 4,819 (4.2%) | 273 of 4,817 (5.7%) | 1.5 (-1.1 to 5.4)                | 135 to 162 MB             |
+
+**Agents at work elsewhere kept the page busy.** Each reports what it does several times a second: 146 reports came in 59 seconds on the owner's Mac, and 144 of them changed no status: 47 repeated the last one, 95 changed what the agent does, and 2 what runs beside it. Each made the workspaces feature's records anew, and the shown conversation read the records of every session, so it drew whole for each. In a copy of 0.27.37 a report took 5.1 ms of the page's CPU at the median in the 41 ms after it, against 0.8 ms in any 41 ms of the same 40 seconds (73 reports, one window). In 52 seconds of the owner's window at rest, 36 of the page's 64 bursts of 5 ms or more came with such a report.
 
 A report that says what the last one said now changes no record (`keep` in `apps/ade/src/features/workspaces/model/controller.ts`), and the conversation reads the records of its own agents alone (`useLiveSessions` in `apps/ade/src/features/conversation/view/WorkspaceConversation/conversation-line.ts`). `apps/ade/test/reports-from-elsewhere.test.ts` counts the drawings.
 
@@ -594,7 +601,7 @@ What is left:
 
 - A report of an agent of the shown conversation still draws the whole conversation when it changes what the agent does.
 - Of the 64 bursts, 25 came with no message from the session host. What they are is not known.
-- A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 5% from the 13th on. Copies under made wheels showed 3 to 6% there. Whether the reports explain that is not known.
+- A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 121 of 1,890 (6%) from the 13th on. Copies under made wheels stood at 1 of 32 and 10 of 156 there. Whether the reports explain that is not known.
 
 ## A place told from before the write
 

@@ -193,8 +193,8 @@ function status(
 }
 
 /**
- * Keeps what a status says of its session. Most repeat what the last one said, and agents at work
- * send several a second, so one that changes nothing tells no view.
+ * Keeps what a status says of its session. Agents at work send several a second, and some repeat
+ * what the last one said, so one that changes nothing tells no view.
  */
 function keep(
   store: ReturnType<typeof useWorkspaceStore.getState>,
