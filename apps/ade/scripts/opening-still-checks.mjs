@@ -212,6 +212,39 @@ const movesOf = (page, theme, parts) =>
     [theme, parts, WATCHED_MS],
   );
 
+/** How many rows the conversation opened holds: more than land at once, so most land after it shows. */
+const LANDING_ROWS = 120;
+/** How far the newest row may stand from its place beside the status line, in px: a layout's own error. */
+const BESIDE_PX = 0.05;
+
+/**
+ * Opens a conversation with `rows` and reads, after each frame, the room between its newest row and
+ * the status line, and where the line stands, from the first frame that shows rows on.
+ */
+const roomsAbove = (page, theme, rows) =>
+  page.evaluate(
+    async ([mode, items, watched]) => {
+      const driver = globalThis.__mainArea;
+      const rooms = [];
+      driver.open(mode);
+      driver.bringLanes([items]);
+      const start = performance.now();
+      const last = [];
+      while (performance.now() - start < watched) {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        const list = document.querySelector('main [role="log"] > [data-placed]');
+        const shown = [...(list?.querySelectorAll("[data-index]") ?? [])];
+        if (shown.length === 0) continue;
+        last.push(Math.max(...shown.map((row) => Number(row.dataset.index))));
+        const end = Math.max(...shown.map((row) => row.getBoundingClientRect().bottom));
+        const line = document.querySelector("main [data-working-line]").getBoundingClientRect().top;
+        rooms.push([line - end, line]);
+      }
+      return { rooms, landed: last.at(-1) - last[0] };
+    },
+    [theme, rows, LANDED_MS + WATCHED_MS],
+  );
+
 export const openingStillChecks = (theme) =>
   LATE_MS.flatMap((late) => [
     [
@@ -245,6 +278,24 @@ export const openingStillChecks = (theme) =>
       },
     ],
   ]).concat(
+    [
+      [
+        `the room above the status line holds as the rows above land, in ${theme}`,
+        async (page) => {
+          const { rooms, landed } = await roomsAbove(page, theme, lane(1, LANDING_ROWS));
+          assert.ok(rooms.length > 1, `${theme}: the conversation never showed`);
+          assert.ok(landed > 0, `${theme}: no row landed after the conversation showed`);
+          for (const [at, what] of ["the room", "the line"].entries()) {
+            const places = rooms.map((each) => each[at]);
+            const went = Math.max(...places) - Math.min(...places);
+            assert.ok(
+              went <= BESIDE_PX,
+              `${theme}: ${what} went ${went.toFixed(2)} px: ${[...new Set(places.map((place) => place.toFixed(2)))].join(", ")}`,
+            );
+          }
+        },
+      ],
+    ],
     Object.entries(DIFFERS).flatMap(([what, differs]) =>
       (differs.stands ?? STANDS).map(([where, stand]) => [
         `a live page with ${what} carries no row in view at once, ${where}, in ${theme}`,
