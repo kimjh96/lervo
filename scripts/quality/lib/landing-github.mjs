@@ -5,6 +5,9 @@ import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { landingBranches } from "./landing-branches.mjs";
+import { endHolds } from "./landing-holds.mjs";
+import { loneBranches } from "./landing-lone-branches.mjs";
+import { passedAsLanding } from "./landing-own-pass.mjs";
 import { landingChecks, startLandingCheck } from "./ci-landing-check.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { mainRunsOf } from "./landing-main.mjs";
@@ -58,6 +61,22 @@ export function landingGitHub({ api, repository, git }) {
       }));
     },
 
+    /** The open landings of one head; see `loneBranches`. */
+    loneBranches: () => loneBranches(api, repository),
+
+    /** Ends the open holds of a head that its landing verified; see `endHolds`. */
+    endHolds: (values) => endHolds({ api, repository, mainHead: branches.mainHead, ...values }),
+
+    /** Whether the own run of pull request `number` at `head` verified it on `main` as a landing would. */
+    async passedAsLanding({ number, head, main }) {
+      const run = await newestOfRuns(
+        api,
+        repository,
+        await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head),
+      );
+      return passedAsLanding({ api, repository, number, run, main });
+    },
+
     /** Whether the required check ever passed on `head`. */
     async passed(head) {
       return (await requiredChecksOf(api, repository, head)).passed;
@@ -106,6 +125,10 @@ export function landingGitHub({ api, repository, git }) {
     newestCheck: async (head) =>
       newestOfRuns(api, repository, await landingChecks(api, repository, head)),
 
+    /** The check `runId` of a landing; see `newestOfRuns`. */
+    checkRun: async (runId) =>
+      newestOfRuns(api, repository, [await api(at(`actions/runs/${runId}`))]),
+
     /** Starts the check of a landing; see `startLandingCheck`. */
     startCheck: (landing) => startLandingCheck({ api, repository, ...landing }),
 
@@ -139,9 +162,13 @@ export function landingGitHub({ api, repository, git }) {
 
     comment: (number, body) => post(`issues/${number}/comments`, { body }),
 
-    /** Closes a landing, deletes its branch, and stops its checks, which decide nothing any more. */
+    /**
+     * Closes a landing, deletes its branch, and stops its checks, which decide nothing any more. One
+     * of a single head has no pull request, so no `number`.
+     */
     async close({ number, branch, head }) {
-      await api(at(`pulls/${number}`), { method: "PATCH", body: { state: "closed" } });
+      if (number !== undefined)
+        await api(at(`pulls/${number}`), { method: "PATCH", body: { state: "closed" } });
       await branches.deleteBranch(branch);
       await cancelRuns(api, repository, await landingChecks(api, repository, head));
     },

@@ -3,12 +3,17 @@
 // commit status on the exact head, so a later push is not in the queue until someone asks for it.
 import { createHash } from "node:crypto";
 
+import { BLOCKED } from "./landing-merge-state.mjs";
+import { CHECK_STATE } from "./landing-verdict.mjs";
+
 /** The commit status that asks for a head to land. */
 export const LANDING_CONTEXT = "Landing (lervo-landing-v1)";
 /** The commit status that puts a head before the others (ADR-1097). A request keeps its form without it. */
 export const URGENT_CONTEXT = "Landing first (lervo-landing-v1)";
 /** The branches this queue builds. */
 export const LANDING_BRANCH_PREFIX = "landing/";
+/** Those that join one head, which land without a pull request of their own (ADR-1214). */
+export const LONE_BRANCH_PREFIX = `${LANDING_BRANCH_PREFIX}lone/`;
 /**
  * How the branches start that nobody asks to land: a landing's own, a release candidate's,
  * which its train merges (ADR-0767), and the main guard's reverts, which repair a red `main`.
@@ -22,7 +27,7 @@ export const OPENING_WINDOW_MS = 600_000;
 
 const WORK_RECORD = /^pli_[0-9a-f]{24}$/u;
 const REQUEST =
-  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?( awaits-pass)?$/u;
+  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main-run=([1-9][0-9]*))?( awaits-pass)?$/u;
 
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
 
@@ -50,12 +55,12 @@ export function isUrgent(status) {
 
 /**
  * The status description of a request. `limit` is the most heads its next landing may join, and
- * `awaitsMain` the landing it failed in alone while nobody knew whether `main` was the cause.
+ * `awaitsMain` the run of the check it failed alone while nobody knew whether `main` was the cause.
  * `awaitsPass` says that the head was asked for before its own checks passed (ADR-1190).
  */
 export function requestDescription({ review, limit, awaitsMain, awaitsPass }) {
   const part = (name, value) => (value === undefined ? "" : ` ${name}=${value}`);
-  return `requested review=${review}${part("limit", limit)}${part("awaits-main", awaitsMain)}${awaitsPass ? " awaits-pass" : ""}`;
+  return `requested review=${review}${part("limit", limit)}${part("awaits-main-run", awaitsMain)}${awaitsPass ? " awaits-pass" : ""}`;
 }
 
 /** The request a commit status makes, or null when the status asks for nothing. */
@@ -79,29 +84,48 @@ export function landingBranch({ batch, main, now }) {
   const window = Math.floor(now / OPENING_WINDOW_MS);
   const contents = [main, window, ...batch.map(({ head }) => head)].join(" ");
   const digest = createHash("sha256").update(contents).digest("hex").slice(0, 12);
-  return `${LANDING_BRANCH_PREFIX}${batch[0].number}-${digest}`;
+  const prefix = batch.length === 1 ? LONE_BRANCH_PREFIX : LANDING_BRANCH_PREFIX;
+  return `${prefix}${batch[0].number}-${digest}`;
 }
 
 /**
  * The heads that ask to land and the open landings, oldest first, among the open pull requests into
  * `main`. Anyone can open a pull request from a fork, whatever its branch is called, so none of
- * those is a landing.
+ * those is a landing. Of `loneBranches`, the landings of one head, one that got a pull request after
+ * all is that pull request's landing.
  */
-export function queueOf(pullRequests) {
+export function queueOf(pullRequests, loneBranches = []) {
   const isLanding = ({ branch, fork }) => !fork && isLandingBranch(branch);
+  const requests = pullRequests
+    .filter((pullRequest) => !pullRequest.draft && !isLanding(pullRequest))
+    .map((pullRequest) => ({
+      ...pullRequest,
+      ...parseRequest(pullRequest.status),
+      askedAt: pullRequest.status?.createdAt,
+      urgent: isUrgent(pullRequest.urgency),
+    }))
+    .filter(({ review }) => review);
+  const opened = pullRequests.filter(isLanding);
+  const lone = loneBranches
+    .filter(({ branch }) => !opened.some((landing) => landing.branch === branch))
+    .map((landing) => {
+      const request = requests.find(({ head }) => head === landing.joined);
+      return { ...landing, lands: request?.number, mergeState: loneMergeState(landing, request) };
+    });
   return {
-    requests: pullRequests
-      .filter((pullRequest) => !pullRequest.draft && !isLanding(pullRequest))
-      .map((pullRequest) => ({
-        ...pullRequest,
-        ...parseRequest(pullRequest.status),
-        askedAt: pullRequest.status?.createdAt,
-        urgent: isUrgent(pullRequest.urgency),
-      }))
-      .filter(({ review }) => review),
-    landings: pullRequests.filter(isLanding).toSorted((left, right) => left.number - right.number),
+    requests,
+    landings: [...opened.toSorted((left, right) => left.number - right.number), ...lone],
   };
 }
+
+/** GitHub's word on merging the head of a lone landing, which counts once the landing's check passed. */
+const loneMergeState = ({ checks }, request) =>
+  request && checks.some(({ state }) => state === CHECK_STATE.passed)
+    ? request.mergeState
+    : BLOCKED;
+
+/** The number a landing is known by: its own pull request's, or that of the one head it lands. */
+export const landingNumber = ({ number, lands }) => number ?? lands;
 
 /** Whether the marker of `readMainRed` leaves room for a red `main`; an unreadable one does. */
 export const mainMayBeRed = (marker) => marker.status !== "none";
