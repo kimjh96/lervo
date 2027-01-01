@@ -20,8 +20,15 @@ export interface CasPutResult {
   created: boolean;
 }
 
-function digest(bytes: Uint8Array): string {
+function digest(bytes: string | Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+function isAbsent(error: unknown): boolean {
+  return (
+    (error instanceof CasError && error.code === "not_found") ||
+    (error as NodeJS.ErrnoException | null)?.code === "ENOENT"
+  );
 }
 
 function uriForDigest(hash: string): string {
@@ -179,7 +186,8 @@ export class FileSystemCas implements ArtifactStore {
 
   async put(content: string | Uint8Array): Promise<CasPutResult> {
     const byteCount = typeof content === "string" ? Buffer.byteLength(content) : content.byteLength;
-    if (byteCount > 65536 || this.sharedPuts >= 16) return this.putUnshared(content);
+    if (byteCount > 65536 || this.sharedPuts >= 16)
+      return this.putUnshared(content, digest(content));
     const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
     const hash = digest(bytes);
     this.sharedPuts += 1;
@@ -200,7 +208,7 @@ export class FileSystemCas implements ArtifactStore {
           );
         return { ...result, created: false };
       }
-      const result = this.putUnshared(bytes);
+      const result = this.putUnshared(bytes, hash);
       this.pendingPuts.set(hash, { bytes, result });
       try {
         return { ...(await result) };
@@ -212,14 +220,43 @@ export class FileSystemCas implements ArtifactStore {
     }
   }
 
-  private putUnshared(content: string | Uint8Array): Promise<CasPutResult> {
+  /**
+   * Stores content whose digest is known. Most puts repeat content the store holds, so it looks
+   * first: writing a file only to find its object there costs a sync and wakes the host's file
+   * event service three times.
+   */
+  private async putUnshared(content: string | Uint8Array, hash: string): Promise<CasPutResult> {
     const bytes = typeof content === "string" ? Buffer.byteLength(content) : content.byteLength;
+    if (!this.readOnly && (await this.holds(hash)))
+      return {
+        uri: uriForDigest(hash),
+        contentHash: `sha256:${hash}`,
+        byteCount: bytes,
+        created: false,
+      };
     return this.writeStream(
       (async function* (): AsyncIterable<string | Uint8Array> {
         yield content;
       })(),
       bytes <= 65536 ? this.syncFiles : undefined,
     );
+  }
+
+  /**
+   * Whether the store holds this object, verified as `publishObject` verifies one it finds: an
+   * object or a prefix that is not a real one, and bytes that do not match, still fail the put.
+   */
+  private async holds(hash: string): Promise<boolean> {
+    try {
+      const prefix = await lstat(resolve(this.root, "sha256", hash.slice(0, 2)));
+      if (!prefix.isDirectory() || prefix.isSymbolicLink())
+        throw new CasError("unsafe_path", "A CAS prefix must be a real directory.");
+      await this.verifyObject(hash);
+      return true;
+    } catch (error) {
+      if (isAbsent(error)) return false;
+      throw error;
+    }
   }
 
   putStream(chunks: AsyncIterable<string | Uint8Array>): Promise<CasPutResult> {
@@ -306,10 +343,7 @@ export class FileSystemCas implements ArtifactStore {
     try {
       return await this.verifyObject(hash);
     } catch (error) {
-      const missing =
-        (error instanceof CasError && error.code === "not_found") ||
-        (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
-      if (missing && (await this.pruned(hash)))
+      if (isAbsent(error) && (await this.pruned(hash)))
         throw new CasError("pruned", `CAS object was pruned by retention: ${uriForDigest(hash)}`, {
           cause: error,
         });

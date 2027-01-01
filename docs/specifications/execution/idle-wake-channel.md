@@ -1,7 +1,7 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-12-31
+As of: 2027-01-01
 
 Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
@@ -35,7 +35,7 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 Inspection, given the store and outside Node start or stop, reports `event_channel_subscriber_stalled` when a subscriber has not seen an event that was committed over 30 seconds ago (`packages/event-store-sqlite/src/change-channel-inspection.ts`; `apps/cli/src/wake-channel-attention.ts` gives it the store and shows the result). It compares two records:
 
 - **When each recent commit was made** is a ring of the last 64 commits: each one's sequence range, and the writer's clock just before the commit. It is one row of the event database (`store_meta`), and the transaction it times writes it, so racing writers take turns and a commit that fails takes its entry back. An event without an entry is timed by the next later commit, never sooner. → `event-store-change-ping.test.ts`, `change-channel.test.ts` (two racing writer processes). `packages/event-store-sqlite/src/change-channel-commit-times.ts` holds it, and `transact` of `packages/event-store-sqlite/src/event-store.ts` calls it.
-- **The head each subscriber last saw** is in the subscriber's own record. It is written when it changes, at most once in 10 seconds, a third of the 30, so a subscriber that saw a commit at once is written well before it could be called stalled. → `change-channel.test.ts`. `packages/event-store-sqlite/src/change-channel-listener.ts` holds the interval.
+- **The head each subscriber last saw** is in the subscriber's own record. It is written when it changes, at most once in 10 seconds, a third of the 30, so a subscriber that saw a commit at once is written well before it could be called stalled. → `change-channel.test.ts`. `packages/event-store-sqlite/src/change-channel-listener.ts` holds the interval. The subscriber keeps the record open and changes it by one write of the same length (`packages/event-store-sqlite/src/change-channel-held-record.ts`), which reports no change to a file watch; it replaces the file whole when the record is missing, is another file, or has no room ([ADR-1207](../../decisions/operations/storage/file-events/1207-write-a-file-only-when-something-changed-and-keep-a-busy-one-open.md)). → `change-channel-held-record.test.ts`.
 
 Neither is written more often than the check needs. On macOS each changed file wakes the file event service, and after enough wakes that service frees nothing any more until it restarts (`pli_c5218330`). Before, the ring was a file replaced at every commit, and the head was written up to once a second.
 

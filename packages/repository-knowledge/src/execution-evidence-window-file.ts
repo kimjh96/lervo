@@ -1,10 +1,11 @@
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
   isSqliteLockContention,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
 } from "@lervo/sqlite-connection";
 
 import { WINDOW_TOTALS_TABLE } from "./execution-window-totals.js";
@@ -78,7 +79,7 @@ export function openWindow(root: string): DatabaseSync {
   mkdirSync(resolve(path, ".."), { recursive: true, mode: 0o700 });
   const db = openSqliteDatabase(path, { busyTimeoutMs: 1_000 });
   try {
-    chmodSync(path, 0o600);
+    restrictSqliteFileToOwner(path);
     db.exec("PRAGMA journal_mode = WAL");
     shapeWindow(db);
     return db;

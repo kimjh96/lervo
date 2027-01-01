@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -19,6 +19,8 @@ const IGNORE_LINE = "knowledge/convergence-delegation.json";
  */
 const DELEGATION_TRACKING_COMMIT_SUBJECT = "chore: keep the convergence delegation host-local";
 
+const OWNER_ONLY_FILE_MODE = 0o600;
+const PERMISSION_BITS = 0o777;
 const MIRROR_NAME = "convergence-delegation.json";
 
 function mirrorPath(root: string): string {
@@ -44,6 +46,11 @@ export async function mirrorConvergenceDelegation(
   contentHash: string,
 ): Promise<void> {
   if (mirrored.get(root) === contentHash && existsSync(mirrorPath(root))) return;
+  // Each short process reads the delegation too; the copy an earlier one left is not written again.
+  if (await holdsBytes(mirrorPath(root), bytes)) {
+    mirrored.set(root, contentHash);
+    return;
+  }
   const { repositoryRoot, knowledgeState } = resolveProjectPaths(root);
   await replacePrivateFile(
     repositoryRoot,
@@ -52,6 +59,22 @@ export async function mirrorConvergenceDelegation(
     bytes,
   );
   mirrored.set(root, contentHash);
+}
+
+/** Whether an owner-only regular file already holds these bytes; false when it cannot be read. */
+async function holdsBytes(path: string, bytes: Uint8Array): Promise<boolean> {
+  try {
+    const found = await lstat(path);
+    return (
+      found.isFile() &&
+      (found.mode & PERMISSION_BITS) === OWNER_ONLY_FILE_MODE &&
+      found.size === bytes.byteLength &&
+      (await readFile(path)).equals(bytes)
+    );
+  } catch {
+    // The write that follows meets the same obstacle and says so.
+    return false;
+  }
 }
 
 /**

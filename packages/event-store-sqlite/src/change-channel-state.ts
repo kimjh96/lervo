@@ -73,12 +73,23 @@ export function writeSubscriberRecord(
   issues: readonly EventStoreChannelIssue[],
   observed?: { seq: number; at: number },
 ): void {
-  writeRecord(subscriberRecordPath(records, subscriber), {
+  writeRecord(
+    subscriberRecordPath(records, subscriber),
+    subscriberRecord(subscriber, issues, observed),
+  );
+}
+
+export function subscriberRecord(
+  subscriber: string,
+  issues: readonly EventStoreChannelIssue[],
+  observed: { seq: number; at: number } | undefined,
+): SubscriberRecord {
+  return {
     subscriber,
     identity: localProcessIdentity(),
     issues: [...issues],
     ...(observed === undefined ? {} : { observed }),
-  } satisfies SubscriberRecord);
+  };
 }
 
 /** Removes every record about a subscriber proven gone, with its leftover temporary files. */

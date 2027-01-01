@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 import {
   configureConversationDeliberationDatabase,
   prepareConversationDeliberationDatabasePath,
-  restrictConversationDeliberationDatabase,
 } from "./database.js";
 import { ConversationDeliberationSQLiteError } from "./errors.js";
 import { iterateSqliteRows, sqliteRow } from "./sqlite-row.js";
@@ -37,7 +40,7 @@ export async function openConversationDeliberationQueueDatabase(input: {
     allowExtension: false,
   });
   try {
-    await restrictConversationDeliberationDatabase(path);
+    restrictSqliteFileToOwner(path);
     configureConversationDeliberationDatabase(database);
     input.migrate(database);
     return { path, database };

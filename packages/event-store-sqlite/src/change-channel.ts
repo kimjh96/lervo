@@ -13,10 +13,11 @@ import {
 import {
   removeRecord,
   stalledRecordPath,
+  subscriberRecord,
   subscriberRecordPath,
-  writeSubscriberRecord,
   type EventStoreChannelIssue,
 } from "./change-channel-state.js";
+import { heldRecord } from "./change-channel-held-record.js";
 import { sweepDeadChannels } from "./change-channel-inspection.js";
 import { observationWriter, type EventStoreChannelListener } from "./change-channel-listener.js";
 import { listenWindows } from "./change-channel-windows.js";
@@ -81,12 +82,14 @@ function listenUnix(
   let channelIssue: EventStoreChannelIssue | null = null;
   let watchIssues: readonly EventStoreChannelIssue[] = [];
   let observed: { seq: number; at: number } | undefined;
+  const ownRecord = heldRecord(subscriberRecordPath(location.records, id));
   const record = () =>
-    writeSubscriberRecord(
-      location.records,
-      id,
-      [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
-      observed,
+    ownRecord.write(
+      subscriberRecord(
+        id,
+        [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
+        observed,
+      ),
     );
   const stalled = stalledRecordPath(location.records, id);
   const observer = observationWriter((next) => {
@@ -161,6 +164,7 @@ function listenUnix(
       readDescriptor = null;
       removeRecord(path);
       removeRecord(subscriberRecordPath(location.records, id));
+      ownRecord.close();
     },
     verify: () => {
       if (closed) return false;
