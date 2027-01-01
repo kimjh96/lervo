@@ -221,11 +221,6 @@ export class ReplyOutbox {
     }));
   }
 
-  /** Lets go of the rows of replies that are history already (`passedReplies`). */
-  pass(passed: readonly OutgoingReply[]): void {
-    for (const { key } of passed) this.change(key, { landed: true });
-  }
-
   /** Gives the card what came back, which is then the card's to keep, its stored images too. */
   takeReturned(): TakenBack | null {
     const { returned } = this.store.getState();
