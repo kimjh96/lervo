@@ -21,7 +21,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
-import { committedBlob } from "./freshness-commit.js";
+import { committedBlobHashes } from "./committed-blob-hashes.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
 
@@ -114,10 +114,15 @@ export async function prioritizeCommittedFindings(input: {
   const firstSeen: Record<string, string> = {};
   const contents = new Map<string, Buffer>();
   const prioritized: PrioritizedDocumentFreshnessFinding[] = [];
+  // Every cycle of a turn orders its findings, so Git starts once for all of them (ADR-1205).
+  const committed = await committedBlobHashes(
+    input.root,
+    "HEAD",
+    input.findings.map(({ documentPath }) => documentPath),
+  );
   for (const finding of input.findings) {
     const bytes = await workingBytes(input.root, finding.documentPath);
-    const committed = await committedBlob(input.root, finding.documentPath);
-    if (bytes === null || committed === null || !bytes.equals(committed)) continue;
+    if (bytes === null || sha256(bytes) !== committed.get(finding.documentPath)) continue;
     const detectedAt = input.firstSeenBefore[finding.findingDigest] ?? input.now.toISOString();
     firstSeen[finding.findingDigest] = detectedAt;
     const timed = { ...finding, detectedAt };

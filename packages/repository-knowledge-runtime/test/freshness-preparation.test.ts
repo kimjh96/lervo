@@ -11,6 +11,7 @@ import {
   FRESHNESS_PREPARATION_CALLS_PER_TURN,
   prepareDocumentFreshness,
 } from "../src/freshness-preparation.js";
+import { boundFullCycleHold, type FullCycleHoldBound } from "../src/full-cycle-hold-bound.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { makePreparationDue } from "./preparation-due.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -23,22 +24,25 @@ vi.mock("../src/knowledge-write-route.js", async (original) => ({
   readKnowledgeOwnerWriteRoute: async () => ({ route: "view" }),
 }));
 
-const observed = vi.hoisted(() => ({ times: 0 }));
+const observed = vi.hoisted(() => ({ times: 0, after: () => undefined as void }));
 vi.mock("@lervo/repository-knowledge", async (original) => {
   const actual = await original<typeof import("@lervo/repository-knowledge")>();
   return {
     ...actual,
-    observeDocumentFreshnessFindings: (
+    observeDocumentFreshnessFindings: async (
       ...input: Parameters<typeof actual.observeDocumentFreshnessFindings>
     ) => {
       observed.times += 1;
-      return actual.observeDocumentFreshnessFindings(...input);
+      const observation = await actual.observeDocumentFreshnessFindings(...input);
+      observed.after();
+      return observation;
     },
   };
 });
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
+  observed.after = () => undefined;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -122,6 +126,7 @@ function turnsOver(f: FreshnessFixture) {
         calls?: number;
         shared?: number;
         mustYield?: () => Promise<boolean>;
+        hold?: FullCycleHoldBound;
         live?: () => Promise<boolean>;
         signal?: AbortSignal;
         executable?: string;
@@ -142,9 +147,15 @@ function turnsOver(f: FreshnessFixture) {
           liveWorkPending: options.live ?? (async () => false),
           now: () => now,
           providerQuantum: shared,
+          ...(options.hold === undefined
+            ? {}
+            : {
+                yieldToUpgrade: options.hold.mustAbandon,
+                abandonCall: options.hold.mustAbandonCall,
+              }),
         },
         options.calls ?? FRESHNESS_PREPARATION_CALLS_PER_TURN,
-        options.mustYield ?? (async () => false),
+        options.hold ?? { mustYield: options.mustYield ?? (async () => false) },
       );
       return { result, shared: shared.remaining };
     },
@@ -364,6 +375,30 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
     });
     expect([await states(), await calls()]).toEqual([["verified"], 2]);
   });
+
+  it(
+    "asks about what it found although another repository waited past the bound while it read",
+    { timeout: 240_000 },
+    async () => {
+      const { turn, states, calls } = await changedParts(["first", "second", "third"]);
+      let clock = 0;
+      const hold = boundFullCycleHold(
+        { contended: async () => true, preempted: async () => false },
+        () => clock,
+      );
+      observed.after = () => void (clock = 60 * 60_000);
+      try {
+        expect(await turn({ hold })).toMatchObject({
+          result: { admittedCount: 3, verifiedCount: 3, deferred: null },
+        });
+        // The check ended, so the cycle gives way before its next step.
+        expect(await hold.mustYield()).toBe(true);
+      } finally {
+        hold.end();
+      }
+      expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
 
   it(
     "answers no later finding from what the turn read before its source moved",
