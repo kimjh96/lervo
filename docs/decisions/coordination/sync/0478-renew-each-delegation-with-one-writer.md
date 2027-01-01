@@ -4,9 +4,9 @@ Status: `accepted`
 Decision date: 2026-10-06
 Amends: [ADR-0469](0469-keep-background-knowledge-continuous-on-every-host.md) (renewal), [ADR-0471](0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md) (identity-preserving rebind), [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md) (host-local replica paths)
 Amended by: [ADR-0483](0483-run-replica-commands-through-one-current-runtime.md) (peer runtime must share capture semantics), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (renewal within the policy limits), [ADR-0610](../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (older repositories untrack the delegation)
+Related: [ADR-0466](0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0468](0468-propagate-knowledge-supersession-across-replicated-checkouts.md), [ADR-0473](../../knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md)
 
 > **Amended (2026-11-02).** Under [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), the owner renews a delegation outside the policy limits narrowed to them: the allowed providers it already had and the lower of each ceiling, with the same deterministic expiry. A follower adopts the owner's term when the owner's scope equals its own scope narrowed the same way.
-Related: [ADR-0466](0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0468](0468-propagate-knowledge-supersession-across-replicated-checkouts.md), [ADR-0473](../../knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md)
 
 ## Context
 
@@ -26,7 +26,11 @@ The **delegation writer** is the host allowed by the ADR-0466 commit grant: the 
 
 Every other host is a **follower** and never independently renews or rebinds. It follows the owner according to whether `HEAD` tracks the delegation:
 
-- `follower`: The delegation is untracked and host-local. The follower adopts the owner's term from the owner's Hub host record only when the record is at most 2 hours old, its owner role is `owner`, its scope hash matches the local scope hash, its delegation is active, and its expiry exceeds both the local expiry and now. The local policy must be active, permit the scope, and have a horizon covering the new expiry. The follower then writes a same-scope renewal of its own delegation to the owner's expiry.
+- `follower`: The delegation is untracked and host-local. The follower adopts the owner's term from the owner's Hub host record, writing a same-scope renewal of its own delegation to the owner's expiry, only when:
+  - the record is at most 2 hours old and its owner role is `owner`;
+  - its scope hash matches the local scope hash;
+  - its delegation is active, and its expiry exceeds both the local expiry and now;
+  - the local policy is active, permits the scope, and has a horizon covering the new expiry.
 - `replica_follower`: The delegation is tracked shared repository content. The replica carries the owner's exact worktree bytes; the follower writes nothing.
 
 Seeding a missing delegation remains unchanged and runs on any host: there are no previous bytes from which writers could diverge.
