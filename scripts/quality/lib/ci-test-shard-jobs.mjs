@@ -12,8 +12,8 @@ export const CI_TEST_SHARD_COUNT = 6;
 export const CI_TEST_SHARD_JOB = /^Tests \(shard (\d+)\/(\d+)\)$/u;
 
 /**
- * Matches every job that runs test files. A shard that leaves out what older passes prove (ADR-1211)
- * has a name of its own, `Tests without a proof (shard <n>/<count>)`. So every reader that asks for the
+ * Matches every job that runs test files. A shard of a run that leaves out what older passes prove
+ * (ADR-1211) has a name of its own, `Tests without a proof (shard <n>/<count>)`. So every reader that asks for the
  * shards of a whole run finds none there, and only who asks what failed has to know both.
  */
 export const CI_TEST_JOB = /^Tests(?: without a proof)? \(shard \d+\/\d+\)$/u;

@@ -5,11 +5,10 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { awaitGuardedRun } from "./lib/main-guard-dispatch.mjs";
-import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
+import { ghPort, runMainGuard, writeOwedStop } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
 import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
-import { stopProofs } from "./lib/proof-stop.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
 // main, or dispatched with `DISPATCHED_RUN_ID` for a run that was rerun with the Actions token.
@@ -53,6 +52,18 @@ function pendingHead() {
   return probedEntry(read.marker.search).commit;
 }
 
+/** Writes a stop that an earlier guard could not; the search goes on either way. */
+function writeOwed() {
+  try {
+    writeOwedStop({ git, now: new Date() });
+  } catch (error) {
+    process.stdout.write(
+      `::error title=The stop of every proof is not written::${error.message}. The mark of the red main keeps it, and the next guard tries again.\n`,
+    );
+    process.exitCode = 1;
+  }
+}
+
 let environment = process.env;
 let guardsPush = Boolean(process.env.RUN_ID);
 if (process.env.DISPATCHED_RUN_ID) {
@@ -85,17 +96,14 @@ if (guardsPush) {
     ledgerDirectory: ledgerDirectory(),
   });
   report("main guard", action);
-  // After the mark, so that a stop which fails to be written never leaves a red `main` unmarked.
   if (action.wrongProofs) {
-    const { cause, run } = stopProofs(git, {
-      found: action.wrongProofs,
-      commit: environment.HEAD_SHA,
-      run: Number(environment.RUN_ID),
-      now: new Date(),
-    });
+    const { cause, run } = action.wrongProofs;
     process.stdout.write(
-      `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`,
+      action.stopError === null
+        ? `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`
+        : `::error title=The stop of every proof is not written::${action.stopError.message}. The mark of the red main keeps it, and the next guard tries again.\n`,
     );
+    if (action.stopError !== null) process.exitCode = 1;
   }
   if (action.search)
     report(
@@ -103,4 +111,5 @@ if (guardsPush) {
       startSearchBelow({ git, gh, repository, now: new Date() }, action.search.commit),
     );
 }
+writeOwed();
 search();

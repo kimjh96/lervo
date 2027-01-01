@@ -88,5 +88,5 @@ await appendFile(env.GITHUB_STEP_SUMMARY, choiceMarkdown(record, decides));
 if (decides)
   await appendFile(
     env.GITHUB_OUTPUT,
-    `shards=${JSON.stringify(shardsOf(record, CI_TEST_SHARD_COUNT))}\n`,
+    `shards=${JSON.stringify(shardsOf(record, CI_TEST_SHARD_COUNT))}\nleaves_out=${record.proven.length > 0}\n`,
   );

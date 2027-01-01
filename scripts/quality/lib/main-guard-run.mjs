@@ -24,7 +24,8 @@ import {
 import { probeBranch, probedEntry } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
-import { proofsFoundWrong, STOPPED_BY } from "./proof-stop.mjs";
+import { proofsFoundWrong, STOPPED_BY } from "./proof-finding.mjs";
+import { stopProofs } from "./proof-stop.mjs";
 
 /**
  * The main guard's effects (ADR-0725, decision 2) for one finished Code quality push run on
@@ -239,6 +240,8 @@ function observe({
         misses: missesOf(gh, repository, runId, ledgerDirectory),
         attempt,
         decides: proofsDecide,
+        commit,
+        run: Number(runId),
       })
     : null;
   return {
@@ -262,6 +265,36 @@ function observe({
 
 /** Marker writes lease the marker they read; a lost race reads again and decides again. */
 const WRITE_ATTEMPTS = 3;
+const MARKER_REJECTED = "main_guard_marker_push_rejected";
+
+/**
+ * Writes the stop that an earlier guard left in the marker because it could not, and takes it out
+ * there. Returns the finding, or `null` when none was left. Cut off between the two, it does both again.
+ */
+export function writeOwedStop({ git, now }) {
+  for (let write = 1; ; write += 1) {
+    const { marker, commit } = readMainRed(git);
+    if (marker?.unwrittenStop === undefined) return null;
+    const { unwrittenStop: found, ...rest } = marker;
+    stopProofs(git, { found, now });
+    try {
+      writeMainRed(git, rest, commit);
+      return found;
+    } catch (error) {
+      if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
+    }
+  }
+}
+
+/** The error of `act`, or `null`. */
+function errorOf(act) {
+  try {
+    act();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
 
 export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledgerDirectory }) {
   const {
@@ -284,6 +317,13 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     repositoryRoot,
     proofsDecide: environment.LERVO_CI_TEST_PROOFS === PROOFS_DECIDE,
   });
+  const owedError = errorOf(() => writeOwedStop({ git, now }));
+  // Before the mark, so that a guard cut off between them leaves the stop. When it cannot be written,
+  // the mark goes on and keeps it.
+  const stopError =
+    seen.wrongProofs === null
+      ? null
+      : errorOf(() => stopProofs(git, { found: seen.wrongProofs, now }));
   for (let write = 1; ; write += 1) {
     const read = readMainRed(git);
     if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
@@ -300,6 +340,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       commit,
       marker,
       now,
+      unwrittenStop: stopError === null ? null : seen.wrongProofs,
       runId: Number(runId),
       parentPassed: passed,
       wholePass:
@@ -318,12 +359,13 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       ]);
     }
     if (decision.action === "clear") {
+      // Without its mark nobody would know of the stop any more.
+      if (marker.unwrittenStop !== undefined) throw owedError ?? new Error(MARKER_REJECTED);
       try {
         clear({ git, gh, repository, read, commit });
       } catch (error) {
         // Another run changed the marker meanwhile: read it again and decide again.
-        if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-          throw error;
+        if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
         continue;
       }
     }
@@ -333,8 +375,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     try {
       written = writeMainRed(git, decision.marker, read.status === "read" ? read.commit : null);
     } catch (error) {
-      if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-        throw error;
+      if (error?.message !== MARKER_REJECTED || write >= WRITE_ATTEMPTS) throw error;
       continue;
     }
     const revert = decision.revert
@@ -348,7 +389,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       cause: decision.cause,
       ...(revert === null ? {} : { revert }),
       ...(search === null ? {} : { search }),
-      ...(seen.wrongProofs === null ? {} : { wrongProofs: seen.wrongProofs }),
+      ...(seen.wrongProofs === null ? {} : { wrongProofs: seen.wrongProofs, stopError }),
     };
   }
 }

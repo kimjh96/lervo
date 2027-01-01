@@ -24,6 +24,8 @@ export const PROOFS_STOPPED = "proofs_stopped";
 const PROOF_STOP_UNREAD = "proof_stop_unread";
 /** How long GitHub may refuse the merge of one landing before it closes, so that the others go on. */
 export const MERGE_REFUSED_LIMIT_MS = 10 * 60_000;
+/** How long after its check a landing waits for a stop that does not read, before it closes. */
+export const PROOF_STOP_UNREAD_LIMIT_MS = 10 * 60_000;
 /** The state of the landing status on a landing's own head, from its first refused merge on. */
 const MERGE_REFUSED_STATE = "failure";
 /** No head of a batch is left to join: each is on `main`, was withdrawn, or conflicts with it. */
@@ -69,16 +71,15 @@ async function endRefused({ github, landing, members, refused, openedAt, now }) 
 }
 
 /**
- * The step that stands before the merge of a landing whose check `run` left tests out on proofs that
- * `stop` may have ended after the run began (ADR-1183, decision 10), or `null`. A run that began later
- * already knew the stop. While the stop does not read, nobody knows, and the landing waits.
+ * The step that stands before the merge of a landing whose check `run` left tests out, or `null`. A
+ * choice on a stopped tree leaves nothing out, so one that did was made before `stop` (ADR-1183,
+ * decision 10), however often its run was tried again. A stop that does not read may be read soon; after
+ * the limit the landing closes, since the choice of the next one then leaves nothing out either.
  */
-async function stoppedProofStep({ github, run, stop }) {
-  if (stop === null || run === null) return null;
-  const unread = stop.at === null;
-  if (!unread && Date.parse(run.run_started_at) > Date.parse(stop.at)) return null;
-  if (!(await github.leftProvenOut(run))) return null;
-  return unread ? PROOF_STOP_UNREAD : PROOFS_STOPPED;
+async function stoppedProofStep({ github, run, stop, now }) {
+  if (stop === null || run === null || !(await github.leftProvenOut(run))) return null;
+  const waits = !stop.read && now - Date.parse(run.updated_at) < PROOF_STOP_UNREAD_LIMIT_MS;
+  return waits ? PROOF_STOP_UNREAD : PROOFS_STOPPED;
 }
 
 /** Merges a landing that passed, unless one of its heads was withdrawn under a write of the queue. */
@@ -117,7 +118,12 @@ async function advance({ github, landing, requests, readMainRed, readProofStop, 
     // A push to `main` takes over only the pass of a run that ended, and jobs follow the required one.
     const passed = await github.newestCheck(landing.head);
     if (passed && passed.status !== RUN_ENDED) return { step: CHECK_ENDING };
-    const before = await stoppedProofStep({ github, run: passed, stop: readProofStop(main) });
+    const before = await stoppedProofStep({
+      github,
+      run: passed,
+      stop: readProofStop(main),
+      now: now(),
+    });
     // The heads still ask, and the check of their next landing tests everything.
     if (before === PROOFS_STOPPED) await github.close(landing);
     if (before !== null) return { step: before };

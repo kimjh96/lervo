@@ -14,7 +14,8 @@ import {
   mergedPullRequest,
 } from "../lib/main-guard.mjs";
 import { awaitGuardedRun } from "../lib/main-guard-dispatch.mjs";
-import { runMainGuard } from "../lib/main-guard-run.mjs";
+import { runMainGuard, writeOwedStop } from "../lib/main-guard-run.mjs";
+import { PROOF_STOP_REF, readProofStop } from "../lib/proof-stop.mjs";
 import { deleteMainRed, gitPort, readMainRed, writeMainRed } from "../lib/main-red-marker.mjs";
 
 const roots = [];
@@ -123,6 +124,22 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
     const earlier = decide({ commit: FIX, marker: g.marker, precedesRed: true });
     expect(earlier.marker).toMatchObject({ redCommit: FIX, lastRedCommit: LATER });
     expect(earlier.revert).toBeUndefined();
+  });
+
+  it("joins two stops that could not be written, and keeps one while main stays red", () => {
+    const finding = (commit, run, file) => ({
+      ...{ cause: "proof_missed", missed: [{ file, run: 3 }], commit, run },
+    });
+    const first = finding(RED, 7, "apps/cli/test/a.test.ts");
+    const second = finding(LATER, 9, "apps/cli/test/b.test.ts");
+    const red = { ...marker, unwrittenStop: first };
+    const later = { commit: LATER, marker: red, containsRed: true, containsLastRed: true };
+    expect(decide(later).marker.unwrittenStop).toEqual(first);
+    expect(decide({ ...later, unwrittenStop: second }).marker.unwrittenStop).toEqual({
+      ...first,
+      missed: [...first.missed, ...second.missed],
+      commit: LATER,
+    });
   });
 
   it("leaves release metadata failures to the tag, and marks one that outlives it", () => {
@@ -400,9 +417,9 @@ function fakeGh({
   return { gh, calls };
 }
 
-function guard(work, gh, environment) {
+function guard(work, gh, environment, git = gitPort(work)) {
   return runMainGuard({
-    git: gitPort(work),
+    git,
     gh,
     repositoryRoot: work,
     environment: { GITHUB_REPOSITORY: "o/r", RUN_ID: "7", ...environment },
@@ -414,6 +431,25 @@ function guard(work, gh, environment) {
     ),
   });
 }
+
+const MISSED_FILE = "apps/cli/test/a.test.ts";
+/** A failed run in which a proof stood for the failed file. */
+const missGh = () =>
+  fakeGh({
+    ledgerFiles: [MISSED_FILE],
+    misses: { attempt: 2, complete: true, missed: [{ file: MISSED_FILE, run: 3 }] },
+  });
+const failedTwiceAt = (commit) => ({
+  HEAD_SHA: commit,
+  CONCLUSION: "failure",
+  RUN_ATTEMPT: "2",
+});
+/** Git whose remote takes every push but one of the stop. */
+const refusingStops = (work) => (args, input) => {
+  if (args[0] === "push" && args.join(" ").includes(PROOF_STOP_REF))
+    return { status: 1, stdout: "", stderr: "! [remote rejected]" };
+  return gitPort(work)(args, input);
+};
 
 describe("main guard effects", () => {
   it("writes, reads, and deletes the marker on the remote under a lease", async () => {
@@ -498,8 +534,51 @@ describe("main guard effects", () => {
     expect(guard(work, fakeGh({ ledgerFiles: [file], misses }).gh, failedTwice)).toMatchObject({
       action: "mark",
       cause: "proof_missed",
-      wrongProofs: { cause: "proof_missed", missed },
+      wrongProofs: { cause: "proof_missed", missed, commit: red, run: 7 },
+      stopError: null,
     });
+    expect(readProofStop(gitPort(work)).marker).toMatchObject({ cause: "proof_missed", missed });
+    expect(readMainRed(gitPort(work)).marker.unwrittenStop).toBe(undefined);
+  });
+
+  it("stops the proofs before it marks main, so a guard cut off between them leaves the stop", async () => {
+    const { work, red } = await repository();
+    const cut = (args, input) => {
+      if (args[0] === "push" && !args.join(" ").includes(PROOF_STOP_REF))
+        throw new Error("cut off");
+      return gitPort(work)(args, input);
+    };
+    expect(() => guard(work, missGh().gh, failedTwiceAt(red), cut)).toThrow("cut off");
+    expect(readMainRed(gitPort(work)).status).toBe("none");
+    expect(readProofStop(gitPort(work)).status).toBe("read");
+  });
+
+  it("keeps a stop that it could not write in the mark, until a later guard writes it", async () => {
+    const { work, red } = await repository();
+    const git = gitPort(work);
+    const marked = guard(work, missGh().gh, failedTwiceAt(red), refusingStops(work));
+    expect(marked.action).toBe("mark");
+    expect(marked.stopError.message).toBe("proof_stop_push_rejected");
+    expect(readProofStop(git).status).toBe("none");
+    expect(readMainRed(git).marker.unwrittenStop).toEqual(marked.wrongProofs);
+    expect(writeOwedStop({ git, now })).toEqual(marked.wrongProofs);
+    expect(readProofStop(git).marker).toMatchObject(marked.wrongProofs);
+    expect(readMainRed(git).marker).toMatchObject({ redCommit: red });
+    expect(readMainRed(git).marker.unwrittenStop).toBe(undefined);
+    expect(writeOwedStop({ git, now })).toBe(null);
+  });
+
+  it("does not clear the mark of a passing main before the stop in it is written", async () => {
+    const { work, red } = await repository();
+    const git = gitPort(work);
+    guard(work, missGh().gh, failedTwiceAt(red), refusingStops(work));
+    const { gh } = fakeGh({ jobs: [{ name: "Tests (shard 1/1)", conclusion: "success" }] });
+    const passed = { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" };
+    expect(() => guard(work, gh, passed, refusingStops(work))).toThrow("proof_stop_push_rejected");
+    expect(readMainRed(git).marker.unwrittenStop.run).toBe(7);
+    expect(guard(work, gh, passed).action).toBe("clear");
+    expect(readMainRed(git).status).toBe("none");
+    expect(readProofStop(git).marker).toMatchObject({ cause: "proof_missed", run: 7 });
   });
 
   it("calls the proofs unjudged only while they decide", async () => {
@@ -512,7 +591,7 @@ describe("main guard effects", () => {
     const unjudged = guard(work, fakeGh({ ledgerFiles }).gh, decided);
     expect(unjudged).toMatchObject({
       cause: "combined",
-      wrongProofs: { cause: "proof_unjudged", missed: [] },
+      wrongProofs: { cause: "proof_unjudged", missed: [], commit: red, run: 7 },
     });
   });
 

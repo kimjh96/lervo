@@ -26,7 +26,8 @@ on:
         type: string
         required: false
   # A probe's own commit may lack the job that wakes the guard, so the schedule continues a pending
-  # search; without the marker it ends after one ls-remote, and with one but no search it exits.
+  # search and writes a stop of the proofs that an earlier guard could not (ADR-1215). Without the
+  # marker it ends after one ls-remote.
   schedule:
     - cron: "*/15 * * * *"
 

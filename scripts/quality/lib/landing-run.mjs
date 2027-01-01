@@ -53,7 +53,7 @@ export async function newestOfRuns(api, repository, runs) {
   };
 }
 
-/** Whether the newest attempt of `run` left tests out because older passes prove them (ADR-1211). */
+/** Whether `run` left tests out because older passes prove them (ADR-1211): its jobs say so. */
 export async function leftProvenOut(api, repository, run) {
   const path = `repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`;
   return (await allPages(api, path, (page) => page.jobs)).some(({ name }) => leavesProvenOut(name));

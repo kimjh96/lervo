@@ -20,8 +20,8 @@ With `on`, `scripts/quality/lib/ci-proof-admission.mjs` gives the plan of a pull
 An `unproven` run has these differences:
 
 - **The shards wait for the choice as well as for the build,** and leave out the files it calls proven. Each checks that the choice is for its own tree. A file the choice never saw runs. `scripts/quality/lib/ci-test-proven-files.mjs` reads the choice for the [sequencer](../../scripts/quality/lib/ci-test-sequencer.mjs).
-- **There are one to six shards,** one for each 600 seconds of test time by the placement profile. Their jobs are called `Tests without a proof (shard 1/2)`. Whoever needs a run of every test looks for `Tests (shard …)` and finds none here. Only what asks what failed, the main guard and `scripts/quality/lib/landing-run.mjs`, knows both.
-- **When no choice could be made or published, every test runs** in six shards of that name.
+- **There are one to six shards,** one for each 600 seconds of test time by the placement profile. When it leaves files out, their jobs are called `Tests without a proof (shard 1/2)`. Whoever needs a run of every test looks for `Tests (shard …)` and finds none here. Only what asks what failed, the main guard and `scripts/quality/lib/landing-run.mjs`, knows both.
+- **When no choice could be made or published, every test runs** in six shards called `Tests (shard …)`. A choice that proves nothing gives its run that name too.
 - **It records the functions of its tests** and leaves a proof set. So does a pull request or a landing that had to run every test.
 
 It leaves no receipt for the reuse of its tests and no times for the placement profile. Only whole runs do.
@@ -70,9 +70,11 @@ A miss in a run of every test on `main` stops all proofs ([ADR-1215](../decision
 | `proof_missed`   | A file failed twice although a proof said that it still passes. This counts in `observe` too                        |
 | `proof_unjudged` | With the switch `on`, tests failed twice and the run does not say, or not completely, whether proofs stood for them |
 
-Every choice then names each file `proofs_stopped`, reads no set, and carries nothing on. The landing step closes a landing whose run began before the stop and left tests out (`proofs_stopped`), and its heads are checked again. While the stop does not read, every test runs, and such a landing waits (`proof_stop_unread`).
+Every choice then names each file `proofs_stopped`, reads no set, and carries nothing on. The landing step closes a landing whose run left tests out (`proofs_stopped`), and its heads are checked again. While the stop does not read, every test runs, and such a landing waits (`proof_stop_unread`) for at most ten minutes after its check ended. Then it closes as well.
 
-`node scripts/quality/proof-stop.mjs` shows the stop. After the repair of the cause is on `main`, `node scripts/quality/proof-stop.mjs --repaired <commit>` ends it for the trees that hold that commit. It refuses a commit that is not on `main` (`proof_stop_repair_not_on_main`).
+The guard writes the stop before the mark of the red `main`. A stop that it could not write stays in that mark as `unwrittenStop`, the guard's run fails, and the next guard writes it. Until then no pass clears the mark.
+
+`node scripts/quality/proof-stop.mjs` shows the stop. After the repair of the cause is on `main`, `node scripts/quality/proof-stop.mjs --repaired <commit>` ends it for the trees that hold that commit. It refuses a commit that is not on `main` (`proof_stop_repair_not_on_main`), and one that the run with the miss already held (`proof_stop_repair_too_old`).
 
 ## When it cannot say
 
@@ -84,10 +86,11 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 - A run that was cancelled, or whose set was not made or uploaded, leaves none. The next choice reads the newest set before it, and what failed in that run ends no proof. Nothing that reads the sets can see that one is missing.
 - GitHub lists the newest 100 sets. A place whose newest set is older has none.
 - The tools of the job that chooses stand for those of the shards. GitHub can give one run two machine images.
+- `vite build` finds its `vite.config.ts` by itself, so a change to that file ends no proof through the build. No test file of these shards used `apps/ade/dist` or `packages/catalog/dist` on 2027-01-01.
 
 ## Code
 
-- `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
+- `scripts/quality/lib/proof-finding.mjs`: what a failed run says of the proofs. `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
 - `scripts/quality/ci-proof-set.mjs`, `scripts/quality/ci-proof-choose.mjs`, and `scripts/quality/ci-proof-misses.mjs`: the three commands.
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
 - `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.

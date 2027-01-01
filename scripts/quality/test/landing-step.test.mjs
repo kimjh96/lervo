@@ -17,6 +17,7 @@ import {
   CHECK_ENDING,
   landingStep,
   MERGE_REFUSED_LIMIT_MS,
+  PROOF_STOP_UNREAD_LIMIT_MS,
   PROOFS_STOPPED,
 } from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
@@ -459,7 +460,9 @@ describe("the steps of a landing (ADR-1047)", () => {
 });
 
 describe("a landing whose check relied on proofs (ADR-1215)", () => {
-  /** A landing of two heads that passed, its check begun at `clock` 1,000. */
+  const STOP = { detail: "proof_missed 7", read: true };
+  const UNREAD = { detail: "proof_stop_unreadable", read: false };
+  /** A landing of two heads whose check passed. */
   async function passedLanding({ provenOut }) {
     clock = 1_000;
     const double = waiting(2);
@@ -468,33 +471,52 @@ describe("a landing whose check relied on proofs (ADR-1215)", () => {
     double.finishRuns();
     return double;
   }
-  const stopAt = (ms) => ({ detail: "proof_missed 7", at: new Date(ms).toISOString() });
+  /** What a run does that knows of the stop, or cannot read it: it leaves nothing out. */
+  const testEverything = (double) => (double.state.provenOut = false);
 
-  it("does not merge on proofs that were stopped after its check began, and lands on a new check", async () => {
+  it("does not merge on proofs that are stopped, and lands on a new check", async () => {
     const double = await passedLanding({ provenOut: true });
-    const stop = stopAt((clock += 10));
-    assert.equal(await step(double, { stop }), PROOFS_STOPPED);
+    assert.equal(await step(double, { stop: STOP }), PROOFS_STOPPED);
     assert.deepEqual(double.state.main, []);
     assert.equal(double.landings().length, 0);
-    assert.equal(await step(double, { stop }), "opened");
+    testEverything(double);
+    assert.equal(await step(double, { stop: STOP }), "opened");
     double.finishRuns();
-    assert.equal(await step(double, { stop }), "merged");
+    assert.equal(await step(double, { stop: STOP }), "merged");
     assert.deepEqual(double.state.main, ["h1", "h2"]);
     assert.equal(double.state.runs.length, 2);
   });
 
-  it("merges when its check began after the stop, or ran every test", async () => {
-    const later = await passedLanding({ provenOut: true });
-    assert.equal(await step(later, { stop: stopAt(0) }), "merged");
-    const whole = await passedLanding({ provenOut: false });
-    assert.equal(await step(whole, { stop: stopAt((clock += 10)) }), "merged");
+  it("does not take a run for a newer one because its failed jobs ran again", async () => {
+    const double = await passedLanding({ provenOut: true });
+    // GitHub gives the run a new start then, while the job that chose the tests stays as it was.
+    double.state.runs.at(-1).run_started_at = new Date((clock += 60_000)).toISOString();
+    assert.equal(await step(double, { stop: STOP }), PROOFS_STOPPED);
+    assert.deepEqual(double.state.main, []);
+  });
+
+  it("merges when its check ran every test", async () => {
+    for (const stop of [STOP, UNREAD])
+      assert.equal(await step(await passedLanding({ provenOut: false }), { stop }), "merged");
   });
 
   it("waits while nobody can read the stop, and merges once it reads", async () => {
     const double = await passedLanding({ provenOut: true });
-    const unread = { detail: "proof_stop_unreadable", at: null };
-    assert.equal(await step(double, { stop: unread }), "proof_stop_unread");
+    assert.equal(await step(double, { stop: UNREAD }), "proof_stop_unread");
     assert.equal(double.landings().length, 1);
     assert.equal(await step(double), "merged");
+  });
+
+  it("holds the queue for a stop that stays unread no longer than the limit", async () => {
+    const double = await passedLanding({ provenOut: true });
+    assert.equal(await step(double, { stop: UNREAD }), "proof_stop_unread");
+    clock += PROOF_STOP_UNREAD_LIMIT_MS;
+    assert.equal(await step(double, { stop: UNREAD }), PROOFS_STOPPED);
+    assert.equal(double.landings().length, 0);
+    testEverything(double);
+    assert.equal(await step(double, { stop: UNREAD }), "opened");
+    double.finishRuns();
+    assert.equal(await step(double, { stop: UNREAD }), "merged");
+    assert.deepEqual(double.state.main, ["h1", "h2"]);
   });
 });
