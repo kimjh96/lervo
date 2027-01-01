@@ -1,3 +1,5 @@
+import { REPORTING_JOBS } from "./ci-consequent-jobs.mjs";
+
 // The job of `code-quality-base-change.yml` that opens the required check on the head commit.
 export const baseChangeHoldJob = "Hold the required check for the new base";
 const baseChangeWorkflow = "code-quality-base-change.yml";
@@ -24,11 +26,15 @@ export function cancelledBeforeVerdict(jobs) {
 
 /**
  * Whether any job of this run already failed, read from the run's own jobs. A list that does not
- * show every job counts as failed, because what it hides could be a failure.
+ * show every job counts as failed, because what it hides could be a failure. A job that only reports
+ * has no part in the verdict, so its failure is none of the run's.
  */
 export function ownRunFailed({ jobs, total_count: total }) {
   const listed = jobs ?? [];
-  return listed.length < (total ?? 0) || listed.some((job) => job.conclusion === "failure");
+  return (
+    listed.length < (total ?? 0) ||
+    listed.some(({ name, conclusion }) => conclusion === "failure" && !REPORTING_JOBS.has(name))
+  );
 }
 
 /**

@@ -5,6 +5,8 @@ import { findFailures, judgeFailures } from "../lib/ci-proof-shadow-sweep.mjs";
 import { treesToTry } from "../lib/ci-proof-tries.mjs";
 import { countFailures, markFailure, settleFailure } from "../lib/ci-proof-verdict.mjs";
 
+const NO_BUILDERS = { files: new Set(), packages: [] };
+
 const own = [{ test: "a", error: "expected <n>" }];
 const fails = { result: "failed", failures: own };
 const failsOtherwise = { result: "failed", failures: [{ test: "a", error: "timed out" }] };
@@ -109,7 +111,15 @@ it("names a failure that would have been skipped before and after the wait for i
       failed: [fails, fails, fails],
     };
     const state = { failures: [failure], wholeRuns: [] };
-    judgeFailures({ state, tries: new Map(), settled: {}, root: "", entries: new Map(), now });
+    judgeFailures({
+      state,
+      tries: new Map(),
+      settled: {},
+      root: "",
+      entries: new Map(),
+      builders: NO_BUILDERS,
+      now,
+    });
     return shadowReport({ state, countFrom: null, repository: "o/r", now, notes: [] }).markdown;
   };
   expect(reportAt("2027-01-09T00:00:00Z")).toContain("- `1.1:a`: waiting");
@@ -178,7 +188,15 @@ it("keeps an answer a person settled over its own", () => {
     ],
   };
   const judge = (settled) => {
-    judgeFailures({ state, tries: new Map(), settled, root: "", entries: new Map(), now });
+    judgeFailures({
+      state,
+      tries: new Map(),
+      settled,
+      root: "",
+      entries: new Map(),
+      builders: NO_BUILDERS,
+      now,
+    });
     return state.failures[0];
   };
   expect(judge({})).toMatchObject({ verdict: "undecided", mark: { mark: "skipped" } });
@@ -197,6 +215,7 @@ it("asks again for a tree whose job left nothing, and then says so", () => {
       settled: {},
       root: "",
       entries: new Map(),
+      builders: NO_BUILDERS,
       now: Date.parse("2027-01-02T01:00:00Z"),
     });
   judge();

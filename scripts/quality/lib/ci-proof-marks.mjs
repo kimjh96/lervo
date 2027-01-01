@@ -18,7 +18,7 @@ export const environmentChange = (before, after) =>
  * What ended the proof that `pass` gives for the tree of `entry`. The record comes from a run of the
  * file on that tree again; the tools are those of the run that passed it then.
  */
-function markPass({ entry, pass, tried, root, entries }) {
+function markPass({ entry, pass, tried, root, entries, builders }) {
   if (tried?.runs === undefined) return { unknown: tried?.code ?? PROOF_UNKNOWN.notTried };
   const passed = tried.runs.find(({ proofs }) => proofs.get(entry.file)?.result === "passed");
   if (passed === undefined) return { unknown: PROOF_UNKNOWN.failsThere };
@@ -28,6 +28,7 @@ function markPass({ entry, pass, tried, root, entries }) {
     trees: compareTrees(root, pass.tree, entry.tree),
     outputs: passed.outputs,
     entries,
+    builders,
   });
   const environmentChanged = environmentChange(pass.runtime, entry.runtime);
   return { endedBy: comparison.endedBy({ ...proof, environmentChanged }) };
@@ -37,14 +38,14 @@ function markPass({ entry, pass, tried, root, entries }) {
  * `entry` with the outcomes of its trees and the mark of each pass. A job that left nothing is asked
  * for again, `MAXIMUM_ASKED` times in all, and until then the entry stays as it was.
  */
-export function joinTries({ entry, tries, root, entries }) {
+export function joinTries({ entry, tries, root, entries, builders }) {
   const tried = tries.get(entry.tree);
   const leftNothing = tried === undefined || tried.code === TRY_FAILED.cutOff;
   if (leftNothing && entry.asked < MAXIMUM_ASKED) return entry;
   const passes = entry.passes.map((pass) => ({
     ...pass,
     outcomes: outcomesOf(tries.get(pass.tree), entry.file),
-    ...markPass({ entry, pass, tried: tries.get(pass.tree), root, entries }),
+    ...markPass({ entry, pass, tried: tries.get(pass.tree), root, entries, builders }),
   }));
   return { ...entry, failed: outcomesOf(tried, entry.file), passes };
 }
@@ -55,10 +56,10 @@ const secondsOf = ({ durationMs, collectMs }) => (durationMs + collectMs) / 1_00
  * What proofs by functions would have run between two whole runs of `main`. Both passed every file
  * counted here, so each one marked to run is a false mark. `before`: that run's proofs by shard.
  */
-export function falseMarks({ before, after, trees, entries, environmentChanged }) {
+export function falseMarks({ before, after, trees, entries, builders, environmentChanged }) {
   const counts = { files: 0, seconds: 0, marked: 0, markedSeconds: 0, unrecorded: 0, reasons: {} };
   for (const { outputs, proofs } of before) {
-    const comparison = createProofComparison({ trees, outputs, entries });
+    const comparison = createProofComparison({ trees, outputs, entries, builders });
     for (const proof of proofs.values()) {
       if (proof.result !== "passed" || after.get(proof.file)?.result !== "passed") continue;
       const seconds = secondsOf(proof);

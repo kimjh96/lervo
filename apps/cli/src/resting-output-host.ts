@@ -19,7 +19,7 @@ import {
   type RestingOutputOutcome,
   type RestingOutputPort,
 } from "./resting-output.js";
-import { clearedOutputIn, lookAgain, lookAtLinks, lookAtOutput } from "./worktree-use.js";
+import { clearedOutputIn, isGone, lookAgain, lookAtLinks, lookAtOutput } from "./worktree-use.js";
 
 type HostPlace = AgentPlace | ClosedPlace;
 
@@ -46,6 +46,7 @@ function restingOutputPort(): RestingOutputPort<HostPlace> {
       return { outputs: await lookAtClosedPlace(place), use, leadsTo: [] };
     },
     lookAtLinks,
+    isGone,
     async lookAgain(place, output) {
       if (!("closedHead" in place)) return lookAgain(output);
       const found = await lookAtClosedPlace(place);

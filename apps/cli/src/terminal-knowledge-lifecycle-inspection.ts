@@ -2,8 +2,10 @@ import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
+  answerApartFromCode,
   assertNoKnowledgeMaterializationTransaction,
   sha256,
+  type AnswerApartFromCode,
   type KnowledgeMaterializationSettlement,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
@@ -247,35 +249,45 @@ async function inspectAndRecord(
     (error: unknown) => ({ reading: undefined, unread: notRecorded(error) }),
   );
   const preparedScan = reading?.scan;
-  const [structuralIssues, { holdsUntil, answersUnread, ...validationIssues }] =
-    await inspectionHistory(input, (stalenessGit) => {
-      const documentFacts = reading?.documentFacts;
-      const preparedConcepts = reading?.preparedConcepts;
-      const inspected = { root, preparedScan, preparedConcepts };
-      return Promise.all([
-        inspectStructuralLifecycle({
-          ...inspected,
-          documentFacts,
-          generations: reading?.generations,
-        }),
-        inspectValidationLifecycle({
-          ...inspected,
-          ...{ stalenessGit, documentFacts, keepReadings },
-        }),
-      ]);
-    });
+  const [
+    structuralIssues,
+    { holdsUntil, generatedOutputsHold, answersUnread, ...validationIssues },
+  ] = await inspectionHistory(input, (stalenessGit) => {
+    const documentFacts = reading?.documentFacts;
+    const preparedConcepts = reading?.preparedConcepts;
+    const inspected = { root, preparedScan, preparedConcepts };
+    return Promise.all([
+      inspectStructuralLifecycle({
+        ...inspected,
+        documentFacts,
+        generations: reading?.generations,
+      }),
+      inspectValidationLifecycle({
+        ...inspected,
+        ...{ stalenessGit, documentFacts, keepReadings },
+      }),
+    ]);
+  });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
+  const { apartFromCode, untold } = await (
+    preparedScan === undefined || !generatedOutputsHold
+      ? Promise.resolve(null)
+      : restsApartFromCode(root, preparedScan, structuralIssues.code)
+  ).then(
+    (told) => ({ apartFromCode: told, untold: null }),
+    (error: unknown) => ({ apartFromCode: null, untold: notRecorded(error) }),
+  );
   let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
   if (recording.status === "recorded")
     recording =
       unread ??
       unfinishedStep(issues) ??
       // Without them the drift may name documents a review settled, so the next one asks again.
-      (answersUnread === null
-        ? await store({ ...recordedFor, ...entry, holdsUntil })
-        : { status: "not_recorded", code: answersUnread });
+      (answersUnread === null ? null : { status: "not_recorded", code: answersUnread }) ??
+      untold ??
+      (await store({ ...recordedFor, ...entry, holdsUntil, apartFromCode }));
   return { entry, recording };
 }
 
@@ -285,6 +297,17 @@ function unfinishedStep(issues: readonly LifecycleIssue[]): KnowledgeLifecycleRe
   if (failed === undefined) return null;
   const why = failed.detail ?? failed.cause?.code ?? failed.cause?.errorName ?? "unknown";
   return { status: "not_recorded", code: `${failed.code}: ${why}` };
+}
+
+/** What the answer rests on besides code (ADR-1191); null when some code could change it. */
+async function restsApartFromCode(
+  root: string,
+  scan: InspectionScan,
+  code: Awaited<ReturnType<typeof inspectStructuralLifecycle>>["code"],
+): Promise<AnswerApartFromCode | null> {
+  if (code === "read") return null;
+  const generationAsked = code === "tells_the_generation";
+  return answerApartFromCode({ repositoryRoot: root, scan, generationAsked });
 }
 
 function store(

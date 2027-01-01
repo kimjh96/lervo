@@ -44,6 +44,14 @@ function resultOf(root, testModule) {
 const notice = (error) =>
   process.stdout.write(`CI test ledger not written: ${error?.message ?? error}\n`);
 
+/**
+ * Whether the run failed for something that no test file's result says: an error outside a test, which
+ * fails a run whose tests all passed, or an end before the last file.
+ */
+const failedUnnamed = (testModules, errors, reason) =>
+  errors.length > 0 ||
+  (reason !== "passed" && !testModules.some((testModule) => testModule.state() === "failed"));
+
 const TREES_NOT_COMPARED = "ci_test_trees_not_compared";
 const comparisonNotice = (error) =>
   process.stdout.write(
@@ -111,7 +119,7 @@ export default class CiTestLedgerReporter {
     }
   }
 
-  async onTestRunEnd(testModules) {
+  async onTestRunEnd(testModules, unhandledErrors, reason) {
     try {
       const { config } = this.#vitest;
       const changes = this.#changes(config.root);
@@ -125,6 +133,7 @@ export default class CiTestLedgerReporter {
           toolchain: start.toolchain,
           shard: config.shard ?? { index: 1, count: 1 },
           changes,
+          unnamedFailure: failedUnnamed(testModules, unhandledErrors, reason),
         }),
       );
     } catch (error) {

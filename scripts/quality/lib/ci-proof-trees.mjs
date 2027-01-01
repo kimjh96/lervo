@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { parse } from "yaml";
 
 const MAXIMUM_OUTPUT_BYTES = 256 * 1024 * 1024;
-const LOCKFILE = "pnpm-lock.yaml";
+export const LOCKFILE = "pnpm-lock.yaml";
 
 const memo = (compute) => {
   const values = new Map();
@@ -14,13 +14,30 @@ const memo = (compute) => {
 };
 
 /** Each locked package's versions by name, from keys such as `@scope/name@1.0.0(peer@2.0.0)`. */
-function lockedVersions(text) {
+function lockedVersions(lock) {
   const versions = new Map();
-  for (const key of Object.keys(parse(text)?.packages ?? {})) {
+  for (const key of Object.keys(lock.packages ?? {})) {
     const [name, version] = [key.slice(0, key.indexOf("@", 1)), key.slice(key.indexOf("@", 1) + 1)];
     versions.set(name, [...(versions.get(name) ?? []), version]);
   }
   return new Map([...versions].map(([name, all]) => [name, all.toSorted().join(" ")]));
+}
+
+/**
+ * Every package, with its version, that `importer` gets with its dependency `name`. An entry names the
+ * version alone, or the whole key when the dependency is an alias of another package.
+ */
+function resolutionOf({ importers = {}, snapshots = {} }, importer, name) {
+  const keyOf = (each, version) =>
+    Object.hasOwn(snapshots, `${each}@${version}`) ? `${each}@${version}` : version;
+  const { dependencies, devDependencies, optionalDependencies } = importers[importer] ?? {};
+  const own = { ...dependencies, ...devDependencies, ...optionalDependencies }[name];
+  const found = new Set(own === undefined ? [] : [keyOf(name, own.version)]);
+  for (const key of found) {
+    const next = { ...snapshots[key]?.dependencies, ...snapshots[key]?.optionalDependencies };
+    for (const [each, version] of Object.entries(next)) found.add(keyOf(each, version));
+  }
+  return [...found].toSorted().join(" ");
 }
 
 /**
@@ -43,7 +60,8 @@ export function compareTrees(repositoryRoot, before, after) {
   );
   const textIn = memo((tree) => memo((path) => git("show", `${tree}:${path}`)));
   const text = (tree, path) => (paths(tree).has(path) ? textIn(tree)(path) : null);
-  const locked = memo((tree) => lockedVersions(text(tree, LOCKFILE) ?? ""));
+  const lock = memo((tree) => parse(text(tree, LOCKFILE) ?? "") ?? {});
+  const locked = memo((tree) => lockedVersions(lock(tree)));
   const comesOrGoes = [...changes].filter(([, kind]) => kind === "A" || kind === "D");
   return {
     changed: [...changes.keys()],
@@ -86,5 +104,9 @@ export function compareTrees(repositoryRoot, before, after) {
     /** Whether the lockfile names other versions of a package. */
     packageChanged: (name) =>
       changes.has(LOCKFILE) && locked(before).get(name) !== locked(after).get(name),
+    /** Whether `importer` gets another version with its dependency `name`, or of what that needs. */
+    resolutionChanged: (importer, name) =>
+      changes.has(LOCKFILE) &&
+      resolutionOf(lock(before), importer, name) !== resolutionOf(lock(after), importer, name),
   };
 }

@@ -7,6 +7,7 @@
 - Amended by: [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (`lervo terminal status` with no exact entry inspects from the readings a lint keeps)
 - Amended by: [ADR-1165](1165-name-the-moment-a-recorded-knowledge-lifecycle-describes.md) (an exact match also compares HEAD and what a scan reads outside the revision)
 - Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (an exact match compares the recorded judgments, and no supplemental sources)
+- Amended by: [ADR-1191](../../knowledge/maintenance/preparation/following/1191-keep-an-inspections-answer-while-only-code-changes.md) (a match may differ in the bytes of code files, and the entry names some of them)
 
 ## Context
 

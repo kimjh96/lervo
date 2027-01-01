@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { execFile } from "@lervo/bounded-process";
-import { sha256 } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import {
   SettledAnswersUnreadError,
   settledFreshnessAnswers,
@@ -16,12 +16,28 @@ const execute = promisify(execFile);
  * The settled answers whose files the working tree still holds as they were. It rejects with
  * `SettledAnswersUnreadError` when the answers, or what Git says of the working tree, went unread.
  * Read-set checks affect reuse, never the retained canonical receipt or the owner's working tree.
+ * `workingTree` is another checkout of the repository when that one is asked about.
  */
-export async function workingFreshnessAnswers(root: string): Promise<SettledFreshnessAnswer[]> {
+export async function workingFreshnessAnswers(
+  root: string,
+  workingTree = root,
+): Promise<SettledFreshnessAnswer[]> {
   const records = await settledFreshnessAnswers(root);
-  return heldByWorkingTree(root, records).catch((error: unknown) => {
+  return heldByWorkingTree(workingTree, records).catch((error: unknown) => {
     throw new SettledAnswersUnreadError(error);
   });
+}
+
+/**
+ * Names which settled answers `workingFreshnessAnswers` gives. An edit of a file that an answer
+ * rests on, code included, takes the answer away, and putting the text back returns it.
+ */
+export async function workingFreshnessAnswersDigest(
+  root: string,
+  workingTree = root,
+): Promise<string> {
+  const answers = await workingFreshnessAnswers(root, workingTree);
+  return sha256(canonicalJson(answers.map(({ receiptHash }) => receiptHash)));
 }
 
 async function heldByWorkingTree(

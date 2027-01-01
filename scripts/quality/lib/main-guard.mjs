@@ -1,5 +1,6 @@
+import { CONSEQUENT_JOBS } from "./ci-consequent-jobs.mjs";
 import { validTestFile } from "./ci-test-selection.mjs";
-import { CI_TEST_SHARD_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
+import { CI_TEST_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 import { validSearch } from "./main-guard-search.mjs";
 
 /**
@@ -43,8 +44,6 @@ export function parseMainRed(text) {
   };
 }
 
-/** Jobs whose failure follows from another job's: the aggregate and the observe-only shadow. */
-const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
 /**
  * Steps that check committed CLI release metadata, which stays `exact` until the tag exists. The
  * release completion check is not one of them: a missing intent is a real break.
@@ -155,9 +154,14 @@ function mark({
   runId,
   now,
 }) {
-  // Without failing files, or with a failure outside the tests, the files cannot stand for the
-  // break, so a pull request on this base runs the full suite.
-  const selectFull = (marker?.selectFull ?? false) || kind !== "tests" || failedFiles.length === 0;
+  const failures = mergedFailures(marker, failedJobs, failedFiles);
+  // Without failing files, with more than the marker names, or with a failure outside the tests, the
+  // files cannot stand for the break, so a pull request on this base runs the full suite.
+  const selectFull =
+    (marker?.selectFull ?? false) ||
+    kind !== "tests" ||
+    failedFiles.length === 0 ||
+    failures.failedFiles.length >= MAXIMUM_FILES;
   const cause =
     kind === "release_metadata"
       ? "release_metadata"
@@ -166,7 +170,7 @@ function mark({
         : selectionMiss
           ? "selection_miss"
           : "combined";
-  const bounded = { ...mergedFailures(marker, failedJobs, failedFiles), selectFull };
+  const bounded = { ...failures, selectFull };
   // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
   if (marker !== null && containsRed)
     return {

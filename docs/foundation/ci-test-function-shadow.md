@@ -5,7 +5,7 @@ As of: 2027-01-01
 
 This page specifies step 3 of [ADR-1183](../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md): a record of the functions each CI test file runs, and the marks that say what proofs by functions would have done with each failed test. [ADR-1202](../decisions/operations/services/merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md) holds the rules of the marks. The [roadmap](../roadmap/operations/test-and-merge-flow.md) holds the condition that ends the step.
 
-**Nothing here chooses, skips, or judges a test.** No check, landing, or release waits for it or reads it.
+**Nothing here chooses, skips, or judges a test.** No check, landing, or release waits for it. The [choice by proofs](ci-test-proof-choice.md) reads the records. It only reports until its switch is on, and every run it decides for then records too.
 
 ## The function record
 
@@ -43,19 +43,20 @@ The ledger gains two fields for each file. `failures` holds, for at most 32 fail
 
 `scripts/quality/lib/ci-proof-comparison.mjs` compares a passed file's record with another tree. Each difference has a reason; no reason means that the proof holds.
 
-| Reason                                             | The other tree                                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, or the recorder. This ends every proof.                        |
-| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                  |
-| `test_file_changed`                                | Changes the test file                                                                                              |
-| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                              |
-| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                        |
-| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                             |
-| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                     |
-| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                               |
-| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                               |
-| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                |
-| `unseen_input`                                     | Changes a package that the test used, and the ledger says that an input stayed unseen. For Git, any change counts. |
+| Reason                                             | The other tree                                                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, or the recorder. This ends every proof.                                         |
+| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                                   |
+| `build_changed`                                    | Changes a script, compiler, or bundler that the `build` scripts of the workspace run. This ends every proof that used a built file. |
+| `test_file_changed`                                | Changes the test file                                                                                                               |
+| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                                               |
+| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                                         |
+| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                                              |
+| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                                      |
+| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                                                |
+| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                                                |
+| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                                 |
+| `unseen_input`                                     | Changes a package that the test used, and the ledger says that an input stayed unseen. For Git, any change counts.                  |
 
 Functions are told apart in the text that esbuild hands Vitest, without types and comments. A function without a name belongs to the named one around it.
 
@@ -65,7 +66,7 @@ Functions are told apart in the text that esbuild hands Vitest, without types an
 
 1. **Find.** It lists the ended Code quality runs of four days, and reads each failed one that no sweep has read. Each failed test file becomes an entry with the passes that could have been its proof.
 2. **Run again.** Each tree gets a job: install, build, and the files three times, recorded. At most 16 trees run in a sweep, two at a time. A tree whose job left nothing is asked for once more.
-3. **Mark.** Each pass is compared with the failed tree, and each failure gets its verdict. The newest two recorded whole runs of `main` are compared too: both passed, so each file marked there is a false mark.
+3. **Mark.** `scripts/quality/lib/ci-proof-marks.mjs` compares each pass with the failed tree, and each failure gets its verdict. The newest two recorded whole runs of `main` are compared too: both passed, so each file marked there is a false mark.
 
 A failure that would have been skipped and has no known repair is no miss, because nothing shows that the change caused it. It did fail three times of three, or its tree could not be run three times. The report counts such failures apart and names each with its verdict or reason. A person reads them before step 4 opens.
 
