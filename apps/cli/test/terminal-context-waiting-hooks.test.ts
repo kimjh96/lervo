@@ -27,6 +27,8 @@ const EVENTS: Readonly<Record<TerminalContextRequest["kind"], string>> = {
   prompt: "UserPromptSubmit",
   stop: "Stop",
   tool: "PreToolUse",
+  tool_end: "PostToolUse",
+  tool_failure: "PostToolUseFailure",
   batch: "PostToolBatch",
 };
 
@@ -126,7 +128,7 @@ it("declines a prompt as busy once its wait is over, before the launcher gives u
   expect(declined).toHaveBeenCalledOnce();
 });
 
-it.each(["tool", "batch", "stop"] as const)(
+it.each(["tool", "tool_end", "tool_failure", "batch", "stop"] as const)(
   "keeps a %s hook waiting until the slot is free",
   async (kind) => {
     const { send, end, ran, declined } = await serving();
