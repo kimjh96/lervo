@@ -643,13 +643,18 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
     });
   });
 
-  it("throws a failure of the kept rows alone as itself", async () => {
+  it.each([
+    ["results", "verification_units"],
+    ["events", "member_units"],
+  ])("throws a failure of the kept rows of %s alone as itself", async (_, table) => {
     const store = new Store();
     store.completed(0);
+    store.executed();
     await answersAsCollected(store);
-    edit(`CREATE TRIGGER refuse BEFORE INSERT ON verification_units
+    edit(`CREATE TRIGGER refuse BEFORE INSERT ON ${table}
             BEGIN SELECT RAISE(ABORT, 'the row is refused'); END;`);
     store.completed(1);
+    store.executed();
     await expect(asIndexed(store, nothing)).rejects.toThrow("the row is refused");
   });
 

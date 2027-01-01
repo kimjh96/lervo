@@ -1,3 +1,4 @@
+import type { EventEnvelope } from "@lervo/schemas";
 import type { EventStore } from "@lervo/storage-contract";
 
 import { executionEvidenceFailure, MAX_EVENT_BYTES } from "./execution-event-evidence.js";
@@ -65,23 +66,34 @@ function heldByExecutionEvents(input: {
   now: Date | undefined;
 }): CitedUnits | "window_does_not_hold" {
   const bounds = executionPagesBounds(input.project.limits);
+  const head = windowThroughHead(input, bounds);
+  if (head === null) return { versionIds: new Set(), unitIds: new Set() };
+  // Outside the reads above: a row that cannot be written says nothing of the evidence.
+  return heldByCarriedWindow({
+    root: input.root,
+    projectId: input.project.projectId,
+    head,
+    bounds,
+    asked: input.asked,
+  });
+}
+
+/** The latest event, once the carried window was brought through it; null for an empty store. */
+function windowThroughHead(
+  input: Pick<Parameters<typeof heldByExecutionEvents>[0], "root" | "events" | "now">,
+  bounds: ReturnType<typeof executionPagesBounds>,
+): EventEnvelope | null {
   try {
     const head = input.events.latest();
-    if (head === null) return { versionIds: new Set(), unitIds: new Set() };
-    advanceVerifiedExecutionWindow({
-      events: input.events,
-      head,
-      ...bounds,
-      anchorRoot: input.root,
-      ...(input.now === undefined ? {} : { now: input.now }),
-    });
-    return heldByCarriedWindow({
-      root: input.root,
-      projectId: input.project.projectId,
-      head,
-      bounds,
-      asked: input.asked,
-    });
+    if (head !== null)
+      advanceVerifiedExecutionWindow({
+        events: input.events,
+        head,
+        ...bounds,
+        anchorRoot: input.root,
+        ...(input.now === undefined ? {} : { now: input.now }),
+      });
+    return head;
   } catch {
     // As `collectExecutionEventSourcePages` reports every failure of the same reads.
     return executionEvidenceFailure();
