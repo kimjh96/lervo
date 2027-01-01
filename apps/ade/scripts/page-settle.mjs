@@ -21,13 +21,14 @@ const CHANGING_WITHIN_MS = 1500;
  *
  * `__holdTimers` keeps the timers that come due from running until the function it answers is
  * called, which runs them in the order they came due. A scene whose reader moves by painted frames
- * holds them, so that a slow machine cannot run a timer before the moment the scene is about.
+ * holds them, so that a slow machine cannot run a timer before the moment the scene is about. Given
+ * `over`, it holds only those set for later than that many ms, and the others run on time.
  */
 export function watchTimers(page) {
   return page.addInitScript(() => {
     const due = new Map();
     const held = new Map();
-    let holding = false;
+    let holding = Infinity;
     const set = globalThis.setTimeout;
     const clear = globalThis.clearTimeout;
     globalThis.setTimeout = (run, delay = 0, ...rest) => {
@@ -37,7 +38,7 @@ export function watchTimers(page) {
         run(...rest);
       };
       const id = set(() => {
-        if (holding) held.set(id, fire);
+        if (Number(delay) > holding) held.set(id, fire);
         else fire();
       }, delay);
       due.set(id, performance.now() + Number(delay));
@@ -48,10 +49,10 @@ export function watchTimers(page) {
       held.delete(id);
       clear(id);
     };
-    globalThis.__holdTimers = () => {
-      holding = true;
+    globalThis.__holdTimers = (over = -1) => {
+      holding = over;
       return () => {
-        holding = false;
+        holding = Infinity;
         for (const [id, fire] of held) {
           held.delete(id);
           fire();

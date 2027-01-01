@@ -6,6 +6,8 @@
 /* global document, Element, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { FADE_FRAMES, frameFades } from "./framed-fade.mjs";
+
 /** How many messages the conversations hold: past the view, and more than land at once. */
 const LONG = 60;
 /** How much of the new view shows as the first thing reaches it, and how often a busy one hears more. */
@@ -17,12 +19,8 @@ const FOLLOWED_MS = 900;
 const GIVEN_UP_MS = 8_000;
 /** How far a thing may stand from its place, in px: a layout's own error. */
 const SAME_PX = 0.05;
-/**
- * How many frames of a fade are read at least, and how many changes are made for one that has them. A
- * runner without a graphics device builds what draws the first change as it fades, and drew fewer.
- */
-const FADE_FRAMES = 3;
-const TAKES = 3;
+/** The frames of a fade that show some of the view: all but the first, which shows none of it. */
+const SHOWN_FRAMES = FADE_FRAMES - 1;
 /** How far the rows go up at least for what opens after the fade. */
 const OPENS_PX = 10;
 
@@ -30,16 +28,18 @@ const OPENS_PX = 10;
  * Changes to another conversation, tells it each of `told` once a part of it shows, and reads, after
  * each frame it shows in, how much of it shows and where its last row of before, the status line, and
  * the reply card stand. With `unseen`, all of it is told as soon as the view holds rows, before any
- * of it shows.
+ * of it shows. The fade goes on by the frames read (`framed-fade.mjs`).
  */
-const follow = (page, theme, told, unseen = false, take = 1) =>
-  page.evaluate(
-    async ([mode, things, count, shown, every, watched, patience, unseen, before, after]) => {
+async function follow(page, theme, told, unseen = false) {
+  await frameFades(page);
+  return page.evaluate(
+    async ([mode, things, count, shown, every, watched, patience, unseen]) => {
       const driver = globalThis.__mainArea;
       const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-      driver.changeToTold(before, mode, count);
+      driver.changeToTold("before", mode, count);
       await wait(watched);
+      globalThis.__fades.hold();
       const frames = [];
       const arriving = () =>
         [...document.querySelectorAll("main [data-views] > *")].find(
@@ -66,11 +66,11 @@ const follow = (page, theme, told, unseen = false, take = 1) =>
         if (view === left || !view?.querySelector('[role="log"] [data-index]')) return;
         rowsCame.disconnect();
         toldUnseen = getComputedStyle(view).opacity === "0" || view.hasAttribute("data-waits");
-        for (; next < things.length; next += 1) driver.tell(after, count, things[next], next + 1);
+        for (; next < things.length; next += 1) driver.tell("after", count, things[next], next + 1);
       });
       if (unseen)
         rowsCame.observe(document.querySelector("main"), { childList: true, subtree: true });
-      driver.changeToTold(after, mode, count);
+      driver.changeToTold("after", mode, count);
       while (ended === null || performance.now() - ended < watched) {
         const now = performance.now();
         if (now - start > patience) break;
@@ -84,7 +84,7 @@ const follow = (page, theme, told, unseen = false, take = 1) =>
           opacity *=
             getComputedStyle(box).visibility === "hidden" ? 0 : getComputedStyle(box).opacity;
         if (opacity > shown && next < things.length && now >= due) {
-          driver.tell(after, count, things[next], next + 1);
+          driver.tell("after", count, things[next], next + 1);
           next += 1;
           due = now + every;
         }
@@ -107,29 +107,17 @@ const follow = (page, theme, told, unseen = false, take = 1) =>
           });
           if (ended === null && !view.hasAttribute("data-enter")) ended = now;
         }
+        globalThis.__fades.next();
         await frame();
       }
       Element.prototype.scrollBy = scrollBy;
       return frames;
     },
-    [
-      ...[theme, told, LONG, SHOWN, BUSY_MS, FOLLOWED_MS, GIVEN_UP_MS, unseen],
-      ...[`before${take}`, `after${take}`],
-    ],
+    [theme, told, LONG, SHOWN, BUSY_MS, FOLLOWED_MS, GIVEN_UP_MS, unseen],
   );
+}
 
 const fadingOf = (frames) => frames.filter((frame) => frame.fades);
-
-/** Follows a change whose fade was drawn in frames enough to read, between two other conversations each. */
-async function followDrawn(page, theme, told, unseen = false) {
-  const drawn = [];
-  for (let take = 1; take <= TAKES; take += 1) {
-    const frames = await follow(page, theme, told, unseen, take);
-    drawn.push(fadingOf(frames).length);
-    if (drawn.at(-1) >= FADE_FRAMES) return frames;
-  }
-  return assert.fail(`${told[0]}, ${theme}: the fades were drawn in ${drawn.join(", ")} frames`);
-}
 
 const went = (frames, part) => {
   const places = frames.map((frame) => frame[part]);
@@ -139,6 +127,10 @@ const went = (frames, part) => {
 /** Nothing the new view shows moves or changes height while it fades in. */
 function assertStill(frames, scene) {
   const fading = fadingOf(frames);
+  assert.ok(
+    fading.length >= SHOWN_FRAMES,
+    `${scene}: the fade was read in ${fading.length} of its ${SHOWN_FRAMES} frames`,
+  );
   for (const part of ["row", "height", "card"])
     assert.ok(
       went(fading, part) <= SAME_PX,
@@ -172,7 +164,7 @@ export const crossingArrivalsChecks = (theme) => [
   ...SCENES.map(([what, told]) => [
     `${what} that comes as a conversation fades in waits for the fade's end, in ${theme}`,
     async (page) => {
-      const frames = await followDrawn(page, theme, told);
+      const frames = await follow(page, theme, told);
       const scene = `${what}, ${theme}`;
       assert.ok(
         frames.some((frame) => frame.fades && frame.told > 0),
@@ -187,7 +179,7 @@ export const crossingArrivalsChecks = (theme) => [
   ...["row", "question"].map((told) => [
     `a ${told} that comes just before a conversation fades in lies in its place, in ${theme}`,
     async (page) => {
-      const frames = await followDrawn(page, theme, [told], true);
+      const frames = await follow(page, theme, [told], true);
       const scene = `a ${told} before the fade, ${theme}`;
       assert.ok(frames[0]?.toldUnseen, `${scene}: the conversation showed before it was told`);
       assertStill(frames, scene);
