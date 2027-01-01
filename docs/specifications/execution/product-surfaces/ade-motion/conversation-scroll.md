@@ -644,9 +644,9 @@ Stops in true glides, a refresh counted as with rows when the page put some in u
 | Difference in points (95% range)  | 0.32 (-0.57 to 1.13)          | 0.37 (-0.05 to 0.77) |
 | The same at 16 px a frame or less | 0.25 (-2.61 to 5.23)          | 0.39 (0.00 to 0.85)  |
 
-In the copies rows that are put in add less than one point, also as the glide dies down, and a glide without them stops at well under 3%. That is the bar of pli_60caf0c9. The owner's scrolls are too few to say so by themselves, least of all at 16 px or less, where 54 refreshes had rows.
+In the copies rows that are put in add less than one point, also as the glide dies down, and a glide without them stops at 0.6% of its refreshes. This is what pli_60caf0c9 asks of a trial window. It does not judge the installed app. The owner's scrolls there are too few to tell, least of all at 16 px or less, where 54 refreshes had rows, so whether the installed app meets that bar is not known.
 
-**ADE 0.27.37 does not glide worse than 0.27.35.** In true glides over the same two conversations, six windows of each in turn, 0.27.35 stood at 21 of 3,716 refreshes (0.6%) and 0.27.37 at 19 of 4,355 (0.4%). They differ by -0.1 points (95% range by glide -0.5 to 0.2). The 2.6% and 4.8% told for them before came from the owner's record at 60 Hz, without leaving out what is no stop.
+**No worse glide was seen in ADE 0.27.37 than in 0.27.35.** In true glides of copies of both over the same two conversations, six windows of each in turn, 0.27.35 stood at 21 of 3,716 refreshes (0.6%) and 0.27.37 at 19 of 4,355 (0.4%). They differ by -0.1 points (95% range by glide -0.5 to 0.2). The 2.6% and 4.8% told for them before came from the owner's record at 60 Hz, without leaving out what is no stop.
 
 **What was tried against the stops and not kept.** Each took turns with its opposite at 120 Hz:
 
