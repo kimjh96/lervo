@@ -11,7 +11,7 @@ This page details how the knowledge resident judges an agent's memory entry agai
 - **Names.** The words of the text that name code: at least five characters, with an inner capital, an underscore, a dot, or a hyphen (`packages/repository-knowledge/src/agent-memory-ground.ts`).
 - **Files.** The entry's `scope.files` where it has them, else its `scope.paths` ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). A folder or a glob has no lines, so an entry on folders alone is asked about only for its work.
 - **Lines.** In each of those files, the lines that carry such a name and two on each side, trimmed.
-- **Work.** The records the entry names in its evidence or text, whole or by at least eight digits of the ID, and whether each is done or cancelled.
+- **Work.** The records the entry names in its evidence or text, whole or by at least eight digits of the ID, and whether each is done or cancelled. Each name is looked up once in a pass, by its key in the kept ledger (`packages/repository-knowledge-runtime/src/work-ledger-fold-reads.ts`), so the cost follows the names and not how many records there are. A start of an ID that two records share names neither.
 - **The branch.** The one work lands on, as `baseRef` in `packages/repository-knowledge-runtime/src/agent-memory-git.ts` reads it. A repository without one is not judged (`no_base`).
 
 An entry seen first is compared with the lines that branch held when its words were written (`writtenAt`, else `recordedAt`), so a hold or a rest in between hides no change. One recorded with other words or files is seen first again, and so is one whose files the resident just filled in.

@@ -27,6 +27,8 @@ export interface KeptMapRows<V> {
   linked(link: string, target: string): readonly string[];
   /** The keys whose value names a target at or after `from`, in the targets' string order. */
   linkedFrom(link: string, from: string): readonly string[];
+  /** The keys that begin with `prefix`. */
+  prefixed(prefix: string): readonly string[];
 }
 
 /**
@@ -54,6 +56,8 @@ export interface IndexedMap<V> extends ReadonlyMap<string, V> {
   linked(link: string, ...targets: string[]): [string, V][];
   /** The entries whose value names a target at or after `from` in a kept link, in the map's order. */
   linkedFrom(link: string, from: string): [string, V][];
+  /** The entries whose key begins with `prefix`, in the map's order. */
+  prefixed(prefix: string): [string, V][];
 }
 
 const GONE: unique symbol = Symbol("gone");
@@ -225,6 +229,17 @@ export class LayeredMap<V> implements IndexedMap<V> {
     );
   }
 
+  /** The entries whose key begins with `prefix`, in order; it reads the rows of those keys only. */
+  prefixed(prefix: string): [string, V][] {
+    const found: KeptRow<V>[] = [];
+    for (const key of this.base?.prefixed(prefix) ?? []) {
+      if (this.live.has(key)) continue;
+      const row = this.base!.get(key);
+      if (row !== undefined) found.push(row);
+    }
+    return this.withChanges(found, (_value, key) => key.startsWith(prefix));
+  }
+
   private linkedWhere(
     link: string,
     wanted: (target: string) => boolean,
@@ -277,9 +292,12 @@ export class LayeredMap<V> implements IndexedMap<V> {
     }
   }
 
-  private withChanges(found: KeptRow<V>[], holds: (value: V) => boolean): [string, V][] {
+  private withChanges(
+    found: KeptRow<V>[],
+    holds: (value: V, key: string) => boolean,
+  ): [string, V][] {
     for (const [key, { value, position }] of this.live)
-      if (value !== GONE && holds(value)) found.push({ key, value, position });
+      if (value !== GONE && holds(value, key)) found.push({ key, value, position });
     return found.toSorted((a, b) => a.position - b.position).map(({ key, value }) => [key, value]);
   }
 }
