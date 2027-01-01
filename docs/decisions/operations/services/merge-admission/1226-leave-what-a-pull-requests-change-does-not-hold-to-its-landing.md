@@ -46,5 +46,5 @@ Today the check leaves the dependents of a change to the landing (ADR-1159). ADR
 - `scripts/quality/test/ci-proof-choice.test.mjs`: the files left are unproven and not run; nothing is left without a landing or without units; a landing runs what the newer run of its head left; a run that leaves out any file is no run of every test.
 - `scripts/quality/test/ci-test-shards.test.mjs`: no shard runs a file that is left, and one the choice never saw runs.
 - `scripts/quality/test/ci-plan.test.mjs`: a landing follows a named branch, and not a landing, a release candidate, a revert, or an unnamed branch.
-- `scripts/quality/test/code-quality-workflow.test.mjs`: the job that chooses hears it from the plan.
+- `scripts/quality/test/code-quality-workflow.test.mjs` and `ci-proof-choose.test.mjs` beside it: the job that chooses hears it from the plan, and its command leaves files only when it hears "true".
 - **To measure:** the check and landing of real pull requests beside today's, with recording, before the switch goes on.

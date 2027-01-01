@@ -99,4 +99,4 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 - `scripts/quality/lib/ci-proof-build.mjs`: what makes the built files, for the comparison.
 - `scripts/quality/lib/ci-proof-admission.mjs`: which runs it decides for, and which record.
 - `scripts/quality/lib/ci-base-change-takeover.mjs`: whether a cancelled run had failed by itself. It passes over the jobs that only report.
-- Tests: `scripts/quality/test/ci-proof-admission.test.mjs`, `scripts/quality/test/ci-test-shards.test.mjs`, `scripts/quality/test/ci-proof-set.test.mjs`, `ci-proof-choice.test.mjs`, `ci-proof-build.test.mjs`, and `code-quality-workflow.test.mjs`.
+- Tests: `scripts/quality/test/ci-proof-choose.test.mjs` runs the command that chooses; `scripts/quality/test/ci-proof-admission.test.mjs`, `scripts/quality/test/ci-test-shards.test.mjs`, `scripts/quality/test/ci-proof-set.test.mjs`, `ci-proof-choice.test.mjs`, `ci-proof-build.test.mjs`, and `code-quality-workflow.test.mjs`.
