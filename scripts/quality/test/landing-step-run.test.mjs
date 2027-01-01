@@ -265,6 +265,11 @@ describe("the workflow of the landing step", () => {
         now: new Date(0),
       }).action;
     assert.equal(judge(steps.slice(-2)), "none");
+    // A call that never answers ends at the step's own limit, before the job's fails the job.
+    const limits = steps.slice(-2).map((step) => step["timeout-minutes"]);
+    assert.ok(
+      limits.reduce((sum, limit) => sum + limit) < quality.jobs.verification["timeout-minutes"],
+    );
     // Any other step of the job still marks `main`.
     assert.equal(judge([steps.find(({ id }) => id === "outcome")]), "mark");
   });
