@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint no longer reads every document's text)
 Amends: [ADR-1045](../cycle-observation/1045-keep-what-each-document-came-to-between-convergence-discoveries.md) (a command that runs once now keeps what it read of a document)
-Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a lifecycle inspection keeps and uses the facts and the stored relation web too, and its plans take titles from the facts)
+Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (a lifecycle inspection keeps and uses the facts and the stored relation web too, and its plans take titles from the facts), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the resident's document check stores its derivations; its other work keeps them in memory)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (the caches this one joins), [ADR-1069](../../documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (the refresh of the relation web)
 Work records: `pli_c0caea56`, `pli_26cda270`, `pli_3b0b2197`
 

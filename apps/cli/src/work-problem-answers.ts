@@ -52,7 +52,8 @@ export async function readProblemAnswers(
       break;
     }
     if (answered || result === null) continue;
-    const carried = (await landedBy(root, [result], approved)).landed.covering.get(result) ?? [];
+    const read = await landedBy(root, [{ commit: result, approved }]);
+    const carried = read.landed.covering.get(result) ?? [];
     landed.set(result, [...new Set([...(landed.get(result) ?? []), ...carried])]);
   }
   return { newer, landed: { covering: landed, before: new Map() } };

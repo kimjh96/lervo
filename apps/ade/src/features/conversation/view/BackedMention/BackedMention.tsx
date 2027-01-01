@@ -17,7 +17,12 @@ type Read = { readonly work: BackedWork } | { readonly failed: string } | null;
  * stands now, so nothing in it arrives after it opened. Escape, a press outside, leaving it, or
  * scrolling closes it, and focus goes back to the name.
  */
-export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
+export function BackedMention(props: {
+  name: string;
+  backed: BackedName;
+  read: BackedWorkReader;
+  quiet: boolean;
+}) {
   const intl = useIntl();
   const pill = useRef<HTMLSpanElement>(null);
   const described = useId();
@@ -69,6 +74,7 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
       <Mention
         ref={pill}
         tone="backed"
+        quiet={props.quiet}
         expanded={open}
         label={
           work === null

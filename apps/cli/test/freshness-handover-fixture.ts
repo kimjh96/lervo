@@ -14,6 +14,8 @@ interface HandedMiss {
   baseRevision?: string | undefined;
   /** The step the CLI named. The knowledge package names its own steps, which its tests cover. */
   failedStep?: string | undefined;
+  /** What a listing of a commit's paths said when it failed. */
+  failure?: string | undefined;
   checkoutDigest?: string | undefined;
 }
 
@@ -39,6 +41,7 @@ export function notingFreshnessHandover(knowledge: Knowledge): Knowledge {
             reasonCode: result.reasonCode,
             baseRevision: input.startRevision,
             failedStep: input.callerStep,
+            failure: "reasonCode" in input.stagedPaths ? input.stagedPaths.failure : undefined,
             checkoutDigest: knowledge.documentFreshnessCheckoutDigest(input.root),
           },
         });

@@ -26,6 +26,12 @@ pub fn identify(program: &str) -> Option<ProgramIdentity> {
     })
 }
 
+/// Whether a spawn of `program` finds a file it may run.
+#[cfg(target_os = "macos")]
+pub(crate) fn startable(program: &str) -> bool {
+    locate(program).is_some_and(|found| is_executable(&found))
+}
+
 fn locate(program: &str) -> Option<PathBuf> {
     if Path::new(program).components().count() > 1 {
         return Some(PathBuf::from(program));

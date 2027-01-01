@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:147b13d90c1a7cc445cc950bccf007042d7efe24a971af347a18e0bd0a5e4174",
+      "contentHash": "sha256:8e5d2884c281437e4d68f37167b932a3b57e1e0560c3296e754154bdd4494a6f",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are in concept-registry-holds (ADR-0713), and reading it in concept-registry-reading (ADR-1150). No independent policy or persistence is added.",
       "disposition": "cohesive"
@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:5f081d3961d2c15c912b3e9f4e279333833abf329dc6e59c67536a56415a5022",
+      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"

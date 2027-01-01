@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f422722ec763f040a3927d6a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Send the review of a normalized document only its source and its rewrite, and no longer the instructions and related documents, which were about 79% of its input."

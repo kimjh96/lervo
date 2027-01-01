@@ -8,6 +8,7 @@ This specification defines the core link: the protocol between the ADE session h
 ## Transport
 
 - The session host runs `lervo application serve --stdio` as its child on the first request. It starts the process again on the first request after the process exits.
+- On macOS the child runs at an application's priority, because the window waits on it, and what the child starts runs at a command's (`apps/ade/core-link/src/band.rs`, [ADR-1170](../../../decisions/execution/providers/resource-limits/1170-run-the-resident-process-of-the-app-as-an-application-on-macos.md)).
 - Requests travel on the child's standard input and responses on its standard output, one JSON message per line. Nothing else writes to the child's standard output. Its standard error goes to `core-stderr.log` in the session host's state directory, and the session host records each swap as `core.swapped` and each child's end as `core.exited` in its diagnostics log (session-host protocol, "Privacy and failure").
 - The link needs no socket or token: only the session host holds the child's pipes, and the child ends with the session host or when its input closes.
 - The `--lervo` option of `lervo-session-host serve` names the `lervo` executable. Without it, the session host looks for `lervo` on its `PATH`.

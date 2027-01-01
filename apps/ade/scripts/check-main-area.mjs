@@ -39,6 +39,7 @@ import { ownMessageChecks } from "./own-message-checks.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { sharedCardChecks } from "./shared-card-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
+import { viewWaitChecks } from "./view-wait-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 import { workingLineChecks } from "./working-line-checks.mjs";
 
@@ -289,6 +290,7 @@ const checks = Object.fromEntries([
     ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
     ...heldAnswerChecks(theme, (page) => show(page, ENDED, theme)),
     ...sharedCardChecks(theme),
+    ...viewWaitChecks(theme),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...workingLineChecks(theme, (page, ending) => show(page, ENDED, theme, ending)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
