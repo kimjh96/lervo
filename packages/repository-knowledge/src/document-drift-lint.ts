@@ -8,11 +8,13 @@ import {
   repositoryPathOracle,
   type RepositoryPathOracle,
 } from "./document-reference-lint.js";
+import { documentFreshnessAssessmentStatePath } from "./document-freshness-assessment-store.js";
 import type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
 } from "./document-staleness-state.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
@@ -30,6 +32,9 @@ import type {
 } from "./types.js";
 
 export type DocumentStalenessLintMode = DocumentStalenessObservationMode | "skip";
+
+/** The lint could not read which documents a review settled. */
+export const DOCUMENT_ANSWERS_UNREAD = "document_settled_answers_unreadable";
 
 const MAXIMUM_LISTED_CHANGED_PATHS = 5;
 
@@ -84,6 +89,17 @@ export function documentStalenessLintIssues(
   return issues;
 }
 
+/** Says that the staleness findings of this lint were judged without the settled answers. */
+function answersUnreadIssue(reason: string): KnowledgeLintIssue {
+  return {
+    code: DOCUMENT_ANSWERS_UNREAD,
+    severity: "warning",
+    path: documentFreshnessAssessmentStatePath,
+    reasons: [reason],
+    message: `The reviews that settled documents could not be read (${reason}), so a document one of them settles may be named stale here.`,
+  };
+}
+
 /**
  * Names what decides which references connect a document: everything `ignoredReferenceTargets` and
  * the oracle's `topLevel` answer from.
@@ -126,31 +142,42 @@ export async function lintDocumentDrift(input: {
 }> {
   const documents = currentMarkdownDocuments(input.scan, input.taxonomy, input.factsOf);
   const oracle = repositoryPathOracle(input.root, input.scan);
-  const issues = await lintDocumentReferences({ ...input, documents, oracle });
-  if (input.staleness === "skip")
+  const issues = await withProcessCostScope("references", () =>
+    lintDocumentReferences({ ...input, documents, oracle }),
+  );
+  const { staleness: mode } = input;
+  if (mode === "skip")
     return { issues, documentStaleness: undefined, unstoredPreparationCaches: [] };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
   const now = input.now ?? new Date();
-  const unconnected = await lintUnconnectedDocuments({ ...input, now });
+  const unconnected = await withProcessCostScope("connections", () =>
+    lintUnconnectedDocuments({ ...input, now }),
+  );
   issues.push(...unconnected.issues);
   const { recordRoots } = documentFreshnessPolicy(input.policy);
   const record = (path: string) => documentFreshnessRecord(path, recordRoots);
-  const report = await observeRepositoryDocumentStaleness({
-    root: input.root,
-    coverage: input.scan.coverage,
-    retentionDigest: scanRetentionDigest(input.scan),
-    mode: input.staleness,
-    documents: documents.map(({ source, facts }) => ({ path: source.path, facts })),
-    normalizationRecords: input.normalizationRecords,
-    ignored: ignoredReferenceTargets(input),
-    topLevel: oracle.topLevel,
-    connections: connectionsDigest(input, oracle),
-    git: input.stalenessGit,
-    now,
-  });
+  const { report, answersUnread } = await withProcessCostScope("staleness", () =>
+    observeRepositoryDocumentStaleness({
+      root: input.root,
+      coverage: input.scan.coverage,
+      retentionDigest: scanRetentionDigest(input.scan),
+      mode,
+      documents: documents.map(({ source, facts }) => ({ path: source.path, facts })),
+      normalizationRecords: input.normalizationRecords,
+      ignored: ignoredReferenceTargets(input),
+      topLevel: oracle.topLevel,
+      connections: connectionsDigest(input, oracle),
+      git: input.stalenessGit,
+      now,
+    }),
+  );
   const { stale: verificationDue, ...counts } = report.counts;
   return {
-    issues: [...issues, ...documentStalenessLintIssues(report, record)],
+    issues: [
+      ...issues,
+      ...(answersUnread === null ? [] : [answersUnreadIssue(answersUnread)]),
+      ...documentStalenessLintIssues(report, record),
+    ],
     unstoredPreparationCaches: unconnected.unstored,
     documentStaleness: {
       coverage: report.coverage,

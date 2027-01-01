@@ -44,6 +44,7 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 
   The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
 
+- An inspection whose staleness findings were judged without the settled freshness answers is not recorded (`pli_cbcbfd75ec4c7d91ada77984`). A store that is closed or damaged for a moment leaves the files as they were, so an entry from that moment would have stayed the present one and named documents that a review had settled. The command that asked still gets the findings, with the advisory `document_settled_answers_unreadable` first. A background recording ends as `not_recorded`, and its code names why the answers went unread.
 - A recorded time in the future tells no age, so the repository's entry counts as due. The attempt limits above still apply.
 - A materialization transaction in progress still makes the lifecycle `unavailable`.
 

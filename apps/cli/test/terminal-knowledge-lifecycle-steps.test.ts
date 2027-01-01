@@ -101,6 +101,7 @@ it("gives the facts and one set of derivations to each plan that reads documents
     status: "ready",
     current: true,
     ofOtherSources: false,
+    createdEntrypoints: [],
   });
   const documentFacts = () => null;
   const preparedConcepts = { concepts: [], contentHashes: new Map<string, string>() };
@@ -161,6 +162,7 @@ it("names the status of structural knowledge that is not current, and asks no br
       status,
       current: false,
       ofOtherSources: false,
+      createdEntrypoints: [],
     });
     const { issues } = await inspectStructuralLifecycle({
       root,

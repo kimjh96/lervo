@@ -95,6 +95,16 @@ async function startOwner(root: string, path: string, without?: string) {
     resolve(connection, "package.json"),
     await readFile(local("../../sqlite-connection/package.json")),
   );
+  // Of project storage the lease uses the directory watch alone, which imports only Node.
+  const storage = resolve(root, "node_modules/@lervo/project-storage");
+  await compile(
+    local("../../project-storage/src/directory-watch.ts"),
+    resolve(storage, "directory-watch.js"),
+  );
+  await writeFile(
+    resolve(storage, "package.json"),
+    JSON.stringify({ type: "module", exports: "./directory-watch.js" }),
+  );
   await writeFile(resolve(root, "package.json"), JSON.stringify({ type: "module" }));
   const entry = resolve(root, "owner.mjs");
   await writeFile(

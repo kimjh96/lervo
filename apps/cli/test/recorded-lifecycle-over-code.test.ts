@@ -266,7 +266,10 @@ it("is an earlier one after a document was written by a program that keeps it op
   }
 });
 
-it("stands for its exact files alone where a file of an earlier generation is broken", async () => {
+it.each<[string, (path: string) => Promise<unknown>]>([
+  ["went", (path) => rm(path)],
+  ["was edited", (path) => appendFile(path, "\n")],
+])("stands for its exact files alone where a file of an earlier generation %s", async (_, harm) => {
   const root = await repositoryWithKnowledge();
   await appendFile(resolve(root, "docs/guide.md"), "\nLater.\n");
   const { outputs } = JSON.parse(
@@ -275,7 +278,7 @@ it("stands for its exact files alone where a file of an earlier generation is br
       "utf8",
     ),
   ) as { outputs: { path: string }[] };
-  await rm(resolve(root, outputs.find(({ path }) => path.includes("/concepts/"))!.path));
+  await harm(resolve(root, outputs.find(({ path }) => path.includes("/concepts/"))!.path));
   await record(root);
   expect(await recorded(root)).toMatchObject({ taken: true });
   await appendFile(resolve(root, CODE), "// more\n");

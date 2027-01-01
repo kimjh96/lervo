@@ -4,6 +4,7 @@ import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-h
 import { laneOf } from "./questions";
 import { spokenByAgent } from "./room";
 import { isOneLine } from "./row-begins";
+import { rowOf, type WindowItem } from "./row-names";
 
 /** Which agent messages fold, and the line each folds behind. */
 export interface HeldWords {
@@ -11,22 +12,27 @@ export interface HeldWords {
   readonly lines: ReadonlyMap<string, number>;
   /** The line of each folded message, by item. */
   readonly lineOf: ReadonlyMap<string, string>;
+  /** The name of the row each line stands in, which it keeps as the session's index moves. */
+  readonly rows: ReadonlyMap<string, string>;
 }
 
 /** The line one message folds behind, and how many messages that line holds. */
 export interface HeldWord {
   readonly line: string;
+  /** The name of the row the line stands in. */
+  readonly row: string;
   readonly count: number;
 }
 
 /** The line `itemId` folds behind; undefined when the message shows. */
 export function heldWordOf(held: HeldWords, itemId: string): HeldWord | undefined {
   const line = held.lineOf.get(itemId);
-  return line === undefined ? undefined : { line, count: held.lines.get(line) ?? 1 };
+  if (line === undefined) return undefined;
+  return { line, row: held.rows.get(line) ?? line, count: held.lines.get(line) ?? 1 };
 }
 
 /** No words fold. */
-export const NONE_HELD: HeldWords = { lines: new Map(), lineOf: new Map() };
+export const NONE_HELD: HeldWords = { lines: new Map(), lineOf: new Map(), rows: new Map() };
 
 const notes = (item: ConversationItem, code: string): boolean =>
   item.kind === "lervo_notice" && item.code === code;
@@ -40,15 +46,13 @@ const notes = (item: ConversationItem, code: string): boolean =>
  *
  * The owner writing, or a message delivered to the session, ends the fold, since what follows
  * answers them. Another speaker between the words starts a new line, so a folded message always
- * follows its own speaker and leaves no name over nothing. `plain` names the messages the reader
- * already saw unfolded, which stay so when an earlier page brings the mark.
+ * follows its own speaker and leaves no name over nothing. `plain` names the rows of the messages the
+ * reader already saw unfolded, which stay so when an earlier page brings the mark.
  */
-export function heldWords(
-  items: readonly ConversationItem[],
-  plain: ReadonlySet<string>,
-): HeldWords {
+export function heldWords(items: readonly WindowItem[], plain: ReadonlySet<string>): HeldWords {
   const lines = new Map<string, number>();
   const lineOf = new Map<string, string>();
+  const rows = new Map<string, string>();
   // The sessions whose answer is held, each with the line its next words join, if any yet.
   const held = new Map<string, string | undefined>();
   // What each session said last, and the answers of its turn a hook held.
@@ -76,27 +80,25 @@ export function heldWords(
     last.set(lane, text);
     if (!held.has(lane)) continue;
     const folds = isOneLine(text) || answers.get(lane)?.has(text) === true;
-    if (!folds || plain.has(item.itemId)) {
+    if (!folds || plain.has(rowOf(item))) {
       held.set(lane, undefined);
       continue;
     }
     const line = held.get(lane) ?? item.itemId;
+    if (line === item.itemId) rows.set(line, rowOf(item));
     held.set(lane, line);
     lines.set(line, (lines.get(line) ?? 0) + 1);
     lineOf.set(item.itemId, line);
   }
-  return lines.size === 0 ? NONE_HELD : { lines, lineOf };
+  return lines.size === 0 ? NONE_HELD : { lines, lineOf, rows };
 }
 
-/** The agent messages of `items` that `held` does not fold. */
-export function shownPlain(
-  items: readonly ConversationItem[],
-  held: HeldWords,
-): ReadonlySet<string> {
+/** The rows of the agent messages of `items` that `held` does not fold. */
+export function shownPlain(items: readonly WindowItem[], held: HeldWords): ReadonlySet<string> {
   return new Set(
     items
       .filter((item) => item.kind === "agent_message" && !held.lineOf.has(item.itemId))
-      .map((item) => item.itemId),
+      .map(rowOf),
   );
 }
 

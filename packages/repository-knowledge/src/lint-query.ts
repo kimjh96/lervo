@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
-import { everyGeneratedOutputHolds, lintGeneratedOutputs } from "./generated-output-lint.js";
+import { lintGenerations } from "./generated-output-lint.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -33,9 +33,9 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
-import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
   generatedKnowledgePaths,
@@ -558,21 +558,23 @@ async function lintRepositoryOnce(
   await lintRepositoryLayout(root, issues, scan);
   const normalization =
     options.preparedNormalization ??
-    (await inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-      ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? {
-            preparedScan: scan,
-            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
-          }
-        : {}),
-      ...(options.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    }));
+    (await withProcessCostScope("normalization", async () =>
+      inspectConfiguredDocumentNormalization({
+        repositoryRoot: root,
+        ...(options.supplementalSources === undefined
+          ? {}
+          : { supplementalSources: options.supplementalSources }),
+        ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
+          ? {
+              preparedScan: scan,
+              ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+            }
+          : {}),
+        ...(options.allowTransactionPlanId === undefined
+          ? {}
+          : { allowTransactionPlanId: options.allowTransactionPlanId }),
+      }),
+    ));
   const rewrite = await inspectRepositoryDocumentRewriters({
     repositoryRoot: root,
     preparedNormalization: normalization,
@@ -602,26 +604,11 @@ async function lintRepositoryOnce(
       path: ".lervo/knowledge/policy.yaml",
       message: `Repository scan coverage is partial: ${scan.skippedForBudget.count} sources and ${scan.skippedForBudget.bytes} bytes skipped for budget (${scan.skippedForBudget.classes.join(", ")}).`,
     });
-  const publicationId = repositoryKnowledgePublicationSnapshotId(scan);
-  const currentManifest = manifests.find((stored) => stored.sourceSnapshotId === publicationId);
-  if (currentManifest === undefined) {
-    issues.push({
-      code: "materialization_stale",
-      severity: "warning",
-      path: ".lervo/knowledge",
-      message:
-        "No generation materializes the current source snapshot. Inspect the knowledge refresh plan.",
-    });
-  } else {
-    await lintGeneratedOutputs({ root, policy, outputs: currentManifest.outputs, issues });
-  }
-  const generatedOutputsHold =
-    options.asksGeneratedOutputs === true
-      ? await everyGeneratedOutputHolds({
-          ...{ root, policy, manifests },
-          knownHashes: options.preparedConcepts?.contentHashes,
-        })
-      : undefined;
+  const { materialized, generatedOutputsHold } = await lintGenerations({
+    ...{ root, policy, scan, manifests, issues },
+    asksEveryGeneration: options.asksGeneratedOutputs === true,
+    knownHashes: options.preparedConcepts?.contentHashes,
+  });
   const drift = await lintDocumentDrift({
     root,
     scan,
@@ -640,14 +627,16 @@ async function lintRepositoryOnce(
   });
   issues.push(...drift.issues);
   const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
-  const checkedConcepts = await lintStoredKnowledge({
-    root,
-    scan,
-    materialized: currentManifest !== undefined,
-    issues,
-    evidence: options.evidence,
-    preparedConcepts: options.preparedConcepts,
-  });
+  const checkedConcepts = await withProcessCostScope("stored_knowledge", () =>
+    lintStoredKnowledge({
+      root,
+      scan,
+      materialized,
+      issues,
+      evidence: options.evidence,
+      preparedConcepts: options.preparedConcepts,
+    }),
+  );
   return {
     schemaVersion: 1,
     repositoryRoot: root,

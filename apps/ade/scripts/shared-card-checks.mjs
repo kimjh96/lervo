@@ -14,8 +14,11 @@ import assert from "node:assert/strict";
 
 import { settle } from "./page-settle.mjs";
 
-/** When the rows land after the change: in its first frames, midway, and after it has ended. */
-const LANDS_MS = [0, 16, 80, 400];
+/**
+ * When the rows land after the change: in its first frames, and well before the wait is named, from
+ * when on the card leaves with the old conversation (`view-wait-checks.mjs`).
+ */
+const LANDS_MS = [0, 16, 80, 200];
 /** Past a change of views and an opening of glass that starts as late as the rows land. */
 const FOLLOWED_MS = 900;
 /** The fill of a card whose glass is not open; the page draws glass opaque, so it has no blur. */

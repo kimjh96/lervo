@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8c350f7d0b91840c1983ba41"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When Lervo opens, the agents and conversations in the sidebar appear together where they stay, instead of the agents pushing the conversations down. Lervo waits up to 1.3 seconds for them, so its logo can show up to 0.8 seconds longer."

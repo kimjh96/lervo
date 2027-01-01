@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path";
 import { canonicalJson, sha256 } from "./integrity.js";
 import {
+  documentFreshnessDependencyDigest,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessQuestion,
@@ -44,14 +45,18 @@ const question = (value: DocumentFreshnessQuestion | null): boolean =>
       typeof item.target === "string" &&
       (item.via === null || typeof item.via === "string"),
   );
-interface Record {
+/** One settled answer and the hash of its receipt. */
+export interface SettledFreshnessAnswer {
   receiptHash: string;
   assessment: DocumentFreshnessAssessmentV1;
 }
 
-/** Whether the record's fields hold and its receipt's hash is that of the answer's bytes. */
-function wellFormedRecord(item: unknown): item is Record {
-  const record = item as Partial<Record> | null;
+/**
+ * Whether the record's fields hold, its dependency digest is that of its own dependency, and its
+ * receipt's hash is that of the answer's bytes.
+ */
+function wellFormedRecord(item: unknown): item is SettledFreshnessAnswer {
+  const record = item as Partial<SettledFreshnessAnswer> | null;
   const a = record?.assessment;
   return (
     typeof record?.receiptHash === "string" &&
@@ -97,27 +102,54 @@ function wellFormedRecord(item: unknown): item is Record {
     Array.isArray(a.dependency.evidence) &&
     a.dependency.evidence.length <= MAXIMUM_CITED_EVIDENCE &&
     a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
+    a.dependencyDigest === documentFreshnessDependencyDigest(a.dependency) &&
     sha256(canonicalJson(a)) === record.receiptHash
   );
 }
 
-/** The kept records whose own bytes hold, before their history proves them; null when unreadable. */
-async function keptRecords(root: string): Promise<Record[] | null> {
-  let value: { schemaVersion?: unknown; records?: unknown };
+/**
+ * The settled answers, or whether their files still hold what they were given for, could not be
+ * read. That is not the same as no answer (ADR-1117); `reason` is the code of why.
+ */
+export class SettledAnswersUnreadError extends Error {
+  override readonly name = "SettledAnswersUnreadError";
+  readonly code = "settled_answers_unreadable";
+  readonly reason: string;
+  constructor(cause: unknown) {
+    super("The settled freshness answers could not be read.", { cause });
+    const { code, name } = (cause ?? {}) as { code?: unknown; name?: unknown };
+    const kind = typeof name === "string" ? name : typeof cause;
+    // A process that failed carries its exit status as a number, which alone names nothing.
+    this.reason =
+      typeof code === "string" ? code : typeof code === "number" ? `${kind}:${code}` : kind;
+  }
+}
+
+/** A file at the place of the kept answers that Lervo did not write, or not whole. */
+const notKeptAnswers = () =>
+  Object.assign(new Error("The file of settled answers has another form than Lervo writes."), {
+    code: "settled_answers_file_invalid",
+  });
+
+/** The kept records whose own bytes hold, before their history proves them. */
+async function keptRecords(root: string): Promise<SettledFreshnessAnswer[]> {
+  let text: string;
   try {
     const path = resolve(root, documentFreshnessAssessmentStatePath);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return null;
-    value = JSON.parse(await readFile(path, "utf8")) as typeof value;
+    if (!stat.isFile() || stat.size > MAXIMUM_BYTES) throw notKeptAnswers();
+    text = await readFile(path, "utf8");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
+  const value = JSON.parse(text) as { schemaVersion?: unknown; records?: unknown } | null;
   if (
-    value.schemaVersion !== KEPT_RECORDS_SCHEMA_VERSION ||
+    value?.schemaVersion !== KEPT_RECORDS_SCHEMA_VERSION ||
     !Array.isArray(value.records) ||
     value.records.length > MAXIMUM_KEPT_RECORDS
   )
-    return null;
+    throw notKeptAnswers();
   return value.records.filter(wellFormedRecord);
 }
 
@@ -128,7 +160,7 @@ async function keptRecords(root: string): Promise<Record[] | null> {
 export async function provenFreshnessAnswer(
   history: Pick<ProjectStorage, "events" | "artifacts">,
   receiptHash: string,
-): Promise<Record | null> {
+): Promise<SettledFreshnessAnswer | null> {
   const event = history.events.get(documentFreshnessAssessmentEventId(receiptHash));
   if (
     event?.type !== "document.freshness.assessment.recorded" ||
@@ -153,13 +185,16 @@ export async function provenFreshnessAnswer(
 }
 
 /** The kept records their recorded event and receipt prove. It rejects when either cannot be read. */
-async function provenRecords(root: string, records: readonly Record[]): Promise<Record[]> {
+async function provenRecords(
+  root: string,
+  records: readonly SettledFreshnessAnswer[],
+): Promise<SettledFreshnessAnswer[]> {
   if (records.length === 0) return [];
   // A view holds files only: the history of what ran in it is its checkout's.
   const history = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
   const storage = await openReadOnlyProjectStorage(history);
   try {
-    const verified: Record[] = [];
+    const verified: SettledFreshnessAnswer[] = [];
     for (const record of records) {
       const proven = await provenFreshnessAnswer(storage, record.receiptHash);
       if (proven !== null) verified.push(proven);
@@ -172,26 +207,34 @@ async function provenRecords(root: string, records: readonly Record[]): Promise<
 
 /**
  * The settled answers (ADR-0494): one bounded projection of hash-bound canonical receipts. An entry
- * nothing proves is left out. Null when the projection or its history could not be read, which is
- * not the same as no answer (ADR-1117).
+ * nothing proves is left out. It rejects with `SettledAnswersUnreadError` when the projection or
+ * its history could not be read.
  */
-export async function readSettledFreshnessAnswers(root: string): Promise<Record[] | null> {
+export async function settledFreshnessAnswers(root: string): Promise<SettledFreshnessAnswer[]> {
   try {
-    const records = await keptRecords(root);
-    return records === null ? null : await provenRecords(root, records);
-  } catch {
-    return null;
+    return await provenRecords(root, await keptRecords(root));
+  } catch (error) {
+    throw new SettledAnswersUnreadError(error);
   }
 }
 
+/** The settled answers, or null when they could not be read, for a caller that only needs to know that. */
+export async function readSettledFreshnessAnswers(
+  root: string,
+): Promise<SettledFreshnessAnswer[] | null> {
+  return settledFreshnessAnswers(root).catch(() => null);
+}
+
 /** The settled answers for a reader that asks or reports again without them: unread settles nothing. */
-export async function readDocumentFreshnessAssessments(root: string): Promise<Record[]> {
+export async function readDocumentFreshnessAssessments(
+  root: string,
+): Promise<SettledFreshnessAnswer[]> {
   return (await readSettledFreshnessAnswers(root)) ?? [];
 }
 
 /** ADR-1066: the removed code names an assessment of exactly these bytes answered. */
 export function answeredCodeNames(
-  records: readonly Record[],
+  records: readonly SettledFreshnessAnswer[],
   path: string,
   documentHash: string,
 ): string[] {
@@ -204,7 +247,7 @@ export function answeredCodeNames(
 
 /** ADR-1125: the questions the assessment of exactly these bytes answered, its own first. */
 export function answeredQuestions(
-  records: readonly Record[],
+  records: readonly SettledFreshnessAnswer[],
   path: string,
   documentHash: string,
 ): DocumentFreshnessQuestion[] {
@@ -220,12 +263,13 @@ export function answeredQuestions(
 
 export async function storeDocumentFreshnessAssessment(
   root: string,
-  record: Record,
+  record: SettledFreshnessAnswer,
 ): Promise<void> {
   if (sha256(canonicalJson(record.assessment)) !== record.receiptHash)
     throw new Error("Freshness assessment receipt is invalid.");
   // ADR-1117: answers whose history cannot be read now stay; a reader proves each one again.
-  const kept = (await readSettledFreshnessAnswers(root)) ?? (await keptRecords(root)) ?? [];
+  const kept =
+    (await readSettledFreshnessAnswers(root)) ?? (await keptRecords(root).catch(() => []));
   const records = kept.filter(
     (item) => item.assessment.documentPath !== record.assessment.documentPath,
   );

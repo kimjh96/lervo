@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { watch, type FSWatcher } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { watchDirectory } from "@lervo/project-storage";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 import { SupervisionProcessLock } from "./supervision-process-lock.js";
 
@@ -247,11 +248,8 @@ export class SQLiteSupervisionOwnerLeaseStore {
       this.subscriptions.delete(stop);
     };
     try {
-      watcher = watch(dirname(this.path), { persistent: false }, (_event, changed) => {
-        if (
-          changed !== null &&
-          ![filename, `${filename}-wal`, `${filename}-shm`].includes(changed.toString())
-        )
+      watcher = watchDirectory(dirname(this.path), {}, (_event, changed) => {
+        if (changed !== null && ![filename, `${filename}-wal`, `${filename}-shm`].includes(changed))
           return;
         if (timer !== undefined) return;
         timer = setTimeout(() => {

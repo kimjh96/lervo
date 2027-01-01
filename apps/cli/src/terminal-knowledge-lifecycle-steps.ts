@@ -5,6 +5,7 @@ import {
   createKnowledgeInstructionBootstrapPlan,
   createKnowledgeInstructionBridgePlan,
   createRepositoryLayoutMigrationPlan,
+  DOCUMENT_ANSWERS_UNREAD,
   documentDerivations,
   documentDriftAttentionIssues,
   documentNormalizationProcedure,
@@ -224,12 +225,15 @@ export async function inspectValidationLifecycle(input: {
     holdsUntil: string | null;
     /** Whether no other text of code could make a generation of the present sources be found broken. */
     generatedOutputsHold: boolean;
+    /** Why the drift was judged without the settled answers; null when they were read. */
+    answersUnread: string | null;
   }
 > {
   const lintIssues: LifecycleIssue[] = [];
   let advisories: LifecycleIssue[] = [];
   let holdsUntil: string | null = null;
   let generatedOutputsHold = false;
+  let answersUnread: string | null = null;
   let normalization: Awaited<ReturnType<typeof inspectConfiguredDocumentNormalization>> | undefined;
   let normalizationError: unknown;
   const documentFacts =
@@ -257,6 +261,8 @@ export async function inspectValidationLifecycle(input: {
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);
     // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
     advisories = documentDriftAttentionIssues(lint, TERMINAL_DRIFT_ATTENTION_ITEMS);
+    const unread = lint.issues.find(({ code }) => code === DOCUMENT_ANSWERS_UNREAD);
+    if (unread !== undefined) answersUnread = [unread.code, ...(unread.reasons ?? [])].join(": ");
     holdsUntil = lint.documentStaleness?.nextReviewDueAt ?? null;
     generatedOutputsHold = lint.generatedOutputsHold === true;
     if (lint.coverage !== "complete" || !lint.valid) {
@@ -312,5 +318,5 @@ export async function inspectValidationLifecycle(input: {
       }),
     );
   }
-  return { issues: lintIssues, advisories, holdsUntil, generatedOutputsHold };
+  return { issues: lintIssues, advisories, holdsUntil, generatedOutputsHold, answersUnread };
 }

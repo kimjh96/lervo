@@ -249,23 +249,25 @@ async function inspectAndRecord(
     (error: unknown) => ({ reading: undefined, unread: notRecorded(error) }),
   );
   const preparedScan = reading?.scan;
-  const [structuralIssues, { holdsUntil, generatedOutputsHold, ...validationIssues }] =
-    await inspectionHistory(input, (stalenessGit) => {
-      const documentFacts = reading?.documentFacts;
-      const preparedConcepts = reading?.preparedConcepts;
-      const inspected = { root, preparedScan, preparedConcepts };
-      return Promise.all([
-        inspectStructuralLifecycle({
-          ...inspected,
-          documentFacts,
-          generations: reading?.generations,
-        }),
-        inspectValidationLifecycle({
-          ...inspected,
-          ...{ stalenessGit, documentFacts, keepReadings },
-        }),
-      ]);
-    });
+  const [
+    structuralIssues,
+    { holdsUntil, generatedOutputsHold, answersUnread, ...validationIssues },
+  ] = await inspectionHistory(input, (stalenessGit) => {
+    const documentFacts = reading?.documentFacts;
+    const preparedConcepts = reading?.preparedConcepts;
+    const inspected = { root, preparedScan, preparedConcepts };
+    return Promise.all([
+      inspectStructuralLifecycle({
+        ...inspected,
+        documentFacts,
+        generations: reading?.generations,
+      }),
+      inspectValidationLifecycle({
+        ...inspected,
+        ...{ stalenessGit, documentFacts, keepReadings },
+      }),
+    ]);
+  });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
@@ -282,6 +284,8 @@ async function inspectAndRecord(
     recording =
       unread ??
       unfinishedStep(issues) ??
+      // Without them the drift may name documents a review settled, so the next one asks again.
+      (answersUnread === null ? null : { status: "not_recorded", code: answersUnread }) ??
       untold ??
       (await store({ ...recordedFor, ...entry, holdsUntil, apartFromCode }));
   return { entry, recording };
