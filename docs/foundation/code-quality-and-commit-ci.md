@@ -41,6 +41,8 @@ Each shard records a test input ledger ([ADR-0565](../decisions/operations/servi
 
 A run of every test on `main` also records the functions each test file ran, and a separate workflow marks every six hours what proofs by functions would have done with each failed test. Neither changes a check ([CI test function shadow](ci-test-function-shadow.md)).
 
+Another workflow compares the times of test files, of the suite, and of landings' jobs every six hours, and names what grew with the pull request that came with it ([Test and check times](ci-time-watch.md)).
+
 Distribution checks use the same build on explicit dispatch, daily audit, and every full run whose pass reaches `main`: main pushes that verify themselves, landings, release candidates, and reverts of the main guard, whether or not release intent waits ([ADR-1162](../decisions/operations/services/merge-admission/1162-verify-the-distribution-before-a-release-candidate-exists.md)). A pull request that a landing verifies again leaves them to the landing. They cover unsigned attestation, built CLI/Hub/Node, standalone distributions, packed CLI, isolated registry publication fixtures, and knowledge lint. Prepared feature pull requests and fallback release candidates receive these checks through their explicit dispatch. A `pull_request` run whose merge commit adds a pending intent runs its build and the tests it affects like any other ([ADR-0690](../decisions/release/packaging/0690-run-full-tests-on-pull-requests-that-carry-release-intent.md), as ADR-0725 amends it). Batched releases merge such pull requests unprepared, and their merge's main check runs the full suite before release preparation admits it.
 
 ## Source test package resolution
