@@ -351,18 +351,18 @@ describe("the jobs of landings", () => {
       const answer = jobSteps(slow, before);
       expect(answer.steps).toEqual([]);
       expect(answer.levels).toEqual(before);
-      expect(answer.paced).toEqual([{ family: "Lint", ratio: expect.closeTo(1.321, 2) }]);
+      expect(answer.slow).toEqual({ Lint: { ratio: expect.closeTo(1.321, 2), runs: 1 } });
     });
 
     it("are not named while only some of the newest runs had a slow machine", () => {
       const all = { Lint: 4, Types: 4, Layers: 4, Docs: 4 };
       const coming = jobSteps(runs(all, 25), { Lint: level(6.9, usual) });
-      expect(coming).toMatchObject({ steps: [], paced: [{ family: "Lint" }] });
+      expect(coming).toMatchObject({ steps: [], slow: { Lint: {} } });
     });
 
     it("are named when one step alone grew, also the one beside the longest", () => {
       const lint = jobSteps(runs({ Lint: 1.5 }), before);
-      expect(lint.paced).toEqual([]);
+      expect(lint.slow).toEqual({});
       expect(lint.steps).toMatchObject([{ family: "Lint", from: "c21", to: "c24" }]);
       expect(jobSteps(runs({ Types: 4 }), before).steps).toMatchObject([{ family: "Lint" }]);
     });
@@ -381,18 +381,18 @@ describe("the jobs of landings", () => {
         return [job("Lint", { took: steps.Lint + steps.Download, steps })];
       });
       const from = { Lint: level(5.5, { Lint: 5, Download: 0.4 }) };
-      expect(jobSteps(alone, from)).toMatchObject({ steps: [{ pace: null }], paced: [] });
+      expect(jobSteps(alone, from)).toMatchObject({ steps: [{ pace: null }], slow: {} });
     });
 
     it("are told by the middle one of their steps, whatever one of them did", () => {
       const slow = { Lint: 1.4, Types: 1.4, Layers: 1.4, Docs: 1.4 };
       expect(jobSteps(runs({ ...slow, Docs: 0.5 }), before)).toMatchObject({
         steps: [],
-        paced: [{ family: "Lint" }],
+        slow: { Lint: {} },
       });
       expect(jobSteps(runs({ Lint: 1.5, Docs: 3 }), before)).toMatchObject({
         steps: [{ pace: expect.closeTo(1.04, 2) }],
-        paced: [],
+        slow: {},
       });
     });
 
@@ -403,7 +403,7 @@ describe("the jobs of landings", () => {
           const steps = { Lint: 5 * pace, ...(had(id) ? { Types: pace } : {}) };
           return [job("Lint", { took: 6 * pace, steps })];
         });
-      const unpaced = { steps: [{ pace: null }], paced: [] };
+      const unpaced = { steps: [{ pace: null }], slow: {} };
       const known = { Lint: level(6, { Lint: 5, Types: 1 }) };
       expect(
         jobSteps(
@@ -418,13 +418,52 @@ describe("the jobs of landings", () => {
         ),
       ).toMatchObject(unpaced);
       const always = slow(() => true);
-      expect(jobSteps(always, known)).toMatchObject({ steps: [], paced: [{ family: "Lint" }] });
+      expect(jobSteps(always, known)).toMatchObject({ steps: [], slow: { Lint: {} } });
       expect(jobSteps(always, { Lint: level(6, { Lint: 5 }) })).toMatchObject(unpaced);
+    });
+
+    /** What is said of the job while it goes from run to run, and the state after the last. */
+    const over = (count, grown) => {
+      const said = [];
+      let [levels, slow] = [{}, {}];
+      for (let last = 1; last <= count; last += 1) {
+        const all = samples(last, (id) => {
+          const steps = {
+            Lint: 5 * machine(id) * grown(id),
+            Layers: 0.5 * machine(id) * grown(id),
+          };
+          return [job("Lint", { took: steps.Lint + steps.Layers, steps })];
+        });
+        const answer = jobSteps(all, levels, slow);
+        ({ levels, slow } = answer);
+        said.push(...answer.lasting.map(({ ratio }) => [last, ratio]));
+        expect(answer.steps).toEqual([]);
+      }
+      return { said, slow };
+    };
+
+    it("are named once when it stays so, and again when it grows on", () => {
+      expect(over(93, (id) => (id > 40 ? 1.5 : 1))).toMatchObject({
+        said: [],
+        slow: { Lint: { runs: 39 } },
+      });
+      const stays = over(170, (id) => (id > 40 ? 1.5 : 1));
+      expect(stays).toEqual({ said: [[94, expect.closeTo(1.5, 1)]], slow: {} });
+      const growing = over(300, (id) => 1.03 ** Math.max(0, (id - 40) / 10));
+      expect(growing.said.length).toBeGreaterThan(1);
+    });
+
+    it("are forgotten when the machines are fast again, and kept while the job does not run", () => {
+      const hours = over(120, (id) => (id > 40 && id < 70 ? 1.5 : 1));
+      expect(hours).toEqual({ said: [], slow: {} });
+      const other = samples(20, () => [job("Types", { took: 6 })]);
+      const kept = { Lint: { ratio: 1.3, runs: 7 } };
+      expect(jobSteps(other, {}, kept).slow).toEqual(kept);
     });
 
     it("never gain a faster pace from a step that got faster", () => {
       const faster = jobSteps(runs({ Types: 0.5, Layers: 0.5 }), { Lint: level(6.5, usual) });
-      expect(faster).toMatchObject({ steps: [], paced: [] });
+      expect(faster).toMatchObject({ steps: [], slow: {} });
     });
   });
 

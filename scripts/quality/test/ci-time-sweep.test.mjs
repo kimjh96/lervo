@@ -306,18 +306,24 @@ describe("the time watch (ADR-1224)", () => {
   it("says in each report that a job's machines are slower, and names nobody", async () => {
     runOnMain();
     const revision = history[0].revision;
-    const jobs = Array.from({ length: 51 }, (_, index) => {
+    const jobs = Array.from({ length: 120 }, (_, index) => {
       const pace = (1 + (index % 5) * 0.02) * (index < 30 ? 1 : 1.5);
       const steps = { Lint: 300_000 * pace, Layers: 10_000 * pace };
       return { id: index + 1, tookMs: steps.Lint + steps.Layers, steps, revision };
     });
     const told = expect.stringMatching(
-      /^ci_time_slow_machine: ESLint and Prettier takes longer, and its other steps take 1\.5\d times/u,
+      /^ci_time_slow_machine: ESLint and Prettier has taken longer in \d+ runs in a row, and its other steps take 1\.[45]\d times/u,
     );
     const first = await sweep(null, { jobs: jobs.slice(0, 50) });
     expect(first.findings).toEqual([]);
     expect(first.notes).toContainEqual(told);
-    expect((await sweep(first, { jobs })).notes).toEqual([told]);
+    const again = await sweep(first, { jobs: jobs.slice(0, 50) });
+    expect(again.notes).toEqual([told]);
+    const stayed = await sweep(again, { jobs });
+    expect(stayed).toMatchObject({
+      notes: [],
+      findings: [{ id: 1, kind: "slow_machine", subject: "ESLint and Prettier", causes: [] }],
+    });
   });
 
   it("says once that runs wait for runners, also over two sweeps", async () => {

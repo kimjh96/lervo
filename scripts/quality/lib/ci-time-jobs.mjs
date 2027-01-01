@@ -8,6 +8,11 @@ const NEWEST_SAMPLES = 20;
 const KEPT_SAMPLES = 120;
 /** A day of runs at the least; a burst of pull requests is shorter. */
 const WAIT_SAMPLES = 60;
+/**
+ * The runs in a row that a job may be slow with its machines before that is named. In the real week
+ * it was 18 at the most, read from 71 starts, every fifth run.
+ */
+const SLOW_MACHINE_RUNS = 40;
 
 export const JOB_LIMITS = Object.freeze({
   /** The share of the newest times that may still be under the limit. */
@@ -116,15 +121,18 @@ const isStep = (low, level) =>
 
 /**
  * The jobs that take a step longer than `levels`, each family's least usual time since its last step:
- * `{ levels, steps, paced }`, each step `{ family, beforeMs, afterMs, pace, from, to }` with the
+ * `{ levels, steps, slow, lasting }`, each step `{ family, beforeMs, afterMs, pace, from, to }` with the
  * commits that the change lies between. Three of four of the newest runs have to be over the limit,
- * with the pace of their machines taken out. `paced` are those that are over it only by that pace, as
- * `{ family, ratio }`. `level.since` is the first run that the level was measured in: what the job
+ * with the pace of their machines taken out. `slow` holds the jobs that are over it only by that pace,
+ * each as `{ ratio, runs }` with its runs in a row, and goes on from the `slow` given. What stays so
+ * is no slow hour: then it is in `lasting`, as `{ family, beforeMs, afterMs, ratio }`, once, and is
+ * the new level. `level.since` is the first run that the level was measured in: what the job
  * took before says nothing of this step.
  */
-export function jobSteps(samples, levels = {}) {
+export function jobSteps(samples, levels = {}, slow = {}) {
   const next = { ...levels };
-  const [steps, paced] = [[], []];
+  const nextSlow = { ...slow };
+  const [steps, lasting] = [[], []];
   for (const family of Object.keys(samples.at(-1).families)) {
     const readings = samples.flatMap(({ id, revision, families }) =>
       families[family] === undefined
@@ -135,6 +143,7 @@ export function jobSteps(samples, levels = {}) {
     const newest = readings.slice(-NEWEST_SAMPLES);
     const times = newest.map(({ value }) => value);
     const level = levels[family];
+    delete nextSlow[family];
     const now = {
       value: median(times),
       steps: usualSteps(newest),
@@ -150,7 +159,12 @@ export function jobSteps(samples, levels = {}) {
     const pace = machinePace(level.steps, now.steps, readings.slice(0, -NEWEST_SAMPLES));
     // The pace is a mean too: while slow machines come in, both hold the same share of them.
     if (pace !== null && !isStep(mean(times) / pace, level)) {
-      paced.push({ family, ratio: pace });
+      const runs = (slow[family]?.runs ?? 0) + 1;
+      if (runs < SLOW_MACHINE_RUNS) nextSlow[family] = { ratio: pace, runs };
+      else {
+        next[family] = now;
+        lasting.push({ family, beforeMs: level.value, afterMs: now.value, ratio: pace });
+      }
       continue;
     }
     const since = readings.filter(({ id }) => id >= level.since);
@@ -163,7 +177,7 @@ export function jobSteps(samples, levels = {}) {
       ...commitsOfRise(since, level, now.value),
     });
   }
-  return { levels: next, steps, paced };
+  return { levels: next, steps, slow: nextSlow, lasting };
 }
 
 /** Whether jobs wait over the goal: `{ waiting, waitMs, began }`, where `began` tells it is new. */

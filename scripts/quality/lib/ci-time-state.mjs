@@ -10,7 +10,8 @@ export const TIME_WATCH_ARTIFACT = "lervo-ci-time-watch";
  * `runs`: the newest whole runs of `main` with each file's time. `suite`, `pace`, `jobLevels`: the
  * least each was since it was last named, as `fileLevels` is for each file, and `suiteFiles` the file
  * times of the suite's. `leftOut`: the whole runs that are in no comparison. `samples`: the newest
- * landings' job times. `jobsRead`: the runs whose jobs were read, each with when it began.
+ * landings' job times. `slowJobs`: the jobs that are slow with their machines, with their runs in a
+ * row. `jobsRead`: the runs whose jobs were read, each with when it began.
  * `findings`: what was named, numbered from 1, and `lastFinding` the last number given. `readAt`:
  * when a sweep last read file times and job times, or found no new jobs to read; a sweep that ended
  * did not have to read either.
@@ -27,6 +28,7 @@ const EMPTY = Object.freeze({
   leftOut: [],
   samples: [],
   jobLevels: {},
+  slowJobs: {},
   waiting: false,
   jobsRead: {},
   findings: [],
