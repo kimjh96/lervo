@@ -64,6 +64,11 @@ export interface TurnJudgmentViolation {
   at?: number;
   judgmentDigest: string;
   checkDigest: string;
+  /**
+   * Why the check confirmed it, in its own words, at most 300 characters (ADR-1198). Absent when
+   * the check gives no reason, and on breaks recorded before it was kept.
+   */
+  why?: string;
 }
 
 /**

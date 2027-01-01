@@ -6,6 +6,10 @@ import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.
 
 /** The older records changed last that are searched for a promise's record. */
 export const TURN_PROMISE_OLDER_RECORDS = 160;
+/** Other agents' records changed last that are searched before a promise is confirmed (ADR-1198). */
+export const TURN_PROMISE_OTHERS_RECORDS = 160;
+/** How many of those, the newest, the second reading is shown whatever the search names. */
+export const TURN_PROMISE_OTHERS_SHOWN = 10;
 
 type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
@@ -29,6 +33,18 @@ export function turnPromiseOlderWork(lastMessage: string, openWork: OpenWork): O
   return newestFirst(openWork.filter((record) => isOwn(record) && !read.has(record))).slice(
     0,
     TURN_PROMISE_OLDER_RECORDS,
+  );
+}
+
+/**
+ * The newest records of other agents that the message does not name, so no check has read them. A
+ * promise that none of the agent's own covers is read once more beside some of these (ADR-1198).
+ */
+export function turnPromiseOthersWork(lastMessage: string, openWork: OpenWork): OpenWork {
+  const read = new Set(turnPromiseCheckWork(lastMessage, openWork));
+  return newestFirst(openWork.filter((record) => !isOwn(record) && !read.has(record))).slice(
+    0,
+    TURN_PROMISE_OTHERS_RECORDS,
   );
 }
 

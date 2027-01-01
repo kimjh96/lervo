@@ -9,6 +9,8 @@ type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
 /** The most recently changed records that are read, beside those the words name. */
 export const TURN_CHECK_RECORDS = 40;
+/** The longest reason a check gives, and the longest kept with the break it confirmed. */
+export const TURN_CHECK_WHY_CHARACTERS = 300;
 /** How much of a record's ID, from its start, words give at least when they name the record. */
 const NAMED_ID_CHARACTERS = 12;
 
