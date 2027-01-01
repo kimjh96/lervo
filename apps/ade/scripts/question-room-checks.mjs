@@ -2,7 +2,7 @@
 // principle 13). The list gave the card its whole room in one frame, so a question carried every row
 // in view up by 227 px at once (pli_f4ffcbf7). The room opens and closes with the card instead. Its
 // move is held at set times, so a slow runner reads what a fast one does.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How many messages the conversation holds: past the view. */
@@ -84,6 +84,42 @@ const across = (page, told, nth, heldAt) =>
     [told, LONG, nth, heldAt, GIVEN_UP_MS],
   );
 
+/** The layer that leaves as the whole card goes, and as the next question takes its place in it. */
+const CARD = "[data-layer]";
+const ASKED = "[data-layer] [data-layer]";
+
+/**
+ * Tells the conversation `told` and reads the card's room right after the commit that stops showing
+ * the layer at `leaves`, before a frame can come between, and once all is still.
+ */
+const atCommit = (page, told, nth, leaves) =>
+  page.evaluate(
+    async ([thing, count, at, layer, patience, still]) => {
+      const room = () => document.querySelector("main [data-docked]");
+      const height = () => room()?.getBoundingClientRect().height ?? 0;
+      const shown = room()?.querySelector(layer);
+      const gone = () => !shown.isConnected || getComputedStyle(shown).visibility === "hidden";
+      const committed = new Promise((done) => {
+        const observer = new MutationObserver(() => {
+          if (!gone()) return;
+          observer.disconnect();
+          done(height());
+        });
+        observer.observe(document.querySelector("main"), {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
+        setTimeout(() => done(null), patience);
+      });
+      globalThis.__mainArea.tell("asked", count, thing, at);
+      const then = await committed;
+      await new Promise((done) => setTimeout(done, still));
+      return { committed: then, after: height() };
+    },
+    [told, LONG, nth, leaves, GIVEN_UP_MS, OPENED_MS],
+  );
+
 /** The room stands part of the way, the card whole over it, and the conversation's end on it. */
 function assertPartWay({ before, during, moved }, whole, scene) {
   assert.ok(moved, `${scene}: the card's room never moved`);
@@ -137,6 +173,20 @@ export const questionRoomChecks = (theme) => [
       assert.ok(moved, `${theme}: the card never came`);
       assert.ok(during.room > 0, `${theme}: the card came without room`);
       assert.deepEqual([during.row, during.room], [after.row, after.room], `${theme}: it moved on`);
+    },
+  ],
+  [
+    `a question's card gives its room back as it goes under reduced motion, in ${theme}`,
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await opened(page, theme, 0);
+      const first = await across(page, "question", 1, null);
+      assert.ok(first.moved, `${theme}: the card never came`);
+      const next = await atCommit(page, "question", 2, ASKED);
+      assert.ok(next.after > 0, `${theme}: the next card never came`);
+      assert.equal(next.committed, next.after, `${theme}: the next card's room came later`);
+      const goes = await atCommit(page, "row", 3, CARD);
+      assert.deepEqual(goes, { committed: 0, after: 0 }, `${theme}: the room outstayed the card`);
     },
   ],
 ];
