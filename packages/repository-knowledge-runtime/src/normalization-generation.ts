@@ -39,6 +39,7 @@ import {
   normalizationDocumentLimit,
   normalizationGenerationBatchId,
 } from "./normalization-generation-budget.js";
+import { normalizationGenerationCalls } from "./normalization-batch-calls.js";
 import { measuredKnowledgeCall, knowledgeCallUnmeasured } from "./knowledge-call-usage.js";
 import {
   normalizationCostKey,
@@ -188,7 +189,10 @@ export async function generateNormalizationBatch(
   );
   // A regeneration carries one document's reasons, so its review isolates that document.
   const selected = packed.slice(0, work.regenerating ? 1 : documentLimit);
-  if (!selected.length || delegation.resourceCeilings.maximumProviderCalls < 2)
+  if (
+    !selected.length ||
+    normalizationGenerationCalls(delegation.resourceCeilings.maximumProviderCalls) < 1
+  )
     return waitOrTakeTurns("knowledge_authority_unavailable", {
       kind: "normalization_scope",
       snapshotHash: state.snapshotHash,
@@ -266,7 +270,8 @@ async function generate(
     selected.push(path);
     bytes += size;
   }
-  if (!selected.length || ceilings.maximumProviderCalls < 2)
+  const generationCalls = normalizationGenerationCalls(ceilings.maximumProviderCalls);
+  if (!selected.length || generationCalls < 1)
     return waitingConvergenceStage({
       artifacts: context.storage.artifacts,
       state,
@@ -291,9 +296,9 @@ async function generate(
   > = async (envelope, signal, options) => {
     let reachedProvider = false;
     try {
-      // Reserve one of the total eight calls for the independent reviewer, including fallback calls.
+      // The review keeps its own calls of the batch; fallback calls spend from the rest.
       return await withKnowledgeProviderAdmission({
-        budget: { batchId, maximumCalls: ceilings.maximumProviderCalls - 1 },
+        budget: { batchId, maximumCalls: generationCalls },
         // ADR-0752: a split retry spends the batch budget, not the turn's call.
         retry: options?.retry === true,
         context,
@@ -337,7 +342,7 @@ async function generate(
       ...(attempts.length ? { reviewFeedback: regeneration.feedback } : {}),
       ceilings: {
         maximumSourceBytes: ceilings.maximumSourceBytes,
-        maximumProviderCalls: ceilings.maximumProviderCalls - 1,
+        maximumProviderCalls: generationCalls,
         maximumElapsedMilliseconds: 25 * 60_000,
       },
     });

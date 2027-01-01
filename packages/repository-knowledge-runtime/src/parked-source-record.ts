@@ -5,7 +5,8 @@ import {
   type VerificationRefusal,
 } from "./verification-refusal.js";
 
-const MAXIMUM_REASONS = 4;
+/** How many reasons a rejected or parked source keeps. */
+export const MAXIMUM_REASONS = 4;
 const MAXIMUM_REASON_LENGTH = 1_024;
 
 /**

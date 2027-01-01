@@ -48,6 +48,7 @@ type CandidateItem = DocumentNormalizationCandidate["items"][number];
 type RejectedItem = Pick<CandidateItem, "sourcePath" | "sourceContentHash">;
 
 function reviewReasons(decision: NormalizationSemanticDecision): string[] {
+  if (decision.reasons !== undefined) return boundedReviewReasons(decision.reasons);
   const failed = Object.entries(decision.checks)
     .filter(([, passed]) => !passed)
     .map(([check]) => check);
@@ -255,6 +256,20 @@ export type NormalizationAdmission =
   | { kind: "regenerate"; feedback: DocumentNormalizationReviewFeedback }
   | { kind: "exhausted"; parked: ParkedConvergenceSource };
 
+/** Every generation of these bytes that was rejected or refused, whoever refused it. */
+function rejectedGenerationCount({ attempts, verification, answer }: NormalizationRejection) {
+  return attempts + (verification?.attempts ?? 0) + (answer?.attempts ?? 0);
+}
+
+/** Whether the generation under review is the last one the document may have at these bytes. */
+export function lastNormalizationGeneration(
+  rejection: NormalizationRejection | undefined,
+  contentHash: string,
+): boolean {
+  const rejected = rejection?.contentHash === contentHash ? rejectedGenerationCount(rejection) : 0;
+  return rejected + 1 >= MAXIMUM_SOURCE_GENERATION_ATTEMPTS;
+}
+
 /** A rejected document regenerates with the reasons until its bounded attempts are exhausted. */
 export function normalizationAdmission(
   path: string,
@@ -263,7 +278,7 @@ export function normalizationAdmission(
 ): NormalizationAdmission {
   if (rejection === undefined || rejection.contentHash !== contentHash) return { kind: "fresh" };
   const { verification, answer } = rejection;
-  const attempts = rejection.attempts + (verification?.attempts ?? 0) + (answer?.attempts ?? 0);
+  const attempts = rejectedGenerationCount(rejection);
   const reasons = boundedReviewReasons([
     ...rejection.reasons,
     ...(verification?.reasons ?? []),

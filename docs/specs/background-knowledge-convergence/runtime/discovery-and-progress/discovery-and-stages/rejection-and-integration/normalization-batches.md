@@ -11,7 +11,7 @@ A pending document whose own assessment is still to come is left out until then.
 - `no_document_ready`: no assessed document is pending.
 - `documents_held`: another writer holds every ready document.
 - `proposals_unshown`: too many normalization proposals wait that no session was shown.
-- `knowledge_normalization_outside_delegation` or `knowledge_authority_unavailable`: the delegation covers none of them, or its call ceiling is too low for one batch.
+- `knowledge_normalization_outside_delegation` or `knowledge_authority_unavailable`: the delegation covers none of them, or its call ceiling is below the 3 calls that one batch needs (one to write, two to review).
 
 After the last assessment, a full backlog is handled as the next section says, and the other two and held documents wait as described below.
 
