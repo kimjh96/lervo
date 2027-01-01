@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c866f9b1ddb1a3a8d57eb9c8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The process that serves hooks keeps the daily log of judgment calls open, so each line no longer causes a file event of its own"

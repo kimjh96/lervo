@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3265ea71f9fd5e3ced2e8103"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document upkeep goes on to its work after it applied a layout plan, writes no plan an agent declined, and shows an old count of waiting documents as the last count."
