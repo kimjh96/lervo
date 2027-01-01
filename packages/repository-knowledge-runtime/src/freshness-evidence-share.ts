@@ -5,6 +5,7 @@
 import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
 import { changedPathDiff, changedPathDiffBytes } from "./freshness-changed-path-text.js";
+import { freshnessFileListingText, type FreshnessFileListing } from "./freshness-file-listing.js";
 
 /** The evidence bytes one bundle always has room for. */
 const MINIMUM_TOTAL_EVIDENCE_BYTES = 80 * 1024;
@@ -49,25 +50,36 @@ type ChangedPath = DocumentFreshnessFindingV1["connectedPathChanges"][number];
 
 /**
  * The whole diff of every change that has one, and the evidence bytes that each change, then each
- * removed name, and last the related documents need, before any is read.
+ * removed name, and last the related documents need, before any is read. A change that `listingOf`
+ * tells by a list (ADR-1218) needs only the bytes of its list.
  */
 export async function evidenceNeeds(
   root: string,
   finding: DocumentFreshnessFindingV1,
   changes: readonly ChangedPath[],
-): Promise<{ wholeDiffs: Map<ChangedPath, string>; needs: number[] }> {
+  listingOf: (change: ChangedPath, diff: string) => Promise<FreshnessFileListing | null>,
+): Promise<{
+  wholeDiffs: Map<ChangedPath, string>;
+  listings: Map<ChangedPath, FreshnessFileListing>;
+  needs: number[];
+}> {
   const wholeDiffs = new Map<ChangedPath, string>();
+  const listings = new Map<ChangedPath, FreshnessFileListing>();
   const needs: number[] = [];
   for (const change of changes) {
     const diff =
       change.disposition === "deleted" ? null : await changedPathDiff(root, finding, change);
-    if (diff !== null) wholeDiffs.set(change, diff);
+    const listing = diff === null ? null : await listingOf(change, diff);
+    if (listing !== null) listings.set(change, listing);
+    else if (diff !== null) wholeDiffs.set(change, diff);
+    const own =
+      listing === null ? diff : freshnessFileListingText(change.renamedTo ?? change.path, listing);
     needs.push(
-      (diff === null ? EVIDENCE_BYTES_PER_PATH : changedPathDiffBytes(change, diff)) +
+      (own === null ? EVIDENCE_BYTES_PER_PATH : changedPathDiffBytes(change, own)) +
         // What replaced a moved path is read beside its diff.
         (change.disposition === "renamed" ? EVIDENCE_BYTES_PER_PATH : 0),
     );
   }
   needs.push(...(finding.removedNames ?? []).map(() => EVIDENCE_BYTES_PER_PATH));
-  return { wholeDiffs, needs: [...needs, RELATED_DOCUMENT_BYTES] };
+  return { wholeDiffs, listings, needs: [...needs, RELATED_DOCUMENT_BYTES] };
 }

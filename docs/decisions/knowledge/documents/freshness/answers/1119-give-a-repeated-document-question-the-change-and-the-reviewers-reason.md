@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
+Amended by: [ADR-1218](1218-ask-about-a-large-file-by-its-lines-nearest-to-the-document.md) (a large change may be told by a list)
 Amends: [ADR-0716](../0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (which change a suspicion's evidence carries), [ADR-0561](../../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the disagreement evidence of a no-change answer), [ADR-0604](../../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md) (what the no-change review receives and keeps), [ADR-0790](../0790-page-one-changed-paths-diff-by-its-hunks.md) (the 16 KiB bound of one path's diff)
 Related: [ADR-1117](1117-read-the-views-settled-answers-from-its-checkouts-history.md), [ADR-1070](../1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md)
 

@@ -11,6 +11,7 @@ import type {
 } from "./document-freshness-contract.js";
 import { freshnessReferenceMissing } from "./document-freshness-references.js";
 import { canonicalJson, sha256 } from "./integrity.js";
+import { nodePath } from "./relation-web-model.js";
 
 const reasonOrder: DocumentFreshnessReason[] = [
   "connected_path_changed",
@@ -79,7 +80,7 @@ export function documentFreshnessFinding(input: {
   );
   for (const suspicion of suspicions) {
     if (suspicion.reason === "path_changed") {
-      const changedPath = suspicion.via ?? suspicion.target.replace(/^path:/u, "");
+      const changedPath = suspicion.via ?? nodePath(suspicion.target) ?? suspicion.target;
       const change = changes.find((item) => item.path === changedPath);
       reasons.add(
         change?.disposition === "deleted" || change?.disposition === "renamed"

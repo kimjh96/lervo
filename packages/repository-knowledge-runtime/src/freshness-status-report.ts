@@ -85,7 +85,7 @@ export interface DocumentFreshnessStatusReport {
     /** Additive (ADR-1125): questions whose evidence was not whole, so a part of each is asked. */
     narrowed?: number;
   };
-  /** Additive (ADR-1134): kept answers that judged a changed folder by the list of its changes. */
+  /** Additive (ADR-1134): kept answers that judged a changed folder, or a large file (ADR-1218), by a list. */
   listedFolderAnswers?: number;
   /** Additive (ADR-0561): findings Lervo holds as its own debt, oldest first. */
   debt?: Array<

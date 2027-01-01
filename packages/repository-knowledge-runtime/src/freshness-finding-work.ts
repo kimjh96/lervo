@@ -53,6 +53,8 @@ const FRESHNESS_EVIDENCE_GAPS = "lervo.document-freshness.evidence-gaps.v1";
 const FRESHNESS_WHOLE_DIFFS = "lervo.document-freshness.whole-diffs.v1";
 /** ADR-1134: a folder with too many changed files is told by a list, so its finding opens again. */
 const FRESHNESS_LISTED_FOLDERS = "lervo.document-freshness.listed-folders.v1";
+/** ADR-1218: a file with too large a change is told by a list, so its finding opens again. */
+const FRESHNESS_LISTED_FILES = "lervo.document-freshness.listed-files.v1";
 /** Gaps one recovery record keeps; the receipt's artifact holds the same ones. */
 const MAXIMUM_RECORDED_GAPS = 16;
 
@@ -76,6 +78,7 @@ export function freshnessRecoveryKey(
       FRESHNESS_EVIDENCE_GAPS,
       FRESHNESS_WHOLE_DIFFS,
       FRESHNESS_LISTED_FOLDERS,
+      FRESHNESS_LISTED_FILES,
       ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
       // What a reason names without a path change is evidence too (ADR-1117).
       ...(entry.finding.namedObjects === undefined
