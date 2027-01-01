@@ -35,7 +35,7 @@ import { MainView } from "../../../src/app/MainView";
 import { Sidebar } from "../../../src/app/Sidebar";
 import { TitleBar } from "../../../src/app/TitleBar";
 import { WaitingView } from "../../../src/app/WaitingView";
-import { useRoomStore } from "../../../src/features/conversation/model/room-store";
+import { beginRoom } from "../../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
   useConversationStore,
@@ -271,7 +271,7 @@ function show(
   later = false,
 ): void {
   document.documentElement.dataset.theme = theme;
-  useRoomStore.setState({ leadAgentId: null, members: {}, opening: new Set() });
+  beginRoom(null);
   indexHolds(view === "start" ? [] : windowOf(view, ending).items);
   if (view !== "start")
     useConversationStore.setState({

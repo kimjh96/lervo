@@ -15,7 +15,7 @@ import { MemberLanes, type RoomMember } from "./member-lanes";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
-import { useRoomStore } from "./room-store";
+import { beginRoom, useRoomStore } from "./room-store";
 import { newestShownAt, StartPoints } from "./start-points";
 import { useConversationStore } from "./store";
 import { applyAppended, applyAttaching, applyReaderAtLiveEnd, emptyWindow } from "./window";
@@ -84,13 +84,7 @@ export class RoomMembers {
     this.landing = new LaneLanding(read, this.lanes);
     const atLiveEnd = () => this.live;
     this.pages = new LanePages(this.lanes, read, () => !this.closed, atLiveEnd);
-    useRoomStore.setState({
-      leadAgentId,
-      members: {},
-      opening: new Set(),
-      earlierFailure: null,
-      latestFailure: null,
-    });
+    beginRoom(leadAgentId);
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
