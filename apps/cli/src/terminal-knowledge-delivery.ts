@@ -338,16 +338,18 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
-    // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
-    // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
+    // ADR-1022, ADR-1196: last, in the room the provider's answer has left, since the first call on a
+    // file is also the one its rules fill their own room at. What holds a call before its rules are
+    // chosen, such as a change to acknowledge, is that answer whole.
     const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
-    const remainder = denied
-      ? null
-      : await answerRemainder({
-          ...{ room, triggers, rules, session, chosen, versionLine, record },
-          before: [...texts, ...after],
-          ending: recordNotices,
-        });
+    const remainder =
+      answered === null
+        ? null
+        : await answerRemainder({
+            ...{ room, held: denied, triggers, rules, session, chosen, versionLine, record },
+            before: denied ? texts : [...texts, ...after],
+            ending: recordNotices,
+          });
     if (remainder !== null) session = remainder.session;
     // The next answer's ending is recorded again, since this one's may not be on record.
     if (missed.delivery) session = withoutRecordedEnding(session);

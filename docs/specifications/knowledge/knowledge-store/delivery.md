@@ -169,10 +169,11 @@ An unreadable state reads as a session that received nothing and has no baseline
 
 A read brings the rules for its files in 1,500 characters. What did not fit comes whole in the room answers have left, starting with the answer of the read itself, whatever the next calls do ([ADR-1196](../../../decisions/knowledge/store/call-acts/1196-bring-the-owner-rules-a-read-had-no-room-for-with-the-next-answers.md); `apps/cli/src/terminal-answer-remainder.ts`, `apps/cli/src/terminal-left-out-rules.ts`, `packages/repository-knowledge/src/knowledge-left-out-rules.ts`).
 
-- **Room.** The call's own rules, its lessons, and the documents that name its files come first. The rest of what the provider takes whole goes to these rules, the first left out first. One that does not fit waits, and a shorter one may pass it. No rule is cut.
-- **No hold.** They are context. A held call's reason carries none, and its repeat brings them.
+- **Room.** The call's own rules, its lessons, and the documents that name its files come first. The rest of what the provider takes whole, less the text that ends the answer and the 1,000 characters kept for other lines, goes to these rules, the first left out first. One that does not fit waits, and a shorter one may pass it. No rule is cut.
+- **No hold.** They are context. A call held for its rules carries them in its reason, before it can run. One held for something else carries none.
+- **Not with an act.** A commit, a push, or another act that runs carries none, because its answer also tells of its documents and decisions at a length not known when the rules are chosen. The next call brings them.
 - **End of the wait.** A rule waits no longer once the context holds its current text, once it is out of force, once it applies to every action, or when the context is emptied.
-- **Record.** `knowledge.delivery.recorded` lists them as a delivery of their own, in `loadedRuleIds`, with the kinds of the call that carried them.
+- **Record.** `knowledge.delivery.recorded` lists them as a delivery of their own, in `loadedRuleIds`, with the kinds of the call that carried them and its decision.
 
 ### Rules a turn's writes were checked against
 
