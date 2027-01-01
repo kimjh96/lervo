@@ -35,17 +35,20 @@ export async function answerRemainder(
     }),
   );
   const session = governing?.session ?? input.session;
-  const documents = governing?.text ?? "";
+  // Only what says something is a text: an answer with nothing to say is no answer.
+  const said = (...texts: readonly (string | null | undefined)[]) =>
+    texts.filter((text): text is string => text !== undefined && text !== null && text !== "");
+  const documents = said(governing?.text);
   // Only an answer that says how much its provider takes whole has room to tell of.
-  if (room.wholeCharacterLimit === undefined) return { session, texts: [documents] };
+  if (room.wholeCharacterLimit === undefined) return { session, texts: documents };
   const leftOut = leftOutRulesStep({
     ...input,
     session,
-    texts: [...before, documents, ...input.ending],
+    texts: [...before, ...documents, ...input.ending],
     characterLimit: room.wholeCharacterLimit,
   });
   const { delivery } = leftOut;
-  const texts = [documents, leftOut.text];
+  const texts = said(...documents, leftOut.text);
   if (delivery === null) return { session: leftOut.session, texts };
   const recorded = await step("record_left_out", () =>
     input.record({ session: leftOut.session, ...delivery }),
