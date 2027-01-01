@@ -1,0 +1,154 @@
+// What reaches a conversation while it fades in, which `check-live-end.mjs` runs (ADE motion, "Changing
+// views"). A row that came 30 to 150 ms after the press opened under the fade and pushed the messages
+// the person had just begun to see up to 115 px (pli_905beb79). Nothing in the new view changes height
+// until its fade ends; what came then opens at once, as an arrival does. The app's own view runs here,
+// with a session host the check speaks for, and each message is sent by how much of the view shows.
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
+
+/** How many messages the conversations hold: past the view, and more than land at once. */
+const LONG = 60;
+/** How much of the new view shows as the first thing reaches it, and how often a busy one hears more. */
+const SHOWN = 0.05;
+const BUSY_MS = 30;
+const BUSY_TIMES = 5;
+/** Followed past the fade for what opens after it, in ms, and given up on a fade that never begins. */
+const FOLLOWED_MS = 900;
+const GIVEN_UP_MS = 8_000;
+/** How far a thing may stand from its place, in px: a layout's own error. */
+const SAME_PX = 0.05;
+/** How far the rows go up at least for what opens after the fade. */
+const OPENS_PX = 10;
+
+/**
+ * Changes to another conversation, tells it each of `told` once a part of it shows, and reads, after
+ * each frame it shows in, how much of it shows and where its last row of before, the status line, and
+ * the reply card stand.
+ */
+const follow = (page, theme, told) =>
+  page.evaluate(
+    async ([mode, things, count, shown, every, watched, patience]) => {
+      const driver = globalThis.__mainArea;
+      const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      driver.changeToTold("before", mode, count);
+      await wait(watched);
+      driver.changeToTold("after", mode, count);
+      const frames = [];
+      const start = performance.now();
+      let next = 0;
+      let due = 0;
+      let ended = null;
+      let row = null;
+      while (ended === null || performance.now() - ended < watched) {
+        const now = performance.now();
+        if (now - start > patience) break;
+        const view = [...document.querySelectorAll("main [data-views] > *")].find(
+          (each) => !each.hasAttribute("inert"),
+        );
+        const list = view?.querySelector('[role="log"] > [data-placed]');
+        // The newest row the view opens with, followed as itself: rows that land above renumber it.
+        if (row === null || !view.contains(row))
+          row = [...(list?.querySelectorAll("[data-index]") ?? [])].at(-1) ?? null;
+        let opacity = row === null ? 0 : 1;
+        for (let box = row; box !== null; box = box.parentElement)
+          opacity *=
+            getComputedStyle(box).visibility === "hidden" ? 0 : getComputedStyle(box).opacity;
+        if (opacity > shown && next < things.length && now >= due) {
+          driver.tell("after", count, things[next], next + 1);
+          next += 1;
+          due = now + every;
+        }
+        if (opacity > 0) {
+          const top = (selector) =>
+            view.querySelector(selector)?.getBoundingClientRect().top ?? null;
+          const line = view.querySelector("[data-working-line]");
+          frames.push({
+            at: now - start,
+            opacity,
+            told: next,
+            fades: view.hasAttribute("data-enter"),
+            row: row.getBoundingClientRect().top,
+            height: row.getBoundingClientRect().height,
+            card: top("textarea"),
+            says: line?.querySelector('[class*="line"]') != null,
+            rows: list.querySelectorAll("[data-index]").length,
+          });
+          if (ended === null && !view.hasAttribute("data-enter")) ended = now;
+        }
+        await frame();
+      }
+      return frames;
+    },
+    [theme, told, LONG, SHOWN, BUSY_MS, FOLLOWED_MS, GIVEN_UP_MS],
+  );
+
+const went = (frames, part) => {
+  const places = frames.map((frame) => frame[part]);
+  return Math.max(...places) - Math.min(...places);
+};
+
+/** Nothing the new view shows moves or changes height while it fades in. */
+function assertStill(frames, scene) {
+  const fading = frames.filter((frame) => frame.fades);
+  assert.ok(fading.length > 2, `${scene}: the conversation never faded in`);
+  for (const part of ["row", "height", "card"])
+    assert.ok(
+      went(fading, part) <= SAME_PX,
+      `${scene}: the ${part} went ${went(fading, part).toFixed(1)} px while the conversation faded in`,
+    );
+  const says = new Set(fading.map((frame) => frame.says));
+  assert.equal(says.size, 1, `${scene}: the status line changed while the conversation faded in`);
+}
+
+/** What waited opens once the fade ended: the rows go up frame by frame, never back. */
+function assertOpens(frames, scene) {
+  const after = frames.filter((frame) => !frame.fades);
+  const steps = after.slice(1).map((frame, at) => frame.row - after[at].row);
+  const up = (after[0]?.row ?? 0) - (after.at(-1)?.row ?? 0);
+  assert.ok(up >= OPENS_PX, `${scene}: what waited never opened (${up.toFixed(1)} px)`);
+  assert.ok(
+    steps.every((step) => step <= SAME_PX),
+    `${scene}: the rows went back down by ${Math.max(...steps).toFixed(1)} px`,
+  );
+}
+
+const SCENES = [
+  ["a row", ["row"]],
+  ["more of a reply", ["words"]],
+  ["the agent's work", ["working"]],
+  ["a question", ["question"]],
+  ["one row after another", Array.from({ length: BUSY_TIMES }, () => "row")],
+];
+
+export const crossingArrivalsChecks = (theme) => [
+  ...SCENES.map(([what, told]) => [
+    `${what} that comes as a conversation fades in waits for the fade's end, in ${theme}`,
+    async (page) => {
+      const frames = await follow(page, theme, told);
+      const scene = `${what}, ${theme}`;
+      assert.ok(
+        frames.some((frame) => frame.fades && frame.told > 0),
+        `${scene}: nothing reached the conversation while it faded in`,
+      );
+      assertStill(frames, scene);
+      if (told[0] === "working")
+        assert.ok(frames.at(-1).says, `${scene}: the line never said that the agent works`);
+      else assertOpens(frames, scene);
+    },
+  ]),
+  [
+    `what comes as a conversation fades in goes in at once under reduced motion, in ${theme}`,
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const frames = await follow(page, theme, ["row"]);
+      const first = frames.find((frame) => frame.told > 0);
+      const moved = frames.find((frame) => frame.row < frames[0].row - OPENS_PX);
+      assert.ok(first !== undefined && moved !== undefined, `${theme}: the row never came`);
+      assert.ok(
+        moved.at - first.at < BUSY_MS * BUSY_TIMES,
+        `${theme}: the row waited ${Math.round(moved.at - first.at)} ms`,
+      );
+    },
+  ],
+];
