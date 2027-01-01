@@ -5,7 +5,7 @@ import { sharedInput } from "./ci-main-reach.mjs";
 import { mergesItself } from "./landing-queue.mjs";
 
 const [FIELD, RECORD] = ["\u001F", "\u001E"];
-const MERGE_SUBJECT = /^Merge pull request #(\d+) from [^/]+\/(.+)$/u;
+const MERGE_SUBJECT = /^Merge pull request #(\d+) from (.+)$/u;
 
 const TRAILER = /^[\w-]+-by: /iu;
 const lines = (text) => text.split("\n").filter(Boolean);
@@ -26,9 +26,10 @@ function ownPaths(git, commit) {
 
 /**
  * The pull requests merged after `from` up to `to`, newest first: `{ number, branch, title, paths }`.
- * Landings, releases, and reverts of the main guard only carry others.
+ * Landings, releases, and reverts of the main guard only carry others. GitHub writes `owner` before a
+ * branch and a landing does not, where the first part of the name is whose branch it is.
  */
-export function mergedBetween(git, from, to) {
+export function mergedBetween({ ask: git, owner }, from, to) {
   const text = git([
     "log",
     "--merges",
@@ -39,7 +40,8 @@ export function mergedBetween(git, from, to) {
     .split(RECORD)
     .map((record) => record.trim().split(FIELD))
     .flatMap(([commit, subject = "", body = ""]) => {
-      const [, number, branch] = MERGE_SUBJECT.exec(subject) ?? [];
+      const [, number, source = ""] = MERGE_SUBJECT.exec(subject) ?? [];
+      const branch = source.startsWith(`${owner}/`) ? source.slice(owner.length + 1) : source;
       if (number === undefined || mergesItself(branch)) return [];
       const [title = ""] = lines(body).filter((line) => !TRAILER.test(line));
       return [{ number: Number(number), branch, title, paths: ownPaths(git, commit) }];

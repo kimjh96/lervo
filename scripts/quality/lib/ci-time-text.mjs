@@ -9,7 +9,7 @@ const SAYS = Object.freeze({
   slowed_file: ({ subject, beforeMs, afterMs }) =>
     `Test file ${subject} takes ${seconds(afterMs)}, up from ${seconds(beforeMs)}. The pace of each run is taken out, so a slow machine is not the cause.`,
   slow_new_file: ({ subject, afterMs }) =>
-    `New test file ${subject} takes ${seconds(afterMs)} in both of its first two runs.`,
+    `New test file ${subject} takes ${seconds(afterMs)} in two runs in a row.`,
   suite: ({ beforeMs, afterMs }) =>
     `All test files together take ${minutes(afterMs)}, up from ${minutes(beforeMs)}. The pace of each run is taken out.`,
   pace: ({ ratio }) =>

@@ -78,7 +78,7 @@ const sweep = (last, { inputs = () => [], jobs = [], left = Infinity, gone = [] 
         completed_at: new Date(jobs.find(({ id }) => id === runId).tookMs).toISOString(),
       },
     ],
-    git: { ask: git, fetched: (commit) => !gone.includes(commit) },
+    git: { ask: git, owner: "owner", fetched: (commit) => !gone.includes(commit) },
     mayAsk: async () => (asked += 1) <= left,
   });
 };
@@ -101,8 +101,8 @@ describe("the time watch (ADR-1224)", () => {
         subject: SLOW,
         beforeMs: 10_000,
         afterMs: 31_000,
-        from: history[11].revision,
-        to: history[12].revision,
+        from: history[10].revision,
+        to: history[13].revision,
         causes: [{ number: 8, branch: "ada/waits-in-a-test", why: "changed the test" }],
       },
     ]);
@@ -239,6 +239,31 @@ describe("the time watch (ADR-1224)", () => {
     expect((await sweep(part)).runs.map(({ id }) => id)).toEqual([1, 3]);
   });
 
+  it("dates what it read, and notes a run that ended after a newer one once", async () => {
+    for (let run = 0; run < 4; run += 1) runOnMain();
+    const late = history.splice(2, 1);
+    const revision = history[0].revision;
+    const first = await sweep(null);
+    // Without jobs to read there was nothing new to read of them.
+    expect(first.readAt).toEqual({ files: first.sweptAt, jobs: first.sweptAt });
+    history.push(...late);
+    runOnMain();
+    history.at(-1).weights = null;
+    const jobs = [{ id: 1, tookMs: 300_000, revision }];
+    const next = await sweep(first, { jobs, gone: [revision] });
+    expect(next.sweptAt).not.toBe(first.sweptAt);
+    expect(next.readAt).toEqual(first.readAt);
+    expect(next.notes.filter((note) => note.startsWith("ci_time_run_left_out"))).toEqual([
+      "ci_time_run_left_out: run 3 is in no comparison, because a newer one was read first.",
+    ]);
+    const spent = await sweep(first, { jobs, left: 0 });
+    expect(spent.readAt).toEqual(first.readAt);
+    const more = { id: 2, tookMs: 300_000, revision };
+    const after = await sweep(next, { jobs: [...jobs, more] });
+    expect(after.notes.join()).not.toContain("ci_time_run_left_out");
+    expect(after.readAt).toEqual({ files: first.sweptAt, jobs: after.sweptAt });
+  });
+
   it("names a slow new test and a slower pace of every test, each with what brought it", async () => {
     for (let run = 0; run < 3; run += 1) runOnMain();
     await merge(6, "ada/long-before", ["src/first.ts"]);
@@ -304,7 +329,7 @@ describe("the time watch (ADR-1224)", () => {
       now: 31 * 24 * HOUR_MS,
       wholeRuns: [],
       endedRuns: [],
-      git: { ask: git, fetched: () => true },
+      git: { ask: git, owner: "owner", fetched: () => true },
       mayAsk: async () => true,
     });
     expect(late).toMatchObject({ findings: [], lastFinding: 4, notes: [] });
@@ -331,7 +356,7 @@ describe("the time watch (ADR-1224)", () => {
   it("names a job of the app only with changes the app's jobs read", async () => {
     await merge(7, "ada/core", ["packages/core/src/a.ts"]);
     await merge(8, "ada/app", ["apps/ade/src/a.ts"]);
-    const merged = mergedBetween(git, git(["rev-parse", "HEAD~2"]), "HEAD");
+    const merged = mergedBetween({ ask: git, owner: "owner" }, "HEAD~2", "HEAD");
     const numbers = (causes) => causes.map(({ number }) => number);
     expect(numbers(causesOfJob(merged, "ADE checks"))).toEqual([8]);
     expect(causesOfJob(merged, "ADE checks")[0].why).toMatch(/^changed what the job runs/u);
@@ -341,7 +366,7 @@ describe("the time watch (ADR-1224)", () => {
     ]);
   });
 
-  it("reads a branch of nothing but merges as a whole, and its title past the trailers", async () => {
+  it("reads a branch of nothing but merges as a whole, its title past the trailers, and whose it is", async () => {
     git(["switch", "--quiet", "--create", "one"]);
     await commit("src/one.ts");
     git(["switch", "--quiet", "--create", "both", "main"]);
@@ -353,14 +378,14 @@ describe("the time watch (ADR-1224)", () => {
       "--quiet",
       "--no-ff",
       "-m",
-      "Merge pull request #5 from o/both",
+      "Merge pull request #5 from noel/both",
       "-m",
       body,
       "both",
     ]);
     await merge(6, "landing/5-abc", ["src/two.ts"]);
-    expect(mergedBetween(git, "main~2", "main")).toEqual([
-      { number: 5, branch: "both", title: "fix: both", paths: ["src/one.ts"] },
+    expect(mergedBetween({ ask: git, owner: "owner" }, "main~2", "main")).toEqual([
+      { number: 5, branch: "noel/both", title: "fix: both", paths: ["src/one.ts"] },
     ]);
   });
 });

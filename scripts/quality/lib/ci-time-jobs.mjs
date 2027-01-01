@@ -1,7 +1,8 @@
 // When the jobs of landings and of `main` take longer, or wait longer for a runner (ADR-1224). Pure.
+import { commitsOfRise } from "./ci-time-change.mjs";
 import { median, quantile } from "./ci-time-rules.mjs";
 
-/** The newest runs that must agree, and as many more on each side of a change. */
+/** The newest runs that must agree. */
 const NEWEST_SAMPLES = 20;
 /** About two days of landings, which is as far back as a cause is looked for. */
 const KEPT_SAMPLES = 120;
@@ -19,15 +20,12 @@ export const JOB_LIMITS = Object.freeze({
 
 /** A job that took a stored result ends at once, and says nothing of its time. */
 const WORKED_MS = 30_000;
-/** One more run on either side of the largest change, since one run alone does not place it. */
-const CHANGE_MARGIN = 1;
-const LEAST_BESIDE_CHANGE = 8;
 
 /** The shards of one job are one family: `Tests (shard 1/6)` is `Tests`. */
 const familyOf = (name) => name.replace(/ \(.*\)$/u, "");
 
-/** One run's jobs as `{ revision, families, waitMs }`: each family's longest job. */
-export function jobSample({ head_sha: revision }, jobs) {
+/** One run's jobs as `{ id, revision, families, waitMs }`: each family's longest job. */
+export function jobSample({ id, head_sha: revision }, jobs) {
   const ended = jobs
     .filter(({ conclusion }) => conclusion === "success")
     .map(({ name, created_at: asked, started_at: began, completed_at: done }) => ({
@@ -39,54 +37,44 @@ export function jobSample({ head_sha: revision }, jobs) {
   if (ended.length === 0) return null;
   const families = {};
   for (const { family, took } of ended) families[family] = Math.max(families[family] ?? 0, took);
-  return { revision, families, waitMs: median(ended.map(({ waited }) => waited)) };
+  return { id, revision, families, waitMs: median(ended.map(({ waited }) => waited)) };
 }
 
-export const addSample = (samples, sample) => [...samples, sample].slice(-KEPT_SAMPLES);
-
-const squares = (values) => {
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  return values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-};
-
-/** Where `values` changed most: the index of the first one after the change. */
-function changeIn(values) {
-  let best = { at: LEAST_BESIDE_CHANGE, rest: Infinity };
-  for (let at = LEAST_BESIDE_CHANGE; at <= values.length - LEAST_BESIDE_CHANGE; at += 1) {
-    const rest = squares(values.slice(0, at)) + squares(values.slice(at));
-    if (rest < best.rest) best = { at, rest };
-  }
-  return best.at;
-}
+/** Runs end in another order than they begin in, and a later sweep can find an earlier run. */
+export const addSample = (samples, sample) =>
+  [...samples, sample].toSorted((left, right) => left.id - right.id).slice(-KEPT_SAMPLES);
 
 /**
- * The jobs that take a step longer than `levels`, each family's least time since its last step:
+ * The jobs that take a step longer than `levels`, each family's least usual time since its last step:
  * `{ levels, steps }`, each step `{ family, beforeMs, afterMs, from, to }` with the commits that the
- * largest change lies between. Three of four of the newest runs have to be over the limit.
+ * change lies between. Three of four of the newest runs have to be over the limit. `level.since` is
+ * the first run that the level was measured in: what the job took before says nothing of this step.
  */
 export function jobSteps(samples, levels = {}) {
   const next = { ...levels };
   const steps = [];
   for (const family of Object.keys(samples.at(-1).families)) {
-    const held = samples.filter(({ families }) => families[family] !== undefined);
-    if (held.length < NEWEST_SAMPLES) continue;
-    const times = held.map(({ families }) => families[family]);
-    const newest = times.slice(-NEWEST_SAMPLES);
+    const readings = samples.flatMap(({ id, revision, families }) =>
+      families[family] === undefined ? [] : [{ id, revision, value: families[family] }],
+    );
+    if (readings.length < NEWEST_SAMPLES) continue;
+    const newest = readings.slice(-NEWEST_SAMPLES);
+    const times = newest.map(({ value }) => value);
     const [usual, low, level] = [
-      median(newest),
-      quantile(newest, JOB_LIMITS.underShare),
+      median(times),
+      quantile(times, JOB_LIMITS.underShare),
       levels[family],
     ];
-    if (level === undefined || usual < level) next[family] = usual;
-    else if (low >= JOB_LIMITS.step * level && low - level >= JOB_LIMITS.stepMs) {
-      const at = changeIn(times);
-      next[family] = usual;
+    const now = { value: usual, revision: newest.at(-1).revision, since: newest[0].id };
+    if (level === undefined || usual < level.value) next[family] = now;
+    else if (low >= JOB_LIMITS.step * level.value && low - level.value >= JOB_LIMITS.stepMs) {
+      const since = readings.filter(({ id }) => id >= level.since);
+      next[family] = now;
       steps.push({
         family,
-        beforeMs: level,
+        beforeMs: level.value,
         afterMs: usual,
-        from: held[Math.max(0, at - 1 - CHANGE_MARGIN)].revision,
-        to: held[Math.min(held.length - 1, at + CHANGE_MARGIN)].revision,
+        ...commitsOfRise(since, level, usual),
       });
     }
   }

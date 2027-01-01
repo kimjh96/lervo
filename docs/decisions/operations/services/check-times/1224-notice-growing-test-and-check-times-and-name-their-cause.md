@@ -17,10 +17,11 @@ Comparing each file with its median is not enough. One file of a run can take ei
 1. **A watch reads the times every six hours** and names what grew. No check, landing, or release waits for it, and it fails none. `ci-time-watch.yml` runs it on `main` with a read-only token and one runner.
 2. **The pace of a run is taken out first.** It is the median of how its files compare with their usual times. So a slow machine, or a run that records functions, does not make a test look slower. What grows for every file alike is a finding of its own, and it says that the times do not tell the machine from a shared set-up.
 3. **Six things are named,** each by a rule that was replayed on the real week and on shuffled orders of it. [Test and check times](../../../../foundation/ci-time-watch.md) holds the rules and their limits.
-4. **Growth is measured from the least it was since it was last named,** not from last week. Otherwise a growth of two percent a week would never be over a limit.
-5. **The cause is a pull request, and the finding says how it is known:** it changed the test, it changed a file the test reads, its test files account for so many seconds, or it only came in between. When nothing ties one to it, the cause is unknown.
-6. **The work goes to a person through Lervo's records.** `ci-time-watch.mjs await` ends when a sweep names something new. A handed wait of `lervo work wait --run` on it wakes the agent that operates the checks, who assigns each finding to the agent of its pull request. It ends apart when no sweep was read for 13 hours, because then silence says nothing.
-7. **Nothing is exempt by name.** There is no list of files that may be slow. A finding is answered by making the test faster or by writing why its time is needed.
+4. **Growth is measured from the least it was since it was last named,** not from last week. Otherwise a growth of two percent a week would never be over a limit. This holds for each file, the suite, the pace, and each job alike. After a finding, only times from that step on count, so the next one is not compared with what came before it.
+5. **The cause is looked for where the time rose,** not where the newest times begin and not where the time changed most. `scripts/quality/lib/ci-time-change.mjs` places the rise between the least usual time and the new one, with one more run on either side. So a change that made a job faster is not blamed for the later one that made it slower, and one low time after the change does not move it.
+6. **The cause is a pull request, and the finding says how it is known:** it changed the test, it changed a file the test reads, its test files account for so many seconds, or it only came in between. When nothing ties one to it, the cause is unknown.
+7. **The work goes to a person through Lervo's records.** `ci-time-watch.mjs await` ends when a sweep names something new. A handed wait of `lervo work wait --run` on it wakes the agent that operates the checks, who assigns each finding to the agent of its pull request. It ends apart when no file times were read for 32 hours or no job times for 13, also when sweeps ran, because a sweep that read nothing says nothing of growth.
+8. **Nothing is exempt by name.** There is no list of files that may be slow. A finding is answered by making the test faster or by writing why its time is needed.
 
 ## Alternatives
 
@@ -31,15 +32,17 @@ Comparing each file with its median is not enough. One file of a run can take ei
 ## Consequences
 
 - A file's growth is named after four whole runs of `main`, which is about a day. The first findings come after nine whole runs.
+- **Small steps of one file are missed.** A file that takes half as long again is named in two of five cases, and one that takes twice as long in 94 of 100. A stricter ratio of 1.3 gave nearly twice the false alarms. What is missed in one file still counts in the suite. [Test and check times](../../../../foundation/ci-time-watch.md#what-it-misses) holds the numbers.
 - A pull request's own jobs are not compared. They are the same jobs as a landing's with fewer tests, and their times follow what the pull request changes.
-- **Pieces of a file that was split count as new files.** Three of the seven slow new files of the week were such pieces. Each still took 39 seconds or more.
+- **Pieces of a file that was split count as new files.** At least three of the ten slow new files of the week were such pieces. Each still took 39 seconds or more.
 - Step 4 of the rebuild changes which tests a landing runs, not the whole runs of `main`, so the rules for files and the suite stay. Its job `Tests without a proof` is a family of its own and starts from its own times.
 - **Rollback.** Remove the workflow. Nothing else reads its artifact.
 
 ## Verification
 
 - `scripts/quality/test/ci-time-sweep.test.mjs`, in a real repository: a test that one of three pull requests made slow is named with that one; a source change is found through what the test reads; a growth of many small tests names whose they are; a branch is not blamed for what it took over from `main`; and what could not be read is said and read next time.
-- `ci-time-rules.test.mjs` holds each limit from both sides, and `ci-time-await.test.mjs` the three ways a wait ends.
-- **The real week, replayed through the same code:** 26 findings in seven days, in which the suite grew by a quarter. 8 files slowed, 7 new files were slow, the suite grew one step, jobs took 8 steps, and runners were short twice. Of the 15 findings on files, 14 name one pull request and one names two.
-- **Shuffled orders of the same week:** over 100 orders, 29 alarms for files, none for the suite, and one for the pace. Over 40 orders, 0.4 a week for the longest job, 0.1 for two others, and none for the rest.
+- `ci-time-rules.test.mjs` holds each limit from both sides. It also holds that a job that went from 15 to 6 to 8 minutes is named with the second change, and one that grew twice with each. `ci-time-await.test.mjs` holds the three ways a wait ends, and that sweeps which read nothing end it as silent.
+- **The real week, replayed through the same code:** 35 findings in seven days, in which the suite grew by a quarter. 14 files slowed, 10 new files were slow, the suite grew one step, jobs took 8 steps, and runners were short twice. Of the 24 findings on files, 16 name one pull request, 5 name two, 2 name three, and 1 names four.
+- **Shuffled orders of the same week:** over 100 orders, 52 alarms for files, none for the suite, and one for the pace. Over 40 orders of the jobs, 5 for ESLint and Prettier, 2 for the tests, none for the other jobs, and 39 for the wait for runners, whose median of the week lies near its limit.
+- **Slowdowns put into the real week,** in 65 files of 15 seconds or more, at four places each: [what it misses](../../../../foundation/ci-time-watch.md#what-it-misses) holds how many were named and how often the named commits hold the change.
 - **Not seen yet:** a finding of the scheduled sweep on `main` that reached an agent.

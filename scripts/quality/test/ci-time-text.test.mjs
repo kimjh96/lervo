@@ -48,9 +48,7 @@ describe("what the time watch says (ADR-1224)", () => {
 
   it("says what grew in each kind", () => {
     expect(said("slowed_file")).toMatch(/^Test file x takes 90\.0 s, up from 60\.0 s\./u);
-    expect(said("slow_new_file")).toBe(
-      "New test file x takes 90.0 s in both of its first two runs.",
-    );
+    expect(said("slow_new_file")).toBe("New test file x takes 90.0 s in two runs in a row.");
     expect(said("pace", { ratio: 1.204 })).toMatch(/^Every test file takes about 20% longer/u);
     expect(said("slower_job")).toBe(
       "The job x takes 1.5 min on landings and main, up from 1.0 min.",

@@ -31,8 +31,11 @@ function wait({ read, after = 0, hours = 22 }) {
     },
   }).then((answer) => ({ ...answer, hour: time / HOUR_MS }));
 }
-const swept = (hour, findings = []) => ({
-  sweptAt: new Date(BEGAN_MS + hour * HOUR_MS).toISOString(),
+const clock = (hour) => (hour === null ? null : new Date(BEGAN_MS + hour * HOUR_MS).toISOString());
+const swept = (hour, findings = [], { files = hour, jobs = hour, notes = [] } = {}) => ({
+  sweptAt: clock(hour),
+  readAt: { files: clock(files), jobs: clock(jobs) },
+  notes,
   findings,
   lastFinding: findings.at(-1)?.id ?? 0,
 });
@@ -53,15 +56,32 @@ describe("waiting for the time watch (ADR-1224)", () => {
     const calm = await wait({ read: (hour) => swept(hour), after: 6 });
     expect(calm).toMatchObject({ exit: 3, hour: 22 });
     expect(calm.text).toBe(
-      "Nothing new grew after finding 6. The last sweep ended 2027-01-01T22:00:00.000Z. Wait again with --after 6.",
+      "Nothing new grew after finding 6; file times of the whole runs of main were last read 2027-01-01T22:00:00.000Z; job times of landings and main were last read 2027-01-01T22:00:00.000Z. Wait again with --after 6.",
     );
     const silent = await wait({ read: () => swept(2) });
     expect(silent).toMatchObject({ exit: 2, hour: 15 });
     expect(silent.text).toContain(
-      "ci_time_watch_silent: the last sweep of the time watch that could be read ended 2027-01-01T02:00:00.000Z",
+      "ci_time_watch_silent: job times of landings and main were last read 2027-01-01T02:00:00.000Z, so",
     );
+    expect(silent.text).not.toContain("file times");
     expect(silent.text).toContain(`Open the runs of ${TIME_WATCH_WORKFLOW}.`);
     expect(await wait({ read: () => null })).toMatchObject({ exit: 2, hour: 13 });
+  });
+
+  it("does not take a sweep that read nothing for one in which nothing grew", async () => {
+    const notes = ["ci_time_ledgers_missing: run 5 left no complete set of file times."];
+    const never = await wait({ read: (hour) => swept(hour, [], { files: null, notes }) });
+    expect(never).toMatchObject({ exit: 2, hour: 22 });
+    expect(never.text).toContain(
+      "ci_time_watch_silent: no file times of the whole runs of main were read since 2027-01-01T00:00:00.000Z",
+    );
+    expect(never.text).toContain(`\n- ${notes[0]}`);
+    // Read before the wait began, and not for a day, a daily run, and a sweep since.
+    const old = await wait({ read: (hour) => swept(hour, [], { files: -12 }) });
+    expect(old).toMatchObject({ exit: 2, hour: 20 });
+    const calm = await wait({ read: (hour) => swept(hour, [], { files: -9, notes }) });
+    expect(calm).toMatchObject({ exit: 3, hour: 22 });
+    expect(calm.text).toContain(`\n- ${notes[0]}`);
   });
 
   it("goes on past a failure, and names one that stays", async () => {
@@ -77,7 +97,7 @@ describe("waiting for the time watch (ADR-1224)", () => {
     const short = await wait({ read: failing(Infinity), hours: 2 });
     expect(short).toMatchObject({ exit: 2, hour: 2 });
     expect(short.text).toContain(
-      "no sweep of the time watch could be read since 2027-01-01T00:00:00.000Z",
+      "no job times of landings and main were read since 2027-01-01T00:00:00.000Z",
     );
   });
 });

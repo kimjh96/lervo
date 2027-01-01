@@ -76,7 +76,7 @@ export async function timeWatchPorts({
         conclusion === "success" && (branch === MAIN_BRANCH || isLandingBranch(branch)),
     ),
     readJobs: async (runId) => (await request(ciTestRunJobsPath({ repository, runId }))).jobs,
-    git: { ask, fetched: proofGit({ git: ask }).fetched },
+    git: { ask, owner: repository.split("/")[0], fetched: proofGit({ git: ask }).fetched },
     mayAsk: () => leavesRequests(readBudget),
   };
 }
