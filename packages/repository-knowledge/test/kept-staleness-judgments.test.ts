@@ -641,13 +641,40 @@ describe("kept staleness judgments after a commit", () => {
     expect(after.report.unknown.map(({ path }) => path)).toEqual(["docs/current.md"]);
   });
 
-  it("are all made again on another line of commits, and without the entry that names one", async () => {
+  it("are made again only of what either side touched when the tip is replaced on a later base", async () => {
+    const root = await committedRepository();
+    const base = git(root, "rev-parse", "HEAD");
+    await commit(root, { "src/part/deep/one.ts": "assembled\n" });
+    const { snapshot } = await evaluated(root, null, committed);
+    git(root, "reset", "-q", "--hard", base);
+    await commit(root, { "src/kept.ts": "2\n" });
+    await commit(root, { "src/other.ts": "assembled again\n" });
+    const after = await evaluated(root, snapshot, committed);
+    expect(after.documents).toEqual(["docs/current.md", FOLDER].sort());
+    expect(judgedIn(after.snapshot)).toEqual(Object.keys(texts).sort());
+  });
+
+  it("are not of a document that the commit gone back to had removed", async () => {
+    const root = await committedRepository();
+    await removed(root, "docs/current.md");
+    await commit(root, { "src/other.ts": "1\n" });
+    const { snapshot, report } = await evaluated(root, null, committed);
+    expect(report.unknown.map(({ path }) => path)).toContain("docs/current.md");
+    git(root, "reset", "-q", "--hard", "HEAD~1");
+    const after = await evaluated(root, snapshot, committed);
+    expect(after.documents).toContain("docs/current.md");
+    expect(after.report.stale.map(({ path }) => path)).toContain("docs/current.md");
+  });
+
+  it("are all made again on a line that shares no commit, and without the entry that names one", async () => {
     const root = await committedRepository();
     const { snapshot } = await evaluated(root, null, committed);
     const every = Object.keys(texts).filter((path) => path !== "docs/alone.md");
-    git(root, "reset", "-q", "--hard", "HEAD~1");
+    const kept = git(root, "rev-parse", "HEAD");
+    git(root, "checkout", "-q", "--orphan", "other");
+    git(root, "commit", "-qm", "docs: start over");
     expect((await evaluated(root, snapshot, committed)).documents).toEqual(every.sort());
-    git(root, "reset", "-q", "--hard", "HEAD@{1}");
+    git(root, "checkout", "-q", kept);
     const unnamed = {
       header: snapshot!.header,
       entries: snapshot!.entries.filter(([key]) => !key.startsWith("\0")),

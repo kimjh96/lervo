@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
+import { askGitEachTime } from "../src/kept-git-answers.js";
 import { gitBlobNames } from "../src/git-blob-name.js";
 import {
   joinedSuspicion,
@@ -58,7 +59,13 @@ async function repository() {
   };
   const joinOpen = (...open: QueuedDocumentFreshnessSuspicion[]) =>
     raisedRevisions(root, open).then((revisions) =>
-      joinedSuspicion({ root, head: git("rev-parse", "HEAD"), open, revisions }),
+      joinedSuspicion({
+        root,
+        head: git("rev-parse", "HEAD"),
+        open,
+        revisions,
+        ask: askGitEachTime,
+      }),
     );
   const open = async (
     suspicions: QueuedDocumentFreshnessSuspicion[],
@@ -170,7 +177,7 @@ it("starts a question where a base is still there, and fails when Git cannot ans
   const nothing = { ...a, headRevision: null, baseRevision: null };
   expect(await raisedRevisions(nowhere, [nothing])).toEqual({
     documents: new Map(),
-    bases: new Set(),
+    commits: new Set(),
   });
 });
 

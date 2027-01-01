@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authorHistory, withAuthorHistoryReuse } from "../src/document-author-history.js";
 import { gitDocumentStalenessPort } from "../src/document-staleness-git.js";
-import { firstParentChanges, rememberedFirstParentChanges } from "../src/first-parent-changes.js";
+import {
+  firstParent,
+  firstParentChanges,
+  rememberedFirstParentChanges,
+} from "../src/first-parent-changes.js";
 import { observeProcessCost } from "../src/index.js";
 import { withKeptGitHistory } from "../src/lint-git-history.js";
 import { StoredAuthorHistory } from "../src/stored-author-history.js";
@@ -74,6 +78,7 @@ async function revisionsOf(root: string, stored: KeyedPreparationProjection | nu
   const port = storedDocumentRevisions({
     changesSince: rememberedFirstParentChanges(root),
     git: gitDocumentStalenessPort(root),
+    parentOf: (commit) => firstParent(root, commit),
     stored,
   });
   const latest = await port.git.latestPathRevisions(markdown);
@@ -106,6 +111,7 @@ describe("kept Git histories", () => {
     const port = storedDocumentRevisions({
       changesSince: rememberedFirstParentChanges(root),
       git: gitDocumentStalenessPort(root),
+      parentOf: (commit) => firstParent(root, commit),
       stored: revisions.snapshot,
     });
     const logs = await documentLogs(async () => {
@@ -157,19 +163,82 @@ describe("kept Git histories", () => {
     expect(ranked(after.latest)).toEqual(ranked(after.fresh));
   });
 
-  it("are read whole when the commit left the kept one's first-parent line", async () => {
+  it("read only the new commits when the tip commit is replaced on a later base", async () => {
+    const root = await repository();
+    await commit(root, "a.md", "# A\n\nAgain.\n");
+    const base = git(root, "rev-parse", "HEAD");
+    await writeFile(resolve(root, "a.md"), "# A\n\nAssembled.\n");
+    const kept = await commit(root, "d.md", "# D\n");
+    git(root, "commit", "-q", "--amend", "-am", "docs: assembled");
+    const stored = git(root, "rev-parse", "HEAD");
+    expect(stored).not.toBe(kept);
+    const chunks = [["a.md"], ["b.md"], ["c.md"], ["d.md"]];
+    const authors = await authorsOf(root, chunks, null);
+    const revisions = await revisionsOf(root, null);
+
+    git(root, "reset", "-q", "--hard", base);
+    await commit(root, "b.md", "# B\n\nOn the base.\n", "Another");
+    const head = await commit(root, "e.md", "# E\n");
+
+    expect(await firstParentChanges(root, stored, head)).toEqual({
+      paths: new Set(["a.md", "b.md", "d.md", "e.md"]),
+      shared: base,
+    });
+    const keptAuthors = new StoredAuthorHistory(
+      root,
+      authors.snapshot,
+      rememberedFirstParentChanges(root),
+    );
+    expect(await keptAuthors.find(head, ["a.md"])).toBeNull();
+    expect(await keptAuthors.find(head, ["b.md"])).toBeNull();
+    expect(await keptAuthors.find(head, ["c.md"])).toEqual(authors.fresh[2]);
+
+    const asked: unknown[] = [];
+    const plain = gitDocumentStalenessPort(root);
+    const port = storedDocumentRevisions({
+      changesSince: rememberedFirstParentChanges(root),
+      git: {
+        ...plain,
+        latestPathRevisions: (pathspecs, range) => {
+          asked.push(range);
+          return plain.latestPathRevisions(pathspecs, range);
+        },
+      },
+      parentOf: (commit) => firstParent(root, commit),
+      stored: revisions.snapshot,
+    });
+    const latest = await port.git.latestPathRevisions(markdown);
+    expect(ranked(latest)).toEqual(ranked(await plain.latestPathRevisions(markdown)));
+    expect(latest.has("d.md")).toBe(false);
+    const parent = git(root, "rev-parse", "HEAD~1");
+    expect(asked).toEqual([
+      { tip: parent, since: base },
+      { tip: head, since: parent },
+    ]);
+  });
+
+  it("are read whole when the kept commit is further from what both lines share", async () => {
     const root = await repository();
     const earlier = await authorsOf(root, [["a.md"], ["c.md"]], null);
     const revisions = await revisionsOf(root, null);
-    const stored = git(root, "rev-parse", "HEAD");
-    git(root, "reset", "-q", "--hard", "HEAD~1");
-    const head = await commit(root, "a.md", "# A\n\nInstead of C.\n");
-    expect(await firstParentChanges(root, stored, head)).toBeNull();
+    git(root, "reset", "-q", "--hard", "HEAD~2");
+    await commit(root, "a.md", "# A\n\nInstead of B and C.\n");
     const later = await authorsOf(root, [["a.md"], ["c.md"]], earlier.snapshot);
     expect(later.histories).toEqual(later.fresh);
     const after = await revisionsOf(root, revisions.snapshot);
-    expect(after.latest).toEqual(after.fresh);
+    expect(ranked(after.latest)).toEqual(ranked(after.fresh));
     expect(after.latest.has("c.md")).toBe(false);
+  });
+
+  it("are read whole on a line that shares no commit", async () => {
+    const root = await repository();
+    const stored = git(root, "rev-parse", "HEAD");
+    const revisions = await revisionsOf(root, null);
+    git(root, "checkout", "-q", "--orphan", "other");
+    git(root, "commit", "-qm", "docs: start over");
+    expect(await firstParentChanges(root, stored, git(root, "rev-parse", "HEAD"))).toBeNull();
+    const after = await revisionsOf(root, revisions.snapshot);
+    expect(ranked(after.latest)).toEqual(ranked(after.fresh));
   });
 
   it("ignore stored values of another version", async () => {
