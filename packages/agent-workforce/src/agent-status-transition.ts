@@ -1,7 +1,7 @@
 import { type AgentStatus, type WorkforceEventRecorder, type WorkforceAgent } from "./types.js";
 import { AGENT_ID, fail } from "./workforce-state-validation.js";
 import { registry } from "./agent-registry.js";
-import { transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 
 export async function changeAgentStatus(input: {
   repositoryRoot: string;
@@ -33,14 +33,12 @@ export async function changeAgentStatus(input: {
   };
   const agents = [...current.value.agents];
   agents[index] = agent;
-  return transition({
-    path: current.path,
-    lockPath: current.lockPath,
+  return changeAgentRegistry({
+    current,
+    agents,
     now,
-    content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
     result: structuredClone(agent),
-    ...(input.recordEvent === undefined ? {} : { recordEvent: input.recordEvent }),
-    expectedBefore: current.source,
+    recordEvent: input.recordEvent,
     event: {
       type: "agent.status.changed",
       occurredAt: agent.updatedAt,
