@@ -1,19 +1,14 @@
-import { resolve } from "node:path";
-
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
 import { currentDocumentConcepts } from "./current-document-concepts.js";
+import { CorpusReadObserver } from "./corpus-read-observer.js";
 import { corpusScanFacts, type CorpusScanFacts } from "./corpus-scan-facts.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { KeptScanIndex } from "./kept-scan-index.js";
 import { loadClaimsByConcept } from "./linked-claims.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
-import {
-  PreparedConceptReads,
-  type ConceptReadStamps,
-  type ReadConcept,
-} from "./prepared-concept-reads.js";
+import { PreparedConceptReads, type ReadConcept } from "./prepared-concept-reads.js";
 import type { PreparedCorpus, PreparedCorpusKey, WitnessedEntry } from "./prepared-corpus.js";
 import {
   preparedEntryJudgment,
@@ -23,8 +18,7 @@ import {
 import { repositoryPublicationMessages } from "./publication-language.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { QueryReadRecorder, type PreparedCorpusReads } from "./query-read-observation.js";
-import { safePublicationPath } from "./repository-publication-files.js";
+import type { PreparedCorpusReads } from "./query-read-observation.js";
 import type { RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
@@ -86,14 +80,8 @@ export async function prepareKnowledgeQueryCorpus(input: {
   const store = input.store?.cache;
   const root = input.scan.repositoryRoot;
   // Without a store nothing is kept for another process, so nothing is observed for one.
-  const observed =
-    store === undefined
-      ? undefined
-      : {
-          stored: new QueryReadRecorder(root, Date.now),
-          publications: new QueryReadRecorder(root, Date.now),
-        };
-  await observed?.stored.storedKnowledge(signal);
+  const observed = store === undefined ? undefined : new CorpusReadObserver(root);
+  await observed?.storedKnowledge(signal);
   const { scan, fingerprint, unstoredScanCaches } =
     store === undefined
       ? {
@@ -108,7 +96,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
       : new PreparedConceptReads(
           await input.store.cache.read("corpus"),
           input.store.key,
-          conceptReadStamps(root, observed, fingerprint),
+          observed.stamps(fingerprint),
         );
   const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
   const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
@@ -150,12 +138,9 @@ export async function prepareKnowledgeQueryCorpus(input: {
     (stored) => stored.value === null || !skippedPaths.has(stored.value.path),
   );
   if (fingerprint !== null)
-    await observed?.publications.publications(
+    await observed?.publications(
       read.flatMap((stored) => (stored.value === null ? [] : [stored.value.path])),
-      {
-        directories: new Set(fingerprint.directories.keys()),
-        files: new Set(fingerprint.files.keys()),
-      },
+      fingerprint,
       signal,
     );
   const { publications, unread } = await readKnowledgeQueryPublications(
@@ -217,10 +202,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     unstoredScanCaches,
     // A read that failed after the scan may succeed next time, so no witness keeps its absence.
     fingerprint: unsearched.some(({ reason }) => reason === "unreadable") ? null : fingerprint,
-    reads:
-      observed === undefined
-        ? null
-        : { stored: observed.stored.finish(), publications: observed.publications.finish() },
+    reads: observed?.finish() ?? null,
     evidence: evidence.consulted(),
   };
 }
@@ -258,28 +240,4 @@ function currentUnread(
       .filter((source) => source.status === "included" && failed.has(source.path))
       .map((source) => source.path),
   );
-}
-
-/**
- * The stamps this preparation took before it read: stored knowledge from the recorder, a walked
- * publication from the scan's fingerprint, and any other publication from the recorder once it
- * observed the publications. A racy stamp vouches for nothing.
- */
-function conceptReadStamps(
-  root: string,
-  observed: { stored: QueryReadRecorder; publications: QueryReadRecorder },
-  walked: RepositoryScanFingerprint | null,
-): ConceptReadStamps {
-  return {
-    concept: (file) => observed.stored.vouchedStamp(resolve(root, file)),
-    publication: (path) => {
-      const target = safePublicationPath(root, path);
-      if (target === null) return undefined;
-      // The walk keys a file by the path it joined onto the root, so this is the file at target.
-      const file = walked?.files.get(path);
-      if (file !== undefined) return file.racy ? undefined : { stamp: file.stamp, walked: true };
-      const stamp = observed.publications.vouchedStamp(target);
-      return stamp === undefined ? undefined : { stamp, walked: false };
-    },
-  };
 }

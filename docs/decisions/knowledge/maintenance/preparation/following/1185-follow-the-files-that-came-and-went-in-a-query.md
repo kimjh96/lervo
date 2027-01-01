@@ -26,6 +26,8 @@ A query follows the paths that came and went as ADR-1169 does, with the same mod
 - the current documents without searchable text;
 - the concepts whose registration yielded to another current document (ADR-0906).
 
+The witness keeps the observation of stored knowledge apart from that of the publications beyond the walk, which `packages/repository-knowledge/src/corpus-read-observer.ts` records, because only the publications can be read again by themselves.
+
 The witness also names every concept read in order, with no judgment for one that had no publication. When the document of such a concept comes back, the concept is judged as a full preparation would judge it.
 
 ### How the corpus is patched
