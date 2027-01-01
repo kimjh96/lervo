@@ -1,3 +1,4 @@
+import { DOCUMENT_ANSWERS_UNREAD } from "./document-drift-lint.js";
 import type { KnowledgeLintIssue, KnowledgeLintResult } from "./types.js";
 
 /**
@@ -5,6 +6,8 @@ import type { KnowledgeLintIssue, KnowledgeLintResult } from "./types.js";
  * priority order used when a small bound must choose between them.
  */
 export const documentDriftAttentionCodes = [
+  // First, because it says that the staleness findings below may name settled documents.
+  DOCUMENT_ANSWERS_UNREAD,
   "entrypoint_reference_missing",
   "document_stale",
   "markdown_link_target_missing",

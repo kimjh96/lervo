@@ -11,6 +11,7 @@ import {
   landingOutcome,
   leftQueueDescription,
   waitsLine,
+  workflowTextLine,
 } from "./landing-notices.mjs";
 import {
   isWorkRecord,
@@ -19,8 +20,10 @@ import {
   requestDescription,
   urgentDescription,
 } from "./landing-queue.mjs";
+import { requeue } from "./landing-requeue.mjs";
 import { MERGEABLE } from "./landing-step.mjs";
 import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
+import { awaitsText, requestBeforeText, textBranch, writeText } from "./landing-workflow-text.mjs";
 
 /** A landing takes about as long as one Code quality run, so a look every two minutes is enough. */
 const LOOK_MS = 120_000;
@@ -35,6 +38,11 @@ const FAILED_LOOKS_LIMIT = 15;
 const READY_LOOKS_LIMIT = 15;
 /** How many landing steps in a row fail before a requester hears that the queue stands still. */
 const FAILED_STEPS_LIMIT = 3;
+/**
+ * How often one command writes the merged workflow text of its head. Each change of the same file that
+ * reaches `main` first makes the text old, and that happened less than once a day.
+ */
+const TEXTS_LIMIT = 5;
 
 /** Why `head` cannot be asked for, or null. */
 async function refusalOf({ github, readApproval, number, head, review, urgent, log }) {
@@ -66,7 +74,20 @@ async function settled({ github, queue, number, head, heard, now }) {
     return landingOutcome("headReplaced", { number });
   const status = await github.landingStatus(head);
   if (parseRequest(status)) return null;
-  return landingOutcome("leftQueue", { head, reason: status?.description });
+  return { ...landingOutcome("leftQueue", { head, reason: status?.description }), left: true };
+}
+
+/**
+ * Asks for `head` again with its merged workflow text written, when that is all it lacks. Its requester
+ * may withdraw meanwhile, so this is written as the queue's word and covers no withdrawal.
+ */
+async function askedWithText({ github, number, head, log }) {
+  if (!awaitsText(await github.landingStatus(head))) return false;
+  const request = await requestBeforeText({ github, head });
+  if (request === null || !(await writeText({ github, number, head }))) return false;
+  await requeue({ github, head, request, link: github.pullRequestUrl(number) });
+  log(workflowTextLine({ number, branch: textBranch(number) }));
+  return true;
 }
 
 /** The newest landing step's page when the last `FAILED_STEPS_LIMIT` ended steps all failed, or null. */
@@ -110,15 +131,25 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
     },
 
     /** Looks once where the head of `state` stands, and starts the landing step now and then. */
-    async turn({ number, head, heard, looks = 0, failed = 0, ready = 0 }) {
+    async turn({ number, head, heard, looks = 0, failed = 0, ready = 0, texts = 0 }) {
       const next = (values) => ({
-        state: { number, head, heard, looks: looks + 1, failed: 0, ready, ...values },
+        state: { number, head, heard, looks: looks + 1, failed: 0, ready, texts, ...values },
         pauseMs: LOOK_MS,
       });
       try {
         const queue = queueOf(await github.openPullRequests());
         const outcome = await settled({ github, queue, number, head, heard, now });
-        if (outcome) return { outcome };
+        if (outcome) {
+          if (texts < TEXTS_LIMIT && (await askedWithText({ github, number, head, log }))) {
+            await github.startStep();
+            return next({ texts: texts + 1 });
+          }
+          // Another `land` of the same head can have written the text and asked again meanwhile.
+          if (outcome.left && parseRequest(await github.landingStatus(head))) return next({});
+          // A `land` that was killed can have left one, so this does not ask who wrote it.
+          await github.deleteBranch(textBranch(number));
+          return { outcome };
+        }
         if (looks % LOOKS_PER_START === 0) {
           const runUrl = await brokenSteps(github);
           if (runUrl) return { outcome: landingOutcome("stepsFail", { runUrl }) };

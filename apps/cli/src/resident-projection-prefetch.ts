@@ -4,6 +4,10 @@ import { repositoryHeadIdentity } from "@lervo/repository-knowledge-runtime";
 import type { CheckoutBundleNews } from "./checkout-bundle-line.js";
 import { leftByKilledWrites, refreshCheckoutBundle } from "./checkout-bundle-refresh.js";
 import type { CapturedMoment } from "./inspected-moment.js";
+import {
+  keepKnowledgeLifecycleRecording,
+  type TellUnkeptRecording,
+} from "./knowledge-lifecycle-recording-failures.js";
 import { prefetchRepositoryHealth } from "./repository-health-prefetch.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { recordRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
@@ -72,18 +76,20 @@ function commitIdentity(root: string): string | null {
  *
  * Both steps take the files and Git histories that did not change from kept readings (ADR-1107).
  * `keepReadings` is told which of the lifecycle's could not be stored; both record theirs for attention.
+ * Why a lifecycle was not recorded is kept for attention too, and `tellUnkept` gets one that cannot be.
  */
 export async function prefetchResidentProjections(
   root: string,
   movedAt: Date | null,
   keepReadings: KeepReadings,
   tellBundleRefresh: TellBundleRefresh,
+  tellUnkept: TellUnkeptRecording,
 ): Promise<void> {
   // Read before the health walk, so a commit during it is never credited to the older revision.
   const commit = commitIdentity(root);
   const { repository, failure } = await prefetchRepositoryHealth(root, movedAt);
   await prefetchKnowledgeSnapshot(root, commit, repository.revision);
-  await refreshGeneratedKnowledge(root, repository, keepReadings, tellBundleRefresh);
+  await refreshGeneratedKnowledge(root, repository, keepReadings, tellBundleRefresh, tellUnkept);
   // A health step that failed after publishing is the refresh's failure, reported after the
   // snapshot step, never in place of it.
   if (failure !== null) throw failure;
@@ -123,9 +129,14 @@ async function lifecycleRecordDue(
   root: string,
   repository: CapturedMoment,
   now: number,
+  tellUnkept: TellUnkeptRecording,
 ): Promise<boolean> {
   const recorded = await readRecordedKnowledgeLifecycle({ root, repository });
-  if (recorded?.current === true) return false;
+  if (recorded?.current === true) {
+    // Also when a command recorded it: why the resident could not is over.
+    await keepKnowledgeLifecycleRecording(root, { status: "recorded" }, tellUnkept);
+    return false;
+  }
   const attempt = lifecycleAttempts.get(root);
   if (attempt !== undefined && !waited(attempt.at, attempt.wait, now)) return false;
   return (
@@ -147,17 +158,18 @@ async function refreshGeneratedKnowledge(
   repository: CapturedMoment,
   keepReadings: KeepReadings,
   tellBundleRefresh: TellBundleRefresh,
+  tellUnkept: TellUnkeptRecording,
 ): Promise<void> {
   if (scanning) return;
   const now = Date.now();
   const { revision } = repository;
-  const lifecycleDue = await lifecycleRecordDue(root, repository, now);
+  const lifecycleDue = await lifecycleRecordDue(root, repository, now, tellUnkept);
   const bundleDue = bundleLookDue(root, revision, now);
   if (!(lifecycleDue || bundleDue) || scanning) return;
   scanning = true;
   void (async () => {
     if (bundleDue) await lookAtBundle(root, revision, now, tellBundleRefresh);
-    if (lifecycleDue) await recordChangedLifecycle(root, revision, now, keepReadings);
+    if (lifecycleDue) await recordChangedLifecycle(root, revision, now, keepReadings, tellUnkept);
   })().finally(() => {
     scanning = false;
   });
@@ -187,14 +199,12 @@ async function recordChangedLifecycle(
   revision: string,
   now: number,
   keepReadings: KeepReadings,
+  tellUnkept: TellUnkeptRecording,
 ): Promise<void> {
   lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_RECORD_INTERVAL_MILLISECONDS });
-  await recordRepositoryKnowledgeLifecycle(root, revision, keepReadings).then(
-    (outcome) => {
-      if (outcome === "repository_changed")
-        lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_DISCARDED_RETRY_MILLISECONDS });
-    },
-    // Attention keeps showing the earlier record with its time; the next interval tries again.
-    () => undefined,
-  );
+  const recording = await recordRepositoryKnowledgeLifecycle(root, revision, keepReadings);
+  if (recording.status === "repository_changed")
+    lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_DISCARDED_RETRY_MILLISECONDS });
+  // Attention shows the earlier record with its time, and why; the next interval tries again.
+  await keepKnowledgeLifecycleRecording(root, recording, tellUnkept);
 }
