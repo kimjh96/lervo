@@ -46,6 +46,11 @@ async function ensureRealDirectory(path: string): Promise<void> {
   }
 }
 
+/** A put this small or smaller may share its write with another of the same content in flight. */
+const SHARED_PUT_BYTES = 65_536;
+/** At most this many puts share a write at once; beyond it a put writes on its own. */
+const SHARED_PUTS_LIMIT = 16;
+
 export class FileSystemCas implements ArtifactStore {
   readonly root: string;
   private sharedPuts = 0;
@@ -186,7 +191,7 @@ export class FileSystemCas implements ArtifactStore {
 
   async put(content: string | Uint8Array): Promise<CasPutResult> {
     const byteCount = typeof content === "string" ? Buffer.byteLength(content) : content.byteLength;
-    if (byteCount > 65536 || this.sharedPuts >= 16)
+    if (byteCount > SHARED_PUT_BYTES || this.sharedPuts >= SHARED_PUTS_LIMIT)
       return this.putUnshared(content, digest(content));
     const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
     const hash = digest(bytes);
@@ -238,7 +243,7 @@ export class FileSystemCas implements ArtifactStore {
       (async function* (): AsyncIterable<string | Uint8Array> {
         yield content;
       })(),
-      bytes <= 65536 ? this.syncFiles : undefined,
+      bytes <= SHARED_PUT_BYTES ? this.syncFiles : undefined,
     );
   }
 

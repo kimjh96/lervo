@@ -16,6 +16,7 @@ import { removeRecord } from "./change-channel-state.js";
 /** A record is filled with spaces to a multiple of this, so one of another length fits its place. */
 const RECORD_BLOCK_BYTES = 1_024;
 const RECORD_MODE = 0o600;
+const RECORD_FOLDER_MODE = 0o700;
 
 /**
  * One record its owner writes for as long as it lives. The file stays open and its bytes are
@@ -37,7 +38,7 @@ export function heldRecord(path: string): { write(value: unknown): void; close()
   };
   const replace = (bytes: Buffer): void => {
     release();
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    mkdirSync(dirname(path), { recursive: true, mode: RECORD_FOLDER_MODE });
     const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     const created = openSync(
       temporary,
