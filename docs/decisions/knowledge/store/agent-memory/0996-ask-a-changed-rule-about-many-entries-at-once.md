@@ -57,7 +57,7 @@ What stays: every entry is judged against every rule in force once; the order of
 
 - **Several entries against every rule.** Refused by ADR-0925 with numbers, and not measured again.
 - **One rule and many entries for new entries too.** It passed the same measurement, but at 5.6 to 5.9 seconds against 3.2 to 3.8 a call it took more provider seconds, 1,785 and 1,782 against 1,111. It would save characters, 3,159,540 against 7,422,694 in one run, not time.
-- **Skip settled entries when a rule changes a little.** Whether a change matters to an entry is what the check decides.
+- **Skip settled entries when a rule changes a little.** Whether a change matters to an entry is what the check decides. Counted again on 2027-01-01 for rules that only lost sentences to another rule (`pli_c1e60709`): `axli` had 6 such changes in a week and `lervo` none, each about 105 calls. Those rules then held 6 older lessons. Three were traced to the repeated question, which found what the first check had missed, and two of these holds were right by one reading. So the verdicts are not carried over.
 
 ## Verification
 
