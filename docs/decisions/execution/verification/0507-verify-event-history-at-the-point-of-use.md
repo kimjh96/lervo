@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-12
+Amended by: [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md)
 
 ## Context
 

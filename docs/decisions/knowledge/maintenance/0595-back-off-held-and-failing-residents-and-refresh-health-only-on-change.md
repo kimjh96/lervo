@@ -6,6 +6,7 @@ Amends: [ADR-0461](../../operations/services/0461-drive-resident-runtime-service
 Amended by: [ADR-0597](0597-keep-idle-and-non-owner-residents-off-the-repository.md) (the projection key reads file metadata, failed refreshes back off, and shared wakes are spread per project)
 Amended by: [ADR-1110](cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the refresh runs in a process of its own)
 Related: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0580](0580-let-a-resident-with-parked-work-back-off.md), [ADR-0535](../../execution/applications/0535-project-core-health-with-actor-owned-attention.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
+Amended by: [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md)
 
 ## Context
 

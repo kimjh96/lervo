@@ -142,6 +142,8 @@ it("reports an undecided failure without its mark, and counts from the date it i
   });
   expect(summary).toMatchObject({ days: 2.5, failures: 1, repaired: { missed: [] } });
   expect(summary.skippedUnsettled).toEqual([]);
+  // The days are told, and are no condition of the step.
+  expect(markdown).toContain("2.5 days so far.");
   expect(markdown).toContain("- `new` ([run](https://github.com/o/r/actions/runs/7)): a");
   expect(markdown.split("`new`")).toHaveLength(2);
   expect(JSON.stringify(summary)).not.toContain('"skipped"');

@@ -33,6 +33,16 @@ const ledger = (over = {}, results = { [A]: "passed", [B]: "passed" }) => ({
   toolchain: { components: { runtime: "node 22", platform: "linux" } },
   paths: [A, SOURCE, BUILT, "packages/one/fixtures", "pnpm:yaml@2.0.0", "missing.json"],
   buildOutputs: [{ output: 2, sources: [1] }],
+  setup: {
+    inputs: [1],
+    read: [1],
+    listings: [[3, "plain", "digest"]],
+    trees: [],
+    absent: [],
+    dependencies: [4],
+    unobserved: {},
+    uncacheableReasons: [],
+  },
   files: Object.entries(results).map(([file, result]) => ({
     file,
     result,
@@ -65,7 +75,16 @@ describe("the proof set a run leaves (ADR-1211)", () => {
     const read = await unpackProofSet(await packProofSet(set));
     expect(read.failed).toEqual(new Map());
     expect(read.origins).toHaveLength(1);
-    const [{ proofs, outputs, ...origin }] = read.origins;
+    const [{ proofs, outputs, setup, ...origin }] = read.origins;
+    expect(setup).toEqual({
+      inputs: [SOURCE],
+      read: [SOURCE],
+      listings: [["packages/one/fixtures", "plain"]],
+      trees: [],
+      absent: [],
+      dependencies: ["pnpm:yaml@2.0.0"],
+      uncacheableReasons: [],
+    });
     expect(origin).toEqual({
       run: 7,
       head: HEAD,
@@ -87,6 +106,14 @@ describe("the proof set a run leaves (ADR-1211)", () => {
       uncacheableReasons: ["network"],
       modules: new Map([[SOURCE, ["", "run"]]]),
     });
+  });
+
+  it("says that the setup was not recorded, also in a set from before it was", async () => {
+    const set = setOf(ledger({ setup: undefined }));
+    expect(set.origins[0].setup).toBeNull();
+    const [{ setup: _setup, ...older }] = set.origins;
+    const read = await unpackProofSet(await packProofSet({ ...set, origins: [older] }));
+    expect(read.origins[0].setup).toBeNull();
   });
 
   it("holds no proof for a file that failed, and names it with its run", () => {

@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-09-11
+Amended by: [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md)
 
 ## Context
 

@@ -84,6 +84,17 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   });
 });
 
+/** A global setup that used nothing of the repository. */
+const NOTHING_USED = {
+  inputs: [],
+  read: [],
+  listings: [],
+  trees: [],
+  absent: [],
+  dependencies: [],
+  uncacheableReasons: [],
+};
+
 describe("the choice for a tree that is checked out (ADR-1211)", () => {
   const SOURCE = "packages/one/src/index.ts";
   const OTHER = "packages/two/src/index.ts";
@@ -159,6 +170,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
                   parents: [],
                   runtime: "node",
                   outputs: new Map(),
+                  setup: NOTHING_USED,
                   proofs: new Map([
                     [A, proof(A, SOURCE, ["", "run"])],
                     [B, proof(B, OTHER, ["", "two"])],

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-13
 Amends: [ADR-0461](0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
+Amended by: [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md)
 
 ## Context
 
