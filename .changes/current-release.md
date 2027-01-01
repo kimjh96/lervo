@@ -1,14 +1,11 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.13" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.14" schema="1" -->
 
 ## What's changed
 
-- A lint or inspection that could not read which documents a review settled says so and is not recorded, so no settled document stays named as stale
-- Ask a second question about the words an approved document rewrite dropped, and write the document again when something was lost.
-- Attention shows why the resident could not record the knowledge lifecycle, and a knowledge write whose journal recovery could not read is refused before it changes a file.
-- Before a turn is sent back for a promise with no work record, Lervo also reads other agents' open records, and keeps the reason the check gave.
-- Checking knowledge stays fast when a claim cites recorded execution evidence: only what was recorded since the last check is read.
-- Find repository edits and commits that macOS did not report while another file watch opened or closed
-- Knowledge queries no longer prepare the whole repository after a file is added, removed, or renamed.
-- Let a background document check that took long to read the repository still ask about the documents it found
-- Owner rules that a file read had no room for now arrive with the next tool answers, so work done by a script is not committed without them.
-- Take the wording of the lervo work command from the message catalog; what it says stays the same
+- A verification of a run now refuses a checkout whose Git file changed after the run ended, before it starts a command.
+- A write to a file no conversation holds is allowed sooner. Lervo no longer opens the records of removed workspaces before it, and looks up who holds the file only when it refuses a write.
+- Lervo writes its own files less often: it leaves a file alone when nothing in it changed and keeps busy ones open, so macOS's file event service has less to handle.
+- Let tool hooks and Stop hooks wait up to 350 ms for a context server slot, as prompts do, so fewer start cold in their own process
+- On a busy Mac, the lervo commands an agent runs most, such as work list and agent memory recall, no longer wait behind the checks and builds of the host. In a built CLI the p95 of recall went from 954 ms to 228 ms at a load of 30 to 37 on 10 cores.
+- Say when an old provider transcript stays because Lervo could not read which processes run, instead of calling it a failed removal.
+- The background document check goes on where the last one stopped: a moved base no longer makes it read Git's histories whole, it asks Git only what no earlier check was answered, and a check whose turn is over gives way between its questions.
