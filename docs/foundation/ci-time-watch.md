@@ -11,14 +11,16 @@ A watch names test files, the suite, and jobs that take longer than they did, wi
 
 The times of a file come from the test input ledgers of the run (ADR-0565). Each is divided by the run's pace, the median ratio of its files to their usual times.
 
-| Finding                 | Named when                                                                                                                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci_time_slowed_file`   | All of a file's newest four times are 1.4 times its level and four seconds over it. The level is the least that the upper quartile of up to twelve runs was since the file was last named |
-| `ci_time_slow_new_file` | A new test file takes 30 seconds or more in two runs in a row. It is new until it has five times before the newest four                                                                   |
-| `ci_time_suite`         | The median of the newest four sums of all files is 1.1 times the least it was since it was last named                                                                                     |
-| `ci_time_pace`          | The newest four runs are all 1.15 times slower for every file. This is the machine, the tools, or a shared set-up; the times do not tell which.                                           |
-| `ci_time_slower_job`    | The lower quartile of a job's newest 20 times is 1.15 times the least its median was, and a minute over it. Shards count as one job, by the longest.                                      |
-| `ci_time_runner_wait`   | The median wait for a runner over the newest 60 runs is five minutes or more. No test is slower then; more runs ask for the same runners. Once, until it is over.                         |
+| Finding                 | Named when                                                                                                                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci_time_slowed_file`   | All of a file's newest four times are 1.4 times its level and four seconds over it. The level is the least that the upper quartile of up to twelve runs was since the file was last named      |
+| `ci_time_slow_new_file` | A new test file takes 30 seconds or more in two runs in a row. It is new until it has five times before the newest four                                                                        |
+| `ci_time_suite`         | The median of the newest four sums of all files is 1.1 times the least it was since it was last named                                                                                          |
+| `ci_time_pace`          | The newest four runs are all 1.15 times slower for every file. This is the machine, the tools, or a shared set-up; the times do not tell which.                                                |
+| `ci_time_slower_job`    | The lower quartile of a job's newest 20 times is 1.15 times the least its median was, and a minute over it, with the speed of its machines taken out. Shards count as one job, by the longest. |
+| `ci_time_runner_wait`   | The median wait for a runner over the newest 60 runs is five minutes or more. No test is slower then; more runs ask for the same runners. Once, until it is over.                              |
+
+One job runs on one machine, so **the steps of a job tell a slow machine from more work.** Steps of five seconds or more that followed the longest step from run to run before the newest 20 (a correlation of 0.6 or more) share its machine. The median of how much longer they take is taken out of the job's mean. Where no step follows, as in the jobs of the app and the tests, the finding says that a slow machine can be the cause. A job in which no step took 15 seconds only used a stored result, and is in no comparison.
 
 The limits are named values in `scripts/quality/lib/ci-time-rules.mjs` and `scripts/quality/lib/ci-time-jobs.mjs`. For files and jobs, `scripts/quality/lib/ci-time-change.mjs` says between which runs the time rose, with one more run on either side; pull requests are looked for only there. Change one only with a replay of real runs, in their order and shuffled, and write both counts.
 
@@ -32,13 +34,14 @@ The limits are named values in `scripts/quality/lib/ci-time-rules.mjs` and `scri
 | `came in between`, `came in where its time changed most` | Only the time ties it to the growth. It is a place to look, not a cause.   |
 | `Cause unknown`                                          | No merged pull request could be tied to it                                 |
 
-| Note of a sweep           | Meaning                                                                                              |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ci_time_watch_started`   | No earlier state was found, so it starts here. Files need nine whole runs before they compare        |
-| `github_budget_spent`     | It keeps 400 hourly requests for the checks and releases, and the next sweep reads the rest          |
-| `ci_time_ledgers_missing` | A whole run left no complete set of file times, so it is in no comparison                            |
-| `ci_time_commit_gone`     | GitHub no longer has the commit of a landing, so its jobs are in no comparison                       |
-| `ci_time_run_left_out`    | A whole run ended after a newer one was read, or left no times, so it is in no comparison. Said once |
+| Note of a sweep           | Meaning                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ci_time_watch_started`   | No earlier state was found, so it starts here. Files need nine whole runs before they compare                                |
+| `github_budget_spent`     | It keeps 400 hourly requests for the checks and releases, and the next sweep reads the rest                                  |
+| `ci_time_ledgers_missing` | A whole run left no complete set of file times, so it is in no comparison                                                    |
+| `ci_time_commit_gone`     | GitHub no longer has the commit of a landing, so its jobs are in no comparison                                               |
+| `ci_time_run_left_out`    | A whole run ended after a newer one was read, or left no times, so it is in no comparison. Said once                         |
+| `ci_time_slow_machine`    | A job takes longer, and so do the steps that share its machine. No pull request is named. Said in each report while it lasts |
 
 A failure of Git or GitHub ends the sweep as failed, and so does a state of another contract (`ci_time_watch_contract`). The next one starts from the last state that was published.
 
@@ -59,6 +62,8 @@ Slowdowns were put into the 46 whole runs of 2026-12-25 to 2027-01-01, in 65 fil
 - The named commits span three to four runs in half of the cases, and up to 13 in nine of ten.
 - **Where the commits miss the change, the named pull request can be the wrong one.** A finding shows its commits, so the agent who gets it can look beside them.
 - Shuffled orders of the same runs, in which nothing can have grown, gave 52 alarms for files in 100 weeks. At a ratio of 1.3, a trial of the same rule gave 45 in 50.
+- **A change that makes every step of a job longer alike reads as a slow machine.** It is in the reports as `ci_time_slow_machine`, and wakes nobody.
+- ESLint and Prettier was tried with real runs, 100 times each. With only the slowest machines of the week after a point, which made the job 34% longer, it was named 13 times though nothing had grown. With one step made longer on the usual machines, it was named 100 times at 1.5 times as long, 93 at 1.3 times, and 35 at 1.2 times.
 - A growth under four seconds in one file is never named for it. It counts in `ci_time_suite`.
 - A run whose times were never read is in no comparison.
 

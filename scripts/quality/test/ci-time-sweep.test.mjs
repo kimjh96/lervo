@@ -69,15 +69,23 @@ const sweep = (last, { inputs = () => [], jobs = [], left = Infinity, gone = [] 
       head_sha: revision,
       created_at: new Date(id * HOUR_MS).toISOString(),
     })),
-    readJobs: async (runId) => [
-      {
-        name: "ESLint and Prettier",
-        conclusion: "success",
-        created_at: new Date(-(jobs.find(({ id }) => id === runId).waitedMs ?? 0)).toISOString(),
-        started_at: new Date(0).toISOString(),
-        completed_at: new Date(jobs.find(({ id }) => id === runId).tookMs).toISOString(),
-      },
-    ],
+    readJobs: async (runId) => {
+      const {
+        tookMs,
+        waitedMs = 0,
+        steps = { Work: tookMs },
+      } = jobs.find(({ id }) => id === runId);
+      const ended = { conclusion: "success", started_at: new Date(0).toISOString() };
+      const lasting = (ms) => ({ ...ended, completed_at: new Date(ms).toISOString() });
+      return [
+        {
+          name: "ESLint and Prettier",
+          created_at: new Date(-waitedMs).toISOString(),
+          ...lasting(tookMs),
+          steps: Object.entries(steps).map(([name, ms]) => ({ name, ...lasting(ms) })),
+        },
+      ];
+    },
     git: { ask: git, owner: "owner", fetched: (commit) => !gone.includes(commit) },
     mayAsk: async () => (asked += 1) <= left,
   });
@@ -295,6 +303,23 @@ describe("the time watch (ADR-1224)", () => {
     expect((await sweep(first)).findings).toHaveLength(2);
   });
 
+  it("says in each report that a job's machines are slower, and names nobody", async () => {
+    runOnMain();
+    const revision = history[0].revision;
+    const jobs = Array.from({ length: 51 }, (_, index) => {
+      const pace = (1 + (index % 5) * 0.02) * (index < 30 ? 1 : 1.5);
+      const steps = { Lint: 300_000 * pace, Layers: 10_000 * pace };
+      return { id: index + 1, tookMs: steps.Lint + steps.Layers, steps, revision };
+    });
+    const told = expect.stringMatching(
+      /^ci_time_slow_machine: ESLint and Prettier takes longer, and its other steps take 1\.5\d times/u,
+    );
+    const first = await sweep(null, { jobs: jobs.slice(0, 50) });
+    expect(first.findings).toEqual([]);
+    expect(first.notes).toContainEqual(told);
+    expect((await sweep(first, { jobs })).notes).toEqual([told]);
+  });
+
   it("says once that runs wait for runners, also over two sweeps", async () => {
     runOnMain();
     const revision = history[0].revision;
@@ -319,7 +344,7 @@ describe("the time watch (ADR-1224)", () => {
     history.reverse();
     const state = await sweep(null, { jobs });
     expect(state.runs.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
-    expect(state.samples.map(({ families }) => families["ESLint and Prettier"])).toEqual([
+    expect(state.samples.map(({ families }) => families["ESLint and Prettier"].ms)).toEqual([
       60_000, 120_000, 180_000,
     ]);
     expect(Object.keys(state.jobsRead)).toEqual(["1", "2", "3"]);

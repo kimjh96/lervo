@@ -5,6 +5,12 @@ const NAMED_CAUSES = 8;
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const minutes = (ms) => `${(ms / 60_000).toFixed(1)} min`;
 
+/** Whether a slow machine can be the cause of a slower job. */
+const machineLine = (pace) =>
+  pace === null
+    ? "No other step of the job tells the speed of its machine, so a slow machine can be the cause."
+    : "The speed of its machines is taken out, so a slow machine is not the cause.";
+
 const SAYS = Object.freeze({
   slowed_file: ({ subject, beforeMs, afterMs }) =>
     `Test file ${subject} takes ${seconds(afterMs)}, up from ${seconds(beforeMs)}. The pace of each run is taken out, so a slow machine is not the cause.`,
@@ -14,8 +20,8 @@ const SAYS = Object.freeze({
     `All test files together take ${minutes(afterMs)}, up from ${minutes(beforeMs)}. The pace of each run is taken out.`,
   pace: ({ ratio }) =>
     `Every test file takes about ${Math.round((ratio - 1) * 100)}% longer than before. This is the machine, the tools, or a set-up that all tests share; the times do not tell which.`,
-  slower_job: ({ subject, beforeMs, afterMs }) =>
-    `The job ${subject} takes ${minutes(afterMs)} on landings and main, up from ${minutes(beforeMs)}.`,
+  slower_job: ({ subject, beforeMs, afterMs, pace }) =>
+    `The job ${subject} takes ${minutes(afterMs)} on landings and main, up from ${minutes(beforeMs)}. ${machineLine(pace)}`,
   runner_wait: ({ afterMs }) =>
     `Jobs of landings and main wait ${minutes(afterMs)} for a runner. This is no slower test: more runs ask for the same runners.`,
 });

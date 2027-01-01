@@ -1,7 +1,7 @@
 // What the time watch keeps from sweep to sweep (ADR-1224).
 import { readSweepState } from "./ci-sweep-state.mjs";
 
-const TIME_WATCH_CONTRACT = "lervo-ci-time-watch-v1";
+const TIME_WATCH_CONTRACT = "lervo-ci-time-watch-v2";
 /** The workflow that sweeps, and the artifact it leaves. */
 export const TIME_WATCH_WORKFLOW = ".github/workflows/ci-time-watch.yml";
 export const TIME_WATCH_ARTIFACT = "lervo-ci-time-watch";
