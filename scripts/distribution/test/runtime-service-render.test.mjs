@@ -68,7 +68,7 @@ describe("runtime service definition renderer", () => {
     const content = await readFile(output, "utf8");
     expect(content).toContain("ExecReload=/bin/kill -HUP $MAINPID");
     expect(content).toContain("KillSignal=SIGTERM");
-    expect(content).toContain("Restart=on-failure");
+    expect(content).toContain("Restart=always");
     expect(content).toContain('Environment="PATH=');
     expect(content).toContain('ExecStart="');
     await expect(
@@ -107,7 +107,7 @@ describe("runtime service definition renderer", () => {
     const content = await readFile(output, "utf8");
     expect(content).toContain("com.lervo.node.0123456789abcdef01234567");
     expect(content).toContain("runtime &amp; config.json");
-    expect(content).toContain("<key>SuccessfulExit</key>");
+    expect(content).toContain("<key>KeepAlive</key>\n  <true/>");
     expect(content).toContain("<key>EnvironmentVariables</key>");
     expect(content).toContain("<key>PATH</key>");
     expect(content).not.toContain("{}");
@@ -291,13 +291,13 @@ describe("host release follower service definition", () => {
       'ExecStart="/opt/node/bin/node" "/home/owner/.local/share/lervo/runtimes/cli/host-follow-runtime/dist/bin.js" host upgrade --follow --apply --config "/home/owner/.local/share/lervo/runtimes/cli/host-follow-service.json"',
     );
     expect(systemd).toContain("Description=Lervo host release follower");
-    expect(systemd).toContain("Restart=on-failure");
+    expect(systemd).toContain("Restart=always");
     const launchd = formatRuntimeServiceDefinition({ ...input, manager: "launchd" });
     expect(launchd).toContain("<string>com.lervo.host.follow</string>");
     expect(launchd).toContain(
       "<string>host</string>\n    <string>upgrade</string>\n    <string>--follow</string>\n    <string>--apply</string>\n    <string>--config</string>",
     );
-    expect(launchd).toContain("<key>SuccessfulExit</key>\n    <false/>");
+    expect(launchd).toContain("<key>KeepAlive</key>\n  <true/>");
     expect(runtimeServiceTargetPath({ ...input, manager: "systemd" }, "/home/owner")).toBe(
       "/home/owner/.config/systemd/user/lervo-host-follow.service",
     );
