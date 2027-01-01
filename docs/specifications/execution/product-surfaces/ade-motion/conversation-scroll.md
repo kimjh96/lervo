@@ -612,10 +612,54 @@ The change and `main` without it, flown in turn with the reports of every agent 
 
 What is left:
 
-- What makes most frames late is not known.
+- What makes most frames late at 60 Hz is not known. At 120 Hz it was mostly the wait for a CPU ([below](#what-made-wheels-told-wrongly-and-how-often-a-glide-stops)).
 - A report of an agent of the shown conversation still draws the whole conversation when it changes what the agent does.
 - Of the 64 bursts, 25 came with no message from the session host. What they are is not known.
 - A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 121 of 1,890 (6%) from the 13th on. Copies under made wheels stood at 1 of 32 and 10 of 156 there. Whether the reports explain that is not known.
+
+## What made wheels told wrongly, and how often a glide stops
+
+**A glide is measured only in the momentum that WebKit makes itself.** For a flick from a trackpad, WebKit ignores the system's momentum events and moves the view at each refresh of the display (`MomentumEventDispatcher`, WebKit 7624.2.5.11.4). A made wheel without a hardware part never starts that. Told as a finger that moves on, it moves the view only when it arrives, so it meets a limit of its own (pli_79964018, 2027-01-01):
+
+| A made wheel came before the frame was due by | The view stood still   |
+| --------------------------------------------- | ---------------------- |
+| 2 to 3 ms, 120 Hz                             | 252 of 1,270 (19.8%)   |
+| 4 to 7 ms, 120 Hz                             | 14 of 2,028 (0.7%)     |
+| 7 to 8 ms, 60 Hz                              | 1,528 of 6,828 (22.4%) |
+| 8 to 9 ms, 60 Hz                              | 71 of 3,524 (2.0%)     |
+
+The time between the made wheels and the display drifts, so the level of such a window says when its wheels came, not how the app did. The tables above that count made wheels compare only builds that took turns, and none of their levels is the owner's.
+
+**Which still refreshes are stops in a glide.** The owner's record of ADE 0.27.37 on a 120 Hz display holds 584 still refreshes in 87 trackpad scrolls, among rows of refreshes that moved 4 px or more on average:
+
+- 518 stood three or more in a row. A finger was on the trackpad or the view was at an end of the list for 478 of them. 29 stood beside a move of more than 1,000 px in one refresh, and 11 are not explained.
+- 42 came as a finger touched or left, out of 1,100 refreshes around such a turn. In 31 of them the next refresh moved 1.5 times as far as those around or more, as a view does that stood and then caught up, so a reader can see these as stops too. The system sends one event of 0 px as a finger leaves, and the view has nothing to move by then. That event came within two refreshes of only 19 of the 42, and of 17 of the 31. What made the others is not known.
+- 13 came in a glide that moved the view by what its wheels said: 13 of 1,872 refreshes (0.7%), in 7 of 76 glides. The rates below count only these.
+- 11 are the rest. Most came as a row opened at the live end: the view follows it for 200 ms at the page's 60 frames a second, which is every other refresh there.
+
+So 0.7% is how often a glide stops once it runs, and not how often the owner sees a scroll stop: the stops as a finger leaves come on top. A refresh with a missing one within four of it is in none of these counts, and the view stood at 3 such in momentum alone.
+
+Stops in true glides, a refresh counted as with rows when the page put some in up to two refreshes before. The difference is taken at the same speeds, and its range by scroll. The copies ran `main` with `6c3db6ebd2` and made flicks with a hardware part, 22 windows at a load of 30 to 45:
+
+| 120 Hz                            | The owner, 0.27.37, 74 glides | Copies, 242 glides   |
+| --------------------------------- | ----------------------------- | -------------------- |
+| With rows                         | 7 of 823 (0.9%)               | 102 of 7,772 (1.3%)  |
+| Without                           | 6 of 982 (0.6%)               | 34 of 5,990 (0.6%)   |
+| Difference in points (95% range)  | 0.32 (-0.57 to 1.13)          | 0.37 (-0.05 to 0.77) |
+| The same at 16 px a frame or less | 0.25 (-2.61 to 5.23)          | 0.39 (0.00 to 0.85)  |
+
+In the copies rows that are put in add less than one point, also as the glide dies down, and a glide without them stops at 0.6% of its refreshes. This is what pli_60caf0c9 asks of a trial window. It does not judge the installed app. The owner's scrolls there are too few to tell, least of all at 16 px or less, where 54 refreshes had rows, so whether the installed app meets that bar is not known.
+
+**No worse glide was seen in ADE 0.27.37 than in 0.27.35.** In true glides of copies of both over the same two conversations, six windows of each in turn, 0.27.35 stood at 21 of 3,716 refreshes (0.6%) and 0.27.37 at 19 of 4,355 (0.4%). They differ by -0.1 points (95% range by glide -0.5 to 0.2). The 2.6% and 4.8% told for them before came from the owner's record at 60 Hz, which told no finger's turn or hold from a glide. That record holds no places to sort them by, so whether 0.27.37 was worse there is not known. The stops as a finger touches or leaves were not compared between the two.
+
+**What was tried against the stops and not kept.** Each took turns with its opposite at 120 Hz:
+
+- WebKit draws a page near 60 times a second on a faster display. With that preference off (`PreferPageRenderingUpdatesNear60FPSEnabled`) made wheels stood still more: 320 of 2,067 against 150 of 2,126, by 8.4 points (95% range by flick 3.6 to 13.1).
+- Six threads that use the CPU, in 16 windows of true glides: none 27 of 3,032 (0.9%), at a command's priority 31 of 3,029 (1.0%), at a page's 11 of 3,035 (0.4%), and at that one held to the utility band 17 of 2,993 (0.6%). No kind made the stops more, so a lower priority for the agents' commands was not built.
+
+**The stop that is left goes with a page that begins its frame late.** 6 of the owner's 13 stops came at the 234 refreshes whose page frame began under 1.9 ms before, and 7 at the other 1,638. In the copies the latest tenth of the frames began 2.3 ms after the display's signal. In that time the page ran for 1.0 ms, and the threads of the page and of the app waited for a CPU for 1.6 and 0.9 ms, each added up over all its threads.
+
+Not known: how often a true glide stops at 60 Hz. The owner's display ran at 60 Hz until about 17:11 on that day, and the 85 of 1,873 above were counted there over every scroll, with the turns and holds of a finger among them. The record of those scrolls is gone, and older ones hold no `places`.
 
 ## A place told from before the write
 
@@ -784,6 +828,7 @@ Wheel events made by a program arrive late by themselves, so they cannot show wh
 4. The layer's name is WebKit's own. A WebKit that names it otherwise leaves no `scroll.shown`, and other platforms leave only `scroll.page`.
 5. A scroll of another list in the window leaves a `scroll.shown` without a `scroll.page`.
 6. A display that lowers its own refresh rate leaves a longer time between two frames, which reads as `lateMs` though the thread was in time.
+7. Scrolls at 60 and at 120 Hz do not compare. At 120 Hz the page still draws about 60 times a second, so its frame begins under 5 ms before the refresh at 46 to 49% of them, against 7 to 9% at 60 Hz. Read `refreshMs` first.
 
 ## Checks
 

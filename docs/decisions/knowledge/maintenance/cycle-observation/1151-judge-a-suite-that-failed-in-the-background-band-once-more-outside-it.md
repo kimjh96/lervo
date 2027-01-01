@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amends: [ADR-0793](../../../execution/verification/0793-run-background-verification-suites-under-a-host-check-slot.md) (a suite may run twice under its slot), [ADR-1126](1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md) (decision 2: the refresh is no longer the only work of the resident that leaves the background band)
-Related: [ADR-0920](../../semantics/0920-let-normalization-pass-a-batch-it-cannot-apply.md) (what a failed suite means for a batch), `pli_4c37d7ee`
+Amends: [ADR-0793](../../../execution/verification/0793-run-background-verification-suites-under-a-host-check-slot.md) (a suite may run twice under its slot), [ADR-1126](1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md) (decision 2: the refresh is no longer the only work of the resident that leaves the background band), [ADR-0920](../../semantics/0920-let-normalization-pass-a-batch-it-cannot-apply.md) (a suite may also run a second time before its verdict, not only after a verification failure at apply)
+Related: `pli_4c37d7ee`
 
 ## Context
 

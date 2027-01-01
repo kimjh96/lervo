@@ -1,4 +1,5 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -32,6 +33,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createManagedRunExecutor, type RunProvider } from "../src/managed-run.js";
 import { collectLocalKnowledgeSources } from "../src/knowledge-sources.js";
 import { runCli } from "../src/main.js";
+import { prepareRunVerification } from "../src/run-verification.js";
 import { managedExecutionIdentity } from "@lervo/work-controller";
 import { readCliPackageVersion } from "../src/version-command.js";
 import { registerLinkedSearchContextDocuments } from "./search-context-fixture.js";
@@ -280,6 +282,15 @@ async function createRepository(): Promise<string> {
   await mkdir(resolve(root, "src"));
   await writeFile(resolve(root, "AGENTS.md"), "Change only the declared file.\n");
   await writeVerificationSuite(root);
+  return root;
+}
+
+/** The same, whose `.git` is a file that names the Git folder, as in a linked worktree. */
+async function createRepositoryWithGitFile(): Promise<string> {
+  const root = await createRepository();
+  const gitFolder = await mkdtemp(resolve(tmpdir(), "lervo-cli-run-git-"));
+  temporaryRoots.push(gitFolder);
+  execFileSync("git", ["init", "-q", `--separate-git-dir=${gitFolder}`, root]);
   return root;
 }
 
@@ -1591,5 +1602,45 @@ describe("lervo run vertical slice", () => {
     });
     expect(events.map((event) => event.type)).not.toContain("run.completed");
     expect(JSON.stringify(events)).not.toContain("process.exit(7)");
+  });
+
+  it.each([
+    ["completes while the Git file stays as the run left it", false],
+    ["fails its verification once the Git file changed after the run", true],
+  ])("%s", async (_, changes) => {
+    const root = await createRepositoryWithGitFile();
+    const executeManagedRun = createManagedRunExecutor({
+      openStorage: openProjectStorage,
+      prepareVerification: async (input) => {
+        const prepared = await prepareRunVerification(input);
+        const verify: typeof prepared.verifier.verify = async (request) => {
+          if (changes) await appendFile(resolve(root, ".git"), "\n");
+          return prepared.verifier.verify(request);
+        };
+        return { ...prepared, verifier: { verify } };
+      },
+      createId: identifierFactory(),
+      semanticEvaluator: passingSemanticEvaluator,
+      createAdapter: ({ repositoryRoot, resolveArtifact }) =>
+        new CodexAdapter({
+          repositoryRoot,
+          resolveArtifact,
+          clientFactory: async () => new ManagedCodexClient(root),
+        }),
+    });
+    const outcome = await executeManagedRun({
+      repositoryRoot: root,
+      provider: "codex",
+      expectedPath: "src/result.ts",
+      instructions: "Git file fixture",
+      risk: "medium",
+      verificationSuiteIds: ["project.default"],
+    }).then(
+      () => "completed",
+      (error: { code?: unknown; cause?: { code?: unknown } }) => [error.code, error.cause?.code],
+    );
+    expect(outcome).toEqual(
+      changes ? ["verification_failed", "repository_snapshot_mismatch"] : "completed",
+    );
   });
 });

@@ -2,13 +2,14 @@
 // write-ahead log's bound, its tables, and what a refusal to open it is called. A file that is not
 // a database is a projection that does not read, so it is made again (invariant 4). What the rows
 // hold and how a read takes them is work-ledger-fold-rows'.
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, type Stats } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
   isSqliteLockContention,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_UNUSABLE_FILE_RESULTS,
   sqliteResultName,
 } from "@lervo/sqlite-connection";
@@ -139,7 +140,7 @@ function openDatabase(
     const path = join(directory, file);
     database = openSqliteDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS, readOnly });
     if (!readOnly) {
-      chmodSync(path, 0o600);
+      restrictSqliteFileToOwner(path);
       database.exec(`PRAGMA journal_mode = WAL; PRAGMA journal_size_limit = ${WAL_KEPT_BYTES}`);
       createTables(database);
       rmSync(join(directory, REPLACED_FOLD_FILE), { force: true });

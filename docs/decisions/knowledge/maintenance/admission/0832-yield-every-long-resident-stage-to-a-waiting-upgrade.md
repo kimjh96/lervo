@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0825](0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the abandonment covers every read-only repository observation of a resident cycle, not only convergence discovery), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a stage gives way between its turns and inside a scan, not only at its boundary)
-Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a long stage also yields to a repository that waits past the bound), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (an abandoned document check keeps what it read)
+Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a long stage also yields to a repository that waits past the bound), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (an abandoned document check keeps what it read), [ADR-1206](../preparation/following/1206-ask-git-only-what-no-earlier-document-check-was-answered.md) (a document check gives way between its questions too)
 Related: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (provider calls), [ADR-0484](../../../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (exclusion)
 
 ## Context

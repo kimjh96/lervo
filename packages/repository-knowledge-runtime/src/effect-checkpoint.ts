@@ -1,6 +1,10 @@
-import { mkdir, lstat, chmod } from "node:fs/promises";
+import { mkdir, lstat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { WorkforceAssignment } from "@lervo/agent-workforce";
 import { canonicalJson, sha256, stableId } from "@lervo/repository-knowledge";
@@ -32,7 +36,7 @@ export async function convergenceEffectCheckpoint<T>(input: {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  await chmod(path, 0o600);
+  restrictSqliteFileToOwner(path);
   db.exec(
     "CREATE TABLE IF NOT EXISTS checkpoints (coordinate_hash TEXT PRIMARY KEY, obligation_id TEXT NOT NULL, artifact_hash TEXT NOT NULL, assignment_id TEXT, input_hash TEXT, effect TEXT, lease_generation INTEGER)",
   );

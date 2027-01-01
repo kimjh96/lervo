@@ -6,7 +6,7 @@
 import {
   conversationLeaseHolderWorkspaceIds,
   heldUncommittedPaths,
-  listWorkspaces,
+  listLiveWorkspaces,
   newestConversationWorkspace,
   readAssignment,
   readOrCreateClaimPathKey,
@@ -140,7 +140,7 @@ async function reconcile(
   const { conversation } = input;
   const { repositoryRoot } = conversation;
   const steps = reconciliationSteps(input.deadline);
-  const workspaces = await steps.read(() => listWorkspaces(repositoryRoot));
+  const workspaces = await steps.read(() => listLiveWorkspaces(repositoryRoot));
   const generation = newestConversationWorkspace(workspaces, conversation.workspaceId);
   if (generation === null || generation.assignmentId !== conversation.assignmentId)
     return { status: "skipped", code: "workspace_not_found" };
@@ -225,7 +225,7 @@ async function claimChanges(
       heldChangeReviews,
       regenerate: true,
       ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
-      leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
+      readLeaseHolderWorkspaceIds: async () => conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
       claimPathKey,
       recordEvent: conversationLeaseEventRecorder(storage),

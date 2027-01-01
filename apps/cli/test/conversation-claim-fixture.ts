@@ -1,14 +1,14 @@
 // Two conversations whose coordination is active, in two worktrees of one registered repository
 // whose writer selects event schema 16 (or a later one), for the claim handler's tests.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { expect, vi } from "vitest";
 
-import { registerAgent } from "@lervo/agent-workforce";
+import { listLiveWorkspaces, registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage, resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { COORDINATION_GATE_FILE } from "../src/coordination-gate.js";
@@ -175,6 +175,37 @@ export async function eventsOf(repository: string, ...types: string[]) {
   } finally {
     await storage.close();
   }
+}
+
+/**
+ * Leaves the record of a removed workspace that fails whoever opens it, after one listing learned
+ * that it is removed. What a claim reads must not grow with the workspaces a repository once had.
+ * The answer takes the record away.
+ */
+export async function leaveUnreadableRemovedWorkspace(
+  repository: string,
+): Promise<() => Promise<void>> {
+  const { workspaces } = await resolveRepositoryCoordinationHome(repository);
+  const [name] = await readdir(workspaces).then((names) =>
+    names.filter((entry) => /^wsp_[a-f0-9]{24}\.json$/u.test(entry)),
+  );
+  const live = JSON.parse(await readFile(resolve(workspaces, name!), "utf8")) as object;
+  const workspaceId = `wsp_${"a".repeat(24)}`;
+  const path = resolve(workspaces, `${workspaceId}.json`);
+  const removed = {
+    ...live,
+    workspaceId,
+    assignmentId: `asn_${"b".repeat(24)}`,
+    kind: "worker",
+    conversationId: undefined,
+    state: "removed",
+    recoveryReason: "conversation_retired",
+  };
+  await writeFile(path, `${JSON.stringify(removed)}\n`, { mode: 0o600 });
+  const listed = await listLiveWorkspaces(repository);
+  expect(listed.map((workspace) => workspace.workspaceId)).not.toContain(workspaceId);
+  await writeFile(path, "{}", { mode: 0o600 });
+  return () => rm(path);
 }
 
 /** Closes the repository's coordination gate by its owner-only file, as an owner does. */

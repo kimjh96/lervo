@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_02c70386b58603db67d5f2c5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "On a busy Mac, the lervo commands an agent runs most, such as work list and agent memory recall, no longer wait behind the checks and builds of the host. In a built CLI the p95 of recall went from 954 ms to 228 ms at a load of 30 to 37 on 10 cores."

@@ -19,6 +19,7 @@ type StateListener = (state: SessionHost["connection"]) => void;
 class Host {
   connection: SessionHost["connection"] = "connected";
   readonly said: ConversationItem[] = [];
+  private clock = 0;
   private runs = false;
   private subscribed = false;
   private stalled = false;
@@ -26,6 +27,11 @@ class Host {
   private late: HostMessage[] = [];
   private readonly listeners = new Set<Listener>();
   private readonly states = new Set<StateListener>();
+
+  /** The time now, later at each look, which the room reads and the session's items are dated by. */
+  now(): number {
+    return (this.clock += 1);
+  }
 
   start(): void {
     this.runs = true;
@@ -45,7 +51,7 @@ class Host {
     const item = {
       kind: "agent_message",
       itemId: `itm_${at}`,
-      createdAtMs: at,
+      createdAtMs: this.now(),
       state: "complete",
       text,
     } as const;
@@ -167,6 +173,7 @@ function join(host: Host): readonly string[] {
     () => true,
     () => true,
     (run) => run(),
+    () => host.now(),
   );
   room.follow([member]);
   leave = () => {
