@@ -1165,10 +1165,10 @@ jobs:
 
   dispatched-status:
     name: Report dispatched verification on the commit
-    # A dispatched run is not evaluated as a pull-request check, so the prepared or candidate commit
-    # gets its aggregate result as a commit status that pull-request checks show.
+    # A dispatched run is not evaluated as a pull-request check, so the prepared, candidate, or
+    # landing commit gets its aggregate result as a commit status that pull-request checks show.
     needs: [verification]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.expected_sha != '' || startsWith(github.ref, 'refs/heads/landing/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1193,7 +1193,7 @@ jobs:
       - name: Post the aggregate result as a commit status
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
           VERIFICATION: ${{ needs.verification.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs report
@@ -1244,7 +1244,7 @@ jobs:
     # this job asks for the step that merges the landing or starts what follows a check of main. That
     # step waits for this run to end, because the shadow comparison goes on after the verdict. After
     # any other dispatched run the step finds nothing to do and ends.
-    needs: [verification]
+    needs: [verification, dispatched-status]
     if: ${{ always() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -164,6 +164,22 @@ describe("the workflow of the landing step", () => {
     assert.equal(checkout.with["persist-credentials"], false);
   });
 
+  it("sees the verdict of its check, which GitHub shows on a pull request only as a status", () => {
+    const report = quality.jobs["dispatched-status"];
+    const { EXPECTED_SHA } = report.steps.at(-1).env;
+    const sha = "a".repeat(40);
+    const evaluate = (value, ref, expected_sha = "") =>
+      evaluateWorkflowValue(value, {
+        github: { event_name: "workflow_dispatch", ref, sha },
+        inputs: { expected_sha },
+        functions: { always: () => true },
+      });
+    assert.equal(evaluate(report.if, "refs/heads/landing/1-a"), true);
+    assert.equal(evaluate(report.if, "refs/heads/main"), false);
+    assert.equal(evaluate(EXPECTED_SHA, "refs/heads/landing/1-a"), sha);
+    assert.equal(evaluate(EXPECTED_SHA, "refs/heads/main", "b"), "b");
+  });
+
   it("starts when a check ends, whoever started it, and at the latest by its timer", () => {
     assert.deepEqual(on.workflow_run, { workflows: [quality.name], types: ["completed"] });
     assert.ok(on.schedule[0].cron);
@@ -179,6 +195,6 @@ describe("the workflow of the landing step", () => {
     assert.equal(asked("pull_request", "refs/pull/1/merge"), false);
     assert.ok("run_id" in on.workflow_dispatch.inputs);
     assert.match(wake.steps[0].run, /gh workflow run landing\.yml .*--ref main -f "run_id=/u);
-    assert.deepEqual(wake.needs, ["verification"]);
+    assert.deepEqual(wake.needs, ["verification", "dispatched-status"]);
   });
 });

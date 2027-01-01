@@ -1165,7 +1165,7 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   assert.match(job.if, /github\.event_name == 'workflow_dispatch'/u);
   assert.match(job.if, /inputs\.expected_sha != ''/u);
   const step = job.steps.at(-1);
-  assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha }}");
+  assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha || github.sha }}");
   assert.equal(step.env.VERIFICATION, "${{ needs.verification.result }}");
   const sha = "c".repeat(40);
   const report = async (env, checkRuns = [], runs = [{ id: 42 }]) => {
