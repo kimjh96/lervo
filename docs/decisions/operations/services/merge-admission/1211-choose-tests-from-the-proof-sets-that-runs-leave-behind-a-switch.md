@@ -34,6 +34,7 @@ ADR-1183 also left open where a plan finds the proofs. The records lie in the ar
 
 ## Limits
 
-- In `observe` only the whole runs of `main` record, so the choice has fewer proofs than it will have once it decides. The time it reports is an upper bound.
+- In `observe` only the whole runs of `main` record and leave a set, so the choice has fewer proofs than it will have once it decides. The time it reports is an upper bound.
+- It is built in two changes: first `observe` and `off`, then `on`. Until the second is on `main`, the value `on` only reports.
 - The tools of the job that chooses stand for those of the shards. GitHub can give one run two machine images. Then a file is skipped on the word of the first.
 - Proof stops (ADR-1183, decision 10) and the second try in the same job (decision 9) are not part of this change. The switch goes on after the stops are built.

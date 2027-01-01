@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { PAGE_SIZE, allPages } from "./ci-github-rest.mjs";
+import { isObjectName } from "./ci-proof-git.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import {
@@ -16,12 +17,9 @@ import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 export const runtimeOf = ({ toolchain }) =>
   `${toolchain?.components?.runtime}; ${toolchain?.components?.platform}`;
 
-/** What Git is given from a ledger: the full name of a commit or a tree, and never an option. */
-const OBJECT_NAME = /^[0-9a-f]{40}$/u;
-
 /** The commit and the tree that `run` tested; without a tree when one of them names no object. */
 function testedTree({ revision, tree = null, parents = [] }) {
-  const named = [revision, tree, ...parents].every((name) => OBJECT_NAME.test(name));
+  const named = [revision, tree, ...parents].every(isObjectName);
   return named ? { revision, tree, parents } : { revision: null, tree: null, parents: [] };
 }
 

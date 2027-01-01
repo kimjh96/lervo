@@ -1,13 +1,10 @@
 // Finds each failed test file and the passes that step 4 could have used as its proof (ADR-1183,
 // step 3). GitHub, the ledgers, and Git arrive as ports.
-import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { proofPlaces, reachesMain } from "./ci-proof-places.mjs";
 import { isLandingBranch } from "./landing-queue.mjs";
 
 /** How many earlier or later runs one search opens; each costs about eight GitHub requests. */
 const MAXIMUM_OPENED = 24;
-
-/** Where a pass stands to the failure. */
-export const PASS_PLACE = { branch: "branch", main: "main", joined: "joined_head" };
 
 /** Why nothing can be said of a failure, or of one pass. */
 export const PROOF_UNKNOWN = {
@@ -20,9 +17,6 @@ export const PROOF_UNKNOWN = {
 };
 
 const FAILED = "failure";
-const onMain = ({ head_branch: branch }) => branch === MAIN_BRANCH;
-/** A run whose commit becomes one of `main`'s, or is one. */
-const reachesMain = (run) => onMain(run) || isLandingBranch(run.head_branch);
 
 export const failureId = (run, file) => `${run.id}.${run.run_attempt}:${file}`;
 
@@ -49,36 +43,12 @@ export function createFailureFinder({ runs, ledgers, git }) {
   const before = (failed) =>
     runs.filter((run) => Date.parse(run.updated_at) < Date.parse(failed.created_at));
 
-  /** Each group of runs of which the newest pass is a proof that step 4 could use. */
-  function placesOf(failed, tested) {
-    const earlier = before(failed);
-    const base = git.mainBase(tested);
-    const places = [
-      {
-        place: PASS_PLACE.main,
-        runs: earlier.filter(
-          (run) => reachesMain(run) && base !== null && git.isAncestor(run.head_sha, base),
-        ),
-      },
-    ];
-    if (isLandingBranch(failed.head_branch))
-      for (const head of git.joinedHeads(failed.head_sha))
-        places.push({
-          place: PASS_PLACE.joined,
-          runs: earlier.filter((run) => run.head_sha === head),
-        });
-    else if (!onMain(failed))
-      places.push({
-        place: PASS_PLACE.branch,
-        runs: earlier.filter((run) => run.head_branch === failed.head_branch),
-      });
-    return places;
-  }
-
   async function passesOf(failed, tested, file) {
     const passes = new Map();
-    for (const { place, runs: candidates } of placesOf(failed, tested)) {
-      const found = await passIn(candidates, file, tested.tree);
+    const earlier = before(failed);
+    const at = { git, branch: failed.head_branch, head: failed.head_sha, tested };
+    for (const { place, holds } of proofPlaces(at)) {
+      const found = await passIn(earlier.filter(holds), file, tested.tree);
       if (found === null || passes.has(found.tested.tree)) continue;
       const { run, tested: passed } = found;
       passes.set(passed.tree, {

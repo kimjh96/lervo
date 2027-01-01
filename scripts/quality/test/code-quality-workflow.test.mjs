@@ -18,6 +18,7 @@ import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jo
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { NEEDED_JOBS } from "../lib/landing-run.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
+import { classifyFailure } from "../lib/main-guard.mjs";
 import { evaluateWorkflowValue, workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
 /** The last steps of the verification job, which only a dispatched run takes (ADR-1193). */
@@ -1027,10 +1028,11 @@ it("records test input ledgers without changing which tests run or the verdict",
     "retention-days": 7,
     overwrite: true,
   });
-  // Only the test job, the shadow comparison and the placement record know the ledger; planning,
-  // reuse and the aggregate never read it, and no job consumes the shadow or the record.
+  // Only the test job, the shadow comparison, the placement record and the proofs know the ledger;
+  // planning, reuse and the aggregate never read it, and no job consumes the shadow or the record.
+  const readers = ["test", "test-shadow", "test-profile", "proof-set", "proof-misses"];
   for (const [name, definition] of Object.entries(workflow.jobs)) {
-    if (!["test", "test-shadow", "test-profile"].includes(name))
+    if (!readers.includes(name))
       assert.doesNotMatch(JSON.stringify(definition), /LEDGER|ledger/u, name);
     assert.ok(![definition.needs ?? []].flat().includes("test-shadow"), name);
     assert.ok(![definition.needs ?? []].flat().includes("test-profile"), name);
@@ -1040,6 +1042,62 @@ it("records test input ledgers without changing which tests run or the verdict",
       await readFile(resolve(repositoryRoot, "scripts/quality", script), "utf8"),
       /ledger/iu,
       script,
+    );
+});
+
+it("reports the choice by proofs without any part in which tests run or the verdict (ADR-1211)", async () => {
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const reporting = ["proof-set", "proof-choice", "proof-misses"];
+  for (const [name, { needs = [] }] of Object.entries(workflow.jobs))
+    for (const needed of [needs].flat().filter((each) => reporting.includes(each)))
+      assert.deepEqual([name, needed], ["proof-misses", "proof-choice"]);
+  for (const name of reporting) assert.equal(workflow.jobs[name]["continue-on-error"], true, name);
+
+  const runs = (
+    name,
+    { plan = {}, test = "success", made = "true", vars = {}, attempt = 1 } = {},
+  ) =>
+    workflowConditionHolds(workflow.jobs[name].if, {
+      functions: { cancelled: () => false },
+      needs: {
+        plan: {
+          outputs: { coverage: "full", reuseTests: "", recordFunctions: "true", ...plan },
+        },
+        test: { result: test },
+        "proof-choice": { outputs: { made } },
+      },
+      github: { run_attempt: attempt },
+      vars: {
+        LERVO_CI_TEST_PROOFS: "",
+        LERVO_CI_TEST_FUNCTIONS: "",
+        LERVO_CI_TEST_LEDGER: "",
+        ...vars,
+      },
+    });
+  assert.ok(runs("proof-choice"));
+  assert.ok(!runs("proof-choice", { vars: { LERVO_CI_TEST_PROOFS: "off" } }));
+  assert.ok(!runs("proof-choice", { plan: { coverage: "documentation_only" } }));
+  assert.ok(!runs("proof-choice", { plan: { reuseTests: "7" } }));
+  // A set needs the functions, which only the first attempt of a whole run of main records.
+  assert.ok(runs("proof-set"));
+  assert.ok(runs("proof-set", { test: "failure" }));
+  for (const without of [
+    { plan: { recordFunctions: "false" } },
+    { attempt: 2 },
+    { test: "cancelled" },
+    { vars: { LERVO_CI_TEST_FUNCTIONS: "off" } },
+    { vars: { LERVO_CI_TEST_LEDGER: "off" } },
+  ])
+    assert.ok(!runs("proof-set", without), JSON.stringify(without));
+  assert.ok(runs("proof-misses", { test: "failure" }));
+  assert.ok(!runs("proof-misses"));
+  assert.ok(!runs("proof-misses", { test: "failure", made: "false" }));
+  // The main guard must not take one of them for what broke main.
+  const shard = { name: "Tests (shard 3/6)", steps: ["Run tests"] };
+  for (const name of reporting)
+    assert.equal(
+      classifyFailure([shard, { name: workflow.jobs[name].name, steps: ["Install dependencies"] }]),
+      "tests",
     );
 });
 
@@ -1072,9 +1130,9 @@ it("records functions only in a whole run of main, without changing which tests 
     "retention-days": 7,
     overwrite: true,
   });
-  // No job of the check reads the record.
+  // Of the jobs of the check, only the one that keeps the proofs reads the record.
   for (const [name, definition] of Object.entries(workflow.jobs))
-    if (!["plan", "test"].includes(name))
+    if (!["plan", "test", "proof-set"].includes(name))
       assert.doesNotMatch(JSON.stringify(definition), /functions|recordFunctions/iu, name);
 });
 

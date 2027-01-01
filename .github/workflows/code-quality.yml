@@ -1026,6 +1026,162 @@ jobs:
           pnpm smoke:registry-publish
           pnpm lervo knowledge lint --json
 
+  proof-set:
+    name: Keep the proofs of this run
+    # What later runs compare their trees with (ADR-1211): the recorded passes of a whole run of main,
+    # and what failed in it. Without them a later run only has fewer proofs, so nothing waits here.
+    needs: [plan, test]
+    if: ${{ !cancelled() && needs.plan.outputs.recordFunctions == 'true' && github.run_attempt == 1 && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Download this run's test input ledgers
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: lervo-ci-test-ledger-*
+          path: ${{ runner.temp }}/lervo-ci-proof-records
+      - name: Download this run's function records
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: lervo-ci-test-functions-*
+          path: ${{ runner.temp }}/lervo-ci-proof-records
+      - name: Make the proof set
+        id: proofs
+        continue-on-error: true
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/quality/ci-proof-set.mjs "${RUNNER_TEMP}/lervo-ci-proof-records" "${RUNNER_TEMP}/lervo-ci-proofs"
+      - name: Publish the proof set
+        if: steps.proofs.outputs.kept == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-proofs
+          path: ${{ runner.temp }}/lervo-ci-proofs
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  proof-choice:
+    name: Choose tests by their proofs
+    # Says which test files no earlier pass proves for this tree (ADR-1211). It is a report: nothing
+    # waits for it, and it changes neither which tests run nor the verdict. Set the repository
+    # variable to `off` to stop it without a commit.
+    needs: plan
+    if: needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseTests == '' && vars.LERVO_CI_TEST_PROOFS != 'off'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      made: ${{ steps.choose.outcome == 'success' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Choose by the newest proof sets
+        # A failed step leaves the job green: readers of a cancelled run count its failed jobs.
+        id: choose
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Only the report reads these two: what the run tests now, and how long each file takes.
+          TEST_UNITS: ${{ needs.plan.outputs.testSelection == 'affected' && needs.plan.outputs.testUnits || '' }}
+          LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
+        run: node scripts/quality/ci-proof-choose.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice"
+      - name: Publish the choice
+        if: steps.choose.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-proof-choice
+          path: ${{ runner.temp }}/lervo-ci-proof-choice
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  proof-misses:
+    name: Compare failed tests with their proofs
+    # A test that failed although a proof said it still passes is a miss (ADR-1211).
+    needs: [plan, test, proof-choice]
+    if: ${{ !cancelled() && needs.test.result == 'failure' && needs.proof-choice.outputs.made == 'true' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Download the choice
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: lervo-ci-proof-choice
+          path: ${{ runner.temp }}/lervo-ci-proof-choice
+      - name: Download this run's test input ledgers
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: lervo-ci-test-ledger-*
+          path: ${{ runner.temp }}/lervo-ci-proof-ledgers
+      - name: Name the failed tests that were called proven
+        id: misses
+        continue-on-error: true
+        run: node scripts/quality/ci-proof-misses.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice" "${RUNNER_TEMP}/lervo-ci-proof-ledgers" "${RUNNER_TEMP}/lervo-ci-proof-misses"
+      - name: Publish the misses
+        if: steps.misses.outputs.missed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-proof-misses
+          path: ${{ runner.temp }}/lervo-ci-proof-misses
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
   verification:
     name: CI verification (lervo-ci-v1)
     # The steps up to the superseded mark run always: a cancelled run's steps without a status

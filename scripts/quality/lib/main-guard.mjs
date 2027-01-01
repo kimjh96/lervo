@@ -43,8 +43,14 @@ export function parseMainRed(text) {
   };
 }
 
-/** Jobs whose failure follows from another job's: the aggregate and the observe-only shadow. */
-const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
+/** Jobs whose failure follows from another job's, the aggregate, and those that only observe. */
+const CONSEQUENT_JOBS = new Set([
+  "CI verification (lervo-ci-v1)",
+  "Test reuse shadow",
+  "Keep the proofs of this run",
+  "Choose tests by their proofs",
+  "Compare failed tests with their proofs",
+]);
 /**
  * Steps that check committed CLI release metadata, which stays `exact` until the tag exists. The
  * release completion check is not one of them: a missing intent is a real break.
