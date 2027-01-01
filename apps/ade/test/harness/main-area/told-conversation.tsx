@@ -18,10 +18,10 @@ import { itemsOf, words } from "./conversation-items";
 type StatusMessage = Extract<HostMessage, { kind: "session.status" }>;
 
 /**
- * What can reach a conversation: a row, more of the reply it ends with, its agent at work, a question,
+ * What can reach a conversation: a row, the row before it word for word, more of the reply it ends with, its agent at work, a question,
  * or two of them in one card, the second with more to choose from.
  */
-export type Told = "row" | "words" | "working" | "question" | "questions";
+export type Told = "row" | "again" | "words" | "working" | "question" | "questions";
 
 const listeners = new Set<(message: HostMessage) => void>();
 const sessionOf = (view: string) => `ses_${view}`;
@@ -139,7 +139,7 @@ function tell(view: string, messages: number, told: Told, at: number): void {
   const item =
     told === "question" || told === "questions"
       ? { ...base, kind: "question", text: first.question, choices }
-      : { ...base, kind: "agent_message", text: words(messages + at) };
+      : { ...base, kind: "agent_message", text: words(messages + at - (told === "again" ? 1 : 0)) };
   const message =
     told === "words"
       ? { kind: "conversation.delta", ...from, itemId: `item_${messages}`, append: words(6) }

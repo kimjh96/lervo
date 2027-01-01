@@ -13,11 +13,13 @@ import { crossingArrivalsChecks } from "./crossing-arrivals-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { ENDED, runMainAreaChecks, show } from "./main-area-page.mjs";
 import { questionRoomChecks } from "./question-room-checks.mjs";
+import { repeatedMessageChecks } from "./repeated-message-checks.mjs";
 
 const checks = Object.fromEntries(
   ["light", "dark"].flatMap((theme) => [
     ...crossingArrivalsChecks(theme),
     ...questionRoomChecks(theme),
+    ...repeatedMessageChecks(theme),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
   ]),
 );

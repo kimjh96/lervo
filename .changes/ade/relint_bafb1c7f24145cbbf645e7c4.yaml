@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bafb1c7f24145cbbf645e7c4"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When an agent sends a message again, the conversation above it no longer drops 20 px at once; the room closes together with the earlier copy."
