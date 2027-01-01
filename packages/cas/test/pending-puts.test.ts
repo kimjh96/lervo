@@ -39,8 +39,41 @@ it("shares only an in-flight durable write and preserves raw legacy bytes", asyn
   expect(await readFile(objectPath(root, receipts[0]!.uri), "utf8")).toBe("same bytes");
   const reader = await FileSystemCas.openReadOnly(root);
   expect(Buffer.from(await reader.get(receipts[0]!.uri)).toString()).toBe("same bytes");
-  await cas.put("same bytes");
-  expect(stream).toHaveBeenCalledTimes(2);
+});
+
+// 46 of 56 puts into two working repositories repeated content they held (pli_b20d09b7).
+it.each([
+  ["shared", "held already"],
+  ["too large to share", Buffer.alloc(65_537, 1)],
+])("writes nothing for content the store holds, %s", async (_, content) => {
+  const { root, cas } = await fixture();
+  const first = await cas.put(content);
+  expect(first.created).toBe(true);
+  for (const handle of [cas, await FileSystemCas.open(root)]) {
+    const stream = vi.spyOn(rawWriter(handle), "writeStream");
+    expect(await handle.put(content)).toEqual({ ...first, created: false });
+    expect(stream).not.toHaveBeenCalled();
+  }
+});
+
+it("still refuses a held object that no longer matches, and a prefix that became a link", async () => {
+  const { root, cas } = await fixture();
+  const { uri, contentHash } = await cas.put("held already");
+  await writeFile(objectPath(root, uri), "tampered");
+  await expect(cas.put("held already")).rejects.toMatchObject({ code: "corrupt_object" });
+  await writeFile(objectPath(root, uri), "held already");
+  const prefix = resolve(root, "sha256", contentHash.slice(7, 9));
+  await rename(prefix, resolve(root, "moved-prefix"));
+  await symlink(resolve(root, "moved-prefix"), prefix, "junction");
+  await expect(cas.put("held already")).rejects.toMatchObject({ code: "unsafe_path" });
+});
+
+it("stores content again after its object was removed", async () => {
+  const { root, cas } = await fixture();
+  const first = await cas.put("removed");
+  await rm(objectPath(root, first.uri));
+  expect((await cas.put("removed")).created).toBe(true);
+  expect(await readFile(objectPath(root, first.uri), "utf8")).toBe("removed");
 });
 
 it("snapshots eligible caller bytes before asynchronous work", async () => {
@@ -91,7 +124,7 @@ it("bounds sharing to sixteen callers without rejecting overflow writes", async 
   });
   const accepted = Array.from({ length: 16 }, () => cas.put("bounded"));
   const overflow = cas.put("bounded");
-  expect(stream).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(stream).toHaveBeenCalledTimes(2));
   release();
   const receipts = await Promise.all([...accepted, overflow]);
   expect(receipts.filter((r) => r.created)).toHaveLength(1);
