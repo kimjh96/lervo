@@ -9,7 +9,7 @@ import {
   type HostedSessionRecords,
 } from "@lervo/adapter-contract";
 
-import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
+import { holdEffect, releaseHeldEffects, type HeldEffectReason } from "./held-effect-debt.js";
 import { contextCarry, type ContextCarry } from "./hosted-context-carry.js";
 import { continuesSession, type SessionContinuation } from "./hosted-resume.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
@@ -153,26 +153,36 @@ function derivedSessionId(sessionId: string): string {
 /**
  * Removes the provider record of `continued`, the session the launch's session continues, unless it
  * still runs, as one another session host kept, or one whose session host was killed, does: its
- * provider writes that record. A failure to tell whether it runs, to remove it, or to note it is
- * Lervo debt (`held_effect` `provider_transcript_removal`), and the record keeps `continues` so the
- * next launch after the session rests tries again; a removal that succeeds clears that debt.
+ * provider writes that record. A failure to tell whether it runs (`session_processes_unread`), or
+ * to remove it or note it (`removal_failed`), is Lervo debt (`held_effect`
+ * `provider_transcript_removal`), and the record keeps `continues` so the next launch after the
+ * session rests tries again; a removal that succeeds clears that debt.
  */
 async function removeContinuedRecord(input: SessionLaunch, continued: string): Promise<boolean> {
   const { adapter, repositoryRoot } = input;
   if (!hasSessionRecords(adapter)) return true;
   if (input.runs(continued)) return false;
   const subject = providerSessionDigest(adapter.provider, continued);
-  try {
-    if (await input.processNames(continued)) return false;
-    await removeNoted(input, adapter, continued);
-  } catch {
+  const hold = async (reasonCode: HeldEffectReason): Promise<false> => {
     await holdEffect({
       repositoryRoot,
       effect: "provider_transcript_removal",
       subject,
-      reasonCode: "removal_failed",
+      reasonCode,
     });
     return false;
+  };
+  let named: boolean;
+  try {
+    named = await input.processNames(continued);
+  } catch {
+    return hold("session_processes_unread");
+  }
+  if (named) return false;
+  try {
+    await removeNoted(input, adapter, continued);
+  } catch {
+    return hold("removal_failed");
   }
   await releaseHeldEffects(
     repositoryRoot,
