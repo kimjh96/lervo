@@ -32,7 +32,8 @@ function stateOf(result) {
   return PENDING.has(result) ? CHECK_STATE.pending : CHECK_STATE.stopped;
 }
 
-function requiredCheck(node) {
+/** The check a `CheckRun` or `StatusContext` node is: its name, its `CHECK_STATE`, and when it changed. */
+export function requiredCheck(node) {
   if (node.__typename === "StatusContext")
     return { name: node.context, state: stateOf(node.state), at: node.createdAt };
   return {

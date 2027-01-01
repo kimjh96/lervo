@@ -127,7 +127,7 @@ describe("a push to main and the landing that made it", () => {
       description: `requested review=pli_${"0".repeat(24)}${rest}`,
       createdAt: "2027-01-01T11:00:00Z",
     });
-    assert.deepEqual(await reasonOf({ status: asks(" awaits-main=9") }), [
+    assert.deepEqual(await reasonOf({ status: asks(" awaits-main-run=9") }), [
       WHOLE_REASON.headAwaitsMain,
       true,
     ]);

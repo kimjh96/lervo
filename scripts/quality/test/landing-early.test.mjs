@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
-import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { parseRequest, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
@@ -31,10 +30,12 @@ function early({ run, ...options } = {}) {
     request,
     status: () => double.state.statuses.get("h1"),
     pass: () => Object.assign(double.state.pullRequests.get(1), { passed: true }),
-    joined: () => double.landings().flatMap(({ body }) => landingMembers(body)),
     async step({ red = false, at } = {}) {
       clock = at ?? clock + 1;
-      const queue = queueOf(await double.github.openPullRequests());
+      const queue = queueOf(
+        await double.github.openPullRequests(),
+        await double.github.loneBranches(),
+      );
       const readMainRed = () => ({ status: red ? "read" : "none" });
       const now = () => clock;
       return (await landingStep({ github: double.github, queue, readMainRed, template, now })).step;
@@ -52,10 +53,7 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
     queue.add(2);
     await queue.request(2);
     assert.equal(await queue.step(), "opened");
-    assert.deepEqual(
-      queue.joined().map(({ number }) => number),
-      [2],
-    );
+    assert.deepEqual(queue.joined(), [[2]]);
     // It passes while the other one lands, and joins the landing after it.
     queue.pass();
     assert.equal(await queue.step(), "verifying");
@@ -63,10 +61,7 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
     queue.finishRuns();
     assert.equal(await queue.step(), "merged");
     assert.equal(await queue.step(), "opened");
-    assert.deepEqual(
-      queue.joined().map(({ number }) => number),
-      [1],
-    );
+    assert.deepEqual(queue.joined(), [[1]]);
   });
 
   it("leaves the queue with the reason once its checks ended without a pass", async () => {
@@ -163,6 +158,6 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
     });
     assert.equal(outcome.code, "landing_landed");
     assert.equal(logs[0], "landing_waits: no landing is open, 1 asked for.");
-    assert.equal(logs.at(-1), "landing_waits: #1001 is being verified, 1 asked for.");
+    assert.equal(logs.at(-1), "landing_waits: #1 is being verified, 1 asked for.");
   });
 });
