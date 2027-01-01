@@ -37,7 +37,7 @@ The layout file holds the decision taxonomy. A scan orders its reads by it, and 
 
 ### A full preparation is kept whatever its stamps say
 
-A file whose stamp proves nothing yet is named in the witness with the stamp of no file, for the three kinds of reads: a file of the walk, a file of stored knowledge, and a publication beyond the walk. The next query takes it for one that moved, reads it again, and follows the rest. A concept read that no stamp vouched for is kept under that stamp too, and its key binds the value, because the stamp does not (`packages/repository-knowledge/src/prepared-concept-reads.ts`).
+A file whose stamp proves nothing yet is named in the witness with the stamp of no file, for the three kinds of reads: a file of the walk whose bytes the scan or the query read, a file of stored knowledge, and a publication beyond the walk. The scan does not read a file that its name, kind, or size decides, such as `credentials.md`, but a query reads it when it is registered (`packages/repository-knowledge/src/prepared-corpus.ts`). The next query takes it for one that moved, reads it again, and follows the rest. A concept read that no stamp vouched for is kept under that stamp too, and its key binds the value, because the stamp does not (`packages/repository-knowledge/src/prepared-concept-reads.ts`).
 
 An input that could not be observed still keeps the corpus from being stored.
 
@@ -68,7 +68,7 @@ Two clones of this repository, the second with twice the files. Each run was a n
 
 The last rows are the second of two queries after an edit of one document, with no corpus kept before the first. The time of the file lay ahead of the clock, so its stamp proved nothing to either query.
 
-An inspection after a moved layout was not timed. The time in an installed release is unknown.
+A reviewer timed a whole lint after a moved layout in a copy of this repository, once for each build: 1,332 ms of CPU time, and 3,048 without this change. The time in an installed release is unknown.
 
 ## Limits
 
@@ -76,7 +76,7 @@ These are known defects, not accepted costs.
 
 - A query after stored knowledge moved judges every concept again and decodes every unit identity, so it still grows with the repository. `pli_60cdaa13866bfbabaf4ad207` holds both this and the listing and the stats of every file, with what would open it again.
 - While queries begin within two seconds of a write, each one patches the older corpus with every file changed since.
-- After a full preparation that read an image or another file that is no ordinary text just after it was written, the next query prepares in full once more.
+- After a full preparation that read a file that is no ordinary text just after it was written, the next query prepares in full once more. A registered document whose name may be that of a secret is such a file. An image is not, because neither the scan nor the query reads it.
 
 ### What would open the remaining growth again
 
@@ -99,6 +99,7 @@ The work that began with ADR-1163 stops here. What is left is a known defect and
 ## Verification
 
 - `packages/repository-knowledge/test/patched-corpus-knowledge.test.ts` changes one kind of stored knowledge at a time, alone and with files that were edited, came, or went, and compares the query with a full preparation without caches: its hits, freshness, unsearched documents, and snapshot id, and the witness it stores. It does the same after a file was written just before a full preparation or a patch, and where a document could not be read or an input not observed.
+- The same file registers a document that the scan judges by its name and writes it just before a full preparation: the witness has the stamp of no file for it, and the next query reads it again. After an image was written, the next query follows. A reviewer found the wrong answer that this prevents, with a clock that ticks in whole seconds.
 - `packages/repository-knowledge/test/query-read-observation.test.ts` checks which files have the stamp of no file, and `packages/repository-knowledge/test/prepared-concept-reads.test.ts` that such a read is bound by its value.
 - `packages/repository-knowledge/test/scan-following-changes.test.ts` follows a moved layout in an inspection and compares it with a full scan. `packages/repository-knowledge/test/scan-reuse.test.ts` shows that a scan which released text is made again then.
 - 24 faults were planted one at a time in the changed lines, and the tests of query preparation and of followed scans caught each in the end. Some were not caught at first. Tests were added for them, or the condition was needless and is gone: two that asked whether the taxonomy had moved, and two that kept a patch from being stored.

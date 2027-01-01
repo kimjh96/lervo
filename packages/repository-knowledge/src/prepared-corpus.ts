@@ -215,11 +215,13 @@ export function preparedCorpusWitness(input: {
   if (reads === null || !reads.stored.complete || !reads.publications.complete) return null;
   if (entries === null) return null;
   const witnessed = ({ directories, files }: KnowledgeReadObservation) => ({ directories, files });
-  const { entries: _entries, ...corpus } = input.corpus;
+  const { entries: searched, ...corpus } = input.corpus;
+  // A query reads a registered document even where its name alone decides it for the scan.
+  const publications = new Set(searched.map(({ hit }) => hit.path));
   const witness: PreparedCorpusWitness = {
     schemaVersion: PREPARED_CORPUS_SCHEMA_VERSION,
     ...input.key,
-    fingerprint: storedRepositoryScanFingerprint(fingerprint),
+    fingerprint: storedRepositoryScanFingerprint(fingerprint, publications),
     reads: { stored: witnessed(reads.stored), publications: witnessed(reads.publications) },
     evidence: input.evidence,
     corpus,

@@ -9,7 +9,7 @@ Amends: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (two more caches, `kept-scan` and `kept-scan-witness`)
 Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (names are ordered by the English collation, not by the locale of the process)
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (a lint and the scan of an inspection extract only the units of changed files)
-Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (an inspection reads and hashes only the files that changed)
+Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (a scan that follows a kept one reads and hashes the files that changed, and an unchanged one only when its caller needs the text)
 Amended by: [ADR-1169](following/1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (files that came and went are followed too)
 Amended by: [ADR-1172](following/1172-ask-a-kept-scan-about-units-without-making-them.md) (the normalization check and the lint make no unit)
 Amended by: [ADR-1174](following/1174-keep-a-full-scan-that-read-files-just-written.md) (a scan just after an edit is kept, and one with many changed files is made in full)

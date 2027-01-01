@@ -10,6 +10,7 @@ import { parse, stringify } from "yaml";
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
 import * as conceptFiles from "../src/concept-registry-read.js";
 import { CorpusReadObserver } from "../src/corpus-read-observer.js";
+import { UNVOUCHED_STAMP } from "../src/file-stamp.js";
 import { sha256, stableId } from "../src/integrity.js";
 import { loadRepositoryKnowledgePolicy, REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
@@ -41,6 +42,9 @@ afterEach(removeRepositories);
 
 const DERIVED = "docs/specifications/derived.md";
 const CAME = "docs/specifications/came.md";
+/** A name that a secret may have, so the scan does not read the file. */
+const NAMED = "docs/specifications/credentials.md";
+const IMAGE = "docs/specifications/shot.png";
 const README = "README.md";
 const INDEX = "docs/knowledge/index.md";
 const LAYOUT = lervoRelativePaths.knowledgeDocumentLayout;
@@ -500,6 +504,39 @@ describe("a full preparation that read a file just written is followed (ADR-1209
     expect(await keptWitness(root)).not.toBeNull();
     const { kept } = await patchedAsWhole(root);
     expect(kept).toEqual(await witnessOfFullPreparation(root));
+  });
+
+  it("when it is a registered document that the scan judges by its name", async () => {
+    const root = await repository();
+    const registration = await registrationOf(root, runtime);
+    await change<{ path: string }>(root, registration, (concept) => {
+      concept.path = NAMED;
+    });
+    await rm(resolve(root, runtime));
+    pastRacyWindow();
+    await put(root, NAMED, "# Named\n\nOchrepatch by its name.\n");
+    await atLastChangeOf(root, NAMED);
+    const first = await prepared(root);
+    expect(first.scans).toBe(1);
+    expect(first.results[0]!.hits.map(({ path }) => path)).toContain(NAMED);
+    // Another write of the same size within the stamp's grain would leave the stamp as it was.
+    expect((await keptWitness(root))!.fingerprint.files).toContain(
+      JSON.stringify([NAMED, resolve(root, NAMED), UNVOUCHED_STAMP]),
+    );
+    pastRacyWindow();
+    const next = await prepared(root);
+    expect(next.scans).toBe(1);
+    expect(next.results).toEqual(next.expected);
+    expect((await reused(root)).scans).toBe(0);
+  });
+
+  it("without a second scan when it is an image, whose bytes nothing read", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await put(root, IMAGE, "image");
+    await atLastChangeOf(root, IMAGE);
+    expect((await prepared(root)).scans).toBe(1);
+    await patchedAsWhole(root);
   });
 
   it("when several were, edit after edit", async () => {
