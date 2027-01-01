@@ -2,7 +2,7 @@
 // head GitHub calls a conflict is merged again with Git (ADR-1083); that touches no checkout either.
 import { refusedCall, refusedWith } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
-import { mergeWithGit } from "./landing-git-merge.mjs";
+import { firstConflict, mergeWithGit } from "./landing-git-merge.mjs";
 
 export function landingBranches({ api, repository, git }) {
   const at = (path) => `repos/${repository}/${path}`;
@@ -65,6 +65,9 @@ export function landingBranches({ api, repository, git }) {
         return { outcome: "refused", status: error.status };
       }
     },
+
+    /** The first of `commits` that `head` conflicts with, or null; see `firstConflict`. */
+    firstConflict: async (values) => firstConflict({ git, ...values }),
 
     async deleteBranch(branch) {
       try {

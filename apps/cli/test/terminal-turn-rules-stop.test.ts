@@ -28,12 +28,18 @@ const since = new Date(Date.now() - 1_000).toISOString();
 /** A repository whose session ran a command that may have written, then the turn's end. */
 async function unproven(fields: Partial<TerminalKnowledgeSession> = {}) {
   const root = await repository(23);
-  await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-    ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-    preToolHookObservedAt: since,
-    unprovenWrites: { since },
-    ...fields,
-  });
+  await writeTerminalKnowledgeSession(
+    root,
+    "claude",
+    "session-1",
+    {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      preToolHookObservedAt: since,
+      unprovenWrites: { since },
+      ...fields,
+    },
+    new Date(),
+  );
   return root;
 }
 
@@ -42,6 +48,7 @@ async function checksAfterStop(root: string) {
     workingDirectory: root,
     provider: "claude",
     providerSessionId: "session-1",
+    now: new Date(),
   });
   await observeTerminalKnowledgeDeliveries(root, new Date());
   return storeEvents(root, "knowledge.turn.rules_checked");
@@ -69,11 +76,17 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     await afterFixtureCommit();
     const from = new Date().toISOString();
     const leave = (directories: string[]) =>
-      writeTerminalKnowledgeSession(root, "claude", "session-1", {
-        ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-        preToolHookObservedAt: since,
-        committedElsewhere: { since: from, directories },
-      });
+      writeTerminalKnowledgeSession(
+        root,
+        "claude",
+        "session-1",
+        {
+          ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+          preToolHookObservedAt: since,
+          committedElsewhere: { since: from, directories },
+        },
+        new Date(),
+      );
     // Only the shell knows where a relative directory is, so none is kept.
     await leave([side, "apps"]);
     expect((await session(root)).committedElsewhere?.directories).toEqual([side]);
@@ -101,10 +114,16 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     const root = await unproven();
     const side = await sideCheckout(root);
     await afterFixtureCommit();
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...(await session(root)),
-      committedElsewhere: { since: new Date().toISOString(), directories: [side] },
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "session-1",
+      {
+        ...(await session(root)),
+        committedElsewhere: { since: new Date().toISOString(), directories: [side] },
+      },
+      new Date(),
+    );
     await commitFile(side, "apps/side.ts", "export const s = 1;\n");
     // The session's own checkout has an index Git refuses; the other checkout has its own.
     await writeFile(resolve(root, ".git/index"), "not an index");
@@ -120,10 +139,16 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
   it("checks a file the turn's commands already committed (Nari, pli_962feadd)", async () => {
     const root = await unproven();
     await afterFixtureCommit();
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...(await session(root)),
-      unprovenWrites: { since: new Date().toISOString() },
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "session-1",
+      {
+        ...(await session(root)),
+        unprovenWrites: { since: new Date().toISOString() },
+      },
+      new Date(),
+    );
     await commitFile(root, "apps/committed.ts", "export const c = 1;\n");
     const [checked] = await checksAfterStop(root);
     expect(checked).toMatchObject({
@@ -147,17 +172,23 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
       await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
       const { delivered } = await session(root);
       expect(Object.keys(delivered)).toContain(pathRule);
-      await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-        ...(await session(root)),
-        delivered: {},
-        unprovenWrites: { since },
-        heldBefore: [
-          {
-            until: new Date(Date.now() + minutesAfter * 60_000).toISOString(),
-            rules: { [pathRule]: delivered[pathRule]! },
-          },
-        ],
-      });
+      await writeTerminalKnowledgeSession(
+        root,
+        "claude",
+        "session-1",
+        {
+          ...(await session(root)),
+          delivered: {},
+          unprovenWrites: { since },
+          heldBefore: [
+            {
+              until: new Date(Date.now() + minutesAfter * 60_000).toISOString(),
+              rules: { [pathRule]: delivered[pathRule]! },
+            },
+          ],
+        },
+        new Date(),
+      );
       await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
       const [checked] = await checksAfterStop(root);
       expect(checked!.missingRules).toEqual(missing);
@@ -169,10 +200,16 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     const root = await unproven();
     await afterFixtureCommit();
     await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...(await session(root)),
-      unprovenWrites: { since: new Date().toISOString() },
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "session-1",
+      {
+        ...(await session(root)),
+        unprovenWrites: { since: new Date().toISOString() },
+      },
+      new Date(),
+    );
     await commitFile(root, "apps/committed.ts", "export const c = 1;\n");
     await sessionStart(root, "compact");
     await tool(root, "Read", { file_path: resolve(root, "README.md") });
@@ -195,7 +232,7 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     const root = await unproven();
     const { unprovenWrites: _none, ...kept } = await session(root);
     await rm(resolve(root, "apps/a.ts"));
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", kept);
+    await writeTerminalKnowledgeSession(root, "claude", "session-1", kept, new Date());
     expect(await checksAfterStop(root)).toEqual([]);
   });
 
@@ -205,7 +242,13 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
   ])("counts an unchecked write at the next prompt when no Stop ran: %o", async (left) => {
     const root = await unproven();
     const { unprovenWrites: _replaced, ...kept } = await session(root);
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", { ...kept, ...left });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "session-1",
+      { ...kept, ...left },
+      new Date(),
+    );
     expect(await session(root)).toEqual({ ...kept, ...left });
     await promptKnowledge({
       characterLimit: async () => null,

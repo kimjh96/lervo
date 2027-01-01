@@ -55,6 +55,12 @@ function mergedTree(git, tip, head) {
   return stdout.trim();
 }
 
+/** The first of `commits` that `head` conflicts with when Git merges the two alone, or null. */
+export function firstConflict({ git, head, commits }) {
+  fetchMissing({ git, run: runner(git), commits: [head, ...commits] });
+  return commits.find((commit) => mergedTree(git, commit, head) === null) ?? null;
+}
+
 /**
  * Merges `head` into `branch` with Git, for a head GitHub calls a conflict. Answers `joined`,
  * `conflicts` when Git finds a conflict too, or `changed` when GitHub made another tree of Git's

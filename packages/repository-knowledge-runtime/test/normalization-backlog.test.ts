@@ -2,7 +2,7 @@ import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { sha256, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 import { expect, it } from "vitest";
 
 import {
@@ -18,6 +18,7 @@ import {
   MAXIMUM_UNSHOWN_NORMALIZATION_PROPOSALS,
   normalizationBacklogFull,
   readNormalizationBacklog,
+  withNormalizationBacklog,
 } from "../src/normalization-backlog.js";
 import {
   isolateKnowledgeStoreState,
@@ -120,3 +121,43 @@ it("fails on a store it cannot read instead of taking it for none", async () => 
   await writeFile(join(store, database), "no database");
   await expect(readNormalizationBacklog(root)).rejects.toThrow();
 });
+
+it.each([
+  { counted: "nothing was ever counted", last: undefined, expected: undefined },
+  { counted: "nothing waited", last: 0, expected: undefined },
+  {
+    counted: "documents waited",
+    last: 1_520,
+    expected: { state: "open", waitingDocuments: 1_520, unshownProposals: 0, limit: 20 },
+  },
+])(
+  "says what normalization waits for by the last count when $counted and the debt now is unknown (ADR-1213)",
+  async ({ last, expected }) => {
+    const debt = { canonicalization: 0, lifecycle: 0, historical: 0 };
+    const status: KnowledgeConvergenceStatus = {
+      transport: "ready",
+      state: "queued",
+      outstanding: 1,
+      oldestAgeMilliseconds: 5,
+      activeStage: "assessment",
+      reason: null,
+      lastVerifiedCurrency: null,
+      debtCounts: null,
+      ...(last === undefined
+        ? {}
+        : {
+            lastCountedDebt: {
+              countedAt: "2027-01-01T07:33:00.000Z",
+              debtCounts: { ...debt, normalization: last },
+            },
+          }),
+    };
+    const storage = { paths: { repositoryRoot: "/fixture" } } as Parameters<
+      typeof withNormalizationBacklog
+    >[0];
+    const read = async () => ({ unshownProposals: 0, limit: 20 });
+    expect((await withNormalizationBacklog(storage, status, read)).normalizationBacklog).toEqual(
+      expected,
+    );
+  },
+);

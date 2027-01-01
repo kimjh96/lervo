@@ -6,6 +6,7 @@ import {
   replayKnowledgeConvergence,
   type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
+  uncountedConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import { discoverConvergenceBaseline } from "./baseline.js";
 import { readConvergenceOwnerFence } from "./convergence-owner-fence.js";
@@ -29,13 +30,13 @@ import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-insp
  */
 export function convergenceQueueStatus(
   storage: ProjectStorage,
-  debtCounts: KnowledgeConvergenceStatus["debtCounts"],
+  counted: Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">,
   replay: KnowledgeConvergenceReplay,
   now = new Date(),
 ): Promise<KnowledgeConvergenceStatus> {
   const status = inspectKnowledgeConvergenceStatus({
     events: storage.events,
-    baseline: { debtCounts },
+    baseline: counted,
     writableEventSchemaVersion: writerEventSchemaVersion(storage.writableEventSchemaVersion),
     rows: replay(),
     now,
@@ -79,7 +80,7 @@ export async function inspectConvergenceDebt(
     storage.artifacts,
   );
   const rows = replayKnowledgeConvergence(storage.events);
-  const status = await convergenceQueueStatus(storage, baseline.debtCounts, () => rows);
+  const status = await convergenceQueueStatus(storage, baseline, () => rows);
   return {
     status,
     baselineCurrent:
@@ -98,6 +99,9 @@ export async function inspectAutonomousKnowledgeStatus(storage: ProjectStorage) 
     baselineCurrent,
   };
 }
+
+/** How long an observation still describes what it looked at. */
+const OBSERVATION_VALID_MILLISECONDS = 900_000;
 
 /** Metadata only. Cached verification is historical and cannot authorize an effect. */
 export async function readAutonomousKnowledgeStatus(
@@ -125,7 +129,13 @@ export async function readAutonomousKnowledgeStatus(
   const ownedElsewhere = owner?.reason === "convergence_owner_elsewhere";
   const age =
     observation === null ? null : Math.max(0, now.getTime() - Date.parse(observation.observedAt));
-  const status = observation?.status ?? {
+  const observedNow = sameOwner && !ownedElsewhere && age! <= OBSERVATION_VALID_MILLISECONDS;
+  // ADR-1213: what an older observation counted is the last count, not what waits now.
+  const counted =
+    observation === null || observedNow
+      ? observation?.status
+      : uncountedConvergenceStatus(null, observation);
+  const status = counted ?? {
     transport: "ready" as const,
     state: "attention_required" as const,
     debtCounts: null,
@@ -144,12 +154,7 @@ export async function readAutonomousKnowledgeStatus(
     baselineCurrent: false,
     observation: {
       schemaVersion: 1,
-      coverage:
-        observation === null
-          ? "unknown"
-          : sameOwner && !ownedElsewhere && age! <= 900_000
-            ? "observed"
-            : "stale",
+      coverage: observation === null ? "unknown" : observedNow ? "observed" : "stale",
       observedAt: observation?.observedAt ?? null,
       ageMilliseconds: age,
       verifiedAt: observation?.verifiedAt ?? null,

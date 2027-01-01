@@ -28,6 +28,8 @@ export type ParkedSourceStage = "canonical" | "normalization" | "lifecycle";
  * `layout_capacity_exceeded`: the approved batch cannot fit the projected document layout.
  * `user_owned_content` (ADR-0561, AGENTS.md invariant 5): a reviewed lifecycle plan rewrites
  * user-owned bytes outside the delegated roots, so Lervo never applies it on its own.
+ * `proposal_declined` (ADR-1213): a lifecycle plan writes only what an agent declined for these
+ * committed bytes, so applying it in the knowledge view proposes nothing.
  */
 export type ParkedSourceReason =
   | "review_rejected"
@@ -36,7 +38,8 @@ export type ParkedSourceReason =
   | "owner_decision"
   | "target_diverged"
   | "layout_capacity_exceeded"
-  | "user_owned_content";
+  | "user_owned_content"
+  | "proposal_declined";
 
 /**
  * One draft target whose integration-ref bytes held a `target_diverged` source parked, with the
@@ -75,6 +78,7 @@ const PARKED_REASONS: ReadonlySet<unknown> = new Set([
   "target_diverged",
   "layout_capacity_exceeded",
   "user_owned_content",
+  "proposal_declined",
 ]);
 const MAXIMUM_PARKED_TARGETS = 8;
 

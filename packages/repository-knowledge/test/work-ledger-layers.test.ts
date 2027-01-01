@@ -29,6 +29,7 @@ function keptRows(rows: readonly (KeptRow<Value> & { linkedAt: string })[]): Kep
     members: () => [],
     linked: (_link, target) => linkedAt((at) => at === target),
     linkedFrom: (_link, from) => linkedAt((at) => at >= from),
+    prefixed: (prefix) => rows.map(({ key }) => key).filter((key) => key.startsWith(prefix)),
   };
 }
 
@@ -63,5 +64,26 @@ describe("links of a map kept as rows", () => {
       ["kept-after", { to: "2026-07-01" }],
       ["set-after", { to: "2026-09-01" }],
     ]);
+  });
+});
+
+describe("keys of a map kept as rows, by how they begin", () => {
+  const row = (key: string, position: number) => ({
+    ...{ key, value: { to: key }, position, linkedAt: key },
+  });
+
+  it("gives the kept keys and those changed since, in the map's order", () => {
+    const map = LayeredMap.over(SHAPE, keptRows([row("ab2", 0), row("b1", 1), row("ab1", 2)]));
+    map.set("ab3", { to: "new" });
+    map.set("b2", { to: "new" });
+    map.set("ab2", { to: "changed" });
+
+    expect(map.prefixed("ab")).toEqual([
+      ["ab2", { to: "changed" }],
+      ["ab1", { to: "ab1" }],
+      ["ab3", { to: "new" }],
+    ]);
+    map.delete("ab1");
+    expect(map.prefixed("ab1")).toEqual([]);
   });
 });

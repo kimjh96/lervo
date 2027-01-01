@@ -61,6 +61,11 @@ async function takeInstructionProposal(root: string): Promise<void> {
     await commitPath(root, "AGENTS.md", "take the instruction proposal");
 }
 
+/** The view starts from the committed bytes again, so the same lifecycle plan is due again. */
+async function putInstructionsBack(root: string): Promise<void> {
+  await execute("git", ["-C", root, "checkout", "--", "AGENTS.md"]);
+}
+
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /** A repository whose waiting documents fill one batch, so what arrives later waits behind it. */
@@ -70,6 +75,24 @@ async function repositoryWithBacklog(): Promise<Fixture> {
   await delegateBatchesOf(f.root, MAXIMUM_BATCH_DOCUMENTS);
   for (let index = 1; index < MAXIMUM_BATCH_DOCUMENTS; index++)
     await commitDocument(f.root, `backlog-${index}`);
+  return f;
+}
+
+/**
+ * The same once the lifecycle plan of a fresh repository is applied and taken. The turn that applies
+ * it goes on to its round (ADR-1213), and would share the calls of the batch with assessing it.
+ */
+async function readyRepositoryWithBacklog(): Promise<Fixture> {
+  const f = await repositoryWithBacklog();
+  await runAutonomousKnowledgeWorker({
+    storage: f.storage,
+    workerId: "ready",
+    provider: "claude",
+    executable: f.executable,
+    admissionDirectory: f.admissionDirectory,
+    maximumStages: 1,
+  });
+  await takeInstructionProposal(f.root);
   return f;
 }
 
@@ -104,11 +127,14 @@ async function turnsUntilApplied(
     liveWork?: boolean;
     /** The limit of its hold that each turn passes while its first convergence stage runs. */
     passes?: "share" | "bound";
+    /** What becomes of the instruction change a turn leaves in the view. */
+    instructions?: "taken" | "put_back";
   } = {},
 ): Promise<number[]> {
   const callsPerTurn: number[] = [];
   for (let turn = 0; turn < turns && currentStages(f, "normalization_apply") === 0; turn++) {
-    await takeInstructionProposal(f.root);
+    if (resident.instructions === "put_back") await putInstructionsBack(f.root);
+    else await takeInstructionProposal(f.root);
     await commitDocument(f.root, `z-added-${turn}`);
     const before = await answeredCalls(f);
     const endedBefore = endedStages(f);
@@ -157,7 +183,7 @@ it.each([{ liveWork: false }, { liveWork: true }])(
   "generates, reviews and applies a whole batch in one turn with the resident's calls (ADR-0978, live work: $liveWork)",
   { timeout: 180_000 },
   async ({ liveWork }) => {
-    const f = await repositoryWithBacklog();
+    const f = await readyRepositoryWithBacklog();
     const callsPerTurn = await turnsUntilApplied(f, 6, {
       convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
       liveWork,
@@ -175,7 +201,7 @@ it(
   "finishes its round although the turn's share of the slot is spent in it (ADR-1028)",
   { timeout: 180_000 },
   async () => {
-    const f = await repositoryWithBacklog();
+    const f = await readyRepositoryWithBacklog();
     await turnsUntilApplied(f, 6, {
       convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
       passes: "share",
@@ -237,5 +263,20 @@ it(
       { path: "repository_layout", reason: "user_owned_content" },
     ]);
     expect(await readFile(resolve(f.root, "README.md"), "utf8")).toBe(readme);
+  },
+);
+
+// From 2026-12-30T15:37Z to 2027-01-01T07:53Z, five of five rounds of this repository applied the
+// same change to AGENTS.md and gave way before they assessed anything (pli_02fe48e6).
+it(
+  "normalizes a document although a layout plan is applied again in every turn (ADR-1213)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await repositoryWithBacklog();
+    await turnsUntilApplied(f, 3, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+      instructions: "put_back",
+    });
+    expect(currentStages(f, "normalization_apply")).toBe(1);
   },
 );

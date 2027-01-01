@@ -14,6 +14,7 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
+import { parkedTerminalWorkSettled } from "../src/terminal-parked-work.js";
 import { startWrittenCheck } from "../src/written-check.js";
 import {
   migrateRulesToStore,
@@ -35,7 +36,10 @@ export const recordsLockOf = (root: string) => resolve(root, STATE, "written-bre
 /** Where each session's checkouts are listed. */
 export const listsOf = (root: string) => resolve(root, STATE, "written-sessions");
 
-/** Gives each test its own user state directory. */
+/**
+ * Gives each test its own user state directory. A check that goes on after a hook's answer still
+ * writes once its record says it is done, so the directories go only when it has ended.
+ */
 export function useWrittenBreaksHome(): void {
   const configured = process.env.LERVO_USER_STATE_DIRECTORY;
   beforeEach(async () => {
@@ -44,6 +48,7 @@ export function useWrittenBreaksHome(): void {
     process.env.LERVO_USER_STATE_DIRECTORY = home;
   });
   afterEach(async () => {
+    await parkedTerminalWorkSettled();
     if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
     else process.env.LERVO_USER_STATE_DIRECTORY = configured;
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));

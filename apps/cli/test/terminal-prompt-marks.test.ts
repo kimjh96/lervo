@@ -1,9 +1,7 @@
 // pli_54d25086: the rules and the memory a prompt's answer carries are marked as delivered only as
 // that answer goes out, so an answer nobody got is followed by one that carries them again.
-import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { keepKnowledgeStores } from "@lervo/project-storage";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -17,6 +15,7 @@ import { terminalContextEnvironment } from "../src/terminal-context-request.js";
 import { servedTerminalContextRun } from "../src/terminal-context-serve.js";
 import type { LoadedEveryReplyEnding } from "../src/terminal-every-reply-rules.js";
 import { prepareAndRecordTerminalPrompt } from "../src/terminal-prompt-hook.js";
+import { keepHookStores } from "../src/terminal-kept-knowledge-stores.js";
 import { markPromptDelivered } from "../src/terminal-prompt-shown.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -26,9 +25,10 @@ import type { PreparedTerminalPromptContext } from "../src/terminal-prompt-conte
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { recordPreparedTerminalContext } from "../src/terminal-turn-observation.js";
 import { io, repository } from "./knowledge-delivery-fixture.js";
+import { SESSION_RECORDS, sessionRows } from "./session-record-fixture.js";
 
 /** What the context server holds open from one hook to the next. */
-const stores = keepKnowledgeStores();
+const stores = keepHookStores();
 afterAll(() => stores.close());
 
 // The turn's record can be made to fail, as it does when the hook's time is over.
@@ -214,11 +214,10 @@ describe("a prompt's marks beside another prompt of the session", () => {
 
   it("are written before a served answer leaves", async () => {
     const root = await checkoutWithMemory();
-    const states = resolve(root, ".lervo/state/terminal-integration/knowledge-delivery");
     const held: string[] = [];
     const deliver = () =>
       void held.push(
-        ...readdirSync(states).map((name) => readFileSync(`${states}/${name}`, "utf8")),
+        ...sessionRows(root, SESSION_RECORDS.deliveryStates).map(({ content }) => content),
       );
     await ask(root, { deliver, awaited: () => true });
     expect(held.join("")).toContain('"rule_');

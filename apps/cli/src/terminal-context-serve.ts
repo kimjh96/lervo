@@ -6,7 +6,6 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism, loadavg } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { keepKnowledgeStores, type KnowledgeStoreKeeper } from "@lervo/project-storage";
 import { watchOpenProcessCostScopes } from "@lervo/repository-knowledge";
 
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
@@ -44,7 +43,11 @@ import { TERMINAL_HOOK_TIMES_DIRECTORY } from "./terminal-hook-times-file.js";
 import { terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
-import { withKeptKnowledgeStores } from "./terminal-kept-knowledge-stores.js";
+import {
+  keepHookStores,
+  withKeptHookStores,
+  type KeptHookStores,
+} from "./terminal-kept-knowledge-stores.js";
 
 async function runtimeHash(entry: string): Promise<string> {
   const manifest = JSON.parse(
@@ -67,7 +70,7 @@ async function runtimeHash(entry: string): Promise<string> {
 export function servedTerminalContextWarmRunner(
   store: string,
   warmth: TerminalContextWarmth,
-  stores: KnowledgeStoreKeeper,
+  stores: KeptHookStores,
 ): Required<Pick<TerminalContextRunner, "admit" | "run">> {
   return {
     admit: async () => {
@@ -83,22 +86,22 @@ export function servedTerminalContextWarmRunner(
  */
 export function servedTerminalContextRun(
   store: string,
-  stores: KnowledgeStoreKeeper,
+  stores: KeptHookStores,
 ): TerminalContextRunner["run"] {
   return servedRun(store, null, stores);
 }
 
 /**
  * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkout it served last. The knowledge stores it opens stay open in `stores`.
+ * server warms the checkout it served last. The stores it opens stay open in `stores`.
  */
 function servedRun(
   store: string,
   warmth: TerminalContextWarmth | null,
-  stores: KnowledgeStoreKeeper,
+  stores: KeptHookStores,
 ): TerminalContextRunner["run"] {
   const runHook: typeof runServedTerminalHook = (request, awaited) =>
-    withKeptKnowledgeStores(stores, () => runServedTerminalHook(request, awaited));
+    withKeptHookStores(stores, () => runServedTerminalHook(request, awaited));
   return async (request, awaited) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
     if (request.kind !== "prompt" && request.kind !== "stop") return runHook(request, awaited);
@@ -223,7 +226,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     const around = kind === TOOL_HOOK_KIND ? conditions.at(lane) : undefined;
     times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds, around, stages);
   };
-  const stores = keepKnowledgeStores();
+  const stores = keepHookStores();
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
@@ -308,7 +311,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   watchOpenProcessCostScopes();
-  const stores = keepKnowledgeStores();
+  const stores = keepHookStores();
   let served: TerminalContextLane | null = null;
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.

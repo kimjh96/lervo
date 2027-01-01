@@ -271,6 +271,14 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
           expect(ledger.records.linked(PARENT_LINK, parent)).toEqual(
             [...expected.records].filter(([, record]) => record.parentId === parent),
           );
+        // The start of an ID names up to 16 records here, and the whole of it one.
+        for (const digits of [1, 0])
+          for (const name of [...expected.records.keys()]
+            .filter((_id, place) => place % 40 === 0)
+            .map((id) => id.slice(0, id.length - digits)))
+            expect(ledger.records.prefixed(name)).toEqual(
+              [...expected.records].filter(([itemId]) => itemId.startsWith(name)),
+            );
         const messages = [...expected.messages];
         const written = messages.at(-1)?.[1].itemId;
         if (written !== undefined)

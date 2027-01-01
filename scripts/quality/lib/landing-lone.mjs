@@ -27,7 +27,7 @@ async function openItsOwn({ github, landing, member, template, log, ...why }) {
   await github.open({
     branch,
     title: landingTitle(members),
-    body: landingBody({ template, members, leftOut: [], main }),
+    body: landingBody({ template, members, leftOut: [], unanswered: [], main }),
   });
   return { step: OPENED_AFTER_REFUSAL };
 }

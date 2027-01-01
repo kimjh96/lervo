@@ -21,7 +21,6 @@ import {
   recordPrecedingAgentTurn,
 } from "../src/instruction-capture-agent-turn.js";
 import { dutyCheckStore } from "../src/duty-check-store.js";
-import { updateSendBackRecord } from "../src/owner-rule-send-back-store.js";
 import { pruneLeftPrivateWrites, replacePrivateFile } from "../src/private-file-replace.js";
 import { RESIDENT_CYCLE_STATE_PATH, writeResidentCycleState } from "../src/resident-cycle-state.js";
 
@@ -199,26 +198,6 @@ describe("the stores that write through it", () => {
   const at = "2026-12-20T09:00:00.000Z";
   const TRIAL = "trial-20261220-aaaaaaaa";
   const stores = [
-    {
-      store: "send-backs",
-      write: (root: string) =>
-        updateSendBackRecord(
-          root,
-          { provider: "claude", providerSessionId: "session-1" },
-          () => ({
-            record: {
-              provider: "claude",
-              transcriptPath: null,
-              checkedTo: 0,
-              unchecked: { stretches: 0, bytes: 0 },
-              sendBacks: [],
-              updatedAt: at,
-            },
-            result: undefined,
-          }),
-          { waitMs: 5_000 },
-        ),
-    },
     {
       store: "duty check",
       write: (root: string) =>

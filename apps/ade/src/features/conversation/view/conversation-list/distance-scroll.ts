@@ -1,5 +1,6 @@
 import { observeElementOffset, type Virtualizer } from "@tanstack/react-virtual";
 
+import type { EndRest } from "./end-rest";
 import { afterFrames, FRAMES_TO_ARRIVE, isZoomed, REST_PX } from "./scroll-thread";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -79,10 +80,13 @@ interface Write {
  * it stood nearer to where that write began. It was then read as standing at the far end, 439 px from
  * where it was: a correction of 29 px went out as 468, and the write back to the live end as none,
  * which ended the following with nobody scrolling (pli_dc29302e).
+ *
+ * A correction goes to a whole pixel, and the list lies by the part it leaves (`endRest`).
  */
 export function distanceScroll(
   onDoubt: (told: number | null, isScrolling: boolean) => void,
   isKnownToThread: () => boolean,
+  rested: Pick<EndRest, "keeps" | "pixelFor">,
 ): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
   let writes: readonly Write[] = [];
@@ -129,8 +133,9 @@ export function distanceScroll(
       const stands = inside(pastEnd?.stands ?? placeOf(told, scrollElement));
       if (told > inside(told)) pastEnd ??= { by: told - inside(told), stands };
       // Any place but the one the list keeps is one it goes to, counted from the element's own end.
-      const keptPastEnd = offset === scrollOffset ? (pastEnd?.by ?? 0) : 0;
-      const distance = offset - keptPastEnd + adjustments - stands;
+      const corrects = offset === scrollOffset;
+      const place = offset - (corrects ? (pastEnd?.by ?? 0) : 0) + adjustments;
+      const distance = (corrects ? rested.pixelFor(place) : place) - stands;
       if (isZoomed(targetWindow) || !isKnownToThread())
         scrollElement.scrollTo({ top: stands + distance, behavior });
       else scrollElement.scrollBy({ top: distance, behavior });
@@ -165,6 +170,7 @@ export function distanceScroll(
             : () => tell(element.scrollTop, list.isScrolling);
         pastEnd = null;
         told(place, isScrolling);
+        rested.keeps(list.scrollOffset ?? place);
         // After the list has the place read, whose rows then stay as those told come and go.
         doubt(place === offset ? null : offset, isScrolling);
       };

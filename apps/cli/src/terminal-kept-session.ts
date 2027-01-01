@@ -19,6 +19,7 @@ interface SessionStateInput {
   evidenceRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
+  now: Date;
   /** The subagent whose own context it is (ADR-0941); absent for the session's. */
   subagentId?: string;
   session?: (session: TerminalKnowledgeSession) => TerminalKnowledgeSession;
@@ -56,7 +57,7 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
   const subagentKey = subagentKeyOf(input);
   const merge = (before: TerminalKnowledgeSession, after: TerminalKnowledgeSession) =>
     step("session_write", () =>
-      mergeTerminalKnowledgeSession(...context, { before, after }, subagentKey),
+      mergeTerminalKnowledgeSession(...context, { before, after }, input.now, subagentKey),
     );
   const stored = await step("session_read", () =>
     readTerminalKnowledgeSession(...context, subagentKey),
@@ -67,7 +68,7 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
   const writeAdjustment = async () => {
     if (!adjustmentDue) return;
     await step("session_write", () =>
-      writeTerminalKnowledgeSession(...context, adjusted, subagentKey),
+      writeTerminalKnowledgeSession(...context, adjusted, input.now, subagentKey),
     );
     adjustmentDue = false;
   };

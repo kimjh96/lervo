@@ -25,7 +25,7 @@ import {
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
-const template = "## Summary\n\n## Risk and recovery\n";
+const template = "## Summary\n\n## Scope and authority\n\n## Risk and recovery\n";
 
 /** The double with `count` heads that ask to land, h1 first. */
 function waiting(count, options) {
@@ -111,17 +111,81 @@ describe("the steps of a landing (ADR-1047)", () => {
     assert.equal(double.state.statuses.get("h3").state, "failure");
   });
 
-  it("leaves a head that conflicts with another for the next landing", async () => {
+  it("tells a head at once that it conflicts with one that lands before it", async () => {
     const double = waiting(3, { conflicts: [["h1", "h2"]] });
     await step(double);
     assert.deepEqual(joined(double.landings()[0]), [1, 3]);
+    assert.match(double.landings()[0].body, /conflict with a head above: #2 with #1\./u);
+    const { state, description } = double.state.statuses.get("h2");
+    assert.equal(state, "failure");
+    assert.match(description, /^landing_conflicts_with_head: conflicts with #1 /u);
+    assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
+
+    // Asked again as it is, it waits for what becomes of h1, which then is on `main`.
+    await ask(double, 2);
+    assert.equal(await step(double), "verifying");
     double.finishRuns();
     await step(double);
-    // By then `main` holds h1, so h2 conflicts with it and its author has to merge `main`.
     assert.equal(await step(double), "nothing_to_join");
     assert.match(double.state.statuses.get("h2").description, /^landing_conflicts_with_main/u);
     assert.equal(double.state.branches.size, 0);
     assert.equal(await step(double), "empty");
+  });
+
+  it("tells a head at once that it conflicts with main, however many join before it", async () => {
+    const double = waiting(3, {
+      conflicts: [
+        ["h3", "main"],
+        ["h3", "h1"],
+      ],
+    });
+    await step(double);
+    assert.deepEqual(joined(double.landings()[0]), [1, 2]);
+    assert.match(double.state.statuses.get("h3").description, /^landing_conflicts_with_main/u);
+  });
+
+  it("lands a head that was told of a conflict once the other one failed", async () => {
+    const double = waiting(2, {
+      conflicts: [["h1", "h2"]],
+      fails: (heads) => heads.includes("h1"),
+    });
+    await step(double);
+    await ask(double, 2);
+    await drain(double);
+    assert.deepEqual(double.state.main, ["h2"]);
+  });
+
+  it("says so when a head conflicts only with several heads together", async () => {
+    const double = waiting(3, { conflicts: [["h1", "h3"]] });
+    double.github.firstConflict = async () => null;
+    await step(double);
+    assert.match(double.landings()[0].body, /#3 with several of them together\./u);
+    assert.match(
+      double.state.statuses.get("h3").description,
+      /^landing_conflicts_with_head: conflicts with heads now landing\. Merge them /u,
+    );
+  });
+
+  it("keeps a head in the queue while Git cannot tell what it conflicts with", async () => {
+    const double = waiting(3, { conflicts: [["h1", "h3"]] });
+    const log = [];
+    double.github.firstConflict = async () => {
+      throw new LandingGitError(["fetch"], "timeout");
+    };
+    assert.equal(await step(double, { log: (line) => log.push(line) }), "opened");
+    assert.deepEqual(joined(double.landings()[0]), [1, 2]);
+    assert.ok(parseRequest(double.state.statuses.get("h3")));
+    assert.match(double.landings()[0].body, /could not tell what they conflict with: #3\./u);
+    assert.match(log.join("\n"), /landing_head_waits: #3 .*git fetch: timeout/u);
+  });
+
+  it("tells no head of a conflict when the landing did not open", async () => {
+    const double = waiting(3, { conflicts: [["h1", "h2"]] });
+    double.github.open = async () => {
+      throw new GitHubCallError("HTTP 502", 502);
+    };
+    await assert.rejects(step(double), GitHubCallError);
+    assert.ok(parseRequest(double.state.statuses.get("h2")));
   });
 
   it("closes a landing when a joined head was pushed, withdrawn, or merged", async () => {

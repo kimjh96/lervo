@@ -6,6 +6,7 @@ Amends: [ADR-0990](../0990-prepare-only-what-an-edit-changed.md) (which changes 
 Amends: [ADR-0839](../0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (the witness names every concept read, also one without a publication)
 Amends: [ADR-1169](1169-follow-the-files-that-came-and-went-since-a-kept-scan.md) (a generated file that a scan left out is no file that came)
 Amends: [ADR-1174](1174-keep-a-full-scan-that-read-files-just-written.md) (a query has no limit of changed files)
+Amended by: [ADR-1209](1209-follow-stored-knowledge-that-moved-in-a-query.md) (stored knowledge that moved, and a full preparation that read a file just written)
 Related: [ADR-0906](../0906-search-every-current-document.md), [ADR-1042](../1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md)
 Work record: `pli_cb490f32abc552f499324b80`
 
@@ -87,7 +88,7 @@ The time in an installed release is unknown.
 ## Limits
 
 - A patched query still grows with the repository, from about 0.7 to 1.2 s here. It lists every folder, reads the stat of every file, and decodes the kept corpus. This is a known defect, not an accepted cost: `pli_c72fbe3de88bed5af6e30aac` holds the listing and the stats.
-- A change of stored knowledge still makes a query prepare in full, and a full preparation that read a file written less than two seconds before keeps no corpus. This is a known defect, not an accepted cost: `pli_54eedeaad705d64e4da8e0bd` holds both.
+- A change of stored knowledge made a query prepare in full, and a full preparation that read a file written less than two seconds before kept no corpus, until [ADR-1209](1209-follow-stored-knowledge-that-moved-in-a-query.md).
 - The comparison with many files has one run per size, so a difference of a few percent there is not known.
 
 ## Alternatives

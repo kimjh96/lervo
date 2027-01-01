@@ -98,7 +98,7 @@ it(
 );
 
 it(
-  "carries the last observation with its own time when an upgrade abandons the opening scan, and records nothing",
+  "says the debt is unknown beside the last count and its time when an upgrade abandons the opening scan, and records nothing",
   { timeout: 120_000 },
   async () => {
     const earlier: KnowledgeConvergenceStatus = {
@@ -115,7 +115,14 @@ it(
     expect(stages).toBe(0);
     expect(result).toEqual({
       ...yielded,
-      convergence: earlier,
+      convergence: {
+        ...earlier,
+        debtCounts: null,
+        lastCountedDebt: {
+          countedAt: "2026-12-01T00:00:00.000Z",
+          debtCounts: earlier.debtCounts,
+        },
+      },
       convergenceObservedAt: "2026-12-01T00:00:00.000Z",
     });
     expect(after).toEqual(before);

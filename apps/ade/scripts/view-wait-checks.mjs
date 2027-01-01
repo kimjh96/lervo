@@ -16,13 +16,10 @@ import {
   renderAtOnce,
   renderLate,
 } from "./view-change-film.mjs";
+import { assertCrossesUnnamed, assertOneScreen, assertWhole } from "./view-wait-sums.mjs";
 
 /** When the rows of the new conversation come, in ms from the change: all before the wait's 300. */
 const READY_MS = [0, 60, 150, 240];
-/** The least of a conversation the main area may show in a frame, of 1. */
-const LEAST = 0.9;
-/** The most it may show: more, and a conversation that had left stands over the next one again. */
-const MOST = 1.05;
 /** How much is left of the conversation before when the next change comes: half to almost none. */
 const CHANGED_AT = [0.6, 0.3, 0.08];
 /** Changes in a row, each as the one before it still crosses. */
@@ -33,11 +30,6 @@ const CHANGED_OFTEN = [
   ...Array.from({ length: OFTEN }, () => ({ readyMs: 10, nextMs: OFTEN_MS })),
   { readyMs: 10 },
 ];
-/** How long a change waits before its words name it (`motion.waitMs`). */
-const WAIT_MS = 300;
-/** A frame's time, and how far frames may fall behind in all before a page counts as held up. */
-const FRAME_MS = 17;
-const ON_TIME_MS = 20;
 /**
  * How much of the words shows as the rows come past the wait: as the old conversation still leaves,
  * and once the words stand alone. A time from the press would not do: 50 ms after the words' own, a
@@ -52,42 +44,6 @@ const APART = 0.02;
 const AGAIN_AS_WORDS_LEAVE = [{ readyMs: 700, nextMs: 760 }, { readyMs: 600 }];
 /** A change no rows ever follow, before the one that stays. */
 const PASSED_MS = 100;
-
-function assertWhole(sum, scene) {
-  assert.ok(
-    sum >= LEAST && sum <= MOST,
-    `${scene} the main area shows ${sum.toFixed(2)} of a view`,
-  );
-}
-
-/** Every frame shows one whole screen: a conversation, the words, or those that cross. */
-function assertOneScreen(frames, scene) {
-  for (const { at, old, words, now } of frames)
-    assertWhole(
-      old + words + now,
-      `${scene}: at ${at} ms, with the old one at ${old.toFixed(2)}, the words at ${words.toFixed(2)}, and the new one at ${now.toFixed(2)},`,
-    );
-  assert.ok(frames.at(-1).now > 0.99, `${scene}: the new one ends at ${frames.at(-1).now}`);
-}
-
-/**
- * The same for rows that come before the wait is over: the old conversation crosses into the new one
- * and no words show. Only a page that was held up names the wait, since its rows then show past it.
- */
-function assertCrossesUnnamed(frames, scene) {
-  assertOneScreen(frames, scene);
-  const named = frames.findIndex(({ words }) => words > 0);
-  if (named === -1) return;
-  const before = frames.slice(0, named + 1);
-  const behind = before.reduce(
-    (sum, { at }, each) => sum + Math.max(0, at - (before[each - 1]?.at ?? 0) - FRAME_MS),
-    0,
-  );
-  assert.ok(
-    frames[named].at >= WAIT_MS && behind > ON_TIME_MS,
-    `${scene}: the wait was named at ${frames[named].at} ms, with frames ${behind} ms behind`,
-  );
-}
 
 /** The next conversation comes before the wait is named: the old one stands until then. */
 const standsUntilReady = (theme) => [

@@ -269,9 +269,22 @@ describe("a landing of one head (ADR-1214)", () => {
     assert.deepEqual(queue.joined(), [[1]]);
     assert.equal(queue.lone().length, 1);
     assert.equal(queue.state.branches.size, 1);
+    assert.match(
+      queue.state.statuses.get("h2").description,
+      /^landing_conflicts_with_head: conflicts with #1 /u,
+    );
     queue.finishRuns();
     assert.equal(await queue.step(), "merged");
     assert.deepEqual(queue.landingPullRequests(), []);
+  });
+
+  it("tells the others of a conflict only when the one head does land", async () => {
+    const queue = await scene(2, { conflicts: [["h1", "h2"]] });
+    const { createBranch } = queue.github;
+    queue.github.createBranch = async (branch, main) =>
+      !branch.startsWith(LONE_BRANCH_PREFIX) && createBranch(branch, main);
+    assert.equal(await queue.step(), "opening_elsewhere");
+    assert.equal(queue.state.statuses.get("h2").state, "pending");
   });
 });
 

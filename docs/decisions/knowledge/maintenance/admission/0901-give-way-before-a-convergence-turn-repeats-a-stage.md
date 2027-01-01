@@ -7,6 +7,7 @@ Amended by: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (a tu
 Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (past 10 minutes with a repository waiting, a turn also stops inside a round)
 Amended by: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (only past 20 minutes)
 Amended by: [ADR-1179](slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (an upgrade that the holder went past counts as waiting for it only once it asks again)
+Amended by: [ADR-1213](slot/1213-finish-a-convergence-round-after-its-layout-plan-and-write-no-plan-an-agent-declined.md) (an assessment that only applied a plan has not had its round yet)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0871](../../repository/canonicalization/scope/0871-let-normalization-debt-reach-its-own-stages-without-canonical-assessment.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_1d310a0f`
 
 ## Context

@@ -137,6 +137,25 @@ export class KeptScanIndex {
     return new Map([...this.groups].map(([name, group]) => [name, keptGroupSources(group)]));
   }
 
+  /** Every source as the scan's identity names it, without its text, in the order of a scan. */
+  sources(): RepositorySource[] {
+    return [...this.groups.values()].flatMap(keptGroupSources).sort(bySourcePath);
+  }
+
+  /** The version of the whole-file unit of each of these sources that has one, by source id. */
+  fileUnitVersions(sources: readonly RepositorySource[]): Map<string, string> {
+    const versions = new Map<string, string>();
+    for (const [name, asked] of byGroup(sources, ({ path }) => path)) {
+      const group = this.groups.get(name);
+      if (group === undefined) continue;
+      const wanted = new Set(asked.map(({ sourceId }) => sourceId));
+      const held = keptGroupSources(group).map(({ sourceId }) => sourceId);
+      for (const { source, unitVersionId } of keptGroupUnits(group, "file"))
+        if (wanted.has(held[source]!)) versions.set(held[source]!, unitVersionId);
+    }
+    return versions;
+  }
+
   /** Every unit's identity, in the order a scan gives them. */
   identities(): RepositorySourceUnitIdentity[] {
     const identities: RepositorySourceUnitIdentity[] = [];

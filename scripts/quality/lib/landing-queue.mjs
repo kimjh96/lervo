@@ -14,11 +14,14 @@ export const URGENT_CONTEXT = "Landing first (lervo-landing-v1)";
 export const LANDING_BRANCH_PREFIX = "landing/";
 /** Those that join one head, which land without a pull request of their own (ADR-1214). */
 export const LONE_BRANCH_PREFIX = `${LANDING_BRANCH_PREFIX}lone/`;
+/** How the branches of release candidates start. */
+const RELEASE_BRANCH_PREFIX = "lervo/release-";
 /**
- * How the branches start that nobody asks to land: a landing's own, a release candidate's,
- * which its train merges (ADR-0767), and the main guard's reverts, which repair a red `main`.
+ * How the branches start that merge on their own pass: a landing's own, a release candidate's,
+ * which the queue merges between two landings (`landing-release.mjs`), and the main guard's reverts,
+ * which repair a red `main`.
  */
-const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, "lervo/release-", "lervo/main-guard/"];
+const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, RELEASE_BRANCH_PREFIX, "lervo/main-guard/"];
 /**
  * How long drivers that would open the same landing agree on its branch. A driver that died before it
  * opened the pull request leaves the branch behind, so the name changes after this time.
@@ -32,6 +35,8 @@ const REQUEST =
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
 /** Whether `ref` is the branch of a landing of one head (ADR-1214). */
 export const isLoneBranch = (ref) => String(ref ?? "").startsWith(LONE_BRANCH_PREFIX);
+
+export const isReleaseBranch = (ref) => String(ref ?? "").startsWith(RELEASE_BRANCH_PREFIX);
 
 /** Whether a head on `ref` merges on its own pass, so that a hold has to verify it again itself. */
 export const mergesItself = (ref) =>

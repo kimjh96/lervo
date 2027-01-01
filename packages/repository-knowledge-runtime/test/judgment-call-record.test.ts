@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ownerRuleTurnCheckRequest } from "@lervo/repository-knowledge";
 
@@ -24,6 +24,7 @@ import {
   recordJudgmentCallStart,
   type JudgmentCallStart,
 } from "../src/judgment-call-record.js";
+import { keepAppendFiles, withKeptAppendFiles } from "../src/kept-append-file.js";
 import { recordedJudgmentAsk } from "../src/judgment-call-recording.js";
 import type { OwnerRuleTurnCallAnswer } from "../src/owner-rule-turn-judge.js";
 
@@ -71,6 +72,29 @@ describe("a day's judgment call record", () => {
       ],
     });
     expect((await stat(file(root))).mode & 0o777).toBe(0o600);
+  });
+
+  it("keeps every line of calls that a process with an open log makes at once", async () => {
+    const root = await newRoot();
+    const keeper = keepAppendFiles();
+    const held = vi.spyOn(keeper, "hold");
+    const ids = Array.from({ length: 50 }, (_, index) => `call-${index}`);
+    await withKeptAppendFiles(keeper, () =>
+      Promise.all(
+        ids.map(async (id) => {
+          await recordJudgmentCallStart(root, start(id));
+          await recordJudgmentCallEnd(root, start(id), { status: "answered", tokens });
+        }),
+      ),
+    );
+    keeper.close();
+    expect(held).toHaveBeenCalledTimes(2 * ids.length);
+    expect(new Set(held.mock.results.map(({ value }) => value as unknown)).size).toBe(1);
+    const read = await readJudgmentCalls(root, day);
+    expect(read).toMatchObject({ status: "read", skipped: 0 });
+    const calls = read.status === "read" ? read.calls : [];
+    expect(calls.map(({ id }) => id).sort()).toEqual([...ids].sort());
+    expect(calls.every(({ end }) => end?.status === "answered")).toBe(true);
   });
 
   it("puts an end after midnight in the file its call started in", async () => {

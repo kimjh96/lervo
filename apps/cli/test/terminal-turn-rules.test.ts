@@ -83,6 +83,7 @@ const endTurn = (root: string) =>
     workingDirectory: root,
     provider: "claude",
     providerSessionId: "session-1",
+    now: new Date(),
   });
 
 /** Edits `apps/a.ts` until the hook lets the write run (ADR-0729 holds it until rules arrive). */
@@ -395,11 +396,17 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
 
   it("ends a turn whose Stop never ran at the next prompt", async () => {
     const root = await repository(23);
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-      preToolHookObservedAt: now.toISOString(),
-      writtenPaths: ["apps/a.ts"],
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "session-1",
+      {
+        ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+        preToolHookObservedAt: now.toISOString(),
+        writtenPaths: ["apps/a.ts"],
+      },
+      new Date(),
+    );
     await appendTurnWriteLine(root, "claude", "session-1", line([rule("a")], {}));
     await promptKnowledge({
       characterLimit: async () => null,
