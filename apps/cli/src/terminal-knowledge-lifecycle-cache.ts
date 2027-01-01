@@ -94,10 +94,12 @@ function validApartFromCode(
     NonNullable<TerminalKnowledgeLifecycleCache["apartFromCode"]>
   > | null;
   if (apart === null || typeof apart !== "object") return false;
-  const { revision, readPaths, outdatedBy } = apart;
+  const { revision, readPaths, outdatedBy, settledAnswers } = apart;
   return (
     typeof revision === "string" &&
     HASH.test(revision) &&
+    typeof settledAnswers === "string" &&
+    HASH.test(settledAnswers) &&
     Array.isArray(readPaths) &&
     readPaths.every((path) => typeof path === "string") &&
     (outdatedBy === null ||
@@ -145,7 +147,7 @@ export async function readTerminalKnowledgeLifecycleGates(input: {
 }): Promise<LifecycleIssue[] | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  return sameFiles(stored.cache, input.moment) ? stored.cache.issues : null;
+  return (await sameFiles(input.root, stored.cache, input.moment)) ? stored.cache.issues : null;
 }
 
 /** The stored entry and when it was written, or null when there is none that can be read. */
@@ -171,39 +173,45 @@ export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  if (!sameRepositoryState(stored.cache, input.moment, input.now)) return null;
+  if (!(await sameRepositoryState(input.root, stored.cache, input.moment, input.now))) return null;
   return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
 }
 
-function sameRepositoryState(
+async function sameRepositoryState(
+  root: string,
   cache: TerminalKnowledgeLifecycleCache,
   moment: InspectedMoment,
   now = new Date(),
-): boolean {
+): Promise<boolean> {
   if (cache.holdsUntil !== undefined && now >= new Date(cache.holdsUntil)) return false;
-  return cache.head === moment.head && sameFiles(cache, moment);
+  return cache.head === moment.head && sameFiles(root, cache, moment);
 }
 
 /** The same state, whichever commit HEAD names. Inputs that could not be told match no entry. */
-function sameFiles(cache: TerminalKnowledgeLifecycleCache, moment: InspectedMoment): boolean {
+async function sameFiles(
+  root: string,
+  cache: TerminalKnowledgeLifecycleCache,
+  moment: InspectedMoment,
+): Promise<boolean> {
   return (
     cache.cliVersion === readCliPackageVersion() &&
-    namesFiles(cache, moment) &&
     moment.unrevisedInputs.digest !== null &&
-    cache.unrevisedInputsDigest === moment.unrevisedInputs.digest
+    cache.unrevisedInputsDigest === moment.unrevisedInputs.digest &&
+    namesFiles(root, cache, moment)
   );
 }
 
 /** Whether the entry was made for these files, or for others that differ only in code it did not read. */
-function namesFiles(
+async function namesFiles(
+  root: string,
   { repositoryRevision, apartFromCode }: TerminalKnowledgeLifecycleCache,
   moment: InspectedMoment,
-): boolean {
+): Promise<boolean> {
   if (repositoryRevision === moment.repositoryRevision) return true;
   return (
     apartFromCode !== undefined &&
-    answerStandsApartFromCode(apartFromCode, moment.files) &&
-    revisionApartFromCode(moment.files, apartFromCode.readPaths) === apartFromCode.revision
+    revisionApartFromCode(moment.files, apartFromCode.readPaths) === apartFromCode.revision &&
+    answerStandsApartFromCode(apartFromCode, { ...moment, repositoryRoot: root })
   );
 }
 
@@ -228,7 +236,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
     issues: stored.cache.issues,
     advisories: stored.cache.advisories ?? [],
     recordedAt: stored.recordedAt,
-    current: sameRepositoryState(stored.cache, moment, input.now),
+    current: await sameRepositoryState(root, stored.cache, moment, input.now),
   };
 }
 

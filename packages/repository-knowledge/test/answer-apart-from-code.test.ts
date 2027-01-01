@@ -3,7 +3,12 @@
 import { lervoRelativePaths } from "@lervo/project";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { answerApartFromCode, revisionApartFromCode } from "../src/answer-apart-from-code.js";
+import {
+  answerApartFromCode,
+  answerStandsApartFromCode,
+  revisionApartFromCode,
+} from "../src/answer-apart-from-code.js";
+import { documentFreshnessAssessmentStatePath } from "../src/document-freshness-assessment-store.js";
 import {
   scanConfiguredKeepingFiles,
   type RepositoryKnowledgeScan,
@@ -52,6 +57,19 @@ it("leaves out no code where the inventory does not say what it is of", async ()
 it("keeps the code file that shows it, with the hash the knowledge was made from", async () => {
   expect(await askedWith(withEarlier(CODE))).toMatchObject({
     outdatedBy: { path: CODE, contentHash: EARLIER_HASH },
+  });
+});
+
+it("does not stand, or tell what it rests on, while the settled answers cannot be read", async () => {
+  const apart = (await askedWith(withEarlier(CODE)))!;
+  const stands = () =>
+    answerStandsApartFromCode(apart, { repositoryRoot: root, checkoutRoot: root, files });
+  expect(await stands()).toBe(true);
+  // Cut off, and no history holds the answers.
+  await write(root, documentFreshnessAssessmentStatePath, '{ "records": [');
+  expect(await stands()).toBe(false);
+  await expect(askedWith(withEarlier(CODE))).rejects.toMatchObject({
+    code: "settled_answers_unreadable",
   });
 });
 

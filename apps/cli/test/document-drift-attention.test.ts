@@ -83,6 +83,7 @@ describe("document drift attention", () => {
     const coordinates = {
       root,
       moment: {
+        checkoutRoot: root,
         repositoryRevision: `sha256:${"a".repeat(64)}`,
         files: {},
         head: null,

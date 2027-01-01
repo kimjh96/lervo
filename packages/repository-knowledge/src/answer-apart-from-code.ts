@@ -6,6 +6,8 @@ import { resolve } from "node:path";
 import { lervoRelativePaths } from "@lervo/project";
 
 import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
+import { SettledAnswersUnreadError } from "./document-freshness-assessment-store.js";
+import { workingFreshnessAnswersDigest } from "./document-freshness-assessment-working-state.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { sha256 } from "./integrity.js";
 import { codeFilePath } from "./repository-source-classification.js";
@@ -33,6 +35,8 @@ export interface AnswerApartFromCode {
    * whatever the code files hold.
    */
   outdatedBy: GeneratedFrom | null;
+  /** Names the settled answers that held; an edit of code that one rests on takes it away. */
+  settledAnswers: string;
 }
 
 interface GeneratedFrom {
@@ -67,12 +71,27 @@ export function revisionApartFromCode(
   return sha256(JSON.stringify(held));
 }
 
-/** Whether an answer that rests on `apart` stands for these files, whatever else their code holds. */
-export function answerStandsApartFromCode(
-  { outdatedBy }: AnswerApartFromCode,
-  files: Readonly<Record<string, string>>,
-): boolean {
-  return outdatedBy === null || files[outdatedBy.path] !== outdatedBy.contentHash;
+/**
+ * Whether an answer that rests on `apart` stands for the files of `checkoutRoot`, whatever else
+ * their code holds. The settled answers are those of `repositoryRoot`. When they cannot be read,
+ * nothing says that the answer stands, and the inspection that follows tells why.
+ */
+export async function answerStandsApartFromCode(
+  { outdatedBy, settledAnswers }: AnswerApartFromCode,
+  asked: {
+    repositoryRoot: string;
+    checkoutRoot: string;
+    files: Readonly<Record<string, string>>;
+  },
+): Promise<boolean> {
+  if (outdatedBy !== null && asked.files[outdatedBy.path] === outdatedBy.contentHash) return false;
+  try {
+    const held = await workingFreshnessAnswersDigest(asked.repositoryRoot, asked.checkoutRoot);
+    return held === settledAnswers;
+  } catch (error) {
+    if (error instanceof SettledAnswersUnreadError) return false;
+    throw error;
+  }
 }
 
 /**
@@ -96,10 +115,15 @@ export async function answerApartFromCode(input: {
         knowledgeScanPriorityClass(repositoryScanPriority(path, taxonomy)),
     );
   if (readPaths.length > MAXIMUM_READ_PATHS) return null;
-  if (!input.generationAsked) return { readPaths, outdatedBy: null };
-  const outdatedBy = await generationOutdatedBy(input.repositoryRoot, input.scan.sources);
+  const outdatedBy = input.generationAsked
+    ? await generationOutdatedBy(input.repositoryRoot, input.scan.sources)
+    : "other_than_code";
   if (outdatedBy === null) return null;
-  return { readPaths, outdatedBy: outdatedBy === "other_than_code" ? null : outdatedBy };
+  return {
+    readPaths,
+    outdatedBy: outdatedBy === "other_than_code" ? null : outdatedBy,
+    settledAnswers: await workingFreshnessAnswersDigest(input.repositoryRoot),
+  };
 }
 
 /**

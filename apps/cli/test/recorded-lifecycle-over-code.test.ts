@@ -342,6 +342,7 @@ it.each([
   { readPaths: CODE },
   { readPaths: [1] },
   { revision: "none" },
+  { settledAnswers: "none" },
   { outdatedBy: { path: CODE, contentHash: "none" } },
 ])("takes no entry whose part about code was damaged by %j", async (damage) => {
   const root = await repository();

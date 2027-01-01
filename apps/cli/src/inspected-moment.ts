@@ -20,6 +20,8 @@ export type CapturedMoment = Pick<
  * equal revisions alone do not make two inspections answer the same.
  */
 export interface InspectedMoment {
+  /** The checkout that holds these files. */
+  checkoutRoot: string;
   repositoryRevision: string;
   /** The files that revision names; an answer that no code text changes is asked for them. */
   files: CapturedMoment["files"];
@@ -38,6 +40,7 @@ export async function inspectedMoment(
   entryRoot = root,
 ): Promise<InspectedMoment> {
   return {
+    checkoutRoot: root,
     repositoryRevision: captured.revision,
     files: captured.files,
     head: captured.head,
