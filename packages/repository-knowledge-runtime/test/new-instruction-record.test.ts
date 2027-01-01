@@ -49,10 +49,9 @@ async function commit(days: number, files: Record<string, string | null>): Promi
 }
 
 const said = async () =>
-  (await readNewInstructions(root))!.texts.map(({ statements, sequence }) => [
-    statements.join(" "),
-    sequence,
-  ]);
+  (await readNewInstructions(root))!.texts.flatMap(({ statements }) =>
+    statements.map(({ text, sequence }) => [text, sequence]),
+  );
 
 describe("the record of new instructions", () => {
   it("holds what the base branch says now and did not say ten days ago", async () => {
@@ -77,13 +76,19 @@ describe("the record of new instructions", () => {
       since: first,
       sequence: FIRST,
       texts: [
-        { path: "AGENTS.md", heading: "", statements: ["Ask first."], names: [], sequence: FIRST },
+        {
+          path: "AGENTS.md",
+          heading: "",
+          statements: [{ text: "Ask first.", sequence: FIRST }],
+          names: [],
+        },
         {
           path: "docs/a.md",
           heading: "Numbers",
-          statements: ["Run `node scripts/take.mjs x` or `node scripts/gone.mjs`."],
+          statements: [
+            { text: "Run `node scripts/take.mjs x` or `node scripts/gone.mjs`.", sequence: FIRST },
+          ],
           names: ["scripts/take.mjs"],
-          sequence: FIRST,
         },
       ],
       changed: [],
@@ -97,13 +102,16 @@ describe("the record of new instructions", () => {
     await refreshNewInstructions(root, NOW);
     await commit(2, { "AGENTS.md": "Push. Ask first. Name the base.\n" });
     await refreshNewInstructions(root, NOW);
-    // The entrypoint's section is one text, so its new words bring it again under the next number.
-    expect(await said()).toEqual([["Ask first. Name the base.", FIRST + 1]]);
+    const both = [
+      ["Ask first.", FIRST],
+      ["Name the base.", FIRST + 1],
+    ];
+    expect(await said()).toEqual(both);
     await commit(1, { "AGENTS.md": "Push. Ask first.\n" });
     await refreshNewInstructions(root, NOW);
-    expect(await said()).toEqual([["Ask first.", FIRST + 2]]);
+    expect(await said()).toEqual([["Ask first.", FIRST]]);
     expect((await readNewInstructions(root))!.withdrawn).toMatchObject([
-      { statements: ["Name the base."], sequence: FIRST + 1, withdrawnSequence: FIRST + 2 },
+      { text: "Name the base.", sequence: FIRST + 1, withdrawnSequence: FIRST + 2 },
     ]);
     // Three days later the first rule is no longer new, and it is still said: nothing to tell.
     await refreshNewInstructions(root, daysBefore(-3));
@@ -112,6 +120,24 @@ describe("the record of new instructions", () => {
     await commit(-4, { "README.md": "x\n" });
     await refreshNewInstructions(root, daysBefore(-20));
     expect((await readNewInstructions(root))!.withdrawn).toEqual([]);
+  });
+
+  it("keeps the number of what stays when the sentence before it is no longer new", async () => {
+    await commit(30, { "AGENTS.md": "Push.\n" });
+    await commit(8, { "AGENTS.md": "Push. Ask first.\n" });
+    await commit(4, { "AGENTS.md": "Push. Ask first. Name the base.\n" });
+    await refreshNewInstructions(root, NOW);
+    await refreshNewInstructions(root, daysBefore(-3));
+    expect(await said()).toEqual([["Name the base.", FIRST]]);
+    expect(await readNewInstructions(root)).toMatchObject({ sequence: FIRST, withdrawn: [] });
+    // Nor is a sentence new that only moved under another heading.
+    await commit(-3, { "AGENTS.md": "Push. Ask first.\n\n## Names\n\nName the base.\n" });
+    await refreshNewInstructions(root, daysBefore(-3));
+    expect(await readNewInstructions(root)).toMatchObject({
+      sequence: FIRST,
+      texts: [{ heading: "Names", statements: [{ sequence: FIRST }] }],
+      withdrawn: [],
+    });
   });
 
   it("does not call text withdrawn that another instruction document says now", async () => {
@@ -135,7 +161,7 @@ describe("the record of new instructions", () => {
     const again = movedInstructions(gone, { ...moved, texts: [text], says: () => true }, NOW);
     expect(again).toMatchObject({
       sequence: FIRST + 2,
-      texts: [{ sequence: FIRST + 2 }],
+      texts: [{ statements: [{ sequence: FIRST + 2 }] }],
       withdrawn: [],
     });
   });

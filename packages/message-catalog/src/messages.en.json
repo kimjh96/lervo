@@ -525,7 +525,11 @@
   },
   "newInstructions.withdrawn": {
     "defaultMessage": "- No longer an instruction, {place}: {text}",
-    "description": "An instruction this agent was told earlier and that the base branch no longer holds. text is its earlier words."
+    "description": "An instruction this agent was told earlier, or that its folder's own file still says, and that the base branch no longer holds. text is the start of its words."
+  },
+  "newInstructions.withdrawnLeft": {
+    "defaultMessage": "{count, plural, one {{count} more instruction was} other {{count} more instructions were}} withdrawn and had no room here; read what stands on the base branch before work {count, plural, one {it} other {they}} covered: {places}.",
+    "description": "After the withdrawn instructions. places lists documents and headings."
   },
   "ownerRule.intake.partlyReplaced": {
     "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",

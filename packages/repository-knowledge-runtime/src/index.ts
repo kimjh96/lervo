@@ -543,6 +543,7 @@ export {
   refreshNewInstructions,
   type NewInstructionRecord,
   type RecordedInstruction,
+  type WithdrawnInstruction,
 } from "./new-instruction-record.js";
 export { maintenanceStepsStatus } from "./maintenance-steps-status.js";
 export { type HeldFreshnessCandidate } from "./freshness-held-candidates.js";

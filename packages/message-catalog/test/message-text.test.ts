@@ -290,6 +290,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "newInstructions.toldAgain": { code: "EACCES" },
   "newInstructions.unread": { code: "new_instructions_unreadable" },
   "newInstructions.withdrawn": { place: "docs/a.md › B", text: "t" },
+  "newInstructions.withdrawnLeft": { count: 2, places: "AGENTS.md › A; docs/a.md › B" },
   "ownerRule.intake.partlyReplaced": { paths: "p" },
   "ownerRule.intake.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.learned.changeUnread": { ruleId: "r" },

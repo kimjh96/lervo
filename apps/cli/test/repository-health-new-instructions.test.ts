@@ -36,7 +36,9 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 
 it("brings the record up to date", async () => {
   expect((await prefetchRepositoryHealth(root)).failure).toBeNull();
-  expect((await readNewInstructions(root))!.texts).toMatchObject([{ statements: ["Ask first."] }]);
+  expect((await readNewInstructions(root))!.texts).toMatchObject([
+    { statements: [{ text: "Ask first." }] },
+  ]);
 });
 
 it("gives back the failure of a record it cannot write, after health was published", async () => {

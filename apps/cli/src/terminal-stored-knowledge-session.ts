@@ -125,6 +125,7 @@ function enforcementFields(
   | "heldBefore"
   | "lastWrittenPaths"
   | "launchRules"
+  | "newInstructionsHeardThrough"
   | "newInstructionsToldThrough"
   | "replayFailureTold"
   | "rulesLeftOut"
@@ -166,6 +167,9 @@ function enforcementFields(
     ...(lastWrittenPaths.length > 0 ? { lastWrittenPaths } : {}),
     ...(governingToldPaths.length > 0 ? { governingToldPaths } : {}),
     ...(rulesLeftOut.length > 0 ? { rulesLeftOut } : {}),
+    ...(Number.isSafeInteger(parsed.newInstructionsHeardThrough)
+      ? { newInstructionsHeardThrough: parsed.newInstructionsHeardThrough as number }
+      : {}),
     ...(Number.isSafeInteger(parsed.newInstructionsToldThrough)
       ? { newInstructionsToldThrough: parsed.newInstructionsToldThrough as number }
       : {}),

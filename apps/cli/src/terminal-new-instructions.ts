@@ -16,6 +16,7 @@ import {
   readNewInstructions,
   type NewInstructionRecord,
   type RecordedInstruction,
+  type WithdrawnInstruction,
 } from "@lervo/repository-knowledge-runtime";
 
 import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
@@ -23,10 +24,13 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   mergeTerminalKnowledgeSession,
   readTerminalKnowledgeSession,
+  type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
 /** The most characters the quoted texts take in one answer; the rest are named. */
 const QUOTED_CHARACTERS = 2_000;
+/** The most of one withdrawn statement that is quoted. */
+const WITHDRAWN_CHARACTERS = 120;
 const SHORT_COMMIT = 10;
 
 export interface NewInstructionsNotice {
@@ -46,7 +50,7 @@ interface NewInstructionsSession {
 /** What this context still has to be told. */
 interface Untold {
   readonly texts: readonly RecordedInstruction[];
-  readonly withdrawn: readonly RecordedInstruction[];
+  readonly withdrawn: readonly WithdrawnInstruction[];
   readonly changed: NewInstructionRecord["changed"];
 }
 
@@ -57,48 +61,66 @@ function nullWhenAbsent(error: unknown): null {
   throw error;
 }
 
-const placeOf = ({ path, heading }: RecordedInstruction) =>
+const placeOf = ({ path, heading }: { readonly path: string; readonly heading: string }) =>
   heading === "" ? path : `${path} › ${heading}`;
 
 /** A command stands on lines of its own, as the document writes it. */
 const wordsOf = ({ statements }: RecordedInstruction) =>
   statements
-    .map((statement) => (statement.includes("\n") ? `\n${statement}\n` : statement))
+    .map(({ text }) => (text.includes("\n") ? `\n${text}\n` : text))
     .join(" ")
     .replace(/ ?\n ?/gu, "\n")
     .trim();
 
-/**
- * The texts without what the folder's own instructions say already, which the provider reads at a
- * start. What the folder's file lacks is told, whatever commit or branch the folder stands on.
- */
-async function unreadHere(
-  texts: readonly RecordedInstruction[],
-  executionRoot: string,
-): Promise<RecordedInstruction[]> {
-  const own =
-    (await readFile(resolve(executionRoot, INSTRUCTION_ENTRYPOINT_PATH), "utf8").catch(
-      nullWhenAbsent,
-    )) ?? "";
-  return texts.flatMap((text) => {
-    if (text.path !== INSTRUCTION_ENTRYPOINT_PATH) return [text];
-    const statements = text.statements.filter((statement) => !saysInstruction(own, statement));
-    return statements.length === 0 ? [] : [{ ...text, statements }];
-  });
+/** Enough of a withdrawn statement to know it by, on one line. */
+function startOf({ text }: WithdrawnInstruction): string {
+  const words = text.replace(/\s+/gu, " ");
+  return words.length <= WITHDRAWN_CHARACTERS
+    ? words
+    : `${words.slice(0, WITHDRAWN_CHARACTERS).trimEnd()}…`;
 }
 
+/** Whether the folder's own instructions, which the provider reads at a start, say `statement`. */
+async function ownInstructions(
+  executionRoot: string,
+): Promise<(place: { readonly path: string }, statement: string) => boolean> {
+  const path = resolve(executionRoot, INSTRUCTION_ENTRYPOINT_PATH);
+  const own = (await readFile(path, "utf8").catch(nullWhenAbsent)) ?? "";
+  return (place, statement) =>
+    place.path === INSTRUCTION_ENTRYPOINT_PATH && saysInstruction(own, statement);
+}
+
+/**
+ * What the context was not told. A section with any new statement is told whole. A start leaves out
+ * what the folder's own file says, whatever commit or branch the folder stands on.
+ *
+ * A withdrawn statement is told to the session that heard it and not yet that it ended, also when a
+ * compaction came between, whose summary may still hold it; and to a context that was told nothing
+ * yet and whose folder's own file still says it, because it has just read it there.
+ */
 async function untoldOf(
   record: NewInstructionRecord,
-  told: number | undefined,
+  { told, heard }: { readonly told: number | undefined; readonly heard: number | undefined },
   emptied: boolean,
   executionRoot: string,
 ): Promise<Untold> {
-  const texts = record.texts.filter(({ sequence }) => told === undefined || sequence > told);
+  const ownSays = await ownInstructions(executionRoot);
+  const unread = (text: RecordedInstruction): RecordedInstruction => ({
+    ...text,
+    statements: text.statements.filter((statement) => !ownSays(text, statement.text)),
+  });
+  const untold = record.texts.filter(
+    ({ statements }) => told === undefined || statements.some(({ sequence }) => sequence > told),
+  );
+  const heardOnly = ({ sequence, withdrawnSequence }: WithdrawnInstruction) =>
+    heard !== undefined && sequence <= heard && withdrawnSequence > heard;
   return {
-    texts: emptied ? await unreadHere(texts, executionRoot) : texts,
+    texts: (emptied ? untold.map(unread) : untold).filter(
+      ({ statements }) => statements.length > 0,
+    ),
     withdrawn: record.withdrawn.filter(
-      ({ sequence, withdrawnSequence }) =>
-        told !== undefined && sequence <= told && withdrawnSequence > told,
+      (statement) =>
+        heardOnly(statement) || (told === undefined && ownSays(statement, statement.text)),
     ),
     changed: emptied ? record.changed : [],
   };
@@ -120,25 +142,51 @@ async function textLine(text: RecordedInstruction, executionRoot: string): Promi
   });
 }
 
-/** As many whole lines as fit, and the places of the others. */
-async function quotedLines(texts: readonly RecordedInstruction[], executionRoot: string) {
+interface PlacedLine {
+  readonly place: string;
+  readonly line: string;
+}
+
+/** As many whole lines as fit in `room`, and the places of the others, once each. */
+function fittingLines(placed: readonly PlacedLine[], room: number) {
   const lines: string[] = [];
   const left: string[] = [];
-  let room = QUOTED_CHARACTERS;
-  for (const text of texts) {
-    const line = await textLine(text, executionRoot);
-    if (line.length > room) left.push(placeOf(text));
+  let rest = room;
+  for (const { place, line } of placed) {
+    if (line.length > rest) left.push(place);
     else {
       lines.push(line);
-      room -= line.length;
+      rest -= line.length;
     }
   }
-  return left.length === 0
-    ? lines
-    : [
-        ...lines,
-        messageText("newInstructions.left", { count: left.length, places: left.join("; ") }),
-      ];
+  return { lines, rest, left: { count: left.length, places: [...new Set(left)].join("; ") } };
+}
+
+/** The new texts, then the withdrawn ones in the room those leave, each with what had none. */
+async function quotedLines({ texts, withdrawn }: Untold, executionRoot: string): Promise<string[]> {
+  const told = fittingLines(
+    await Promise.all(
+      texts.map(async (text) => ({
+        place: placeOf(text),
+        line: await textLine(text, executionRoot),
+      })),
+    ),
+    QUOTED_CHARACTERS,
+  );
+  const ended = fittingLines(
+    withdrawn.map((statement) => {
+      const place = placeOf(statement);
+      const values = { place, text: startOf(statement) };
+      return { place, line: messageText("newInstructions.withdrawn", values) };
+    }),
+    told.rest,
+  );
+  return [
+    ...told.lines,
+    ...(told.left.count === 0 ? [] : [messageText("newInstructions.left", told.left)]),
+    ...ended.lines,
+    ...(ended.left.count === 0 ? [] : [messageText("newInstructions.withdrawnLeft", ended.left)]),
+  ];
 }
 
 async function noticeText(
@@ -155,10 +203,7 @@ async function noticeText(
     folder === undefined
       ? messageText("newInstructions.headFolderUnknown", from)
       : messageText("newInstructions.head", { ...from, folder: folder.slice(0, SHORT_COMMIT) }),
-    ...(await quotedLines(texts, executionRoot)),
-    ...withdrawn.map((text) =>
-      messageText("newInstructions.withdrawn", { place: placeOf(text), text: wordsOf(text) }),
-    ),
+    ...(await quotedLines(untold, executionRoot)),
     ...(changed.length === 0
       ? []
       : [
@@ -182,16 +227,24 @@ export async function newInstructionsNotice(
   const { evidenceRoot, executionRoot, emptied } = session;
   const record = await readNewInstructions(evidenceRoot);
   if (record === null) return null;
-  const { newInstructionsToldThrough } = await stateOf(session);
-  const told = emptied ? undefined : newInstructionsToldThrough;
+  const kept = await stateOf(session);
+  // The start's knowledge forgot this with the context; where that failed, a start that then has no
+  // room for the notice would leave the next prompt a context that seems to hold it.
+  if (emptied && kept.newInstructionsToldThrough !== undefined) await keepTold(session, {});
+  const told = emptied ? undefined : kept.newInstructionsToldThrough;
+  const heard = kept.newInstructionsHeardThrough;
   // Spares most prompts the reads below and a write of the session's state.
   if (told === record.sequence) return null;
   const text = await noticeText(
     record,
-    await untoldOf(record, told, emptied, executionRoot),
+    await untoldOf(record, { told, heard }, emptied, executionRoot),
     executionRoot,
   );
-  const shown = () => countTold(session, record.sequence);
+  const shown = () =>
+    keepTold(session, {
+      newInstructionsToldThrough: record.sequence,
+      newInstructionsHeardThrough: record.sequence,
+    });
   if (text !== null) return { text, shown };
   await shown();
   return null;
@@ -228,9 +281,17 @@ function codeOf(error: unknown): string {
 const stateOf = ({ evidenceRoot, provider, providerSessionId }: NewInstructionsSession) =>
   readTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId);
 
-async function countTold(session: NewInstructionsSession, sequence: number): Promise<void> {
+/** Keeps what this context was told and the session heard; `{}` takes back the context's part. */
+async function keepTold(
+  session: NewInstructionsSession,
+  told: Pick<
+    TerminalKnowledgeSession,
+    "newInstructionsHeardThrough" | "newInstructionsToldThrough"
+  >,
+): Promise<void> {
   const { evidenceRoot, provider, providerSessionId } = session;
   const before = await stateOf(session);
-  const after = { ...before, newInstructionsToldThrough: sequence };
+  const { newInstructionsToldThrough: _context, ...others } = before;
+  const after = { ...others, ...told };
   await mergeTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId, { before, after });
 }

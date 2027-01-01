@@ -29,13 +29,21 @@ const MAXIMUM_RECORD_BYTES = 1024 * 1024;
 export const NEW_INSTRUCTION_DAYS = 10;
 const DAY_MS = 86_400_000;
 
-/** A new text, and the change that brought it. */
-export interface RecordedInstruction extends NewInstructionText {
+/** One new statement, and the change that brought it, which it keeps wherever its text moves. */
+export interface RecordedStatement {
+  readonly text: string;
   readonly sequence: number;
 }
 
-/** A text that was new and that the base branch no longer says. */
-export interface WithdrawnInstruction extends RecordedInstruction {
+/** A section's new text. */
+export interface RecordedInstruction extends Omit<NewInstructionText, "statements"> {
+  readonly statements: readonly RecordedStatement[];
+}
+
+/** A statement that was new and that the instructions no longer make. */
+export interface WithdrawnInstruction extends RecordedStatement {
+  readonly path: string;
+  readonly heading: string;
   /** The change that took it away. */
   readonly withdrawnSequence: number;
   readonly withdrawnAt: string;
@@ -126,13 +134,11 @@ async function textsBetween(root: string, since: string, revision: string) {
   return { ...found, texts, now };
 }
 
-const keyOf = ({ path, heading, statements }: NewInstructionText) =>
-  JSON.stringify([path, heading, statements]);
-
 /**
- * The record after the base branch moved. A text that was there keeps its number, and every other
- * gets the next one. One that left because its ten days ended is dropped; one that the documents no
- * longer say is withdrawn, and is kept as such for as long as a new text is, unless they say it again.
+ * The record after the base branch moved. A statement that was there keeps its number, also when the
+ * ones beside it came, left, or grew old; every other gets the next one. One that is no longer new
+ * because its ten days ended is dropped; one that the documents no longer make is withdrawn, and is
+ * kept as such for as long as a new one is, unless they make it again.
  */
 export function movedInstructions(
   last: NewInstructionRecord | null,
@@ -145,26 +151,30 @@ export function movedInstructions(
 ): NewInstructionRecord {
   const { texts, says, ...compared } = found;
   const next = Math.max(now.getTime(), (last?.sequence ?? 0) + 1);
-  const known = new Map((last?.texts ?? []).map((text) => [keyOf(text), text.sequence]));
-  const kept = new Set(texts.map(keyOf));
-  const withdrawnNow = (last?.texts ?? []).flatMap((text) => {
-    if (kept.has(keyOf(text))) return [];
-    const statements = text.statements.filter((statement) => !says(statement));
-    return statements.length === 0
-      ? []
-      : [{ ...text, statements, withdrawnSequence: next, withdrawnAt: now.toISOString() }];
-  });
-  const standsWithdrawn = ({ withdrawnAt, statements }: WithdrawnInstruction) =>
-    now.getTime() - Date.parse(withdrawnAt) < NEW_INSTRUCTION_DAYS * DAY_MS &&
-    !statements.some(says);
-  const withdrawn = [...(last?.withdrawn ?? []).filter(standsWithdrawn), ...withdrawnNow];
-  const isNews = withdrawnNow.length > 0 || texts.some((text) => !known.has(keyOf(text)));
+  const before = (last?.texts ?? []).flatMap(({ path, heading, statements }) =>
+    statements.map((statement) => ({ path, heading, ...statement })),
+  );
+  const known = new Map(before.map(({ text, sequence }) => [text, sequence]));
+  const made = new Set(texts.flatMap(({ statements }) => statements));
+  const withdrawnNow = before
+    .filter(({ text }) => !made.has(text) && !says(text))
+    .map((statement) => ({
+      ...statement,
+      withdrawnSequence: next,
+      withdrawnAt: now.toISOString(),
+    }));
+  const standsWithdrawn = ({ withdrawnAt, text }: WithdrawnInstruction) =>
+    now.getTime() - Date.parse(withdrawnAt) < NEW_INSTRUCTION_DAYS * DAY_MS && !says(text);
+  const isNews = withdrawnNow.length > 0 || [...made].some((text) => !known.has(text));
   return {
     schemaVersion: 1,
     ...compared,
     sequence: isNews ? next : (last?.sequence ?? 0),
-    texts: texts.map((text) => ({ ...text, sequence: known.get(keyOf(text)) ?? next })),
-    withdrawn,
+    texts: texts.map((section) => ({
+      ...section,
+      statements: section.statements.map((text) => ({ text, sequence: known.get(text) ?? next })),
+    })),
+    withdrawn: [...(last?.withdrawn ?? []).filter(standsWithdrawn), ...withdrawnNow],
   };
 }
 

@@ -10,12 +10,14 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { refreshNewInstructions } from "@lervo/repository-knowledge-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { newInstructionsNotice } from "../src/terminal-new-instructions.js";
 import { terminalPromptAnswer } from "../src/terminal-prompt-answer.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { commitFile, hook, repository, sideCheckout } from "./knowledge-delivery-fixture.js";
 
 const SESSION = "session-1";
 const LINK = "See [the guide](docs/guide.md).";
+const WITHDRAWN = "- No longer an instruction, AGENTS.md: Ask first.";
 const NUMBERS =
   "# Guide\n\nRead it.\n\n## Numbers\n\nTake a number first:\n\n```sh\nnode scripts/take.mjs <title>\n```\n\nIt asks Git.\n";
 
@@ -191,9 +193,7 @@ describe("instructions written after a session began", () => {
     await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
     await start(folder, "startup");
     await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
-    expect(await prompt(root, folder)).toContain(
-      "- No longer an instruction, AGENTS.md: Ask first.",
-    );
+    expect(await prompt(root, folder)).toContain(WITHDRAWN);
     expect(await prompt(root, folder)).not.toContain("Ask first.");
     expect(await start(folder, "compact")).not.toContain("Ask first.");
     expect(await prompt(root, folder, { session: "session-2" })).not.toContain("Ask first.");
@@ -201,6 +201,93 @@ describe("instructions written after a session began", () => {
     await say(root, "AGENTS.md", `Push. Name the base.\n\n${LINK}\n`);
     await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
     expect(await prompt(root, folder)).not.toContain("Name the base.");
+  });
+
+  it("say that one is withdrawn which a compaction's summary may still hold", async () => {
+    const { root, folder } = await olderFolder();
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    await start(folder, "startup");
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
+    expect(await start(folder, "compact")).toContain(WITHDRAWN);
+    expect(await prompt(root, folder)).not.toContain("Ask first.");
+    expect(await start(folder, "compact")).not.toContain("Ask first.");
+  });
+
+  it("say that one is withdrawn whose section grew since it was told, and not what it gained", async () => {
+    const { root, folder } = await olderFolder();
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    await start(folder, "startup");
+    await say(root, "AGENTS.md", `Push. Ask first. Name the base.\n\n${LINK}\n`);
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
+    const text = await prompt(root, folder);
+    expect(text).toContain(WITHDRAWN);
+    expect(text).not.toContain("Name the base.");
+  });
+
+  it("say that one is withdrawn which the folder's own instructions still hold", async () => {
+    const { root, folder } = await olderFolder();
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    await writeFile(resolve(folder, "AGENTS.md"), `Push. Ask first.\n\n${LINK}\n`);
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
+    // The provider reads that file anew at every start that empties the context.
+    for (const source of ["startup", "compact"])
+      expect(await start(folder, source)).toContain(WITHDRAWN);
+    expect(await prompt(root, folder)).not.toContain("Ask first.");
+    // Nor does a later change tell it again to a context that heard it.
+    await say(root, "AGENTS.md", `Push. Name the base.\n\n${LINK}\n`);
+    const later = await prompt(root, folder);
+    expect(later).toContain("Name the base.");
+    expect(later).not.toContain("Ask first.");
+    // A session that Lervo has not told anything yet read it there too.
+    expect(await prompt(root, folder, { session: "session-2" })).toContain(WITHDRAWN);
+    expect(await prompt(root, root, { session: "session-3" })).not.toContain("Ask first.");
+  });
+
+  it("say once that a told one is withdrawn to a provider whose context is always new", async () => {
+    const { root, folder } = await olderFolder();
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    await prompt(root, folder, { provider: "codex" });
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
+    expect(await prompt(root, folder, { provider: "codex" })).toContain(WITHDRAWN);
+    expect(await prompt(root, folder, { provider: "codex" })).not.toContain("Ask first.");
+  });
+
+  it("come with the first prompt though many long ones were withdrawn, which are named", async () => {
+    const { root, folder } = await olderFolder();
+    const sections = Array.from(
+      { length: 16 },
+      (_, at) => `## S${at}\n\nKeep ${at} ${"w".repeat(900)}.\n\nAnd ${at} ${"w".repeat(900)}.`,
+    );
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n\n${sections.join("\n\n")}\n`);
+    await start(folder, "startup");
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    const text = await prompt(root, folder);
+    expect(text).toContain("- AGENTS.md: Ask first.");
+    expect(text).toMatch(/- No longer an instruction, AGENTS\.md › S0: Keep 0 w{113}…\n/u);
+    // A place with two of them is named once.
+    expect(text).toMatch(
+      /\d\d more instructions were withdrawn and had no room here; .*S14; AGENTS\.md › S15\./u,
+    );
+    const notice = text.slice(text.indexOf("- AGENTS.md: Ask"), text.indexOf("had no room here"));
+    expect(notice.length).toBeLessThan(2_100);
+    expect(await prompt(root, folder)).not.toContain("No longer an instruction");
+  });
+
+  it("are not taken for told when a start could not forget what the context held", async () => {
+    const { root, folder } = await olderFolder();
+    await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
+    await start(folder, "startup");
+    const session = {
+      evidenceRoot: root,
+      executionRoot: folder,
+      provider: "claude",
+      providerSessionId: SESSION,
+    } as const;
+    // The start's knowledge did not run, and the notice it asked for had no room.
+    expect((await newInstructionsNotice({ ...session, emptied: true }))!.text).toContain(
+      "Ask first.",
+    );
+    expect(await prompt(root, folder)).toContain("Ask first.");
   });
 
   it("wait whole for a prompt that has room, and for one whose answer went out", async () => {

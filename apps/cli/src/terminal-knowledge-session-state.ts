@@ -101,6 +101,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState,
    */
   newInstructionsToldThrough?: number;
   /**
+   * The newest of those changes any context of this session was told; kept when the context is
+   * emptied, since a summary may carry an instruction that is withdrawn later.
+   */
+  newInstructionsHeardThrough?: number;
+  /**
    * Rules a read of this context named only, for space, the first left out first; a later answer
    * brings them whole (ADR-1196). Forgotten when the context is emptied.
    */
