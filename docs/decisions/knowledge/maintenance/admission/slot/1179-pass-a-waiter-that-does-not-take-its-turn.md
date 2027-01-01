@@ -46,7 +46,7 @@ The cause is in what the parts are named by. The queue's database is found by th
 - `freeSince` is null when neither the last holder nor a waiter recorded it, as when a holder of an earlier release left and nobody asked since. `silent` is then empty, which means unknown.
 - The order between two waiters that both answer rests on their own clocks for the 15 seconds. One that is stopped and goes on later can lose its turn.
 - What the scratch resident saw at its one attempt was not recorded. A holder would have given it a timer of at most ten minutes, so it must have found a free slot with another waiter ahead. That is inferred.
-- The installed CLI has not been looked at.
+- The installed 0.111.10 was looked at once, for 2 hours and 38 minutes from 2026-12-31T22:07Z, with one stopped resident in this Mac's real queue. Nine other cycles took the slot while it waited. It stood first twice and was passed twice, once at once and once after 30.5 seconds, and the status named the free slot and the silent waiter. What many stopped residents add up to was not seen.
 
 ## Verification
 
