@@ -8,7 +8,9 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { ENDED, show } from "./main-area-page.mjs";
+import { readTokensSync } from "./token-file.mjs";
 
 /** When the rows of the new conversation come, in ms from the change: all before the wait's 300. */
 const READY_MS = [0, 60, 150, 240];
@@ -29,8 +31,10 @@ const OFTEN_MS = 150;
 const WORDS_SHOWN = [0.15, 0.6, 0.99];
 /** Rows that wait for words or copies come anyway after this long, and the check says what never came. */
 const GIVEN_UP_MS = 5_000;
-/** How long a wait lasts before the words name it, in ms (`motion.duration.wait`). */
-const WAIT_MS = 300;
+/** How long a wait lasts before the words name it, in ms. */
+const WAIT_MS = Number.parseFloat(
+  readTokensSync(REPOSITORY_ROOT, "the view wait checks").motion.duration.wait.$value,
+);
 /** The words come at 300 ms from the first press; counted from the last of three they would at 500. */
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
