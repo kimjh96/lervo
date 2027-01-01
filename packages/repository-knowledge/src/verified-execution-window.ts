@@ -15,11 +15,13 @@ import {
 import { ExecutionEventWindow } from "./execution-event-window.js";
 import {
   type CarriedExecutionWindow,
+  type CarriedMembersRead,
   type CarriedWindowChange,
   type ExecutionWindowBounds,
   readCarriedExecutionWindow,
   writeCarriedExecutionWindow,
 } from "./execution-evidence-window.js";
+import { newestRunStart } from "./newest-run.js";
 import type { RepositorySupplementalSource } from "./types.js";
 
 /** The reads an execution evidence collection uses; `get` and `listNewestFirst` enable resuming. */
@@ -74,14 +76,40 @@ function newestExecutionSources(
  * history as ADR-0554 specifies, which also renews the daily audit. Either way it records the head
  * as the next anchor. Every failure is the caller's to classify.
  */
-export function collectVerifiedExecutionWindow(input: {
+export function collectVerifiedExecutionWindow(
+  input: ExecutionWindowInput,
+): RepositorySupplementalSource[] {
+  const { maximumEvents, maximumBytes } = input;
+  return newestWithin(throughHead(input, "within_bounds"), { maximumEvents, maximumBytes });
+}
+
+/**
+ * ADR-1199: brings the carried window through the observed head as a collection does, and reads
+ * none of the members it already held, so its cost is that of the events appended since.
+ */
+export function advanceVerifiedExecutionWindow(
+  input: ExecutionWindowInput & { anchorRoot: string },
+): void {
+  throughHead(input, "newest_only");
+}
+
+interface ExecutionWindowInput {
   events: ExecutionEvidenceEvents;
   maximumEvents: number;
   maximumBytes: number;
   /** The checkout whose private state holds the anchor; without it every call walks everything. */
   anchorRoot?: string;
   now?: Date;
-}): RepositorySupplementalSource[] {
+}
+
+/**
+ * The window through the head, recorded with the next anchor. Of a carried window it holds the
+ * members that `read` names, so only `within_bounds` gives every source the bounds allow.
+ */
+function throughHead(
+  input: ExecutionWindowInput,
+  read: CarriedMembersRead,
+): RepositorySupplementalSource[] {
   const { events } = input;
   const head = events.latest();
   if (head === null) return [];
@@ -106,6 +134,7 @@ export function collectVerifiedExecutionWindow(input: {
           head,
           events: { get: (eventId) => events.get!(eventId) },
           bounds,
+          read,
         });
   // ADR-0813: a carried window resumes from the event it runs through, which a collection that
   // wrote only the anchor may have left behind or ahead of the anchor.
@@ -142,7 +171,7 @@ export function collectVerifiedExecutionWindow(input: {
         carried,
       });
   }
-  return newestWithin(kept.sources, bounds);
+  return kept.sources;
 }
 
 /**
@@ -191,21 +220,16 @@ function keptWindow(input: {
   );
 }
 
-/**
- * The longest suffix of `sources` within both bounds. A source too large for the byte bound ends
- * it, as it ends the window of a full walk.
- */
+/** The longest suffix of `sources` within both bounds. */
 function newestWithin(
   sources: readonly RepositorySupplementalSource[],
   bounds: ExecutionWindowBounds,
 ): RepositorySupplementalSource[] {
-  let bytes = 0;
-  let start = sources.length;
-  while (start > 0 && sources.length - start < bounds.maximumEvents) {
-    const size = Buffer.byteLength(sources[start - 1]!.content);
-    if (bytes + size > bounds.maximumBytes) break;
-    bytes += size;
-    start -= 1;
-  }
-  return sources.slice(start);
+  return sources.slice(
+    newestRunStart(
+      (index) => Buffer.byteLength(sources[index]!.content),
+      { oldest: 0, end: sources.length - 1 },
+      bounds,
+    ),
+  );
 }

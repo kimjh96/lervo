@@ -720,7 +720,10 @@ export {
   readInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";
-export { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
+export {
+  citedLocalEvidence,
+  collectLocalKnowledgeSources,
+} from "./knowledge-supplemental-sources.js";
 export {
   commitAppliedInstructionCandidate,
   commitRetiredInstruction,

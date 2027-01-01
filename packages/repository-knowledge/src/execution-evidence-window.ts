@@ -37,6 +37,12 @@ export interface CarriedExecutionWindow {
 }
 
 /**
+ * Which members of a carried window a read takes: all within the reader's bounds, or the newest
+ * alone, which shows that the store still holds the window's end (ADR-1199).
+ */
+export type CarriedMembersRead = "within_bounds" | "newest_only";
+
+/**
  * How the carried window changes: `append` adds `insert` after its members and drops the oldest
  * until the window is within its bounds again; `replace` makes `insert` the whole window.
  */
@@ -45,7 +51,8 @@ export interface CarriedWindowChange {
   insert: readonly RepositorySupplementalSource[];
 }
 
-interface HeaderRow {
+/** The one row of `header`: what the window holds. */
+export interface HeaderRow {
   adapter: string;
   project_id: string;
   through_seq: number;
@@ -55,7 +62,8 @@ interface HeaderRow {
   maximum_bytes: number;
 }
 
-interface MemberRow {
+/** A row of `members`: one execution event of the window. */
+export interface MemberRow {
   position: number;
   event_id: string;
   type: string;
@@ -65,8 +73,12 @@ interface MemberRow {
 
 const hashOf = (content: string) => createHash("sha256").update(content).digest("hex");
 
+/** Whether a member still reads as it was written. */
+export const memberStands = (row: Pick<MemberRow, "content" | "content_hash">) =>
+  hashOf(row.content) === row.content_hash;
+
 /** The source a carried member stands for, shaped as `executionEventSource` shapes it. */
-function memberSource(row: MemberRow): RepositorySupplementalSource {
+export function memberSource(row: MemberRow): RepositorySupplementalSource {
   return {
     path: `@event/${row.event_id}`,
     kind: "execution_event",
@@ -102,7 +114,8 @@ const headerHead = (header: HeaderRow): CarriedWindowHead => ({
 const sameHead = (left: CarriedWindowHead, right: CarriedWindowHead) =>
   left.seq === right.seq && left.eventId === right.eventId && left.eventHash === right.eventHash;
 
-const headerHolds = (
+/** Whether a header names this project's window, kept within bounds at least `bounds`. */
+export const headerHolds = (
   header: HeaderRow | undefined,
   projectId: string,
   bounds: ExecutionWindowBounds,
@@ -118,7 +131,7 @@ const headerHolds = (
  * sequence, at or before `head`. Each hash covers its predecessor's, so the verified prefix the
  * window extends is then the one this store holds, wherever the anchor stands.
  */
-function windowHeadStands(
+export function windowHeadStands(
   events: Pick<EventStore, "get">,
   through: CarriedWindowHead,
   head: EventEnvelope,
@@ -145,6 +158,7 @@ function readSnapshot(
   db: DatabaseSync,
   projectId: string,
   bounds: ExecutionWindowBounds,
+  read: CarriedMembersRead,
 ): { header: HeaderRow; members: MemberRow[] } | null {
   db.exec("BEGIN");
   try {
@@ -156,6 +170,7 @@ function readSnapshot(
       db.prepare("SELECT * FROM members ORDER BY position DESC"),
     )) {
       const member = row as unknown as MemberRow;
+      if (read === "newest_only") return { header, members: [member] };
       const size = Buffer.byteLength(member.content);
       if (members.length >= bounds.maximumEvents || bytes + size > bounds.maximumBytes) break;
       members.push(member);
@@ -180,11 +195,12 @@ export function readCarriedExecutionWindow(input: {
   head: EventEnvelope;
   events: Pick<EventStore, "get">;
   bounds: ExecutionWindowBounds;
+  read: CarriedMembersRead;
 }): CarriedExecutionWindow | null {
   let db: DatabaseSync | undefined;
   try {
     db = openWindow(input.root);
-    const snapshot = readSnapshot(db, input.head.projectId, input.bounds);
+    const snapshot = readSnapshot(db, input.head.projectId, input.bounds, input.read);
     if (snapshot === null) return null;
     const { header, members } = snapshot;
     const through = headerHead(header);
@@ -194,7 +210,7 @@ export function readCarriedExecutionWindow(input: {
       (row, index) =>
         index === 0 || Number(row.position) === Number(members[index - 1]!.position) + 1,
     );
-    if (!unbroken || !members.every((row) => hashOf(row.content) === row.content_hash)) return null;
+    if (!unbroken || !members.every(memberStands)) return null;
     const sources = members.map(memberSource);
     if (!newestMemberStands(input.events, sources)) return null;
     return {
