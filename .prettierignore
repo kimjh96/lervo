@@ -470,8 +470,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/index.md
 # sha256:a04fc9b15d8782712b3ecd578370f614d56f0849434923e45684562077cfb0f4
 /docs/decisions/knowledge/documents/0017-sharded-document-manifests.md
-# sha256:5b977f7b6908651a5882c97125d1f03ea0a8c9726b0bc2950da521c3f8da7157
-/docs/decisions/knowledge/documents/0018-existing-document-adoption.md
 # sha256:cfdd1fb59cdc6f0a81a3835dec908d39c1d30b777e69ff3c91cb80157a7604c3
 /docs/decisions/knowledge/documents/0021-commonmark-managed-block-parser.md
 # sha256:b9888cc1cd1f2398696ec0a40c1325fc658597c1e3223902dcebd6ac3fea7971
