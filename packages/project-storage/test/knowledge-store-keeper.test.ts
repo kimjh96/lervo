@@ -113,6 +113,14 @@ it("opens a store that its first use made once more, and then keeps it", async (
   expect(log).toEqual(["open new#1", "close new#1", "open new#2"]);
 });
 
+it("opens a store anew that was removed after its first use made it", async () => {
+  const { stores, log, file } = await keeper();
+  await (await stores.open("new")).close();
+  await rm(file("new"));
+  expect(nameOf(await stores.open("new"))).toBe("new#2");
+  expect(log).toEqual(["open new#1", "close new#1", "open new#2"]);
+});
+
 it("closes a store that was replaced during its use when the last use ends, once", async () => {
   const { stores, log, file } = await keeper("a");
   const [one, two] = [await stores.open("a"), await stores.open("a")];

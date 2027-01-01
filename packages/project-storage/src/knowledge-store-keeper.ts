@@ -103,7 +103,9 @@ export function keepKnowledgeStores(
       ]);
       const current = await databaseFile(location.directory);
       const held = kept.get(key);
-      if (held !== undefined && held.file !== current) await retire(key, held);
+      // No file now is never the same as no file then: the open made one, which is gone.
+      if (held !== undefined && (current === null || held.file !== current))
+        await retire(key, held);
       let store = kept.get(key);
       if (store === undefined) {
         for (const [oldest, each] of kept) {
