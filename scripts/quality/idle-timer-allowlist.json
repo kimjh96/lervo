@@ -259,6 +259,12 @@
       "reason": "Rate limit on event-only projection refreshes, compared when offered; the projection's one deadline (ADR-0602)."
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/session-record-database.ts",
+      "kind": "loop",
+      "count": 1,
+      "reason": "Bounded 5 ms retry while another process writes the session records; it ends when the lock is free or the caller's wait is used up, and never runs while idle (ADR-1217)."
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/upgrade-preemption.ts",
       "kind": "interval",
       "count": 1,

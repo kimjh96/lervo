@@ -74,11 +74,17 @@ describe("Codex knowledge delivery (ADR-0687)", () => {
 
   it("remembers no earlier turn's files, whose rules every prompt would bring again (ADR-1054)", async () => {
     const root = await repository();
-    await writeTerminalKnowledgeSession(root, "codex", thread, {
-      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-      preToolHookObservedAt: new Date().toISOString(),
-      writtenPaths: ["apps/a.ts"],
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "codex",
+      thread,
+      {
+        ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+        preToolHookObservedAt: new Date().toISOString(),
+        writtenPaths: ["apps/a.ts"],
+      },
+      new Date(),
+    );
     await prompt(root);
     const next = await readTerminalKnowledgeSession(root, "codex", thread);
     expect(next.writtenPaths).toBeUndefined();

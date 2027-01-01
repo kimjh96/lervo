@@ -172,6 +172,7 @@ export async function checkKnowledgeAction(input: {
         identity.provider,
         identity.providerSessionId,
         { before: stored, after: gated.session },
+        input.now,
       );
     if (late !== null || gated.decision.outcome !== "held") await input.beforeRecord?.();
     const replayFailure = await replayGateMarkers(storage, executionRoot);

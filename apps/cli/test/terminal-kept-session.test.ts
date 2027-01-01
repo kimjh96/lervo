@@ -12,6 +12,7 @@ import {
 } from "../src/terminal-knowledge-session.js";
 
 const roots: string[] = [];
+const now = new Date("2026-12-31T09:00:00.000Z");
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -20,7 +21,7 @@ afterEach(async () => {
 async function owner() {
   const evidenceRoot = await mkdtemp(join(tmpdir(), "lervo-kept-session-"));
   roots.push(evidenceRoot);
-  return { evidenceRoot, provider: "claude" as const, providerSessionId: "session-1" };
+  return { evidenceRoot, provider: "claude" as const, providerSessionId: "session-1", now };
 }
 
 const recorded = (current: TerminalKnowledgeSession): TerminalKnowledgeSession => ({

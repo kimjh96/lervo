@@ -7,8 +7,6 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { KnowledgeStoreKeeper } from "@lervo/project-storage";
-
 import type { TerminalContextRequest } from "../src/terminal-context-request.js";
 
 let warmingRuns = false;
@@ -22,10 +20,8 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 /** The hook is a stand-in here, so no store is opened. */
-const noStores: KnowledgeStoreKeeper = {
-  open: () => Promise.reject(new Error("no store")),
-  close: () => Promise.resolve(),
-};
+const { keepHookStores } = await import("../src/terminal-kept-knowledge-stores.js");
+const noStores = keepHookStores();
 const { servedTerminalContextWarmRunner } = await import("../src/terminal-context-serve.js");
 const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");

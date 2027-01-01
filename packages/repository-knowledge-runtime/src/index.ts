@@ -358,6 +358,16 @@ export {
   undeliveredRuleIds,
 } from "./owner-rule-send-back-record.js";
 export {
+  keepSessionRecords,
+  SESSION_RECORD_DATABASE_SUFFIX,
+  useSessionRecords,
+  withKeptSessionRecords,
+  type SessionRecordDatabase,
+  type SessionRecordKeeper,
+  type SessionRecordRow,
+} from "./session-record-database.js";
+export { removeOldSessionRecordFiles } from "./session-record-files.js";
+export {
   readSendBackRecord,
   readSendBackRecords,
   SendBackRecordUnreadableError,

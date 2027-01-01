@@ -225,6 +225,7 @@ async function observeTranscript(
         provider,
         providerSessionId,
         repaired,
+        now,
         subagentKey,
       );
     await removePendingKnowledgeObservations(

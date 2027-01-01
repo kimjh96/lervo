@@ -68,6 +68,7 @@ export async function answerStopWithoutContext(
     workingDirectory: io.cwd,
     provider: turn.provider,
     providerSessionId: turn.providerSessionId,
+    now: new Date(),
   });
   await answerStop(io, blockReason);
   return 0;
@@ -236,6 +237,7 @@ export async function answerReenteredStop(
     workingDirectory: io.cwd,
     provider,
     providerSessionId: input.providerSessionId,
+    now: hookCalledAt(startedAt),
   });
   await endHeldTurn(input, provider, io.cwd, hookCalledAt(startedAt)).catch((error: unknown) =>
     io.stderr(`${heldTurnUnended(error)}\n`),
