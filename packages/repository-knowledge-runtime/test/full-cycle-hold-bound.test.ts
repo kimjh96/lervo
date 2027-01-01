@@ -82,6 +82,32 @@ describe("how long one cycle holds the host's slot (ADR-0982)", () => {
     expect(hold.yieldReason()).toBe(UPGRADE);
   });
 
+  it("lets a document check ask for ten minutes after it read past every bound (ADR-1205)", async () => {
+    const { waiting, hold } = held();
+    waiting.repository = true;
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect([await hold.mustYield(), await hold.mustAbandon()]).toEqual([true, true]);
+    hold.beginAsking();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE - 1);
+    expect([await hold.mustYield(), await hold.mustAbandon()]).toEqual([false, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([await hold.mustYield(), await hold.mustAbandon()]).toEqual([true, true]);
+  });
+
+  it("gives way again once the check ended, and to an upgrade while it asks", async () => {
+    const { waiting, hold } = held();
+    waiting.repository = true;
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    const end = hold.beginAsking();
+    waiting.upgrade = true;
+    expect([await hold.mustYield(), await hold.mustAbandon()]).toEqual([true, true]);
+    expect(await hold.mustAbandonCall()).toBe(true);
+    waiting.upgrade = false;
+    expect(await hold.mustYield()).toBe(false);
+    end();
+    expect([await hold.mustYield(), await hold.mustAbandon()]).toEqual([true, true]);
+  });
+
   it("asks work in flight once, at the bound, and never after the hold ended", async () => {
     let signals = 0;
     const stop = onHeldAdmissionSignal(() => (signals += 1));

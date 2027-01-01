@@ -105,7 +105,7 @@ export function cycleSteps(input: {
           input.cycle.maximumFreshnessPreparationCallsPerTurn ??
             input.cycle.maximumProviderCallsPerTurn ??
             Number.MAX_SAFE_INTEGER,
-          input.mustYield,
+          { mustYield: input.mustYield, beginAsking: input.cycle.beginAsking },
         );
         kept.freshnessPreparation = freshness;
         const ran = lookedAtDocuments(freshness);

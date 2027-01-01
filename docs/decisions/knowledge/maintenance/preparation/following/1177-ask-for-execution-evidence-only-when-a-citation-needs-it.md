@@ -13,7 +13,7 @@ Amends: [ADR-0544](../../../repository/source-intake/0544-observe-every-source-a
 Amends: [ADR-0176](../../../../execution/verification/0176-bounded-verification-result-sources.md) (the same for a lint and an inspection)
 Amends: [ADR-0177](../../../../execution/orchestration/0177-bounded-execution-event-sources.md) (the same for a lint and an inspection)
 Related: [ADR-0934](../0934-plan-structural-knowledge-from-the-repository-alone.md)
-Amended by: [ADR-1180](1180-name-all-generated-knowledge-in-a-recorded-lifecycles-moment.md) (a review date that passes and a lost concept file end an entry)
+Amended by: [ADR-1180](1180-name-all-generated-knowledge-in-a-recorded-lifecycles-moment.md) (a review date that passes and a lost concept file end an entry), [ADR-1199](1199-answer-a-cited-unit-from-an-index-of-the-evidence-window.md) (a lint that asks reads the events recorded since the last ask, not the whole window)
 Work record: `pli_27c6736b718fa04f50780eeb`
 
 ## Context
@@ -29,7 +29,7 @@ Only one judgment needs evidence: whether a unit that a claim or a relation cite
 ## Decision
 
 1. The scan of an inspection holds the repository alone, and so does that of `lervo knowledge lint`. Both follow the kept scan whether or not the checkout has execution events (`packages/repository-knowledge/src/configured-scan-kept-files.ts`).
-2. `lervo knowledge lint` still answers for cited evidence. `EvidenceWhenCited` in `packages/repository-knowledge/src/evidence-when-cited.ts` holds the way to collect it. Impact analysis asks it for the cited units that the scan does not hold, as a query does (ADR-0840). The first ask collects the window, and later ones use the same. Without an ask nothing is collected.
+2. `lervo knowledge lint` still answers for cited evidence. `EvidenceWhenCited` in `packages/repository-knowledge/src/evidence-when-cited.ts` holds the way to collect it. Impact analysis asks it for the cited units that the scan does not hold, as a query does (ADR-0840). The first ask collects the window, and later ones use the same. Without an ask nothing is collected. Since ADR-1199 an index answers first, and the window is collected only when that index cannot.
 3. An inspection gets no evidence at all: not for a gate, a declaration, an attention report, or the resident. Its lint reads none (`apps/cli/src/terminal-knowledge-lifecycle-steps.ts`).
 4. A recorded lifecycle no longer names the evidence. An exact match and the end of a declared turn therefore take an entry whoever recorded it, the resident included, however many events followed.
 5. The moment of an entry (ADR-1165) also names what was judged of the documents outside the revision: their freshness assessments, their route classifications, and the classifier's broken answers. An inspection reads all three, and each can arrive while no file changes. `packages/repository-knowledge/src/recorded-judgments.ts` makes one digest of them, and `apps/cli/src/inspected-moment.ts` joins it to that of the files outside the revision. A recording compares it before and after as well.
@@ -56,7 +56,7 @@ The time in an installed release is unknown.
 
 ## Limits
 
-- One claim or relation that cites a unit the repository no longer holds makes each `lervo knowledge lint` collect the whole window again, 3.3 s here, and that grows with the event log. No gate does. This is a known defect, not an accepted cost: `pli_ed13bc0c3b87ac06500c4b3f` holds the work that reads only the events recorded since.
+- When this was decided, one claim or relation that cites a unit the repository no longer holds made each `lervo knowledge lint` collect the whole window again. [ADR-1199](1199-answer-a-cited-unit-from-an-index-of-the-evidence-window.md) ended that: such a lint reads the events recorded since the last ask.
 - The lint still grows with the number of files. `pli_54fbaf8dd203c55b38d4aa08` holds the parts of the scan, and `pli_60cdaa13866bfbabaf4ad207` the rest.
 - `skippedForBudget` and the coverage of a lint describe the repository alone. Evidence used to take a share of the budget: 9,143 of the sources here were skipped, which made a lint report a partial scan.
 - A window that cannot be read, or that breaks its contract, fails a lint only when it is asked.

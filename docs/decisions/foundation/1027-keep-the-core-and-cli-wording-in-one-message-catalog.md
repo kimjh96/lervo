@@ -43,6 +43,14 @@ The rest of the core and CLI still words its text in code. A count on 2026-12-27
 
 These are upper bounds of what is left to move, not a count of broken rules. They include prompts for models and texts only programs read, one text can be several literals, and other packages were not counted. `pli_5100819eab78cdcd27fbf6b9` holds the rest.
 
+Moved since that count:
+
+| Part                                                                                                 | Messages |
+| ---------------------------------------------------------------------------------------------------- | -------: |
+| `lervo work`: its usage notes, wrong command lines, refusals, answers of a change, and list headings |       99 |
+
+These are `apps/cli/src/work-command-arguments.ts`, `apps/cli/src/work-command-moves.ts`, `apps/cli/src/work-command-text.ts`, and `apps/cli/src/work-move-arguments.ts`; `apps/cli/src/work-command.ts` held no wording. The usage of `lervo work` has a file of its own now, `apps/cli/src/work-command-usage.ts`. The syntax lines of a usage stay in code, because they are what a person types. The usage is made when it is shown, so a command that needs none does not format it. Its output was compared with the old code on 2027-01-01 over 111,930 command lines, which gave 271 different answers, and 2,102 answers of changes, refusals, and lists. Only the usage's note on `wait` changed: five wrapped lines became one, with the same words. What other files of `lervo work` say, such as the hints beside a record and the form of `--from`, is not moved yet (`pli_bb5dc42f05ade595908be54b`).
+
 ## Consequences
 
 - The CLI bundle now holds four more outside packages: `intl-messageformat` (BSD-3-Clause) and three `@formatjs` packages (MIT). `scripts/shared/release-artifact-manifest.mjs` names them in the approved list.

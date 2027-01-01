@@ -15,6 +15,13 @@ const SHARE_MILLISECONDS = 10 * 60_000;
  */
 export const FULL_CYCLE_HOLD_BOUND_MILLISECONDS = 20 * 60_000;
 
+/**
+ * ADR-1205: how long a document check may ask about what it found, counted from the end of its
+ * reading. On a busy Mac the reading alone outlasts the share and the bound, and a check that may
+ * then ask nothing settles nothing however often it runs.
+ */
+const ASKING_MILLISECONDS = 10 * 60_000;
+
 /** What a cycle under a held admission is asked, between its steps and while its work runs. */
 export interface FullCycleHoldBound {
   /** Whether the cycle ends before its next step. */
@@ -26,6 +33,11 @@ export interface FullCycleHoldBound {
    * waiting upgrade, which is rare, is worth one; for a repository the call ends by its own limit.
    */
   mustAbandonCall(): Promise<boolean>;
+  /**
+   * A document check has read the repository and asks about what it found: for its own time from
+   * now, or until the returned function is called, only an upgrade is given way to (ADR-1205).
+   */
+  beginAsking(): () => void;
   /** Whom the cycle last gave way to. */
   yieldReason(): KnowledgeCycleYieldReason;
   /** Stops asking work in flight; the admission is about to be released. */
@@ -58,13 +70,15 @@ export function boundFullCycleHold(
   const contended = () => admission.contended();
   const shareSpent = spentWhileOthersWait(SHARE_MILLISECONDS, contended, now);
   const boundReached = spentWhileOthersWait(FULL_CYCLE_HOLD_BOUND_MILLISECONDS, contended, now);
+  let askingUntil: number | null = null;
+  const asks = () => askingUntil !== null && now() < askingUntil;
   let reason: KnowledgeCycleYieldReason = "knowledge_cycle_yielded_to_upgrade";
   const givesWay = async (spent: () => Promise<boolean>) => {
     if (await admission.preempted()) {
       reason = "knowledge_cycle_yielded_to_upgrade";
       return true;
     }
-    if (!(await spent())) return false;
+    if (asks() || !(await spent())) return false;
     reason = "knowledge_cycle_yielded_to_waiting_repository";
     return true;
   };
@@ -74,6 +88,12 @@ export function boundFullCycleHold(
     mustYield: () => givesWay(shareSpent),
     mustAbandon: () => givesWay(boundReached),
     mustAbandonCall: () => givesWay(async () => false),
+    beginAsking: () => {
+      askingUntil = now() + ASKING_MILLISECONDS;
+      return () => {
+        askingUntil = null;
+      };
+    },
     yieldReason: () => reason,
     end: () => clearTimeout(deadline),
   };

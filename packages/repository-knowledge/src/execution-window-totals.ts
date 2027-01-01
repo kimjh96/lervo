@@ -35,7 +35,7 @@ interface KeptBounds {
  * min() or max() from one end of the position index, but scans every member for the two together,
  * so each end is its own subquery: 64,060 members took 282 ms in one query (pli_f741316a).
  */
-function memberSpan(db: DatabaseSync): { oldest: number; newest: number } | null {
+export function memberSpan(db: DatabaseSync): { oldest: number; newest: number } | null {
   const span = db
     .prepare(
       `SELECT (SELECT min(position) FROM members) AS oldest,

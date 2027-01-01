@@ -1,6 +1,7 @@
 // Who is on the conversation's working line, and what each does (Lervo ADE rooms, "The working
 // line").
 import { useIntl } from "react-intl";
+import { useShallow } from "zustand/react/shallow";
 
 import { useAgentStore } from "../../../agents";
 import { sessionsOf, tasksOf, useWorkspaceStore, waitsOf, workState } from "../../../workspaces";
@@ -25,8 +26,10 @@ export function useConversationLine(input: {
   const { workspaceId, sessionId } = input;
   const intl = useIntl();
   const lanes = useMemberRows();
-  const live = useLiveSessions();
-  const activities = useWorkspaceStore((store) => store.activities);
+  const { activities, ...live } = useLiveSessions([
+    ...(sessionId === null ? [] : [sessionId]),
+    ...lanes.map((lane) => lane.sessionId),
+  ]);
   const workspace = useWorkspaceStore((store) =>
     store.workspaces.find((candidate) => candidate.workspaceId === workspaceId),
   );
@@ -85,9 +88,21 @@ export function useConversationLine(input: {
   ];
 }
 
-/** What the session host last said of every session. */
-function useLiveSessions() {
-  const statuses = useWorkspaceStore((store) => store.statuses);
-  const backgrounds = useWorkspaceStore((store) => store.backgrounds);
-  return { statuses, backgrounds };
+/**
+ * What the session host last said of these sessions. An agent at work elsewhere reports several
+ * times a second, and the whole conversation draws with its line, so a report about any other
+ * session must not reach it.
+ */
+function useLiveSessions(sessionIds: readonly string[]) {
+  const statuses = useWorkspaceStore(useShallow((store) => only(store.statuses, sessionIds)));
+  const backgrounds = useWorkspaceStore(useShallow((store) => only(store.backgrounds, sessionIds)));
+  const activities = useWorkspaceStore(useShallow((store) => only(store.activities, sessionIds)));
+  return { statuses, backgrounds, activities };
 }
+
+/** The entries of these sessions alone. */
+const only = <Value>(
+  record: Readonly<Record<string, Value>>,
+  sessionIds: readonly string[],
+): Readonly<Record<string, Value | undefined>> =>
+  Object.fromEntries(sessionIds.map((sessionId) => [sessionId, record[sessionId]]));

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_55870ed9c5af6ac3d1145228"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a background document check that took long to read the repository still ask about the documents it found"

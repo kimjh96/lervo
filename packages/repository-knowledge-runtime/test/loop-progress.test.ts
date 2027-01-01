@@ -206,6 +206,11 @@ it("bounds the cycle's hold of the slot from its admission on (ADR-0982)", async
     expect(await cycle.abandonCall!()).toBe(false);
     expect(cycle.yieldReason!()).toBe("knowledge_cycle_yielded_to_waiting_repository");
     expect(signals).toBeGreaterThan(0);
+    // ADR-1205: a document check that has read the repository still asks about what it found.
+    const askingEnds = cycle.beginAsking!();
+    expect([await cycle.mustYield!(), await cycle.yieldToUpgrade!()]).toEqual([false, false]);
+    askingEnds();
+    expect([await cycle.mustYield!(), await cycle.yieldToUpgrade!()]).toEqual([true, true]);
     finish();
     await vi.advanceTimersByTimeAsync(0);
     signals = 0;
