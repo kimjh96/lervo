@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { githubApi, readCoreBudget } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { workspaceBuilders } from "./ci-proof-build.mjs";
 import { gitIn, proofGit } from "./ci-proof-git.mjs";
 import { environmentChange, falseMarks } from "./ci-proof-marks.mjs";
 import { workspaceEntries } from "./ci-proof-modules.mjs";
@@ -88,7 +89,7 @@ async function readWholeRun({ repository, runId, directory }) {
 }
 
 /** The false marks between the two newest recorded whole runs, or `null` when they are counted. */
-async function countWholeRuns({ root, repository, work, entries, counted }) {
+async function countWholeRuns({ root, repository, work, entries, builders, counted }) {
   const [to, from] = await recordedWholeRuns(repository);
   if (from === undefined || counted.some((pair) => pair.to === to)) return null;
   const read = (runId) =>
@@ -102,6 +103,7 @@ async function countWholeRuns({ root, repository, work, entries, counted }) {
       after: after.files,
       trees: compareTrees(root, before.tree, after.tree),
       entries,
+      builders,
       environmentChanged: environmentChange(before.runtime, after.runtime),
     }),
   };
@@ -115,17 +117,27 @@ export async function runMark({ root, repository, work, found, tries, output, no
     await readFile(new URL(SETTLEMENTS, REPOSITORY), "utf8"),
   );
   const entries = workspaceEntries(await readVitestAliases(root), root);
+  const builders = workspaceBuilders(root);
   const git = proofGit({ git: gitIn(root) });
   for (const entry of kept.failures)
     if (entry.failed === undefined && entry.asked > 0)
       for (const tested of [entry, ...entry.passes]) git.reaches(tested, tested.head);
-  judgeFailures({ state: kept, tries: await readTries(tries), settled, root, entries, now });
+  judgeFailures({
+    state: kept,
+    tries: await readTries(tries),
+    settled,
+    root,
+    entries,
+    builders,
+    now,
+  });
   try {
     const pair = await countWholeRuns({
       root,
       repository,
       work,
       entries,
+      builders,
       counted: kept.wholeRuns,
     });
     if (pair !== null) kept.wholeRuns.push(pair);

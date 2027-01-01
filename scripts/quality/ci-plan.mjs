@@ -81,6 +81,7 @@ const plan = createCiVerificationPlan({
   passedBase: passed.base ?? null,
   mainPassedPush,
   landedPush,
+  proofs: process.env.LERVO_CI_TEST_PROOFS,
 });
 const recording = await readProofRecording({
   // Not tried again: without an answer the run only records nothing.
@@ -89,6 +90,8 @@ const recording = await readProofRecording({
   runId: process.env.GITHUB_RUN_ID,
   ref,
   plan,
+  eventName: plannedAs.eventName,
+  proofs: process.env.LERVO_CI_TEST_PROOFS,
 });
 if (recording.code)
   process.stdout.write(
