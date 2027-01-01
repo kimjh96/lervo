@@ -272,7 +272,10 @@ describe("deploy-lervo-release pull-request wait", () => {
       passed.stdout,
       /gh workflow run ade-release\.yml --ref main -f pull_request=7 -f head=b{40}/u,
     );
-    assert.match(passed.stdout, /gh pr merge 7 --merge --match-head-commit b{40}/u);
+    assert.match(
+      passed.stdout,
+      /node scripts\/quality\/landing\.mjs land --pull-request 7 --head b{40}/u,
+    );
     assert.doesNotMatch(passed.stdout, /release-preparation\.yml/u);
     assert.equal((await wait({ ...ade, FAKE_DISPATCH: "11 completed failure" })).status, 1);
     // Like any head without a CLI preparation, it waits for main's CLI release tag.
@@ -477,7 +480,10 @@ describe("deploy-lervo-release pull-request wait", () => {
     const result = await wait({ FAKE_DISPATCH: "11 completed success", FAKE_MOVED_HEAD: moved });
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, new RegExp(`passed at ${moved}`, "u"));
-    assert.match(result.stdout, new RegExp(`--match-head-commit ${moved}`, "u"));
+    assert.match(
+      result.stdout,
+      new RegExp(`landing\\.mjs land --pull-request 7 --head ${moved}`, "u"),
+    );
     assert.match(result.trace, new RegExp(`compare/main\\.\\.\\.${moved}`, "u"));
     assert.doesNotMatch(result.stdout, new RegExp(`passed at ${head}`, "u"));
   });
@@ -496,7 +502,7 @@ describe("deploy-lervo-release pull-request wait", () => {
         new RegExp(
           `tag it before it merges, once its review approves head ${head}: ` +
             "gh workflow run release-preparation\\.yml --ref main " +
-            `-f pull_request=7 -f head=${head}, then wait-release\\.sh tag .*, then gh pr merge 7 --merge --match-head-commit ${head}`,
+            `-f pull_request=7 -f head=${head}, then wait-release\\.sh tag .*, then node scripts/quality/landing\\.mjs land --pull-request 7 --head ${head}`,
           "u",
         ),
       );
@@ -522,7 +528,7 @@ describe("deploy-lervo-release pull-request wait", () => {
     for (const compare of ["diverged 0", "behind 0"]) {
       const passed = await wait({ ...author, FAKE_COMPARE: compare });
       assert.equal(passed.status, 0, `${compare}: ${passed.stdout}`);
-      assert.match(passed.stdout, /--match-head-commit b{40}/u);
+      assert.match(passed.stdout, /landing\.mjs land --pull-request 7 --head b{40}/u);
     }
     const unknown = await wait({ ...author, FAKE_COMPARE: "diverged" }, "0");
     assert.equal(unknown.status, 2, unknown.stdout);
@@ -815,7 +821,7 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
         `once its review approves head ${head}: ` +
           "gh workflow run release-preparation\\.yml --ref main " +
           `-f pull_request=41 -f head=${head}, then ` +
-          `wait-release\\.sh tag .*, then gh pr merge 41 --merge --match-head-commit ${head}`,
+          `wait-release\\.sh tag .*, then node scripts/quality/landing\\.mjs land --pull-request 41 --head ${head}`,
         "u",
       ),
     );

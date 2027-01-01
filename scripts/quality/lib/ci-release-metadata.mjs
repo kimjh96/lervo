@@ -20,7 +20,10 @@ export const RELEASE_PREPARATION_SUBJECTS = Object.freeze({
   ade: "chore(ade): prepare release",
 });
 /** The CLI preparation commit as `git log --format=%an%x00%s` prints it. */
-export const PREPARED_CLI_RELEASE_COMMIT = `lervo-release[bot]\0${RELEASE_PREPARATION_SUBJECTS.cli}`;
+/** The commit author that prepares releases. */
+export const RELEASE_BOT = "lervo-release[bot]";
+
+export const PREPARED_CLI_RELEASE_COMMIT = `${RELEASE_BOT}\0${RELEASE_PREPARATION_SUBJECTS.cli}`;
 
 /**
  * Decides how a run verifies the committed CLI release manifest and SBOM (ADR-0572, ADR-0588).

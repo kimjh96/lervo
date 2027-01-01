@@ -39,7 +39,7 @@ Version-bound files retain their existing owner, \`pnpm release:ade:prepare\`. N
 
 ## Release impact
 
-ADE \`${version}\` from the consumed ADE intents. No CLI release subject changes, so no CLI release matrix runs. Tag before merging, once the review approves head \`${releaseRevision}\`: \`gh workflow run ade-release.yml --ref main -f pull_request=<this pull request> -f head=${releaseRevision}\`, wait for that run to tag \`ade-v${version}\`, then \`gh pr merge <this pull request> --merge --match-head-commit ${releaseRevision}\` (ADR-0788).
+ADE \`${version}\` from the consumed ADE intents. No CLI release subject changes, so no CLI release matrix runs. Tag before merging, once the review approves head \`${releaseRevision}\`: \`gh workflow run ade-release.yml --ref main -f pull_request=<this pull request> -f head=${releaseRevision}\`, wait for that run to tag \`ade-v${version}\`, then \`node scripts/quality/landing.mjs land --pull-request <this pull request> --head ${releaseRevision} --review <the record that approved it>\` (ADR-1221).
 
 ## Verification
 

@@ -5,12 +5,14 @@ import { endAlone, settleSetAside } from "./landing-alone.mjs";
 import { followChecks } from "./landing-checks-end.mjs";
 import { settleEarly } from "./landing-early.mjs";
 import { LandingGitError } from "./landing-git-merge.mjs";
+import { conflictOf, endLeftOut } from "./landing-left-out.mjs";
 import { advanceLone } from "./landing-lone.mjs";
 import { CONFLICTING, MERGEABLE, NOT_COMPUTED } from "./landing-merge-state.mjs";
 import { nextBatch } from "./landing-order.mjs";
 import { landingBranch, landingNumber, limitAfterFailure, mainMayBeRed } from "./landing-queue.mjs";
 import { headWaitsLine, leftQueueDescription, mergeRefusedLine } from "./landing-notices.mjs";
 import { landingBody, landingMain, landingMembers, landingTitle } from "./landing-pull-request.mjs";
+import { isRelease, mergeRelease, RELEASE_WAITS } from "./landing-release.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
 import { CHECK_ENDING, RUN_ENDED } from "./landing-verdict.mjs";
 
@@ -20,6 +22,8 @@ export const MERGE_REFUSED_LIMIT_MS = 10 * 60_000;
 const MERGE_REFUSED_STATE = "failure";
 /** No head of a batch is left to join: each is on `main`, was withdrawn, or conflicts with it. */
 const NOTHING_TO_JOIN = "nothing_to_join";
+/** The steps after which the heads of a batch are on their way to `main`, or there. */
+const LANDS = new Set(["opened", "merged"]);
 /** Git could not say whether a head conflicts: of one join, or of a batch no head of which joined. */
 const UNANSWERED = "unanswered";
 
@@ -132,10 +136,11 @@ async function joinHead({ github, branch, head, message }) {
 }
 
 /**
- * Joins `batch` on `branch`; a head that conflicts with `main` itself leaves the queue. A head Git
- * gave no answer for waits for the next landing.
+ * Joins `batch` on `branch`, which stands on `main`; a head that conflicts with `main` itself leaves
+ * the queue. Those that conflict with a head before them are `leftOut`, each with what it conflicts
+ * with. A head Git gave no answer for waits for the next landing.
  */
-async function joinBatch({ github, branch, batch }) {
+async function joinBatch({ github, branch, batch, main }) {
   const members = [];
   const leftOut = [];
   const unanswered = [];
@@ -157,9 +162,13 @@ async function joinBatch({ github, branch, batch }) {
       );
     else if (outcome === "changed")
       await github.writeStatus(head, "failure", leftQueueDescription("mergeChanged"));
-    else if (outcome === "conflicts" && members.length > 0) leftOut.push(request);
-    else if (outcome === "conflicts")
-      await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
+    else if (outcome === "conflicts") {
+      const conflict = await conflictOf({ github, head, members, main });
+      if (conflict.error) unanswered.push({ request, error: conflict.error });
+      else if (conflict.withMain)
+        await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
+      else leftOut.push({ number, head, ...conflict });
+    }
   }
   return { members, leftOut, unanswered };
 }
@@ -191,8 +200,9 @@ async function openBatch({ github, picked, template, now, log }) {
     return { step: "opening_elsewhere", unanswered: [] };
   let head;
   let unanswered;
+  let left;
   try {
-    const joined = await joinBatch({ github, branch, batch });
+    const joined = await joinBatch({ github, branch, batch, main });
     const { members, leftOut } = joined;
     unanswered = joined.unanswered;
     // Every head is on `main` already, or none merges with it, or Git answered for none.
@@ -204,22 +214,25 @@ async function openBatch({ github, picked, template, now, log }) {
       // One head lands on a branch of its own kind, which needs no pull request (ADR-1214).
       await github.deleteBranch(branch);
       const alone = await openBatch({ github, picked: members, template, now, log });
+      if (LANDS.has(alone.step)) await endLeftOut({ github, leftOut });
       return { ...alone, unanswered: [...unanswered, ...alone.unanswered] };
     }
     if (members.length === 1) head = await github.branchHead(branch);
     else {
-      const waiting = [...leftOut, ...unanswered.map(({ request }) => request)];
+      const untold = unanswered.map(({ request }) => request);
       head = await github.open({
         branch,
         title: landingTitle(members),
-        body: landingBody({ template, members, leftOut: waiting, main }),
+        body: landingBody({ template, members, leftOut, unanswered: untold, main }),
       });
     }
+    left = leftOut;
   } catch (error) {
     await github.deleteBranch(branch);
     throw error;
   }
-  // The landing stands now. When this fails, the next step starts the check.
+  // The landing stands now. When one of these fails, the next step starts the check.
+  await endLeftOut({ github, leftOut: left });
   await github.startCheck({ branch, head, main });
   return { step: "opened", unanswered };
 }
@@ -244,7 +257,7 @@ async function openLanding({ requests, log, ...rest }) {
 
 /**
  * Takes the one step that `queue`, as just read, needs. Returns the step's name, the landing's number,
- * and the `commit` of `main` that a merge made.
+ * and the `commit` of `main` that a merge made. `pause()` waits before a refused release is tried again.
  */
 export async function landingStep({
   github,
@@ -253,6 +266,7 @@ export async function landingStep({
   template,
   log = () => {},
   now = Date.now,
+  pause = async () => {},
 }) {
   const { requests: asked, landings } = queue;
   const requests = asked.filter(({ awaitsPass }) => !awaitsPass);
@@ -273,5 +287,10 @@ export async function landingStep({
   await settleSetAside({ github, setAside: requests.filter(isSetAside), now: now() });
   const ready = requests.filter((request) => !isSetAside(request));
   if (ready.length === 0) return { step: "awaits_main" };
-  return openLanding({ github, requests: ready, template, now, log });
+  // Now no landing is open whose check this merge would throw away.
+  const released = await mergeRelease({ github, releases: ready.filter(isRelease), log, pause });
+  if (released) return released;
+  const others = ready.filter((request) => !isRelease(request));
+  if (others.length === 0) return { step: RELEASE_WAITS };
+  return openLanding({ github, requests: others, template, now, log });
 }

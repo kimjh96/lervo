@@ -6,6 +6,7 @@ import { ADMITTING, OPENED_AFTER_REFUSAL } from "./landing-lone.mjs";
 import { NOT_COMPUTED } from "./landing-merge-state.mjs";
 import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
+import { isRelease } from "./landing-release.mjs";
 import { landingStep } from "./landing-step.mjs";
 import { CHECK_ENDING } from "./landing-verdict.mjs";
 
@@ -28,15 +29,18 @@ const SOON_OVER = new Set([CHECK_ENDING, ADMITTING]);
  */
 const ENDING_PAUSE_MS = 20_000;
 const ENDING_READS_LIMIT = 15;
+/** GitHub refuses a merge for some seconds while it takes in the one before. */
+const REFUSED_PAUSE_MS = 20_000;
 /** More steps than one run needs: it closes, splits, or merges the one landing and opens the next. */
 const STEPS_LIMIT = 20;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** The queue as it is now, once GitHub knows whether its first landing merges, if it soon does. */
+/** The queue as it is now, once GitHub knows whether what merges next can, if it soon does. */
 async function readQueue({ github, sleep }) {
   for (let reads = 1; ; reads += 1) {
     const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
-    const computing = queue.landings[0]?.mergeState === NOT_COMPUTED;
+    const next = queue.landings[0] ?? queue.requests.find(isRelease);
+    const computing = next?.mergeState === NOT_COMPUTED;
     if (!computing || reads >= COMPUTING_READS_LIMIT) return queue;
     await sleep(COMPUTING_PAUSE_MS);
   }
@@ -48,10 +52,11 @@ async function readQueue({ github, sleep }) {
  */
 export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSleep, ...rest }) {
   const steps = [];
+  const pause = () => sleep(REFUSED_PAUSE_MS);
   let endings = 0;
   while (steps.length < STEPS_LIMIT) {
     const queue = await readQueue({ github, sleep });
-    const taken = await landingStep({ github, queue, log, ...rest });
+    const taken = await landingStep({ github, queue, log, pause, ...rest });
     if (SOON_OVER.has(taken.step) && (endings += 1) <= ENDING_READS_LIMIT) {
       await sleep(ENDING_PAUSE_MS);
       continue;
