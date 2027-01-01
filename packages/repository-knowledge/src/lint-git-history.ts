@@ -1,6 +1,6 @@
 import { withAuthorHistoryReuse } from "./document-author-history.js";
 import { gitDocumentStalenessPort } from "./document-staleness-git.js";
-import { rememberedFirstParentChanges } from "./first-parent-changes.js";
+import { firstParent, rememberedFirstParentChanges } from "./first-parent-changes.js";
 import { KeptStalenessJudgments, type JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { queryPreparationBuild } from "./preparation-build.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
@@ -35,6 +35,7 @@ export async function withKeptGitHistory<T>(
   const revisions = storedDocumentRevisions({
     changesSince,
     git,
+    parentOf: (commit) => firstParent(root, commit),
     stored: await store.read("document-revisions"),
   });
   const judgments = new KeptStalenessJudgments(

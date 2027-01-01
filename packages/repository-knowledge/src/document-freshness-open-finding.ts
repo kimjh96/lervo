@@ -11,6 +11,7 @@ import type {
   DocumentFreshnessFindingV1,
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
+import type { AskGit } from "./kept-git-answers.js";
 import {
   joinedSuspicion,
   openSuspicions,
@@ -52,8 +53,9 @@ export async function openFinding(input: {
   supersededBy: string | null;
   detectedAt: string;
   givenUp: GivenUpFreshnessQuestion;
+  ask: AskGit;
 }): Promise<DocumentFreshnessFindingV1 | "waits_for_history" | null> {
-  const { root, head, document, suspicions, revisions } = input;
+  const { root, head, document, suspicions, revisions, ask } = input;
   const { path, documentHash } = document;
   const answered = answeredQuestions(input.assessments, path, documentHash);
   const open = openSuspicions({ suspicions, revisions, document, answered });
@@ -72,15 +74,16 @@ export async function openFinding(input: {
     open,
     givenUp: input.givenUp,
     findingOf: async (asked) => {
-      const queued = await joinedSuspicion({ root, head, revisions, open: asked });
+      const queued = await joinedSuspicion({ root, head, revisions, ask, open: asked });
+      const changes = { root, head, revisions, ask, queued };
       return documentFreshnessFinding({
         documentPath: path,
         documentHash,
         currentRevision: head,
         suspicion: suspicionInput(queued),
         sources,
-        connectedPathChanges: await connectedPathChanges({ root, head, queued, missingTargets }),
-        namedObjects: await suspicionNamedObjects({ root, head, queued }),
+        connectedPathChanges: await connectedPathChanges({ ...changes, missingTargets }),
+        namedObjects: await suspicionNamedObjects(changes),
         references,
         removedNames: document.removedNames,
         publicationGroup: document.publicationGroup,
