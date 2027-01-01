@@ -5,9 +5,9 @@ import { describe, it } from "vitest";
 import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { parseRequest, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { rejoin } from "../lib/landing-rejoin.mjs";
-import { withdraw } from "../lib/landing-request.mjs";
+import { landingTurns, withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
-import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
+import { approvedIn, landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
 const cause = `pli_${"e".repeat(24)}`;
@@ -22,7 +22,7 @@ async function flaked(count) {
     await github.writeStatus(`h${number}`, "pending", requestDescription({ review }));
   }
   const step = async () => {
-    const queue = queueOf(await github.openPullRequests());
+    const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
     const readMainRed = () => ({ status: "none" });
     return (
       await landingStep({
@@ -60,20 +60,25 @@ describe("letting a wrongly split landing stand again (ADR-1080)", () => {
     assert.ok(body.includes(cause), body);
   });
 
-  it("frees a head that waits for main after it failed alone", async () => {
+  it("leaves a head that waits for main to its requester, who withdraws it and asks again", async () => {
     const queue = await flaked(2);
     queue.flake.on = true;
     queue.state.mainRuns.push({ ...queue.state.mainRuns[0], id: 9, status: "in_progress" });
     queue.state.mainRuns.at(-1).created_at = new Date().toISOString();
     await queue.step();
-    const alone = queue.landings()[0].number;
     queue.finishRuns();
     await queue.step();
-    assert.deepEqual(queue.request(1), { review, awaitsMain: alone });
-    const { text } = await rejoin({ github: queue.github, landing: alone, cause });
+    assert.deepEqual(queue.request(1), { review, awaitsMain: queue.state.runs[1].id });
+    await rejoin({ github: queue.github, landing: queue.failed, cause });
+    assert.ok(queue.request(1).awaitsMain);
+    await withdraw({ github: queue.github, head: "h1" });
+    const turns = landingTurns({
+      github: queue.github,
+      readApproval: approvedIn(review),
+      log: () => {},
+    });
+    await turns.ask({ number: 1, head: "h1", review });
     assert.deepEqual(queue.request(1), { review });
-    assert.match(text, /^#1 can land together again/u);
-    assert.equal(queue.state.stepStarts, 1);
   });
 
   it("does not bring back a head withdrawn meanwhile", async () => {
@@ -105,7 +110,7 @@ describe("letting a wrongly split landing stand again (ADR-1080)", () => {
   });
 
   it("refuses with its own code, and writes nothing", async () => {
-    const queue = await flaked(2);
+    const queue = await flaked(4);
     const written = queue.state.statuses.written.length;
     await queue.step();
     const open = queue.landings()[0].number;

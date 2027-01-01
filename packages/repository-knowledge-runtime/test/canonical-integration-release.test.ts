@@ -350,6 +350,7 @@ it(
     vi.spyOn(orchestrator, "verifyWorkspaceIntegrationCandidate").mockImplementationOnce(
       async (input) => {
         const [suite] = input.suites;
+        const kept = await captureGitKeptSnapshot(input.plan.integrationWorkspacePath);
         await input.verifier.verify({
           suite: {
             ...suite!,
@@ -359,8 +360,8 @@ it(
             })),
           },
           repositoryRoot: input.plan.integrationWorkspacePath,
-          repositoryRevision: (await captureGitKeptSnapshot(input.plan.integrationWorkspacePath))
-            .revision,
+          repositoryRevision: kept.revision,
+          gitEntry: kept.gitEntry,
         });
         throw Object.assign(
           new Error("Could not read the project verification result CAS source."),

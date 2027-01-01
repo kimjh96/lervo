@@ -317,6 +317,10 @@ routes:
     path: operations/storage/crash-leftovers
     priority: 61
     description: "What a crash leaves in Lervo's own storage, such as lock files and half-written files: how it is recognized, recovered, or reported."
+  - id: operations.storage.file-events
+    path: operations/storage/file-events
+    priority: 61
+    description: "How often Lervo's own files change, and what each change costs the host's file event service."
   - id: operations.storage
     path: operations/storage
     priority: 60

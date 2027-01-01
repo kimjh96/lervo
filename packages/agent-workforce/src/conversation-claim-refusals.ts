@@ -1,9 +1,11 @@
 import type { AssignmentPathRefusal } from "./assignment-path-conflict.js";
+import { validLeaseHolderWorkspaceIds } from "./conversation-claim-input.js";
 import {
   claimRefusedEvent,
   type ConversationLeaseEventRecorder,
 } from "./conversation-lease-events.js";
 import type { WorkforceAssignment } from "./types.js";
+import { fail } from "./workforce-state-validation.js";
 
 /** The most `assignment.claim.refused` events one call records; the rest are counted. */
 export const MAXIMUM_REFUSAL_EVENTS_PER_CALL = 32;
@@ -89,17 +91,21 @@ export async function recordConversationClaimRefusals(
  * `refusals` with each `path_leased` holder's conversation workspace filled in, when the holder's
  * assignment is a conversation's: the lease alone names no workspace.
  */
-export function withLeaseHolderWorkspaces(
+export async function withLeaseHolderWorkspaces(
   refusals: readonly AssignmentPathRefusal[],
-  leaseHolderWorkspaceIds: ReadonlyMap<string, string> | undefined,
-): AssignmentPathRefusal[] {
+  readWorkspaceIds: (() => Promise<ReadonlyMap<string, string>>) | undefined,
+): Promise<AssignmentPathRefusal[]> {
+  const unnamedHolder = (refusal: AssignmentPathRefusal): string | null =>
+    refusal.code === "path_leased" && refusal.holderWorkspaceId === null
+      ? refusal.holderAssignmentId
+      : null;
+  if (readWorkspaceIds === undefined || refusals.every((item) => unnamedHolder(item) === null))
+    return [...refusals];
+  const workspaceIds = await readWorkspaceIds();
+  if (!validLeaseHolderWorkspaceIds(workspaceIds))
+    fail("assignment_invalid", "The workspaces of the lease holders are invalid.");
   return refusals.map((refusal) => {
-    const workspaceId =
-      refusal.code === "path_leased" &&
-      refusal.holderWorkspaceId === null &&
-      refusal.holderAssignmentId !== null
-        ? leaseHolderWorkspaceIds?.get(refusal.holderAssignmentId)
-        : undefined;
+    const workspaceId = workspaceIds.get(unnamedHolder(refusal) ?? "");
     return workspaceId === undefined ? refusal : { ...refusal, holderWorkspaceId: workspaceId };
   });
 }

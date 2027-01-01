@@ -1,14 +1,12 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.12" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.14" schema="1" -->
 
 ## What's changed
 
-- After a commit, a lint judges again only the documents that the commit touched something of, and not every document.
-- Build the command line with the native compiler of TypeScript 7; the shipped JavaScript has the same bytes as before.
-- Checking knowledge no longer judges reviewed documents again when nothing they rest on has changed.
-- End an overtaken document fix with a recorded reason, carry what still merges to the newer text, and say in the freshness status which fixes are on the base branch
-- Give a linked worktree of the same files the revision of its repository, so its attention shows the recorded knowledge lifecycle as current
-- Keep an owner's instruction with the agent it was said to when the words mention another agent, instead of making it a rule for everyone
-- Keep looking for files a command may have written when a commit runs beside it
-- Keep the limits of the checks at a turn's end in the one table of hook limits; what each limit is stays the same
-- Stop no Git command for the time Lervo was too busy to read it, and say why a check of agent memory could not read the repository
-- The launch record of a conversation that already runs names the settings and hooks it started with, and the check whether many conversations run on outdated settings no longer parses each settings file again for every hook.
+- A verification of a run now refuses a checkout whose Git file changed after the run ended, before it starts a command.
+- A write to a file no conversation holds is allowed sooner. Lervo no longer opens the records of removed workspaces before it, and looks up who holds the file only when it refuses a write.
+- Lervo writes its own files less often: it leaves a file alone when nothing in it changed and keeps busy ones open, so macOS's file event service has less to handle.
+- Lervo's background services start again however their process ended, and one agent is told when one stays off.
+- Let tool hooks and Stop hooks wait up to 350 ms for a context server slot, as prompts do, so fewer start cold in their own process
+- On a busy Mac, the lervo commands an agent runs most, such as work list and agent memory recall, no longer wait behind the checks and builds of the host. In a built CLI the p95 of recall went from 954 ms to 228 ms at a load of 30 to 37 on 10 cores.
+- Say when an old provider transcript stays because Lervo could not read which processes run, instead of calling it a failed removal.
+- The background document check goes on where the last one stopped: a moved base no longer makes it read Git's histories whole, it asks Git only what no earlier check was answered, and a check whose turn is over gives way between its questions.

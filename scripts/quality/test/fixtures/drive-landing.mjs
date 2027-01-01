@@ -28,7 +28,7 @@ export function requestAndDrive({
   const { github, now } = queue;
   const step = async () => {
     try {
-      const read = queueOf(await github.openPullRequests());
+      const read = queueOf(await github.openPullRequests(), await github.loneBranches());
       await landingStep({ github, queue: read, readMainRed, readProofStop, template, now });
     } catch (error) {
       // The step's run fails, and the next one goes on.

@@ -18,7 +18,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { TERMINAL_CONTEXT_ENVIRONMENT } from "../src/terminal-context-request.js";
-import { TERMINAL_CONTEXT_SESSION_NAMES } from "../src/terminal-context-session.js";
+import {
+  TERMINAL_CONTEXT_SESSION_NAMES,
+  terminalContextSessionEnvironment,
+} from "../src/terminal-context-session.js";
 import { inProcessHookFallback } from "../src/terminal-hook-delivery.js";
 import { terminalCachedBaseKey } from "../src/terminal-cached-base.js";
 import {
@@ -229,6 +232,31 @@ it("sends a Stop with the session's values, and starts the launches the answer n
     if (launched === null) await new Promise((done) => setTimeout(done, 20));
   }
   expect(launched).toEqual({ runtime: "/runtime", marker: "session" });
+});
+
+// The launcher stands alone in each repository, so it repeats which variables are carried.
+it("carries the variables that the server's own client carries, and no other", async () => {
+  const f = await fixture();
+  const server = await listen(
+    f.store,
+    commitThen({ ok: true, stdout: "", stderr: "", exitCode: 0, launches: [] }),
+  );
+  const named = {
+    LERVO_LAUNCH_ID: "launch",
+    LERVO_HOOK_BATCH_END: "1",
+    GIT_DIR: "/elsewhere/.git",
+    [`GIT_${"A".repeat(60)}`]: "longest",
+    [`GIT_${"A".repeat(61)}`]: "too long",
+    GIT_lower: "lower",
+    LERVO_HOOKS: "another group",
+    XLERVO_HOOK_A: "another start",
+    LERVO_LAUNCH_ID_2: "another name",
+  };
+  const stop = JSON.stringify({ hook_event_name: "Stop", session_id: "s" });
+  await launch(f, stop, named);
+  const session = server.requests[0]!.session as Record<string, string | null>;
+  expect(session).toEqual(terminalContextSessionEnvironment({ ...f.environment, ...named }));
+  expect(session).toMatchObject({ LERVO_LAUNCH_ID: "launch", LERVO_HOOK_BATCH_END: "1" });
 });
 
 it("hands a pending answer's connection to a relay that starts the records' launches", async () => {

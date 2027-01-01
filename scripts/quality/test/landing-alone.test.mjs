@@ -30,7 +30,7 @@ function scene(count, options) {
     now: () => clock,
     pass: (minutes) => (clock += minutes * MINUTE),
     async step({ red = false } = {}) {
-      const queue = queueOf(await github.openPullRequests());
+      const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
       const readMainRed = () => ({ status: red ? "read" : "none" });
       return (
         await landingStep({
@@ -64,7 +64,7 @@ function scene(count, options) {
   };
 }
 
-/** A scene whose one head failed alone in #1001 while the run of `main` went on. */
+/** A scene whose one head failed alone in run 1001 while the run of `main` went on. */
 async function setAside(options = { fails: (heads) => heads.includes("h1") }) {
   const queue = scene(1, options);
   queue.main();
@@ -106,7 +106,10 @@ describe("a head that failed alone (ADR-1047)", () => {
     waited.main("success");
     assert.equal(await waited.step(), "awaits_main");
     assert.equal(await waited.step(), "empty");
-    assert.match(waited.description(1), /^landing_checks_failed: failed alone in #1001\. .*run\//u);
+    assert.match(
+      waited.description(1),
+      /^landing_checks_failed: failed alone on main\. .*run\/1001/u,
+    );
     assert.equal(waited.description(1), known.description(1));
   });
 
@@ -157,7 +160,7 @@ describe("a head that failed alone (ADR-1047)", () => {
     assert.deepEqual(queue.left(), []);
     queue.pass(1);
     await queue.step();
-    assert.match(queue.description(1), /^landing_main_unverified: #1001 failed/u);
+    assert.match(queue.description(1), /^landing_main_unverified: run 1001 failed/u);
     assert.ok(queue.description(1).length <= STATUS_DESCRIPTION_LIMIT);
   });
 
@@ -166,7 +169,11 @@ describe("a head that failed alone (ADR-1047)", () => {
     queue.main();
     await queue.step();
     queue.finishRuns();
-    await queue.step();
+    assert.equal(await queue.step(), "admitting");
+    queue.pass(3);
+    // Its own pull request cannot merge, so a landing of its own shows which check is missing.
+    assert.equal(await queue.step(), "opened_after_refusal");
+    assert.equal(await queue.step(), "split");
     assert.match(queue.description(1), /^landing_required_check_failed: /u);
   });
 
@@ -192,7 +199,7 @@ describe("a head that failed alone (ADR-1047)", () => {
     ["failed", { conclusion: "failure" }, "landing_checks_failed"],
     ["ran out of time", { timedOutJob: "ADE" }, 'landing_job_timed_out: "ADE"'],
   ])
-    it(`tells its requester at once which landing ${name}, why, and where, and stays`, async () => {
+    it(`tells its requester at once that its landing ${name}, why, and where, and stays`, async () => {
       const queue = scene(1, { fails: (heads) => heads.includes("h1") });
       queue.main();
       let pauses = 0;
@@ -208,9 +215,9 @@ describe("a head that failed alone (ADR-1047)", () => {
       });
       assert.deepEqual([outcome, exitCode, pauses], ["landing_set_aside", 6, 1]);
       assert.ok(text.startsWith(code), text);
-      assert.match(text, /#1001\b.* Failed run: run\/\d+ /u);
+      assert.match(text, / Failed run: run\/1001 /u);
       assert.deepEqual(queue.request(1), { review, awaitsMain: 1001 });
-      assert.equal(queue.state.statuses.get("h1").targetUrl, "run/1002");
+      assert.equal(queue.state.statuses.get("h1").targetUrl, "run/1001");
     });
 
   it("is moved on by its requester, who asks again and hears main's verdict", async () => {
@@ -220,7 +227,7 @@ describe("a head that failed alone (ADR-1047)", () => {
       if ((pauses += 1) === 3) queue.main("success");
     });
     assert.deepEqual([code, pauses], ["landing_left_queue", 3]);
-    assert.match(logs[0], /^landing_set_aside: landing_checks_failed: .*run\/1002/u);
+    assert.match(logs[0], /^landing_set_aside: landing_checks_failed: .*run\/1001/u);
   });
 
   it("stays set aside when it is asked for again under another review", async () => {

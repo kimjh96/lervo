@@ -2,9 +2,13 @@
 // drive it. A run takes every step that is possible now and ends; whatever makes another one possible
 // starts the next run. All state is on GitHub and is read again before each step, so a run that was
 // cut off is continued by the next one.
+import { ADMITTING, OPENED_AFTER_REFUSAL } from "./landing-lone.mjs";
+import { NOT_COMPUTED } from "./landing-merge-state.mjs";
 import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
-import { CHECK_ENDING, landingStep, PROOFS_STOPPED } from "./landing-step.mjs";
+import { landingStep } from "./landing-step.mjs";
+import { PROOFS_STOPPED } from "./landing-stopped-proofs.mjs";
+import { CHECK_ENDING } from "./landing-verdict.mjs";
 
 /** The steps after which the queue may have another one to take at once. */
 const LEADS_ON = new Set([
@@ -12,13 +16,14 @@ const LEADS_ON = new Set([
   "conflicts_with_main",
   "main_moved",
   PROOFS_STOPPED,
+  OPENED_AFTER_REFUSAL,
   "merged",
   "split",
 ]);
-/** GitHub computes a landing's merge state in seconds, and no event tells when it is there. */
-const NOT_COMPUTED = "UNKNOWN";
 const COMPUTING_PAUSE_MS = 5_000;
 const COMPUTING_READS_LIMIT = 12;
+/** The steps that wait for something GitHub does within minutes, and that no event tells. */
+const SOON_OVER = new Set([CHECK_ENDING, ADMITTING]);
 /**
  * The jobs of a check that judge nothing end up to minutes after its verdict. Mostly the check itself
  * starts the step and is waited for first; a start that names no check waits here.
@@ -32,7 +37,7 @@ const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The queue as it is now, once GitHub knows whether its first landing merges, if it soon does. */
 async function readQueue({ github, sleep }) {
   for (let reads = 1; ; reads += 1) {
-    const queue = queueOf(await github.openPullRequests());
+    const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
     const computing = queue.landings[0]?.mergeState === NOT_COMPUTED;
     if (!computing || reads >= COMPUTING_READS_LIMIT) return queue;
     await sleep(COMPUTING_PAUSE_MS);
@@ -49,7 +54,7 @@ export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSle
   while (steps.length < STEPS_LIMIT) {
     const queue = await readQueue({ github, sleep });
     const taken = await landingStep({ github, queue, log, ...rest });
-    if (taken.step === CHECK_ENDING && (endings += 1) <= ENDING_READS_LIMIT) {
+    if (SOON_OVER.has(taken.step) && (endings += 1) <= ENDING_READS_LIMIT) {
       await sleep(ENDING_PAUSE_MS);
       continue;
     }

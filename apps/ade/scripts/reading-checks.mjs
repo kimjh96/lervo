@@ -69,8 +69,10 @@ const ROOM_MOST = 100;
 /** The pages of the full window the end is reached from by key, and the agents that join it. */
 const KEY_PAGES = 6;
 const KEY_JOINING = 2;
-/** How long the view is followed as it goes there from the history's first row, in ms. */
+/** How long the view is given to go to the end by a key, in ms. */
 const JUMP_MS = 1000;
+/** When the message is sent, by which the page names it. */
+const SENT_AT = 1;
 
 /** Counts the most rows that one commit mounts from now on. */
 const countMounted = (page) =>
@@ -200,30 +202,42 @@ const landsWhole = (settle) => [
   },
 ];
 
-/** The view as each frame paints it until `ms` have passed: its rows, and its distance from the end. */
-const followView = (page, ms) =>
-  page.evaluate(
-    ([rows, limit]) =>
-      new Promise((resolve) => {
-        const view = document.querySelector('[role="log"]');
-        const frames = [];
-        const start = performance.now();
-        const frame = () => {
-          const { top, bottom } = view.getBoundingClientRect();
-          const inView = [...document.querySelectorAll(rows)].filter((row) => {
-            const box = row.getBoundingClientRect();
-            return box.height > 0 && box.bottom > top && box.top < bottom;
-          });
-          const fromEnd = view.scrollHeight - view.clientHeight - view.scrollTop;
-          frames.push({ rows: inView.length, fromEnd });
-          if (performance.now() - start > limit) resolve(frames);
-          else requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-        globalThis.__mainArea.send(1);
-      }),
-    [ROWS, ms],
+/**
+ * Sends a message and answers the view as each frame paints it until the message has come and the
+ * page rests: its rows, and its distance from the end. A message opens its room as it comes, and a
+ * frame that is late reads the view before it has followed that. Read one second after the send, a
+ * slow runner was still on the way there and read 4 px (run 53130248576).
+ */
+const sentAndFollowed = async (page, settle) => {
+  await page.evaluate(
+    ([rows, at]) => {
+      const view = document.querySelector('[role="log"]');
+      const frames = [];
+      let follows = true;
+      const frame = () => {
+        const { top, bottom } = view.getBoundingClientRect();
+        const inView = [...document.querySelectorAll(rows)].filter((row) => {
+          const box = row.getBoundingClientRect();
+          return box.height > 0 && box.bottom > top && box.top < bottom;
+        });
+        const fromEnd = view.scrollHeight - view.clientHeight - view.scrollTop;
+        frames.push({ rows: inView.length, fromEnd });
+        if (follows) requestAnimationFrame(frame);
+      };
+      globalThis.__stopFollowing = () => {
+        follows = false;
+        frame();
+        return frames;
+      };
+      requestAnimationFrame(frame);
+      globalThis.__mainArea.send(at);
+    },
+    [ROWS, SENT_AT],
   );
+  await page.waitForFunction((at) => globalThis.__mainArea.came(at), SENT_AT);
+  await settle(page);
+  return page.evaluate(() => globalThis.__stopFollowing());
+};
 
 /**
  * A message sent from the first row of a long history goes to the live end, and the window lets go
@@ -240,7 +254,7 @@ const goesFar = (settle) => [
     const { reached, wheels } = await wheelsUntil(page, () => standsAtStart(page), FAR_WHEEL_PX);
     assert.ok(reached, `the reader stopped before the start of the history after ${wheels} wheels`);
     await settle(page);
-    const frames = await followView(page, JUMP_MS);
+    const frames = await sentAndFollowed(page, settle);
     const empty = frames.filter(({ rows }) => rows === 0).length;
     assert.equal(empty, 0, `${empty} of ${frames.length} frames showed no row`);
     const { fromEnd } = frames.at(-1);

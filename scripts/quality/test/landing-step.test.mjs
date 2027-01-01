@@ -4,6 +4,7 @@ import { describe, it } from "vitest";
 
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { LandingGitError } from "../lib/landing-git-merge.mjs";
+import { ADMITTING_LIMIT_MS } from "../lib/landing-lone.mjs";
 import { landingMembers } from "../lib/landing-pull-request.mjs";
 import {
   OPENING_WINDOW_MS,
@@ -13,14 +14,14 @@ import {
 } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { requeue } from "../lib/landing-requeue.mjs";
+import { landingStep, MERGE_REFUSED_LIMIT_MS } from "../lib/landing-step.mjs";
+import { PROOF_STOP_UNREAD_LIMIT_MS, PROOFS_STOPPED } from "../lib/landing-stopped-proofs.mjs";
 import {
+  CANCELLED_RUN,
   CHECK_ENDING,
-  landingStep,
-  MERGE_REFUSED_LIMIT_MS,
-  PROOF_STOP_UNREAD_LIMIT_MS,
-  PROOFS_STOPPED,
-} from "../lib/landing-step.mjs";
-import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
+  RUN_ATTEMPTS_LIMIT,
+  SILENCE_LIMIT_HOURS,
+} from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -38,7 +39,8 @@ function waiting(count, options) {
 const ask = (double, number) =>
   double.github.writeStatus(`h${number}`, "pending", requestDescription({ review }));
 let clock = 0;
-const readQueue = async (double) => queueOf(await double.github.openPullRequests());
+const readQueue = async (double) =>
+  queueOf(await double.github.openPullRequests(), await double.github.loneBranches());
 /** One step on the queue as it stands, or on an earlier `queue` another driver read. */
 const step = async (double, { red = false, queue, log, stop = null } = {}) =>
   (
@@ -58,6 +60,7 @@ async function drain(double) {
     steps.push(await step(double));
     if (steps.at(-1) === "empty") return steps;
     double.finishRuns();
+    clock += ADMITTING_LIMIT_MS;
   }
   throw new Error(`the queue did not empty: ${steps.join(", ")}`);
 }
@@ -70,6 +73,7 @@ describe("the steps of a landing (ADR-1047)", () => {
     assert.equal(double.state.runs.length, 1);
     for (let number = 1; number <= 10; number += 1)
       assert.equal((await double.github.pullRequest(number)).merged, true);
+    assert.equal(double.state.branches.size, 0);
   });
 
   it("needs a landing for each ten heads, not for each head", async () => {
@@ -116,7 +120,7 @@ describe("the steps of a landing (ADR-1047)", () => {
     // By then `main` holds h1, so h2 conflicts with it and its author has to merge `main`.
     assert.equal(await step(double), "nothing_to_join");
     assert.match(double.state.statuses.get("h2").description, /^landing_conflicts_with_main/u);
-    assert.equal(double.state.branches.size, 1);
+    assert.equal(double.state.branches.size, 0);
     assert.equal(await step(double), "empty");
   });
 
@@ -147,13 +151,23 @@ describe("the steps of a landing (ADR-1047)", () => {
   });
 
   it("opens the landing again once a branch a dead driver left has aged", async () => {
-    const double = waiting(1);
+    const double = waiting(2);
     const died = { ...double, github: { ...double.github, open: () => new Promise(() => {}) } };
     void step(died);
     while (double.state.branches.size === 0) await Promise.resolve();
     assert.equal(await step(double), "opening_elsewhere");
     clock += OPENING_WINDOW_MS;
     assert.equal(await step(double), "opened");
+  });
+
+  it("clears the branch of one head that a cut-off step left, and lands the head at once", async () => {
+    const double = waiting(1);
+    const died = { ...double, github: { ...double.github, join: () => new Promise(() => {}) } };
+    void step(died);
+    while (double.state.branches.size === 0) await Promise.resolve();
+    assert.equal(await step(double), "members_changed");
+    assert.deepEqual(await drain(double), ["opened", "merged", "empty"]);
+    assert.equal(double.state.branches.size, 0);
   });
 
   it("keeps the older of two landings and stops the checks of the other", async () => {

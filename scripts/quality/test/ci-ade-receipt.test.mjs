@@ -17,14 +17,14 @@ afterEach(() => rm(scratch, { recursive: true, force: true }));
  * environment. The step's outputs end up in `outputs`.
  */
 let outputs;
-async function receipts(plan, event = {}) {
+async function receipts(plan, event = {}, ade = {}) {
   const passed = { result: "success" };
   const jobs = {
     plan: { outputs: { testSelection: "affected", adeDigest: "e".repeat(64), ...plan } },
     "release-artifacts": { result: "skipped" },
     test: passed,
     distribution: { result: "skipped" },
-    ade: passed,
+    ade: { ...passed, ...ade },
     "ade-browser": passed,
   };
   const written = resolve(scratch, "receipts");
@@ -54,6 +54,12 @@ it("writes an ADE receipt for a run that ran the ADE jobs", async () => {
 
 it("writes none for a run whose ADE jobs passed by naming an earlier run", async () => {
   expect(await receipts({ reuseAde: "5" })).toEqual([]);
+});
+
+it("writes none for a run that let an advisory stand (ADR-1216)", async () => {
+  const open = { outputs: { advisories: "open" } };
+  expect(await receipts({ reuseAde: "" }, {}, open)).toEqual([]);
+  expect(await receipts({ reuseAde: "" }, {}, { outputs: {} })).toEqual(["ade.json"]);
 });
 
 it("leaves the pass of a landing, and of the whole suite on main, for later pushes", async () => {

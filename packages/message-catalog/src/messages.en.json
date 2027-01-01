@@ -643,6 +643,10 @@
     "defaultMessage": "held_turn_not_ended: Lervo could not record that the turn it held has ended ({failure}). The next prompt may count as part of it.",
     "description": "In the Stop hook's error output. failure is the system's own message."
   },
+  "service.stopped": {
+    "defaultMessage": "service_not_running: {service, select, knowledge {the Lervo knowledge host does not run on this computer, so no document is checked and no knowledge is kept up} other {the Lervo host follower does not run on this computer, so no new release is installed and every hook takes longer}}. Lervo first saw it off at {seenAt}, and it did not start again by itself. Start it with `{command}`, then look whether it stays on. If the service manager does not know it, someone took it out: leave it off. Say in your answer what you found. For {hours, plural, one {the next hour} other {the next {hours} hours}} no other agent is told.",
+    "description": "Line in an agent's prompt when a service that Lervo keeps running is installed and off. service is knowledge or follower, seenAt an ISO time, command a shell command that starts it, and hours how long only this agent is told."
+  },
   "session.earlierContextNotCarried": {
     "defaultMessage": "session {session} takes over from an earlier one and starts without its context; its start tells the agent, and the agent''s work records still hold its work",
     "description": "Written on the core's log after the fixed code that says why. session: the new provider session's ID."

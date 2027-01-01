@@ -83,6 +83,11 @@ const codeExtension = new Set([
   ".vue",
 ]);
 
+/** Whether a file's extension says that it holds code; a test or a schema written in code does too. */
+export function codeFilePath(path: string): boolean {
+  return codeExtension.has(extname(path).toLowerCase());
+}
+
 export function repositorySourceKindForPath(path: string): RepositorySourceKind {
   const extension = extname(path).toLowerCase();
   if (decisionDocumentName.test(path)) return "documentation";
@@ -103,7 +108,7 @@ export function repositorySourceKindForPath(path: string): RepositorySourceKind 
     return "documentation";
   }
   if (configExtension.has(extension)) return "configuration";
-  if (codeExtension.has(extension)) return "code";
+  if (codeFilePath(path)) return "code";
   return "other";
 }
 

@@ -5,7 +5,7 @@ import { realpath } from "node:fs/promises";
 
 import {
   isConversationWorkspace,
-  listWorkspaces,
+  listLiveWorkspaces,
   newestCheckoutWorkspace,
   newestConversationWorkspace,
   type AgentWorkspace,
@@ -74,7 +74,7 @@ export const defaultClaimingConversationPorts: ClaimingConversationPorts = {
       (registration) => registration.projectId === projectId,
     )?.repositoryRoot ?? null,
   terminalRoots: claimCheckoutRoots,
-  workspaces: (repositoryRoot) => listWorkspaces(repositoryRoot),
+  workspaces: (repositoryRoot) => listLiveWorkspaces(repositoryRoot),
 };
 
 async function claiming(

@@ -18,7 +18,12 @@ import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { answerClaimHook } from "../src/write-claims.js";
-import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
+import {
+  claimFixture,
+  git,
+  leaveUnreadableRemovedWorkspace,
+  type ClaimFixture,
+} from "./conversation-claim-fixture.js";
 import { sessionLabel } from "../src/session-label.js";
 
 const execute = promisify(execFile);
@@ -129,6 +134,16 @@ describe("a branch another live conversation holds", () => {
       holder: { agentId: app.first.leadAgentId, workspaceId: app.first.workspaceId },
       branch: { remote: "origin", name: logFormat },
     });
+  });
+
+  it("is found without opening a removed workspace's record", async () => {
+    const takeAway = await leaveUnreadableRemovedWorkspace(app.repository);
+    try {
+      const reason = denial(await bash(app.second, `git push origin HEAD:${logFormat}`));
+      expect(reason).toContain(`"Log format" (\`${app.first.workspaceId}\`)`);
+    } finally {
+      await takeAway();
+    }
   });
 
   it("refuses a detached switch and a checkout of its remote-tracking branch", async () => {

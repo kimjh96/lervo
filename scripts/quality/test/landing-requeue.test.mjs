@@ -32,7 +32,7 @@ async function scene(count) {
   };
   const step = async (port = github) => {
     clock += MINUTE;
-    const queue = queueOf(await github.openPullRequests());
+    const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
     return (await landingStep({ ...drive, github: port, queue })).step;
   };
   return {

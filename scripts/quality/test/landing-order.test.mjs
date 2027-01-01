@@ -4,7 +4,6 @@ import { describe, it } from "vitest";
 
 import { LandingGitError } from "../lib/landing-git-merge.mjs";
 import { LANDING_SIZE, nextBatch } from "../lib/landing-order.mjs";
-import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { isUrgent, queueOf, requestDescription, urgentDescription } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
@@ -86,7 +85,7 @@ function scene(options) {
     readProofStop: () => null,
     log: () => {},
   };
-  const read = async () => queueOf(await github.openPullRequests());
+  const read = async () => queueOf(await github.openPullRequests(), await github.loneBranches());
   return {
     ...double,
     drive,
@@ -105,7 +104,6 @@ function scene(options) {
       clock += MINUTE;
       return (await landingStep({ github, queue: await read(), now, ...drive })).step;
     },
-    joined: () => double.landings().map(({ body }) => numbers(landingMembers(body))),
   };
 }
 

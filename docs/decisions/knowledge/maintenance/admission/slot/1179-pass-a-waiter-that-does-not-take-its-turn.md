@@ -3,6 +3,9 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0485](../../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (a live waiter that does not ask for a free slot loses that turn), [ADR-0602](../../0602-wait-on-change-tokens-and-guard-idle-timers.md) (a waiter also retries where no signal can come), [ADR-0865](../0865-hold-the-process-while-a-full-cycle-admission-wait-turn-runs.md) (the wait it left without an end), [ADR-0960](../0960-show-who-holds-the-knowledge-cycle-slot.md) (a slot that nobody takes), [ADR-0574](../../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a cycle does not stop for an upgrade it went past until that upgrade asks again)
+Amends: [ADR-0587](../../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a holder stops no provider call for an upgrade it went past until that upgrade asks again)
+Amends: [ADR-0901](../0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn does not stop between two stages for an upgrade its holder went past until that upgrade asks again)
+Amends: [ADR-0982](../0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (an upgrade or a repository that the holder went past counts as waiting, for giving way at once and for the time bounds, only once it asks again)
 
 ## Context
 
@@ -46,7 +49,7 @@ The cause is in what the parts are named by. The queue's database is found by th
 - `freeSince` is null when neither the last holder nor a waiter recorded it, as when a holder of an earlier release left and nobody asked since. `silent` is then empty, which means unknown.
 - The order between two waiters that both answer rests on their own clocks for the 15 seconds. One that is stopped and goes on later can lose its turn.
 - What the scratch resident saw at its one attempt was not recorded. A holder would have given it a timer of at most ten minutes, so it must have found a free slot with another waiter ahead. That is inferred.
-- The installed CLI has not been looked at.
+- The installed 0.111.10 was looked at once, for 2 hours and 38 minutes from 2026-12-31T22:07Z, with one stopped resident in this Mac's real queue. Nine other cycles took the slot while it waited. It stood first twice and was passed twice, once at once and once after 30.5 seconds, and the status named the free slot and the silent waiter. What many stopped residents add up to was not seen.
 
 ## Verification
 

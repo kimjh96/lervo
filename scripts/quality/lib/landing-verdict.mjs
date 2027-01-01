@@ -26,6 +26,8 @@ export const CANCELLED_RUN = "cancelled";
 export const PASSED_RUN = "success";
 /** GitHub's status of a run none of whose jobs goes on. */
 export const RUN_ENDED = "completed";
+/** The step of the queue while a landing passed and the run of its check goes on. */
+export const CHECK_ENDING = "check_ending";
 
 const VERIFYING = { state: "verifying" };
 const ended = (reason, values = {}) => ({ state: "ended", reason, values });
@@ -42,10 +44,10 @@ function silence({ run, checks, openedAt, now }) {
  * every one of these jobs, so the attempt cannot pass any more, whatever its other jobs find.
  */
 function endedByJob(run) {
-  if (run?.jobFailed) return ended("checksFailed", { runUrl: run.html_url });
+  if (run?.jobFailed) return ended("checksFailed", { runUrl: run.html_url, runId: run.id });
   if (run?.timedOutJob) {
-    const { timedOutJob: job, html_url: runUrl } = run;
-    return ended("jobTimedOut", { job, runUrl });
+    const { timedOutJob: job, html_url: runUrl, id: runId } = run;
+    return ended("jobTimedOut", { job, runUrl, runId });
   }
   return null;
 }
@@ -77,7 +79,7 @@ export function landingVerdict({ run, checks, openedAt, now }) {
     const end = passed ? null : endedByJob(run);
     if (end) return end;
   } else if (codeQualityFailed(run, codeQuality))
-    return ended("checksFailed", { runUrl: run?.html_url ?? "" });
+    return ended("checksFailed", { runUrl: run?.html_url ?? "", runId: run?.id });
   const quiet = silence({ run, checks, openedAt, now });
   const waits = checks.some(({ state }) => state === CHECK_STATE.pending);
   if (!run || waits || passed) return quiet;

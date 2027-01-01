@@ -12,7 +12,15 @@ export { withGitAnswersWithin } from "./git-answer-limit.js";
 export * from "./layout.js";
 export * from "./repository-source-gate.js";
 export * from "./types.js";
-export * from "./knowledge-store-storage.js";
+export {
+  knowledgeStoreCreated,
+  knowledgeStoreDirectory,
+  knowledgeStoreDirectoryOf,
+  openKnowledgeStoreStorage,
+  openReadOnlyKnowledgeStoreStorage,
+  type KnowledgeStoreStorage,
+} from "./knowledge-store-storage.js";
+export { keepKnowledgeStores, type KnowledgeStoreKeeper } from "./knowledge-store-keeper.js";
 
 export {
   watchKnowledgeStoreChanges,

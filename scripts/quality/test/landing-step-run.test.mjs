@@ -93,7 +93,7 @@ describe("one run of the landing step", () => {
   it("opens a landing with its check, and later merges it and starts what follows", async () => {
     const queue = await scene();
     await queue.run();
-    assert.deepEqual(queue.journal.splice(0), ["open", "startCheck"]);
+    assert.deepEqual(queue.journal.splice(0), ["startCheck"]);
     queue.finishRuns();
     queue.add(2);
     await queue.github.writeStatus("h2", "pending", requestDescription({ review }));
@@ -104,7 +104,6 @@ describe("one run of the landing step", () => {
       "code-quality.yml",
       "commit-convention.yml",
       "code-quality-main-moved.yml",
-      "open",
       "startCheck",
     ]);
   });
@@ -113,7 +112,7 @@ describe("one run of the landing step", () => {
     const queue = await scene();
     await queue.run();
     queue.finishRuns();
-    await queue.github.merge(queue.landings()[0].number);
+    await queue.github.merge(1);
     queue.journal.length = 0;
     await queue.run();
     assert.deepEqual(queue.journal, [
@@ -132,17 +131,19 @@ describe("one run of the landing step", () => {
     const stuck = await scene({ endsAfter: Infinity });
     await stuck.run({ runId: "70" });
     assert.match(stuck.log[0], /^landing_check_goes_on: run 70 /u);
-    assert.deepEqual(stuck.journal, ["open", "startCheck"]);
+    assert.deepEqual(stuck.journal, ["startCheck"]);
   });
 
   it("says that GitHub refused a merge, and tries it again in the next run", async () => {
     const queue = await scene({ held: 1 });
+    queue.add(2);
+    await queue.github.writeStatus("h2", "pending", requestDescription({ review }));
     await queue.run();
     queue.finishRuns();
     assert.deepEqual(await queue.run(), ["merge_refused"]);
     assert.ok(queue.log.some((line) => line.startsWith("landing_merge_refused: ")));
     await queue.run();
-    assert.deepEqual(queue.state.main, ["h1"]);
+    assert.deepEqual(queue.state.main, ["h1", "h2"]);
   });
 
   it("fails its run when GitHub does not answer", async () => {
@@ -168,7 +169,7 @@ describe("the workflow of the landing step", () => {
       "pull-requests": "write",
       statuses: "write",
       actions: "write",
-      checks: "read",
+      checks: "write",
     });
     const [checkout] = jobs.step.steps;
     assert.equal(checkout.with.ref, undefined);

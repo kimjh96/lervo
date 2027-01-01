@@ -10,6 +10,7 @@ Amended by: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-ho
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (a stopped patch of the kept corpus keeps none of its readings)
 Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (one more keyed cache, `concept-files`)
 Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (two more, `kept-scan` and `kept-scan-witness`)
+Amended by: [ADR-1207](../../../operations/storage/file-events/1207-write-a-file-only-when-something-changed-and-keep-a-busy-one-open.md) (the shards of one write are written, marked, and swept several at a time)
 
 ## Context
 
@@ -36,7 +37,7 @@ A projection whose entries did not change returns nothing to store, so an unchan
 
 A projection is stored as a manifest, `<name>.cache`, and up to 64 shards in `<name>.shards/`. An FNV-1a hash of the key places each entry in one shard. A shard file is named by the SHA-256 digest of its payload, and the manifest names the header, each shard's digest, and each shard's stored size. Every file keeps the existing envelope: a checksum line, a V8 payload bound to the runtime, mode `0600`, and atomic replacement.
 
-A write keeps a stored shard without writing it again when the header serializes to the same bytes as the one read and the shard holds the same set of keys. Because a key determines its value, an unchanged key set means unchanged contents. Every other shard is written, and then the manifest replaces the old one. An edit to one document therefore stores again only the shards that hold its keys.
+A write keeps a stored shard without writing it again when the header serializes to the same bytes as the one read and the shard holds the same set of keys. Because a key determines its value, an unchanged key set means unchanged contents. Every other shard is written, up to 16 at a time, and then the manifest replaces the old one. An edit to one document therefore stores again only the shards that hold its keys.
 
 After a manifest is written, shards it does not name are removed once they are more than 60 seconds old. A concurrent writer that has stored its shards but not yet replaced the manifest keeps them for that time. A shard a write keeps is in the same position: another writer that no longer names it may find it old and remove it. So before its manifest names a kept shard, a write sets the shard's modification time to the present, and a shard that is already gone is stored again like a shard whose keys moved.
 

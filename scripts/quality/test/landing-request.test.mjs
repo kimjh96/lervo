@@ -38,7 +38,7 @@ describe("asking for a head to land", () => {
     const double = one();
     const { code, exitCode, logs } = await drive(double);
     assert.deepEqual([code, exitCode], ["landing_landed", 0]);
-    assert.deepEqual(logs, ["landing_waits: #1001 is being verified, 1 asked for."]);
+    assert.deepEqual(logs, ["landing_waits: #1 is being verified, 1 asked for."]);
     assert.equal(double.state.stepStarts, 1);
   });
 

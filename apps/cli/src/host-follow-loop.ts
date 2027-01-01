@@ -6,8 +6,8 @@ import type { HostUpgradeLayout } from "./host-upgrade-layout.js";
 
 /**
  * ADR-0575 handover: the follower exits with this code after the `lervo` link moved to another
- * CLI. The service restarts only a failed exit (`Restart=on-failure`, launchd `KeepAlive` without
- * `SuccessfulExit`), so the code is non-zero; it is EX_TEMPFAIL, "try again".
+ * CLI. It is EX_TEMPFAIL, "try again": the service starts again after every exit (ADR-1210), and the
+ * code tells a handover from a stop in what the service manager shows.
  */
 export const HOST_FOLLOW_HANDOVER_EXIT_CODE = 75;
 

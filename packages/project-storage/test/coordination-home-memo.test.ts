@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -317,6 +318,24 @@ describe("remembered coordination homes", () => {
       await execute("mv", [refs, moved]);
       await symlink(moved, refs);
       await asksGit(root);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "sets the mode of its directory only when another process finds it changed",
+    async () => {
+      const root = await gitRepository();
+      const { workspaces: privateDirectory } = await resolveRepositoryCoordinationHome(root);
+      const fromAnotherProcess = async () => {
+        vi.resetModules();
+        const process = await import("../src/index.js");
+        await process.resolveRepositoryCoordinationHome(root);
+        return stat(privateDirectory, { bigint: true });
+      };
+      const before = (await stat(privateDirectory, { bigint: true })).ctimeNs;
+      expect((await fromAnotherProcess()).ctimeNs).toBe(before);
+      await chmod(privateDirectory, 0o755);
+      expect((await fromAnotherProcess()).mode & 0o777n).toBe(0o700n);
     },
   );
 
