@@ -109,6 +109,34 @@ function canonicalBatchId(
   );
 }
 
+/**
+ * ADR-1213: with no batch to review or integrate, those stages would only look at the repository
+ * again, so this one look ends them too.
+ */
+function completeEmptyAssessment(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  all: ReturnType<typeof convergenceAssessmentSources>,
+): Promise<KnowledgeConvergenceStageResult> {
+  return completeConvergenceStage({
+    sources: convergenceSourceObservation(context),
+    artifacts: context.storage.artifacts,
+    state,
+    stage: "assessment",
+    emptyStages: ["canonical_review", "canonical_integration"],
+    nextStage: "normalization_generation",
+    stageData: {
+      canonicalBatch: null,
+      canonicalApproval: null,
+      canonicalTargetParked: null,
+      canonicalOffset: all.length,
+      canonicalCoverage: state.stageData.canonicalCoverage ?? [],
+      ...clearedCarry,
+    },
+    proof: { status: "empty_scope", scopeDigest: sha256(canonicalJson(all)) },
+  });
+}
+
 export async function assessCanonicalBaseline(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -116,16 +144,7 @@ export async function assessCanonicalBaseline(
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
   const { all, offset, selected, reviewRetry } = await canonicalAssessmentWorkset(context, state);
-  if (!selected.length)
-    return completeConvergenceStage({
-      sources: convergenceSourceObservation(context),
-      artifacts: context.storage.artifacts,
-      state,
-      stage: "assessment",
-      nextStage: "canonical_review",
-      stageData: { canonicalBatch: null, ...clearedCarry },
-      proof: { status: "empty_scope", scopeDigest: sha256(canonicalJson(all)) },
-    });
+  if (!selected.length) return completeEmptyAssessment(context, state, all);
   assertLease();
   const loadedContext = await loadCanonicalReviewContext({
     repositoryRoot: root,

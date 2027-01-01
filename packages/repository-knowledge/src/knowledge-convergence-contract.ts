@@ -76,6 +76,11 @@ export interface KnowledgeConvergenceStageResult {
   dependencyHash: string | null;
   /** A bounded batch may repeat its stage; normalization apply can request the next batch. */
   nextStage: KnowledgeConvergenceStage | null;
+  /**
+   * The stage only made the repository ready for itself and has its own work still to do, so running
+   * it next is no new round: the turn does not give way before it (ADR-1213).
+   */
+  madeReady?: true;
   knowledgeSnapshotHash?: string;
 }
 
@@ -124,7 +129,16 @@ export interface KnowledgeConvergenceHost {
 
 export interface KnowledgeConvergenceStatus {
   transport: "ready" | "reader_transition_required";
+  /** What this look at the repository counted; null when it counted nothing or did not end. */
   debtCounts: KnowledgeConvergenceBaseline["debtCounts"] | null;
+  /**
+   * Present only without `debtCounts`: the newest count there is, and when it was made. What waits
+   * now is unknown (ADR-1213).
+   */
+  lastCountedDebt?: {
+    countedAt: string;
+    debtCounts: KnowledgeConvergenceBaseline["debtCounts"];
+  };
   outstanding: number;
   oldestAgeMilliseconds: number | null;
   activeStage: KnowledgeConvergenceStage | null;
@@ -205,7 +219,8 @@ export interface KnowledgeConvergenceStatus {
         | "owner_decision"
         | "target_diverged"
         | "layout_capacity_exceeded"
-        | "user_owned_content";
+        | "user_owned_content"
+        | "proposal_declined";
       attempts: number;
       /**
        * Present only for `verification_failed` (ADR-0920): the command of the repository's own

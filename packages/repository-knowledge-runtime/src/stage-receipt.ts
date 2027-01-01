@@ -5,6 +5,7 @@ import {
 import {
   canonicalJson,
   type KnowledgeConvergenceInput,
+  type KnowledgeConvergenceReceipt,
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 import type { KnowledgeConvergenceStage } from "@lervo/schemas";
@@ -41,6 +42,11 @@ export async function completeConvergenceStage(input: {
   state: KnowledgeConvergenceInput;
   stage: KnowledgeConvergenceStage;
   nextStage: KnowledgeConvergenceStage | null;
+  /**
+   * Later stages that have nothing to do either, for the reason `proof` gives. Each gets its own
+   * receipt from this one look at the repository, because an obligation ends with one of every stage.
+   */
+  emptyStages?: readonly KnowledgeConvergenceStage[];
   stageData: Record<string, unknown>;
   proof: unknown;
   approvedEffects?: ConvergenceApprovedEffect[];
@@ -50,29 +56,37 @@ export async function completeConvergenceStage(input: {
 }): Promise<KnowledgeConvergenceStageResult> {
   const capture = await input.sources.current(input.state.baseline.policyHash);
   assertConvergenceEffectSources(input.state, capture, input.approvedEffects, input.committedHead);
-  const proof = await input.artifacts.put(
-    canonicalJson({
-      schemaVersion: 1,
-      obligationId: input.state.obligationId,
-      stage: input.stage,
-      sourceSnapshotHash: input.state.snapshotHash,
-      resultSnapshotHash: capture.snapshotHash,
-      policyHash: input.state.baseline.policyHash,
-      delegationHash: input.state.baseline.delegationHash,
-      proof: input.proof,
-      previousReceipt:
-        input.state.receipts.findLast((receipt) => receipt.stage === input.stage)?.artifactHash ??
-        null,
-      approvedEffects: input.approvedEffects ?? [],
-      committedHead: input.committedHead ?? null,
-    }),
-  );
+  const stages = [input.stage, ...(input.emptyStages ?? [])];
+  const receipts: KnowledgeConvergenceReceipt[] = [];
+  for (const stage of stages) {
+    const proof = await input.artifacts.put(
+      canonicalJson({
+        schemaVersion: 1,
+        obligationId: input.state.obligationId,
+        stage,
+        sourceSnapshotHash: input.state.snapshotHash,
+        resultSnapshotHash: capture.snapshotHash,
+        policyHash: input.state.baseline.policyHash,
+        delegationHash: input.state.baseline.delegationHash,
+        proof: input.proof,
+        previousReceipt:
+          input.state.receipts.findLast((receipt) => receipt.stage === stage)?.artifactHash ?? null,
+        approvedEffects: input.approvedEffects ?? [],
+        committedHead: input.committedHead ?? null,
+      }),
+    );
+    receipts.push({
+      stage,
+      artifactHash: proof.contentHash,
+      snapshotHash: capture.snapshotHash,
+    });
+  }
   const state: KnowledgeConvergenceInput = {
     ...input.state,
     snapshotHash: capture.snapshotHash,
     receipts: [
-      ...input.state.receipts.filter((receipt) => receipt.stage !== input.stage),
-      { stage: input.stage, artifactHash: proof.contentHash, snapshotHash: capture.snapshotHash },
+      ...input.state.receipts.filter((receipt) => !stages.includes(receipt.stage)),
+      ...receipts,
     ],
     stageData: withSourceCapture(
       { ...input.state.stageData, ...input.stageData },

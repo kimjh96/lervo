@@ -65,7 +65,8 @@ it(
     const stages = () =>
       f.events
         .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
-        .filter((event) => event.payload.state !== "queued").length;
+        .filter((event) => event.payload.state !== "queued")
+        .map((event) => event.payload.stage as string);
     await runAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: "yield",
@@ -74,7 +75,16 @@ it(
       admissionDirectory: f.admissionDirectory,
       shouldYield: async () => true,
     });
-    expect(stages()).toBe(1);
+    // The fixture's first assessment only applies a layout plan, which is no round (ADR-1213).
+    const [prepares, ...round] = stages();
+    expect(prepares).toBe("assessment");
+    expect(round).toEqual([
+      "assessment",
+      "normalization_generation",
+      "normalization_review",
+      "normalization_apply",
+      "lifecycle_verification",
+    ]);
   },
 );
 

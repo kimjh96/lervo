@@ -52,6 +52,7 @@ import {
 import { isRegeneratableStructuralPublication } from "./structural-publication-ownership.js";
 
 import { desiredOutputs, type DesiredOutput } from "./structural-outputs.js";
+import { ownerRulesInStore } from "./owner-rule-home.js";
 
 async function inspectOperation(input: {
   root: string;
@@ -209,7 +210,7 @@ async function buildKnowledgeMigrationPlan(input: {
     publicationRoot: policy.publicationRoot,
     publication: policy.publication,
     archiveScopes: archiveScopes(layout.taxonomy),
-    rulesInStore: policy.knowledge?.authority === "store",
+    rulesInStore: await ownerRulesInStore(root, policy),
     derivations: input.derivations,
     documentFacts: input.documentFacts,
   });
