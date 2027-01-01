@@ -4,7 +4,7 @@ import {
   documentFreshnessFindingAnswered,
   documentFreshnessQuestion,
   provenFreshnessAnswer,
-  readDocumentFreshnessAssessments,
+  settledFreshnessAnswers,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessObservation,
@@ -29,8 +29,10 @@ async function keepAnswerAgain(
 ): Promise<AnswerStanding> {
   const { documentPath, documentHash, findingDigest } = finding;
   let own: Awaited<ReturnType<typeof provenFreshnessAnswer>>;
+  let kept: Awaited<ReturnType<typeof settledFreshnessAnswers>>;
   try {
     own = await provenFreshnessAnswer(storage, receiptHash);
+    kept = await settledFreshnessAnswers(storage.paths.repositoryRoot);
   } catch {
     return "unread";
   }
@@ -42,7 +44,6 @@ async function keepAnswerAgain(
     own.assessment.documentHash !== documentHash
   )
     return "unproven";
-  const kept = await readDocumentFreshnessAssessments(storage.paths.repositoryRoot);
   const { assessment } =
     kept.find(
       (record) =>

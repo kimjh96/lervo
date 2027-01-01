@@ -16,6 +16,9 @@ export const JOURNAL_NAME = "journal.json";
 const MAXIMUM_JOURNAL_OPERATIONS = 20_000;
 const MAXIMUM_JOURNAL_BYTES = 16 * 1024 * 1024;
 
+/** A plan's ID as `stableId` makes it, whichever plan: a list of kinds would refuse the next one. */
+const PLAN_ID = /^k[a-z]+_[a-f0-9]{24}$/u;
+
 export interface JournalOperation {
   path: string;
   action: "create" | "update" | "delete" | "move" | "move_update";
@@ -41,17 +44,28 @@ export function journalText(journal: KnowledgeMaterializationJournal): string {
   return `${canonicalJson(journal)}\n`;
 }
 
-/** Refuses a write, before it changes a file, whose journal recovery would not read at some phase. */
+/**
+ * Refuses a write, before it changes a file, whose journal recovery would not read at some phase:
+ * the rules are those of {@link validJournal}, which recovery itself asks.
+ */
 export function assertRecoverableJournal(journal: KnowledgeMaterializationJournal): void {
   const last = journal.operations.length;
-  const longest = { ...journal, phase: "event_recording", publishedCount: last } as const;
+  const longest = {
+    ...journal,
+    ...({ phase: "event_recording", publishedCount: last, activeIndex: last } as const),
+  };
   if (
     last > MAXIMUM_JOURNAL_OPERATIONS ||
-    Buffer.byteLength(journalText({ ...longest, activeIndex: last })) > MAXIMUM_JOURNAL_BYTES
+    Buffer.byteLength(journalText(longest)) > MAXIMUM_JOURNAL_BYTES
   )
     throw new RepositoryKnowledgeError(
       "knowledge_source_limit_exceeded",
       messageText("knowledge.materialization.journalTooLarge"),
+    );
+  if (!validJournal(longest))
+    throw new RepositoryKnowledgeError(
+      "knowledge_recovery_invalid",
+      messageText("knowledge.materialization.journalUnreadable"),
     );
 }
 
@@ -92,9 +106,7 @@ function validJournal(value: unknown): value is KnowledgeMaterializationJournal 
     typeof item === "object" &&
     item.schemaVersion === 1 &&
     item.transactionType === "knowledge_materialization" &&
-    /^(?:ksmat|kstruct|ktermplan|kbridgeplan|kinstbootplan|kinstructionplan|klayout|knormplan|kwstreamplan|kpatternplan)_[a-f0-9]{24}$/.test(
-      item.planId,
-    ) &&
+    PLAN_ID.test(item.planId) &&
     typeof item.projectId === "string" &&
     Number.isSafeInteger(item.ownerPid) &&
     item.ownerPid > 0 &&

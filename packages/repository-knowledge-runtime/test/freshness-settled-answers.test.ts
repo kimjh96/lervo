@@ -11,7 +11,7 @@ import {
   knowledgeStoreViewOf,
   lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
-  readDocumentFreshnessAssessments,
+  settledFreshnessAnswers,
   readKnowledgeStoreViewRegistration,
   sha256,
   storeDocumentFreshnessAssessment,
@@ -75,7 +75,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect((await observed(f)).findings).toHaveLength(2);
     await settle(f, 2);
     const asked = (await f.providerCalls()).length;
-    const answered = await readDocumentFreshnessAssessments(f.root);
+    const answered = await settledFreshnessAnswers(f.root);
     expect(answered.map((record) => record.assessment.documentPath).sort()).toEqual([
       document("one"),
       document("two"),
@@ -104,7 +104,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
   ])("closes a question recorded again %s, and asks it once", async (_when, cycles) => {
     const f = await questioned(["one"]);
     for (let cycle = 0; cycle < cycles; cycle += 1) await f.cycle(new Date(testNow()), "apply", 1);
-    expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(cycles === 1 ? 0 : 1);
+    expect(await settledFreshnessAnswers(f.root)).toHaveLength(cycles === 1 ? 0 : 1);
     await new Promise((passed) => setTimeout(passed, 5));
     await f.queueSuspicion(document("one"), "src/one.ts");
     await settle(f, 1);
@@ -161,12 +161,12 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     await change("a", 3);
     await f.plan({ [document("one")]: { operation: "no_change_needed" } });
     await f.cycle(new Date(testNow()), "apply", 1);
-    expect(await readDocumentFreshnessAssessments(f.root)).toEqual([]);
+    expect(await settledFreshnessAnswers(f.root)).toEqual([]);
     await change("b", 5);
     await settle(f, 2);
     const asked = (await f.providerCalls()).flatMap((call) => call.paths ?? []);
     expect(asked).toEqual(expect.arrayContaining(["src/a.ts", "src/b.ts"]));
-    const [answer] = await readDocumentFreshnessAssessments(f.root);
+    const [answer] = await settledFreshnessAnswers(f.root);
     expect(answer!.assessment.dependency.question).toMatchObject({
       reasons: [{ reason: "path_changed", target: "path:src/b.ts", via: null }],
     });
@@ -263,7 +263,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     async function answerLost() {
       const f = await questioned(["one"]);
       await settle(f, 1);
-      const [one] = await readDocumentFreshnessAssessments(f.root);
+      const [one] = await settledFreshnessAnswers(f.root);
       await rm(keptAnswersPath(f));
       await wake(f, "something else");
       expect((await observed(f)).findings).toHaveLength(1);
@@ -304,7 +304,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
       }
       const asked = (await f.providerCalls()).length;
       // 0.111.5 carried no earlier answer, so one it replaced is gone: here the one about `src/a.ts`.
-      const [kept] = await readDocumentFreshnessAssessments(f.root);
+      const [kept] = await settledFreshnessAnswers(f.root);
       const carried = kept!.assessment.answeredQuestions!;
       expect(carried.map(({ reasons }) => reasons[0]!.target)).toEqual([
         "path:src/b.ts",
@@ -322,7 +322,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
       await f.cycle();
       expect(await observed(f)).toMatchObject({ findings: [], complete: true });
       expect(await f.providerCalls()).toHaveLength(asked);
-      const [again] = await readDocumentFreshnessAssessments(f.root);
+      const [again] = await settledFreshnessAnswers(f.root);
       expect(again!.assessment.dependency.question).toEqual(later.dependency.question);
       expect(again!.assessment.answeredQuestions).toEqual(carried);
     });
@@ -370,7 +370,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
   it("says that it could not read one receipt, and takes a lost one for no answer", async () => {
     const f = await questioned(["one"]);
     await settle(f, 1);
-    const [one] = await readDocumentFreshnessAssessments(f.root);
+    const [one] = await settledFreshnessAnswers(f.root);
     const { checkoutRoot } = (await knowledgeStoreViewOf(f.root))!;
     const hash = one!.receiptHash.slice("sha256:".length);
     const receipt = resolve(
@@ -392,7 +392,7 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
   it("says that it could not read its answers, and keeps them beside a new one", async () => {
     const f = await questioned(["one"]);
     await settle(f, 1);
-    const [one] = await readDocumentFreshnessAssessments(f.root);
+    const [one] = await settledFreshnessAnswers(f.root);
     const assessment = { ...one!.assessment, documentPath: LINKED };
     const { checkoutRoot } = (await knowledgeStoreViewOf(f.root))!;
     const history = resolveProjectPaths(checkoutRoot).data;
@@ -412,7 +412,70 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
       LINKED,
     ]);
     // The new one has no recorded event, so only the proven one is read.
-    expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(1);
+    expect(await settledFreshnessAnswers(f.root)).toHaveLength(1);
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+  });
+
+  /** Two answered documents, the newest answer of the first, and the documents now answered. */
+  async function twoAnswered() {
+    const f = await questioned(["one", "two"]);
+    await settle(f, 2);
+    const answered = async () =>
+      (await settledFreshnessAnswers(f.root)).map((record) => record.assessment.documentPath);
+    const both = [document("one"), document("two")];
+    expect((await answered()).sort()).toEqual(both);
+    const one = (await settledFreshnessAnswers(f.root)).find(
+      ({ assessment }) => assessment.documentPath === both[0],
+    )!;
+    return { f, one, both, answered };
+  }
+
+  /** Another change of the file the first document is about, which asks about it again. */
+  async function changeOne(f: FreshnessFixture) {
+    await f.write("src/one.ts", "export const limit = 3;\n");
+    await f.commit("change one again");
+    await f.queueSuspicion(document("one"), "src/one.ts");
+  }
+
+  it("keeps no answer over a file it could not read, and asks no review meanwhile", async () => {
+    const { f, one, both, answered } = await twoAnswered();
+    await changeOne(f);
+    await f.cycle();
+    const asked = (await f.providerCalls()).length;
+    const before = await readFile(keptAnswersPath(f));
+    await chmod(keptAnswersPath(f), 0o000);
+    try {
+      await expect(storeDocumentFreshnessAssessment(f.root, one)).rejects.toMatchObject({
+        code: "settled_answers_unreadable",
+        reason: "EACCES",
+      });
+      await settle(f, 2);
+      expect(await observed(f)).toMatchObject(UNREAD);
+    } finally {
+      await chmod(keptAnswersPath(f), 0o600);
+    }
+    expect(await readFile(keptAnswersPath(f))).toEqual(before);
+    expect(await f.providerCalls()).toHaveLength(asked);
+    await settle(f, 1);
+    expect((await answered()).sort()).toEqual(both);
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+  });
+
+  it("reads the receipts for a damaged file, and makes it again with the next answer", async () => {
+    const { f, both, answered } = await twoAnswered();
+    const asked = (await f.providerCalls()).length;
+    await writeFile(keptAnswersPath(f), '{"schemaVersion":1,"rec');
+    expect((await answered()).sort()).toEqual(both);
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+    await settle(f, 1);
+    expect(await f.providerCalls()).toHaveLength(asked);
+
+    await changeOne(f);
+    await settle(f, 2);
+    const again = JSON.parse(await readFile(keptAnswersPath(f), "utf8")) as {
+      records: { assessment: { documentPath: string } }[];
+    };
+    expect(again.records.map(({ assessment }) => assessment.documentPath).sort()).toEqual(both);
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
   });
 

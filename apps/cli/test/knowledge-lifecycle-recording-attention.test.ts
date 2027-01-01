@@ -131,6 +131,7 @@ it("keeps when a failure began, and leaves it while the files only move on", asy
     expect(await shown()).toMatchObject([
       { code: "second", firstAt, since, failures: 2, ageSeconds: 120 },
     ]);
+    expect(tellUnkept).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }

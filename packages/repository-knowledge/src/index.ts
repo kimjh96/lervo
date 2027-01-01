@@ -277,8 +277,11 @@ export {
   answeredCodeNames,
   answeredQuestions,
   provenFreshnessAnswer,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
+  settledFreshnessAnswers,
+  SettledAnswersUnreadError,
   storeDocumentFreshnessAssessment,
+  type SettledFreshnessAnswer,
 } from "./document-freshness-assessment-store.js";
 export {
   documentFreshnessAssessmentEventId,
