@@ -6,6 +6,13 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
+  # The landing step dispatches this for its own merge, which starts no push run (ADR-1192).
+  workflow_dispatch:
+    inputs:
+      before:
+        description: Commit of main before the merge
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -13,8 +20,8 @@ permissions:
 
 # A push to main checks its own commit and is never cancelled (ADR-0712).
 concurrency:
-  group: commit-convention-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: commit-convention-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
@@ -66,9 +73,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm commit:lint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Validate pushed commits
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.before || inputs.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
           if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
@@ -80,12 +87,12 @@ jobs:
       # gets them here, so no push goes without its release intent checks (ADR-1044). Each step runs
       # after an earlier failure too, so one run reports every one.
       - name: Check direct-main release completion
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.before || inputs.before }}
         run: pnpm release:completion:check --base "$BASE_SHA"
       - name: Check direct-main ADE release intent
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.before || inputs.before }}
         run: pnpm release:ade:intent:check --base "$BASE_SHA"

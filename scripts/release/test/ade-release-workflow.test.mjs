@@ -105,8 +105,9 @@ describe("ADE release workflow", () => {
     const { on, permissions, jobs } = await workflow();
     expect(on.push).toEqual({ branches: ["main"], paths: [".changes/ade/current-release.md"] });
     expect(on.workflow_dispatch.inputs).toMatchObject({
-      pull_request: { type: "string", required: true },
-      head: { type: "string", required: true },
+      // Without both, a dispatch tags the release `main` holds, as its merge's push would (ADR-1192).
+      pull_request: { type: "string", required: false },
+      head: { type: "string", required: false },
     });
     expect(permissions).toEqual({ contents: "write", "pull-requests": "read", checks: "read" });
     const steps = jobs.tag.steps;

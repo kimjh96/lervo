@@ -15,6 +15,11 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "gitRead.ended": { code: "128" },
+  "gitRead.unexplained": {},
+  "gitRead.failed": { command: "git log", why: "it ended with 128" },
+  "gitRead.stopped": { limit: "20000" },
+  "gitRead.stoppedAfterMore": { limit: "20000", granted: "12000" },
   "agentInstruction.added": { kind: "focus", agent: "Noel" },
   "agentInstruction.notChanged.refused": { agent: "Noel", code: "c" },
   "agentInstruction.notChanged.saidLater": { agent: "Noel" },

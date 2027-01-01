@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { readLandedPush } from "./lib/ci-landed-push.mjs";
-import { MAIN_REF } from "./lib/ci-main-moved.mjs";
+import { checksLanding, landingAsPullRequest } from "./lib/ci-landing-check.mjs";
+import { checksMain, MAIN_CHECK_PLANS_AS } from "./lib/ci-main-check.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
 import { createCiVerificationPlan } from "./lib/ci-verification-plan.mjs";
@@ -27,12 +28,16 @@ if (passed.status === "unread")
     `::notice::ci_passed_base_unread: ${passed.detail}. This rerun verifies the whole selection of the pull request.\n`,
   );
 const git = gitPort(repositoryRoot);
-const pushesMain = process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === MAIN_REF;
+// The check that the landing step dispatches for its merge plans as the push's own does (ADR-1192).
+const pushesMain = checksMain({
+  event: process.env.GITHUB_EVENT_NAME,
+  ref: process.env.GITHUB_REF,
+});
 const mainPassedPush = pushesMain
   ? await readMainPassedPush({
       api: retryTransient(githubApi()),
       repository: process.env.GITHUB_REPOSITORY,
-      revision: event.after,
+      revision: git(["rev-parse", "HEAD"]).stdout.trim(),
       isAncestor: (commit, revision) => contains(git, commit, revision) === true,
     })
   : null;
@@ -59,9 +64,18 @@ if (landedPush?.detail)
   process.stdout.write(
     `::notice::ci_landing_unread: ${landedPush.detail}. This push verifies itself.\n`,
   );
+const ref = process.env.GITHUB_REF;
+/** The event this run plans as: a landing's check as its pull request's (ADR-1193). */
+const plannedAs = checksLanding({ event: process.env.GITHUB_EVENT_NAME, ref })
+  ? landingAsPullRequest({
+      ref,
+      head: git(["rev-parse", "HEAD"]).stdout.trim(),
+      main: event.inputs?.base_sha,
+    })
+  : { eventName: pushesMain ? MAIN_CHECK_PLANS_AS : process.env.GITHUB_EVENT_NAME };
 const plan = createCiVerificationPlan({
   repositoryRoot,
-  event: { ...event, eventName: process.env.GITHUB_EVENT_NAME },
+  event: { ...event, ...plannedAs },
   expectedRevision: process.env.EXPECTED_REVISION ?? "",
   passedBase: passed.base ?? null,
   mainPassedPush,
@@ -69,7 +83,7 @@ const plan = createCiVerificationPlan({
 });
 await appendFile(
   process.env.GITHUB_OUTPUT,
-  Object.entries(plan)
+  Object.entries({ ...plan, plannedEvent: plannedAs.eventName })
     .map(([key, value]) => `${key}=${value}\n`)
     .join(""),
 );

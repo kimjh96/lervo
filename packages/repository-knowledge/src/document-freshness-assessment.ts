@@ -254,14 +254,16 @@ export function documentFreshnessAssessmentEndsAt({
   return new Date(Date.parse(assessedAt) + ASSESSMENT_LIFETIME_MILLISECONDS);
 }
 
-/** Exact semantic settlement never suppresses a missing reference or incomplete dependency set. */
-export function documentFreshnessAssessmentMatches(input: {
+/**
+ * Whether the answer speaks of these bytes, under this policy, at this time, and of every connected
+ * path. It says nothing yet of what those paths hold: `documentFreshnessDependencyObjectsMatch`
+ * does. Exact semantic settlement never suppresses a missing reference or incomplete dependency set.
+ */
+export function documentFreshnessAssessmentCovers(input: {
   assessment: DocumentFreshnessAssessmentV1;
   documentHash: string;
   policyHash: string;
   connectedPaths: readonly string[];
-  objects: ReadonlyMap<string, string | null>;
-  revision: string;
   now: Date;
 }): boolean {
   const a = input.assessment;
@@ -278,7 +280,6 @@ export function documentFreshnessAssessmentMatches(input: {
     bound.size <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
     Date.parse(a.assessedAt) <= input.now.getTime() &&
     input.now < documentFreshnessAssessmentEndsAt(a) &&
-    input.connectedPaths.every((path) => bound.has(path)) &&
-    documentFreshnessDependencyObjectsMatch(a.dependency, input.objects, input.revision)
+    input.connectedPaths.every((path) => bound.has(path))
   );
 }

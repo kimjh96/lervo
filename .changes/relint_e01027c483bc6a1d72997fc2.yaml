@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e01027c483bc6a1d72997fc2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep an owner's instruction with the agent it was said to when the words mention another agent, instead of making it a rule for everyone"

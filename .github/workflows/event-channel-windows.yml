@@ -12,6 +12,8 @@ on:
     paths:
       - packages/event-store-sqlite/**
       - .github/workflows/event-channel-windows.yml
+  # The landing step dispatches this for its own merge, which starts no push run (ADR-1192).
+  workflow_dispatch:
 
 permissions:
   contents: read
