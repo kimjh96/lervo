@@ -130,10 +130,10 @@ async function evaluated(
   const documents = [...new Set(asked.map((lookup) => lookup.slice(lookup.indexOf(":") + 1)))]
     .filter((path) => path.endsWith(".md"))
     .sort();
-  return { report, documents, snapshot: judgments.snapshot() };
+  return { report, documents, asked, snapshot: judgments.snapshot() };
 }
 
-/** The documents a snapshot holds a judgment of; its one other entry names the commit. */
+/** The documents a snapshot holds a judgment of; the other keys start with a separator. */
 const judgedIn = (snapshot: KeyedPreparationProjection | null) =>
   snapshot?.entries
     .map(([key]) => key.split("\0")[0]!)
@@ -228,51 +228,6 @@ describe("kept staleness judgments", () => {
     expect(await dueAfter("2027-12-08T00:00:00Z")).toBeNull();
   });
 
-  it("never hold what a review answered, which stands on more than the commits", async () => {
-    const root = await repository();
-    const head = git(root, "rev-parse", "HEAD");
-    const path = "docs/stale.md";
-    const objects = [path, "src/moved.ts"].map((bound) => ({
-      path: bound,
-      objectName: git(root, "rev-parse", `${head}:${bound}`),
-    }));
-    const verificationContractHash = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
-    const dependency: DocumentFreshnessAssessmentV1["dependency"] = {
-      schemaVersion: 1,
-      policyHash: "policy",
-      verificationContractHash,
-      referenceDigest: "references",
-      objects,
-      evidence: [],
-    };
-    const assessment: DocumentFreshnessAssessmentV1 = {
-      schemaVersion: 1,
-      documentPath: path,
-      documentHash: inputOf({}).documents.find((document) => document.path === path)!.facts
-        .textHash,
-      assessedRevision: head,
-      assessedAt: "2026-12-30T00:00:00.000Z",
-      dependency,
-      dependencyDigest: documentFreshnessDependencyDigest(dependency),
-      evidenceBundleHash: "bundle",
-      reviewerIdentity: "reviewer",
-      verificationContractHash,
-      outcome: "verified_no_change",
-    };
-    const review = { assessments: [assessment], assessmentPolicyHash: "policy" };
-    const answered = await evaluated(root, null, review);
-    expect(answered.report.stale.map((finding) => finding.path)).toEqual(["docs/recorded.md"]);
-    // Past the review date of every document, the answer still ends a year after it was given.
-    const later = { ...review, now: new Date("2027-12-10T00:00:00Z") };
-    const { report } = await evaluated(root, null, later);
-    expect(report.counts).toMatchObject({ current: 1, stale: 2 });
-    expect(report.nextReviewDueAt).toBe("2027-12-30T00:00:00.000Z");
-    const withdrawn = await evaluated(root, answered.snapshot);
-    expect(withdrawn.report.stale.map((finding) => finding.path)).toContain(path);
-    const reviewedLater = await evaluated(root, withdrawn.snapshot, review);
-    expect(reviewedLater.report.stale).toHaveLength(1);
-  });
-
   it("never hold an answer that evidence could not give", async () => {
     const root = await repository();
     const plain = gitDocumentStalenessPort(root);
@@ -330,6 +285,185 @@ describe("kept staleness judgments", () => {
       "staleness-judgments",
     ]);
     expect(value).toEqual(before);
+  });
+});
+
+describe("kept staleness judgments of a document that a review answered", () => {
+  const ANSWERED = "docs/stale.md";
+  /** Read by the review, though the document does not name it. */
+  const READ = "src/read.ts";
+  const FOLDER = "src/part";
+  const OTHERS = ["docs/recorded.md"];
+  const EVERY = ["docs/recorded.md", ANSWERED];
+
+  async function reviewedRepository(): Promise<string> {
+    const root = await repository();
+    await commit(root, { [READ]: "1\n", [`${FOLDER}/one.ts`]: "1\n" });
+    return root;
+  }
+
+  /** What a review that read the repository as it is now says of the document. */
+  function reviewOf(root: string, changed: Partial<DocumentFreshnessAssessmentV1> = {}): Overrides {
+    const verificationContractHash = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
+    const dependency: DocumentFreshnessAssessmentV1["dependency"] = {
+      schemaVersion: 1,
+      policyHash: "policy",
+      verificationContractHash,
+      referenceDigest: "references",
+      objects: [ANSWERED, "src/moved.ts", READ].map((path) => ({
+        path,
+        objectName: git(root, "rev-parse", `HEAD:${path}`),
+      })),
+      directories: [FOLDER],
+      evidence: [],
+    };
+    const assessment: DocumentFreshnessAssessmentV1 = {
+      schemaVersion: 1,
+      documentPath: ANSWERED,
+      documentHash: inputOf({}).documents.find(({ path }) => path === ANSWERED)!.facts.textHash,
+      assessedRevision: git(root, "rev-parse", "HEAD"),
+      assessedAt: "2026-12-30T00:00:00.000Z",
+      dependency,
+      dependencyDigest: documentFreshnessDependencyDigest(dependency),
+      evidenceBundleHash: "bundle",
+      reviewerIdentity: "reviewer",
+      verificationContractHash,
+      outcome: "verified_no_change",
+      ...changed,
+    };
+    return { assessments: [assessment], assessmentPolicyHash: "policy" };
+  }
+
+  const staleIn = ({ report }: Awaited<ReturnType<typeof evaluated>>) =>
+    report.stale.map(({ path }) => path);
+
+  it("answer without Git while nothing changed", async () => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    const first = await evaluated(root, null, review);
+    expect(staleIn(first)).toEqual(OTHERS);
+    const again = await evaluated(root, first.snapshot, review);
+    expect(staleIn(again)).toEqual(OTHERS);
+    expect(again).toMatchObject({ asked: [], snapshot: null });
+  });
+
+  it("follow the answer, its policy, and the time without Git", async () => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    const { snapshot } = await evaluated(root, null, review);
+    const without: [what: string, overrides: Overrides][] = [
+      ["no answer", {}],
+      ["another policy", { ...review, assessmentPolicyHash: "other" }],
+      ["no policy", { assessments: review.assessments! }],
+      ["an answer about other bytes", reviewOf(root, { documentHash: "other" })],
+      ["a time before the answer", { ...review, now: new Date("2026-12-29T00:00:00Z") }],
+    ];
+    for (const [what, overrides] of without) {
+      const after = await evaluated(root, snapshot, overrides);
+      expect([what, staleIn(after), after.documents]).toEqual([what, EVERY, []]);
+      // The judgment stayed, so the answer has its say again as soon as it is back.
+      expect(staleIn(await evaluated(root, after.snapshot, review))).toEqual(OTHERS);
+    }
+  });
+
+  it("take nothing from an answer whose digest is not its own", async () => {
+    const root = await reviewedRepository();
+    const altered = reviewOf(root, { dependencyDigest: "other" });
+    const first = await evaluated(root, null, altered);
+    expect(staleIn(first)).toEqual(EVERY);
+    expect(first.snapshot!.entries.filter(([key]) => key.startsWith("\0review\0"))).toEqual([]);
+  });
+
+  it("end a year after the answer, whenever the document's own review was due", async () => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    const { snapshot } = await evaluated(root, null, review);
+    const overdue = { ...review, now: new Date("2027-12-10T00:00:00Z") };
+    const later = await evaluated(root, snapshot, overdue);
+    expect(later.report.counts).toMatchObject({ current: 1, stale: 2 });
+    expect(later.report.nextReviewDueAt).toBe("2027-12-30T00:00:00.000Z");
+    const ended = { ...review, now: new Date("2027-12-30T00:00:00Z") };
+    const after = await evaluated(root, later.snapshot, ended);
+    expect(after.report.counts).toMatchObject({ current: 0, stale: 3 });
+    expect(after.report.nextReviewDueAt).toBeNull();
+    expect(staleIn(await evaluated(root, after.snapshot, review))).toEqual(OTHERS);
+  });
+
+  const commits: [
+    what: string,
+    stale: string[],
+    asked: string[],
+    change: (root: string) => Promise<unknown>,
+  ][] = [
+    ["a file that nobody read", OTHERS, [], (root) => commit(root, { "src/other.ts": "1\n" })],
+    ["a file that only the review read", EVERY, [], (root) => commit(root, { [READ]: "2\n" })],
+    [
+      "a file in a folder that is still there",
+      OTHERS,
+      [],
+      (root) => commit(root, { [`${FOLDER}/one.ts`]: "2\n" }),
+    ],
+    [
+      "the last file of a folder",
+      EVERY,
+      [],
+      async (root) => {
+        git(root, "rm", "-rq", FOLDER);
+        git(root, "commit", "-qm", "docs: remove");
+      },
+    ],
+    ["a connected file", EVERY, EVERY, (root) => commit(root, { "src/moved.ts": "changed\n" })],
+    [
+      "what the review read, and then took that back",
+      OTHERS,
+      [],
+      async (root) => {
+        await commit(root, { [READ]: "2\n" });
+        await commit(root, { [READ]: "1\n" });
+      },
+    ],
+  ];
+  it.each(commits)("ask again after a commit of %s", async (what, stale, judged, change) => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    const { snapshot } = await evaluated(root, null, review);
+    await change(root);
+    const after = await evaluated(root, snapshot, review);
+    expect(staleIn(after)).toEqual(stale);
+    // Git names the document itself for the review, and at its verified commit for a judgment.
+    const verified = after.asked.filter(
+      (lookup) => !lookup.startsWith(git(root, "rev-parse", "HEAD")),
+    );
+    expect(
+      verified.map((lookup) => lookup.split(":")[1]).filter((path) => path!.endsWith(".md")),
+    ).toEqual(judged);
+    expect(after.asked.length > 0).toBe(what !== "a file that nobody read");
+    const settled = await evaluated(root, after.snapshot, review);
+    expect(settled).toMatchObject({ asked: [], snapshot: null });
+    expect(staleIn(settled)).toEqual(stale);
+  });
+
+  it("ask only about the review when a new one came, or what it read was forgotten", async () => {
+    const root = await reviewedRepository();
+    const { snapshot } = await evaluated(root, null);
+    const came = await evaluated(root, snapshot, reviewOf(root));
+    expect(staleIn(came)).toEqual(OTHERS);
+    expect(came.asked).toHaveLength(4);
+    const forgotten = {
+      header: came.snapshot!.header,
+      entries: came.snapshot!.entries.filter(([key]) => !key.startsWith("\0review\0")),
+    };
+    expect((await evaluated(root, forgotten, reviewOf(root))).asked).toEqual(came.asked);
+  });
+
+  it("never let a review answer for a document that is gone", async () => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    git(root, "rm", "-q", ANSWERED);
+    git(root, "commit", "-qm", "docs: remove");
+    const { snapshot, asked } = await evaluated(root, null, review);
+    expect(asked).not.toEqual([]);
+    expect(await evaluated(root, snapshot, review)).toMatchObject({ asked: [] });
   });
 });
 

@@ -15,11 +15,13 @@ export interface JudgedStalenessGit extends DocumentStalenessGitPort {
 }
 
 /** Changes whenever the shape of a kept judgment does. The build names the code that judged. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const KEY_SEPARATOR = "\0";
 const RECORD_SEPARATOR = "\n";
 /** Starts the key of the one entry that names the commit; no path is empty. */
 const COMMIT_KEY = `${KEY_SEPARATOR}commit${KEY_SEPARATOR}`;
+/** Starts the key of an entry that says whether the files a review read are still the same. */
+const REVIEW_KEY = `${KEY_SEPARATOR}review${KEY_SEPARATOR}`;
 
 /** Whether the review interval had elapsed when the document was judged. */
 type ReviewSide = "due" | "ahead";
@@ -83,6 +85,8 @@ function withFoldersAbove(paths: ReadonlySet<string>): ReadonlySet<string> {
 interface EarlierJudgments {
   commit: string;
   byName: ReadonlyMap<string, readonly [key: string, value: unknown]>;
+  /** By the digest of what a review read, whether that commit held all of it. */
+  standings: ReadonlyMap<string, boolean>;
 }
 
 /** Null for a projection of another scope, and for one that lost the entry with its commit. */
@@ -93,12 +97,16 @@ function earlierJudgments(
   if (stored?.header !== scope) return null;
   let commit: string | null = null;
   const byName = new Map<string, readonly [string, unknown]>();
+  const standings = new Map<string, boolean>();
   for (const entry of stored.entries) {
     const [key] = entry;
     if (key.startsWith(COMMIT_KEY)) commit = key.slice(COMMIT_KEY.length);
-    else byName.set(key.slice(0, key.lastIndexOf(KEY_SEPARATOR)), entry);
+    else if (key.startsWith(REVIEW_KEY)) {
+      const [digest, stands] = key.slice(REVIEW_KEY.length).split(KEY_SEPARATOR);
+      standings.set(digest!, stands === String(true));
+    } else byName.set(key.slice(0, key.lastIndexOf(KEY_SEPARATOR)), entry);
   }
-  return commit === null ? null : { commit, byName };
+  return commit === null ? null : { commit, byName, standings };
 }
 
 /**
@@ -109,6 +117,7 @@ function earlierJudgments(
  */
 export class KeptStalenessJudgments {
   private readonly judged = new Map<string, StalenessJudgment>();
+  private readonly standings = new Map<string, boolean>();
   private scope: string | null = null;
   private head = "";
   private earlier: EarlierJudgments | null = null;
@@ -131,6 +140,7 @@ export class KeptStalenessJudgments {
     this.scope = canonicalJson({ schemaVersion: SCHEMA_VERSION, build: this.build, connections });
     this.head = head;
     this.judged.clear();
+    this.standings.clear();
     this.learned = false;
     const earlier = earlierJudgments(this.stored, this.scope);
     const changed = earlier === null ? null : await this.changesSince(earlier.commit, head);
@@ -158,16 +168,43 @@ export class KeptStalenessJudgments {
     this.learned = true;
   }
 
+  /**
+   * Whether HEAD holds what a review read, by the digest that names it; null when no lint has asked
+   * that yet, or a commit since touched one of its `paths`.
+   */
+  standing(digest: string, paths: readonly string[]): boolean | null {
+    const asked = this.standings.get(digest);
+    if (asked !== undefined) return asked;
+    const stands = this.earlier?.standings.get(digest);
+    if (stands === undefined || paths.some((path) => this.touched.has(path))) return null;
+    this.standings.set(digest, stands);
+    return stands;
+  }
+
+  learnStanding(digest: string, stands: boolean): void {
+    this.standings.set(digest, stands);
+    this.learned = true;
+  }
+
   /** What to store for the next lint; null when that is what was stored, or nothing was judged. */
   snapshot(): KeyedPreparationProjection | null {
     if (this.scope === null) return null;
     if (
       !this.learned &&
       this.earlier?.commit === this.head &&
-      this.judged.size === this.earlier.byName.size
+      this.judged.size === this.earlier.byName.size &&
+      this.standings.size === this.earlier.standings.size
     )
       return null;
-    return { header: this.scope, entries: [[`${COMMIT_KEY}${this.head}`, null], ...this.judged] };
+    // Whether a review stands is in the key, since only an entry with a new key is stored again.
+    const standings = [...this.standings].map(([digest, stands]): [string, unknown] => [
+      `${REVIEW_KEY}${digest}${KEY_SEPARATOR}${stands}`,
+      null,
+    ]);
+    return {
+      header: this.scope,
+      entries: [[`${COMMIT_KEY}${this.head}`, null], ...standings, ...this.judged],
+    };
   }
 
   /** Whether a commit since changed what verifies the document, or what it is connected to. */
