@@ -2,7 +2,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
-import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../../ports";
+import { type PreparedImage, useApplicationCommands } from "../../../../ports";
 import { useAskHostKnows } from "../../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../../workspaces";
 import { ConversationController } from "../../model/controller";
@@ -22,6 +22,7 @@ import { StandInConversation } from "../../model/stand-in-conversation";
 import { startNotices } from "../StartNotice";
 import { ConversationPane } from "../ConversationPane";
 import { useConversationLine } from "./conversation-line";
+import { useHeldHost } from "./held-host";
 import { useLeadActivity } from "./lead-activity";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
@@ -57,7 +58,7 @@ export function WorkspaceConversation(props: {
   coordinationFailure?: string | null;
 }) {
   const intl = useIntl();
-  const host = useSessionHost();
+  const host = useHeldHost();
   const { workspaceId, sessionId, firstMessage, firstImages, reopenNatively = false } = props;
   const baseNotice = props.baseNotice ?? null;
   const hireFailure = props.hireFailure ?? null;
@@ -68,16 +69,20 @@ export function WorkspaceConversation(props: {
     () =>
       workspaceId === null || sessionId === null
         ? new StandInConversation(firstMessage ?? "", Date.now, firstImages)
-        : new ConversationController(host, {
-            workspaceId,
-            sessionId,
-            reopenNatively,
-            pagesNameSequence,
-            holdsUnsynced,
-            running: isRunning(useWorkspaceStore.getState().statuses[sessionId]),
-            ...(firstMessage === undefined ? {} : { firstMessage }),
-            ...(firstImages === undefined ? {} : { firstImages }),
-          }),
+        : new ConversationController(
+            host,
+            {
+              workspaceId,
+              sessionId,
+              reopenNatively,
+              pagesNameSequence,
+              holdsUnsynced,
+              running: isRunning(useWorkspaceStore.getState().statuses[sessionId]),
+              ...(firstMessage === undefined ? {} : { firstMessage }),
+              ...(firstImages === undefined ? {} : { firstImages }),
+            },
+            host.nextFrame,
+          ),
     [
       host,
       workspaceId,

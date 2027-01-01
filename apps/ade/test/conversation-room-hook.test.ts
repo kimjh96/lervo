@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useAgentStore } from "../src/features/agents/model";
+import { HeldHost } from "../src/features/conversation/model/held-host";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { useRoom } from "../src/features/conversation/view/WorkspaceConversation/room";
 import { useWorkspaceStore } from "../src/features/workspaces";
@@ -32,6 +33,7 @@ it("follows the joined agents again in a room created again", async () => {
     onMessage: () => () => undefined,
     onState: () => () => undefined,
   } as unknown as SessionHost;
+  const held = new HeldHost(host);
   const list = (agentId: string | null) =>
     useWorkspaceStore.setState({
       workspaces: [
@@ -44,7 +46,7 @@ it("follows the joined agents again in a room created again", async () => {
     });
   const Room = () => {
     useRoom({
-      host,
+      host: held,
       commands: {} as ApplicationCommands,
       workspaceId: "wsp_1",
       sessionId: "ses_lead",
@@ -73,9 +75,10 @@ it("opens with the names of its project's agents, from a core that lists them", 
     onMessage: () => () => undefined,
     onState: () => () => undefined,
   } as unknown as SessionHost;
+  const held = new HeldHost(host);
   const Room = () => {
     useRoom({
-      host,
+      host: held,
       commands: {} as ApplicationCommands,
       workspaceId: "wsp_1",
       sessionId: "ses_lead",

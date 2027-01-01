@@ -31,15 +31,16 @@ afterEach(() => vi.unstubAllGlobals());
 
 /**
  * An element WebKit scrolls on its own thread: the page knows `told`, and it stands `at`. That thread
- * takes a place in the page's pixels and a distance in the window's, `zoom` of them to one.
+ * takes a place in the page's pixels and a distance in the window's, `zoom` of them to one. Until it
+ * is `known` the element, it counts a distance from the element's start.
  */
-function scrolledList(told: number, at = told, zoom = 1) {
+function scrolledList(told: number, at = told, zoom = 1, known = true) {
   const element = Object.assign(new EventTarget(), {
     scrollTop: told,
     clientHeight: VIEW,
     scrollHeight: END + VIEW,
     scrollTo: ({ top }: { top: number }) => (place = top),
-    scrollBy: ({ top }: { top: number }) => (place += top / zoom),
+    scrollBy: ({ top }: { top: number }) => (place = (known ? place : 0) + top / zoom),
   });
   let place = at;
   const list = {
@@ -49,7 +50,10 @@ function scrolledList(told: number, at = told, zoom = 1) {
     options: { isScrollingResetDelay: 150, horizontal: false, useScrollendEvent: false },
   } as unknown as List;
   const doubts: (number | null)[] = [];
-  const scroll = distanceScroll((told) => doubts.push(told));
+  const scroll = distanceScroll(
+    (told) => doubts.push(told),
+    () => known,
+  );
   const heard: number[] = [];
   const observe = () =>
     scroll.observeElementOffset(list, (offset) => {
@@ -102,6 +106,13 @@ it.each([0.8, 1.2, 1.4, 2])("stands where the list writes in a window zoomed to 
   list.read();
   list.write(6_691, 26);
   expect(list.place()).toBe(6_717);
+  list.stop();
+});
+
+it("stands where the list writes before the thread that scrolls has the element", () => {
+  const list = scrolledList(588, 588, 1, false);
+  list.write(588, 227);
+  expect(list.place()).toBe(815);
   list.stop();
 });
 
