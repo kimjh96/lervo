@@ -5,7 +5,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "react-intl";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lacking } from "../src/features/conversation/model/outgoing-reply";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
@@ -41,7 +41,9 @@ const PICTURE = { mediaType: "image/png", data: "iVBO", width: 8, height: 8 } as
 const CARD = "reply:wsp_1";
 const TEXT = "@all split this";
 
-const LISTED = [{ workspaceId: "wsp_1", agentId: "agt_lead", sessions: [] }];
+/** The agent that leads the work, or none. */
+let leads: string | null = "agt_lead";
+const listed = () => [{ workspaceId: "wsp_1", agentId: leads, sessions: [] }];
 
 /** What reached each agent, with how many images, in order. */
 let got: string[] = [];
@@ -50,6 +52,10 @@ let refuses = new Set<string>();
 let lists = true;
 /** Whom the core routes the instruction to. */
 let mentioned: string[] = [];
+/** Why the core refuses to hire the proposed Product Owner; null hires it. */
+let hireRefusal: string | null = null;
+/** Whether the core can say whom a turn mentions. */
+let routes = true;
 /** Runs as an agent is asked to join, before it has the instruction. */
 let joining: (agentId: string) => Promise<void> | void = () => undefined;
 
@@ -60,6 +66,8 @@ const commands = {
       got.push(`start ${images}`);
       return { workspaceId: "wsp_1" };
     }
+    if (name === "agent.hire" && hireRefusal !== null) throw new RequestFailure(hireRefusal);
+    if (name === "room.route" && !routes) throw new RequestFailure("command_unsupported");
     if (name === "room.route") return { agents: mentioned };
     if (name === "room.join") {
       const { agentId } = input as { agentId: string };
@@ -69,14 +77,14 @@ const commands = {
       return { sessionId: `ses_${agentId}` };
     }
     if (!lists) throw new RequestFailure("application_timeout");
-    return { workspaces: LISTED, repositories: [], commands: ["room.route"] };
+    return { workspaces: listed(), repositories: [], commands: ["room.route"] };
   },
 };
 const host = {
   connection: "connected",
   post: async () => undefined,
   request: async (request: { kind: string }) => {
-    if (request.kind === "session.send") got.push("agt_lead again");
+    if (request.kind === "session.send") got.push("its own session");
     return { items: [], hasEarlier: false, hasLater: false };
   },
   send: async () => undefined,
@@ -92,6 +100,9 @@ beforeEach(() => {
   refuses = new Set(["agt_juno"]);
   lists = true;
   mentioned = ["agt_remi", "agt_juno"];
+  hireRefusal = null;
+  leads = "agt_lead";
+  routes = true;
   joining = () => undefined;
   drafts = storedDrafts();
   useWorkspaceStore.setState({ advertisedCommands: ["room.route"] });
@@ -104,14 +115,14 @@ afterEach(async () => {
     store.setState(store.getInitialState() as never);
 });
 
-const start = (instruction = TEXT) =>
+const start = (instruction = TEXT, participants = ["agt_lead", "agt_remi", "agt_juno"]) =>
   startWork(
     { commands: commands as never, drafts },
     {
       ...useStartStore.getInitialState().draft,
       repository: "/repo",
       instruction,
-      participants: ["agt_lead", "agt_remi", "agt_juno"],
+      participants,
     },
     "web",
     [PICTURE] as never,
@@ -280,6 +291,57 @@ it("leaves nothing stored for an instruction that mentions nobody", async () => 
   expect([wordsIn(stored), [...stored.images]]).toEqual([[], []]);
 });
 
+describe.each([
+  ["whose Product Owner could not be hired", ["hire:product-owner"], "agent_headcount_exceeded"],
+  ["that no agent was chosen for", [], null],
+])("work %s", (_, participants, refusal) => {
+  beforeEach(() => {
+    hireRefusal = refusal;
+    leads = null;
+  });
+
+  it("gives every agent the instruction names it and its image", async () => {
+    refuses.clear();
+    await start(TEXT, participants);
+    expect(got).toEqual(["start 1", "agt_remi 1", "agt_juno 1"]);
+    expect(waiting()).toEqual([]);
+    expect(useStartStore.getState().pending?.hireFailure).toBe(refusal);
+  });
+
+  it("names the agent that could not join", async () => {
+    await start(TEXT, participants);
+    await open();
+    expect(waiting()).toMatchObject([{ stage: "partly", text: TEXT, landed: true }]);
+    expect(waiting().map(lacking)).toEqual([["agt_juno"]]);
+    refuses.clear();
+    await again();
+    expect(got).toEqual(["start 1", "agt_remi 1", "agt_juno 1"]);
+  });
+
+  it("gives a later reply to the agents it names, and any other to its own session", async () => {
+    refuses.clear();
+    await start("Split this", participants);
+    await open();
+    const post = (text: string) =>
+      act(async () => {
+        const card = { words: text, images: [], files: [] };
+        outboxFor(drafts, CARD).post({ key: text, text, marks: [], card, lent: noImages });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await post("@all go on");
+    expect(got).toEqual(["start 1", "agt_remi 0", "agt_juno 0"]);
+    mentioned = [];
+    await post("go on @nobody");
+    expect(got.slice(3)).toEqual(["its own session"]);
+  });
+
+  it("keeps the code when the core cannot say whom the instruction names", async () => {
+    routes = false;
+    await start(TEXT, participants);
+    expect(useRoomStore.getState().unrouted).toEqual({ wsp_1: "command_unsupported" });
+  });
+});
+
 it("sends a reply posted while the agents join after them", async () => {
   refuses.clear();
   let join = () => undefined as void;
@@ -295,7 +357,7 @@ it("sends a reply posted while the agents join after them", async () => {
     join();
     await started;
   });
-  expect(got).toEqual(["start 1", "agt_juno 1", "agt_lead again"]);
+  expect(got).toEqual(["start 1", "agt_juno 1", "its own session"]);
 });
 
 it("says so in a conversation that was open before the agent failed to join", async () => {

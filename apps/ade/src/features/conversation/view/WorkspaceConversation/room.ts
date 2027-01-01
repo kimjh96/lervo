@@ -11,6 +11,7 @@ import type { HeldHost } from "../../model/held-host";
 import { mentionablesOf } from "../../model/mentionables";
 import type { HandingOver } from "../../model/reply-sending";
 import { RoomMembers } from "../../model/room-members";
+import { leadOr } from "../../model/room-mention-check";
 import { roomPause } from "../../model/room-pause";
 import { routeTurn } from "../../model/room-routing";
 import { useRoomStore } from "../../model/room-store";
@@ -130,14 +131,14 @@ export function useRoom(input: {
       images: readonly SentImage[],
       handing: HandingOver,
     ): Promise<readonly string[] | null> =>
-      workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
+      workspaceId === null || sessionId === null || !coreRooms || workspace === undefined
         ? Promise.resolve(null)
         : routeTurn({
             host,
             commands,
             room: room.current,
             workspaceId,
-            leadAgentId,
+            leadAgentId: leadOr(leadAgentId),
             text,
             images,
             joinTakesImages: joinTakesImages(),

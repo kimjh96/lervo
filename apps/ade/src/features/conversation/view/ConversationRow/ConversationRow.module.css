@@ -11,6 +11,11 @@
   inherits: false;
 }
 
+@property --row-closing-room {
+  syntax: "*";
+  inherits: false;
+}
+
 @property --row-speaker-room {
   syntax: "*";
   inherits: false;
@@ -140,4 +145,10 @@
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
 .row[data-silent="true"]::before {
   content: none;
+}
+
+/* A message a later copy repeats is silent from the frame its words begin to close. Its first part
+   takes the room over then, so the room closes with the part and not at once (pli_d0b582e0). */
+.row[data-silent="true"] > :first-child [data-row-room] {
+  --row-closing-room: var(--row-room);
 }

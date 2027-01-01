@@ -2,6 +2,7 @@ import type { Virtualizer } from "@tanstack/react-virtual";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { distanceScroll } from "../src/features/conversation/view/conversation-list/distance-scroll";
+import { endRest } from "../src/features/conversation/view/conversation-list/end-rest";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
@@ -53,6 +54,7 @@ function scrolledList(told: number, at = told, zoom = 1, known = true) {
   const scroll = distanceScroll(
     (told) => doubts.push(told),
     () => known,
+    endRest(),
   );
   const heard: number[] = [];
   const observe = () =>

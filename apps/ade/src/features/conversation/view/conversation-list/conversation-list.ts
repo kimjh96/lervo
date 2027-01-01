@@ -162,8 +162,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
   const isKnownToThread = useKnownToThread();
+  const [rested] = useState(endRest);
   const [scroll] = useState(() => {
-    const options = distanceScroll(doubt, isKnownToThread);
+    const options = distanceScroll(doubt, isKnownToThread, rested);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
   const drawing = useDrawnInFrame(live);
@@ -216,7 +217,6 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
-  const [rested] = useState(endRest);
   const length = virtualizer.getTotalSize();
   const rest = rested.of({
     length,

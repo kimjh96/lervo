@@ -37,7 +37,11 @@ export function AgentMessage({
   return (
     <Presence enterOnMount={false}>
       {/* motion: A message arrives live */}
-      {repeated ? null : words}
+      {repeated ? null : (
+        <div className={styles.said} data-row-room>
+          {words}
+        </div>
+      )}
     </Presence>
   );
 }

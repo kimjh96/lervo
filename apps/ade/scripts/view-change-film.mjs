@@ -77,6 +77,11 @@ export async function followChanges(page, theme, steps) {
         let ended = null;
         let drawn = "";
         let changed = start;
+        // `since` is when the change of this step was made.
+        const tell = (now, shown) => {
+          const since = Math.round(began - start);
+          frames.push({ at: Math.round(now - start), since, step, ready, ...shown });
+        };
         const bring = () => {
           if (steps[step].fails === true) globalThis.__mainArea.failChange();
           else globalThis.__mainArea.deliver(count + step);
@@ -99,7 +104,7 @@ export async function followChanges(page, theme, steps) {
             drawn = JSON.stringify(shown);
             changed = now;
           }
-          frames.push({ at: Math.round(now - start), step, ready, ...shown });
+          tell(now, shown);
           const { readyBelow, readyWords, nextBelow } = steps[step];
           const late = performance.now() - began > patience;
           if (nextBelow !== undefined && late) return done(frames);
@@ -121,7 +126,7 @@ export async function followChanges(page, theme, steps) {
           const end = Math.max(...motions.map(({ effect }) => effect.getComputedTiming().endTime));
           for (let time = 0; time < end && read().old >= nextBelow; time += seek)
             for (const motion of motions) motion.currentTime = time;
-          frames.push({ at: Math.round(performance.now() - start), step, ready, ...read() });
+          tell(performance.now(), read());
           next();
         }).observe(place, { subtree: true, attributeFilter: ["data-enter"] });
         next();

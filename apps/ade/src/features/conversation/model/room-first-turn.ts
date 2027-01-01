@@ -10,7 +10,7 @@ import { sentImages } from "./images";
 import { withImages } from "./joining-images";
 import type { LentImages } from "./kept-images";
 import { outboxFor, replyDraftKey } from "./outboxes";
-import { mentionedAgents } from "./room-mention-check";
+import { leadOr, mentionedAgents } from "./room-mention-check";
 import { noteRouting } from "./room-store";
 
 /** A conversation's first turn, and the agent whose session started from it. */
@@ -18,7 +18,8 @@ export interface FirstTurn {
   readonly commands: ApplicationCommands;
   readonly drafts: Drafts;
   readonly workspaceId: string;
-  readonly leadAgentId: string;
+  /** Null when the work started without an agent. */
+  readonly leadAgentId: string | null;
   readonly text: string;
   readonly images: readonly PreparedImage[];
   readonly lent: LentImages;
@@ -38,8 +39,10 @@ export interface FirstTurn {
  * as a reply to several agents does, so an app that ends meanwhile still says who may lack it.
  */
 export async function routeFirstTurn(turn: FirstTurn): Promise<void> {
-  const { commands, drafts, workspaceId, leadAgentId, text, images } = turn;
-  await outboxFor(drafts, replyDraftKey(workspaceId)).handOver(turn, async (handing) => {
+  const { commands, drafts, workspaceId, text, images } = turn;
+  const leadAgentId = leadOr(turn.leadAgentId);
+  const first = { ...turn, leadAgentId };
+  await outboxFor(drafts, replyDraftKey(workspaceId)).handOver(first, async (handing) => {
     turn.taken();
     let agents: readonly string[];
     try {

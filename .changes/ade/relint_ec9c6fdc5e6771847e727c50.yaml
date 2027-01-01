@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ec9c6fdc5e6771847e727c50"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message that names agents now reaches them in a conversation that started without an agent, such as after a Product Owner could not be hired."

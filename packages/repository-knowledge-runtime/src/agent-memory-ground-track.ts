@@ -1,6 +1,5 @@
 import { inOneOrder } from "@lervo/name-order-contract";
 import {
-  AGENT_MEMORY_WORK_REFERENCE_CHARACTERS,
   agentMemoryGroundLines,
   agentMemoryGroundNames,
   agentMemoryGroundPaths,
@@ -26,17 +25,20 @@ import { readGitObjects } from "./git-object-batch.js";
 /** Finds the record an entry names, whole or by the start of its ID; null when that is not one. */
 export type FindWork = (reference: string) => WorkRecord | null;
 
-export function findWorkIn(ledger: WorkLedger): FindWork {
-  const byPrefix = new Map<string, WorkRecord[]>();
-  for (const [itemId, record] of ledger.records) {
-    const prefix = itemId.slice(0, AGENT_MEMORY_WORK_REFERENCE_CHARACTERS);
-    byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), record]);
-  }
+/**
+ * Looks records up in `ledger` by key, each name once, so a pass reads the records its entries name
+ * and no others, however many work has left.
+ */
+export function findWorkIn(ledger: Pick<WorkLedger, "records">): FindWork {
+  const found = new Map<string, WorkRecord | null>();
+  const look = (reference: string): WorkRecord | null => {
+    const like = ledger.records.prefixed(reference);
+    return like.length === 1 ? like[0]![1] : null;
+  };
   return (reference) => {
-    const like = (
-      byPrefix.get(reference.slice(0, AGENT_MEMORY_WORK_REFERENCE_CHARACTERS)) ?? []
-    ).filter(({ itemId }) => itemId.startsWith(reference));
-    return like.length === 1 ? like[0]! : null;
+    let record = found.get(reference);
+    if (record === undefined) found.set(reference, (record = look(reference)));
+    return record;
   };
 }
 
