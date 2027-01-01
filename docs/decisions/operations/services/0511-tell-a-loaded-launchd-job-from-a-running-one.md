@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-13
 Amends: [ADR-0164](0164-user-runtime-service-management-boundary.md)
+Amended by: [ADR-1210](../../distribution/host-follower/1210-start-a-lervo-service-again-however-its-process-ended.md) (a clean exit no longer leaves a job loaded and not running)
 
 ## Context
 
