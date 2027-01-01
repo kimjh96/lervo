@@ -85,6 +85,10 @@ function termFinder<T>(entries: readonly T[], wordsOf: (entry: T) => string) {
   };
 }
 
+/** Finds the lines, by their index in `lines`, that hold a term. */
+export const linesWith = (lines: readonly string[]) =>
+  termFinder([...lines.keys()], (at) => spokenWords(lines[at]!));
+
 /** The places that have each of `words` beside them, for the words that have one. */
 export function linksOfWords(
   { places }: ChangedFile,
@@ -100,54 +104,42 @@ export function linksOfWords(
 }
 
 /**
- * What the file says of each of `names`: the changed places that belong to it, the nearest first,
- * and whether it stands only where nothing around it changed. A place belongs to a name that is on
- * its own lines, above it with less indent, or in the same block.
+ * The changed places that belong to each of `names`, the nearest first, for the names that have
+ * one. A place belongs to a name that is on its own lines, above it with less indent, or in the
+ * same block. One that is not found is no sign that nothing about the name changed.
  */
 export function linksOfNames(
   file: ChangedFile,
   path: string,
   names: readonly string[],
-): { links: Map<string, readonly Link[]>; unchanged: string[] } {
+): Map<string, readonly Link[]> {
   const findPlaces = termFinder(file.places, ({ own }) => own);
   const sides = file.sides.map((side) => ({
     side,
-    find: termFinder([...side.keys()], (at) => spokenWords(side[at]!.text)),
+    find: linesWith(side.map(({ text }) => text)),
     blockOf: nameBlocks(
       path,
       side.map(({ text }) => text),
     ),
   }));
   const links = new Map<string, readonly Link[]>();
-  const unchanged: string[] = [];
   for (const name of names) {
     const found = new Map<Place, Link>(
       findPlaces(name).map((place) => [place, { place, distance: 0, nameLine: null }]),
     );
-    let stands = false;
-    let followed = true;
     for (const { side, find, blockOf } of sides)
-      for (const at of find(name)) {
-        stands = true;
-        const { lines, whole } = blockOf(at);
-        followed &&= whole;
-        const nameLine = side[at]!.text;
-        for (const line of lines) {
+      for (const at of find(name))
+        for (const line of blockOf(at)) {
           const place = file.placeOf(side[line]!);
           const distance = Math.abs(line - at);
           if (place !== null && distance < (found.get(place)?.distance ?? Infinity))
-            found.set(place, { place, distance, nameLine });
+            found.set(place, { place, distance, nameLine: side[at]!.text });
         }
-        // So near but in another block it may be about the name or not, so nothing is said of it.
-        const near = side.slice(Math.max(0, at - NEAR_ROWS), at + NEAR_ROWS + 1);
-        followed &&= near.every(({ changed }) => changed === null);
-      }
     if (found.size > 0)
       links.set(
         name,
         [...found.values()].sort((left, right) => left.distance - right.distance),
       );
-    else if (stands && followed) unchanged.push(name);
   }
-  return { links, unchanged };
+  return links;
 }

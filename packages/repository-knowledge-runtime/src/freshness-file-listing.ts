@@ -1,6 +1,6 @@
 // A changed file that one question cannot carry whole (ADR-1218): what the question is told of it.
 // It gets the changed lines nearest to what the document says, how many of the changed places that
-// belong to each name of the document are not among them, and which names stand where nothing changed.
+// belong to each name of the document are not among them, and the lines around the other names.
 import {
   changedFile,
   linksOfNames,
@@ -10,6 +10,7 @@ import {
 } from "./freshness-changed-places.js";
 import { namesIn, type FreshnessDocumentTerms } from "./freshness-document-terms.js";
 import { spokenWords } from "./freshness-spoken-words.js";
+import { standingLines, type FreshnessStandingLines } from "./freshness-standing-lines.js";
 import { parseDiff, renderDiff, type DiffFile, type DiffSlice } from "./freshness-unified-diff.js";
 
 /** What a question over a file is told instead of its whole change. */
@@ -24,13 +25,10 @@ export interface FreshnessFileListing {
   partly?: FreshnessPartlyShownName[];
   /** How many more such names `partly` has no room for, left out when there is none. */
   partlyMore?: number;
-  /**
-   * The names of the document that stand in the file and have no changed place around any of their
-   * lines. Of a name that neither this nor `partly` nor `shown` has, nothing is known.
-   */
-  unchanged?: string[];
-  /** How many more such names `unchanged` has no room for, left out when there is none. */
-  unchangedMore?: number;
+  /** The lines around each name of the document for which no changed place was found. */
+  standing?: FreshnessStandingLines[];
+  /** How many more such names `standing` has no room for, left out when there is none. */
+  standingMore?: number;
 }
 
 export interface FreshnessPartlyShownName {
@@ -40,9 +38,10 @@ export interface FreshnessPartlyShownName {
 }
 
 /** With what the evidence says around them these fit one reviewer's excerpt of 6 KiB. */
-const MAXIMUM_SHOWN_BYTES = 4_000;
+const MAXIMUM_SHOWN_BYTES = 3_900;
 const MAXIMUM_PARTLY_BYTES = 800;
-const MAXIMUM_UNCHANGED_BYTES = 700;
+/** What `shown` leaves of this is for the lines that stand. */
+const MAXIMUM_LINES_BYTES = 4_800;
 /** The unchanged lines shown on each side of a changed one. */
 const CONTEXT_ROWS = 2;
 /** The search for what still fits ends after this many changed places in turn did not. */
@@ -176,13 +175,18 @@ function partlyShown(
   };
 }
 
-function toldUnchanged(
-  names: readonly string[],
-): Pick<FreshnessFileListing, "unchanged" | "unchangedMore"> {
-  const { held, more } = withinBytes(names, MAXIMUM_UNCHANGED_BYTES, (name) => name);
+const standingText = ({ name, lines, text }: FreshnessStandingLines) =>
+  `${name}${lines === 1 ? "" : `, one of ${lines} lines with it`}:\n${text}`;
+
+function toldStanding(
+  standing: readonly FreshnessStandingLines[],
+  shown: string,
+): Pick<FreshnessFileListing, "standing" | "standingMore"> {
+  const room = MAXIMUM_LINES_BYTES - Buffer.byteLength(shown);
+  const { held, more } = withinBytes(standing, room, standingText);
   return {
-    ...(held.length === 0 ? {} : { unchanged: held }),
-    ...(more === 0 ? {} : { unchangedMore: more }),
+    ...(held.length === 0 ? {} : { standing: held }),
+    ...(more === 0 ? {} : { standingMore: more }),
   };
 }
 
@@ -209,7 +213,7 @@ export function freshnessFileListing(input: {
     return spoken.trim() !== "" && !own.includes(spoken);
   });
   const all = [...new Set([...names, ...lacked])];
-  const { links, unchanged } = linksOfNames(changed, input.path, all);
+  const links = linksOfNames(changed, input.path, all);
   const of = (terms: readonly string[]) =>
     new Map([...links].filter(([name]) => terms.includes(name)));
   const { places: read, shown } = shownPlaces(file, [
@@ -218,12 +222,18 @@ export function freshnessFileListing(input: {
     linksOfWords(changed, nearWords),
     linksOfWords(changed, otherWords),
   ]);
+  const standing = standingLines(
+    input.text.split("\n"),
+    // What an earlier answer lacked goes first here too.
+    [...new Set([...lacked, ...names])].filter((name) => !links.has(name)),
+    [...nearWords, ...otherWords],
+  );
   return {
     changed: changed.places.length,
     unread: changed.places.length - read.size,
     shown,
     ...partlyShown(links, read),
-    ...toldUnchanged(unchanged),
+    ...toldStanding(standing, shown),
   };
 }
 
@@ -233,7 +243,7 @@ export function freshnessFileListing(input: {
  */
 export function freshnessFileListingText(path: string, listing: FreshnessFileListing): string {
   const { changed, unread, shown, partly = [], partlyMore = 0 } = listing;
-  const { unchanged = [], unchangedMore = 0 } = listing;
+  const { standing = [], standingMore = 0 } = listing;
   return [
     path,
     `${unread} of the ${changed} changed places of this file are not shown.`,
@@ -244,11 +254,13 @@ export function freshnessFileListingText(path: string, listing: FreshnessFileLis
           ...partly.map(partlyLine),
         ]),
     ...(partlyMore === 0 ? [] : [`${partlyMore} more such names, not told of here`]),
-    ...(unchanged.length === 0
-      ? []
-      : ["names in the document that stand here only where nothing around them changed:"]),
-    ...unchanged,
-    ...(unchangedMore === 0 ? [] : [`${unchangedMore} more such names, not told of here`]),
     ...(shown === "" ? [] : ["the changed places nearest to what the document says:", shown]),
+    ...(standing.length === 0
+      ? []
+      : [
+          "lines of this file as they are now, around other names in the document:",
+          ...standing.map(standingText),
+        ]),
+    ...(standingMore === 0 ? [] : [`${standingMore} more such names, not told of here`]),
   ].join("\n");
 }

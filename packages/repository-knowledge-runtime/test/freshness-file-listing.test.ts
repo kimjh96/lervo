@@ -130,9 +130,10 @@ describe("the list of a large changed file", () => {
     for (const { name, unread, changed } of listing.partly!)
       expect(text).toContain(`${name}: ${unread} of ${changed} not shown`);
     expect(text).toContain(`${listing.partlyMore} more such names`);
-    expect(listing.unchanged!.length + listing.unchangedMore!).toBe(200);
-    for (const name of listing.unchanged!) expect(text).toContain(`\n${name}\n`);
-    expect(text).toContain(`${listing.unchangedMore} more such names`);
+    expect(listing.standing!.length + listing.standingMore!).toBe(200);
+    for (const { name, text: lines } of listing.standing!)
+      expect(text).toContain(`\n${name}:\n${lines}`);
+    expect(text).toContain(`${listing.standingMore} more such names`);
     expect(text).toContain(listing.shown);
     // What is shown is a diff that reads like any other.
     expect(parseDiff(listing.shown)).toHaveLength(1);
@@ -207,24 +208,61 @@ describe("a name and the value that belongs to it", () => {
     const end = lines.findIndex((line, at) => at > value && line.startsWith("@@"));
     expect(lines.slice(header, end === -1 ? undefined : end).join("\n")).toContain("item-317");
     expect(listing.partly).toBeUndefined();
-    expect(listing.unchanged).toBeUndefined();
+    expect(listing.standing).toBeUndefined();
   });
 
-  it("are not called unchanged when the value is not found beside the name", () => {
+  it("are read where they stand when no changed place was found for the name", () => {
+    // The closing line of the signature ends what belongs to the name, and the body changed.
+    const route = (value: number, padding: number) => [
+      "/** One of the routes. */",
+      ...["export function route317(", "  caller: string,", "  path: string,", "): boolean {"],
+      ...Array.from({ length: padding }, () => "  still();"),
+      ...[`  const limit = ${value};`, "  return sent(caller, path) < limit;", "}"],
+    ];
+    const near = listed(route(87, 0), route(74, 0), { names: ["route317"] });
+    expect(near.standing).toEqual([
+      {
+        ...{ name: "route317", lines: 1 },
+        text: [
+          ...[
+            "1| /** One of the routes. */",
+            "2| export function route317(",
+            "3|   caller: string,",
+          ],
+          ...["4|   path: string,", "5| ): boolean {", "6|   const limit = 74;"],
+          ...["7|   return sent(caller, path) < limit;", "8| }"],
+        ].join("\n"),
+      },
+    ]);
+    // Farther away the lines do not have the value, and nothing says that it did not change.
+    const far = listed(route(87, 9), route(74, 9), { names: ["route317", "absent-1"] });
+    const text = freshnessFileListingText(PATH, far);
+    expect(text).toContain("2| export function route317(");
+    expect(text).not.toContain("74");
+    expect(text).toContain("1 of the 1 changed places of this file are not shown.");
+    expect(text).not.toMatch(/unchanged|absent-1/u);
+  });
+
+  it("are told for the line that says most of what the document says", () => {
+    const file = (value: number) => [
+      ...["import { patience } from './kit';", ...Array.from({ length: 20 }, () => "")],
+      ...["// A caller is given up after this many seconds.", "const patience = 60;"],
+      ...[...Array.from({ length: 20 }, () => ""), `const other = ${value};`],
+    ];
+    const terms = { names: ["patience"], nearWords: ["caller", "seconds"] };
+    expect(listed(file(1), file(2), terms).standing).toMatchObject([
+      { name: "patience", lines: 2, text: expect.stringContaining("23| const patience = 60;") },
+    ]);
+  });
+
+  it("are not counted as belonging together in a list longer than what is followed", () => {
     const peers = (value: number) => [
       ...["names = [", "  item-317,", ...Array.from({ length: 60 }, (_, at) => `  other${at},`)],
       ...[`  ${value},`, "]"],
-      ...Array.from({ length: 50 }, () => "still"),
-      ...["", "apart-1", "", "", "", "beside-1", "", `limit = ${value}`],
     ];
-    const names = ["item-317", "apart-1", "beside-1", "absent-1"];
-    const listing = listed(peers(1), peers(2), { names });
-    // `item-317` stands in a list longer than what is followed, `beside-1` next to a change in
-    // another block, and `absent-1` nowhere.
-    expect(listing.unchanged).toEqual(["apart-1"]);
+    const listing = listed(peers(1), peers(2), { names: ["item-317"] });
+    expect(listing).toMatchObject({ unread: 1, standing: [{ name: "item-317" }] });
     expect(listing.partly).toBeUndefined();
-    for (const name of ["item-317", "beside-1", "absent-1"])
-      expect(freshnessFileListingText(PATH, listing)).not.toContain(name);
   });
 });
 

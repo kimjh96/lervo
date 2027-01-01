@@ -28,19 +28,13 @@ function readLine(text: string, markdown: boolean): Line {
   };
 }
 
-export interface NameBlock {
-  /** The zero-based lines of the block beside the one the name stands on. */
-  lines: number[];
-  /** False when the block goes on behind what was followed: only the lines next to it are told. */
-  whole: boolean;
-}
-
 /**
- * For the lines of a file, the block of the zero-based line `at`: the lines around it up to a blank
- * line, one that is indented less, or another list item. A line with deeper lines below it is the
- * head of those, and they are its block.
+ * For the lines of a file, the block of the zero-based line `at`, without that line: the lines
+ * around it up to a blank line, one that is indented less, or another list item. A line with deeper
+ * lines below it is the head of those, and they are its block. Of a block that goes on behind what
+ * is followed, only the lines next to `at` are told.
  */
-export function nameBlocks(path: string, texts: readonly string[]): (at: number) => NameBlock {
+export function nameBlocks(path: string, texts: readonly string[]): (at: number) => number[] {
   const markdown = /\.mdx?$/iu.test(path);
   const lines = texts.map((text) => readLine(text, markdown));
   const head = (at: number) => {
@@ -69,9 +63,6 @@ export function nameBlocks(path: string, texts: readonly string[]): (at: number)
     };
     follow(1);
     if (!below) follow(-1);
-    return {
-      whole,
-      lines: whole ? found : found.filter((line) => Math.abs(line - at) <= PEER_LINES),
-    };
+    return whole ? found : found.filter((line) => Math.abs(line - at) <= PEER_LINES);
   };
 }
