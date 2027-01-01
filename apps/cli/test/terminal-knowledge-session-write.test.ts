@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  emptiedKnowledgeSession,
   knowledgeDeliveryStateDirectory,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -82,8 +83,22 @@ it.each([
 it("reads back a state whose lists are all full", async () => {
   const beyondEveryBound = MAXIMUM_DELIVERED * 2;
   const hash = sha256("a text");
-  const marks = (count: number) =>
-    Object.fromEntries(Array.from({ length: count }, (_, index) => [`memory_${index}`, hash]));
+  const marks = (count: number, kind = "memory") =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        `${kind}_${index.toString(16).padStart(24, "0")}`,
+        hash,
+      ]),
+    );
+  const held = { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: marks(MAXIMUM_DELIVERED, "rule") };
+  // Emptied more often than is remembered while a command may have written.
+  const emptied = [1, 2, 3].reduce<TerminalKnowledgeSession>(
+    (session, hour) => ({
+      ...emptiedKnowledgeSession(session, new Date(Date.UTC(2026, 11, 31, hour))),
+      delivered: held.delivered,
+    }),
+    { ...held, unprovenWrites: { since: "2026-12-31T00:00:00.000Z" } },
+  );
   const paths = Array.from(
     { length: beyondEveryBound },
     (_, index) => `${"folder/".repeat(12)}${index}.ts`,
@@ -91,8 +106,7 @@ it("reads back a state whose lists are all full", async () => {
   // Reading a stored state cuts each list to its bound; the marks are cut where they are chosen.
   const full = parseKnowledgeSession(
     storedKnowledgeSession({
-      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-      delivered: marks(MAXIMUM_DELIVERED),
+      ...emptied,
       memoryGivenBefore: marks(beyondEveryBound),
       memoryShown: marks(MAXIMUM_MEMORY_GIVEN_BEFORE),
       redelivered: Object.fromEntries(
@@ -104,6 +118,10 @@ it("reads back a state whose lists are all full", async () => {
       governingToldPaths: paths,
     }),
   );
+  expect(full.heldBefore?.map(({ rules }) => Object.keys(rules).length)).toEqual([
+    MAXIMUM_DELIVERED,
+    MAXIMUM_DELIVERED,
+  ]);
   await write(full);
   expect(await read()).toEqual(full);
 });

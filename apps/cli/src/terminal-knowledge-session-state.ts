@@ -111,6 +111,11 @@ export interface LaunchHeldRules {
 export interface UnprovenWrites {
   /** When the first such command was about to run; what it wrote was written after it. */
   since: string;
+  /**
+   * The newest call that set it, which another hook running at once compares: a look accounts only
+   * for the calls the state named when that look's hook read it (ADR-1167).
+   */
+  lastCall?: string;
   /** When the last look for them failed. */
   lookedAt?: string;
   /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
@@ -125,6 +130,11 @@ export interface UnprovenWrites {
 export interface CommittedElsewhere {
   /** When the first such command was about to run. */
   since: string;
+  /**
+   * The newest call that set it, which another hook running at once compares: a look accounts only
+   * for the calls the state named when that look's hook read it (ADR-1167).
+   */
+  lastCall?: string;
   /** The absolute directories its commits ran in, as the command named them. */
   directories: readonly string[];
 }
@@ -170,69 +180,6 @@ export function withWrittenPaths(
   return {
     ...session,
     writtenPaths: [...before, ...new Set(paths)].slice(-MAXIMUM_WRITTEN_PATHS),
-  };
-}
-
-/** A state one hook read, and what the hook made of it. */
-export interface DeliveryChanges {
-  readonly before: TerminalKnowledgeSession;
-  readonly after: TerminalKnowledgeSession;
-}
-
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-
-/**
- * `current` as a list, with what one hook added to and removed from it: the hook's own order first,
- * then what others added since. What the hook only kept, and another removed meanwhile, stays gone.
- */
-function withListChanges(
-  current: readonly string[],
-  before: readonly string[],
-  after: readonly string[],
-): string[] {
-  return [
-    ...after.filter((entry) => !before.includes(entry) || current.includes(entry)),
-    ...current.filter((entry) => !before.includes(entry) && !after.includes(entry)),
-  ];
-}
-
-/** The lists that hooks which run at once each add their own entries to. */
-const SHARED_LISTS = ["writtenPaths", "governingToldPaths"] as const;
-
-/**
- * `current` with only what one hook changed between `before` and `after`. The rest of `current` is
- * another hook's, written since `before` was read.
- */
-export function withDeliveryChanges(
-  current: TerminalKnowledgeSession,
-  { before, after }: DeliveryChanges,
-): TerminalKnowledgeSession {
-  const lists = SHARED_LISTS.map(
-    (field) =>
-      [
-        field,
-        withListChanges(current[field] ?? [], before[field] ?? [], after[field] ?? []),
-      ] as const,
-  );
-  const shared = (field: string) => (SHARED_LISTS as readonly string[]).includes(field);
-  const kept = Object.entries(current).filter(
-    ([field]) => !shared(field) && (!(field in before) || field in after),
-  );
-  const changed = Object.entries(after).filter(
-    ([field, value]) =>
-      !shared(field) && !same(value, before[field as keyof TerminalKnowledgeSession]),
-  );
-  const delivered = Object.entries(current.delivered).filter(
-    ([itemId]) => !(itemId in before.delivered) || itemId in after.delivered,
-  );
-  const given = Object.entries(after.delivered).filter(
-    ([itemId, value]) => before.delivered[itemId] !== value,
-  );
-  return {
-    ...(Object.fromEntries([...kept, ...changed]) as unknown as TerminalKnowledgeSession),
-    ...Object.fromEntries(lists.filter(([, list]) => list.length > 0)),
-    deniedScopes: withListChanges(current.deniedScopes, before.deniedScopes, after.deniedScopes),
-    delivered: Object.fromEntries([...delivered, ...given]),
   };
 }
 
