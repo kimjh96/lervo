@@ -4,6 +4,10 @@ import { resolve } from "node:path";
 
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
+// `runCli` loads a command's code when it runs (ADR-1102). Loaded here, before any test starts, the
+// time that takes counts toward no test's deadline: on a loaded host it passed the first one's.
+import "../src/init-command.js";
+import "../src/upgrade-command.js";
 import type { runCli } from "../src/main.js";
 import { ensureHostTerminalRuntime } from "../src/terminal-runtime.js";
 import type { CliServiceOverrides } from "../src/types.js";
