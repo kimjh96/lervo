@@ -62,10 +62,10 @@ it("leaves a file another put at its path whole, and takes the path back", () =>
   record.close();
 });
 
-it("does not throw when its directory cannot be made", () => {
+it("throws why a record was not written, and writes the next one", () => {
   writeFileSync(join(root, "records"), "a file");
   const record = heldRecord(path);
-  expect(() => record.write({ seq: 1 })).not.toThrow();
+  expect(() => record.write({ seq: 1 })).toThrow(/EEXIST|ENOTDIR/u);
   rmSync(join(root, "records"));
   mkdirSync(join(root, "records"));
   record.write({ seq: 2 });

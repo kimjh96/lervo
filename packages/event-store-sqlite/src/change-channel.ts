@@ -65,6 +65,15 @@ export function listenEventStoreChanges(
     : listenUnix(databasePath, onPing, onUnavailable, options.mkfifo ?? MKFIFO);
 }
 
+/** Inspection reads the record itself, so a record that is not written is said by the process. */
+function warnRecordUnwritten(path: string, error: unknown): void {
+  const issue: EventStoreChannelIssue = {
+    code: "event_channel_record_unwritten",
+    detail: `The channel record ${path} could not be written: ${String(error)}.`,
+  };
+  process.emitWarning(issue.detail, { type: "EventStoreChannelWarning", code: issue.code });
+}
+
 function listenUnix(
   databasePath: string,
   onPing: () => void,
@@ -83,14 +92,23 @@ function listenUnix(
   let watchIssues: readonly EventStoreChannelIssue[] = [];
   let observed: { seq: number; at: number } | undefined;
   const ownRecord = heldRecord(subscriberRecordPath(location.records, id));
-  const record = () =>
-    ownRecord.write(
-      subscriberRecord(
-        id,
-        [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
-        observed,
-      ),
-    );
+  let recordWritten = true;
+  const record = (): void => {
+    try {
+      ownRecord.write(
+        subscriberRecord(
+          id,
+          [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
+          observed,
+        ),
+      );
+      recordWritten = true;
+    } catch (error) {
+      // The channel still wakes its process, so the loss is said once, until a record is written.
+      if (recordWritten) warnRecordUnwritten(subscriberRecordPath(location.records, id), error);
+      recordWritten = false;
+    }
+  };
   const stalled = stalledRecordPath(location.records, id);
   const observer = observationWriter((next) => {
     observed = next;

@@ -21,7 +21,8 @@ export type EventStoreChannelIssueCode =
   | "event_channel_subscriber_unreachable"
   | "event_channel_subscriber_stalled"
   | "event_channel_foreign_host"
-  | "event_channel_identity_unknown";
+  | "event_channel_identity_unknown"
+  | "event_channel_record_unwritten";
 
 export interface EventStoreChannelIssue {
   code: EventStoreChannelIssueCode;

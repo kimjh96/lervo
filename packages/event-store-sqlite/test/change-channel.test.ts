@@ -629,6 +629,40 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     expect(inspectEventStoreChannel(path)).toEqual([]);
   });
 
+  it("says once why its record is not written, until one is written again", () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    try {
+      const path = database();
+      const listener = listen(path);
+      const folder = eventStoreChannelLocation(path).records;
+      const issue = { code: "event_channel_detector_unavailable", detail: "none" } as const;
+      const unwritten = () =>
+        warn.mock.calls.map(([detail, options]) => [
+          detail,
+          (options as { code?: string } | undefined)?.code,
+        ]);
+      const block = () => {
+        rmSync(folder, { recursive: true, force: true });
+        writeFileSync(folder, "a file");
+      };
+      block();
+      listener.report([issue]);
+      listener.report([issue]);
+      expect(unwritten()).toEqual([
+        [expect.stringContaining(folder), "event_channel_record_unwritten"],
+      ]);
+      expect(listener.available()).toBe(true);
+      rmSync(folder);
+      listener.report([issue]);
+      expect(inspectEventStoreChannel(path)).toEqual([issue]);
+      block();
+      listener.report([]);
+      expect(unwritten()).toHaveLength(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("works for a database path far beyond the 104-byte socket limit", async () => {
     const path = database(8);
     expect(eventStoreChannelDirectory(path).length).toBeGreaterThan(200);

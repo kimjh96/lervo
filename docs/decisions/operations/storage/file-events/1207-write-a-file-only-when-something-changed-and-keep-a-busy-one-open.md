@@ -20,7 +20,7 @@ Three one-minute samples of the installed 0.111.12 on 2027-01-01, at load 25 to 
 1. **A file changes only when what it says changes.** A mode is set only when it differs. A record whose readers never ask when it was observed holds no time of observation. Content that stands already is not written again.
 2. **The content store looks before it writes.** `put` of `packages/cas/src/cas.ts` verifies an object that is there as it verified one it found while publishing: a damaged object, or a prefix that is no real directory, still fails the put.
 3. **The host's admission database keeps its journal file** (`journal_mode = PERSIST`). The journal is as safe as one that is deleted. An earlier release that deletes its own works beside it.
-4. **A subscriber of the wake channel holds its record open** for as long as it lives, and changes it by one write of the same length (`packages/event-store-sqlite/src/change-channel-held-record.ts`). The file is still replaced whole when it is missing, is another file, or has no room.
+4. **A subscriber of the wake channel holds its record open** for as long as it lives, and changes it by one write of the same length (`packages/event-store-sqlite/src/change-channel-held-record.ts`). The file is still replaced whole when it is missing, is another file, or has no room. A record that cannot be written is no longer passed over in silence: the process warns with `event_channel_record_unwritten` and the cause, once until a record is written again.
 5. **Files of one store that must change together change together**, at most 16 at a time (`packages/repository-knowledge/src/files-together.ts`), so that one round carries several. The manifest is still written only after all its shards.
 
 ## Alternatives

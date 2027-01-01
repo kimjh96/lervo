@@ -19,6 +19,7 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 - **A commit that races the subscription.** Prevented: the sources are armed before the first token read. → `change-token-watch.test.ts`.
 - **Coalesced pings.** Prevented: a ping carries no data, each wake reads the token, and the caller reads from its own cursor. → `change-token-watch.test.ts`.
 - **A failed or removed FIFO, or a removed run directory.** Recovered and visible: every check rebuilds the channel and catches up. While it is missing, the subscriber's record raises `event_channel_unavailable`. → `change-channel.test.ts`, `change-token-watch.test.ts`.
+- **A subscriber that cannot write its record.** Visible: inspection reads that record, so the process itself warns with `event_channel_record_unwritten`, the path and the cause, once until a record is written again. The channel still wakes it. → `change-channel.test.ts`.
 - **A writer that does not ping (an older binary).** Recovered and visible: the directory watch wakes the watch and raises `event_channel_writer_without_ping`. → `change-token-watch.test.ts`.
 - **No directory watch, or no source at all.** Visible: `event_channel_detector_unavailable` and the watch's health. → `change-token-watch.test.ts`.
 - **A symlinked, foreign-owned or group-writable run directory.** Prevented and visible: writers never write there, and `event_channel_refused` is raised. → `change-channel.test.ts`, `wake-channel-attention.test.ts`.

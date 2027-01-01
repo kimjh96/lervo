@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -23,7 +22,8 @@ const RECORD_FOLDER_MODE = 0o700;
  * replaced by one write of the same length: the host's file event service reports a file when a
  * writer closes it, so a record written every few seconds reports nothing. One write of at most a
  * few blocks is whole to a reader and to a kill. The file is replaced, whole and under another name
- * first, when it is not there yet, was removed, or no longer has room.
+ * first, when it is not there yet, was removed, or no longer has room. That other name follows from
+ * the path, which only this owner writes, so what a kill leaves there is written over.
  */
 export function heldRecord(path: string): { write(value: unknown): void; close(): void } {
   let descriptor: number | null = null;
@@ -39,10 +39,10 @@ export function heldRecord(path: string): { write(value: unknown): void; close()
   const replace = (bytes: Buffer): void => {
     release();
     mkdirSync(dirname(path), { recursive: true, mode: RECORD_FOLDER_MODE });
-    const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    const temporary = `${path}.tmp`;
     const created = openSync(
       temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
       RECORD_MODE,
     );
     try {
@@ -57,16 +57,12 @@ export function heldRecord(path: string): { write(value: unknown): void; close()
     length = bytes.byteLength;
   };
   return {
-    /** Never throws: the service's own health still reports a directory it cannot write. */
+    /** Throws what kept the record from being written; the next write starts afresh. */
     write: (value) => {
-      try {
-        const bytes = padded(`${JSON.stringify(value)}\n`);
-        if (descriptor !== null && bytes.byteLength === length && standsAtPath(descriptor))
-          writeWhole(descriptor, bytes);
-        else replace(bytes);
-      } catch {
-        // The records directory is unwritable.
-      }
+      const bytes = padded(`${JSON.stringify(value)}\n`);
+      if (descriptor !== null && bytes.byteLength === length && standsAtPath(descriptor))
+        writeWhole(descriptor, bytes);
+      else replace(bytes);
     },
     close: release,
   };
