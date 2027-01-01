@@ -11,10 +11,18 @@ import { raiseRefusals } from "./page-refusals.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Builds a page of the working tree, from its folder under the package, into a directory. */
+/**
+ * Builds a page of the working tree, from its folder under the package, into a directory. How its
+ * styles load is the app's own choice, read from the app's configuration.
+ */
 async function buildFolder(folder, directory) {
-  const { build: viteBuild } = await import("vite");
+  const { build: viteBuild, loadConfigFromFile } = await import("vite");
   const { default: react } = await import("@vitejs/plugin-react");
+  const app = await loadConfigFromFile(
+    { command: "build", mode: "production" },
+    join(root, "vite.config.ts"),
+  );
+  const { target, cssCodeSplit } = app.config.build;
   await viteBuild({
     root: join(root, folder),
     configFile: false,
@@ -35,7 +43,7 @@ async function buildFolder(folder, directory) {
         },
       ],
     },
-    build: { target: "safari16", outDir: resolve(directory), emptyOutDir: true },
+    build: { target, cssCodeSplit, outDir: resolve(directory), emptyOutDir: true },
   });
 }
 
