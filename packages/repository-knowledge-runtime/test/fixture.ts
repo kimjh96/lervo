@@ -1,7 +1,7 @@
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -286,10 +286,12 @@ async function fixtureAt(
   const options = { authorized, canonical, multipleSuites, parentResponsibility };
   const checkout = resolve(directory, "checkout");
   const kind = createHash("sha256").update(JSON.stringify(options)).digest("hex").slice(0, 16);
-  await copyPrepared(`knowledge-${rootOf.name}-${kind}`, checkout, async (prepared) =>
-    prepareCheckout(await realpath(prepared), rootOf, options),
-  );
-  // The registration of a view names both roots, so the copy gets its own.
+  await copyPrepared(`knowledge-${rootOf.name}-${kind}`, checkout, async (prepared) => {
+    const made = await realpath(prepared);
+    await prepareCheckout(made, rootOf, options);
+    // The registration of a view names both roots, so the copy gets its own.
+    await rm(knowledgeStoreViewLocation(made).registrationPath, { force: true });
+  });
   const root = await rootOf(checkout);
   // Git takes copied files for changed ones until it has looked at them again.
   await execute("git", ["-C", root, "update-index", "-q", "--refresh"]);

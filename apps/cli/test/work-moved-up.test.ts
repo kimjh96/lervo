@@ -11,6 +11,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  NOTHING_LANDED,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -136,7 +137,7 @@ describe("a result that went up to an agent above", () => {
       ledger,
       record,
       shown: [],
-      landed: { landed: new Map(), misses: new Map() },
+      landed: { landed: NOTHING_LANDED, misses: new Map() },
       message: { from: null, text: "Lervo gives you this work again." },
       nameOf: (who) => (who.kind === "agent" ? `${who.agentId}@${who.workspaceId}` : who.kind),
     });

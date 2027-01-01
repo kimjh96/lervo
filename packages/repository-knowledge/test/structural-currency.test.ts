@@ -80,18 +80,26 @@ async function inspected(
   supplementalSources: RepositorySupplementalSource[] = [],
   afterScan: () => Promise<void> = async () => undefined,
 ): Promise<{ answer: unknown; planned: boolean }> {
-  const { scan, documentFacts, preparedConcepts, generations } = await scanConfiguredKeepingFiles(
-    root,
-    {
-      supplementalSources,
-    },
-  );
+  const {
+    scan: followed,
+    documentFacts,
+    preparedConcepts,
+    generations,
+  } = await scanConfiguredKeepingFiles(root);
+  // A command that writes scans the evidence with the repository.
+  const scan =
+    supplementalSources.length === 0
+      ? followed
+      : (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan;
   await afterScan();
   const input = { repositoryRoot: root, preparedScan: scan, documentFacts };
   const whole = await outcome(
     createKnowledgeMigrationPlan(input).then(({ status, operations }) => ({
       status,
       current: operations.every(({ action }) => action === "unchanged"),
+      createdEntrypoints: operations.flatMap(({ action, path }) =>
+        action === "create" && ["README.md", "AGENTS.md"].includes(path) ? [path] : [],
+      ),
     })),
   );
   const ask = async (
@@ -111,15 +119,21 @@ async function inspected(
   return asked;
 }
 
-const waits = { answer: { status: "ready", current: false }, planned: false };
-const blocked = { answer: { status: "blocked", current: false }, planned: true };
+const waits = {
+  answer: { status: "ready", current: false, createdEntrypoints: [] },
+  planned: false,
+};
+const blocked = {
+  answer: { status: "blocked", current: false, createdEntrypoints: [] },
+  planned: true,
+};
 
 it("answers for a repository that was never written, and for a written one", async () => {
   const root = await repository();
   expect(await inspected(root)).toEqual(waits);
   await apply(root);
   expect(await inspected(root)).toEqual({
-    answer: { status: "ready", current: true },
+    answer: { status: "ready", current: true, createdEntrypoints: [] },
     planned: true,
   });
 });
@@ -156,7 +170,7 @@ it("answers from the content alone when the scan holds the host's evidence", asy
     },
   ];
   expect(await inspected(root, evidence)).toEqual({
-    answer: { status: "ready", current: true },
+    answer: { status: "ready", current: true, createdEntrypoints: [] },
     planned: true,
   });
   await edited(root);
@@ -233,10 +247,18 @@ it("asks the plan when the head of the inventory does not tell its content", asy
 it("answers for an entrypoint that the repository lacks, and asks the plan of Lervo's own", async () => {
   const root = await repository();
   await rm(resolve(root, "README.md"));
-  expect(await inspected(root)).toEqual(waits);
+  expect(await inspected(root)).toEqual({
+    answer: { ...waits.answer, createdEntrypoints: ["README.md"] },
+    planned: false,
+  });
   await apply(root);
   await edited(root);
   expect(await inspected(root)).toEqual({ ...waits, planned: true });
+  await rm(resolve(root, "AGENTS.md"));
+  expect(await inspected(root)).toEqual({
+    answer: { ...waits.answer, createdEntrypoints: ["AGENTS.md"] },
+    planned: true,
+  });
 });
 
 it("asks the plan when the document layout cannot be read", async () => {

@@ -6,6 +6,7 @@ These scopes do not reopen v0 acceptance; each follows its linked ADR and roadma
 - [Core loop](../core-loop.md): the active priority. It removes unused parts and owner approvals, joins the loop on one relation web with a plan ledger, and makes Lervo the same on every host before one release.
 - [Product outcome convergence](../product-outcome-convergence.md): truth ledger for outcomes, evidence, and gaps.
 - [CI cost and duration](../operations/ci-cost-and-duration.md): approved shared-build and release-verification redesign; local and hosted acceptance are tracked separately.
+- [Test and merge flow](../operations/test-and-merge-flow.md): planned redesign of the way from the last fix to `main`; each step is measured before the next.
 - [Release to fleet](../operations/release-to-fleet.md): fix to every host without a manual deploy; host install from the verified release, priority upgrade admission, and `lervo host upgrade --follow`.
 - [Foundation hardening](../foundation-hardening.md): completed event compatibility, causal work, resource evidence, adverse-condition proof, and enhancement handoff.
 - [Governed loop and assignment graph](../governed-loop-assignment-graph.md): completed history. [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the governed loop and the packed product-host protocol; graph, attempt, and resource projections over canonical assignments and managed evidence stay.

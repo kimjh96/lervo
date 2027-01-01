@@ -1,6 +1,7 @@
 // What a conversation's lead answered elsewhere (Lervo ADE rooms, "Mentioning across
 // conversations"): each mention delivered to it in another conversation, from the rooms' schema-15
 // records, so its own conversation can show "Ciel answered Iris in Log format". It reads only.
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
@@ -64,7 +65,7 @@ export function answersElsewhere(
     });
     if (answers.length === MAXIMUM_ROOM_ANSWERS) break;
   }
-  return answers.sort((left, right) => right.deliveredAt.localeCompare(left.deliveredAt));
+  return answers.sort((left, right) => inOneOrder(right.deliveredAt, left.deliveredAt));
 }
 
 /** `room.answers` for a conversation: its lead's answers elsewhere, or none without a lead. */

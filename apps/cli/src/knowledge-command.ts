@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { LintPreparationCache } from "@lervo/repository-knowledge";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import type { LintEvidence } from "./knowledge-lint-command.js";
 import { JUDGMENT_WORKER_FLAG } from "./resident-judgment-worker.js";
 import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -109,6 +110,8 @@ export async function runKnowledgeCommand(
   > & {
     /** "disabled" for a caller that shares its own scan and must leave the repository as it is. */
     lintPreparationCache?: LintPreparationCache;
+    /** "in_the_scan" for a caller whose plan scanned the evidence, so that both take one scan. */
+    lintEvidence?: LintEvidence;
   } = {},
 ): Promise<number> {
   const subcommand = args[0];
@@ -190,6 +193,7 @@ export async function runKnowledgeCommand(
     return (await import("./knowledge-lint-command.js")).runKnowledgeLint(args.slice(1), io, {
       insideTransaction,
       preparationCache: services.lintPreparationCache,
+      evidence: services.lintEvidence,
     });
   if (subcommand === "query")
     return (await import("./knowledge-query-command.js")).runKnowledgeQuery(args.slice(1), io);

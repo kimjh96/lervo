@@ -14,7 +14,8 @@ import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { artifactUri } from "@lervo/storage-contract";
 
-const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
+export const documentFreshnessAssessmentStatePath =
+  ".lervo/state/knowledge/document-freshness-assessments.json";
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** The records kept, one for each answered document; a file with more is not one Lervo wrote. */
 const MAXIMUM_KEPT_RECORDS = 4_096;
@@ -104,7 +105,7 @@ function wellFormedRecord(item: unknown): item is Record {
 async function keptRecords(root: string): Promise<Record[] | null> {
   let value: { schemaVersion?: unknown; records?: unknown };
   try {
-    const path = resolve(root, PATH);
+    const path = resolve(root, documentFreshnessAssessmentStatePath);
     const stat = await lstat(path);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return null;
     value = JSON.parse(await readFile(path, "utf8")) as typeof value;
@@ -242,7 +243,7 @@ export async function storeDocumentFreshnessAssessment(
     throw Object.assign(new Error("Freshness assessment capacity exceeded."), {
       code: "freshness_assessment_capacity",
     });
-  const path = resolve(root, PATH),
+  const path = resolve(root, documentFreshnessAssessmentStatePath),
     temporary = `${path}.${randomUUID()}.tmp`;
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   try {

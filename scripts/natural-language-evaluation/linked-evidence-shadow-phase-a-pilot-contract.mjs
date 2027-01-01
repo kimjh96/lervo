@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
+
 export const defaultPhaseAPilotContractPath =
   "benchmarks/search/linked-evidence-shadow-phase-a-pilot.json";
 
@@ -13,7 +15,7 @@ export function stableJson(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value !== null && typeof value === "object") {
     return `{${Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => inOneOrder(left, right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
       .join(",")}}`;
   }

@@ -20,7 +20,24 @@ export const read = (page, readMs) =>
       }
       return found;
     };
+    /**
+     * A move of the sidebar's width: how long it takes, and the width halfway, which the page never
+     * paints when it holds a frame for the whole of it. Its clock is put back before it runs on.
+     */
+    const moveOf = (sidebar) => {
+      const move = sidebar
+        .getAnimations()
+        .find(({ effect }) => effect.getKeyframes().some((frame) => "width" in frame));
+      if (move === undefined) return null;
+      const { duration } = move.effect.getTiming();
+      const { currentTime } = move;
+      move.currentTime = duration / 2;
+      const halfway = sidebar.getBoundingClientRect().width;
+      move.currentTime = currentTime;
+      return { duration, halfway };
+    };
     const seen = {};
+    let moves = false;
     while (performance.now() < readMs) {
       await new Promise((done) => requestAnimationFrame(done));
       const at = performance.now();
@@ -40,7 +57,11 @@ export const read = (page, readMs) =>
           .map((element) => ["failure", element]),
         ...[...document.querySelectorAll("main h1")].map((element) => ["heading", element]),
       ];
-      (seen.sidebar ??= []).push({ at, width, listed: sidebar.querySelector("button") !== null });
+      // Read once, in the first frame of the move, which holds it at its start.
+      const move = moves ? null : moveOf(sidebar);
+      moves ||= move !== null;
+      const listed = sidebar.querySelector("button") !== null;
+      (seen.sidebar ??= []).push({ at, width, listed, move });
       for (const [name, element] of named) {
         const fades = fadesOver(element);
         if (name === "" || fades.includes(0)) continue;
@@ -91,6 +112,39 @@ export const together = (seen, ...names) => {
       rowOf(seen, name).every(({ fades }) => fades <= 1),
       `"${name}" fades inside what fades`,
     );
+};
+/**
+ * Asserts that the sidebar folded over a motion to `folded`: halfway through it stands between, and
+ * so it does in a frame, unless the machine, while the motion ran, held one for as long as it takes.
+ */
+export const foldedOver = (seen, folded) => {
+  const places = seen.sidebar;
+  const open = places[0].width;
+  const between = (width) => width > folded && width < open - folded;
+  assert.ok(places.at(-1).width <= folded, `the sidebar stayed, ${places.at(-1).width} px wide`);
+  const start = places.findIndex(({ move }) => move !== null);
+  assert.ok(start !== -1, "the sidebar left in one frame");
+  const { duration, halfway } = places[start].move;
+  assert.ok(between(halfway), `halfway through its fold the sidebar is ${halfway} px wide`);
+  // Only a frame held while the fold runs hides it; one held later says nothing of it.
+  const ends = places[start].at + duration;
+  const held = Math.max(
+    ...places
+      .slice(start + 1)
+      .map(({ at }, index) => ({ from: places[start + index].at, at }))
+      .filter(({ from }) => from < ends)
+      .map(({ from, at }) => at - from),
+  );
+  if (held >= duration) {
+    process.stdout.write(
+      `        a frame was held for ${held.toFixed(0)} ms: the fold is judged halfway alone\n`,
+    );
+    return;
+  }
+  assert.ok(
+    places.some(({ width }) => between(width)),
+    `the sidebar never showed on its way, with frames at most ${held.toFixed(0)} ms apart`,
+  );
 };
 /** Asserts that an element slid to its new place instead of taking it in one frame. */
 export const slid = (seen, name) => {

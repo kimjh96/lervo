@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
+
 export function fail(message) {
   throw new Error(`Natural-language evaluation contract failed: ${message}`);
 }
@@ -9,7 +11,7 @@ function canonical(value) {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => inOneOrder(left, right))
         .map(([key, item]) => [key, canonical(item)]),
     );
   }

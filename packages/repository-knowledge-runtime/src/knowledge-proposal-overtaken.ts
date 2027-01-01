@@ -3,6 +3,7 @@
 // with its reason or goes on in a proposal for the newer bytes. Nothing here writes a checkout.
 import { posix } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { headerRelationsHeld, knowledgeStoreRequestId, sha256 } from "@lervo/repository-knowledge";
 import type { DocumentProposalEndReason } from "@lervo/schemas";
@@ -242,7 +243,7 @@ export async function reviewOvertakenDocumentProposals(
   );
   const due: InspectedDocumentProposal[] = [];
   for (const proposal of overtaken.sort((left, right) =>
-    left.storedAt.localeCompare(right.storedAt),
+    inOneOrder(left.storedAt, right.storedAt),
   )) {
     if (due.length === MAXIMUM_OVERTAKEN_PER_TURN) break;
     if (resting.has(proposal.path)) continue;

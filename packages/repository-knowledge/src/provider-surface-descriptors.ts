@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RepositoryDocumentRole } from "@lervo/project";
 
 export interface ProviderDocumentSurfaceDescriptor {
@@ -62,8 +63,8 @@ export function providerSurfaceRoles(
     )
     .sort((left, right) =>
       left.roleId === right.roleId
-        ? left.path.localeCompare(right.path)
-        : left.roleId.localeCompare(right.roleId),
+        ? inOneOrder(left.path, right.path)
+        : inOneOrder(left.roleId, right.roleId),
     );
 }
 

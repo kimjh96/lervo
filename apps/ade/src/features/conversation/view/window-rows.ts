@@ -35,17 +35,31 @@ export function useMemberRows(): readonly MemberRows[] {
   const earlier = useRoomStore(
     useShallow((store) => eachLane(store.members, (lane) => lane.window.hasEarlier)),
   );
+  const later = useRoomStore(
+    useShallow((store) => eachLane(store.members, (lane) => lane.window.hasLater)),
+  );
+  const heldUntil = useRoomStore(
+    useShallow((store) => eachLane(store.members, (lane) => lane.window.heldUntil)),
+  );
   const agents = useRoomStore(
     useShallow((store) => eachLane(store.members, (lane) => lane.agentId)),
   );
   return useMemo(
     () =>
-      Object.entries(items).map(([sessionId, held]) => ({
-        agentId: agents[sessionId] ?? "",
-        sessionId,
-        window: { items: held, hasEarlier: earlier[sessionId] ?? false },
-      })),
-    [items, earlier, agents],
+      Object.entries(items).map(([sessionId, held]) => {
+        const until = heldUntil[sessionId];
+        return {
+          agentId: agents[sessionId] ?? "",
+          sessionId,
+          window: {
+            items: held,
+            hasEarlier: earlier[sessionId] ?? false,
+            hasLater: later[sessionId] ?? false,
+            ...(until === undefined ? {} : { heldUntil: until }),
+          },
+        };
+      }),
+    [items, earlier, later, heldUntil, agents],
   );
 }
 

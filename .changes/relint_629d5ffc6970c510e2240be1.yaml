@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_629d5ffc6970c510e2240be1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop giving a session rules and lessons its context already holds: a long context keeps all its delivery marks, and hooks that run at once no longer undo each other's."

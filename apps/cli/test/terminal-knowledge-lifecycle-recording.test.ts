@@ -1,17 +1,26 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { PREPARATION_CACHE_DIRECTORY } from "@lervo/repository-knowledge";
+import { applyInitPlan, createInitPlan, loadDecisionTaxonomy } from "@lervo/project";
+import {
+  createDocumentRouteClassificationRequest,
+  createRepositoryLayoutMigrationPlan,
+  createDocumentRouteClassificationRecords,
+  documentRouteClassificationStatePath,
+  PREPARATION_CACHE_DIRECTORY,
+  recordDocumentRouteClassifications,
+  sha256,
+} from "@lervo/repository-knowledge";
 
 import { readRecordedKnowledgeLifecycle } from "../src/terminal-knowledge-lifecycle-cache.js";
 import { readStoppedPreparationAttention } from "../src/stopped-preparation-attention.js";
 import {
+  inspectDeclaredTurnKnowledgeGates,
   inspectTerminalRepositoryKnowledge,
   recordRepositoryKnowledgeLifecycle,
 } from "../src/terminal-knowledge-lifecycle-inspection.js";
@@ -77,7 +86,7 @@ it.each<[string, (root: string) => () => void]>([
     putBack?.();
     putBack = null;
   };
-  const input = { root, repository, supplementalSources: [] };
+  const input = { root, repository };
   await inspectTerminalRepositoryKnowledge({ ...input, keepReadings });
   expect(putBack).toBeNull();
   expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
@@ -107,9 +116,9 @@ it("records an inspection that read a file the revision leaves out", async () =>
   const root = await inspectedRepository();
   const repository = await captureTerminalRepositorySnapshot(root);
   expect(Object.keys(repository.files)).not.toContain(".vercel/notes.md");
-  const { scan } = await inspectionScan({ root, supplementalSources: [] });
+  const { scan } = await inspectionScan({ root });
   expect(scan.sources.map(({ path }) => path)).toContain(".vercel/notes.md");
-  await inspectTerminalRepositoryKnowledge({ root, repository, supplementalSources: [] });
+  await inspectTerminalRepositoryKnowledge({ root, repository });
   expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
     current: true,
   });
@@ -126,6 +135,110 @@ it("does not call a file changed that it could not look at", async () => {
     chmodSync(folder, 0o700);
   }
 });
+
+it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  await writeClaimOnMissingUnit(root);
+  const repository = await captureTerminalRepositorySnapshot(root);
+  const { revision } = repository;
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
+    "recorded",
+  );
+  const { issues } = (await readRecordedKnowledgeLifecycle({ root, repository }))!;
+  expect(await gates(root)).toEqual({ issues, inspected: false });
+});
+
+it("inspects again once a verdict on a document's place has arrived (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  const record = () => recordRepositoryKnowledgeLifecycle(root, revision, () => undefined);
+  expect(await record()).toBe("recorded");
+  const before = await gates(root);
+  expect(before.inspected).toBe(false);
+  expect(before.issues.map(({ code }) => code)).not.toContain("repository_layout_review_required");
+
+  await classifyDeferredDocument(root);
+  const repository = await captureTerminalRepositorySnapshot(root);
+  expect(repository.revision).toBe(revision);
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toMatchObject({
+    current: false,
+  });
+  const after = await gates(root);
+  expect(after.inspected).toBe(true);
+  expect(after.issues.map(({ code }) => code)).toContain("repository_layout_review_required");
+});
+
+it("records nothing that a verdict arrived during (ADR-1177)", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  let first = true;
+  const outcome = await recordRepositoryKnowledgeLifecycle(root, revision, () => {
+    if (first) writeState(root, documentRouteClassificationStatePath, "{}");
+    first = false;
+  });
+  expect(outcome).toBe("repository_changed");
+});
+
+/** The gates of a declared turn's end, and whether they were inspected for it. */
+async function gates(root: string) {
+  let inspected = false;
+  const issues = await inspectDeclaredTurnKnowledgeGates({
+    root,
+    repository: await captureTerminalRepositorySnapshot(root),
+    keepReadings: () => void (inspected = true),
+  });
+  return { issues, inspected };
+}
+
+/** Records that the first document waiting for a place belongs to a configured route. */
+async function classifyDeferredDocument(root: string): Promise<void> {
+  const taxonomy = await loadDecisionTaxonomy(root);
+  const waiting = (await createRepositoryLayoutMigrationPlan({ repositoryRoot: root }))
+    .deferredDocuments[0]!;
+  const { subject, path, contentHash } = waiting;
+  const content = readFileSync(resolve(root, path), "utf8");
+  const { request, requestDigest } = createDocumentRouteClassificationRequest({
+    taxonomy,
+    documents: [{ subject, path, contentHash, content, workspacePackage: null }],
+  });
+  const verdict = { path, contentHash, outcome: "route", roleId: null, rationale: "A guide." };
+  await recordDocumentRouteClassifications({
+    files: {
+      read: () => Promise.resolve(null),
+      replace: (at, _maximumBytes, value) =>
+        Promise.resolve(writeState(root, at, JSON.stringify(value))),
+    },
+    records: createDocumentRouteClassificationRecords({
+      ...{ request, requestDigest, provider: "codex", responseDigest: sha256("answer") },
+      verdicts: [{ ...verdict, outcome: "route", routeId: taxonomy.routes[0]!.id }],
+      ...{ observationArtifactHash: null, classifiedAt: new Date() },
+    }),
+    liveClassificationIds: new Set(),
+  });
+}
+
+function writeState(root: string, path: string, text: string): void {
+  mkdirSync(dirname(resolve(root, path)), { recursive: true });
+  writeFileSync(resolve(root, path), text);
+}
+
+/** Stores a claim whose cited unit is nowhere in the repository. */
+async function writeClaimOnMissingUnit(root: string): Promise<void> {
+  const claimId = `claim_${"a".repeat(24)}`;
+  const statement = "Rests on an event.";
+  const folder = resolve(root, ".lervo/knowledge/claims");
+  await mkdir(folder, { recursive: true });
+  // JSON is YAML too.
+  await writeFile(
+    resolve(folder, `${claimId}.yaml`),
+    JSON.stringify({
+      ...{ schemaVersion: 1, claimId, conceptId: "concept_missing" },
+      ...{ statement, statementDigest: sha256(statement) },
+      ...{ evidenceUnitVersionIds: ["unit_version_gone"], evidenceUnitIds: ["unit_gone"] },
+      ...{ assurance: "human_reviewed", freshness: "current", reviewId: "review_cited" },
+    }),
+  );
+}
 
 async function inspectedRepository(): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lifecycle-put-back-"));
@@ -170,7 +283,6 @@ it("leaves for attention what it could not store, until a later try stores it (A
       await inspectTerminalRepositoryKnowledge({
         root,
         repository,
-        supplementalSources: [],
         keepReadings,
       });
     return told.sort();
@@ -185,6 +297,7 @@ it("leaves for attention what it could not store, until a later try stores it (A
     "document-revisions",
     "file-reads",
     "source-units",
+    "staleness-judgments",
   ];
   const folder = resolve(root, PREPARATION_CACHE_DIRECTORY);
   await mkdir(dirname(folder), { recursive: true });

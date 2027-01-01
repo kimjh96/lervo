@@ -105,6 +105,8 @@ export class SupervisionWorkerHireEffects {
         // A supervised worker joins its owner's team (ADR-0643).
         origin: "team",
         now: new Date(occurredAt),
+        // This recorder writes only this hire, under the receipt `inspectSupervisionHire` reads.
+        eventRecording: "caller_receipt",
         recordEvent: async (event) => {
           const agents = await listAgents(this.root);
           const created = agents.find((item) => item.agentId === event.payload.agentId);

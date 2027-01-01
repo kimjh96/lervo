@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_593583453d25f6a2d7e939ed"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message you sent no longer goes missing when you leave a conversation, come back, and read earlier messages."

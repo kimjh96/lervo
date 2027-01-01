@@ -31,7 +31,6 @@ import { freshnessOpenAtDeclaration } from "./terminal-freshness-turn-end.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 import { terminalDeliberationDeclarationMatches } from "./terminal-turn-observation.js";
-import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import type { CliIo } from "./types.js";
 
@@ -206,7 +205,6 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       repositoryChanged && preparedSnapshot === null
         ? await unassessedReason(root, options.observation)
         : null;
-    const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =
       repositoryChanged && preparedSnapshot !== null
         ? await assessCanonicalization({
@@ -229,7 +227,6 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       ? await inspectTerminalRepositoryKnowledgeLifecycle({
           root,
           repository,
-          supplementalSources,
           materialization: foregroundKnowledgeMaterializationSettlement({
             repositoryRoot: root,
             io,

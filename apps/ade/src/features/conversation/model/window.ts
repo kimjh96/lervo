@@ -42,6 +42,13 @@ export interface ConversationWindow {
    */
   readonly arrivedLater?: string;
   /**
+   * Until when a window that says more exists later holds all its session said, when that is past
+   * its last item: the time of the first item it did not take, or of the newest row shown as the
+   * connection that brought its items was lost. The other sessions' rows show up to there
+   * (`timelineSpan`).
+   */
+  readonly heldUntil?: number;
+  /**
    * The whole text of each item streamed text grew, by item ID. It stands beside `items`, which
    * stay the same while an agent writes, so what is worked out from the rows (their order, their
    * speakers, the list's layout) waits for a row to arrive or change, whatever the window holds
@@ -102,7 +109,13 @@ export function settled(window: ConversationWindow): ConversationWindow {
   return { ...rows, items };
 }
 
-type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean };
+type Page = {
+  items: readonly ConversationItem[];
+  hasEarlier: boolean;
+  hasLater: boolean;
+  /** Given by a page that holds all its session said until it was landed (`page-reader.ts`). */
+  throughSequence?: number | undefined;
+};
 
 /**
  * Applies a `conversation.page`. The newest page replaces the window. A page before or after an
@@ -179,10 +192,24 @@ function afterPage(
 
 /**
  * Marks that the window's session is being attached to again, until `applyLatest`. An empty window
- * has no row a new item could wrongly follow, and one with more later joins none anyway.
+ * has no row a new item could wrongly follow, and one with more later joins none anyway. One that
+ * is marked already keeps until when it held all: it heard nothing since.
  */
-export function applyAttaching(window: ConversationWindow): ConversationWindow {
-  return window.items.length === 0 || window.hasLater ? window : { ...window, attaching: true };
+export function applyAttaching(
+  window: ConversationWindow,
+  /**
+   * When the newest row the conversation shows was said, if the window heard its session until the
+   * connection was lost. One that fell behind on a connection that went on held less than that.
+   */
+  shownUntil?: number,
+): ConversationWindow {
+  if (window.items.length === 0 || window.hasLater || window.attaching === true) return window;
+  const { heldUntil: _before, ...rest } = window;
+  return {
+    ...rest,
+    attaching: true,
+    ...(shownUntil === undefined ? {} : { heldUntil: shownUntil }),
+  };
 }
 
 /**
@@ -239,6 +266,35 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
 }
 
 /**
+ * Applies the newest page for whoever reads the window. A person at the live end follows it, so when
+ * the session said more than a page meanwhile the window starts anew at that page. One who stands
+ * away from it keeps the rows they read, and the window says that more exists later (`applyLatest`).
+ * The lead's window and every joined agent's take the same one of the two: with one at its old end
+ * and another at its newest page, the conversation has no time it could show whole (Orin,
+ * pli_2fe1f9e7).
+ */
+export function followLatest(window: ConversationWindow, page: Page): ConversationWindow {
+  const last = window.items.at(-1);
+  const follows = window.readBack !== true && (!window.hasLater || window.attaching === true);
+  const reached =
+    last === undefined ||
+    page.items.length === 0 ||
+    page.items.some(({ itemId }) => itemId === last.itemId);
+  if (!follows || reached) return applyLatest(window, page);
+  const { moves, arrivedLater } = window;
+  const newest = applyPage(
+    moves === undefined ? emptyWindow : { ...emptyWindow, moves },
+    page,
+    "latest",
+  );
+  // A page that names its sequence holds what was heard, or starts past it. Any other can have been
+  // read before an item that was heard meanwhile.
+  const whole = page.throughSequence !== undefined || arrivedLater === undefined;
+  if (whole || page.items.some(({ itemId }) => itemId === arrivedLater)) return newest;
+  return { ...newest, hasLater: true, arrivedLater };
+}
+
+/**
  * Applies `conversation.appended`. A known item is replaced, which is how a streaming item
  * completes; a new item takes its place at the live end (`atLiveEnd`).
  */
@@ -288,7 +344,8 @@ function atLiveEnd(
   const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
   if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };
   const joined = [...items, ...fresh.slice(0, room)];
-  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
+  const heldUntil = (fresh[room] ?? newest).createdAtMs;
+  return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId, heldUntil };
 }
 
 /**

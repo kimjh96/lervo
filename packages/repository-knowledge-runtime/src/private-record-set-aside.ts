@@ -1,6 +1,8 @@
 import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 /**
  * Private records that were there and did not read, each kept whole here until `RETENTION_MS`
  * passes. The file name says which record it was, by its path from the knowledge state directory,
@@ -56,7 +58,7 @@ export async function readSetAsidePrivateRecords(
         },
       ];
     })
-    .sort((left, right) => left.at.localeCompare(right.at));
+    .sort((left, right) => inOneOrder(left.at, right.at));
 }
 
 /** Removes what the retention has passed. A directory someone put there stays. */

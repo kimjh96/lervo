@@ -12,6 +12,7 @@ import {
   upsertRepositoryKnowledgeScanSource,
 } from "../src/index.js";
 import { observeRepositoryDocumentStaleness } from "../src/document-staleness-state.js";
+import { sha256 } from "../src/integrity.js";
 import { compareScanPaths } from "../src/scan-priority.js";
 import { scanRetentionDigest } from "../src/scan-retention.js";
 import { readObservedSourceText } from "../src/scanner-file-source.js";
@@ -290,7 +291,7 @@ describe("observe every source and budget only retained content", () => {
         mode: "evaluate_and_record",
         retentionDigest,
         coverage: "complete",
-        documents: [],
+        documents: [{ path: "docs/a.md", facts: { textHash: sha256("a"), references: [] } }],
         normalizationRecords: [],
         ignored: () => false,
         topLevel: () => true,

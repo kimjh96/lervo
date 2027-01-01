@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type {
   DocumentFreshnessCandidateV1,
   DocumentFreshnessDebt,
@@ -95,8 +97,8 @@ export function projectDocumentFreshnessDebt(input: {
   for (const [findingDigest, group] of byFinding) {
     const ordered = [...group].sort((left, right) =>
       left.createdAt === right.createdAt
-        ? left.candidateId.localeCompare(right.candidateId)
-        : left.createdAt.localeCompare(right.createdAt),
+        ? inOneOrder(left.candidateId, right.candidateId)
+        : inOneOrder(left.createdAt, right.createdAt),
     );
     const latest = ordered.at(-1)!;
     const prior = previous.get(findingDigest);
@@ -129,8 +131,8 @@ export function projectDocumentFreshnessDebt(input: {
   return debts
     .sort((left, right) =>
       left.since === right.since
-        ? left.documentPath.localeCompare(right.documentPath)
-        : left.since.localeCompare(right.since),
+        ? inOneOrder(left.documentPath, right.documentPath)
+        : inOneOrder(left.since, right.since),
     )
     .slice(0, MAXIMUM_DEBT_ENTRIES);
 }

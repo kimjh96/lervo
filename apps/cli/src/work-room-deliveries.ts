@@ -2,6 +2,7 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   callMadeAt,
+  bringsNewResult,
   knownToCalledTurn,
   partyKey,
   pendingWorkCalls,
@@ -249,9 +250,11 @@ export class WorkDeliveries {
     const digest = await meter.part("sessions", () => known.sessionDigest(sessionId));
     if (digest === null) return "no_digest";
     // The turn knows its agent's own change, and is told of one to the record it is for beside its
-    // rules (terminal-work-change.ts): their calls wait for the turn to end.
+    // rules (terminal-work-change.ts): their calls wait for the turn to end. That line names no
+    // result under the record, so a call that brings one is offered (pli_7c7f2b7e).
     if (knownToCalledTurn(at.ledger, at.call)) return "own_change";
-    if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return "own_record";
+    const own = at.ledger.sessions.get(digest)?.itemId === at.call.itemId;
+    if (own && !bringsNewResult(at.ledger, at.call.itemId)) return "own_record";
     try {
       const offered = await meter.part("offers", () => before.of(digest));
       if (offered.has(at.call)) return "kept";

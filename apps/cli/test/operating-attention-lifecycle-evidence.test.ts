@@ -94,16 +94,16 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
   it("reads the lifecycle recorded for its revision without traversing the event log", async () => {
     const root = await repository();
 
-    // No entry yet: a complete inspection reads the execution events and records its result.
+    // No entry yet: a complete inspection records its result. Nothing cites an execution event, so
+    // none is read (ADR-1177).
     const first = await inspectOperatingAttention({ repositoryRoot: root });
     expect(first.coverage.knowledgeLifecycle).toBe("complete");
-    expect(collected).toHaveBeenCalledTimes(1);
+    expect(collected).not.toHaveBeenCalled();
 
-    // Every hook appends execution events, so their digest never matches again. The recorded
-    // entry for this revision is read as recorded, and the event log is not traversed.
+    // The recorded entry for this revision is read as recorded.
     const second = await inspectOperatingAttention({ repositoryRoot: root });
     expect(second.coverage.knowledgeLifecycle).toBe("cached");
-    expect(collected).toHaveBeenCalledTimes(1);
+    expect(collected).not.toHaveBeenCalled();
 
     // A changed file moves the revision. The earlier record is shown as earlier, with its time,
     // and nothing is inspected again here (ADR-0923).
@@ -112,7 +112,7 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
     expect(third.coverage.knowledgeLifecycle).toBe("earlier");
     expect(third.status).not.toBe("current");
     expect(third.limitations.join("\n")).toMatch(/were recorded at \d{4}-\d{2}-\d{2}T/u);
-    expect(collected).toHaveBeenCalledTimes(1);
+    expect(collected).not.toHaveBeenCalled();
   }, 60_000);
 
   it("shows a linked worktree the repository's record instead of inspecting it", async () => {

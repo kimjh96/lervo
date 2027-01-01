@@ -1,6 +1,6 @@
 import type { ConceptRegistryReading } from "./concept-registry-reading.js";
 import { lintConceptPublication } from "./concept-publication-lint.js";
-import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { analyzeRepositoryKnowledgeImpact, type EvidenceOutsideScan } from "./impact.js";
 import { heldScanUnits } from "./scan-unit-lookup.js";
 import {
   loadStoredClaims,
@@ -167,10 +167,12 @@ export async function lintStoredKnowledge(input: {
   /** Whether a generation materializes the snapshot of this scan. */
   materialized: boolean;
   issues: KnowledgeLintIssue[];
+  /** Asked for what a claim or a relation cites and the scan does not hold. */
+  evidence: EvidenceOutsideScan | undefined;
   /** The concept registry as the caller just read it; without it every file is read here. */
   preparedConcepts: ConceptRegistryReading | undefined;
 }): Promise<number> {
-  const { root, scan, materialized, issues } = input;
+  const { root, scan, materialized, issues, evidence } = input;
   const concepts = input.preparedConcepts?.concepts ?? (await loadStoredConcepts(root));
   const { versionIds: currentUnitVersions } = heldScanUnits(scan, {
     versionIds: new Set(concepts.flatMap(({ value }) => value?.sourceUnitVersionIds ?? [])),
@@ -180,7 +182,11 @@ export async function lintStoredKnowledge(input: {
   const relations = await loadStoredRelations(root);
   const impact =
     claims.every((item) => item.value !== null) && relations.every((item) => item.value !== null)
-      ? await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan })
+      ? await analyzeRepositoryKnowledgeImpact({
+          repositoryRoot: root,
+          scan,
+          ...(evidence === undefined ? {} : { evidence }),
+        })
       : null;
   const impactBySubject = new Map(
     impact?.items.map((item) => [`${item.subjectKind}:${item.subjectId}`, item]),

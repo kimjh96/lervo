@@ -8,7 +8,7 @@ import type {
   DocumentRouteDeferralResolution,
 } from "@lervo/repository-knowledge";
 
-import { CommandFailure } from "./command-error-output.js";
+import { capture, capturedFailure, record, type CapturedCommand } from "./captured-command.js";
 import { layoutDeferrals } from "./upgrade-deferred-documents.js";
 import { heldUpgradeKnowledgeReason } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
@@ -16,7 +16,7 @@ import { upgradeLayoutFindings } from "./upgrade-layout-findings.js";
 import { repositoryWritesOf } from "./upgrade-knowledge-ignored.js";
 import { runKnowledgeCommand } from "./knowledge-command.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
-import type { CliIo, CliServices } from "./types.js";
+import type { CliServices } from "./types.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
 
 const maximumReportedBlockers = 64;
@@ -86,52 +86,6 @@ export interface WorkforceStage {
     staleAgentCount: number;
     staleAssignmentCount: number;
   }>;
-}
-
-interface CapturedCommand {
-  code: number;
-  value: Record<string, unknown> | null;
-  error: string;
-}
-
-async function capture(run: (io: CliIo) => Promise<number>, cwd: string): Promise<CapturedCommand> {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await run({
-    cwd,
-    stdout: (message) => stdout.push(message),
-    stderr: (message) => stderr.push(message),
-  });
-  const text = stdout.join("").trim();
-  let value: Record<string, unknown> | null = null;
-  if (text !== "") {
-    try {
-      value = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      return {
-        code: 1,
-        value: null,
-        error: stderr.join("").trim() || "The command returned invalid JSON.",
-      };
-    }
-  }
-  return { code, value, error: stderr.join("").trim() };
-}
-
-/** Keeps a captured command's error code, such as a materialization marker refusal. */
-function capturedFailure(result: CapturedCommand, fallback: string): Error {
-  const envelope = record(result.value?.error);
-  const message =
-    (typeof envelope?.message === "string" ? envelope.message : null) ?? (result.error || fallback);
-  return typeof envelope?.code === "string"
-    ? new CommandFailure(envelope.code, message)
-    : new Error(message);
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function blocker(value: unknown): UpgradeStageBlocker | null {
@@ -383,13 +337,14 @@ export async function applyKnowledgeStage(
  * Pre-existing repository content errors stay visible in the receipt and never stop the
  * independent Node, event-writer, and service stages (ordered-stage convergence). Only a lint
  * command that could not produce a report stops the apply. It keeps no readings: the repository
- * may be held (ADR-0561), and this command already shares one scan (ADR-0582).
+ * may be held (ADR-0561). The plans' scan holds the evidence, so one scan serves both (ADR-0582).
  */
 export async function lintKnowledge(root: string): Promise<{ valid: boolean; issueCount: number }> {
   const result = await capture(
     (io) =>
       runKnowledgeCommand(["lint", "--root", root, "--json"], io, {
         lintPreparationCache: "disabled",
+        lintEvidence: "in_the_scan",
       }),
     root,
   );

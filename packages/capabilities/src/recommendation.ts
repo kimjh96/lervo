@@ -1,10 +1,12 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { capabilityRoot, compareCapabilityVersions, discoverCapabilityRoot } from "./resolution.js";
 import type { CapabilityRecommendation, DiscoveredCapability } from "./types.js";
 
 function normalized(value: string): string {
   return value
     .normalize("NFKC")
-    .toLocaleLowerCase()
+    .toLowerCase()
     .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
@@ -101,7 +103,7 @@ export async function recommendCapabilities(input: {
   return [...byId.values()]
     .sort(
       (left, right) =>
-        right.score - left.score || left.capabilityId.localeCompare(right.capabilityId),
+        right.score - left.score || inOneOrder(left.capabilityId, right.capabilityId),
     )
     .slice(0, Math.min(input.maximum ?? 8, 8));
 }

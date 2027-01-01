@@ -10,6 +10,7 @@ import { UnknownNotice } from "../UnknownNotice";
 import { Notice } from "../Notice";
 import { noticeSentenceOf } from "../notice-sentences";
 import { UNSURE_MESSAGE } from "../../model/notices-over";
+import { rowOf } from "../../model/row-names";
 import { UnsureMessage } from "../UnsureMessage";
 import { startedMessages } from "../started-messages";
 import { StartedLine } from "../StartedLine";
@@ -46,7 +47,7 @@ export function LervoNoticeLine({
   if (item.code === UNSURE_MESSAGE)
     return (
       <UnsureMessage
-        line={item.itemId}
+        line={rowOf(item)}
         text={String(item.parameters.text ?? "")}
         message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
       />
@@ -57,7 +58,7 @@ export function LervoNoticeLine({
   if (sentence === undefined)
     return (
       <UnknownNotice
-        line={item.itemId}
+        line={rowOf(item)}
         code={item.code}
         sentence={noticeSentence(item.parameters)}
       />

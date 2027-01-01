@@ -1,7 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { lintRepositoryKnowledge, type LintPreparationCache } from "@lervo/repository-knowledge";
+import {
+  EvidenceWhenCited,
+  lintRepositoryKnowledge,
+  type LintPreparationCache,
+} from "@lervo/repository-knowledge";
 import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -11,6 +15,12 @@ import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
+/**
+ * Where a lint reads the execution evidence: apart from its scan, once a citation asks for it, or
+ * in its scan, for a caller whose plan already scanned the same with the evidence (ADR-1177).
+ */
+export type LintEvidence = "when_cited" | "in_the_scan";
+
 /** `lervo knowledge lint`. */
 export async function runKnowledgeLint(
   args: string[],
@@ -19,6 +29,8 @@ export async function runKnowledgeLint(
     /** Whether an open knowledge transaction runs this lint to verify itself. */
     insideTransaction: boolean;
     preparationCache: LintPreparationCache | undefined;
+    /** Defaults to `when_cited`. */
+    evidence: LintEvidence | undefined;
   },
 ): Promise<number> {
   let json = false;
@@ -31,11 +43,16 @@ export async function runKnowledgeLint(
     });
     json = parsed.values.json === true;
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
-    const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
     // The suite that verifies an effect reads the repository as that open transaction left it.
     const enclosing = options.insideTransaction ? enclosingKnowledgeTransaction() : null;
     const linted = await lintRepositoryKnowledge(repositoryRoot, {
-      supplementalSources,
+      ...(options.evidence === "in_the_scan"
+        ? { supplementalSources: await collectLocalKnowledgeSources(repositoryRoot) }
+        : {
+            evidence: new EvidenceWhenCited(repositoryRoot, () =>
+              collectLocalKnowledgeSources(repositoryRoot),
+            ),
+          }),
       // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
       ...(enclosing === null
         ? { preparationCache: options.preparationCache ?? "reuse" }

@@ -13,9 +13,11 @@ export interface LatestFailure {
 /** The failure the jump shows: none once the window ends at another item or at the live end. */
 export function shownLatestFailure(
   failure: LatestFailure | null,
-  window: ConversationWindow,
+  window: ConversationWindow | undefined,
 ): LatestFailure | null {
-  return failure !== null && window.hasLater && window.items.at(-1)?.itemId === failure.after
+  return failure !== null &&
+    window?.hasLater === true &&
+    window.items.at(-1)?.itemId === failure.after
     ? failure
     : null;
 }

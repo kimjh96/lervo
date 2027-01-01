@@ -1,3 +1,4 @@
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import { qualify } from "./context-quality-performance-report.mjs";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -27,7 +28,7 @@ async function buildHash() {
       if (error.code !== "ENOENT") throw error;
     }
   }
-  return hash(JSON.stringify(entries.sort((a, b) => a[0].localeCompare(b[0]))));
+  return hash(JSON.stringify(entries.sort((a, b) => inOneOrder(a[0], b[0]))));
 }
 
 function hostObservation() {

@@ -1,4 +1,5 @@
 import type { SupervisedGoalCompletionV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ArtifactStore } from "@lervo/storage-contract";
 import { isSupervisedAssignmentAccepted, operatingContractHash } from "@lervo/work-controller";
 import type { SupervisionTaskSource } from "./supervision-task-source.js";
@@ -20,7 +21,7 @@ export async function assertCanonicalGoalCompletionBasis(input: {
       assignmentRevision: item.revision,
       reviewEventId: item.review?.eventId,
     }))
-    .sort((a, b) => a.assignmentId.localeCompare(b.assignmentId));
+    .sort((a, b) => inOneOrder(a.assignmentId, b.assignmentId));
   if (
     goal.status !== "active" ||
     goal.workstreamId !== effect.workstreamId ||
@@ -34,7 +35,7 @@ export async function assertCanonicalGoalCompletionBasis(input: {
     !observed.assignments.every(isSupervisedAssignmentAccepted) ||
     operatingContractHash(reviews) !==
       operatingContractHash(
-        [...effect.assignmentReviews].sort((a, b) => a.assignmentId.localeCompare(b.assignmentId)),
+        [...effect.assignmentReviews].sort((a, b) => inOneOrder(a.assignmentId, b.assignmentId)),
       )
   )
     throw new Error("The goal completion has unresolved or changed canonical acceptance.");

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c4374c1a231117d3ed90e8a0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "One reserved turn settles stale documents one after another while its provider calls last, instead of stopping after the first."

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -88,7 +89,7 @@ async function pruneEpochs(directory: string, keep: string, now: number): Promis
     (left, right) =>
       Number(left.name === keep) - Number(right.name === keep) ||
       left.modifiedAt - right.modifiedAt ||
-      left.name.localeCompare(right.name),
+      inOneOrder(left.name, right.name),
   );
   for (const entry of epochs.slice(0, Math.max(0, epochs.length - MAXIMUM_EPOCHS)))
     await rm(resolve(directory, entry.name), { force: true });

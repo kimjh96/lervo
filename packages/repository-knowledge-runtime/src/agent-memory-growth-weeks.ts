@@ -3,6 +3,8 @@
  * are judged on them. Nothing here reads or writes; `agent-memory-growth` keeps the weeks in
  * `growth.json` and acts on the judgment.
  */
+import { inOneOrder } from "@lervo/name-order-contract";
+
 export const GROWING_WEEKS = 4;
 /** The weeks a growing run is judged on: the run, and the week before it. */
 const RUN = GROWING_WEEKS + 1;
@@ -79,7 +81,7 @@ export function levelIn({ weeks, peak }: WeekHistory, week: string): boolean {
  */
 export function withWeek(history: WeekHistory, size: WeekSize): WeekHistory {
   const all = [...history.weeks.filter((week) => week.week !== size.week), size].sort(
-    (left, right) => left.week.localeCompare(right.week),
+    (left, right) => inOneOrder(left.week, right.week),
   );
   return {
     weeks: all.slice(-WEEKS_KEPT),

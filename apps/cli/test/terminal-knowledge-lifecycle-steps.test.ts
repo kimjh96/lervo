@@ -48,7 +48,6 @@ async function repository(): Promise<string> {
 async function structuralCodes(root: string): Promise<string[]> {
   const { issues } = await inspectStructuralLifecycle({
     root,
-    supplementalSources: [],
     preparedScan: undefined,
     documentFacts: undefined,
   });
@@ -58,7 +57,6 @@ async function structuralCodes(root: string): Promise<string[]> {
 async function validationCodes(root: string): Promise<string[]> {
   const { issues } = await inspectValidationLifecycle({
     root,
-    supplementalSources: [],
     preparedScan: undefined,
     stalenessGit: undefined,
     documentFacts: undefined,
@@ -99,7 +97,11 @@ it("gives the facts and one set of derivations to each plan that reads documents
     ...layout,
     status: "current",
   });
-  vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status: "ready", current: true });
+  vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
+    status: "ready",
+    current: true,
+    createdEntrypoints: [],
+  });
   const documentFacts = () => null;
   const preparedConcepts = { concepts: [], contentHashes: new Map<string, string>() };
   const generations = {
@@ -111,7 +113,6 @@ it("gives the facts and one set of derivations to each plan that reads documents
   };
   await inspectStructuralLifecycle({
     root,
-    supplementalSources: [],
     preparedScan: undefined,
     documentFacts,
     preparedConcepts,
@@ -156,10 +157,13 @@ it("names the status of structural knowledge that is not current, and asks no br
       ...layout,
       status: "current",
     });
-    vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status, current: false });
+    vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
+      status,
+      current: false,
+      createdEntrypoints: [],
+    });
     const { issues } = await inspectStructuralLifecycle({
       root,
-      supplementalSources: [],
       preparedScan: undefined,
       documentFacts: undefined,
     });

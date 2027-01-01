@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
-Amended by: [ADR-1070](1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a finding that asks nothing gives its slot to the next one, and an edit of a linked file no longer rejects a proposal)
+Amended by: [ADR-1070](1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a finding that asks nothing gives its slot to the next one, and an edit of a linked file no longer rejects a proposal), [ADR-1184](answers/1184-settle-stale-documents-one-after-another-while-a-turn-has-calls.md) (decision 4: the turn goes on to the next finding while it has calls)
 Amends: [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (a paged finding may not make all its calls in one turn), [ADR-0978](../../maintenance/admission/0978-let-convergence-finish-one-batch-in-a-turn.md) (only convergence has a bound of its own), [ADR-0881](../../maintenance/admission/0881-give-owner-turn-work-its-own-provider-call.md) (document upkeep shares a quantum of one call), [ADR-0493](../../maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call)
 Related: [ADR-0909](0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md), [ADR-0982](../../maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_fb0aba18`, `pli_0b265ef6`
 
@@ -68,7 +68,7 @@ Each call still needs host admission, so one background call runs at a time whil
 - One turn asks and reviews a finding of four pages with eight calls, and spends the shared call.
 - With one call a turn and a changed source that moves between turns, the finding does not settle. With the bound it does. A linked document that moves no longer matters (ADR-1070).
 - The turn leaves the review for later when it must give way, says why when the calls run out inside the review, and makes no review call when the day's budget cannot pay one.
-- It admits one finding though calls are left and another finding waits.
+- It goes on to the next finding while calls are left ([ADR-1184](answers/1184-settle-stale-documents-one-after-another-while-a-turn-has-calls.md)).
 - It makes no call once the shared one is spent.
 - A turn that dies after three or six calls leaves their tokens stored, and the finding still settles with eight calls.
 - A turn told to stop before a call or inside one rejects nothing. The finding settles later, and a call cut short is charged.

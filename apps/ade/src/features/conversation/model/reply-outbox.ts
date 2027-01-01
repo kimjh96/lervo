@@ -46,11 +46,6 @@ export interface OutboxClock {
 
 const CLOCK: OutboxClock = { now: Date.now, after: (run, ms) => void setTimeout(run, ms) };
 
-/**
- * The longest a sent reply's row waits for the session's copy. The copy comes with the answer; a
- * joined agent's comes once the room follows its session.
- */
-const LANDS_WITHIN_MS = 30_000;
 /** The rows the session's copies keep standing in, newest last. */
 const MAX_ROWS = 64;
 
@@ -184,6 +179,7 @@ export class ReplyOutbox {
           stage: "waiting",
           cause: null,
           landed: false,
+          reachedAtMs: null,
           ...known,
           sentAtMs,
         },
@@ -209,7 +205,7 @@ export class ReplyOutbox {
   /** Leaves a reply with the agents that have it. */
   letBe(key: string): void {
     if (!this.isPartly(key)) return;
-    this.finish(key);
+    this.change(key, { stage: "sent" });
     this.keepNow();
   }
 
@@ -304,20 +300,22 @@ export class ReplyOutbox {
    * Settles the reply on its way. One whose copy arrived reached its agent, whatever the answer was.
    * One that no agent has comes back, and brings those behind it, so the person's words keep their
    * order. One that some of its agents have stays where they have it, to go to the others.
+   *
+   * The row of one its agents have stands until the session's copy takes it, however late that
+   * comes: a joined agent's comes only once the room follows its session.
    */
   private settle(key: string, cause: ReturnCause | null): void {
     const { replies, returned } = this.store.getState();
     const reply = replies.find((candidate) => candidate.key === key);
     if (reply === undefined) return;
     const has = holders(reply);
+    // One asked after went before the app ended, so its press is the nearest time known.
+    const reachedAtMs = reply.held ? reply.sentAtMs : this.clock.now();
     if (cause === null || reachedAll(reply)) {
-      this.finish(key);
+      this.change(key, { stage: "sent", reachedAtMs });
     } else {
       const partly = has.length > 0;
-      if (partly) {
-        this.change(key, { stage: "partly", has, cause });
-        this.clock.after(() => this.change(key, { landed: true }), LANDS_WITHIN_MS);
-      }
+      if (partly) this.change(key, { stage: "partly", has, cause, reachedAtMs });
       const back = replies.filter((other) =>
         other === reply ? !partly : comesBack(other, partly),
       );
@@ -333,20 +331,9 @@ export class ReplyOutbox {
     this.keep();
   }
 
-  /** The reply is done with, and its row waits for the session's copy a while longer. */
-  private finish(key: string): void {
-    this.change(key, { stage: "sent" });
-    this.clock.after(() => this.forget(key), LANDS_WITHIN_MS);
-  }
-
   private isPartly(key: string): boolean {
     const { replies } = this.store.getState();
     return replies.some((reply) => reply.key === key && reply.stage === "partly");
-  }
-
-  private forget(key: string): void {
-    if (!this.store.getState().replies.some((reply) => reply.key === key)) return;
-    this.set((state) => ({ replies: state.replies.filter((reply) => reply.key !== key) }));
   }
 
   private change(key: string, part: Partial<OutgoingReply>): void {

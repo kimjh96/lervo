@@ -5,6 +5,8 @@ As of: 2026-11-15
 Implementation authority: the owner confirmed this design on 2026-10-08.
 Task base: `7a5cce30966063861b2927be85d20be31f7e4627`.
 
+[ADR-1183](../../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) designs the next flow from nothing. Its order of work is [Test and merge flow](test-and-merge-flow.md); until a step there replaces a part, this page holds.
+
 ## Outcome and scope
 
 Give each revision one verification pipeline, share its build among consumers, and separate release generation from verification and consequential Git effects. Reduce repeated work while preserving full tests for code changes, exact release evidence, supported-platform consumer checks, and local verification without GitHub.
