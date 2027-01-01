@@ -66,7 +66,10 @@ jobs:
         name: Download the native files the base was built with
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$BASE_RUN" -R "$GITHUB_REPOSITORY" -n native-runtime -D "${RUNNER_TEMP}/native-runtime"
+        run: |
+          NATIVE_FILES="${RUNNER_TEMP}/native-runtime"
+          echo "NATIVE_FILES=${NATIVE_FILES}" >> "$GITHUB_ENV"
+          gh run download "$BASE_RUN" -R "$GITHUB_REPOSITORY" -n native-runtime -D "$NATIVE_FILES"
       - &node
         name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -88,9 +91,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - &build
         name: Build the workspace
-        run: |
-          node scripts/distribution/native-runtime-transfer.mjs restore "${RUNNER_TEMP}/native-runtime"
-          pnpm build
+        run: bash "${RUNNER_TEMP}/planted/build.sh"
       - name: Count
         env:
           TASK: ${{ matrix.task }}
