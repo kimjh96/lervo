@@ -2,7 +2,7 @@
 
 - Status: accepted (amended 2026-09-16)
 - Decision date: 2026-09-10
-- Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md)
+- Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md), [ADR-0404](0404-merge-divergent-repository-replicas.md) (when both replicas changed, the coordinator merges the exact peer replica instead of writing nothing)
 
 ## Context
 
