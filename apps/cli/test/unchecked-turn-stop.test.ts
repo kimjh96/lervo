@@ -15,6 +15,7 @@ import {
   UNCHECKED_TURNS,
 } from "../src/unchecked-turn-record.js";
 import { claimFixture, type ClaimFixture } from "./conversation-claim-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 let app: ClaimFixture;
@@ -235,3 +236,10 @@ it("shows a record it is not allowed to open as unreadable", async () => {
     await chmod(folder, 0o700);
   }
 }, 60_000);
+
+// pli_c3162d6f: a limit outside the table that gives tests ample ones held turns on a slow machine.
+it("takes the time a Stop's reconciliation has from the hook limits", async () => {
+  expect((await stop(false)).reason).toBeNull();
+  limitedTo({ stopReconciliation: 0 });
+  expect((await stop(false)).reason).toContain("reconciliation_deadline_exceeded");
+});

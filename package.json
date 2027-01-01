@@ -12,7 +12,7 @@
     "architecture:check": "node scripts/quality/check-package-boundaries.mjs && node scripts/quality/check-platform-boundary.mjs && node scripts/quality/check-idle-timers.mjs && node scripts/quality/check-provider-schema-hashes.mjs",
     "ade:check": "pnpm --filter @lervo/ade run check",
     "architecture:baseline": "node scripts/quality/check-platform-boundary.mjs --refresh-baseline",
-    "build": "pnpm -r --sort --workspace-concurrency=1 run build",
+    "build": "pnpm -r --sort --workspace-concurrency=4 run build",
     "check": "pnpm quality:check && pnpm evaluation:natural-language:check && pnpm release:completion:check && pnpm architecture:check && pnpm typecheck && pnpm build && pnpm test && pnpm release:metadata:check && pnpm smoke:built-cli && pnpm smoke:built-node && pnpm smoke:node-distribution && pnpm smoke:packed-cli && pnpm smoke:registry-publish && pnpm docs:check && pnpm brand:check",
     "commit:lint": "commitlint",
     "code-convention:check": "node scripts/quality/check-code-convention.mjs && node scripts/quality/check-function-length.mjs",
@@ -111,7 +111,7 @@
     "smoke:packed-cli": "node scripts/release/commands/check-packed-cli.mjs",
     "smoke:registry-publish": "node scripts/release/commands/check-registry-publish.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "node scripts/distribution/compile.mjs --project tsconfig.json"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.2",
@@ -128,6 +128,7 @@
     "npm": "11.18.0",
     "prettier": "3.9.6",
     "typescript": "^5.9.0",
+    "typescript-native": "npm:typescript@7.1.2",
     "typescript-eslint": "8.67.0",
     "verdaccio": "6.10.0",
     "vitest": "^3.2.0",

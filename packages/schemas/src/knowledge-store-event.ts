@@ -431,6 +431,22 @@ function actionCheckedPayload() {
   );
 }
 
+/**
+ * How a proposal ended that no commit applied and no session declined (ADR-1181, schema 35):
+ * the base branch holds what it asked for, its change went on in a proposal for the newer bytes,
+ * it conflicts with them, the store view returned the document to its base, a session had declined
+ * the same bytes, or the split it belonged to was undone.
+ */
+export const documentProposalEndReasons = [
+  "already_held",
+  "carried",
+  "conflicts",
+  "returned",
+  "declined_before",
+  "split_undone",
+] as const;
+export type DocumentProposalEndReason = (typeof documentProposalEndReasons)[number];
+
 export const knowledgeProposalRecordedEventPayloadSchema = payload(
   "knowledge-proposal-recorded",
   {
@@ -439,13 +455,19 @@ export const knowledgeProposalRecordedEventPayloadSchema = payload(
     documentPathDigest: sha256Schema,
     // `canonicalization` is schema 21's (`knowledgeStoreBeforeV21`).
     kind: { enum: ["freshness", "normalization", "canonicalization"] },
-    state: { enum: ["stored", "offered", "applied", "declined", "aged"] },
+    // `ended`, its reasons, and the three fields after them are schema 35's (`knowledgeStoreBeforeV35`).
+    state: { enum: ["stored", "offered", "applied", "declined", "aged", "ended"] },
     sessionDigest,
     commitSha: { type: "string", pattern: "^[a-f0-9]{40}$" },
-    reasonCode: { enum: ["out_of_scope", "incorrect", "superseded"] },
+    reasonCode: {
+      enum: ["out_of_scope", "incorrect", "superseded", ...documentProposalEndReasons],
+    },
+    baseHash: { anyOf: [sha256Schema, { type: "null" }] },
+    contentHash: { anyOf: [sha256Schema, { type: "null" }] },
+    nextProposalId: proposalId,
     occurredAt,
   },
-  ["sessionDigest", "commitSha", "reasonCode"],
+  ["sessionDigest", "commitSha", "reasonCode", "baseHash", "contentHash", "nextProposalId"],
 );
 
 export const knowledgeIntakeTurnDroppedEventPayloadSchema = payload(

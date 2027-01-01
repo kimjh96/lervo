@@ -46,7 +46,7 @@ export const required = `rule_${"1".repeat(24)}`;
 export const pathRule = `rule_${"2".repeat(24)}`;
 export const commitRule = `rule_${"3".repeat(24)}`;
 
-function ruleText(ruleId: string, title: string, fields: string, body: string): string {
+export function ruleText(ruleId: string, title: string, fields: string, body: string): string {
   return `---\nlervo:\n  durableInstruction:\n    ruleId: ${ruleId}\n${fields}---\n\n# ${title}\n\n${body}\n`;
 }
 

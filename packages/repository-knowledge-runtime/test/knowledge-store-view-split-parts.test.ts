@@ -15,7 +15,11 @@ import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js
 import { knowledgeStoreViewBase } from "../src/knowledge-store-view-base.js";
 import { withdrawUndoneSplits } from "../src/knowledge-store-view-split-parts.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
-import { isolateKnowledgeStoreState, withStore } from "./knowledge-store-checkout-fixture.js";
+import {
+  activateEventWriter,
+  isolateKnowledgeStoreState,
+  withStore,
+} from "./knowledge-store-checkout-fixture.js";
 import { git, write } from "./knowledge-store-migration-fixture.js";
 import {
   commitGuide,
@@ -25,6 +29,7 @@ import {
   harvestOnly,
   INTEGRATION_REF,
   moved,
+  proposalEnds,
   proposals,
   RECORD,
   sync,
@@ -152,6 +157,22 @@ describe("the parts of a split in the knowledge store view", () => {
     git(root, "rm", "--quiet", "docs/guide.md");
     git(root, "commit", "--quiet", "-m", "docs: remove the guide");
     expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+  });
+
+  it.each([
+    [35, 3],
+    // An older reader refuses the state, so below it such an end is unknown.
+    [34, 0],
+  ] as const)("leave their reason in the store at event schema %i", async (writer, ends) => {
+    const root = await moved();
+    await activateEventWriter(root, writer);
+    await split(root);
+    await commitGuide(root, OWN);
+    await sync(root);
+    expect(await proposedPaths(root)).toEqual([]);
+    const said = await proposalEnds(root);
+    expect(said).toHaveLength(ends);
+    for (const end of said) expect(end).toMatchObject({ reasonCode: "split_undone" });
   });
 
   it("let a new split take their paths in the turn that withdraws them", async () => {

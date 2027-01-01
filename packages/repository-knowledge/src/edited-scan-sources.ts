@@ -54,7 +54,7 @@ function codedFailure(error: unknown): boolean {
 }
 
 /** Text a scan includes and extracts as it is, not a resource or a file it only lists. */
-function ordinaryText(source: RepositorySource | null): source is RepositorySource {
+export function ordinaryText(source: RepositorySource | null): source is RepositorySource {
   return source?.status === "included" && source.reason === undefined;
 }
 
@@ -123,11 +123,7 @@ export async function replacedSources(
     signal?.throwIfAborted();
     const finished = readings?.finished(unread, stamp) ?? null;
     if (finished !== null) {
-      const { units, ...verdict } = finished;
-      replacements.push({
-        source: repositoryFileSource(unread, { ...verdict, notText: null }),
-        units,
-      });
+      replacements.push(finished);
       continue;
     }
     const { reading, stats: read } = await readRepositoryFile(absolute, unread);

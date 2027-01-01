@@ -15,6 +15,7 @@ import {
 
 import { normalizationReviewContract } from "../src/normalization-review.js";
 import {
+  lastNormalizationGeneration,
   normalizationAdmission,
   normalizationRejections,
   recordNormalizationAnswerRefusal,
@@ -325,6 +326,28 @@ it("counts verification refusals apart and bounds both counts together (ADR-0920
       },
     },
   });
+});
+
+it("calls a generation the last one only when the next rejection would park it (ADR-1200)", () => {
+  const once = REVIEWED["docs/a.md"];
+  const mixed = refuse(REVIEWED)["docs/a.md"];
+  expect(lastNormalizationGeneration(undefined, HASH_A)).toBe(false);
+  expect(lastNormalizationGeneration(once as never, HASH_A)).toBe(false);
+  expect(lastNormalizationGeneration(mixed, HASH_A)).toBe(true);
+  expect(lastNormalizationGeneration(mixed, `sha256:${"b".repeat(64)}`)).toBe(false);
+});
+
+it("hands on what the reading of dropped words found instead of a rationale (ADR-1200)", () => {
+  const decision = {
+    operationId: "op_a",
+    decision: "reject",
+    rationale: "The rewrite dropped words.",
+    checks: { meaning: false },
+    unitReviews: [],
+    reasons: ["Who made the edits is left open."],
+  };
+  const rejected = recordNormalizationRejections(stored({}), oneDocument, [decision as never]);
+  expect(rejected["docs/a.md"]).toMatchObject({ attempts: 1, reasons: decision.reasons });
 });
 
 it("forgets verification refusals under new logic and keeps what a reviewer rejected", () => {

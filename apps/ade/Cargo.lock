@@ -2012,6 +2012,7 @@ dependencies = [
  "block2",
  "fd-lock",
  "lervo-bounded-log",
+ "lervo-momentum-start",
  "lervo-scroll-frames",
  "lervo-session-protocol",
  "lervo-session-transport",
@@ -2049,6 +2050,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "lervo-momentum-start"
+version = "0.0.0"
+dependencies = [
+ "block2",
+ "lervo-webview-occlusion",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-web-kit",
 ]
 
 [[package]]
@@ -2541,6 +2556,7 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
 ]

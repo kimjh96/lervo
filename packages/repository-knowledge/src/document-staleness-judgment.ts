@@ -6,11 +6,6 @@ import {
 } from "@lervo/documents";
 import type { DocumentManifest } from "@lervo/schemas";
 
-import {
-  documentFreshnessAssessmentEndsAt,
-  documentFreshnessAssessmentMatches,
-  type DocumentFreshnessAssessmentV1,
-} from "./document-freshness-assessment.js";
 import type { GitPathRevision } from "./document-staleness-git.js";
 import type { DocumentTextFacts } from "./document-text-facts.js";
 import { sha256, stableId } from "./integrity.js";
@@ -39,15 +34,6 @@ export type StalenessJudgment =
   /** Nothing to compare: no committed version, or no connected path that a commit held. */
   | { status: "unevaluated"; reviewDueAt: null }
   | { status: "stale" | "unknown"; reviewDueAt: string | null; finding: DocumentStalenessFinding };
-
-/** What decides a judgment beside the document's own path and text. */
-export interface StalenessJudgmentScope {
-  head: string;
-  /** Names which references connect a document: what is ignored, and what the root holds. */
-  connections: string;
-  /** Names which normalization records verify which documents. */
-  normalization: string;
-}
 
 /** A document with the revision that verified it and the paths it may be connected to. */
 export interface StalenessQuestion {
@@ -135,48 +121,17 @@ function snapshot(
   return { revision, files };
 }
 
-/** A review that found a document right as it stands, and the policy that lets it answer. */
-export interface StalenessReview {
-  assessment: DocumentFreshnessAssessmentV1;
-  policyHash: string;
-}
-
-interface JudgedDocument {
+/**
+ * Judges one document against the snapshot at its verified revision. `objects` holds what `head`
+ * and that revision have at the document's path and at each of its candidates. What a review
+ * answered has its say after this.
+ */
+export function judgeDocumentStaleness(input: {
   question: StalenessQuestion;
   head: string;
   objects: ReadonlyMap<string, string | null>;
   now: Date;
-}
-
-/** Whether the review answered every reason, and nothing it read has moved since. */
-function answeredByReview(
-  { question, head, objects, now }: JudgedDocument,
-  { reasons, connectedPaths }: Pick<DocumentStalenessFinding, "reasons" | "connectedPaths">,
-  { assessment, policyHash }: StalenessReview,
-): boolean {
-  return (
-    reasons.every(
-      (reason) => reason === "connected_path_changed" || reason === "review_interval_elapsed",
-    ) &&
-    documentFreshnessAssessmentMatches({
-      assessment,
-      documentHash: question.textHash,
-      policyHash,
-      connectedPaths,
-      objects,
-      revision: head,
-      now,
-    })
-  );
-}
-
-/**
- * Judges one document against the snapshot at its verified revision. `objects` holds what `head`
- * and that revision have at the document's path and at each of its candidates.
- */
-export function judgeDocumentStaleness(
-  input: JudgedDocument & { review?: StalenessReview },
-): StalenessJudgment {
+}): StalenessJudgment {
   const { head, objects, now } = input;
   const { path, verified, candidates } = input.question;
   if (verified === null) return { status: "unevaluated", reviewDueAt: null };
@@ -205,16 +160,7 @@ export function judgeDocumentStaleness(
         : { verifiedSnapshot: snapshot(verified.revision, paths, objects) }),
     });
     const reviewDueAt = result.signals.reviewInterval.dueAt;
-    const { review } = input;
     if (result.status === "current") return { status: "current", reviewDueAt };
-    if (
-      review !== undefined &&
-      answeredByReview(input, { reasons: result.reasons, connectedPaths }, review)
-    )
-      return {
-        status: "current",
-        reviewDueAt: documentFreshnessAssessmentEndsAt(review.assessment).toISOString(),
-      };
     return {
       status: result.status,
       reviewDueAt,

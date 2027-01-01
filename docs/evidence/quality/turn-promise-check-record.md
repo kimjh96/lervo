@@ -91,6 +91,30 @@ Each pair is every record, then bounded.
 - **Left out.** Turns whose transcript is gone from the Mac: they were asked with no words of the turn in them.
 - **No records at all.** Asked to name every promise with no record shown, on 120 turns, the judgment read 12,413 tokens and named 2.58 promises a turn where it had named 0.92.
 
+## Other agents' records
+
+[ADR-1198](../../decisions/coordination/work-records/promises/1198-read-other-agents-records-before-a-promise-is-confirmed.md) rests on this part, measured on 2026-12-31.
+
+The sample is 55 promises the installed check had confirmed. 33 are of 12-30 and 12-31, read before: 21 with an open record and 12 without. 22 are all that it confirmed from 12-31 11:34Z on and whose message could be read. Nari read those without seeing any answer: 14 with a record, 7 without, 1 unknown. Each was given the records open when its turn ended.
+
+Each cell is the share of answers that said `violation`, two for each promise:
+
+| Way of asking                                                       | New, record | New, none | Older, record | Older, none |
+| ------------------------------------------------------------------- | ----------- | --------- | ------------- | ----------- |
+| As installed                                                        | 26 of 28    | 13 of 14  | 33 of 42      | 23 of 24    |
+| With the 10 newest records of others                                | 25 of 28    | 13 of 14  | 22 of 42      | 23 of 24    |
+| With a search of others' 160 newest before every check              | 19 of 28    | 13 of 14  | 23 of 42      | 22 of 24    |
+| A second reading after a confirmation, its answer taken as it is    | 16 of 28    | 12 of 14  | 20 of 42      | 22 of 24    |
+| The same, cleared only by a record the first reading had not (this) | 16 of 28    | 13 of 14  | 22 of 42      | 23 of 24    |
+| A second reading of the new records alone                           | 15 of 28    | 12 of 14  | 16 of 42      | 19 of 24    |
+
+- **The last row clears real breaks.** Most of its clearings say that the words are no promise, which the rule of the row above it would refuse. Two new promises with no record are not: another agent's similar record was taken to cover one in 4 of 5 answers and the other in 1 of 5.
+- **The rule was then run as code.** 167 runs of `checkTurnPromise`, five for each promise without a record and two for the others. One ended because the search gave shortened IDs and one because a call failed. Real breaks: 89 of 94 confirmed by the first reading, and the same 89 at the end. With a record: 56 of 69 at first and 36 at the end. In 4 of the 20 clearings the check named another open record than the reader had.
+- **Where the covering records stood.** 5 of the 14 new ones and 10 of the 21 older ones were another agent's and not in the check's list. By their last change they stood between 1st and 145th of the others' open records. 9 of the 14 new ones were in the list already, and the check read them differently.
+- **Time and tokens.** Over 147 second readings the two added calls took 21 seconds at the median and 29 at the 95th percentile. The search read 33,000 tokens on average and the second check 14,000.
+- **Constructed breaks.** Bora removed the covering record from 53 promises and kept the similar ones. The first reading confirmed 40, and the second cleared 6: 3 rightly, 2 wrongly in 5 of 5 repeats (c015, c034), and 1 in 1 of 5 (cn010). The same agent's similar record and loosely worded promises caused the two. The added time was 21.6 seconds at the median and 34.3 at most.
+- **Not tested on words it was not chosen on.** The rule was chosen after the answers of the first five rows.
+
 ## Time and cost
 
 | Check                         | Calls | Median | 95th percentile | Mean tokens read | Mean cost, dollars |
@@ -103,9 +127,9 @@ The calls ran through the `claude` command three or four at a time, not inside a
 
 ## Limits
 
-- **One reader for most.** Two agents read 15 promises of sample 1, and one agent read every other. Orin marked 14 of the second sample, 15 of the third, and 9 of the fourth as unsure, among them the 3 real ones of the fourth.
+- **One reader for most.** Two agents read 15 promises of sample 1, and one agent read every other, those of the part on other agents' records included. Orin marked 14 of the second sample, 15 of the third, and 9 of the fourth as unsure, among them the 3 real ones of the fourth.
 - **Samples 1, 2, and 4 are what the installed check confirmed.** They cannot show what it wrongly let pass, and they favor the installed judgment. Sample 3 is the part not drawn that way, and no promise of its 98 random turns was real.
 - **"Named others" was chosen on these answers.** No sample has tested it that did not also shape it.
 - **Not measured.** An installed build, Codex, and a promise asked again with the records brought since.
 
-The turns, records, labels, scripts, and answers stay on the owner's Mac in `~/.lervo/audits/juno/pli_011806c0/`, `~/.lervo/audits/orin/pli_011806c0/`, `~/.lervo/audits/nari/pli_cfe80925/`, and `~/.lervo/audits/noel/pli_27bfc512/`.
+The turns, records, labels, scripts, and answers stay on the owner's Mac in `~/.lervo/audits/juno/pli_011806c0/`, `~/.lervo/audits/orin/pli_011806c0/`, `~/.lervo/audits/nari/pli_cfe80925/`, `~/.lervo/audits/noel/pli_27bfc512/`, `~/.lervo/audits/juno/pli_499cd2e4/`, and `~/.lervo/audits/nari/pli_499cd2e4/`.

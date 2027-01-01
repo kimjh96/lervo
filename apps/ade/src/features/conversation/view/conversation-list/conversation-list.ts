@@ -117,7 +117,7 @@ interface ListView {
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
-  /** How far down the whole list lies, less than a pixel, so that it ends on a whole one (`endRest`). */
+  /** How far down the whole list lies, less than a pixel, so that what is in view stands still. */
   endRest: number;
   /** Whether and how the list shows, and what marks its scroller until then (`usePlacement`). */
   placed: Placed;
@@ -217,8 +217,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
+  const length = virtualizer.getTotalSize();
   const rest = rested.of({
-    length: virtualizer.getTotalSize(),
+    length,
     view: height,
     live,
     rows: virtualizer.getVirtualItems(),
@@ -240,10 +241,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const told = rowsInView(virtualizer, toldPlace);
   useLayoutEffect(() => {
     drawing.committed(range, mounted);
-    rested.committed(
-      rest,
-      mounted.find(({ index }) => index === range?.startIndex),
-    );
+    const first = mounted.find(({ index }) => index === range?.startIndex);
+    rested.committed({ length, rest, first, atEnd: settled && live });
     const heights = settled ? virtualizer.itemSizeCache : null;
     above.committed(heights, mounted, firstInFlow(range, OVERSCAN_ROWS));
   });

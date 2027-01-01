@@ -260,17 +260,22 @@ export function selectedSources(matcher: unknown): readonly string[] {
   }
 }
 
+/** A group of hook handlers in a provider settings file. */
+export interface SettingsHandler {
+  readonly event: string;
+  readonly matcher: unknown;
+  readonly commands: readonly string[];
+}
+
 /**
  * Each hook handler in a provider settings file, as `{ event, matcher, command }`. A file that
  * does not parse, comments and trailing commas allowed, has none: the provider ignores it.
  */
-export function settingsHandlers(
-  content: string,
-): { event: string; matcher: unknown; commands: string[] }[] {
+export function settingsHandlers(content: string): SettingsHandler[] {
   const errors: ParseError[] = [];
   const parsed = parse(content, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length > 0 || !isObject(parsed) || !isObject(parsed.hooks)) return [];
-  const handlers: { event: string; matcher: unknown; commands: string[] }[] = [];
+  const handlers: SettingsHandler[] = [];
   for (const [event, entries] of Object.entries(parsed.hooks)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {

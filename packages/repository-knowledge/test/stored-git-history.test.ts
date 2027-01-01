@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authorHistory, withAuthorHistoryReuse } from "../src/document-author-history.js";
 import { gitDocumentStalenessPort } from "../src/document-staleness-git.js";
-import { firstParentChanges } from "../src/first-parent-changes.js";
+import { firstParentChanges, rememberedFirstParentChanges } from "../src/first-parent-changes.js";
 import { observeProcessCost } from "../src/index.js";
 import { withKeptGitHistory } from "../src/lint-git-history.js";
 import { StoredAuthorHistory } from "../src/stored-author-history.js";
@@ -62,7 +62,7 @@ async function authorsOf(
   chunks: string[][],
   stored: KeyedPreparationProjection | null,
 ) {
-  const kept = new StoredAuthorHistory(root, stored);
+  const kept = new StoredAuthorHistory(root, stored, rememberedFirstParentChanges(root));
   const read = () => Promise.all(chunks.map((chunk) => authorHistory(root, chunk)));
   const histories = await withAuthorHistoryReuse(read, kept);
   return { histories, fresh: await read(), snapshot: kept.snapshot() };
@@ -71,7 +71,11 @@ async function authorsOf(
 const markdown = ["*.md"];
 
 async function revisionsOf(root: string, stored: KeyedPreparationProjection | null) {
-  const port = storedDocumentRevisions({ root, git: gitDocumentStalenessPort(root), stored });
+  const port = storedDocumentRevisions({
+    changesSince: rememberedFirstParentChanges(root),
+    git: gitDocumentStalenessPort(root),
+    stored,
+  });
   const latest = await port.git.latestPathRevisions(markdown);
   const fresh = await gitDocumentStalenessPort(root).latestPathRevisions(markdown);
   return { latest, fresh, snapshot: port.snapshot() };
@@ -94,9 +98,13 @@ describe("kept Git histories", () => {
     const revisions = await revisionsOf(root, null);
     expect(authors.snapshot).not.toBeNull();
     expect(revisions.snapshot).not.toBeNull();
-    const kept = new StoredAuthorHistory(root, authors.snapshot);
-    const port = storedDocumentRevisions({
+    const kept = new StoredAuthorHistory(
       root,
+      authors.snapshot,
+      rememberedFirstParentChanges(root),
+    );
+    const port = storedDocumentRevisions({
+      changesSince: rememberedFirstParentChanges(root),
       git: gitDocumentStalenessPort(root),
       stored: revisions.snapshot,
     });
@@ -117,7 +125,11 @@ describe("kept Git histories", () => {
     const earlier = await authorsOf(root, chunks, null);
     const revisions = await revisionsOf(root, null);
     const head = await commit(root, "a.md", "# A\n\nAgain.\n", "Another");
-    const kept = new StoredAuthorHistory(root, earlier.snapshot);
+    const kept = new StoredAuthorHistory(
+      root,
+      earlier.snapshot,
+      rememberedFirstParentChanges(root),
+    );
     expect(await kept.find(head, ["a.md"])).toBeNull();
     expect(await kept.find(head, ["b.md", "c.md"])).toEqual(earlier.fresh[1]);
     const later = await authorsOf(root, chunks, earlier.snapshot);
@@ -167,7 +179,7 @@ describe("kept Git histories", () => {
       header: { ...(authors.snapshot!.header as object), schemaVersion: 0 },
       entries: [...authors.snapshot!.entries],
     };
-    const kept = new StoredAuthorHistory(root, wrong);
+    const kept = new StoredAuthorHistory(root, wrong, rememberedFirstParentChanges(root));
     expect(await kept.find(git(root, "rev-parse", "HEAD"), ["a.md"])).toBeNull();
   });
 });

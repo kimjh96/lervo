@@ -2,7 +2,7 @@
 
 - Status: accepted (amended 2026-09-16)
 - Decision date: 2026-09-10
-- Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md)
+- Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0456](0456-hand-off-repositories-atomically-with-a-writer-lease.md), [ADR-0404](0404-merge-divergent-repository-replicas.md) (when both replicas changed, the coordinator merges the exact peer replica instead of writing nothing)
 
 ## Context
 
@@ -14,11 +14,26 @@ Native repository completion incorrectly required an unmanaged provider-terminal
 
 ### Exact working replica
 
-A replica has five exact coordinates: Git `HEAD`, symbolic branch or detached state, index tree, worktree tree, and a SHA-256 hash over those coordinates. A temporary Git index materializes the worktree tree from every tracked and non-ignored untracked path. Incomplete source such as `const a =` requires no commit, successful build, or provider acknowledgment before replication.
+A replica has five exact coordinates:
+
+- Git `HEAD`.
+- Symbolic branch or detached state.
+- Index tree.
+- Worktree tree.
+- A SHA-256 hash over those coordinates.
+
+A temporary Git index materializes the worktree tree from every tracked and non-ignored untracked path. Incomplete source such as `const a =` requires no commit, successful build, or provider acknowledgment before replication.
 
 The separate index tree preserves staged versus unstaged state. Deletions, executable modes, and symbolic-link modes remain Git tree facts. Git-ignored data—including credentials, dependency caches, build outputs, `.lervo/data`, and `.lervo/state`—retains its owners and is not copied as source.
 
-The Git adapter creates deterministic hidden commits reaching the exact worktree and index trees without changing the user's branch, index, or worktree. A Git bundle transfers objects through a peer transport. Apply verifies that the target still equals the selected common snapshot, accepts only equal history or a same-branch fast-forward, restores `HEAD`, index, worktree, untracked files, deletions, and modes, then recaptures the snapshot. Failure attempts exact rollback; unprovable rollback is a distinct terminal failure.
+The Git adapter creates deterministic hidden commits reaching the exact worktree and index trees without changing the user's branch, index, or worktree. A Git bundle transfers objects through a peer transport. Apply:
+
+1. Verifies that the target still equals the selected common snapshot.
+2. Accepts only equal history or a same-branch fast-forward.
+3. Restores `HEAD`, index, worktree, untracked files, deletions, and modes.
+4. Recaptures the snapshot.
+
+Failure attempts exact rollback; unprovable rollback is a distinct terminal failure.
 
 [ADR-0399](../sync/0399-change-driven-repository-and-conversation-work.md) moves export-commit creation from ordinary snapshot observation to bundling and explicit history-replacement recovery. It adds advisory change subscriptions while preserving the exact replica contract.
 
@@ -33,9 +48,16 @@ The coordinator stores one bounded common-snapshot hash per configured repositor
 
 The installed peer adapter uses authenticated SSH to the WSL host. The contract is transport-neutral: a future Hub artifact transport or first-party Lervo surface can replace SSH without changing snapshot or conflict semantics. Owners control repository roots, peer commands, and interval bounds. Credentials are neither embedded in coordinator state nor emitted in receipts.
 
-Every successful cycle atomically writes a rebuildable `.lervo/state/repository-replica.json` receipt on both sides with replica ID, exact common/local/peer hashes, status, and time. A repository Node explicitly configured with required replica readiness waits for a fresh receipt matching its newly captured local snapshot before native work. After a changed turn, it waits for the new common snapshot before publishing success. Stale, missing, mismatched, or divergent state fails as `repository_replica_not_ready`; it never silently runs against a known stale checkout.
+Every successful cycle atomically writes a rebuildable `.lervo/state/repository-replica.json` receipt on both sides with replica ID, exact common/local/peer hashes, status, and time.
 
-Required parity is a strict deployment option, not the installed conversation default. An always-on conversation Node normally owns its WSL repository as the single execution writer and omits `repositoryReplica`. The external Mac coordinator may continue producing recovery replicas without gating message admission or result publication; the completion event records `replicaDisposition: not_configured`. Operators enable required parity only with one effective writer, a continuously available coordinator, and an explicit divergence-resolution owner. A known divergent recovery replica remains intact for later review and never authorizes overwriting either side.
+A repository Node explicitly configured with required replica readiness waits for a fresh receipt matching its newly captured local snapshot before native work. After a changed turn, it waits for the new common snapshot before publishing success. Stale, missing, mismatched, or divergent state fails as `repository_replica_not_ready`; it never silently runs against a known stale checkout.
+
+Required parity is a strict deployment option, not the installed conversation default:
+
+- An always-on conversation Node normally owns its WSL repository as the single execution writer and omits `repositoryReplica`.
+- The external Mac coordinator may continue producing recovery replicas without gating message admission or result publication; the completion event records `replicaDisposition: not_configured`.
+- Operators enable required parity only with one effective writer, a continuously available coordinator, and an explicit divergence-resolution owner.
+- A known divergent recovery replica remains intact for later review and never authorizes overwriting either side.
 
 ### Native work completion and context
 
@@ -52,7 +74,12 @@ After verification, the Node appends a version 2 `conversation.repository_work.c
 - Exact before and after repository revisions, bounded changed paths, and total changed-path count.
 - Final workstream coordinate, knowledge disposition, replica disposition, verification status, and completion time.
 
-Null requested values mean adapter defaults, never a provider-observed answer identity. Equal repository revisions are valid only with zero changed paths, allowing diagnostics and explicitly authorized external effects to retain execution evidence without claiming repository mutation. `current` proves the complete managed knowledge lifecycle. `baseline_valid` reports pre-existing normalization debt while current repository knowledge lint remained valid; it does not claim full migration currency.
+Event values have these evidence boundaries:
+
+- Null requested values mean adapter defaults, never a provider-observed answer identity.
+- Equal repository revisions are valid only with zero changed paths, allowing diagnostics and explicitly authorized external effects to retain execution evidence without claiming repository mutation.
+- `current` proves the complete managed knowledge lifecycle.
+- `baseline_valid` reports pre-existing normalization debt while current repository knowledge lint remained valid; it does not claim full migration currency.
 
 The event excludes request text, result text, raw provider session IDs, command transcripts, diffs, credentials, and unrestricted errors. It is absent if applicable checkpoint, knowledge, replica, result-storage, or event-persistence verification fails. Without it, the native turn cannot be reported as completed.
 
@@ -64,9 +91,13 @@ The per-worker provider session remains the richest conversational context. Up t
 
 ## Consequences
 
-Local-to-Discord and Discord-to-local continuation can share exact uncommitted source while the coordinator is healthy. Concurrent independent edits produce a bounded conflict rather than last-writer-wins data loss. Offline work can resume when the peer and coordinator return, but two offline writers require explicit reconciliation. Installed conversation availability depends on that reconciliation only when an operator deliberately enables strict parity.
-
-Replica observation writes only Git tree objects; bundle creation and explicit recovery additionally write Lervo hidden refs. Coordinator state and readiness receipts are rebuildable projections. Git commits, canonical Markdown, workstream snapshots, managed conversation-work completion events, direct-terminal declarations, verification evidence, and agent-context review events retain their existing authority.
+- Local-to-Discord and Discord-to-local continuation can share exact uncommitted source while the coordinator is healthy.
+- Concurrent independent edits produce a bounded conflict rather than last-writer-wins data loss.
+- Offline work can resume when the peer and coordinator return, but two offline writers require explicit reconciliation.
+- Installed conversation availability depends on that reconciliation only when an operator deliberately enables strict parity.
+- Replica observation writes only Git tree objects; bundle creation and explicit recovery additionally write Lervo hidden refs.
+- Coordinator state and readiness receipts are rebuildable projections.
+- Git commits, canonical Markdown, workstream snapshots, managed conversation-work completion events, direct-terminal declarations, verification evidence, and agent-context review events retain their existing authority.
 
 ## References
 

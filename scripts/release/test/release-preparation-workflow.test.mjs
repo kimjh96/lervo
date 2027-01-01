@@ -17,6 +17,10 @@ async function readWorkflow() {
   return parse(await readFile(workflowPath, "utf8"));
 }
 
+/** How a run names the main check it follows, which the landing step reads (ADR-1192). */
+const FOLLOWS =
+  "(github.event.workflow_run.id || inputs.run_id) && format(' after run {0} attempt {1}', github.event.workflow_run.id || inputs.run_id, github.event.workflow_run.run_attempt || inputs.run_attempt)";
+
 describe("CLI release preparation workflow", () => {
   it("has repository and pull-request authority without registry authority", async () => {
     const workflow = await readWorkflow();
@@ -162,7 +166,7 @@ it("names a pinned run by the pull request and head its wait looks for (ADR-1003
   assert.equal(workflow.name, name);
   assert.equal(
     workflow["run-name"],
-    `${name}\${{ inputs.pull_request && format('${pinned}{0} at {1}', inputs.pull_request, inputs.head) || '' }}`,
+    `${name}\${{ inputs.pull_request && format('${pinned}{0} at {1}', inputs.pull_request, inputs.head) || ${FOLLOWS} || '' }}`,
   );
 });
 
@@ -181,6 +185,8 @@ it("admits only same-repository successful push evidence and serializes effects"
   });
   assert.match(workflow.jobs.reconcile.if, /head_repository.full_name == github.repository/u);
   assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'push'/u);
+  // The landing step's merge has a dispatched check in place of a push run (ADR-1192).
+  assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'workflow_dispatch'/u);
   const admission = workflow.jobs.reconcile.steps.find(
     ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
   );
@@ -197,12 +203,15 @@ it("starts nothing after a superseded main push run, not even the tag step (ADR-
   // reads no Code quality run.
   const evidence =
     "github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||\n" +
-    " (github.event.workflow_run.event == 'push' &&\n" +
+    " ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&\n" +
     "  github.event.workflow_run.head_branch == 'main' &&\n" +
     "  github.event.workflow_run.conclusion != 'cancelled' &&\n" +
     "  github.event.workflow_run.head_repository.full_name == github.repository))";
   assert.equal(workflow.jobs.route.if, evidence);
-  assert.equal(workflow.jobs.reconcile.if, `!cancelled() && ${evidence}`);
+  assert.equal(
+    workflow.jobs.reconcile.if,
+    `!cancelled() && (inputs.run_id == '' || needs.route.outputs.source != '') && ${evidence}`,
+  );
   // Every other job waits for these two, so none starts after a superseded run.
   for (const [name, job] of Object.entries(workflow.jobs))
     if (!["route", "reconcile"].includes(name))
@@ -246,7 +255,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   const rerun = step("Rerun the failed main check now that its release is tagged");
   assert.equal(
     rerun.if,
-    "${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
+    "${{ !cancelled() && env.RELEASE_CI_RUN_ID != '' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
   );
   assert.equal(rerun["continue-on-error"], true);
   // The rerun's end starts the main guard's `workflow_run` (ADR-1018).
@@ -271,7 +280,7 @@ it("tags a pinned release pull request's preparation before it merges (ADR-0767)
   const rerun = workflow.jobs.reconcile.steps.find(
     ({ name }) => name === "Rerun the failed main check now that its release is tagged",
   );
-  assert.match(rerun.if, /github\.event_name == 'workflow_run'/u);
+  assert.match(rerun.if, /env\.RELEASE_CI_RUN_ID != ''/u);
 });
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull
@@ -280,7 +289,7 @@ it("tags a pinned release pull request's preparation before it merges (ADR-0767)
 // conclusion answers only a query without the dispatch filter, and `ghFails` fails every completed
 // run query. Every call lands in the trace.
 async function runCandidate({
-  event = "workflow_run",
+  followsRun = true,
   contained = true,
   older = false,
   mergeable = "MERGEABLE",
@@ -370,7 +379,7 @@ esac
           UNDISPATCHED_RUN: undispatchedRun,
           GH_FAILS: String(ghFails),
           MAIN_MANIFEST: mainManifest,
-          GITHUB_EVENT_NAME: event,
+          RELEASE_CI_RUN_ID: followsRun ? "7" : "",
           GITHUB_OUTPUT: output,
           GITHUB_REPOSITORY: "owner/repo",
           RUNNER_TEMP: root,
@@ -416,7 +425,7 @@ it("keeps a newer candidate when a late check of an older main commit finishes",
 
 it("refreshes the candidate on dispatch, on a source main lacks, or on a conflict", async () => {
   for (const options of [
-    { event: "workflow_dispatch" },
+    { followsRun: false },
     { contained: false },
     { mergeable: "CONFLICTING" },
   ]) {

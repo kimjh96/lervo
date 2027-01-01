@@ -35,8 +35,23 @@ pub fn open<R: Runtime>(
         None => window.build()?,
     };
     app.state::<ScrollRecord>().watch(&window);
+    hold_ends_under_momentum(&window);
     Ok(())
 }
+
+/// Starts each of the page's momentums where the fingers left it, so a push at a scroller's end
+/// leaves it there (`lervo-momentum-start`). Where macOS does not allow it, this says so.
+#[cfg(target_os = "macos")]
+fn hold_ends_under_momentum<R: Runtime>(window: &WebviewWindow<R>) {
+    let held = crate::web_view::of(window)
+        .is_some_and(|view| lervo_momentum_start::start_where_the_fingers_left(&view));
+    if !held {
+        eprintln!("momentum_start_unset: a page pushed on at its end can leap from it");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hold_ends_under_momentum<R: Runtime>(_window: &WebviewWindow<R>) {}
 
 /// Whether this launch takes focus from the app a person is using. A person's launch does. A
 /// measured run, which a harness starts beside the person's work, shows its window without taking

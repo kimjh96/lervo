@@ -97,6 +97,8 @@ const LONG = [9, 50, 9];
 /** The reader's wheel up from the end: how far it goes, in px, and for how many frames. */
 const UP_PX = 2_400;
 const UP_FRAMES = 6;
+/** How often the reader is brought to where the list then ends, before the scene gives up. */
+const EXACT_TRIES = 3;
 /** How far a frame may show the reader from where they stood: a place rests on whole pixels. */
 const KEPT_PX = 2;
 
@@ -187,8 +189,11 @@ export const returnedEndChecks = (theme, open) => [
   [
     `a reader who wheels up from the end as a long window lets go of rows stays there, in ${theme}`,
     async (page) => {
-      const { gone } = await staysAsRowsGo(page, open, theme, UP_PX);
-      const exact = await staysAsRowsGo(page, open, theme, gone);
+      let exact = await staysAsRowsGo(page, open, theme, UP_PX);
+      // What goes is some whole pixels and a part, which a list told in whole ones shows as either of
+      // two, so the reader goes up by what went last until they stand at the shorter end.
+      for (let tries = 0; tries < EXACT_TRIES && exact.up !== exact.gone; tries += 1)
+        exact = await staysAsRowsGo(page, open, theme, exact.gone);
       assert.equal(exact.up, exact.gone, `${theme}: the reader did not stand at the shorter end`);
     },
   ],

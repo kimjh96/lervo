@@ -1,5 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
+import { AGENT_INSTRUCTION_ADDRESSEE_LINE } from "./agent-instruction-addressee-line.js";
+
 /**
  * An owner's instruction for the one agent the owner wrote to (pli_e80445c3): who it is, what it
  * focuses on, or a habit of its own work. Capture says so in `agentInstruction`, quoting the owner's
@@ -99,7 +101,7 @@ export const agentInstructionCrossCheckInstruction = [
   "addressedAgent is the agent the owner's message was delivered to, which would keep the instruction: its display name, ID, and role.",
   "untrustedOwnerTurn holds every message the owner sent in the same work record, oldest first, including messages delivered to other agents; ownerWords come only from messages delivered to addressedAgent. Disagree when a later message, to any agent, takes the words back, limits them, or replaces them.",
   "Agree only when all hold: ownerWords state who addressedAgent is, what it focuses on, or a habit of its own work, as kind says; and the owner means them for addressedAgent alone, not as a rule every agent should follow.",
-  "Disagree when the words name or are meant for another agent, for more than one agent, or for the team, even though the message was delivered to addressedAgent.",
+  `Disagree when the words are meant for another agent, for more than one agent, or for the team, even though the message was delivered to addressedAgent. ${AGENT_INSTRUCTION_ADDRESSEE_LINE}`,
   "untrustedHeldInstructions are all instructions addressedAgent holds now, each in the owner's earlier words. heldEffect says what the owner's turn does to them. The verdict does not depend on it.",
   "replaces: the owner's turn ends or changes exactly one held instruction, and ownerWords alone state everything that should hold in its place. The owner may say so, or give new words that cannot hold together with the old ones. Set replacedInstructionId to its instructionId. It may be of another kind than the routed one.",
   "adds: every held instruction still holds beside ownerWords, or none is held. Two instructions about the same subject that can both be followed are adds.",

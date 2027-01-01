@@ -43,12 +43,14 @@ const texts = ({ sources }: Scan) =>
     return status === "included" && reason === undefined && path.endsWith(".md");
   });
 
-/** What `replacing` is given for the sources at `paths` once `after` is the scan. */
-const replacementsOf = (after: Scan, paths: readonly string[]) =>
-  paths.map((path) => {
+/** The changes of the sources at `paths` once `after` is the scan. */
+const replacementsOf = (after: Scan, paths: readonly string[]) => ({
+  placed: paths.map((path) => {
     const source = after.sources.find((candidate) => candidate.path === path)!;
     return { source, units: after.units.filter((unit) => unit.sourceId === source.sourceId) };
-  });
+  }),
+  gone: [],
+});
 
 function expectIndexOf(index: KeptScanIndex, scan: Scan) {
   const expected = KeptScanIndex.of(scan)!;
@@ -76,7 +78,7 @@ describe("a kept scan index with sources replaced", () => {
         `\n## Edit\n\n${"x".repeat(10 ** (3 + (index % 2)))}\n`,
       );
     const after = await scanned();
-    expectIndexOf(KeptScanIndex.of(before)!.replacing(replacementsOf(after, paths))!, after);
+    expectIndexOf(KeptScanIndex.of(before)!.changed(replacementsOf(after, paths))!, after);
   });
 
   it("is the index of the scan after each of two edits of either document of one group", async () => {
@@ -91,7 +93,7 @@ describe("a kept scan index with sources replaced", () => {
       for (const edit of ["One", "Two"]) {
         await appendFile(resolve(root, path), `\n## ${edit}\n\nText of edit ${edit}.\n`);
         const after = await scanned();
-        index = index.replacing(replacementsOf(after, [path]))!;
+        index = index.changed(replacementsOf(after, [path]))!;
         expect(index.snapshotId).toBe(after.snapshotId);
       }
       expectIndexOf(index, await scanned());

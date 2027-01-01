@@ -6,21 +6,20 @@
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { holdOpenings } from "./held-openings.mjs";
 import { holdArrival, openedTheirSpace } from "./live-end-row-openings.mjs";
+import { scrollDrawn, settle } from "./page-settle.mjs";
+
+const LOG = '[role="log"]';
 
 /** How many agents speak in the room, and how many rows each one's page brings. */
 export const AGENTS = 3;
 const ROWS = 40;
 /** How late a part comes: on the conversation just shown, and once every row above it has landed. */
 const LATE_MS = [300, 900];
-/** How long the page is watched past the late part: past an entrance and the end of a move. */
-const WATCHED_MS = 700;
 /** How many rows the live page holds after the saved ones. */
 const ADDED = 3;
 
-/** How long the saved rows take to land whole, and a reader's scroll to come to rest. */
-export const LANDED_MS = 900;
-export const SCROLLED_MS = 300;
 /**
  * Where the reader stands as the live page lands: `up` px above the end, which is at it, a little, and
  * most of a view above it.
@@ -73,109 +72,103 @@ const pagesThatDiffer = ({ missing, changed }) => {
   };
 };
 
-/**
- * Lands `live` over the saved rows, which the reader scrolled up to `stand`, and holds the entrances
- * it brings at their start, so the machine's speed has no part in what is read. Answers how far any
- * row in view then stands from its place, how many rows above the view have yet to open, and which
- * rows stand in view before and at rest, and there again once the reader has been to the end.
- */
-const landOver = (page, theme, { saved, live }, stand) =>
-  page.evaluate(
-    async ([mode, before, after, { up = 0, under }, limits]) => {
-      const driver = globalThis.__mainArea;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      const log = () => document.querySelector('[role="log"]');
-      const inView = () => {
-        const view = log().getBoundingClientRect();
-        return [...log().querySelectorAll("[data-index]")].flatMap((row) => {
-          const { top, bottom } = row.getBoundingClientRect();
-          const name = /Row \d+/u.exec(row.textContent)?.[0];
-          return name !== undefined && bottom > view.top && top < view.bottom ? [[name, top]] : [];
-        });
-      };
-      driver.open(mode);
-      driver.bringLanes([before]);
-      await pause(limits.landed);
-      if (under !== undefined) {
-        // The first missing row comes where the first saved row that a later one follows starts now.
-        const next = before.findIndex(({ text }, at) => text !== after[at].text);
-        const name = /Row \d+\./u.exec(before[next].text)[0];
-        const row = [...log().querySelectorAll("[data-index]")].find((each) =>
-          each.textContent.includes(name),
-        );
-        const below = () => row.getBoundingClientRect().top - log().getBoundingClientRect().top;
-        log().scrollBy(0, below() - under);
-        await pause(limits.scrolled);
-        if (Math.abs(below() - under) > limits.placed)
-          throw new Error(`the row stands ${below()} px under`);
-      } else if (up > 0) {
-        log().scrollBy(0, -up);
-        await pause(limits.scrolled);
-      }
-      const first = inView();
-      // The dock floats over the list's end, so a row that starts under it is not one being read.
-      const dockTop = log().parentElement.lastElementChild.getBoundingClientRect().top;
-      driver.resumeWith(after);
-      // The rows mount within these frames, and each entrance is put back to its start.
-      const moves = new Set();
-      for (let count = 0; count < limits.frames; count += 1) {
-        await frame();
-        for (const move of log().getAnimations({ subtree: true })) moves.add(move);
-        for (const move of moves) {
-          move.pause();
-          move.currentTime = 0;
-        }
-      }
-      const held = new Map(inView());
-      const went = first.map(([name, top]) =>
-        held.has(name) ? Math.abs(held.get(name) - top) : 0,
+/** The rows in view of the list, by name, with where each one's top stands. */
+const inView = (page) =>
+  page.locator(LOG).evaluate((log) => {
+    const view = log.getBoundingClientRect();
+    return [...log.querySelectorAll("[data-index]")].flatMap((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      const name = /Row \d+/u.exec(row.textContent)?.[0];
+      return name !== undefined && bottom > view.top && top < view.bottom ? [[name, top]] : [];
+    });
+  });
+
+const namesInView = async (page) =>
+  (await inView(page)).toSorted((one, other) => one[1] - other[1]).map(([name]) => name);
+
+/** Scrolls the list by `px`, as the reader does, and waits until it and the page have come to rest. */
+async function scrollList(page, px) {
+  await page.locator(LOG).evaluate((log, by) => log.scrollBy(0, by), px);
+  await scrollDrawn(page, LOG, 0);
+  await settle(page);
+}
+
+/** Stands the reader where a scene says: `up` px above the end, or with row `name` `under` px down. */
+async function standAt(page, { up = 0, under }, name) {
+  if (under === undefined) {
+    if (up > 0) await scrollList(page, -up);
+    return;
+  }
+  const below = () =>
+    page.locator(LOG).evaluate((log, wanted) => {
+      const row = [...log.querySelectorAll("[data-index]")].find((each) =>
+        each.textContent.includes(wanted),
       );
-      const stayed = first.filter(([name]) => held.has(name)).length;
-      const { top: viewTop } = log().getBoundingClientRect();
-      const opensAbove = [...log().querySelectorAll("[data-index]:not([data-silent])")].filter(
+      return row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    }, name);
+  await scrollList(page, (await below()) - under);
+  const stands = await below();
+  assert.ok(Math.abs(stands - under) <= PLACED_PX, `the row stands ${stands} px under`);
+}
+
+/**
+ * Lands `live` over the saved rows, which the reader scrolled up to `stand`, and holds the openings
+ * it brings at their start. The saved rows and the reader's scroll come to rest first. Answers how
+ * far any row in view then stands from its place, how many rows above the view have yet to open, and
+ * which rows stand in view before and at rest, and there again once the reader has been to the end.
+ */
+async function landOver(page, theme, { saved, live }, stand) {
+  await page.evaluate(
+    ([mode, rows]) => {
+      globalThis.__mainArea.open(mode);
+      globalThis.__mainArea.bringLanes([rows]);
+    },
+    [theme, saved],
+  );
+  await settle(page);
+  // The first missing row comes where the first saved row that a later one follows starts now.
+  const next = saved.find(({ text }, at) => text !== live[at].text);
+  await standAt(page, stand, /Row \d+\./u.exec(next?.text)?.[0]);
+  const first = await inView(page);
+  await holdOpenings(page);
+  const { dockTop, opensAbove } = await page.locator(LOG).evaluate(
+    async (log, [rows, frames]) => {
+      // The dock floats over the list's end, so a row that starts under it is not one being read.
+      const { top: dockTop } = log.parentElement.lastElementChild.getBoundingClientRect();
+      globalThis.__mainArea.resumeWith(rows);
+      for (let count = 0; count < frames; count += 1)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const { top: viewTop } = log.getBoundingClientRect();
+      const unopened = [...log.querySelectorAll("[data-index]:not([data-silent])")].filter(
         (row) => {
           const { bottom, height } = row.getBoundingClientRect();
           return height === 0 && bottom < viewTop;
         },
-      ).length;
-      for (const move of moves) move.play();
-      await pause(limits.watched);
-      const names = () =>
-        inView()
-          .toSorted((one, other) => one[1] - other[1])
-          .map(([name]) => name);
-      const rested = names();
-      const fromEnd = () => log().scrollHeight - log().clientHeight - log().scrollTop;
-      const away = fromEnd();
-      log().scrollBy(0, away);
-      await pause(limits.watched);
-      log().scrollBy(0, -away);
-      await pause(limits.scrolled);
-      return {
-        went: Math.max(...went),
-        stayed,
-        opensAbove,
-        before: first.map(([name]) => name),
-        read: first.filter(([, top]) => top < dockTop).map(([name]) => name),
-        after: rested,
-        returned: names(),
-      };
+      );
+      return { dockTop, opensAbove: unopened.length };
     },
-    [
-      theme,
-      saved,
-      live,
-      stand,
-      {
-        landed: LANDED_MS,
-        scrolled: SCROLLED_MS,
-        frames: MOUNT_FRAMES,
-        watched: WATCHED_MS,
-        placed: PLACED_PX,
-      },
-    ],
+    [live, MOUNT_FRAMES],
   );
+  const held = new Map(await inView(page));
+  const stayed = first.filter(([name]) => held.has(name));
+  await page.evaluate(() => globalThis.__openings.run());
+  await settle(page);
+  const after = await namesInView(page);
+  const away = await page
+    .locator(LOG)
+    .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  await scrollList(page, away);
+  await scrollList(page, -away);
+  return {
+    went: Math.max(...stayed.map(([name, top]) => Math.abs(held.get(name) - top))),
+    stayed: stayed.length,
+    opensAbove,
+    before: first.map(([name]) => name),
+    read: first.filter(([, top]) => top < dockTop).map(([name]) => name),
+    after,
+    returned: await namesInView(page),
+  };
+}
 
 /** Whether the rows of these names follow each other, with none left out. */
 const isWhole = (names) => {
@@ -193,24 +186,26 @@ export const lane = (agent, rows) =>
     text: `Agent ${agent} names what row ${at} found. `.repeat(1 + ((at + agent) % 5)),
   }));
 
-/** Opens a conversation, brings `parts` in turn, and returns the moves its record kept. */
-const movesOf = (page, theme, parts) =>
-  page.evaluate(
-    async ([mode, calls, watched]) => {
+/** Opens a conversation, brings `parts` in turn, and returns the moves its record kept at rest. */
+async function movesOf(page, theme, parts) {
+  await page.evaluate(
+    async ([mode, calls]) => {
       const driver = globalThis.__mainArea;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       driver.open(mode);
       for (const [after, name, ...given] of calls) {
-        await pause(after);
+        await new Promise((resolve) => setTimeout(resolve, after));
         driver[name](...given);
       }
-      await pause(watched);
-      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      const shown = document.querySelectorAll('[role="log"] [data-index]').length;
-      return { moves: driver.takeMoves(), shown };
     },
-    [theme, parts, WATCHED_MS],
+    [theme, parts],
   );
+  await settle(page);
+  return page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    const shown = document.querySelectorAll('[role="log"] [data-index]').length;
+    return { moves: globalThis.__mainArea.takeMoves(), shown };
+  });
+}
 
 export const openingStillChecks = (theme) =>
   LATE_MS.flatMap((late) => [
