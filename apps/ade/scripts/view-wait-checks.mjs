@@ -29,6 +29,8 @@ const OFTEN_MS = 150;
 const WORDS_SHOWN = [0.15, 0.6, 0.99];
 /** Rows that wait for words or copies come anyway after this long, and the check says what never came. */
 const GIVEN_UP_MS = 5_000;
+/** How long a wait lasts before the words name it, in ms (`motion.duration.wait`). */
+const WAIT_MS = 300;
 /** The words come at 300 ms from the first press; counted from the last of three they would at 500. */
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
@@ -116,7 +118,8 @@ const followChanges = (page, theme, steps) =>
             drawn = JSON.stringify(shown);
             changed = now;
           }
-          frames.push({ at: Math.round(now - start), step, ready, ...shown });
+          const since = Math.round(began - start);
+          frames.push({ at: Math.round(now - start), since, step, ready, ...shown });
           const { readyBelow, readyWords, nextBelow } = steps[step];
           const given =
             (readyBelow ?? readyWords) !== undefined && performance.now() - began > patience;
@@ -156,24 +159,6 @@ const renderAtOnce = (page) =>
     MessagePort.prototype.postMessage = globalThis.__posted;
   });
 
-/** Every frame shows one whole conversation: the old one, the new one, or the two as they cross. */
-function assertAddsUpToOne(frames, scene) {
-  const least = frames.reduce((a, b) => (a.old + a.now <= b.old + b.now ? a : b));
-  assert.ok(
-    least.old + least.now >= LEAST,
-    `${scene}: at ${least.at} ms the main area shows ${(least.old + least.now).toFixed(2)} of a conversation, the old one ${least.old.toFixed(2)} and the new one ${least.now.toFixed(2)}`,
-  );
-  const most = frames.reduce((a, b) => (a.old + a.now >= b.old + b.now ? a : b));
-  assert.ok(
-    most.old + most.now <= MOST,
-    `${scene}: at ${most.at} ms the main area shows ${(most.old + most.now).toFixed(2)} of a conversation, the ones left ${most.old.toFixed(2)} and the new one ${most.now.toFixed(2)}`,
-  );
-  assert.ok(
-    frames.at(-1).now > 0.99,
-    `${scene}: the new conversation ends at ${frames.at(-1).now}`,
-  );
-}
-
 function assertWhole(sum, scene) {
   assert.ok(
     sum >= LEAST && sum <= MOST,
@@ -189,6 +174,26 @@ function assertOneScreen(frames, scene) {
       `${scene}: at ${at} ms, with the old one at ${old.toFixed(2)}, the words at ${words.toFixed(2)}, and the new one at ${now.toFixed(2)},`,
     );
   assert.ok(frames.at(-1).now > 0.99, `${scene}: the new one ends at ${frames.at(-1).now}`);
+}
+
+/**
+ * When the wait the words name began: with the first change after the last conversation seen on its way
+ * in. One that came and went between two frames began it later, so this never says it too late.
+ */
+function waitedSince(frames, named) {
+  const seen = frames.slice(0, named).findLast(({ now }) => now > 0)?.step ?? -1;
+  return frames.find(({ step }) => step > seen).since;
+}
+
+/**
+ * Every frame shows one whole conversation, or two as they cross. A page too slow to show one within
+ * the wait names it, as it should, so the words count too; before the wait is over they fail.
+ */
+function assertAddsUpToOne(frames, scene) {
+  const named = frames.findIndex(({ words }) => words > 0);
+  const waited = named < 0 ? WAIT_MS : frames[named].at - waitedSince(frames, named);
+  assert.ok(waited >= WAIT_MS, `${scene}: the words named a wait of ${waited} ms`);
+  assertOneScreen(frames, scene);
 }
 
 /** The next conversation comes before the wait is named: the old one stands until then. */
