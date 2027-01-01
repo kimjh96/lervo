@@ -33,7 +33,12 @@ function withListChanges(
 }
 
 /** The lists that hooks which run at once each add their own entries to. */
-const SHARED_LISTS = ["writtenPaths", "governingToldPaths", "actionsTaken"] as const;
+const SHARED_LISTS = [
+  "writtenPaths",
+  "governingToldPaths",
+  "actionsTaken",
+  "rulesLeftOut",
+] as const;
 
 /** What the session still has to look for, which one hook may settle while another adds to it. */
 type AwaitedLook = UnprovenWrites | CommittedElsewhere;

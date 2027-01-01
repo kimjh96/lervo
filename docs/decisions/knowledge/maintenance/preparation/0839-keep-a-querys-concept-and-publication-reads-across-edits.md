@@ -7,6 +7,7 @@ Amended by: [ADR-0906](0906-search-every-current-document.md) (a record for each
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (the edited case)
 Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md) (field analysis is removed, not kept)
 Amended by: [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md) (the witness schema)
+Amended by: [ADR-1185](following/1185-follow-the-files-that-came-and-went-in-a-query.md) (the witness names a concept read without a publication too)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
 
 ## Context

@@ -26,7 +26,8 @@ export function watchDirectory(
     { persistent: false, recursive: options.recursive ?? false },
     (event, name) => listener(event, name === null ? null : name.toString()),
   );
-  watcher.once("close", lookAtGap);
+  // A watch that fails is closed by Node without a `close` event.
+  for (const end of ["close", "error"]) watcher.once(end, lookAtGap);
   lookAtGap();
   return watcher;
 }

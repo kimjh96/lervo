@@ -139,3 +139,14 @@ it("keeps the actions both hooks' calls named, each once", () => {
   ))
     expect([...session.actionsTaken!].sort()).toEqual(["commit", "push", "release"]);
 });
+
+describe("the rules a read left out, after two hooks at once (ADR-1196)", () => {
+  it("keeps what one read named beside what another answer brought", () => {
+    for (const session of bothOrders(
+      { rulesLeftOut: ["rule_a", "rule_b"] },
+      { rulesLeftOut: ["rule_b"] },
+      { rulesLeftOut: ["rule_a", "rule_b", "rule_c"] },
+    ))
+      expect(session.rulesLeftOut).toEqual(["rule_b", "rule_c"]);
+  });
+});

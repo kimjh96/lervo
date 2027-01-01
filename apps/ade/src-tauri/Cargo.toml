@@ -48,6 +48,7 @@ zbus = { version = "6.12", default-features = false, features = ["p2p", "service
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
+lervo-momentum-start = { path = "../momentum-start" }
 lervo-scroll-frames = { path = "../scroll-frames" }
 lervo-webview-occlusion = { path = "../webview-occlusion" }
 objc2 = "0.6"

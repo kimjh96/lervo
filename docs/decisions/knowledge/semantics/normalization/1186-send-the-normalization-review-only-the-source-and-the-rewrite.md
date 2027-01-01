@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-0486](../0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (a normalization review binds no context, so none can go stale), [ADR-0490](../0490-regenerate-stale-semantic-candidates-before-the-pre-stage-check.md) (only a canonical review is prepared again)
 Related: [ADR-0604](../0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md) (the review contract), [ADR-1161](1161-pace-normalization-by-the-proposals-agents-have-not-seen.md) (how many reviews run)
+Amended by: [ADR-1200](1200-ask-about-the-words-a-rewrite-drops.md) (a second question about the words an approved rewrite dropped)
 
 ## Context
 
@@ -66,4 +67,4 @@ Code refuses some changes before any review. On the same 15 documents, `packages
 - `packages/repository-knowledge-runtime/test/normalization-review-input.test.ts`: through the real worker, the review receives only the batch's sources and rewrites, while the canonical review still receives the instruction.
 - `packages/repository-knowledge-runtime/test/review-context-regeneration.test.ts`: a stored context that changed neither stops nor regenerates a normalization.
 
-Limits: the review can approve a rewrite that drops one qualifier. The planted changes are not a sample of real mistakes, so the counts give no rate for them. Apart from the two misses, each rewrite was asked about once. All documents are from this repository. The installed product, and the tokens of a week after this release, are not measured yet.
+Limits: the review can approve a rewrite that drops one qualifier. Since ADR-1200 a second question looks for that. The planted changes are not a sample of real mistakes, so the counts give no rate for them. Apart from the two misses, each rewrite was asked about once. All documents are from this repository. The installed product, and the tokens of a week after this release, are not measured yet.

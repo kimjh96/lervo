@@ -9,7 +9,7 @@ fn scroll(wheels: usize) -> Value {
         "startedAtMs": 1_798_000_000_000.0_f64,
         "wheels": vec![wheel; wheels],
         "frames": [{
-            "atMs": 16.0, "paintMs": 3.0, "top": 40.5, "written": 0.0, "list": 9000.0,
+            "atMs": 16.0, "paintMs": 3.0, "drawMs": 2.0, "top": 40.5, "written": 0.0, "list": 9000.0,
             "rowsBefore": 0, "rowsAfter": 0, "mounted": 1
         }],
         "uncounted": 0
@@ -27,6 +27,7 @@ fn keeps_what_the_page_tells_under_its_version() -> Result<(), String> {
     assert_eq!(line["event"], "scroll.page");
     assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
     assert_eq!(line["frames"][0]["top"], 40.5);
+    assert_eq!(line["frames"][0]["drawMs"], 2.0);
     Ok(())
 }
 

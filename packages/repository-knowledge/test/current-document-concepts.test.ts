@@ -8,7 +8,11 @@ import type {
   RepositorySource,
   RepositorySourceUnitIdentity,
 } from "../src/types.js";
-import { unsearchedDocuments, withDocumentsLeftOut } from "../src/unsearched-documents.js";
+import {
+  reportedUnsearchedDocuments,
+  unsearchedDocuments,
+  withDocumentsLeftOut,
+} from "../src/unsearched-documents.js";
 
 type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 
@@ -44,7 +48,7 @@ function registration(sourceId: string, path: string): StoredValue<StoredConcept
 }
 
 const conceptsOf = (scan: Scan, stored: StoredValue<StoredConcept>[]) =>
-  currentDocumentConcepts({ scan, stored, language: "en", fallbackTitle: "Document" });
+  currentDocumentConcepts({ scan, stored, language: "en", fallbackTitle: "Document" }).concepts;
 
 describe("the concepts a query searches (ADR-0906)", () => {
   it("keeps a registration and derives a concept only for a document without one", () => {
@@ -72,6 +76,22 @@ describe("the concepts a query searches (ADR-0906)", () => {
     ]);
   });
 
+  it("names the concept whose registration yielded, and no other", () => {
+    const scan = scanOf([
+      { sourceId: "src_a", path: "docs/a.md" },
+      { sourceId: "src_moved", path: "docs/new.md" },
+    ]);
+    const stored = [
+      registration("src_a", "docs/a.md"),
+      registration("src_moved", "docs/old.md"),
+      registration("src_gone", "docs/gone.md"),
+    ];
+    const { yieldedConceptIds } = currentDocumentConcepts({
+      ...{ scan, stored, language: "en", fallbackTitle: "Document" },
+    });
+    expect(yieldedConceptIds).toEqual([documentConceptId(projectId, "src_moved")]);
+  });
+
   it("changes a derived concept's stamp with the unit version the concept cites", () => {
     const at = (unit: string) =>
       conceptsOf(scanOf([{ sourceId: "src_a", path: "docs/a.md", unit }]), [])[0]!;
@@ -88,7 +108,9 @@ describe("the documents a query could not search (ADR-0906)", () => {
       path: `docs/${index}.md`,
       more: { contentRetention: "observed_only" as const },
     }));
-    const [found, ...others] = unsearchedDocuments(scanOf(over), new Set());
+    const [found, ...others] = reportedUnsearchedDocuments(
+      unsearchedDocuments(scanOf(over).sources, new Set()),
+    );
     expect(others).toEqual([]);
     expect(found).toMatchObject({ reason: "scan_budget", count: 7 });
     expect(found!.paths).toEqual([0, 1, 2, 3, 4].map((index) => `docs/${index}.md`));
