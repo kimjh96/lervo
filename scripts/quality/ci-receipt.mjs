@@ -15,7 +15,12 @@ const executed = {
   // An affected selection (ADR-0725) ran part of the suite; reuse must only find full runs.
   tests: !plan.reuseTests && plan.testSelection === "full" && jobs.test.result === "success",
   distribution: !plan.reuseDistribution && jobs.distribution.result === "success",
-  ade: !plan.reuseAde && jobs.ade.result === "success" && jobs["ade-browser"].result === "success",
+  // A run that let an advisory stand (ADR-1216) is no pass for a run that has to fail on it.
+  ade:
+    !plan.reuseAde &&
+    jobs.ade.result === "success" &&
+    jobs.ade.outputs?.advisories !== "open" &&
+    jobs["ade-browser"].result === "success",
 };
 const eventName = process.env.GITHUB_EVENT_NAME;
 const passes = {

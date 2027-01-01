@@ -13,6 +13,8 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { holdOpenings } from "./held-openings.mjs";
+
 /** Lines whose words fit a 480 px conversation, and lines whose words do not. */
 const FITS = ["read", "help", "help-command"];
 const RUNS_PAST = ["search-long", "grep-long"];
@@ -64,12 +66,14 @@ const OUTPUTS = [
 const CLOSE_PX = 1;
 
 /**
- * Opens a command's line and changes its output halfway, with the opening held there. Reads the
- * height before the change, the height once the opening took it in, where the opening then ends, and
- * the height the output rests at.
+ * Opens a command's line and changes its output halfway, with the opening held there from the moment
+ * it is made, so a runner that draws no frame for longer than an opening takes reads the same. Reads
+ * the height before the change, the height once the opening took it in, where the opening then ends,
+ * and the height the output rests at.
  */
-const changeHalfway = (page, [from, to]) =>
-  page.evaluate(
+const changeHalfway = async (page, [from, to]) => {
+  await holdOpenings(page);
+  return page.evaluate(
     async ({ from, to }) => {
       const frame = () => new Promise((done) => requestAnimationFrame(done));
       const frames = async (count) => {
@@ -82,28 +86,25 @@ const changeHalfway = (page, [from, to]) =>
       const height = () => box.getBoundingClientRect().height;
       const closed = height();
       box.querySelector("[aria-expanded]").click();
-      // A motion is held until its first frame shows; paused in that very frame, WebKit's page ended.
-      await frames(3);
-      const running = box.getAnimations({ subtree: true });
-      const space = running.find(({ effect }) =>
-        effect.getKeyframes().some((key) => "height" in key),
-      );
-      for (const motion of running) {
-        motion.pause();
-        motion.currentTime = 100;
-      }
+      const opening = () =>
+        box
+          .getAnimations({ subtree: true })
+          .find(({ effect }) => effect.getKeyframes().some((key) => "height" in key));
+      while (opening() === undefined) await frame();
+      globalThis.__openings.at(0.5);
       const before = height();
       globalThis.__layout.toolOutput(line, to);
       // The change is laid out, told of, and taken in on the frame after.
       await frames(3);
       const after = height();
-      const ends = Number.parseFloat(space.effect.getKeyframes().at(-1).height);
-      for (const motion of running) motion.play();
-      await new Promise((done) => setTimeout(done, 300));
+      const ends = Number.parseFloat(opening().effect.getKeyframes().at(-1).height);
+      globalThis.__openings.run();
+      while (opening() !== undefined) await frame();
       return { before, after, ends: closed + ends, rests: height() };
     },
     { from, to },
   );
+};
 
 export const toolLineChecks = {
   "a line whose output changes while it opens goes on to the new height": async (page) => {
