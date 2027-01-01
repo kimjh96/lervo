@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -23,10 +23,6 @@ export async function prepareConversationDeliberationDatabasePath(path: string):
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   return absolute;
-}
-
-export async function restrictConversationDeliberationDatabase(path: string): Promise<void> {
-  await chmod(path, 0o600);
 }
 
 export function configureConversationDeliberationDatabase(database: DatabaseSync): void {

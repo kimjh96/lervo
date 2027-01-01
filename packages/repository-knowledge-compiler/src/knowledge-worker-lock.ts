@@ -10,11 +10,14 @@ import {
   rmSync,
   writeFileSync,
   fsyncSync,
-  chmodSync,
 } from "node:fs";
 import { mkdir, lstat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 /** What a worker does while it holds a repository's lock. The lock names it for whoever finds it held. */
 export const KNOWLEDGE_WORKER_LOCK_WORK = [
@@ -69,7 +72,7 @@ function serialized<T>(path: string, run: () => T): T {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  chmodSync(path, 0o600);
+  restrictSqliteFileToOwner(path);
   try {
     db.exec("BEGIN IMMEDIATE");
     const value = run();
