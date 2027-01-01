@@ -21,14 +21,15 @@ export default defineConfig({
   build: {
     target: "safari16",
     outDir: "dist",
+    // One stylesheet, which the page loads before its first paint. WebKit applies no stylesheet that
+    // arrives while another is still on its way, so with one for each view a view whose own had
+    // loaded was painted without it (pli_5dd152a1).
+    cssCodeSplit: false,
     // WebKit preloads modules itself since Safari 17. An older one only starts a view's chunks when
     // they are imported, from the app's own files, so the start screen does not carry the polyfill.
-    // Each view's chunk still names its stylesheets here, since a view never shows without them; the
-    // scripts it shares with others it imports itself, so the start screen carries no list of them.
-    modulePreload: {
-      polyfill: false,
-      resolveDependencies: (_, files) => files.filter((file) => file.endsWith(".css")),
-    },
+    // A view's chunk imports the scripts it shares with others itself, so the start screen carries
+    // no list of them.
+    modulePreload: { polyfill: false, resolveDependencies: () => [] },
     rolldownOptions: {
       output: {
         // Every module the start screen loads goes into one chunk. Left to itself, Rolldown puts
