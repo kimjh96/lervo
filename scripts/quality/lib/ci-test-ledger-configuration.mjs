@@ -8,7 +8,7 @@ import CiTestLedgerReporter from "./ci-test-ledger-reporter.mjs";
  * Vitest configuration for the observe-only test input ledger (ADR-0565). The ledger is on when
  * the CI test job names its directory and the `LERVO_CI_TEST_LEDGER` repository variable is not
  * `off`. It preloads the recorder into every worker and, through the inherited `NODE_OPTIONS`,
- * into their children; adds the binding setup file; and adds the ledger reporter beside Vitest's
+ * into their children; adds the binding setup file and the end of the global setup's record; and adds the ledger reporter beside Vitest's
  * own default reporters. Test selection, order and verdicts are untouched.
  */
 export function ciTestLedgerConfiguration(environment = process.env) {
@@ -21,6 +21,8 @@ export function ciTestLedgerConfiguration(environment = process.env) {
     .join(" ");
   return {
     env: { NODE_OPTIONS: nodeOptions },
+    // Last, because it ends the record of the global setup.
+    globalSetup: [fileURLToPath(new URL("./ci-test-setup-record.mjs", import.meta.url))],
     setupFiles: [fileURLToPath(new URL("./ci-test-input-binding.mjs", import.meta.url))],
     // An explicit list replaces Vitest's defaults, so they are repeated here unchanged.
     reporters: [

@@ -137,6 +137,7 @@ function reduce(ledger) {
   return {
     ...ledger,
     reduced: true,
+    setup: null,
     paths: [],
     buildOutputs: [],
     unmappedBuildOutputs: [],

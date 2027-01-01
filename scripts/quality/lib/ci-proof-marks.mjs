@@ -24,9 +24,11 @@ function markPass({ entry, pass, tried, root, entries, builders }) {
   if (passed === undefined) return { unknown: PROOF_UNKNOWN.failsThere };
   const proof = passed.proofs.get(entry.file);
   if (proof.modules === null) return { unknown: PROOF_UNKNOWN.unrecorded };
+  if (passed.setup === null) return { unknown: PROOF_UNKNOWN.setupUnrecorded };
   const comparison = createProofComparison({
     trees: compareTrees(root, pass.tree, entry.tree),
     outputs: passed.outputs,
+    setup: passed.setup,
     entries,
     builders,
   });
@@ -58,8 +60,8 @@ const secondsOf = ({ durationMs, collectMs }) => (durationMs + collectMs) / 1_00
  */
 export function falseMarks({ before, after, trees, entries, builders, environmentChanged }) {
   const counts = { files: 0, seconds: 0, marked: 0, markedSeconds: 0, unrecorded: 0, reasons: {} };
-  for (const { outputs, proofs } of before) {
-    const comparison = createProofComparison({ trees, outputs, entries, builders });
+  for (const { outputs, setup, proofs } of before) {
+    const comparison = createProofComparison({ trees, outputs, setup, entries, builders });
     for (const proof of proofs.values()) {
       if (proof.result !== "passed" || after.get(proof.file)?.result !== "passed") continue;
       const seconds = secondsOf(proof);

@@ -103,6 +103,9 @@ export async function runTries({ root, directory, tree, files, run = spawnSync }
 
 const LEDGER_NAME = /^ledger-shard-\d+-of-\d+\.json$/u;
 
+/** What a proof, or the global setup of its run, names by path beside its modules and listings. */
+export const PATH_LISTS = ["inputs", "read", "trees", "absent", "dependencies"];
+
 /** One of the runs of a tree: each file's outcome, and what a proof of it holds. */
 async function readOneRun(directory) {
   const ledgerDirectory = resolve(directory, CI_TEST_LEDGER_FOLDER);
@@ -116,11 +119,17 @@ async function readOneRun(directory) {
   return readProofs(ledger, functions);
 }
 
-/** `{ outputs, proofs }` of a ledger and its function record, as `createProofComparison` takes them. */
+/** `{ outputs, setup, proofs }` of a ledger and its function record, as `createProofComparison` takes them. */
 export function readProofs(ledger, functions) {
   const path = (id) => ledger.paths[id];
   const files = readCiTestLedgerFiles(ledger);
+  const setup = ledger.setup ?? null;
   return {
+    setup: setup && {
+      ...Object.fromEntries(PATH_LISTS.map((list) => [list, setup[list].map(path)])),
+      listings: setup.listings.map(([id, kind]) => [path(id), kind]),
+      uncacheableReasons: setup.uncacheableReasons,
+    },
     outputs: new Map(
       ledger.buildOutputs.map(({ output, sources }) => [path(output), sources.map(path)]),
     ),

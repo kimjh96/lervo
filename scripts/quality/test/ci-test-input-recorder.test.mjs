@@ -147,6 +147,22 @@ async function recordProgram(code) {
   return records[0];
 }
 
+it("keeps the global setup's record as it was when the setup ended (ADR-1225)", async () => {
+  const code = `const { readFileSync } = require("node:fs");
+readFileSync("package.json");
+globalThis[Symbol.for("lervo.ciTestInputRecorder")].setupComplete();
+readFileSync("README.md");
+require("node:child_process").execFileSync("git", ["--version"]);`;
+  const repositoryRoot = resolve(import.meta.dirname, "../../..");
+  execFileSync(process.execPath, ["-e", code], { cwd: repositoryRoot, env: environment() });
+  const [record, ...others] = await spool();
+  expect(others).toEqual([]);
+  expect(record).toMatchObject({ role: "setup", file: "<global setup>", end: "setup" });
+  expect(record.reads).toContain("package.json");
+  expect(record.inputs).not.toContain("README.md");
+  expect(record.children).toEqual([]);
+});
+
 it("records repository writes and dependency writes from every process", async () => {
   const probe = `node_modules/.lervo-ci-write-probe-${process.pid}`;
   try {

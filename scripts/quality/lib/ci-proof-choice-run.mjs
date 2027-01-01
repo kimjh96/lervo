@@ -26,6 +26,7 @@ export function originComparisons({ root, git, tree, runtime, entries, builders 
     const { endedBy } = createProofComparison({
       trees: treesSince(origin),
       outputs: origin.outputs,
+      setup: origin.setup,
       entries,
       builders,
     });

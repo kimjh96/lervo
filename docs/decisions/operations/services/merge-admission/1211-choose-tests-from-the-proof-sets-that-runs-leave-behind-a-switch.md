@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (order, step 4: it is built and watched before the count of step 3 ends, and the holds, units, and shadow leave in the change after it is on), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (stage 3: the count of step 3 takes the place of its 14-day shadow as the condition for reuse by file), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1), [ADR-1035](1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) (what a rerun tests), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) (what a pull request tests). Once the choice decides, every file without a proof runs instead of the units that these three select.
+Amended by: [ADR-1225](../test-reuse/1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md)
 Related: `pli_ca74c1892fbc34a8dc43d77b`, `pli_2daba744`; [ADR-1202](1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)
 
 ## Context

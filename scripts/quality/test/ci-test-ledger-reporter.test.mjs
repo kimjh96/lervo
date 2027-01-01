@@ -16,6 +16,7 @@ const root = resolve(import.meta.dirname, "../../..");
 /** A nested Vitest starts a process of its own, which takes longer than one test's deadline. */
 const NESTED_VITEST_TIMEOUT_MS = 60_000;
 const fixture = "scripts/quality/test/fixtures/ci-test-ledger-sample.fixture.mjs";
+const setupFixture = "scripts/quality/test/fixtures/ci-test-setup-reads.fixture.mjs";
 
 /** The environment of a CI shard, without any recorder of an enclosing run. */
 function shardEnvironment(directory) {
@@ -40,7 +41,8 @@ it(
       await writeFile(
         configuration,
         `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
-export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, test: { include: [${JSON.stringify(fixture)}], ...ciTestLedgerConfiguration() } };
+const ledger = ciTestLedgerConfiguration();
+export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, test: { include: [${JSON.stringify(fixture)}], ...ledger, globalSetup: [${JSON.stringify(resolve(root, setupFixture))}, ...ledger.globalSetup] } };
 `,
       );
       const run = spawnSync(
@@ -78,6 +80,18 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
       expect(file.processes.complete).toBeGreaterThanOrEqual(2);
       expect(file.uncacheableReasons).not.toContain("module_graph_unavailable");
       expect(file.uncacheableReasons).not.toContain("unobserved_child");
+      // The global setup ran in Vitest's own process: its files, what they import, and what they read
+      // stand apart, and nothing that Vitest read for the tests afterwards is among them.
+      const setup = ledger.setup.read.map((index) => ledger.paths[index]);
+      expect(setup).toEqual(
+        expect.arrayContaining([
+          setupFixture,
+          "scripts/quality/lib/generated-text.mjs",
+          "scripts/quality/ci-proof-settlements.json",
+        ]),
+      );
+      expect(setup).not.toContain(fixture);
+      expect(inputs).not.toContain("scripts/quality/ci-proof-settlements.json");
       // While the run went on, the reporter kept what a cancelled shard's salvage needs: the start
       // with the same G, and one result line per finished file.
       const start = JSON.parse(await readFile(resolve(scratch, "ledger/start.json"), "utf8"));
@@ -230,7 +244,10 @@ it.each(Object.entries(added))(
       const { default: sequencer } = await import("../lib/ci-test-sequencer.mjs");
       const library = (name) => resolve(root, "scripts/quality/lib", name);
       expect(configuration.test.include).toEqual(base.test.include);
-      expect(configuration.test.globalSetup).toEqual(base.test.globalSetup);
+      expect(configuration.test.globalSetup).toEqual([
+        ...base.test.globalSetup,
+        library("ci-test-setup-record.mjs"),
+      ]);
       expect(configuration.test.setupFiles).toEqual([
         ...first.map(library),
         ...base.test.setupFiles,

@@ -33,6 +33,11 @@ const { installNetworkObserver } = require("./ci-test-input-network-observer.cjs
 const { absoluteInputPath, createCiTestPathClassifier } = require("./ci-test-input-paths.cjs");
 const { CiTestInputRecord, ciTestInvocation } = require("./ci-test-input-record.cjs");
 const { ownData } = require("./ci-test-input-transparent-call.cjs");
+const {
+  CI_TEST_SETUP,
+  CI_TEST_SETUP_END,
+  CI_TEST_SETUP_ROLE,
+} = require("./ci-test-setup-identity.cjs");
 
 /**
  * Observe-only test input recorder (ADR-0565), preloaded into every Node process of a CI test
@@ -40,6 +45,8 @@ const { ownData } = require("./ci-test-input-transparent-call.cjs");
  * spools one bounded record per process for the ledger reporter. It never changes which tests run
  * or what they observe: every wrapper returns the original result, and a recorder failure only
  * loses the record. `LERVO_CI_TEST_LEDGER=off` or a missing ledger directory leaves it inert.
+ * Vitest's own process loads it too, when its global setup is about to start, and keeps what that
+ * setup does apart from everything the process does afterwards.
  *
  * The recorder installs no listeners: any signal or `exit` listener changes Node's default
  * behavior or `process.listenerCount`. Instead the record is spooled again at most once a second
@@ -85,11 +92,10 @@ function toolchainRoots() {
   return roots;
 }
 
-function start() {
-  const libraryDirectory = __dirname;
-  const repositoryRoot = resolve(libraryDirectory, "../../..");
+/** Tells the paths of this checkout from those of the machine, its temporary folders, and its tools. */
+function pathClassifier(repositoryRoot) {
   const temporaryRoot = tmpdir();
-  const classify = createCiTestPathClassifier({
+  return createCiTestPathClassifier({
     repositoryRoots: [repositoryRoot, realpath(repositoryRoot)],
     temporaryRoots: [
       temporaryRoot,
@@ -105,6 +111,29 @@ function start() {
     toolchainRoots: toolchainRoots(),
     homeDirectory: homedir(),
   });
+}
+
+/** Records the vite-node module graph, which the worker fetches over RPC instead of reading. */
+function recordWorkerModules(record, worker, classify) {
+  const cache = ownData(worker, "moduleCache");
+  if (!(cache instanceof SafeMap)) {
+    record.note("module_graph_unavailable");
+    return;
+  }
+  for (const id of cache.keys()) {
+    const path = toText(id)
+      .replace(/^mock:/u, "")
+      .replace(/^\/@fs\//u, "/")
+      .replace(/[?#].*$/u, "");
+    // Virtual modules such as `/@vite/env` have no file.
+    if (path.startsWith("/") && !path.startsWith("/@")) record.module(classify(path));
+  }
+}
+
+function start() {
+  const libraryDirectory = __dirname;
+  const repositoryRoot = resolve(libraryDirectory, "../../..");
+  const classify = pathClassifier(repositoryRoot);
   /** Absolute arguments become their classified form, so records carry no host-specific paths. */
   const displayArgument = (argument) => {
     const text = toText(argument);
@@ -127,6 +156,8 @@ function start() {
   const cwd = () => apply(processCwd, processObject, []);
   const vitestWorker = () => ownData(global, "__vitest_worker__");
 
+  /** Set once the global setup ended: what Vitest's own process does next is no test's input. */
+  let stopped = false;
   /** A path the recorder cannot place, or an observation that failed, leaves the closure open. */
   const writing = new SafeSet(["write", "write-prefix", "open"]);
   const observePath = (operation, argument, extra) => {
@@ -155,6 +186,7 @@ function start() {
   installFilesystemObserver({
     fs,
     observe(operation, argument, extra) {
+      if (stopped) return;
       observePath(operation, argument, extra);
       spoolWhenDue();
     },
@@ -162,6 +194,7 @@ function start() {
   installChildProcessObserver({
     childProcess,
     observe({ file, args, cwd: requested, environment, pid, synchronous, failed }) {
+      if (stopped) return;
       // `null` is a working directory the observer could not read without running user code.
       const location = requested === null ? null : absoluteInputPath(requested ?? cwd(), cwd());
       const gitTarget = gitDirectoryArgument(args);
@@ -191,6 +224,7 @@ function start() {
   installNetworkObserver({
     net,
     observe({ kind, endpoint }) {
+      if (stopped) return;
       record.connection(kind, endpoint);
       spoolWhenDue();
     },
@@ -212,36 +246,31 @@ function start() {
       "ci-test-input-record.cjs",
     ].map((name) => resolve(libraryDirectory, name)),
   );
-  installClockObserver({ observe: (kind) => record.clock(kind), ownFiles });
+  installClockObserver({
+    observe(kind) {
+      if (!stopped) record.clock(kind);
+    },
+    ownFiles,
+  });
   // ESM named imports of builtins such as `import { readFileSync } from "node:fs"` see the wrappers.
   Module.syncBuiltinESMExports();
 
   const spoolDirectory = resolve(directory, "spool");
   const spoolFile = resolve(spoolDirectory, startup.spoolName);
-  /** Records the vite-node module graph, which the worker fetches over RPC instead of reading. */
-  const recordWorkerModules = () => {
-    if (record.identity.role !== "worker" || record.file === null) return;
-    const cache = ownData(vitestWorker(), "moduleCache");
-    if (!(cache instanceof SafeMap)) return record.note("module_graph_unavailable");
-    for (const id of cache.keys()) {
-      const path = toText(id)
-        .replace(/^mock:/u, "")
-        .replace(/^\/@fs\//u, "/")
-        .replace(/[?#].*$/u, "");
-      // Virtual modules such as `/@vite/env` have no file.
-      if (path.startsWith("/") && !path.startsWith("/@")) record.module(classify(path));
-    }
-  };
   let flushing = false;
   let spooledAt = hrtime();
   let end = null;
-  /** `end` is `exit` once the process exits, or `file` after a worker's last file hook. */
+  /**
+   * `end` is `exit` once the process exits, `file` after a worker's last file hook, or `setup` after
+   * Vitest's global setup.
+   */
   const flush = (marker) => {
-    if (flushing) return;
+    if (flushing || stopped) return;
     flushing = true;
     try {
       if (marker !== null && end !== "exit") end = marker;
-      recordWorkerModules();
+      if (record.identity.role === "worker" && record.file !== null)
+        recordWorkerModules(record, vitestWorker(), classify);
       modules.inspect();
       if (modules.sqliteLoaded()) record.note("sqlite_unobserved");
       record.resolve({ exists, list: listingDigest });
@@ -283,6 +312,14 @@ function start() {
     },
     /** Spools after the file's last hook; the worker is often killed before it exits. */
     fileComplete: () => flush("file"),
+    /** Spools what this process did so far as Vitest's global setup, and observes nothing more. */
+    setupComplete() {
+      if (stopped) return;
+      record.identity.role = CI_TEST_SETUP_ROLE;
+      record.file = CI_TEST_SETUP;
+      flush(CI_TEST_SETUP_END);
+      stopped = true;
+    },
   };
 }
 

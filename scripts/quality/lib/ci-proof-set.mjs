@@ -7,7 +7,7 @@ import { gunzip, gzip } from "node:zlib";
 import { isObjectName } from "./ci-proof-git.mjs";
 import { ProofTable } from "./ci-proof-record.mjs";
 import { runtimeOf } from "./ci-proof-run-ledgers.mjs";
-import { readProofs } from "./ci-proof-tries.mjs";
+import { PATH_LISTS, readProofs } from "./ci-proof-tries.mjs";
 import { namesEveryResult } from "./ci-test-ledger-runs.mjs";
 
 const PROOF_SET_CONTRACT = "lervo-ci-proof-set-v1";
@@ -20,9 +20,6 @@ export const MAXIMUM_ORIGINS = 64;
 
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
-
-/** What each proof names by path, beside its modules and listings. */
-const PATH_LISTS = ["inputs", "read", "trees", "absent", "dependencies"];
 
 /**
  * What ends passes in any of `sets`: the newest failure of each file, and the run from which passes
@@ -75,7 +72,7 @@ function ownSet({ ledgers, functions, head }) {
     const run = Number(ledger.run.id);
     for (const { file, result } of ledger.files) if (result === "failed") failed.set(file, run);
     if (ledger.partial || ledger.reduced || ledger.unnamedFailure) continue;
-    const { outputs, proofs } = readProofs(ledger, functions);
+    const { outputs, setup, proofs } = readProofs(ledger, functions);
     const { revision, tree, parents } = ledger.run;
     origins.push({
       run,
@@ -85,6 +82,7 @@ function ownSet({ ledgers, functions, head }) {
       parents,
       runtime: runtimeOf(ledger),
       outputs,
+      setup,
       proofs: new Map(
         [...proofs].filter(([, { result, modules }]) => result === "passed" && modules !== null),
       ),
@@ -98,14 +96,18 @@ export function packProofSet({ origins, failed, countsFrom }) {
   const names = new ProofTable();
   const modules = new ProofTable();
   const ids = (list) => list.map((path) => paths.id(path));
-  const packed = origins.map(({ outputs, proofs, ...origin }) => ({
+  const packedUse = (use) => ({
+    ...Object.fromEntries(PATH_LISTS.map((list) => [list, ids(use[list])])),
+    listings: use.listings.map(([path, kind]) => [paths.id(path), kind]),
+    uncacheableReasons: use.uncacheableReasons,
+  });
+  const packed = origins.map(({ outputs, setup, proofs, ...origin }) => ({
     ...origin,
+    setup: setup && packedUse(setup),
     outputs: [...outputs].map(([output, sources]) => [paths.id(output), ids(sources)]),
     proofs: [...proofs.values()].map((proof) => ({
       file: paths.id(proof.file),
-      ...Object.fromEntries(PATH_LISTS.map((list) => [list, ids(proof[list])])),
-      listings: proof.listings.map(([path, kind]) => [paths.id(path), kind]),
-      uncacheableReasons: proof.uncacheableReasons,
+      ...packedUse(proof),
       modules: [...proof.modules].map(([path, ran]) => {
         const entry = [paths.id(path), ran.map((name) => names.id(name))];
         return modules.id(JSON.stringify(entry), entry);
@@ -134,18 +136,23 @@ export async function unpackProofSet(bytes) {
     if (![head, revision, tree, ...parents].every(isObjectName))
       throw new Error("ci_proof_set_invalid: an origin names no commit or tree");
   const texts = (ids) => ids.map((id) => paths[id]);
+  const useOf = (packed) => ({
+    ...Object.fromEntries(PATH_LISTS.map((list) => [list, texts(packed[list])])),
+    listings: packed.listings.map(([path, kind]) => [paths[path], kind]),
+    uncacheableReasons: packed.uncacheableReasons,
+  });
   return {
-    origins: origins.map(({ outputs, proofs, ...origin }) => ({
+    // A set from before the setup was recorded has none, and then none of its proofs holds.
+    origins: origins.map(({ outputs, setup = null, proofs, ...origin }) => ({
       ...origin,
+      setup: setup && useOf(setup),
       outputs: new Map(outputs.map(([output, sources]) => [paths[output], texts(sources)])),
       proofs: new Map(
         proofs.map((proof) => [
           paths[proof.file],
           {
             file: paths[proof.file],
-            ...Object.fromEntries(PATH_LISTS.map((list) => [list, texts(proof[list])])),
-            listings: proof.listings.map(([path, kind]) => [paths[path], kind]),
-            uncacheableReasons: proof.uncacheableReasons,
+            ...useOf(proof),
             modules: new Map(
               proof.modules.map((id) => {
                 const [path, ran] = modules[id];
