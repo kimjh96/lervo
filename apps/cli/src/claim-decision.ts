@@ -167,22 +167,27 @@ async function widen(
   try {
     // Below schema 16 no lease grows, and the conversation writes without claims.
     if (!conversationLeaseEventsWritable(storage)) return ALLOW;
-    const workspaces = await step("workspaces", () => listWorkspaces(session.repositoryRoot));
-    // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
-    const heldChangeReviews = await step("held_changes", () =>
-      reviewHeldChanges({
-        repositoryRoot: session.repositoryRoot,
-        claimantConversationId: session.workspaceId,
-        claimantAgentId: session.agentId,
-        paths,
-        deadline: request.deadline,
-        now,
-      }),
-    );
+    // Every workspace record the repository ever had, read only to name a refusal's holders.
+    let listed: Promise<AgentWorkspace[]> | undefined;
+    const workspaces = () =>
+      (listed ??= step("workspaces", () => listWorkspaces(session.repositoryRoot)));
+    const [heldChangeReviews, recordedRefusals, claimPathKey] = await Promise.all([
+      // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
+      step("held_changes", () =>
+        reviewHeldChanges({
+          repositoryRoot: session.repositoryRoot,
+          claimantConversationId: session.workspaceId,
+          claimantAgentId: session.agentId,
+          paths,
+          deadline: request.deadline,
+          now,
+        }),
+      ),
+      step("turn_refusals", () => requestTurnRefusals(request)),
+      readOrCreateClaimPathKey(session.repositoryRoot),
+    ]);
     // Other conversations' changed paths are read under the scheduler lock. A lead whose lease
     // expired, or which another of its sessions holds, reacquires it there (`lease_regenerated`).
-    const recordedRefusals = await step("turn_refusals", () => requestTurnRefusals(request));
-    const claimPathKey = await readOrCreateClaimPathKey(session.repositoryRoot);
     const result = await step("lease", () =>
       widenConversationLease({
         repositoryRoot: session.repositoryRoot,
@@ -195,7 +200,8 @@ async function widen(
         claimantWorkspaceId: session.workspaceId,
         heldChangeReviews,
         regenerate: true,
-        leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
+        readLeaseHolderWorkspaceIds: async () =>
+          conversationLeaseHolderWorkspaceIds(await workspaces()),
         recordedRefusals,
         claimPathKey,
         recordEvent: (event) => {
@@ -215,7 +221,7 @@ async function widen(
       return denial(
         session.repositoryRoot,
         result.refusals,
-        workspaces,
+        await workspaces(),
         shellWordsOf(request.intent),
       );
     return result.status === "deferred" ? deferredBy(eventFailure) : ALLOW;

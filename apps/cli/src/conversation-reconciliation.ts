@@ -225,7 +225,7 @@ async function claimChanges(
       heldChangeReviews,
       regenerate: true,
       ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
-      leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
+      readLeaseHolderWorkspaceIds: async () => conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
       claimPathKey,
       recordEvent: conversationLeaseEventRecorder(storage),

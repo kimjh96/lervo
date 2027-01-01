@@ -5,7 +5,6 @@ import {
   normalizeClaimPaths,
   validChangedPathHolder,
   validClaimantWorkspaceId,
-  validLeaseHolderWorkspaceIds,
   validRecordedRefusals,
 } from "./conversation-claim-input.js";
 import {
@@ -51,10 +50,11 @@ export interface WidenConversationLeaseInput {
    */
   heldChangeReviews?: readonly HeldChangeReview[];
   /**
-   * Each other conversation assignment's workspace, keyed by assignment ID, so a `path_leased`
-   * refusal and its event name where the holder works. A lease alone names no workspace.
+   * Reads each other conversation assignment's workspace, keyed by assignment ID, so a `path_leased`
+   * refusal and its event name where the holder works. A lease alone names no workspace. It reads
+   * every workspace record, so it runs only after such a refusal.
    */
-  leaseHolderWorkspaceIds?: ReadonlyMap<string, string>;
+  readLeaseHolderWorkspaceIds?: () => Promise<ReadonlyMap<string, string>>;
   /** Refusals this session's turn already recorded; none of them records an event again. */
   recordedRefusals?: readonly RecordedClaimRefusal[];
   /**
@@ -156,7 +156,7 @@ export async function widenConversationLease(
   const combined = combinedOutcome(outcomes);
   const result = {
     ...combined,
-    refusals: withLeaseHolderWorkspaces(combined.refusals, input.leaseHolderWorkspaceIds),
+    refusals: await withLeaseHolderWorkspaces(combined.refusals, input.readLeaseHolderWorkspaceIds),
   };
   const recording = await recordConversationClaimRefusals({
     assignment: result.assignment,
@@ -186,7 +186,10 @@ function validatedPaths(input: WidenConversationLeaseInput): string[] {
     !validClaimantWorkspaceId(input.claimantWorkspaceId) ||
     !(input.changedPathHolders ?? []).every(validChangedPathHolder) ||
     !validHeldChangeReviews(input.heldChangeReviews) ||
-    !validLeaseHolderWorkspaceIds(input.leaseHolderWorkspaceIds) ||
+    !(
+      input.readLeaseHolderWorkspaceIds === undefined ||
+      typeof input.readLeaseHolderWorkspaceIds === "function"
+    ) ||
     !validRecordedRefusals(input.recordedRefusals) ||
     !(input.signal === undefined || input.signal instanceof AbortSignal) ||
     !(input.beforeLock === undefined || typeof input.beforeLock === "function") ||

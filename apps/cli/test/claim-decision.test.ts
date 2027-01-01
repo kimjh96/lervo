@@ -143,19 +143,29 @@ describe("claims at first write in a conversation's worktree", () => {
       const prefix = "claim_decision/";
       return Object.keys(cost.scopes)
         .filter((name) => name.startsWith(prefix))
-        .map((name) => name.slice(prefix.length));
+        .map((name) => name.slice(prefix.length))
+        .sort();
     };
     expect(await steps()).toEqual([
-      "targets",
       "assignment",
-      "ignored_paths",
-      "open_store",
-      "workspaces",
       "held_changes",
-      "turn_refusals",
+      "ignored_paths",
       "lease",
+      "open_store",
+      "targets",
+      "turn_refusals",
     ]);
-    expect(await steps()).toEqual(["targets", "assignment"]);
+    expect(await steps()).toEqual(["assignment", "targets"]);
+  });
+
+  it("reads the workspace records for a refusal, and once", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    const { cost } = await measureProcessCost(() =>
+      write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`),
+    );
+    expect(cost.scopes["claim_decision/lease/workspaces"]).toBeDefined();
+    expect(cost.scopes["claim_decision/workspaces"]).toBeUndefined();
   });
 
   it("denies another conversation's write and names the holder and its conversation, not a time", async () => {

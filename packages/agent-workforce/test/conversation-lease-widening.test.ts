@@ -782,7 +782,8 @@ describe("naming holders and recording refusals once per turn", () => {
     const { lead, assignment } = await conversation(root);
     const events: ConversationLeaseEvent[] = [];
     const result = await widen(root, lead, assignment, events, {
-      leaseHolderWorkspaceIds: new Map([[held.assignment.assignmentId, OTHER_WORKSPACE]]),
+      readLeaseHolderWorkspaceIds: async () =>
+        new Map([[held.assignment.assignmentId, OTHER_WORKSPACE]]),
     });
     expect(result.refusals).toMatchObject([
       { code: "path_leased", holderWorkspaceId: OTHER_WORKSPACE },
@@ -790,9 +791,29 @@ describe("naming holders and recording refusals once per turn", () => {
     expect(events[0]!.payload).toMatchObject({ holderWorkspaceId: OTHER_WORKSPACE });
     await expect(
       widen(root, lead, assignment, [], {
-        leaseHolderWorkspaceIds: new Map([[held.assignment.assignmentId, "elsewhere"]]),
+        readLeaseHolderWorkspaceIds: async () =>
+          new Map([[held.assignment.assignmentId, "elsewhere"]]),
       }),
     ).rejects.toMatchObject({ code: "assignment_invalid" });
+  });
+
+  it("reads the holders' workspaces only once a lease refused a path", async () => {
+    const root = await repository();
+    await holder(root, ["src/a.ts"]);
+    const { lead, assignment } = await conversation(root);
+    let reads = 0;
+    const readLeaseHolderWorkspaceIds = async () => {
+      reads += 1;
+      return new Map<string, string>();
+    };
+    const claim = (path: string) =>
+      widen(root, lead, assignment, [], { paths: [path], readLeaseHolderWorkspaceIds });
+    expect((await claim("src/free.ts")).status).toBe("widened");
+    expect(reads).toBe(0);
+    expect((await claim("src/a.ts")).refusals).toMatchObject([
+      { code: "path_leased", holderWorkspaceId: null },
+    ]);
+    expect(reads).toBe(1);
   });
 
   it("records no event for a path and holder the turn already recorded", async () => {
