@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { Presence } from "@lervo/ui";
+import { Presence, useViewArrives } from "@lervo/ui";
 
 import { useWaitClock } from "../../../workspaces";
 import {
@@ -24,13 +24,15 @@ import { StatusLineRow } from "../StatusLineRow";
  * clauses change. The dot stays in its place while the line shows, as agents come and go, and only
  * its color and breath change. Where two agents or more are on it, or something runs beside a turn
  * or is waited for, pressing it opens one list of everyone above it.
+ * While the conversation around it fades in, it says what it said as the fade began.
  */
-export function StatusLine(props: {
+export function StatusLine(latest: {
   agents: readonly LineAgent[];
   /** The loop the agents stand stopped in, shown while nothing else is on the line. */
   pause: LinePause | null;
 }) {
   const intl = useIntl();
+  const props = useStill(latest, useViewArrives());
   const now = useWaitClock(props.agents.flatMap((agent) => agent.waits));
   const words = useMemo(() => lineWords(intl, now), [intl, now]);
   const content = useHeld(lineContentOf(props.agents, props.pause, words));
@@ -47,6 +49,13 @@ export function StatusLine(props: {
       </Presence>
     </div>
   );
+}
+
+/** The `value`, or, for as long as it must stand `still`, the one it had as that began. */
+function useStill<Value>(value: Value, still: boolean): Value {
+  const [kept, setKept] = useState({ value, still });
+  if (kept.still !== still) setKept({ value, still });
+  return still && kept.still ? kept.value : value;
 }
 
 /**

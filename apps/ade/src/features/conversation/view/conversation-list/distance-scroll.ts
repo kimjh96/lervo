@@ -19,8 +19,9 @@ interface Write {
  * - The wheel can have moved the element further than the page knows. A place written then undoes
  *   that part of the wheel, and a distance is added to it, so the list writes distances. In a real
  *   window, 19,200 px of wheel with 63 writes lost 752 to 848 px written as places and nothing
- *   written as distances. A zoomed window is the exception: a distance goes wrong there
- *   (`isZoomed`), so it is written places and loses that part of the wheel.
+ *   written as distances. A distance goes wrong in a zoomed window (`isZoomed`) and before the
+ *   thread has the element (`useKnownToThread`), so both are written places. A zoomed window loses
+ *   that part of the wheel; no wheel has turned over an element the thread does not have.
  * - The thread can not have the write yet. Its next word is then the old place moved by the wheel,
  *   and a frame later the new one. Taken as it was, the list unmounted the rows being read for
  *   those of the old place, and the view stayed without rows for about 80 ms. So a place told from
@@ -81,6 +82,7 @@ interface Write {
  */
 export function distanceScroll(
   onDoubt: (told: number | null, isScrolling: boolean) => void,
+  isKnownToThread: () => boolean,
 ): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
   let writes: readonly Write[] = [];
@@ -129,7 +131,8 @@ export function distanceScroll(
       // Any place but the one the list keeps is one it goes to, counted from the element's own end.
       const keptPastEnd = offset === scrollOffset ? (pastEnd?.by ?? 0) : 0;
       const distance = offset - keptPastEnd + adjustments - stands;
-      if (isZoomed(targetWindow)) scrollElement.scrollTo({ top: stands + distance, behavior });
+      if (isZoomed(targetWindow) || !isKnownToThread())
+        scrollElement.scrollTo({ top: stands + distance, behavior });
       else scrollElement.scrollBy({ top: distance, behavior });
       const ends = inside(stands + distance);
       if (pastEnd !== null) pastEnd = { ...pastEnd, stands: ends };
