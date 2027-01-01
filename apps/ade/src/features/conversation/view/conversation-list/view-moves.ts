@@ -15,6 +15,7 @@ import {
 import { BEFORE_MS, type EndLeft, JumpShowings } from "../../model/jump-shown";
 import { PageScrollRun } from "../../model/page-scroll";
 import { type ViewFrame, ViewMoves } from "../../model/view-moves";
+import { DrawTime } from "./draw-time";
 import { END_PX } from "./live-end";
 import { turnOfKey } from "./turn-of-key";
 import { rowOf } from "../../model/row-names";
@@ -118,9 +119,8 @@ class ViewWatch {
   private written = 0;
   private rowsBefore = 0;
   private rowsAfter = 0;
-  /** When the draw under way began, and what the draws took since the last read. */
-  private drawBeganAt: number | null = null;
-  private drawMs = 0;
+  /** What the draws took since the last read. */
+  private readonly draws = new DrawTime();
   private items: readonly ConversationItem[] = [];
   /** Whether the list's first rows came and no frame since has laid them out. */
   private landing = false;
@@ -141,22 +141,13 @@ class ViewWatch {
       if (element instanceof Element) this.written += element.scrollTop - before;
     };
 
-  /**
-   * Notes that React renders the conversation. A render that sets its own state is called again in
-   * the same draw, which began with the first. React draws the conversation from its render to its
-   * commit without a pause, so a draw it dropped is over before the next microtask.
-   */
+  /** Notes that React renders the conversation. */
   begins(): void {
-    if (this.drawBeganAt !== null) return;
-    this.drawBeganAt = performance.now();
-    queueMicrotask(() => (this.drawBeganAt = null));
+    this.draws.begins();
   }
 
   /** Notes, as the last of a commit's layout effects, that the draw is in the page. */
-  readonly drawn = (): void => {
-    if (this.drawBeganAt !== null) this.drawMs += performance.now() - this.drawBeganAt;
-    this.drawBeganAt = null;
-  };
+  readonly drawn = (): void => this.draws.ends();
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
@@ -234,7 +225,7 @@ class ViewWatch {
       this.reading = true;
       this.readBeganAt = this.readAt = this.movedAt = performance.now();
       // Drawn while no frame was read, so it is no part of the first that is.
-      this.drawMs = 0;
+      this.draws.reset();
       return true;
     };
     this.wake = () => {
@@ -337,7 +328,7 @@ class ViewWatch {
     const scroll = this.scroll?.frame({
       at: now,
       paintMs: now - this.frameAt,
-      drawMs: this.drawMs,
+      drawMs: this.draws.ms,
       top: place.top,
       written: this.written,
       list: place.list,
@@ -349,7 +340,8 @@ class ViewWatch {
     before.clear();
     this.readBeganAt = this.beganAt;
     this.readAt = now;
-    this.written = this.rowsBefore = this.rowsAfter = this.drawMs = 0;
+    this.written = this.rowsBefore = this.rowsAfter = 0;
+    this.draws.reset();
     this.reading =
       this.landing ||
       now - this.movedAt <= STILL_MS ||
