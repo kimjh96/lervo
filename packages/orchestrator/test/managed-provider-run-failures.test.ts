@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -301,6 +302,37 @@ describe("managed provider failure boundaries", () => {
       failureCode: "telemetry_recording_failed",
     });
     data.store.close();
+  });
+
+  it("fails a run in a linked worktree that points its Git file elsewhere", async () => {
+    const data = await createManagedFixture();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], {
+        cwd: data.root,
+      });
+    git("init", "-q");
+    git("add", "AGENTS.md");
+    git("commit", "-q", "-m", "base");
+    const worktree = `${data.root}-linked`;
+    const other = `${data.root}-other-git`;
+    git("worktree", "add", "-q", worktree);
+    await mkdir(resolve(worktree, ".lervo/state"), { recursive: true });
+    git("clone", "-q", "--bare", data.root, other);
+    git("--git-dir", other, "config", "core.bare", "false");
+    try {
+      const adapter = new FakeManagedAdapter("codex", {
+        mutate: () => writeFile(resolve(worktree, ".git"), `gitdir: ${other}\n`),
+      });
+      await expect(
+        coordinator(adapter, worktree, data.store).run({
+          ...providerRunInput(),
+          repositoryRoot: worktree,
+        }),
+      ).rejects.toMatchObject({ code: "unmanaged_change_detected", paths: [".git"] });
+    } finally {
+      data.store.close();
+      for (const path of [worktree, other]) await rm(path, { recursive: true, force: true });
+    }
   });
 
   it("retains stop failure as primary while also reporting unmanaged changes", async () => {

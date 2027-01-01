@@ -8,6 +8,7 @@ import { canonicalJson, sha256, type KnowledgeStoreLedger } from "@lervo/reposit
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import {
+  DOCUMENT_PROPOSAL_EVENT,
   declinedDocumentProposalIdentity,
   documentProposalDeclined,
   documentProposalEventId,
@@ -38,11 +39,9 @@ export interface TimedDocumentProposal extends StoredDocumentProposal {
   proposalId: string;
 }
 
-const EVENT = "knowledge.proposal.recorded";
-
 /** Whether the store already holds the proposal event recorded for `identity`. */
 function eventRecorded(storage: KnowledgeStoreStorage, identity: unknown): boolean {
-  return storage.events.get(knowledgeStoreEventId(EVENT, identity)) !== null;
+  return storage.events.get(knowledgeStoreEventId(DOCUMENT_PROPOSAL_EVENT, identity)) !== null;
 }
 
 /** When the store published the item's current content. */
@@ -166,7 +165,7 @@ export function recordDocumentProposalOffered(
   if (eventRecorded(storage, identity)) return false;
   recordKnowledgeStoreEvent(
     storage,
-    EVENT,
+    DOCUMENT_PROPOSAL_EVENT,
     payload(storage, proposal, {
       state: "offered",
       sessionDigest,
@@ -205,7 +204,7 @@ export function unshownDocumentProposals<
   let beforeSeq: number | undefined;
   for (;;) {
     const page = storage.events.listNewestFirst!({
-      types: [EVENT],
+      types: [DOCUMENT_PROPOSAL_EVENT],
       limit: OFFER_PAGE,
       ...(beforeSeq === undefined ? {} : { beforeSeq }),
     });
@@ -274,7 +273,9 @@ async function settle(
       contents: new Map(),
       writer: "local",
       now,
-      withVersion: () => [{ type: EVENT, payload: payload(storage, proposal, fields), identity }],
+      withVersion: () => [
+        { type: DOCUMENT_PROPOSAL_EVENT, payload: payload(storage, proposal, fields), identity },
+      ],
       // Another writer, such as harvest in the knowledge service, may settle or replace the item
       // between the read above and the lock; removing newer content would settle what nobody read.
       whileItemsHold: new Map([[proposal.itemId, proposal.itemContentHash]]),
@@ -368,7 +369,7 @@ export async function recordAgedDocumentProposals(
     if (eventRecorded(storage, identity)) continue;
     recordKnowledgeStoreEvent(
       storage,
-      EVENT,
+      DOCUMENT_PROPOSAL_EVENT,
       payload(storage, proposal, { state: "aged", occurredAt: now.toISOString() }),
       identity,
     );

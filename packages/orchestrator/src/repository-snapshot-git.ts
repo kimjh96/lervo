@@ -1,8 +1,15 @@
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { gitFoundNoRepository, runSnapshotGit } from "./repository-snapshot-git-run.js";
 import { RepositorySnapshotError } from "./repository-snapshot-policy.js";
+
+/**
+ * Git's own entry at the top of a checkout: a folder, or in a linked worktree a file that names one.
+ * No revision holds it, so equal files have equal revisions in a repository and its worktrees.
+ */
+export const GIT_ENTRY = ".git";
 
 /** A Git child process timeout: its own limit, cut to what remains of the snapshot deadline. */
 export function gitTimeout(maximumMs: number, deadlineMs?: number): number {
@@ -125,14 +132,41 @@ export async function snapshotCoordinates(
   root: string,
   files: Readonly<Record<string, string>>,
   head: string | undefined,
-): Promise<{ commits?: Record<string, string>; mergeHeads?: string[] }> {
-  if (head === undefined) return {};
+): Promise<{
+  gitEntry: string | null;
+  commits?: Record<string, string>;
+  mergeHeads?: string[];
+}> {
+  const gitEntry = await gitEntryIdentity(root);
+  if (head === undefined) return { gitEntry };
   const mergeHeads = (await gitMergeHeadsFromFiles(root)) ?? [];
   return {
+    gitEntry,
     commits: Object.fromEntries(Object.keys(files).map((path) => [path, head])),
     ...(mergeHeads.length === 0 ? {} : { mergeHeads }),
   };
 }
+
+/** The kind of Git's entry, and what a file or link of it says; a folder's content is Git's own. */
+async function gitEntryIdentity(root: string): Promise<string | null> {
+  const path = resolve(root, GIT_ENTRY);
+  try {
+    const entry = await lstat(path);
+    if (entry.isDirectory()) return "directory";
+    if (!entry.isFile() && !entry.isSymbolicLink()) return "unsupported-entry";
+    const said = entry.isFile() ? await readFile(path) : `symlink\0${await readlink(path)}`;
+    return `sha256:${createHash("sha256").update(said).digest("hex")}`;
+  } catch (error) {
+    if (isAbsent(error)) return null;
+    throw gitEntryUnreadable(error);
+  }
+}
+
+const gitEntryUnreadable = (cause: unknown) =>
+  new RepositorySnapshotError("The root's .git entry could not be read.", {
+    cause,
+    fault: "git_entry_unreadable",
+  });
 
 /** Git's own limits on the HEAD read, which prints one commit. */
 const HEAD_LIMIT_MS = 5_000;
@@ -150,10 +184,7 @@ async function ownRepositoryCeiling(root: string): Promise<string | undefined> {
     return dirname(await realpath(root));
   } catch (error) {
     if (isAbsent(error)) return undefined;
-    throw new RepositorySnapshotError("The root's .git entry could not be read.", {
-      cause: error,
-      fault: "git_entry_unreadable",
-    });
+    throw gitEntryUnreadable(error);
   }
 }
 

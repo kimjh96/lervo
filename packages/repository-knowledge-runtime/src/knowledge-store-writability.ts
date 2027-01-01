@@ -7,6 +7,7 @@ import {
   knowledgeStoreWriteEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
   deliveryContextEventSchemaVersion,
+  documentProposalEndEventSchemaVersion,
   ruleDeliveryFormEventSchemaVersion,
   turnRulesCheckedEventSchemaVersion,
   writerEventSchemaVersion,
@@ -62,6 +63,12 @@ export const RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION = ruleDeliveryFormEventSche
  * delivery that names it is written at 34 once a repository's writer selects 34; below it, without.
  */
 export const DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION = deliveryContextEventSchemaVersion;
+
+/**
+ * How a proposal ended that no commit applied and no session declined (ADR-1181) is schema 35's
+ * only addition. It is written at 35 once a repository's writer selects 35, and not at all below.
+ */
+export const DOCUMENT_PROPOSAL_END_EVENT_SCHEMA_VERSION = documentProposalEndEventSchemaVersion;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -145,6 +152,14 @@ export function deliveryContextWritable(storage: KnowledgeStoreStorage): boolean
   return (
     writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
     DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION
+  );
+}
+
+/** Whether this repository's writer records how a proposal ended (schema 35) yet. */
+export function documentProposalEndWritable(storage: KnowledgeStoreStorage): boolean {
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    DOCUMENT_PROPOSAL_END_EVENT_SCHEMA_VERSION
   );
 }
 

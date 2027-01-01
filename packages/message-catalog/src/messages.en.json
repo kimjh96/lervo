@@ -259,6 +259,18 @@
     "defaultMessage": "reviewer disagreed with {hunk}: {reason}",
     "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept one replacement. hunk is the replacement's identifier, reason the reviewer's own sentence."
   },
+  "freshness.status.appliedInView": {
+    "defaultMessage": "applied in Lervo''s view {candidateId} {path} · time to fresh {seconds}s",
+    "description": "Line of `lervo knowledge freshness status`: one recent fix of an outdated document, applied in Lervo's own copy of the documents, which is not the repository. seconds is the time from the finding to the fix."
+  },
+  "freshness.status.byState": {
+    "defaultMessage": "candidates by state in Lervo''s view: {counts}",
+    "description": "Line of `lervo knowledge freshness status`: how many outdated-document candidates stand in each state of Lervo's own copy of the documents. counts lists the state names with their numbers."
+  },
+  "freshness.status.fixes": {
+    "defaultMessage": "fixes applied in Lervo''s view: {inView}{status, select, read { · on the base branch {onBaseBranch} · waiting for a commit {waiting} · overtaken by a newer commit {overtaken} · declined {declined} · ended without a commit {ended} · unknown {unknown}} other { · {code}: Lervo could not read its proposals, so where they stand is unknown}}",
+    "description": "Line of `lervo knowledge freshness status`: how many outdated-document fixes Lervo applied in its own copy of the documents, and where each stands. Only `on the base branch` means that the repository holds the fix. The six counts add up to the first. status is read or unread; code is the fixed failure code, empty unless it is unread."
+  },
   "freshness.status.listed": {
     "defaultMessage": "judged by a list: {count, plural, one {1 answer} other {{count} answers}} · more changed in a folder than Lervo can ask about at once, so it read the list of changes and the nearest files",
     "description": "Line of `lervo knowledge freshness status`: kept answers that a document needs no change, given without reading every change below a folder the document names."
@@ -266,6 +278,18 @@
   "freshness.status.narrowed": {
     "defaultMessage": "asked in part: {count, plural, one {1 question} other {{count} questions}} · Lervo could not gather the evidence for all of it, and what was left out stays open",
     "description": "Line of `lervo knowledge freshness status`: documents that wait for more than one question, of which Lervo asks only those it can gather evidence for."
+  },
+  "freshness.status.proposalReview": {
+    "defaultMessage": "overtaken proposals: last review {at} · {ended} ended · {carried} carried to the newer text{failed, plural, =0 {} other { · {failed} could not be judged ({code}) and are tried again}}",
+    "description": "Line of `lervo knowledge freshness status`: what Lervo did last with proposals whose document a commit changed since. at is an ISO instant in UTC; code is the code of the newest failure, empty when none failed."
+  },
+  "freshness.status.proposalReviewUnreadable": {
+    "defaultMessage": "overtaken proposals: {code} · Lervo could not read how its last review went, so that is unknown · the next review writes it again",
+    "description": "The same line when the record of the last review cannot be read."
+  },
+  "freshness.status.summary": {
+    "defaultMessage": "Document freshness: {state, select, enabled {enabled} other {disabled}} · stale in Lervo''s view {stale} · held by Lervo {held} · Lervo debt {debt, select, unobserved {not observed: no cycle ran here} other {{debts}}}{hold, select, held { · generation on hold until {until}} other {}} (no owner action)",
+    "description": "First line of `lervo knowledge freshness status`. stale counts the outdated documents of Lervo's own copy of the documents, not of the repository. debt is unobserved until a maintenance turn ran, which is not the same as none; debts is its count. until is an ISO instant in UTC, empty when nothing is on hold."
   },
   "freshness.status.viewRecoveries": {
     "defaultMessage": "writes that stopped part-way in the store view: {settled} settled · {reset} put back to the view''s base{reason, select, none {} other { (last reason {reason})}} · last {at}",

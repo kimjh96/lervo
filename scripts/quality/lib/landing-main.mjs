@@ -2,6 +2,7 @@
 // comes only after a push run of `main` failed twice, and a landing fails long before that. So a
 // head that failed alone is judged by the push runs of the `main` commits it may have stood on.
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { CANCELLED_RUN, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
 
@@ -18,17 +19,23 @@ export const MAIN_STATE = {
 };
 
 const succeeded = ({ status, conclusion }) => status === "completed" && conclusion === "success";
-/** A newer push stops the run of an older one, which then gives no verdict (ADR-1044). */
-const superseded = ({ status, conclusion }) =>
-  status === "completed" && conclusion === CANCELLED_RUN;
+/**
+ * A newer push stops the run of an older one, which then gives no verdict (ADR-1044). Neither does a
+ * pass without the whole suite: the test that failed in a landing may be broken on `main` all the
+ * same (ADR-1187).
+ */
+const superseded = (run) =>
+  run.status === "completed" &&
+  (run.conclusion === CANCELLED_RUN || (succeeded(run) && run.whole === false));
 const failed = (run) => run.status === "completed" && !succeeded(run) && !superseded(run);
 
-/** The newest Code quality push runs of `main`. */
+/** The newest Code quality push runs of `main`, each with whether it passed the `whole` suite. */
 export async function mainRunsOf(api, repository) {
   const { workflow_runs: runs } = await api(
     `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&per_page=${PAGE_SIZE}`,
   );
-  return runs;
+  const whole = new Set((await wholeMainRuns(api, repository)).map(({ id }) => id));
+  return runs.map((run) => ({ ...run, whole: whole.has(run.id) }));
 }
 
 /**
@@ -51,7 +58,9 @@ export function mainState({ runs, from, to, now }) {
   const broken = judged.findLast(failed);
   if (broken) {
     const later = ordered.slice(ordered.indexOf(broken) + 1);
-    return later.some(succeeded) ? MAIN_STATE.repaired : MAIN_STATE.undecided;
+    return later.some((run) => succeeded(run) && !superseded(run))
+      ? MAIN_STATE.repaired
+      : MAIN_STATE.undecided;
   }
   if (judged.some((run) => !succeeded(run))) return MAIN_STATE.undecided;
   if (verdict !== -1) return MAIN_STATE.passed;

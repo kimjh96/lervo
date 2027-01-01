@@ -31,7 +31,7 @@ Three causes hold nearly all of it:
 6. **The check starts at the push, beside the review.** Fast checks of the whole tree always run: types, lint, conventions, lengths, documentation, links, numbers, and release intent. Tests without a proof run beside them, in as many jobs as their time needs. Tests that need no built output do not wait for the build. A newer push ends the older check.
 7. **An agent may ask for the landing before the check ends.** The request still names the approved head, and it takes effect when that head passes.
 8. **The landing joins up to ten heads on `main` and runs what the joined tree has no proof for.** That is what two sides both reach, and the fast checks. When `main` has not moved since the check, everything has a proof and nothing runs. If `main` moved, it starts over with what the move reaches. A failed landing is halved as today.
-   - **One landing step moves `main`.** It is a short run of its own, from the workflow file on `main`. Every request, the end of every landing's check, and a timer of 15 minutes start it, and only one runs at a time.
+   - **One landing step moves `main`.** It is a short run of its own, from the workflow file on `main`. Every request, the end of a landing's check, the end of a head's check whose landing is asked, and a timer of 15 minutes start it, and only one runs at a time.
    - **It does what is missing, and nothing twice.** It moves `main` to the verified commit with one request, which GitHub refuses when `main` is no longer the commit the check stood on. It starts the release work of decision 12 for the head of `main`, and then the landing of the requests that wait. A step that was cut off is continued by the next one.
    - **It is never a job of the landing's check,** whose workflow text comes from the joined pull requests. The repository's default token becomes read-only. A workflow on our own branches can still ask to write, so for our agents this is a promise. It is a barrier only for forks.
 9. **A failed test runs again in the same job.** If it then passes, it is unsteady, and what differs from `main` decides.
@@ -60,22 +60,22 @@ The commit status that holds a head (ADR-0786, ADR-1000), reruns after `main` mo
 
 ## How long it takes
 
-Five minutes is a direction and not a line. No pull request of the replay came under it. These are minutes, median and p90, replayed for 106 real pull requests with ten whole runs a day: four on `main` and six for releases. The plan, 0.4 minutes, comes on top. The same 106 took 152 and 248 minutes in fact.
+Five minutes is a direction and not a line. No pull request of the replay came under it. These are minutes, median and p90, replayed for 106 real pull requests with ten whole runs a day: four on `main` and six for releases. A landing step is counted as 60 seconds and waits for a runner like any job. The plan, 0.4 minutes, comes on top. The same 106 took 152 and 248 minutes in fact.
 
 | Runners | What is done                           | Check      | Landing    | Both       | Within 10 minutes |
 | ------- | -------------------------------------- | ---------- | ---------- | ---------- | ----------------- |
-| 20      | Every step                             | 9.0, 22.9  | 8.9, 30.1  | 21.6, 47.3 | 28 of 106         |
-| 20      | Step 4, the recorder's gaps still open | 14.4, 35.0 | 16.3, 51.0 | 41.8, 78.7 | 21 of 106         |
-| 40      | Every step                             | 4.5, 7.8   | 5.0, 8.9   | 9.4, 16.3  | 59 of 106         |
-| 40      | Step 4, the recorder's gaps still open | 5.0, 8.4   | 5.0, 9.7   | 10.4, 18.2 | 45 of 106         |
+| 20      | Every step                             | 9.5, 22.9  | 10.8, 29.9 | 22.7, 54.0 | 18 of 106         |
+| 20      | Step 4, the recorder's gaps still open | 13.4, 31.8 | 21.0, 69.4 | 44.4, 94.1 | 12 of 106         |
+| 40      | Every step                             | 4.5, 7.8   | 6.5, 9.4   | 11.4, 16.4 | 40 of 106         |
+| 40      | Step 4, the recorder's gaps still open | 5.0, 8.4   | 6.9, 11.0  | 12.3, 18.6 | 33 of 106         |
 
 The jobs of two real landings were also run on GitHub. With runners free, the tests of one at the median took 2.5 minutes and of one at p75 3.3, beside 80 seconds of fast checks and about three minutes of the typed lint rule. One unsplit file took 4.8.
 
-- **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 5 minutes on 40 runners and 9 on 20. How long reviews alone take was not measured.
+- **What a person waits for.** The check runs beside the review, so when the review takes longer than the check, only the landing is left: about 7 minutes on 40 runners and 11 on 20. How long reviews alone take was not measured.
 - **Why both together stay over five.** Both the check and the landing pay a plan, half a minute of set-up, and then the longest job, which is the typed lint rule, a part of the ADE, or the build with the tests that read it. On 20 runners they also wait for one.
 - **What going lower would lose.** Without the check of the joined tree, the duplicate number, the type error, and the count of two weeks that only a joined tree showed would have reached `main`. Without the function records of child processes, defects behind a spawned command line would.
-- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests: both together then take a median of 179 minutes. On 40 they take 13.8, or 24.0 while the recorder's gaps are open (281 on 20). GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
-- **Releases.** A whole run takes a median of 19 minutes on 20 runners and 7 on 40.
+- **When it grows.** The suite grew 1.72 times in a month. Work now follows the change and not the suite, but 20 runners do not carry twice the pull requests: both together then take a median of 334 minutes. On 40 they take 16.2, or 27.8 while the recorder's gaps are open (492 on 20). GitHub Pro has 40; its price stood on none of the pages read, so it is unknown. The design does not depend on it.
+- **Releases.** A whole run takes a median of 18 minutes on 20 runners and 7 on 40.
 
 ## What it catches and what it misses
 
@@ -88,7 +88,7 @@ The jobs of two real landings were also run on GitHub. With runners free, the te
 
 Each step is one or a few pull requests, measured before the next. The [roadmap](../../../../roadmap/operations/test-and-merge-flow.md) has the conditions.
 
-1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice, and cut its browser suites into twelve parts.
+1. Faster parts that change no result: build and check types with TypeScript 7, four packages at a time, run the one typed lint rule in its own job, let tests start without the build, split the six files over 90 seconds, and stop running the ADE's Vitest tests twice. Cut its browser suites into more parts only once runners are free.
 2. The landing that merges itself, early requests, and the whole suite on `main` every six hours.
 3. Proofs by functions, in shadow. The six-hour runs on `main` record. After a failure, that one test file also runs once, recorded, on the exact tree where it last passed, and that record gives the mark. No pull request, landing, or release waits for either. Proofs skip nothing until 100 failures that a change repaired and 300 planted faults were all marked to run, over at least seven days. A failure whose change edited the test file itself does not count towards the 100. What counts as repaired or unsteady is settled before anyone sees the marks. One miss starts the count again.
 4. Proofs decide. The old holds, units, and shadow leave in the same change.

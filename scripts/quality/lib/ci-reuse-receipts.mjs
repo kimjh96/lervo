@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 
 import { ADE_JOB_NAMES } from "./ci-ade-scope.mjs";
+import { LANDED_COVERAGE } from "./ci-change-classification.mjs";
 import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
 
-const WORKFLOW_PATH = ".github/workflows/code-quality.yml";
+/** The workflow whose runs verify a commit. */
+export const CODE_QUALITY_PATH = ".github/workflows/code-quality.yml";
 
 const succeededJob = (name) => (succeeded) => succeeded.has(name);
 
@@ -68,6 +70,14 @@ export function createReuseLookup(request = githubApi) {
   return { read, refused, outcome };
 }
 
+/** Whether `run` is a Code quality run of this repository, not of a fork, that ended with a pass. */
+export const isVerifiedOwnRun = (run, repository) =>
+  run.path === CODE_QUALITY_PATH &&
+  run.status === "completed" &&
+  run.conclusion === "success" &&
+  run.repository?.full_name === repository &&
+  run.head_repository?.full_name === repository;
+
 /**
  * Finds a completed, successful Code quality run in this repository whose own jobs executed the
  * component for the same content digest. A receipt artifact only points at that run: the run's
@@ -89,14 +99,7 @@ export function findReusableRun({ repository, component, digest, request = githu
       const runId = artifact.workflow_run?.id;
       if (!Number.isSafeInteger(runId)) continue;
       const run = request(`repos/${repository}/actions/runs/${runId}`);
-      if (
-        run.path !== WORKFLOW_PATH ||
-        run.status !== "completed" ||
-        run.conclusion !== "success" ||
-        run.repository?.full_name !== repository ||
-        run.head_repository?.full_name !== repository
-      )
-        continue;
+      if (!isVerifiedOwnRun(run, repository)) continue;
       const { jobs = [] } = request(
         `repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
       );
@@ -135,6 +138,8 @@ function planBuildAndTests({
   releaseMetadata,
 }) {
   const none = { quality: false, build: null, tests: null, distribution: null };
+  // The landing ran the quality checks on this tree (ADR-1187).
+  if (coverage === LANDED_COVERAGE) return { ...none, quality: true };
   if (coverage !== "full" || eventName === DAILY_AUDIT_EVENT) return none;
   const tests = find("tests", digests.tests);
   if (tests === null) return none;

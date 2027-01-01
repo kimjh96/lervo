@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 
 /**
- * ADR-0667: both effect-fence sweeps again, with every obligation opened in the digest-referenced
+ * ADR-0667: the effect-fence sweeps again, with every obligation opened in the digest-referenced
  * form. Run it with `LERVO_TEST_REFERENCED_FORM=1`; the change that turns the writer on must run
  * it green. A mock inside an imported suite does not apply here, so this file repeats the sweeps'
  * refusal recorder.
@@ -20,6 +20,7 @@ vi.mock("../src/failure.js", async (load) =>
 const enabled = process.env.LERVO_TEST_REFERENCED_FORM === "1";
 if (enabled) {
   await import("./effect-fence-exact-sweep.test.js");
+  await import("./effect-fence-candidate-sweep.test.js");
   await import("./effect-fence-decision-sweep.test.js");
 }
 
