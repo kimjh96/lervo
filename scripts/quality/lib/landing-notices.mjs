@@ -60,11 +60,6 @@ const OUTCOMES = {
     text: ({ head, cause }) =>
       `Lervo could not say whether ${head} is approved (${cause}). \`work_usage\` means that the installed CLI is too old to know \`lervo work approved\`. Ask again once that command answers.`,
   },
-  notPassed: {
-    code: "landing_not_passed",
-    exitCode: EXIT.refused,
-    text: ({ head }) => `Code quality has not passed on ${head} yet. Ask again once it has.`,
-  },
   landed: {
     code: "landing_landed",
     exitCode: EXIT.done,
@@ -135,6 +130,15 @@ const OUTCOMES = {
   },
 };
 
+/** How the checks of a head ended that asked to land before it passed. */
+const ENDED_WITHOUT_PASS = {
+  checksFailed: () => "Code quality failed",
+  jobTimedOut: ({ job }) => `"${job}" ran out of time`,
+  requiredCheckFailed: ({ name }) => `"${name}" failed`,
+  checksStopped: () => `Code quality stopped ${RUN_ATTEMPTS_LIMIT} times`,
+  checksSilent: () => `no check moved for ${SILENCE_LIMIT_HOURS} hours`,
+};
+
 /** Why a head left the queue, as its commit status says it. */
 const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
@@ -148,6 +152,8 @@ const LEFT_QUEUE = {
     `landing_checks_stopped: #${number} stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
   checksSilent: ({ number }) =>
     `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
+  headNotPassed: ({ reason, values }) =>
+    `landing_head_not_passed: ${ENDED_WITHOUT_PASS[reason](values)} on this head. Read its checks, then ask again.`,
   mainUnverified: ({ number }) =>
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>

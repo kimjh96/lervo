@@ -402,7 +402,6 @@ describe("asking for a head to land", () => {
       [one({ draft: true }), {}, "landing_not_open"],
       [one({ state: "closed" }), {}, "landing_not_open"],
       [one(), { head: "h0" }, "landing_head_moved"],
-      [one({ passed: false }), {}, "landing_not_passed"],
       [
         one(),
         { readApproval: () => ({ approved: false, records: [], unknown: [] }) },
