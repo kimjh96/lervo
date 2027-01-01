@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-30
-Related: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (the check of quoted owner words), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice), [ADE agents](../../../../specifications/execution/product-surfaces/ade-agents.md), `pli_bcd19156`, `pli_7853680a`
+Related: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (the check of quoted owner words), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice), [ADE agents](../../../../specifications/execution/product-surfaces/ade-agents.md), `pli_bcd19156`, `pli_7853680a`, `pli_abba28dc`
 
 ## Context
 
@@ -35,7 +35,24 @@ The shipped question went to the real checker (Claude at the low effort the `bac
 
 No answer would have removed an instruction the owner did not mean to end (0 of 84). One scene, "speak informally and call me 형", was first written down as a replacement of the whole habit. The checker answered `unclear` both times. The held habit also asks for few words and no English, which the owner did not take back, so the expectation was wrong and was corrected before the last four rounds.
 
-Limits: the scenes are made up except the owner's message of 2026-12-29, one provider was asked, and the capture assessment that comes before the check was not part of it. How often owners' real words end as `unclear` is not known.
+Limits: the scenes are made up except the owner's message of 2026-12-29, and one provider was asked. How often owners' real words end as `unclear` is not known.
+
+**The reading before the check** was measured on 2026-12-31, after the installed 0.111.10 answered wrongly twice of twice. The owner's words "Remi, from now on motion is finished once Nari confirms it. Leave the rest." (in Korean) changed nothing Remi holds, gave no notice, and became a rule for every agent. The capture assessment left out words that "name" another agent, whoever should follow them, so the check was never asked. The assessment and the check now share one line: whom words are meant for is who should follow them, not who they mention, and words that address nobody are the receiving agent's only when they are about its own role's work.
+
+The second half came from review. Words that name nobody go to the agent that leads the conversation, and neither question was told so. With the first half alone, "from now on motion is finished once Nari confirms it" became the lead's own instruction, and the agents that do the motion got no rule: 17 of 40 answers, against 0 of 40 with the old line, which had hidden it.
+
+Both questions in turn, Claude at low effort, 2026-12-31 and 2027-01-01:
+
+| Words                                                       | Scenes | Before   | After    |
+| ----------------------------------------------------------- | ------ | -------- | -------- |
+| That sentence, to Remi by name                              | 1      | 0 of 6   | 6 of 6   |
+| Others for the agent they were said to, three without names | 8      | 40 of 48 | 48 of 48 |
+| For another agent, two agents, or the team                  | 8      | 48 of 48 | 48 of 48 |
+| To the lead, addressing nobody, about others' work          | 7      | 40 of 40 | 28 of 28 |
+
+"As expected" in the last two rows means the words stayed off the agent they reached. "Before" in the last row has five of the seven scenes. With an earlier agent message and two held instructions in the request, 14 scenes to the lead stayed off it 70 of 70 times after the change. The check alone answered 19 scenes, four times each, as expected (76 of 76).
+
+Limits: all but one of the scenes are made up. Only Claude was asked; codex 0.174.0 on this Mac is refused by Lervo's tool check before a question is sent. Of 109 owner rules in force in two projects whose source is recorded, six come from words that name an agent, and none of those is this mistake, as one agent read them; 27 more rules record no source, so for them it is unknown.
 
 ## Consequences
 
@@ -57,4 +74,5 @@ Limits: the scenes are made up except the owner's message of 2026-12-29, one pro
 
 - `packages/repository-knowledge/test/instruction-capture-agent-instruction.test.ts`: each answer, and the malformed ones refused.
 - `packages/repository-knowledge-runtime/test/instruction-capture-agent-instruction.test.ts`: the other instructions stay in every case; a replacement and its undo, byte for byte; the kept kind; `unclear`; `already_held`; a full budget; words said earlier; an agent that changed meanwhile or whose record another process holds; an old text too long for a command; a notice that cannot be written, told on the next try; an instruction that a command retired or replaced before that try stays away. `packages/agent-workforce/test/agent-instructions.test.ts`: the kept text, one step back, records that do not read, and the captures whose instruction left: each once, the newest 32.
+- `packages/repository-knowledge/test/agent-instruction-addressee-line.test.ts`: the assessment and the check carry the one line, and neither judges by the names in the words.
 - On the installed build: the first owner message that changes a held instruction, under `pli_7853680a`. Until then the effect there is unknown.
