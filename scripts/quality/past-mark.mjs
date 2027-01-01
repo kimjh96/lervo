@@ -3,6 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { workspaceBuilders } from "./lib/ci-proof-build.mjs";
 import { gitIn } from "./lib/ci-proof-git.mjs";
 import { joinTries } from "./lib/ci-proof-marks.mjs";
 import { workspaceEntries } from "./lib/ci-proof-modules.mjs";
@@ -19,6 +20,7 @@ const git = gitIn(root);
 const [passTree, tree] = [base, head].map((commit) => git(["rev-parse", `${commit}^{tree}`]));
 const tries = await readTries(resolve(output));
 const entries = workspaceEntries(await readVitestAliases(root), root);
+const builders = workspaceBuilders(root);
 
 const markOf = ({ unknown, endedBy }) => {
   if (unknown !== undefined) return "unknown";
@@ -32,6 +34,7 @@ const results = files.map((file) => {
     tries,
     root,
     entries,
+    builders,
   });
   const [{ outcomes, unknown, endedBy }] = joined;
   const names = (all) => all.map(({ result }) => result);
