@@ -316,6 +316,18 @@ Four other ways were tried, in copies of 0.27.37 with the owner's recorded wheel
 
 `apps/ade/momentum-start/tests/end_holds.rs` drives a real `WKWebView` with the events a trackpad sends, their hardware part included. It fails when WebKit alone no longer leaps, which is when the crate can go. `cargo test` runs it on a Mac. CI checks the shell on Linux, which has no WebKit of this kind, so it does not run there.
 
+**Where a push still leaps.** Orin pushed a bare web view with the change at its end with made wheels (pli_686b4dd8). At a ratio of .8 between the way without macOS's speeding up and the way with it, first momentum events of 100 to 800 px after 0, 20, or 60 pushes left the end in 0 of 60 rows, where WebKit alone leapt by up to 5,274 px. In ADE 0.27.37's record the owner's 281 momentums began with 105 px at the median and 798 px at most, and the 20 pushes at an end with no other push in the 3 seconds before held it, which fits a ratio of .8 or more. Outside that:
+
+| Device or push                                          | Farthest from the end with the change |
+| ------------------------------------------------------- | ------------------------------------- |
+| A ratio of .6 or .7                                     | 10 px, at a first event of 30 px      |
+| A ratio of .5                                           | 19 px, at a first event of 100 px     |
+| A ratio of .2 or .3                                     | 261 px                                |
+| A ratio of .8 and a first event of 3,000 px or more     | 56 to 733 px                          |
+| An event without a hardware part, as a program makes it | 1,373 px, and 1,608 px without it     |
+
+Telling a quarter of the way instead of half held the end in the four settings tried. It was not taken: whether a page then stands as the fingers leave, as with a first event that tells next to no way, was not measured.
+
 Not known: what a real trackpad shows in the installed app, since every wheel here was made by a program, and since which version of macOS or of the app the leap is there.
 
 ## What still moves
@@ -554,6 +566,35 @@ Three things these counts do not say:
 - **Which part of drawing a row costs the frame.** The list's reading of its own end took 0.29 of 0.74 ms of script a step in Chromium. A trial that left it out far from the end took 2.69 ms of page CPU a step in headless WebKit against 2.75, five rounds each, so it was not kept.
 
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
+
+## A frame begins late when the page is busy
+
+**The view stands still for a refresh when the page begins its frame too late, whatever it then draws.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). Its scrolling thread waits for the page's update, and leaves the view where it was when that began late. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
+
+| The page's last frame began before the refresh by | Stood still |
+| ------------------------------------------------- | ----------- |
+| Under 3 ms                                        | 7 of 29     |
+| 3 to 4 ms                                         | 13 of 47    |
+| 4 to 5 ms                                         | 19 of 195   |
+| 5 to 6 ms                                         | 16 of 462   |
+| 6 to 7 ms                                         | 7 of 661    |
+| 7 to 8 ms                                         | 2 of 328    |
+| 8 to 10 ms                                        | 0 of 58     |
+| 10 ms or more: the page began none for it         | 21 of 93    |
+
+A frame begins late when the page is at other work then, or waits for a CPU. In copies of the app, 64 of 126 late frames had waited for a CPU for over half of the delay, and in 28 the page had run.
+
+**Rows made ahead did not help.** A branch that made the rows while the view rested put in none during a flick (3,092 frames with rows before, 0 after). The stops stayed: 145 of 4,776 and 152 of 4,732, a difference of 0.2 points (95% range -2.1 to 1.9), 8 windows of each build in turn. The page took 27 to 90 MB more at the median, so it was not merged.
+
+**Agents at work elsewhere kept the page busy.** Each reports what it does several times a second: 146 reports came in 59 seconds on the owner's Mac, and 143 of them changed no status. Each made the workspaces feature's records anew, and the shown conversation read the records of every session, so it drew whole for each. In a copy of 0.27.37 a report took 5.1 ms of the page's CPU at the median in the 41 ms after it, against 0.8 ms in the 41 ms without one (73 reports). In 52 seconds of the owner's window at rest, 36 of the page's 64 bursts of 5 ms or more came with such a report.
+
+A report that says what the last one said now changes no record (`keep` in `apps/ade/src/features/workspaces/model/controller.ts`), and the conversation reads the records of its own agents alone (`useLiveSessions` in `apps/ade/src/features/conversation/view/WorkspaceConversation/conversation-line.ts`). `apps/ade/test/reports-from-elsewhere.test.ts` counts the drawings.
+
+What is left:
+
+- A report of an agent of the shown conversation still draws the whole conversation when it changes what the agent does.
+- Of the 64 bursts, 25 came with no message from the session host. What they are is not known.
+- A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 5% from the 13th on. Copies under made wheels showed 3 to 6% there. Whether the reports explain that is not known.
 
 ## A place told from before the write
 
