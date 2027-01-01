@@ -506,29 +506,36 @@ describe("a full preparation that read a file just written is followed (ADR-1209
     expect(kept).toEqual(await witnessOfFullPreparation(root));
   });
 
-  it("when it is a registered document that the scan judges by its name", async () => {
-    const root = await repository();
-    const registration = await registrationOf(root, runtime);
-    await change<{ path: string }>(root, registration, (concept) => {
-      concept.path = NAMED;
-    });
-    await rm(resolve(root, runtime));
-    pastRacyWindow();
-    await put(root, NAMED, "# Named\n\nOchrepatch by its name.\n");
-    await atLastChangeOf(root, NAMED);
-    const first = await prepared(root);
-    expect(first.scans).toBe(1);
-    expect(first.results[0]!.hits.map(({ path }) => path)).toContain(NAMED);
-    // Another write of the same size within the stamp's grain would leave the stamp as it was.
-    expect((await keptWitness(root))!.fingerprint.files).toContain(
-      JSON.stringify([NAMED, resolve(root, NAMED), UNVOUCHED_STAMP]),
-    );
-    pastRacyWindow();
-    const next = await prepared(root);
-    expect(next.scans).toBe(1);
-    expect(next.results).toEqual(next.expected);
-    expect((await reused(root)).scans).toBe(0);
-  });
+  const named: [name: string, bytes: string | Buffer, found: boolean][] = [
+    ["a text", "# Named\n\nOchrepatch by its name.\n", true],
+    ["no text yet", Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]), false],
+  ];
+  it.each(named)(
+    "when the scan judges it by its name and it is %s",
+    async (_name, bytes, found) => {
+      const root = await repository();
+      const registration = await registrationOf(root, runtime);
+      await change<{ path: string }>(root, registration, (concept) => {
+        concept.path = NAMED;
+      });
+      await rm(resolve(root, runtime));
+      pastRacyWindow();
+      await put(root, NAMED, bytes);
+      await atLastChangeOf(root, NAMED);
+      const first = await prepared(root);
+      expect(first.scans).toBe(1);
+      expect(first.results[0]!.hits.some(({ path }) => path === NAMED)).toBe(found);
+      // Another write of the same size within the stamp's grain would leave the stamp as it was.
+      expect((await keptWitness(root))!.fingerprint.files).toContain(
+        JSON.stringify([NAMED, resolve(root, NAMED), UNVOUCHED_STAMP]),
+      );
+      pastRacyWindow();
+      const next = await prepared(root);
+      expect(next.scans).toBe(1);
+      expect(next.results).toEqual(next.expected);
+      expect((await reused(root)).scans).toBe(0);
+    },
+  );
 
   it("without a second scan when it is an image, whose bytes nothing read", async () => {
     const root = await repository();

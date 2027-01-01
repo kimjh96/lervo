@@ -32,6 +32,8 @@ export interface SearchedCorpus {
   scanned: CorpusScanFacts;
   /** Whether each current document could be read, so that no witness keeps the absence of one. */
   everyDocumentRead: boolean;
+  /** Every document the query asked for, also one it could not read. */
+  askedPaths: readonly string[];
 }
 
 /**
@@ -89,12 +91,8 @@ export async function searchedCorpus(input: {
   const read = concepts.filter(
     (stored) => stored.value === null || !skippedPaths.has(stored.value.path),
   );
-  if (fingerprint !== null)
-    await observed?.publications(
-      read.flatMap((stored) => (stored.value === null ? [] : [stored.value.path])),
-      fingerprint,
-      signal,
-    );
+  const askedPaths = read.flatMap(({ value }) => (value === null ? [] : [value.path]));
+  if (fingerprint !== null) await observed?.publications(askedPaths, fingerprint, signal);
   const { publications, unread } = await readKnowledgeQueryPublications(
     root,
     read,
@@ -148,6 +146,7 @@ export async function searchedCorpus(input: {
           ),
     scanned: corpusScanFacts(searched, { unsearched, yieldedConceptIds }),
     everyDocumentRead: !unsearched.some(({ reason }) => reason === "unreadable"),
+    askedPaths,
   };
 }
 

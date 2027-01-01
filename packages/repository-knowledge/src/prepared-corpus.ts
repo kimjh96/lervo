@@ -206,6 +206,8 @@ export function preparedCorpusWitness(input: {
   corpus: PreparedCorpus;
   entries: WitnessedEntry[] | null;
   scanned: CorpusScanFacts;
+  /** Every document the query asked for, also one it could not read. */
+  askedPaths: readonly string[];
   fingerprint: RepositoryScanFingerprint | null;
   reads: PreparedCorpusReads | null;
   evidence: EvidenceConsultation | null;
@@ -215,13 +217,12 @@ export function preparedCorpusWitness(input: {
   if (reads === null || !reads.stored.complete || !reads.publications.complete) return null;
   if (entries === null) return null;
   const witnessed = ({ directories, files }: KnowledgeReadObservation) => ({ directories, files });
-  const { entries: searched, ...corpus } = input.corpus;
-  // A query reads a registered document even where its name alone decides it for the scan.
-  const publications = new Set(searched.map(({ hit }) => hit.path));
+  const { entries: _entries, ...corpus } = input.corpus;
   const witness: PreparedCorpusWitness = {
     schemaVersion: PREPARED_CORPUS_SCHEMA_VERSION,
     ...input.key,
-    fingerprint: storedRepositoryScanFingerprint(fingerprint, publications),
+    // A query reads a registered document even where its name alone decides it for the scan.
+    fingerprint: storedRepositoryScanFingerprint(fingerprint, new Set(input.askedPaths)),
     reads: { stored: witnessed(reads.stored), publications: witnessed(reads.publications) },
     evidence: input.evidence,
     corpus,

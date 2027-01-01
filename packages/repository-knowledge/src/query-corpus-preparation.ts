@@ -30,6 +30,8 @@ export interface FreshPreparedCorpus {
   witnessed: WitnessedEntry[] | null;
   /** What a patch of the corpus needs of the scan. */
   scanned: CorpusScanFacts;
+  /** Every document the query asked for, also one it could not read. */
+  askedPaths: readonly string[];
   /** The per-concept caches this preparation read and extended, in storing order. */
   caches: [PreparationCacheName, KeyedPreparationProjection | null | undefined][];
   /** Why a per-file cache, stored as soon as the scan ended, was not stored. */
@@ -86,6 +88,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     witnessed,
     scanned: facts,
     everyDocumentRead,
+    askedPaths,
   } = await searchedCorpus({
     scan: input.scan,
     searched: scannedSources(scan),
@@ -99,6 +102,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
     corpus,
     witnessed,
     scanned: facts,
+    askedPaths,
     // The concept reads are stored before any witness names them.
     caches:
       kept === undefined

@@ -18,8 +18,8 @@ export interface StoredRepositoryScanFingerprint {
 }
 
 /**
- * A stored stamp alone vouches for the bytes that were read, which a racy one cannot. Files whose
- * bytes only the caller read, not the scan, are in `readBeside`.
+ * A stored stamp alone vouches for the bytes that were read, which a racy one cannot. Files
+ * whose bytes the caller asked for, whether or not the scan did, are in `readBeside`.
  */
 export function storedRepositoryScanFingerprint(
   fingerprint: RepositoryScanFingerprint,

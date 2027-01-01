@@ -141,6 +141,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     },
     witnessed,
     scanned,
+    askedPaths: now.concepts.map(({ read }) => read.concept.path),
     fingerprint: changes.fingerprint,
     reads: { stored: heldObservation(kept.reads.stored), publications: now.publications },
     evidence: evidence.consulted(),
@@ -164,7 +165,7 @@ async function judgedAgain(
     observed.stamps(fingerprint),
   );
   const evidence = recordedEvidence(window);
-  const { corpus, witnessed, scanned, everyDocumentRead } = await searchedCorpus({
+  const { corpus, witnessed, scanned, everyDocumentRead, askedPaths } = await searchedCorpus({
     scan,
     searched: keptSources(next, {
       ...{ projectId: scan.projectId, coverage, skippedForBudget, retention },
@@ -175,7 +176,7 @@ async function judgedAgain(
     ...(signal === undefined ? {} : { signal }),
   });
   return patchedPreparation({
-    ...{ corpus, witnessed, scanned, next },
+    ...{ corpus, witnessed, scanned, askedPaths, next },
     fingerprint: everyDocumentRead ? fingerprint : null,
     reads: observed.finish(),
     evidence: evidence.consulted(),

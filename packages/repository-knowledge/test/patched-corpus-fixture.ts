@@ -50,7 +50,7 @@ export async function atLastChangeOf(root: string, path: string) {
   vi.setSystemTime(ctimeMs);
 }
 
-export async function put(root: string, path: string, text: string) {
+export async function put(root: string, path: string, text: string | Buffer) {
   await mkdir(dirname(resolve(root, path)), { recursive: true });
   await writeFile(resolve(root, path), text);
 }
