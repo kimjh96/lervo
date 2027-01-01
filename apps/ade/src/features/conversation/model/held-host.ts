@@ -100,7 +100,12 @@ export class HeldHost implements SessionHost {
     while (!this.holds && !this.answered) {
       const next = this.waiting.shift();
       if (next === undefined) return;
-      next.run();
+      // A listener that throws loses what it was told, as it does while nothing is held, and no more.
+      try {
+        next.run();
+      } catch (failure) {
+        reportError(failure);
+      }
       if (next.answers) this.readsAnswer();
     }
   }

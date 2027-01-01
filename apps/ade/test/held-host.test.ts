@@ -87,6 +87,27 @@ it.each(["held with it", "said as the hold ends"])(
   },
 );
 
+// What stayed in line kept all that came later in line behind it, and the conversation heard no more.
+it("goes on with the rest when a listener throws, and reports what it threw", () => {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
+  const { host, say } = scripted();
+  const held = new HeldHost(host);
+  const heard: string[] = [];
+  const failure = new Error("bad");
+  held.onMessage((message) => {
+    if (nameOf(message) === "bad") throw failure;
+    heard.push(nameOf(message));
+  });
+  held.hold();
+  for (const name of ["a", "bad", "b"]) say(name);
+  held.release();
+  say("c");
+  expect(heard).toEqual(["a", "b", "c"]);
+  expect(reported).toHaveBeenCalledExactlyOnceWith(failure);
+  vi.unstubAllGlobals();
+});
+
 it("sends what the conversation asks at once, held or not", async () => {
   const { host, held } = listening();
   held.hold();
