@@ -18,7 +18,7 @@ A kept judgment is also taken after commits, unless one of them touched what it 
 2. a normalization record that names the document as an output, for the same reason;
 3. a path that the document may be connected to, or anything below such a path.
 
-A path counts also when a later commit took its change back, because the commit that verifies a document moved all the same.
+A path counts also when a later commit took its change back, because the commit that verifies a document moved all the same. So does a submodule whose commit moved, also where `.gitmodules` or the Git configuration has Git leave it out of a list of changes, because the folder that holds it is another object.
 
 A judgment is also made again when it holds a finding and the kept commit is the one that verified the document. While that commit is HEAD it is compared with nothing, so a document that it removed is stale by `document_path_missing`. After any later commit the same document is unknown by `document_path_unobserved`.
 
@@ -67,6 +67,6 @@ These are known defects, not accepted costs.
 
 ## Verification
 
-- `packages/repository-knowledge/test/kept-staleness-judgments.test.ts` compares each answer after a commit with one that judges every document, and counts which documents Git is asked about. Nine kinds of commit are covered: a file that nothing names, a connected file, a file deep in a connected folder, the last file of such a folder, a file that became a folder, a document that another one links to, a change that was taken back, a normalization record, and a merged branch. It also covers a document that the kept commit removed, another line of commits, a lost commit entry, and a lint that reads what the one before stored.
+- `packages/repository-knowledge/test/kept-staleness-judgments.test.ts` compares each answer after a commit with one that judges every document, and counts which documents Git is asked about. Nine kinds of commit are covered: a file that nothing names, a connected file, a file deep in a connected folder, the last file of such a folder, a file that became a folder, a document that another one links to, a change that was taken back, a normalization record, and a merged branch. It also covers a submodule that Git was told to ignore, a document that the kept commit removed, another line of commits, a lost commit entry, and a lint that reads what the one before stored.
 - Eleven faults were planted, each removing one of these conditions. Ten fail one of these tests; one of them, a document judged again for a mere link, did so only after its scene was changed. The eleventh takes a cache without its commit entry for one of a commit without a name. It changes no answer, because Git finds no commits since such a one, and every document is judged again.
 - Random histories of commits, merges, resets, and reverts over twelve documents gave the same report as a full judgment in 240 of 240 lints. They asked Git about 794 of 2,658 documents. The script is not in the repository.

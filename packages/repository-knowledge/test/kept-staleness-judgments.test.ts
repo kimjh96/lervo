@@ -416,6 +416,27 @@ describe("kept staleness judgments after a commit", () => {
     expect(settled).toMatchObject({ documents: [], snapshot: null });
   });
 
+  it.each([
+    ["its .gitmodules", "\tignore = all\n", []],
+    ["the Git configuration", "", ["diff.ignoreSubmodules", "all"]],
+  ])("are made again of a folder whose submodule moved, though %s hides it", async (...hidden) => {
+    const [, ignored, configuration] = hidden;
+    const root = await committedRepository();
+    const submodule = (revision: string) => {
+      git(root, "update-index", "--add", "--cacheinfo", `160000,${revision},src/part/lib`);
+      git(root, "commit", "-qm", "chore: move the submodule");
+    };
+    await commit(root, {
+      ".gitmodules": `[submodule "lib"]\n\tpath = src/part/lib\n\turl = ./lib\n${ignored}`,
+    });
+    if (configuration.length > 0) git(root, "config", ...configuration);
+    submodule("1".repeat(40));
+    await commit(root, { [FOLDER]: texts[FOLDER] });
+    const { snapshot } = await evaluated(root, null, committed);
+    submodule("2".repeat(40));
+    expect((await evaluated(root, snapshot, committed)).documents).toEqual([FOLDER]);
+  });
+
   it("are not of a document that the commit before had removed", async () => {
     const root = await committedRepository();
     await removed(root, "docs/current.md");

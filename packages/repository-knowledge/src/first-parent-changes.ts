@@ -37,6 +37,8 @@ export async function firstParentChanges(
     "--first-parent",
     "--diff-merges=first-parent",
     "--no-renames",
+    // A repository can have Git leave out a submodule whose commit moved. The tree holds it still.
+    "--ignore-submodules=none",
     "--name-only",
     "-z",
     `--max-count=${MAXIMUM_FOLLOWED_COMMITS}`,
