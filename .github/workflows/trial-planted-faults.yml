@@ -1,0 +1,77 @@
+name: Trial of planted faults
+
+# A trial of ADR-1183, step 3, on planted faults (pli_0f400b96). It runs only on its own branch,
+# which never merges, and no check, landing, or release waits for it.
+on:
+  push:
+    branches: [orin/trial-planted-faults]
+
+permissions:
+  contents: read
+  # Reads the build of the base's own run.
+  actions: read
+
+concurrency:
+  group: trial-planted-faults
+  cancel-in-progress: true
+
+jobs:
+  planted:
+    name: Planted faults ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # People wait for the other runners.
+      max-parallel: 3
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      BASE: f0a53f19e4da43157ac2e0f18380e6478d8006da
+    steps:
+      - name: Check out the trial
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the tool beside the checkout and go to the base
+        run: |
+          cp -R scripts/quality/planted "${RUNNER_TEMP}/planted"
+          git checkout --quiet --detach "$BASE"
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Configure Git identity for repository fixtures
+        run: |
+          git config --global user.name "Lervo CI"
+          git config --global user.email "ci@lervo.invalid"
+          git config --global init.defaultBranch main
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download the base's build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: workspace-build
+          path: ${{ runner.temp }}/lervo-ci-build
+          run-id: 53124649192
+          github-token: ${{ github.token }}
+      - name: Restore the build
+        run: node scripts/quality/ci-build.mjs restore "${RUNNER_TEMP}/lervo-ci-build"
+      - name: Plant the faults
+        env:
+          npm_config_verify_deps_before_run: "false"
+          MINUTES: "100"
+        run: node "${RUNNER_TEMP}/planted/run.mjs" . "${RUNNER_TEMP}/planted/faults.json" "${RUNNER_TEMP}/out" ${{ matrix.part }} 12
+      - name: Publish the result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-planted-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+          retention-days: 7
