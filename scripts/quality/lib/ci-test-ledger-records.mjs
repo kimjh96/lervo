@@ -57,6 +57,26 @@ function childRecords(index, parent, child, file) {
   return candidates.filter((record) => record.file === null || record.file === file);
 }
 
+/**
+ * Whether each run of one spawned child left a whole record. A synchronous call leaves no PID, so its
+ * runs are found by their arguments, and one whole record could stand for another run that was killed.
+ * Then there have to be as many whole records as calls that could have left them.
+ */
+function everyRunIsWhole(index, parent, child, file, matched) {
+  if (child.pid !== null) return matched.some(isComplete);
+  const named = new Set(parent.children.map(({ pid }) => pid));
+  const ownRuns = matched.filter(({ pid, threadId }) => !named.has(pid) && (threadId ?? 0) === 0);
+  const calls = parent.children.filter(
+    (each) =>
+      each.pid === null &&
+      !each.failed &&
+      each.inherited &&
+      childRecords(index, parent, each, file).some((record) => ownRuns.includes(record)),
+  );
+  const expected = calls.reduce((sum, { count }) => sum + (count ?? 1), 0);
+  return expected > 0 && ownRuns.filter(isComplete).length >= expected;
+}
+
 function createAccumulator() {
   return {
     inputs: new Set(),
@@ -156,7 +176,7 @@ function collectFile(file, index, boundRecords) {
         continue;
       }
       const matched = child.inherited ? childRecords(index, record, child, file) : [];
-      if (matched.some(isComplete)) {
+      if (everyRunIsWhole(index, record, child, file, matched)) {
         accumulator.counts.observed += 1;
         queue.push(...matched);
       } else if (matched.length > 0) {
@@ -194,7 +214,10 @@ export function collectProcessRecords(records) {
     sees(record, child) {
       if (child.inherited !== true) return false;
       const matched = childRecords(index, record, child, record.file);
-      return matched.some(isComplete) && !matched.some(isUnfinishedThread);
+      return (
+        everyRunIsWhole(index, record, child, record.file, matched) &&
+        !matched.some(isUnfinishedThread)
+      );
     },
   };
 }

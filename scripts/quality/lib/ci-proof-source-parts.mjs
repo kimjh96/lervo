@@ -3,27 +3,18 @@ import ts from "typescript";
 import { transformSync } from "./ci-proof-vite.mjs";
 
 /**
- * Splits one source file into the parts a proof compares (ADR-1183, decision 1): the text of each
- * named function, and the code the module runs when it loads. Everything that has no name of its
- * own belongs to the nearest named function around it, or to the load code, because whatever made
- * an unnamed function ran first. A named function inside another leaves only its name there.
+ * Splits one source file into the parts a proof compares (ADR-1228): the text of each named function,
+ * and the code the module runs when it loads. Everything that has no name of its own belongs to the
+ * nearest named function around it, or to the load code. A named function inside another leaves only
+ * its name there. So a new function changes no other part, and a change to any code changes one.
  *
- * V8 names the functions a test ran, so the names here must be V8's. The text is therefore the
- * output of the esbuild that Vitest runs, which renames a function that hides an outer one.
+ * The text is the output of the esbuild that Vitest runs, without types and comments.
  */
 
-/** V8 puts a getter's or setter's keyword in front of its name. */
-const ACCESSOR_PREFIX = /^(?:get|set) /u;
-/** V8's names for the field initializers of a class, whose text stays in the class around them. */
-const CLASS_PART = /^<\w+>$/u;
 const CODE = /\.[cm]?[jt]sx?$/u;
 
 /** Whether the file is code whose functions can be told apart. */
 export const hasSourceParts = (path) => CODE.test(path) && !path.endsWith(".d.ts");
-
-/** The name to look a V8 function name up by, or null when it names no function of its own. */
-export const sourcePartName = (name) =>
-  name === "" || CLASS_PART.test(name) ? null : name.replace(ACCESSOR_PREFIX, "");
 
 const isFunction = (node) =>
   ts.isFunctionDeclaration(node) ||

@@ -5,6 +5,9 @@ import { parse } from "yaml";
 const MAXIMUM_OUTPUT_BYTES = 256 * 1024 * 1024;
 export const LOCKFILE = "pnpm-lock.yaml";
 
+/** What `git grep` ends with when no line matches. */
+const NO_MATCH = 1;
+
 const memo = (compute) => {
   const values = new Map();
   return (key) => {
@@ -51,6 +54,14 @@ export function compareTrees(repositoryRoot, before, after) {
       encoding: "utf8",
       maxBuffer: MAXIMUM_OUTPUT_BYTES,
     });
+  const grep = (...args) => {
+    try {
+      return git("grep", ...args);
+    } catch (error) {
+      if (error.status === NO_MATCH) return "";
+      throw error;
+    }
+  };
   const changes = new Map();
   const fields = git("diff", "--name-status", "--no-renames", "-z", before, after).split("\0");
   for (let index = 0; index + 1 < fields.length; index += 2)
@@ -100,7 +111,17 @@ export function compareTrees(repositoryRoot, before, after) {
       ),
     textBefore: (path) => text(before, path),
     textAfter: (path) => text(after, path),
+    existsBefore: (path) => paths(before).has(path),
     existsAfter: (path) => paths(after).has(path),
+    /** Each line of the earlier tree, as `[path, line]`, that matches `pattern` in a file of `globs`. */
+    linesBefore: (pattern, globs) =>
+      grep("-zE", "--no-line-number", "-e", pattern, before, "--", ...globs)
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          const [place, text] = line.split("\0");
+          return [place.slice(before.length + 1), text];
+        }),
     /** Whether the lockfile names other versions of a package. */
     packageChanged: (name) =>
       changes.has(LOCKFILE) && locked(before).get(name) !== locked(after).get(name),

@@ -190,7 +190,7 @@ describe("marking a failure from what its trees left", () => {
     return { joined, pass: joined.passes[0] };
   }
 
-  it("ends the proof by a function the test ran, and not by another one", async () => {
+  it("ends the proof by a function of a module that the test loaded", async () => {
     const { joined, pass } = await passMark({ after: source(2, 1) });
     expect(pass.endedBy).toEqual([{ reason: "function_changed", detail: `${SOURCE}:ran` }]);
     expect(pass.outcomes).toHaveLength(TIMES);
@@ -202,13 +202,20 @@ describe("marking a failure from what its trees left", () => {
     );
   });
 
-  it("keeps the proof when only a function that did not run changed", async () => {
-    expect((await passMark({ after: source(1, 2) })).pass.endedBy).toEqual([]);
+  it("ends it by a function that did not run too, which another run may run (ADR-1228)", async () => {
+    expect((await passMark({ after: source(1, 2) })).pass.endedBy).toEqual([
+      { reason: "function_changed", detail: `${SOURCE}:never` },
+    ]);
+  });
+
+  it("keeps the proof when only a comment changed", async () => {
+    expect((await passMark({ after: `// Other.\n${source(1, 1)}` })).pass.endedBy).toEqual([]);
   });
 
   it("compares the tools of the two runs themselves", async () => {
     const over = { runtime: "node before; ubuntu" };
-    expect((await passMark({ after: source(1, 2), over })).pass.endedBy).toEqual([
+    const after = `// Other.\n${source(1, 1)}`;
+    expect((await passMark({ after, over })).pass.endedBy).toEqual([
       { reason: "environment_changed", detail: "node before; ubuntu is node; ubuntu" },
     ]);
   });

@@ -214,8 +214,15 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     expect(carried).toMatchObject({ failed: new Map([[B, 2]]), countsFrom: 1 });
   });
 
-  it("proves both files when only a function that none of them runs changed", async () => {
+  it("runs the file that loaded a changed module, also when its run did not use the change", async () => {
     const changed = files[SOURCE].replace("idle = () => 1", "idle = () => 2");
+    const { proven, reasons } = await choiceFor({ [SOURCE]: changed });
+    expect(proven).toEqual([B]);
+    expect(reasons[A]).toBe("function_changed");
+  });
+
+  it("proves both files when only a comment of a module changed", async () => {
+    const changed = `// Other.\n${files[SOURCE]}`;
     expect((await choiceFor({ [SOURCE]: changed })).proven).toEqual([A, B]);
   });
 
