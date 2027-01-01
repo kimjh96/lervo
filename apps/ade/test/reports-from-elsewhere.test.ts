@@ -9,8 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import type { ConversationPane } from "../src/features/conversation/view/ConversationPane/ConversationPane";
 import { WorkspaceConversation } from "../src/features/conversation/view/WorkspaceConversation/WorkspaceConversation";
-import { useWorkspaceStore } from "../src/features/workspaces";
-import { bindWorkspaces } from "../src/features/workspaces/model/controller";
+import { bindWorkspaces, useWorkspaceStore } from "../src/features/workspaces";
 import {
   type Adapters,
   AdaptersProvider,
