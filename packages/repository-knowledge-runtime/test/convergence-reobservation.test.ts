@@ -99,11 +99,15 @@ async function waitOutsideDelegation(storage: ProjectStorage) {
   });
 }
 
-it("shows what the queue holds now, with the last scan's debt and time", async () => {
+it("shows what the queue holds now, and the newest count beside a debt that is unknown", async () => {
   const f = await recordedIdle();
   // The first read fills the replay cache, so the second one must pick up the new records.
   expect(await reobserveConvergence(f.storage, later, later)).toMatchObject({
-    status: { outstanding: 0 },
+    status: {
+      outstanding: 0,
+      debtCounts: null,
+      lastCountedDebt: { countedAt: scannedAt.toISOString(), debtCounts },
+    },
   });
   await waitOutsideDelegation(f.storage);
   expect(await reobserveConvergence(f.storage, later, later)).toMatchObject({
@@ -113,7 +117,14 @@ it("shows what the queue holds now, with the last scan's debt and time", async (
       state: "waiting_authority",
       reason: NORMALIZATION_OUTSIDE_DELEGATION,
       outstanding: 1,
-      debtCounts,
+      debtCounts: null,
+      // Opening the obligation counted again, after the last cycle did.
+      lastCountedDebt: {
+        countedAt: f.storage.events
+          .list({ limit: 1, types: ["repository.knowledge.baseline.requested"] })
+          .at(0)!.occurredAt,
+        debtCounts,
+      },
       scopeGap: { pendingDocuments: 2, outsideNormalizationRoots: ["v4"] },
     },
   });

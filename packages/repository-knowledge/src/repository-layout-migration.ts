@@ -64,6 +64,7 @@ import {
   type RepositoryKnowledgeScanOptions,
   type RepositorySourceUnitIdentity,
 } from "./types.js";
+import { ownerRulesInStore } from "./owner-rule-home.js";
 
 export {
   serializableRepositoryLayoutMigrationPlan,
@@ -243,7 +244,7 @@ export async function createRepositoryLayoutMigrationPlan(
     generatedPaths,
     executableCandidates,
     referenceChanges: rewrites.referenceChanges,
-    rulesInStore: policy.knowledge?.authority === "store",
+    rulesInStore: await ownerRulesInStore(root, policy),
     entrypointPresent: await repositoryPathExists(resolve(root, INSTRUCTION_ENTRYPOINT_PATH)),
   });
   const registryDigest = (

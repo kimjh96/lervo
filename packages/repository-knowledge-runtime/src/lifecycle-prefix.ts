@@ -6,9 +6,11 @@ import {
 } from "./lifecycle-plan-scope.js";
 import { knowledgeEffectPreflight } from "./knowledge-effect-guard.js";
 import { lifecycleCrossCheck, lifecycleEffectNotice } from "./lifecycle-effect-notice.js";
+import { declinedPlanPaths } from "./lifecycle-plan-declined.js";
 import { observeDocumentDeferrals } from "./document-deferral-health.js";
 import {
   applyLifecycleEffect,
+  parkedWithDeclinedPlan,
   parkedWithUserOwnedPlan,
   waitForLifecycleEffect,
 } from "./lifecycle-effect-hold.js";
@@ -148,6 +150,17 @@ export async function prepareConvergenceLifecycle(
         },
       },
     };
+  const declined = await declinedPlanPaths(root, plan);
+  if (declined.length > 0)
+    return {
+      assess: {
+        ...state,
+        stageData: {
+          ...state.stageData,
+          parkedSources: parkedWithDeclinedPlan(state, { kind, planHash, declined }),
+        },
+      },
+    };
   return {
     recorded: await applyLifecyclePrefixPlan({ context, state, assertLease, plan, kind, paths }),
   };
@@ -274,7 +287,7 @@ async function applyLifecyclePrefixPlan(input: {
         assertCurrent: () => authority.assertCurrent(),
       });
       context.sourceObservation?.noteChange();
-      return completeConvergenceStage({
+      const applied = await completeConvergenceStage({
         sources: convergenceSourceObservation(context),
         artifacts: context.storage.artifacts,
         state,
@@ -294,6 +307,7 @@ async function applyLifecyclePrefixPlan(input: {
           commit: commit === null ? null : commit.after,
         },
       });
+      return { ...applied, madeReady: true };
     },
   });
 }

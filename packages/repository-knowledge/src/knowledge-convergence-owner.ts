@@ -170,7 +170,7 @@ export async function processKnowledgeConvergence(
   });
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
-  const ran: KnowledgeConvergenceStage[] = [];
+  const ran: (KnowledgeConvergenceStage | null)[] = [];
   while (ran.length < (input.maximumStages ?? 8)) {
     if (await stopsBeforeStage(input, ran, nextStage(replay()))) break;
     const [delivery] = input.events.claim({
@@ -194,7 +194,6 @@ export async function processKnowledgeConvergence(
       delivery.event.type === "repository.knowledge.baseline.requested"
         ? "assessment"
         : (delivery.event.payload as { stage: KnowledgeConvergenceStage }).stage;
-    ran.push(stage);
     // ADR-0600: a requeued stage counts the attempts its queued record carried forward.
     const attempts = delivery.attemptCount + carriedAttempts(delivery.event);
     scoped.enterStage(stage);
@@ -283,6 +282,7 @@ export async function processKnowledgeConvergence(
       attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
       host: input.host,
     });
+    ran.push(result.madeReady === true ? null : stage);
   }
   // Without a delivery or a durable append, the opening observation still describes this cycle.
   const unchanged =
@@ -353,11 +353,12 @@ function nextStage(
 
 /**
  * An upgrade, or a hold past its bound, stops the cycle between any two stages; ADR-0485 gives way only before another round,
- * and also when the next stage is unknown; ADR-0752 admits every stage, the first included.
+ * and also when the next stage is unknown; ADR-0752 admits every stage, the first included. `null` in
+ * `ran` is a stage that only made the repository ready for itself.
  */
 async function stopsBeforeStage(
   input: OwnerInput,
-  ran: readonly KnowledgeConvergenceStage[],
+  ran: readonly (KnowledgeConvergenceStage | null)[],
   next: KnowledgeConvergenceStage | null,
 ): Promise<boolean> {
   if (ran.length > 0 && (await input.shouldStop?.()) === true) return true;
@@ -372,7 +373,7 @@ async function stopsBeforeStage(
  */
 export function inspectKnowledgeConvergenceStatus(input: {
   events: OutboxStore;
-  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">;
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">;
   writableEventSchemaVersion: number;
   rows?: readonly KnowledgeConvergenceProjection[];
   now?: Date;

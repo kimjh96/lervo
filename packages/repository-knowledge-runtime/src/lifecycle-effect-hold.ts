@@ -56,6 +56,25 @@ export function parkedWithUserOwnedPlan(
 }
 
 /**
+ * ADR-1213: a plan that writes only what an agent declined for these committed bytes waits too. The
+ * reason says why; the rationale only names the declined paths.
+ */
+export function parkedWithDeclinedPlan(
+  state: KnowledgeConvergenceInput,
+  plan: { kind: LifecyclePlanKind; planHash: string; declined: readonly string[] },
+): ParkedConvergenceSource[] {
+  return parkLifecyclePlan(
+    obligationParkedSources(state),
+    plan.kind,
+    {
+      planHash: plan.planHash,
+      rationale: plan.declined.slice(0, RATIONALE_PATH_LIMIT).join(", "),
+    },
+    "proposal_declined",
+  );
+}
+
+/**
  * ADR-0561: a reviewed effect that cannot land as its own commit, or that would commit a user's
  * uncommitted edit, waits as Lervo debt until the sources change.
  */

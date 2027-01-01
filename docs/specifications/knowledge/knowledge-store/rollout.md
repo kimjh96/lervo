@@ -40,7 +40,7 @@ Each pull request updates what it makes true:
   - Invariant 4, with the text in ADR-0687.
   - The change-contract line "run `lervo migrate knowledge`, then `lervo knowledge lint`": `lervo knowledge lint` keeps working in store mode; `migrate knowledge` stops writing repository knowledge files.
   - The bootstrap line on `lervo knowledge instruction intake`: intake writes to the store.
-  - "Follow every applied rule under `docs/instructions/generated/`" becomes "Follow every owner rule Lervo delivers; read the current set with `lervo knowledge rules`."
+  - "Follow every applied rule under `docs/instructions/generated/`" becomes "Follow every owner rule Lervo delivers; read the current set with `lervo knowledge rules`." A knowledge view writes the line of the checkout it belongs to ([ADR-1213](../../../decisions/knowledge/maintenance/admission/slot/1213-finish-a-convergence-round-after-its-layout-plan-and-write-no-plan-an-agent-declined.md)).
 
 ## Review conditions
 

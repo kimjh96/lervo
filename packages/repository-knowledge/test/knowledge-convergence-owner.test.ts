@@ -616,6 +616,42 @@ it("finishes its round of stages while another repository waits, and gives way b
   }
 });
 
+/** Assessment first makes the repository ready for itself, as an applied layout plan does. */
+function readiesFirst(f: Awaited<ReturnType<typeof fixture>>) {
+  const runStage = f.host.runStage;
+  let ready = false;
+  f.host.runStage = async (stage, input, assertLease) => {
+    // A stage that runs again replaces its receipt.
+    const receipts = input.receipts.filter((receipt) => receipt.stage !== stage);
+    const result = await runStage(stage, { ...input, receipts }, assertLease);
+    if (ready || stage !== "assessment") return result;
+    ready = true;
+    return { ...result, nextStage: "assessment", madeReady: true };
+  };
+}
+
+it("assesses in the turn that made the repository ready, while another repository waits (ADR-1213)", async () => {
+  const f = await fixture();
+  try {
+    readiesFirst(f);
+    await turnOf(f, { shouldYield: () => true });
+    expect(f.calls).toEqual(["assessment", ...knowledgeConvergenceStages]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("still stops for an upgrade after it made the repository ready (ADR-1213)", async () => {
+  const f = await fixture();
+  try {
+    readiesFirst(f);
+    await turnOf(f, { shouldStop: () => f.calls.length > 0 });
+    expect(f.calls).toEqual(["assessment"]);
+  } finally {
+    f.events.close();
+  }
+});
+
 it("gives way before a second stage while two obligations are queued (ADR-0901)", async () => {
   const f = await fixture();
   // Two processes that each read the history before the other wrote leave both obligations open.

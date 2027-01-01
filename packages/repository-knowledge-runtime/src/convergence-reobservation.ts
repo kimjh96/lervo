@@ -1,5 +1,8 @@
 import type { ProjectStorage } from "@lervo/project-storage";
-import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
+import {
+  uncountedConvergenceStatus,
+  type KnowledgeConvergenceStatus,
+} from "@lervo/repository-knowledge";
 
 import { convergenceReplayCache } from "./convergence-replay-cache.js";
 import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
@@ -26,7 +29,7 @@ const replays = convergenceReplayCache(MAXIMUM_REPLAYED_REPOSITORIES);
  * Reads the convergence state again between full cycles. A cycle records its state once its
  * convergence turn ends, and the next one can wait for other repositories longer than that record is
  * valid, although the queue that holds the state stays readable. Only the debt counts need a
- * repository scan, so they stay those of the last cycle.
+ * repository scan, so the debt now is unknown and the last count stands beside it (ADR-1213).
  *
  * It writes nothing. The queue stays readable while a cycle is stuck, so the observation is as old
  * as `movedAt`, when the resident last moved: a stuck cycle leaves it to expire, and a cycle that
@@ -55,7 +58,12 @@ export async function reobserveConvergence(
     const replay = () => rows;
     const status =
       transaction === "clear"
-        ? await convergenceQueueStatus(storage, recorded.status.debtCounts, replay, now)
+        ? await convergenceQueueStatus(
+            storage,
+            uncountedConvergenceStatus(storage.events, recorded),
+            replay,
+            now,
+          )
         : transaction === "busy"
           ? convergenceMaterializationBusyStatus(storage, replay)
           : convergenceRecoveryStatus(storage, replay);

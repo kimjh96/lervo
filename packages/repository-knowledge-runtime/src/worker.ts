@@ -13,6 +13,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import {
   requeueStalledRepositoryKnowledgeJobs,
+  uncountedConvergenceStatus,
   withProcessCostScope,
   withRepositoryKnowledgeScanReuse,
   type KnowledgeConvergenceStatus,
@@ -133,7 +134,10 @@ async function observedConvergence(storage: ProjectStorage): Promise<KnownConver
   );
   return observed === null
     ? null
-    : { convergence: observed.status, convergenceObservedAt: observed.observedAt };
+    : {
+        convergence: uncountedConvergenceStatus(storage.events, observed),
+        convergenceObservedAt: observed.observedAt,
+      };
 }
 
 /** The same for a turn that has the time to look when there is no observation; it records that. */
