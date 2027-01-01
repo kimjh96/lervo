@@ -27,6 +27,7 @@ import {
 } from "./terminal-every-reply-rules.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
+import { stoppedServiceAtPrompt } from "./terminal-stopped-service.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 import { promptOldMessages } from "./terminal-old-messages.js";
@@ -255,8 +256,12 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const outgrown = await outgrownCommandLines(input, input.environment);
+  const [outgrown, stopped] = await Promise.all([
+    outgrownCommandLines(input, input.environment),
+    stoppedServiceAtPrompt({ ...input, agentId: prepared.sessionAgentId }),
+  ]);
   const waiting: WaitingSection[] = [
+    ...(stopped === null ? [] : [{ name: WAITING_SECTION.stoppedServices, ...stopped }]),
     ...(oldMessages === null
       ? []
       : // Settled with the turn's records, which name what the answer showed.

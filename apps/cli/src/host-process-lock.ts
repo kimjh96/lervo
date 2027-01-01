@@ -28,6 +28,12 @@ const readLockHolder = async (path: string): Promise<number | null> => {
   return Number.isSafeInteger(holder) && holder > 0 ? holder : null;
 };
 
+/** Whether a live process holds the lock at `path`. */
+export async function holdsHostProcessLock(path: string): Promise<boolean> {
+  const holder = await readLockHolder(path);
+  return holder !== null && processIsAlive(holder);
+}
+
 /**
  * The lock appears with its holder's pid already inside: the pid is written to a private file
  * that is then hard-linked into place, which fails if a lock exists. A dead holder's lock is
