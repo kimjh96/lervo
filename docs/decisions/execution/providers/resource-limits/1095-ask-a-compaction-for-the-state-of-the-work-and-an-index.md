@@ -108,7 +108,7 @@ The 24 hours from 2026-12-30T04:46:39Z had 485 compactions in 42 conversations. 
 - **Summaries grow until the conversation is replaced.** 32 of 34 grew. ADR-0821 then starts a new one, whose first summary had a median of 5,029 tokens (8 conversations). The overall median stayed level: 22,145 in the 30 conversations of both days, 9,962 in the 12 new ones.
 - **More work between compactions does not explain the slope.** The day before the installation had -27 (-103 to 42) for 100,000 tokens of work.
 - **Summaries lengthen without a change of text.** In 24 conversations the second day's median was 6,719 tokens above the first's (5,397 to 8,155).
-- **Not counted on this day:** what binds, and the facts used later.
+- **What binds** was missing in 4 of 475 items.
 
 ## Rejected alternatives
 
