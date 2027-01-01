@@ -79,6 +79,11 @@ describe("the function recorder (ADR-1183, step 3)", () => {
     expect(records.get(SECOND).get(FORMS)).toEqual(records.get(FIRST).get(FORMS));
   });
 
+  it("holds what made a prepared folder, for each test file that starts from it (ADR-1227)", () => {
+    for (const file of [FIRST, SECOND])
+      expect(records.get(file).get(`${fixtures}/ci-proof-prepared.mjs`)).toContain("makesPrepared");
+  });
+
   it("holds what the last hook of the test file ran", () => {
     expect(records.get(FIRST).get(`${fixtures}/ci-proof-last.mjs`)).toContain("ranLast");
   });
@@ -150,6 +155,9 @@ it("leaves a run that does not record as it is", () => {
   // First, so that its last hook runs after every other one.
   expect(setupFiles[0]).toMatch(/\/ci-proof-recorder\.mjs$/u);
   expect(existsSync(setupFiles[0])).toBe(true);
-  expect(setupFiles.slice(1)).toEqual(["a.mjs"]);
+  expect(setupFiles[1]).toBe("a.mjs");
+  // Last, so that it stands inside the directory that the others choose.
+  expect(setupFiles.slice(2)).toEqual([expect.stringMatching(/\/ci-proof-own-directory\.mjs$/u)]);
+  expect(existsSync(setupFiles[2])).toBe(true);
   expect(reporters).toEqual(["default", expect.any(Object)]);
 });

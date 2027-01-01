@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { afterAll, expect, it } from "vitest";
 
 import { runForms } from "./ci-proof-forms.ts";
+import { readPrepared } from "./ci-proof-prepared.mjs";
 
 afterAll(async () => {
   // The record holds what a test file's own last hook runs, too.
@@ -17,4 +18,8 @@ it("reads a file itself", async () => {
 
 it("runs every form", async () => {
   expect(await runForms()).toBeGreaterThan(0);
+});
+
+it("starts from a prepared folder", async () => {
+  expect(await readPrepared()).toBe("prepared");
 });

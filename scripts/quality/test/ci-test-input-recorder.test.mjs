@@ -321,6 +321,32 @@ it("keeps an incomplete record of a process killed without warning", async () =>
   expect(record.inputs).toContain("package.json");
 });
 
+it.each([
+  [
+    "the module hooks of a process, which Node ends itself",
+    `require("node:module").register("data:text/javascript,export const load = (url, _, next) => next(url);");
+import("node:path");`,
+    null,
+  ],
+  [
+    "a worker that is stopped as soon as it runs",
+    `const { Worker } = require("node:worker_threads");
+const worker = new Worker("setInterval(() => {}, 1000)", { eval: true });
+worker.once("online", () => worker.terminate());`,
+    null,
+  ],
+  [
+    "a worker that ends by itself",
+    `const { Worker } = require("node:worker_threads");
+new Worker("1", { eval: true });`,
+    "exit",
+  ],
+])("leaves a record of the thread of %s (ADR-1227)", async (_name, code, end) => {
+  execFileSync(process.execPath, ["-e", code], { cwd: scratch, env: environment() });
+  const threads = (await spool()).filter(({ threadId }) => threadId !== 0);
+  expect(threads).toMatchObject([{ file: testFile, role: "process", end }]);
+});
+
 it("stays inert when the repository variable switches the ledger off", () => {
   const result = spawnSync(process.execPath, [program, "results"], {
     cwd: scratch,

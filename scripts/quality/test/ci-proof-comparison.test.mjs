@@ -385,20 +385,25 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     );
   });
 
-  it("ends a proof with an unseen input when a package it touches changes", async () => {
-    const unseen = { uncacheableReasons: ["host_state", "unobserved_child"] };
-    expect(await endedBy({ "README.md": "Other." }, unseen)).toEqual([]);
-    expect(await endedBy({ "packages/two/notes.txt": "a" }, unseen)).toEqual([
-      "unseen_input unobserved_child: packages/two/notes.txt",
+  it.each([
+    "unobserved_child",
+    "git_in_repository",
+    "network",
+    "module_graph_unavailable",
+    "unobserved_input",
+    "untracked_input",
+  ])("ends a proof with an input hidden as %s after any change (ADR-1227)", async (reason) => {
+    const unseen = { uncacheableReasons: ["host_state", reason] };
+    // No input of the proof lies near this file: what hid the input may have read it all the same.
+    expect(await endedBy({ "scripts/far/away.mjs": "1;" }, unseen)).toEqual([
+      `unseen_input ${reason}: scripts/far/away.mjs`,
     ]);
-    // Another reason beside it must not hide the one that sees every change.
-    for (const uncacheableReasons of [
-      ["git_in_repository"],
-      ["unobserved_child", "git_in_repository"],
-    ])
-      expect(await endedBy({ "README.md": "Other." }, { uncacheableReasons })).toEqual([
-        "unseen_input git_in_repository: README.md",
-      ]);
+    expect(await endedBy({}, unseen)).toEqual([]);
+  });
+
+  it("keeps a proof whose ledger only says that an input lies outside the tree", async () => {
+    const outside = { uncacheableReasons: ["host_state", "shard_written_input"] };
+    expect(await endedBy({ "scripts/far/away.mjs": "1;" }, outside)).toEqual([]);
   });
 
   it("ends when the runner's own tools differ", async () => {

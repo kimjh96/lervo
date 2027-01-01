@@ -90,7 +90,8 @@ it("keeps what a test makes in its temporary or home directory inside its run's 
   const run = inject("lervoTestRunDirectory");
   expect(run).toMatch(/\/lervo-test-run-\d+-[^/]+$/u);
   vi.unstubAllEnvs();
-  expect(tmpdir()).toBe(run);
+  // A run that records functions gives each test file a directory of its own in it (ADR-1227).
+  expect([tmpdir(), dirname(tmpdir())]).toContain(run);
   expect(dirname(homedir())).toBe(run);
 });
 
