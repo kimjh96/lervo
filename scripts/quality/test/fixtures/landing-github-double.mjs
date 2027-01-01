@@ -35,6 +35,8 @@ class StatusSlots extends Map {
  * `forbids(heads)` every merge of a landing that holds such `heads`.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `rewrites(head, main)` says that joining `head` to a `main` of such heads needs workflow text that is
+ * on no branch. Only a login may write it, which here means on a branch that is not a landing's.
  * `changes` lists heads whose merge GitHub does not keep as Git made it.
  * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
  * that `main` is broken without any head. A test can change them.
@@ -47,6 +49,7 @@ export function landingGitHubDouble({
   conflicts = [],
   refuses = [],
   forbids = () => false,
+  rewrites = () => false,
   changes = [],
   held = 0,
   starts = true,
@@ -186,6 +189,11 @@ export function landingGitHubDouble({
       const holds = branches.get(branch);
       if (refuses.includes(head)) return { outcome: "refused", status: 404 };
       if (changes.includes(head)) return { outcome: "changed" };
+      const written = [...branches].some(
+        ([name, heads]) => !isLanding({ branch: name }) && heads.join() === [...holds, head].join(),
+      );
+      if (isLanding({ branch }) && rewrites(head, holds) && !written)
+        return { outcome: "workflow_text" };
       if (holds.includes(head)) return { outcome: "contained" };
       if (clash(head, "main") || holds.some((other) => clash(other, head)))
         return { outcome: "conflicts" };

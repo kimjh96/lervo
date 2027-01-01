@@ -22,12 +22,15 @@ The queue moves only while an agent's `land` command runs, and that command look
 5. **A merge that GitHub keeps refusing ends its landing.** Any answer of 400 to 499 to the merge counts, except a spent rate limit. The first refusal is written on the landing's own head. When a refusal still comes ten minutes later, the step closes the landing: several heads go on in smaller groups, and a head alone leaves the queue with `landing_merge_refused` and the HTTP status. Without this one landing would hold every head behind it for ever.
 6. **It keeps no state.** Each action is preceded by a fresh read. A step that was cut off after a merge, a new branch, a new pull request, or a dispatch is continued by the next one, and a dispatch ends only when GitHub lists its run, so nothing starts twice.
 7. **`land` asks, starts the step, and watches.** It takes no step itself. It looks every two minutes and starts the step again at every fifth look. It ends with `landing_not_merged` when a landing has stood ready for 15 looks, and with `landing_steps_fail` when the last three steps failed. The request stays in the queue both times.
+8. **Workflow text that is on no branch is written with the requester's login.** When `main` and a head both changed the same workflow file, GitHub refuses to let the token write the merged text. The step takes that head out of the queue with `landing_workflow_text`, and the others land. The head's `land` command then merges the head into `main` on the branch `landing-text/<number>`, with the login of `gh`, and asks again. The step can now take that text over. Everything else stays the step's: the landing's branch, its check, and the merge. `land` writes the text at most five times, because the same file can change on `main` again, and deletes its branch when it ends. `scripts/quality/lib/landing-workflow-text.mjs` holds this.
 
 `scripts/quality/lib/landing-step-run.mjs` is one run, and `scripts/quality/landing-step.mjs` its entry.
 
 ## Alternatives
 
 - **Moving `main` to the commit by a ref update,** as ADR-1183 had it. GitHub would refuse it when `main` moved, to the second. But the joined merges would then stand on `main`'s own first-parent line, where the guard and its search read one commit for each merge. The endpoint leaves a gap of about a second between the look at `main` and the merge. A merge that falls into it is caught by its push, which finds no landing of its tree and verifies itself.
+- **A key with the `workflows` permission** for the step. It would write every workflow file at any time, and nobody has decided to open one.
+- **Asking the author to merge `main` into the head.** It works, but the new head needs its checks and its approval again.
 - **Verifying the landing again on the newer `main`** instead of building it anew. That needs a second kind of check that merges `main` first, and it takes as long.
 - **Approving the held runs with the token.** It would go round a rule GitHub set for a person.
 
@@ -43,10 +46,16 @@ The queue moves only while an agent's `land` command runs, and that command look
 ## Limits
 
 - **What a trial showed.** On 2027-01-01 the step ran on `haru/trial-main`, protected as `main` is, with a small Code quality. It landed three pull requests with the run's token alone, and split a landing of three when one head failed. The failed head ended alone and was set aside, as ADR-1187 decides, because the small check proves no whole suite of `main`. No step lost a request.
-  - **Workflow files.** The token joined a head that changes workflow files to the landing's branch, and merged that landing. So such a head needs nobody else. If GitHub refuses it one day, decision 5 ends its landing, and the refusal names it; an agent's own login then merges it once its checks passed.
+  - **Workflow files.** The token joined a head that changes workflow files, and merged that landing. Only the head had changed them, so the merged text was on its branch already. Decision 8 holds the other case, which the trial missed.
   - **What did not pass.** GitHub refused a failed head and an unfinished one each of three ways: the pull request merge, a forced move of the branch, and a merge into it.
   - **What only GitHub showed.** A passed landing stayed blocked until its verdict was also a commit status (decision 3). For some seconds after a merge GitHub still listed the merged heads as open, and named no pull request for the new commit. The step therefore passes over heads with nothing to join, and starts what follows from the commit it made.
   - **Waits for a runner.** Fourteen steps waited 16 to 336 seconds, half of them 84 or less. Each further job of a check waits as well, up to 5.5 minutes, so the verdict and the next step are steps of the verification job.
+- **What GitHub refuses, measured.** On 2027-01-01 the step could not join #3375, whose `code-quality.yml` `main` had changed too. A run's token then made that merge on branches of its own:
+  - With the merged text on no branch, HTTP 409: "refusing to allow a GitHub App to create or update workflow". The step showed 403, because it had tried Git's own merge after the 409.
+  - After a person's login had made the same merge on another branch, 201. After that branch was deleted, 409 again.
+  - Of the 801 pull requests merged since 2026-12-24, 24 changed a workflow file and 5 needed text from both sides.
+  - GitHub does not document this rule. If it changes, the head leaves the queue with its reason, and `land` ends with it.
+- A `land` that is killed leaves its `landing-text/` branch. The next `land` for that pull request replaces it.
 - **A withdrawal just before the merge.** One written after the step read the queue, seconds before the merge, does not stop it. Only a withdrawal that a later request covers is read again there.
 - The trial did not show the whole Code quality run as a landing's check, nor what follows a check of the real `main`.
 - When GitHub gives no answer for one waiting head, the whole step fails, and the next one tries again.
@@ -58,7 +67,7 @@ The queue moves only while an agent's `land` command runs, and that command look
 - `landing-own-steps.test.mjs` beside it cuts a run off before and after each call to GitHub, overlaps two runs, and lets a request arrive at every moment: none is lost, and no head lands twice.
 - `landing-step.test.mjs`: a moved `main`, a check that was never started, a pass whose run goes on, and one head whose merge GitHub refuses while five others land.
 - `ci-landing-check.test.mjs` and `ci-plan.test.mjs`: the dispatched check starts once and plans what the pull request's run would.
-- `landing-request.test.mjs` and `landing-loop.test.mjs`: `land` starts the step, watches, and hears each end.
+- `landing-request.test.mjs` and `landing-loop.test.mjs`: `land` starts the step, watches, and hears each end. It writes workflow text, writes it again for a newer `main`, stops after five times, and never asks again for a withdrawn head.
 
 ## Rollback
 

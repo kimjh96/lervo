@@ -160,6 +160,8 @@ async function joinBatch({ github, branch, batch }) {
     else if (outcome === UNANSWERED) unanswered.push({ request, error });
     else if (outcome === "refused")
       await github.writeStatus(head, "failure", leftQueueDescription("joinRefused", { status }));
+    else if (outcome === "workflow_text")
+      await github.writeStatus(head, "failure", leftQueueDescription("workflowText"));
     else if (outcome === "changed")
       await github.writeStatus(head, "failure", leftQueueDescription("mergeChanged"));
     else if (outcome === "conflicts" && members.length > 0) leftOut.push(request);
