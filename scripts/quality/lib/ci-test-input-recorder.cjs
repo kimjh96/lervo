@@ -375,5 +375,5 @@ if (
   }
 }
 
-/** This process's recorder, or `null` when it is off or could not start. */
-module.exports = globalThis[RECORDER_KEY] ?? null;
+/** This process's recorder: `undefined` when it is off, `null` when it could not start. */
+module.exports = globalThis[RECORDER_KEY];

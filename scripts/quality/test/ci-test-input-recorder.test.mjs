@@ -3,6 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
@@ -164,6 +165,30 @@ require("node:child_process").execFileSync("git", ["--version"]);`;
   expect(record.reads).toContain("package.json");
   expect(record.inputs).not.toContain("README.md");
   expect(record.children).toEqual([]);
+});
+
+it.each([
+  ["is off", "process.env.LERVO_CI_TEST_LEDGER = 'off';", "the recorder is off"],
+  [
+    "could not start",
+    "Object.defineProperty(process, 'emit', { value: process.emit, configurable: false });",
+    "the recorder could not start",
+  ],
+  [
+    "belongs to a worker",
+    "process.argv[1] = '/tinypool/dist/entry/process.js';",
+    "this process is a worker of test files",
+  ],
+  ["runs", "", "started"],
+])("says why the setup is not recorded when the recorder %s", (_name, before, said) => {
+  const library = pathToFileURL(resolve(import.meta.dirname, "../lib/ci-test-setup-record.mjs"));
+  const code = `${before}
+import(${JSON.stringify(library.href)}).then(({ startSetupRecord }) => {
+  try { startSetupRecord(); console.log("started"); } catch (error) { console.log(error.message); }
+});`;
+  const { NODE_OPTIONS: _preload, ...env } = environment();
+  const output = execFileSync(process.execPath, ["-e", code], { env, encoding: "utf8" });
+  expect(output.trim()).toBe(said);
 });
 
 it("leaves a worker's record to its test file when a test starts the setup's (ADR-1225)", async () => {

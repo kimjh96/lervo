@@ -12,8 +12,10 @@ const recorderHere = () => load("./ci-test-input-recorder.cjs");
  * first setup file. This setup file comes last and ends the record before any worker starts.
  */
 export function startSetupRecord() {
-  if (!recorderHere()?.setupStarted())
-    throw new Error("the recorder is off, could not start, or records a test's worker");
+  const recorder = recorderHere();
+  if (recorder === undefined) throw new Error("the recorder is off");
+  if (recorder === null) throw new Error("the recorder could not start");
+  if (!recorder.setupStarted()) throw new Error("this process is a worker of test files");
 }
 
 export default function setup() {
